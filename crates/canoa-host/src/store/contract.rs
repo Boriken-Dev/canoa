@@ -499,9 +499,12 @@ impl Runner<'_> {
             .info
             .endpoints
             .iter()
-            .any(|e| !e.starts_with("https://"))
+            .any(|e| !canoa::store::catalog::is_place(e))
         {
-            self.fail("describe.https", "an endpoint that is not an https origin");
+            self.fail(
+                "describe.https",
+                "an endpoint that is not an origin or a prefix with a scheme",
+            );
         }
         if !self.info.platforms.contains(&self.fixture.platform()) {
             self.fail(

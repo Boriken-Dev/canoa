@@ -58,6 +58,12 @@ static PUBLISHER: LazyLock<Origin> = LazyLock::new(|| {
 /// Set by the stand-in when a part past the first is asked for: the person's cancel, arriving while a file is being handed over.
 static CANCEL: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
 
+/// What the stand-in's `resuming.bin` does: cancels on the second part it is asked for while this is set, and notes where each part
+/// it hands over starts.
+static STOP_ON_SECOND: AtomicBool = AtomicBool::new(true);
+static RESUME_CANCEL: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
+static STARTS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
 /// An extension's scheme: `vault://box/NAME`.
 #[derive(Default, Provider)]
 #[provider(ContentSourceProvider, id = "vault", crate = ::coqui_acp_api::guatiao)]
@@ -106,7 +112,7 @@ impl ContentSourceProvider for Vault {
                 Opened::new(stat, Delivery::at(format!("{}/big.bin", PUBLISHER.url)))
             }
             // A file the stand-in hands over a part at a time.
-            "parts.bin" | "cancelling.bin" => {
+            "parts.bin" | "cancelling.bin" | "resuming.bin" => {
                 let mut stat = Stat::file().sized(PARTS as u64);
                 stat.ranges = true;
                 match request.range {
@@ -114,6 +120,12 @@ impl ContentSourceProvider for Vault {
                         let (start, length) = (range.start, range.length);
                         if name == "cancelling.bin" && start > 0 {
                             CANCEL.store(true, Ordering::SeqCst);
+                        }
+                        if name == "resuming.bin" {
+                            STARTS.lock().expect("lock").push(start);
+                            if start > 0 && STOP_ON_SECOND.load(Ordering::SeqCst) {
+                                RESUME_CANCEL.store(true, Ordering::SeqCst);
+                            }
                         }
                         let start = usize::try_from(start).unwrap_or(usize::MAX).min(PARTS);
                         let length = usize::try_from(length.unwrap_or(u64::MAX))
@@ -430,4 +442,248 @@ fn a_redirect_from_the_address_a_scheme_names_to_a_place_it_did_not_name_is_refu
         0,
         "the place it was sent to was never asked"
     );
+}
+
+/// A publisher that cuts the first answer off halfway, serves a range as the standard says when it honours one, and counts the
+/// ranges it was asked for. `bodies[n]` is what the n-th request gets (the last when there are fewer).
+struct Flaky {
+    url: String,
+    ranges: Arc<std::sync::Mutex<Vec<u64>>>,
+    asked: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+fn flaky(bodies: Vec<Vec<u8>>, honour: bool) -> Flaky {
+    use std::io::BufRead as _;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let url = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().expect("addr").port()
+    );
+    let ranges = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (seen, counted) = (Arc::clone(&ranges), Arc::clone(&asked));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (bodies, seen, counted) = (bodies.clone(), Arc::clone(&seen), Arc::clone(&counted));
+            std::thread::spawn(move || {
+                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
+                let mut writer = stream;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let mut range = None;
+                    loop {
+                        let mut header = String::new();
+                        reader.read_line(&mut header).expect("header");
+                        if header.trim().is_empty() {
+                            break;
+                        }
+                        if let Some(value) = header
+                            .to_ascii_lowercase()
+                            .strip_prefix("range: bytes=")
+                            .and_then(|rest| rest.trim().strip_suffix('-').map(str::to_owned))
+                        {
+                            range = value.parse::<u64>().ok();
+                        }
+                    }
+                    let index = counted.fetch_add(1, Ordering::SeqCst);
+                    let body = &bodies[index.min(bodies.len() - 1)];
+                    let from = match range {
+                        Some(start) if honour && (start as usize) < body.len() => {
+                            seen.lock().expect("lock").push(start);
+                            start as usize
+                        }
+                        Some(start) => {
+                            seen.lock().expect("lock").push(start);
+                            0
+                        }
+                        None => 0,
+                    };
+                    let head = if from > 0 {
+                        format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\n\r\n",
+                            body.len() - from,
+                            body.len() - 1,
+                            body.len()
+                        )
+                    } else {
+                        format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len())
+                    };
+                    let _ = writer.write_all(head.as_bytes());
+                    let rest = &body[from..];
+                    if index == 0 {
+                        // The connection drops halfway through the first answer.
+                        let _ = writer.write_all(&rest[..rest.len() / 2]);
+                        let _ = writer.flush();
+                        return;
+                    }
+                    let _ = writer.write_all(rest);
+                }
+            });
+        }
+    });
+    Flaky { url, ranges, asked }
+}
+
+fn resuming(folder: &Folder, base: &str) -> LocalTools {
+    tools(folder, &[base]).resume_in(folder.0.join("partial"))
+}
+
+fn kept(folder: &Folder) -> Vec<u64> {
+    std::fs::read_dir(folder.0.join("partial"))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.path().extension().is_some_and(|e| e == "part"))
+                .map(|entry| entry.metadata().map_or(0, |meta| meta.len()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_download_cut_off_halfway_goes_on_from_its_last_byte_and_the_whole_file_is_checked() {
+    let data = pattern(BIG);
+    let server = flaky(vec![data.clone()], true);
+    let folder = Folder::new("resume");
+    let tools = resuming(&folder, &server.url);
+    let uri = format!("{}/f.bin", server.url);
+    let cut = tools
+        .fetch(request(&uri, sha(&data)))
+        .expect_err("the connection dropped");
+    assert!(
+        cut.message().contains("download failed"),
+        "{}",
+        cut.message()
+    );
+    let part = kept(&folder);
+    assert_eq!(part.len(), 1, "the part is kept");
+    assert!(part[0] > 0 && part[0] < BIG as u64, "{part:?}");
+    assert!(!folder.0.join("file.bin").exists());
+
+    let fetched = tools.fetch(request(&uri, sha(&data))).expect("resumed");
+    assert_eq!(fetched.bytes, BIG as u64);
+    assert_eq!(fetched.sha256, sha256(&data));
+    assert_eq!(
+        std::fs::read(folder.0.join("file.bin")).expect("kept"),
+        data
+    );
+    assert_eq!(
+        *server.ranges.lock().expect("lock"),
+        vec![part[0]],
+        "it asked for the bytes after the ones kept, and no others"
+    );
+    assert!(kept(&folder).is_empty(), "nothing is left behind");
+}
+
+#[test]
+fn a_publisher_that_ignores_the_range_is_started_over_and_the_file_still_checked() {
+    let data = pattern(BIG);
+    let server = flaky(vec![data.clone()], false);
+    let folder = Folder::new("ignored");
+    let tools = resuming(&folder, &server.url);
+    let uri = format!("{}/f.bin", server.url);
+    tools
+        .fetch(request(&uri, sha(&data)))
+        .expect_err("the connection dropped");
+    let fetched = tools
+        .fetch(request(&uri, sha(&data)))
+        .expect("started over");
+    assert_eq!(fetched.bytes, BIG as u64);
+    assert_eq!(
+        std::fs::read(folder.0.join("file.bin")).expect("kept"),
+        data
+    );
+    assert_eq!(
+        server.ranges.lock().expect("lock").len(),
+        1,
+        "it asked for a range and was answered with the whole file"
+    );
+    assert!(kept(&folder).is_empty());
+}
+
+#[test]
+fn a_part_kept_for_another_digest_is_not_spliced_to_a_changed_source() {
+    let (old, new) = (pattern(BIG), pattern(BIG + 5));
+    let server = flaky(vec![old.clone(), new.clone()], true);
+    let folder = Folder::new("changed");
+    let tools = resuming(&folder, &server.url);
+    let uri = format!("{}/f.bin", server.url);
+    tools
+        .fetch(request(&uri, sha(&old)))
+        .expect_err("the connection dropped");
+    assert_eq!(kept(&folder).len(), 1);
+    // The item now states the digest of the file as it is now.
+    let fetched = tools.fetch(request(&uri, sha(&new))).expect("started over");
+    assert_eq!(fetched.bytes, (BIG + 5) as u64);
+    assert_eq!(std::fs::read(folder.0.join("file.bin")).expect("kept"), new);
+    assert!(
+        server.ranges.lock().expect("lock").is_empty(),
+        "no range was asked for: the kept part was another file's"
+    );
+}
+
+#[test]
+fn a_source_that_changed_under_the_digest_it_stated_is_refused_and_nothing_is_kept() {
+    let (old, new) = (pattern(BIG), pattern(BIG + 5));
+    let server = flaky(vec![old.clone(), new], true);
+    let folder = Folder::new("spliced");
+    let tools = resuming(&folder, &server.url);
+    let uri = format!("{}/f.bin", server.url);
+    tools
+        .fetch(request(&uri, sha(&old)))
+        .expect_err("the connection dropped");
+    let refused = tools
+        .fetch(request(&uri, sha(&old)))
+        .expect_err("the file is not the one the digest names");
+    assert!(
+        refused.message().contains("checksum mismatch"),
+        "{}",
+        refused.message()
+    );
+    assert!(kept(&folder).is_empty());
+    assert!(!folder.0.join("file.bin").exists());
+    assert_eq!(
+        server.asked.load(Ordering::SeqCst),
+        3,
+        "the resumed file did not match, so the whole file was fetched once more"
+    );
+}
+
+#[test]
+fn a_cancelled_download_of_another_scheme_goes_on_with_ranges_of_that_scheme() {
+    let folder = Folder::new("resume-parts");
+    RESUME_CANCEL.store(false, Ordering::SeqCst);
+    STOP_ON_SECOND.store(true, Ordering::SeqCst);
+    STARTS.lock().expect("lock").clear();
+    let tools = tools(&folder, &["vault://box"])
+        .resume_in(folder.0.join("partial"))
+        .cancelled_by(Arc::clone(&RESUME_CANCEL));
+    let stopped = tools
+        .fetch(request("vault://box/resuming.bin", sha(&pattern(PARTS))))
+        .expect_err("cancelled");
+    assert_eq!(
+        stopped.status,
+        coqui_acp_api::guatiao::Status::GUATIAO_ERR_GONE
+    );
+    let part = kept(&folder);
+    assert_eq!(part.len(), 1, "the part is kept");
+    assert!(part[0] >= 1 << 20, "{part:?}");
+
+    RESUME_CANCEL.store(false, Ordering::SeqCst);
+    STOP_ON_SECOND.store(false, Ordering::SeqCst);
+    STARTS.lock().expect("lock").clear();
+    let fetched = tools
+        .fetch(request("vault://box/resuming.bin", sha(&pattern(PARTS))))
+        .expect("resumed");
+    assert_eq!(fetched.bytes, PARTS as u64);
+    assert_eq!(
+        std::fs::read(folder.0.join("file.bin")).expect("kept"),
+        pattern(PARTS)
+    );
+    let starts = STARTS.lock().expect("lock").clone();
+    assert_eq!(starts.first(), Some(&part[0]), "{starts:?}");
+    assert!(!starts.contains(&0), "{starts:?}");
 }

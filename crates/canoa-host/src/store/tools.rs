@@ -107,6 +107,22 @@ pub trait Transport: Send + Sync + fmt::Debug {
     /// The reason the request did not get an answer.
     fn get(&self, url: &str, limits: &ToolsLimits) -> Result<Reply, String>;
 
+    /// Asks for `url` from byte `start` on, and says which byte the body starts at: `start` when the publisher honoured the
+    /// range, 0 when it answered with the whole file. A transport that cannot ask for a range answers with the whole file.
+    ///
+    /// # Errors
+    ///
+    /// The reason the request did not get an answer.
+    fn get_from(
+        &self,
+        url: &str,
+        limits: &ToolsLimits,
+        start: u64,
+    ) -> Result<(Reply, u64), String> {
+        let _ = start;
+        self.get(url, limits).map(|reply| (reply, 0))
+    }
+
     /// Keeps what lookups learn (an `ETag` and the document it was for) in `dir`, for a transport that asks the publisher whether a
     /// document changed. Others keep nothing.
     fn keep_in(&self, _dir: &Path) {}
@@ -226,6 +242,34 @@ impl HttpTransport {
 
 impl Transport for HttpTransport {
     fn get(&self, url: &str, limits: &ToolsLimits) -> Result<Reply, String> {
+        self.request(url, limits, 0, &mut 0)
+    }
+
+    fn get_from(
+        &self,
+        url: &str,
+        limits: &ToolsLimits,
+        start: u64,
+    ) -> Result<(Reply, u64), String> {
+        let mut from = 0;
+        let reply = self.request(url, limits, start, &mut from)?;
+        Ok((reply, from))
+    }
+
+    fn keep_in(&self, dir: &Path) {
+        let _ = self.shared.dir.set(dir.to_path_buf());
+    }
+}
+
+impl HttpTransport {
+    /// One request for `url`, from byte `start` when it is not 0; `from` is the byte the body starts at.
+    fn request(
+        &self,
+        url: &str,
+        limits: &ToolsLimits,
+        start: u64,
+        from: &mut u64,
+    ) -> Result<Reply, String> {
         let network = self.network.clone().unwrap_or_else(Network::current);
         let agent = self.agent(&network)?;
         let (connect, response) = if limits.lookup {
@@ -248,8 +292,24 @@ impl Transport for HttpTransport {
         if let Some(kept) = &kept {
             request = request.header("If-None-Match", &kept.etag);
         }
+        if start > 0 && !limits.lookup {
+            request = request.header("Range", &format!("bytes={start}-"));
+        }
         let response = request.call().map_err(|error| error.to_string())?;
-        let status = response.status().as_u16();
+        let mut status = response.status().as_u16();
+        if status == 206 {
+            // `Content-Range: bytes START-END/TOTAL`: the body starts where the publisher says, which is what was asked for or the
+            // caller starts over.
+            *from = response
+                .headers()
+                .get("content-range")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("bytes "))
+                .and_then(|value| value.split(['-', '/']).next())
+                .and_then(|first| first.trim().parse().ok())
+                .unwrap_or(0);
+            status = 200;
+        }
         if status == 304
             && let Some(kept) = kept
         {
@@ -304,10 +364,6 @@ impl Transport for HttpTransport {
             location,
             body: Box::new(body),
         })
-    }
-
-    fn keep_in(&self, dir: &Path) {
-        let _ = self.shared.dir.set(dir.to_path_buf());
     }
 }
 
@@ -365,6 +421,8 @@ pub struct LocalTools {
     releases: Option<ReleasesReader>,
     /// The registry a URI is obtained through; the schemes the host ships, over this transport, when none is given.
     content: Option<Content>,
+    /// Where a download that did not finish is kept, to go on from its last byte; none keeps nothing.
+    resume: Option<PathBuf>,
 }
 
 /// What reads and merges the releases catalogs of one program's scope: the text of a `canoa.releases/1` document, or why none.
@@ -397,7 +455,16 @@ impl LocalTools {
             deadline: None,
             releases: None,
             content: None,
+            resume: None,
         }
+    }
+
+    /// These tools keeping a download that was cut off (a cancel, a crash, a dropped connection) in `dir`, with the URI, the digest
+    /// and the size it was started for, so the next try for the same file goes on from its last byte. A source whose digest or size
+    /// is not the recorded one is started over.
+    pub fn resume_in(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.resume = Some(dir.into());
+        self
     }
 
     /// These tools obtaining every URI through `content`, which holds the schemes the host and its extensions register.
@@ -508,6 +575,147 @@ impl LocalTools {
         Ok(body)
     }
 
+    /// One try at `request`: from the last byte of a part kept for it, when there is one, else from the first.
+    fn fetch_once(&self, request: &FetchRequest, target: &Path) -> Result<Fetched, Attempt> {
+        let (content, stat, body) = self.delivery(&request.uri, request.max_bytes)?;
+        let check = check_of(&request.check, &stat);
+        if matches!(check, Check::Unverified { .. }) && !self.allow_unverified {
+            return Err(refused(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                "a download nothing checks is not allowed here",
+            )
+            .into());
+        }
+        // A file nothing checks cannot be told from a spliced one, so only a checked file is kept to go on.
+        let staged = match (&self.resume, matches!(check, Check::Unverified { .. })) {
+            (Some(dir), false) => Some(Staged::open(dir, request, &check)?),
+            _ => None,
+        };
+        let asked = staged.as_ref().map_or(0, |staged| staged.len);
+        let (mut reader, from) =
+            self.read_body(content, &request.uri, &stat, body, false, asked)?;
+        if from != asked && from != 0 {
+            Staged::discard(
+                staged.as_ref(),
+                &staged
+                    .as_ref()
+                    .map_or_else(PathBuf::new, |s| s.part.clone()),
+            );
+            return Err(refused(
+                Status::GUATIAO_ERR_INTERNAL,
+                "download failed: the publisher answered with a range that was not asked for",
+            )
+            .into());
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| io_error(&e))?;
+        }
+        let mut hashes = Hashes::for_check(&check);
+        let (path, mut file) = if let Some(staged) = &staged {
+            let mut file = if from > 0 {
+                // The publisher honoured the range: the kept part is the start of the file, and its bytes are hashed first.
+                let mut kept = File::open(&staged.part).map_err(|e| io_error(&e))?;
+                let mut buffer = vec![0u8; 64 * 1024];
+                let mut left = from;
+                while left > 0 {
+                    let want =
+                        usize::try_from(left.min(buffer.len() as u64)).unwrap_or(buffer.len());
+                    kept.read_exact(&mut buffer[..want])
+                        .map_err(|e| io_error(&e))?;
+                    hashes.update(&buffer[..want]);
+                    left -= want as u64;
+                }
+                OpenOptions::new()
+                    .write(true)
+                    .open(&staged.part)
+                    .map_err(|e| io_error(&e))?
+            } else {
+                File::create(&staged.part).map_err(|e| io_error(&e))?
+            };
+            if from > 0 {
+                use std::io::Seek as _;
+                file.set_len(from).map_err(|e| io_error(&e))?;
+                file.seek(io::SeekFrom::Start(from))
+                    .map_err(|e| io_error(&e))?;
+            }
+            fs::write(&staged.record, &staged.text).map_err(|e| io_error(&e))?;
+            (staged.part.clone(), file)
+        } else {
+            let file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+                .map_err(|e| io_error(&e))?;
+            (target.to_path_buf(), file)
+        };
+        let mut written: u64 = from;
+        let mut buffer = vec![0u8; 64 * 1024];
+        // Whether the file is kept when this ends badly: a cut-off body is, a body that is too long is not.
+        let mut keep = staged.is_some();
+        let outcome: Result<(), ProviderError> = loop {
+            if let Err(error) = self.gone() {
+                break Err(error);
+            }
+            let count = match reader.read(&mut buffer) {
+                Ok(0) => break Ok(()),
+                Ok(count) => count,
+                Err(error) => {
+                    break Err(refused(
+                        Status::GUATIAO_ERR_INTERNAL,
+                        &format!("download failed: {error}"),
+                    ));
+                }
+            };
+            written += count as u64;
+            if written > request.max_bytes {
+                keep = false;
+                break Err(refused(
+                    Status::GUATIAO_ERR_BAD_VALUE,
+                    "the download is larger than the limit",
+                ));
+            }
+            hashes.update(&buffer[..count]);
+            if let Err(error) = file.write_all(&buffer[..count]) {
+                break Err(io_error(&error));
+            }
+        };
+        drop(file);
+        if let Err(error) = outcome {
+            if !keep {
+                Staged::discard(staged.as_ref(), &path);
+            }
+            return Err(error.into());
+        }
+        let (sha256, mut matches) = hashes.finish(&check);
+        if let Check::GitBlob { value } = &check {
+            matches = git_blob_of(&path, written).is_ok_and(|id| id.eq_ignore_ascii_case(value));
+        }
+        if !matches {
+            Staged::discard(staged.as_ref(), &path);
+            return Err(Attempt {
+                error: refused(
+                    Status::GUATIAO_ERR_BAD_VALUE,
+                    &format!("checksum mismatch: {}", request.uri),
+                ),
+                spliced: from > 0,
+            });
+        }
+        if let Some(staged) = &staged {
+            staged.finish(target)?;
+        }
+        if request.executable {
+            make_executable(target).map_err(|e| io_error(&e))?;
+        }
+        if let Ok(mut fetched) = self.fetched.lock() {
+            fetched.push(FetchRecord {
+                uri: request.uri.clone(),
+                path: request.path.clone(),
+                sha256: sha256.clone(),
+            });
+        }
+        Ok(Fetched::new(written, sha256))
+    }
+
     fn gone(&self) -> Result<(), ProviderError> {
         if self.cancel.load(Ordering::SeqCst) {
             return Err(refused(Status::GUATIAO_ERR_GONE, "install cancelled"));
@@ -534,7 +742,7 @@ impl LocalTools {
     /// Opens `url`, following redirects while each hop stays in an endpoint. A `lookup` is a document a store reads, which waits less
     /// and may be answered from what was kept.
     fn open_with(&self, url: &str, lookup: bool) -> Result<Reply, ProviderError> {
-        self.open_among(url, lookup, &[])
+        self.open_among(url, lookup, &[], 0).map(|(reply, _)| reply)
     }
 
     /// As [`open_with`](Self::open_with), each hop also allowed at one of `places`, which the provider that named the address says it
@@ -544,7 +752,8 @@ impl LocalTools {
         url: &str,
         lookup: bool,
         places: &[String],
-    ) -> Result<Reply, ProviderError> {
+        start: u64,
+    ) -> Result<(Reply, u64), ProviderError> {
         let mut limits = self.limits.clone();
         limits.lookup = lookup;
         let mut current = url.to_owned();
@@ -554,14 +763,21 @@ impl LocalTools {
             if let Ok(mut urls) = self.urls.lock() {
                 urls.push(current.clone());
             }
-            let reply = self.transport.get(&current, &limits).map_err(|why| {
+            let (reply, from) = if start > 0 {
+                self.transport.get_from(&current, &limits, start)
+            } else {
+                self.transport
+                    .get(&current, &limits)
+                    .map(|reply| (reply, 0))
+            }
+            .map_err(|why| {
                 refused(
                     Status::GUATIAO_ERR_INTERNAL,
                     &format!("download failed: {why}"),
                 )
             })?;
             match reply.status {
-                200 => return Ok(reply),
+                200 => return Ok((reply, from)),
                 301 | 302 | 303 | 307 | 308 => {
                     let next = reply.location.ok_or_else(|| {
                         refused(Status::GUATIAO_ERR_INTERNAL, "a redirect with no location")
@@ -682,18 +898,126 @@ impl LocalTools {
         stat: &Stat,
         body: Body,
         lookup: bool,
-    ) -> Result<Box<dyn Read + Send>, ProviderError> {
+        start: u64,
+    ) -> Result<(Box<dyn Read + Send>, u64), ProviderError> {
         Ok(match body {
-            Body::Inline(bytes) => Box::new(io::Cursor::new(bytes)),
-            Body::Locator { url, places } => self.open_among(&url, lookup, &places)?.body,
-            Body::Ranged => Box::new(Ranged {
-                content,
-                uri: uri.to_owned(),
-                next: 0,
-                size: stat.size,
-                part: io::Cursor::new(Vec::new()),
-            }),
+            Body::Inline(bytes) => {
+                let from = if start <= bytes.len() as u64 {
+                    start
+                } else {
+                    0
+                };
+                let mut cursor = io::Cursor::new(bytes);
+                cursor.set_position(from);
+                (Box::new(cursor), from)
+            }
+            Body::Locator { url, places } => {
+                let (reply, from) = self.open_among(&url, lookup, &places, start)?;
+                (reply.body, from)
+            }
+            Body::Ranged => (
+                Box::new(Ranged {
+                    content,
+                    uri: uri.to_owned(),
+                    next: start,
+                    size: stat.size,
+                    part: io::Cursor::new(Vec::new()),
+                }),
+                start,
+            ),
         })
+    }
+}
+
+/// Why a try at a download failed, and whether it was a kept part that did not match.
+struct Attempt {
+    error: ProviderError,
+    /// The file went on from a kept part and then did not match, so another try from the first byte may.
+    spliced: bool,
+}
+
+impl From<ProviderError> for Attempt {
+    fn from(error: ProviderError) -> Self {
+        Self {
+            error,
+            spliced: false,
+        }
+    }
+}
+
+/// A download kept to go on: the part, and the record of what it was started for.
+struct Staged {
+    part: PathBuf,
+    record: PathBuf,
+    /// The URI, the digest and the size the part is for.
+    text: String,
+    /// How many bytes of the part are kept and belong to this request.
+    len: u64,
+}
+
+impl Staged {
+    /// The part kept for `request` in `dir` when its record is the same URI, digest and size; any other is removed, and the
+    /// download starts again.
+    fn open(dir: &Path, request: &FetchRequest, check: &Check) -> Result<Self, ProviderError> {
+        fs::create_dir_all(dir).map_err(|e| io_error(&e))?;
+        let name = data_encoding::HEXLOWER.encode(&Sha256::digest(request.uri.as_bytes()));
+        let part = dir.join(format!("{}.part", &name[..32]));
+        let record = dir.join(format!("{}.json", &name[..32]));
+        let wanted = format!(
+            "{}\n{}\n{}",
+            request.uri,
+            check_text(check),
+            request.max_bytes
+        );
+        let len = match (fs::read_to_string(&record), fs::metadata(&part)) {
+            (Ok(text), Ok(meta)) if text == wanted && meta.len() <= request.max_bytes => meta.len(),
+            _ => 0,
+        };
+        if len == 0 {
+            let _ = fs::remove_file(&part);
+            let _ = fs::remove_file(&record);
+        }
+        Ok(Self {
+            part,
+            record,
+            text: wanted,
+            len,
+        })
+    }
+
+    /// Forgets a part that cannot be gone on from.
+    fn discard(staged: Option<&Self>, path: &Path) {
+        let _ = fs::remove_file(path);
+        if let Some(staged) = staged {
+            let _ = fs::remove_file(&staged.record);
+        }
+    }
+
+    /// Moves the finished file to `target`, which must not be there, and forgets the record.
+    fn finish(&self, target: &Path) -> Result<(), ProviderError> {
+        if target.exists() {
+            let _ = fs::remove_file(&self.part);
+            let _ = fs::remove_file(&self.record);
+            return Err(io_error(&io::Error::from(io::ErrorKind::AlreadyExists)));
+        }
+        if fs::rename(&self.part, target).is_err() {
+            // Another volume: copy it and take the part away.
+            fs::copy(&self.part, target).map_err(|e| io_error(&e))?;
+            let _ = fs::remove_file(&self.part);
+        }
+        let _ = fs::remove_file(&self.record);
+        Ok(())
+    }
+}
+
+/// A check as the record names it.
+fn check_text(check: &Check) -> String {
+    match check {
+        Check::Sha256 { value } => format!("sha256:{}", value.to_ascii_lowercase()),
+        Check::Sha512 { value } => format!("sha512:{}", value.to_ascii_lowercase()),
+        Check::Md5 { value } => format!("md5:{}", value.to_ascii_lowercase()),
+        Check::GitBlob { value } => format!("git_blob:{}", value.to_ascii_lowercase()),
+        other => format!("{other:?}"),
     }
 }
 
@@ -1056,7 +1380,7 @@ impl InstallTools for LocalTools {
 
     fn fetch_text(&self, uri: &str, max_bytes: u64) -> Result<String, ProviderError> {
         let (content, stat, body) = self.delivery(uri, max_bytes)?;
-        let reader = self.read_body(content, uri, &stat, body, true)?;
+        let (reader, _) = self.read_body(content, uri, &stat, body, true, 0)?;
         let mut body = Vec::new();
         reader
             .take(max_bytes.saturating_add(1))
@@ -1079,79 +1403,16 @@ impl InstallTools for LocalTools {
 
     fn fetch(&self, request: FetchRequest) -> Result<Fetched, ProviderError> {
         let target = self.within_granted(&request.path)?;
-        let (content, stat, body) = self.delivery(&request.uri, request.max_bytes)?;
-        let check = check_of(&request.check, &stat);
-        if matches!(check, Check::Unverified { .. }) && !self.allow_unverified {
-            return Err(refused(
-                Status::GUATIAO_ERR_BAD_VALUE,
-                "a download nothing checks is not allowed here",
-            ));
+        match self.fetch_once(&request, &target) {
+            // A file that went on from a kept part and then did not match is that part and another source's tail: the kept part is
+            // gone, so the file is fetched whole once more.
+            Err(Attempt {
+                spliced: true,
+                error: _,
+            }) => self.fetch_once(&request, &target),
+            other => other,
         }
-        let mut reader = self.read_body(content, &request.uri, &stat, body, false)?;
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| io_error(&e))?;
-        }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target)
-            .map_err(|e| io_error(&e))?;
-        let mut hashes = Hashes::for_check(&check);
-        let mut written: u64 = 0;
-        let mut buffer = vec![0u8; 64 * 1024];
-        let outcome: Result<(), ProviderError> = loop {
-            if let Err(error) = self.gone() {
-                break Err(error);
-            }
-            let count = match reader.read(&mut buffer) {
-                Ok(0) => break Ok(()),
-                Ok(count) => count,
-                Err(error) => {
-                    break Err(refused(
-                        Status::GUATIAO_ERR_INTERNAL,
-                        &format!("download failed: {error}"),
-                    ));
-                }
-            };
-            written += count as u64;
-            if written > request.max_bytes {
-                break Err(refused(
-                    Status::GUATIAO_ERR_BAD_VALUE,
-                    "the download is larger than the limit",
-                ));
-            }
-            hashes.update(&buffer[..count]);
-            if let Err(error) = file.write_all(&buffer[..count]) {
-                break Err(io_error(&error));
-            }
-        };
-        drop(file);
-        if let Err(error) = outcome {
-            let _ = fs::remove_file(&target);
-            return Err(error);
-        }
-        let (sha256, mut matches) = hashes.finish(&check);
-        if let Check::GitBlob { value } = &check {
-            matches = git_blob_of(&target, written).is_ok_and(|id| id.eq_ignore_ascii_case(value));
-        }
-        if !matches {
-            let _ = fs::remove_file(&target);
-            return Err(refused(
-                Status::GUATIAO_ERR_BAD_VALUE,
-                &format!("checksum mismatch: {}", request.uri),
-            ));
-        }
-        if request.executable {
-            make_executable(&target).map_err(|e| io_error(&e))?;
-        }
-        if let Ok(mut fetched) = self.fetched.lock() {
-            fetched.push(FetchRecord {
-                uri: request.uri.clone(),
-                path: request.path.clone(),
-                sha256: sha256.clone(),
-            });
-        }
-        Ok(Fetched::new(written, sha256))
+        .map_err(|attempt| attempt.error)
     }
 
     fn unpack(&self, request: UnpackRequest) -> Result<Unpacked, ProviderError> {

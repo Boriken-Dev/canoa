@@ -530,6 +530,10 @@ impl Control {
                     .granted(staging)
                     .anywhere(true)
                     .loopback_http(self.extensions.loopback_http);
+                // Beside the extensions' folder, not in it: what is in it is what is installed.
+                if let Some(parent) = self.extensions.home.as_ref().and_then(|home| home.parent()) {
+                    tools = tools.resume_in(parent.join(".partial"));
+                }
                 // The schemes the host's extensions register serve the download as they serve a catalog.
                 if let Some(Ok(stores)) = self.stores.get() {
                     tools = tools.through(stores.sources().content().clone());

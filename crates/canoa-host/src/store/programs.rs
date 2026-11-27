@@ -600,6 +600,7 @@ impl Programs {
             ..ToolsLimits::default()
         };
         let tools = LocalTools::new(Arc::clone(&self.transport), endpoints.to_vec())
+            .resume_in(self.shelf.root().join(".partial"))
             .limits(limits)
             .lookup(self.lookup(&self.options.environment))
             .loopback_http(self.options.loopback_http);
@@ -1207,6 +1208,7 @@ impl Programs {
         let mut watch = Watch::new(self.options.home.clone().unwrap_or_default())
             .tree(self.shelf.root())
             .skip(staging)
+            .skip(self.shelf.root().join(".partial"))
             .registry(self.options.watch_registry);
         watch = watch.path_dirs(super::footprint::user_path_dirs(&std::ffi::OsString::from(
             self.options.environment.get("PATH").unwrap_or(""),
