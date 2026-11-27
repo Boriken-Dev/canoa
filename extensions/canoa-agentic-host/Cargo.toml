@@ -1,0 +1,43 @@
+[package]
+name = "canoa-agentic-host"
+description = "Bohío's environments for Canoa: a node, a machine over SSH and this machine, offered through agentic-host-bohio as `environment` providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["canoa", "environment", "bohio"]
+categories = ["development-tools"]
+exclude = [".*", "*.local.*"]
+# Canoa itself is not published yet.
+publish = false
+
+[features]
+default = ["node", "ssh"]
+# A Bohío node, reached over its authenticated link.
+node = ["agentic-host-bohio/node"]
+# A machine reached over the secure shell: programs, SFTP files, terminals.
+ssh = ["agentic-host-bohio/ssh"]
+# This machine through Bohío's own sources: it builds Bohío's host library, whose `guatiao-source-remote` defines the C symbols
+# `guatiao-source-js` defines, so a binary that links the JavaScript source (`canoa-host`) cannot carry it.
+native = ["agentic-host-bohio/native"]
+
+[dependencies]
+agentic-host.workspace = true
+agentic-host-bohio.workspace = true
+canoa = { workspace = true, features = ["environment"] }
+coqui-acp-api.workspace = true
+
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+std_instead_of_core = "warn"
+std_instead_of_alloc = "warn"
+alloc_instead_of_core = "warn"
+
+[dev-dependencies]
+guatiao-serde.workspace = true
+serde_json.workspace = true
+cabuya.workspace = true

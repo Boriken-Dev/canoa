@@ -634,3 +634,53 @@ fn a_connection_is_given_an_environments_tools_for_that_many_sessions() {
     assert_eq!(sessions("max_tool_sessions = 0\n"), 3, "0 is no limit");
     assert_eq!(sessions(""), 3, "the default is 256");
 }
+
+/// The environments the carried libraries offer (a Bohío node, a machine over the secure shell, this machine through Bohío's own
+/// sources), made from a table of canoa.cfg.
+fn carried(table: &str) -> Arc<Environments> {
+    let config = Config::from_str_in(table, std::path::Path::new("")).expect("the table parses");
+    let mut registry = Registry::new("canoa", env!("CARGO_PKG_VERSION"));
+    crate::bundled::register_included(&mut registry).expect("the carried libraries register");
+    Environments::from_registries(
+        config.environments,
+        vec![("carried".to_owned(), registry)],
+        crate::config::DEFAULT_MAX_MESSAGE_BYTES,
+    )
+}
+
+fn ssh_table(host: &str, user: &str, client: &str) -> String {
+    format!(
+        "[host.environments.box]\nkind = \"ssh\"\nhost = {host:?}\nuser = {user:?}\nclient = {client:?}\n"
+    )
+}
+
+#[test]
+fn a_host_or_user_the_secure_shell_would_read_as_an_option_is_refused_for_both_clients() {
+    for client in ["russh", "openssh"] {
+        for (host, user) in [
+            ("-oProxyCommand=touch x", "someone"),
+            ("-h", "someone"),
+            ("host.invalid", "-oProxyCommand=x"),
+            ("host.invalid", " -x"),
+        ] {
+            let refused = carried(&ssh_table(host, user, client))
+                .get("box")
+                .expect_err(
+                    "an option-shaped host or user is refused when the environment is made",
+                );
+            assert!(
+                refused.starts_with("environment box:"),
+                "{client} {host:?} {user:?}: {refused}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_ordinary_host_and_user_make_a_secure_shell_environment_without_reaching_the_network() {
+    for client in ["russh", "openssh"] {
+        carried(&ssh_table("host.invalid", "someone", client))
+            .get("box")
+            .unwrap_or_else(|why| panic!("{client}: {why}"));
+    }
+}
