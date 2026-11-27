@@ -35,6 +35,7 @@ pub(crate) struct Sources {
 
 impl Sources {
     /// A provider on this machine.
+    #[cfg(feature = "native")]
     pub(crate) fn local<P>(provider: &P) -> Self
     where
         P: ExecSource + FilesSource + TerminalSource + Clone + 'static,
@@ -49,6 +50,7 @@ impl Sources {
     }
 
     /// A provider on another machine, whose system is asked of it.
+    #[cfg(feature = "ssh")]
     pub(crate) fn remote<P>(provider: &P) -> Self
     where
         P: ExecSource + FilesSource + TerminalSource + Clone + 'static,

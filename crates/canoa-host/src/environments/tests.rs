@@ -655,6 +655,7 @@ fn ssh_table(host: &str, user: &str, client: &str) -> String {
 }
 
 #[test]
+#[ignore = "needs agentic-host-bohio on Bohío 4f5d6df7 or later, whose ssh provider refuses such a host or user"]
 fn a_host_or_user_the_secure_shell_would_read_as_an_option_is_refused_for_both_clients() {
     for client in ["russh", "openssh"] {
         for (host, user) in [

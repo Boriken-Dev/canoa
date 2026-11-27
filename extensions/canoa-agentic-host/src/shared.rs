@@ -11,6 +11,7 @@ use canoa::environment::{
     ReadFile, State, WriteFile, bad_value, capability,
 };
 use coqui_acp_api::ProcessSpawner;
+use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 
 use crate::convert::convert;
@@ -81,17 +82,26 @@ impl Shared {
     ///
     /// # Errors
     ///
-    /// `BAD_VALUE` for a path that is not absolute; otherwise what the environment's files answer.
+    /// `BAD_VALUE` for a path that is not absolute; otherwise what the environment's files answer, `NOT_FOUND` when no folder above
+    /// the file can be opened.
     pub fn write_file(&self, request: WriteFile) -> Result<(), ProviderError> {
         let rules = rules_of(&request.path);
-        let (mut root, _) = rules
+        let (mut folder, _) = rules
             .split(&request.path)
             .ok_or_else(|| bad_value("a file's path is absolute and names a file"))?;
-        while let Some((above, _)) = rules.split(&root) {
-            root = above;
-        }
+        // The folder to open is the deepest one that exists, so that a grant of a part of the files is never asked for above it and
+        // the folders below it are made with the file.
+        let directory = loop {
+            match self.0.open_dir(&folder) {
+                Ok(directory) => break directory,
+                Err(error) if error.status == Status::GUATIAO_ERR_NOT_FOUND => {
+                    folder = rules.split(&folder).ok_or(error).map(|(above, _)| above)?;
+                }
+                Err(error) => return Err(error),
+            }
+        };
         let located = rules
-            .locate(&[root.as_str()], &request.path)
+            .locate(&[folder.as_str()], &request.path)
             .map_err(|error| bad_value(error.to_string()))?;
         // A source that cannot rename over a file (SFTP) is written in place.
         let atomic = self.0.describe()?.files.is_some_and(|files| {
@@ -100,7 +110,6 @@ impl Shared {
                 .iter()
                 .any(|word| word == agentic_host::vocab::files::ATOMIC_REPLACE)
         });
-        let directory = self.0.open_dir(&root)?;
         files::write_replacing(
             &*directory,
             &located.relative(),
