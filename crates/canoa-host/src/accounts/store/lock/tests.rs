@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use canoa::secret_provider::LockState;
 use coqui_acp_harness::LocalSpawner;
 
+use crate::accounts::store::SecretStore as _;
+
 use super::platform::{program_in, with_password};
 use super::*;
 
@@ -130,4 +132,29 @@ fn the_collections_state_is_read_from_the_session_bus() {
         let refused = real.store().get("anything").expect_err("locked");
         assert_eq!(refused.0, LOCKED);
     }
+}
+
+/// With the stand-in service locked and a stand-in `gnome-keyring-daemon` first on the `PATH` (`CANOA_TEST_PASSWORD` is the password
+/// the stand-in accepts): the password reaches the service through the program, a wrong one leaves the collection locked and is
+/// reported as wrong, and the right one opens it.
+#[test]
+#[ignore = "needs a locked Secret Service on a session bus and a gnome-keyring-daemon first on the PATH: CANOA_TEST_PASSWORD names the password"]
+fn a_password_unlocks_the_collection_through_the_program_and_a_wrong_one_leaves_it_locked() {
+    let right = std::env::var("CANOA_TEST_PASSWORD").expect("the password the stand-in accepts");
+    let wrong = format!("{right}-not");
+    let real = crate::accounts::store::real_store::RealStore::new();
+    let store = real.store();
+    let before = store.lock_state();
+    assert_eq!(before.state, LockState::Locked, "{before:?}");
+    assert!(before.takes_secret, "the program is on the PATH");
+    assert_eq!(
+        store.unlock_store(Some(&wrong), &LocalSpawner::new()),
+        Err(UnlockError::Wrong)
+    );
+    assert_eq!(store.lock_state().state, LockState::Locked);
+    store
+        .unlock_store(Some(&right), &LocalSpawner::new())
+        .expect("the right password opens it");
+    assert_eq!(store.lock_state().state, LockState::Unlocked);
+    assert!(store.ensure_unlocked().is_ok());
 }

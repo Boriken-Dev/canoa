@@ -788,7 +788,7 @@ User=%i
 WorkingDirectory=~
 ExecStartPre=+/usr/bin/install -d -m 0711 /run/{{ program }}
 ExecStartPre=+/usr/bin/install -d -o %i -g {{ program }} -m 0710 /run/{{ program }}/%i
-ExecStart=/opt/{{ program }}/{{ program }} serve --portal /run/{{ program }}/%i --portal-user {{ program }} --portal-group {{ program }}-users --portal-idle 1800 --supervised
+ExecStart=/usr/libexec/{{ program }}-session /opt/{{ program }}/{{ program }} serve --portal /run/{{ program }}/%i --portal-user {{ program }} --portal-group {{ program }}-users --portal-idle 1800 --supervised
 RestrictSUIDSGID=yes
 Restart=on-failure
 RestartForceExitStatus=75
@@ -805,6 +805,20 @@ portal's account (and no one else) can reach the sockets in it. Size the limits 
 person's agents run inside them. `--supervised` and `Restart=` let a page ask the host to restart itself. The entries every
 person's host offers go in a {{ config_file }} beside the program (`/opt/{{ program }}/{{ config_file }}`); each person's own `~/.config/{{ folder }}/{{ config_file }}`
 goes over it, and is what their settings are written to.
+
+**A session bus for the person's host.** The unit has no login session behind it, so nothing gives the host a D-Bus session bus, and
+the operating system's credential store (the Secret Service) is reached over one. Install `crates/canoa-host/dist/canoa-session` as
+`/usr/libexec/{{ program }}-session` (root, `0755`), which the unit above starts the host through: when `dbus-run-session` is installed
+(package `dbus-bin`) and no bus is set, it runs the host inside a bus of its own, so the host's environment has
+`DBUS_SESSION_BUS_ADDRESS` for a bus that lives and ends with it (a socket in the unit's own `/tmp`, which `PrivateTmp=yes` keeps
+private). The exit status is the host's, so `Restart=` and `RestartForceExitStatus=75` work as before. Where `dbus-run-session` is not
+installed it runs the host as it is, and nothing changes: the host does not offer the system vault and `auto` keeps accounts and
+remembered secrets in sealed files. With a Secret Service daemon installed (`gnome-keyring`, whose package ships the file that makes the
+bus start it) the first call that needs the store starts it, with its collection locked, because nobody's password has opened it:
+the host lists the system vault as locked, and the person unlocks it in Settings by typing the password, or the vault's `unlock_with`
+names a secret another vault holds (see [the host](host.md)). A bus per host, in place of `loginctl enable-linger` and the user manager
+(`dbus-user-session`) for every person, costs no process while a host is stopped, leaves no account running after its person has gone,
+and changes nothing about how the host is started.
 
 **The portal's account and unit.** The account is a system account with no shell, no password and no scheduled jobs:
 

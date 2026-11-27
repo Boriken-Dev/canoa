@@ -178,7 +178,7 @@ The `secret_provider` kind: somewhere a secret comes from and, for some, goes to
 
 ```rust
 pub const KIND: &str = "secret_provider";
-#[non_exhaustive] pub struct ProviderInfo { pub title: String, pub description: Option<String>, pub can_store: bool, pub can_list: bool, pub needs_person: bool }   // ToValue, FromValue, Schema, Clone, Debug, Eq; unknown keys refused
+#[non_exhaustive] pub struct ProviderInfo { pub title: String, pub description: Option<String>, pub can_store: bool, pub can_list: bool, pub needs_person: bool, pub can_lock: bool }   // ToValue, FromValue, Schema, Clone, Debug, Eq; unknown keys refused
 ProviderInfo::new(title); .problem() -> Option<String>
 #[non_exhaustive] pub struct Named { pub name: String }                              // Named::new(name)
 #[non_exhaustive] pub struct Keeping { pub name: String, pub value: Secret<String> } // Keeping::new(name, value)

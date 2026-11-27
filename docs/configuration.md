@@ -1045,7 +1045,21 @@ Store, Secret providers lists Bitwarden's command line (`bw`), which it installs
 
 A script of your own is added as an extension that names the JavaScript {{ name }} carries: `source = "bundled:js"`, with `source_settings` of `dirs` (the folders of its `*.guatiao` manifests) and `kinds` (the description of the kind it serves, `canoa.secret.kinds.json`).
 
-The vault is never unlocked for you: until the key is given, a request for a name Bitwarden answers falls back to asking you, and a wrong or expired key does the same. The key goes to `bw` in its environment, never on a command line.
+A vault is not unlocked for you by guessing: until the key is given, a request for a name Bitwarden answers falls back to asking you, and a wrong or expired key does the same. The key goes to `bw` in its environment, never on a command line.
+
+**A vault that can be locked** says so. The system store on Linux keeps its secrets in the Secret Service's collection, which stays locked until its password is given (a person who signs in to a server has no login that gives it). The Secrets section shows such a vault as unlocked, locked or not available (a host with no store at all), and a locked one offers **Unlock**, which opens it in the first way that works:
+
+```toml
+[secrets.providers.system]
+provider = "system"
+unlock_with = "work:keyring-password"   # the secret keyring-password that the entry work gives, read when the store is locked
+```
+
+- with the secret another vault holds, when the entry's `unlock_with` names it as `entry:name` (above, the Bitwarden entry `work`);
+- with the password you typed the last time, kept as the form keeps any secret: this once, for the session, until {{ name }} closes or for a time. A store that stays unlocked after one unlock needs no more than this once;
+- by asking you for the password, in the form only the app and the host can read.
+
+A request for some other secret opens a locked vault the first two ways and never by asking, so an agent never makes a question appear for a password; a wrong password is refused in the store's words and kept nowhere. On Linux the password reaches `gnome-keyring` through `gnome-keyring-daemon --unlock`, which reads it on its standard input (the Secret Service's own `Unlock` has no place for a password, only a prompt the daemon shows itself); a daemon with a window of its own for it (KeePassXC, KWallet) is waited for instead and is given no password. The password is never written to a log or to {{ config_file }}.
 
 **Set up a vault** in the app: Secrets, Set up a vault, at the foot of its index (or, after the Store installs `bw`, it opens by itself) draws the provider's settings from the form the host describes. A setting that is a secret, such as Bitwarden's session key, is never a box to type in: you choose where it comes from, another setup or the form (you type it when {{ name }} asks, and the form that asks opens next), and what you choose is saved in {{ config_file }} as a reference, never as the secret.
 

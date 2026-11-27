@@ -1,0 +1,24 @@
+#!/bin/sh
+# Runs the program it is given (a person's host) inside a D-Bus session bus of its own, when the machine can give one:
+#
+#     ExecStart=/usr/libexec/canoa-session /opt/canoa/canoa serve --portal /run/canoa/%i ...
+#
+# Install it as /usr/libexec/canoa-session (root, mode 0755). A person's unit is a system unit with no login session behind it, so
+# nothing gives the host a bus, and the operating system's credential store (the Secret Service) is reached over the session bus. With
+# `dbus-run-session` (package `dbus-bin`) the host gets `DBUS_SESSION_BUS_ADDRESS` for a bus that lives and dies with it, and a Secret
+# Service daemon that is installed (`gnome-keyring`, which ships the file that makes the bus start it) is started on the first call,
+# with its collection locked, which the host then offers as a vault to unlock.
+#
+# Where there is no `dbus-run-session`, or a bus is already there, the program runs as it is: nothing changes. The exit status is the
+# program's, so `RestartForceExitStatus=75` still restarts the host when a page asks it to.
+set -eu
+
+[ $# -ge 1 ] || {
+    echo "usage: canoa-session PROGRAM [ARGUMENT...]" >&2
+    exit 2
+}
+
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+    exec dbus-run-session -- "$@"
+fi
+exec "$@"

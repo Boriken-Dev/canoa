@@ -2778,3 +2778,94 @@ fn the_contrast_check_is_a_setting_that_defaults_on() {
         sheet(true).contains("--accent: #9a5b1e") && sheet(false).contains("--accent: #9a5b1e")
     );
 }
+
+/// Runs `dist/canoa-session` with the words after it, under `path` as the PATH and with the bus the process has (or none).
+fn session(path: &str, bus: Option<&str>, words: &[&str]) -> std::process::Output {
+    let script = format!("{}/dist/canoa-session", env!("CARGO_MANIFEST_DIR"));
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .arg(script)
+        .args(words)
+        .env_clear()
+        .env("PATH", path);
+    if let Some(bus) = bus {
+        command.env("DBUS_SESSION_BUS_ADDRESS", bus);
+    }
+    command.output().unwrap()
+}
+
+/// A folder of this test's own with `programs` in it, each a script whose body is the text given, and the symbolic links to the
+/// system's `sh` that scripts run under.
+fn programs(name: &str, programs: &[(&str, &str)]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("canoa-session-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink("/bin/sh", dir.join("sh")).unwrap();
+    for (program, body) in programs {
+        let path = dir.join(program);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+    dir
+}
+
+const SHOW_BUS: &str = r#"printf '%s' "${DBUS_SESSION_BUS_ADDRESS:-none}""#;
+
+#[test]
+fn the_session_wrapper_gives_the_host_a_bus_where_the_machine_can_and_leaves_it_as_it_is_where_it_cannot()
+ {
+    // With `dbus-run-session` on the PATH and no bus yet, the host runs inside the one it makes.
+    let with = programs(
+        "with",
+        &[(
+            "dbus-run-session",
+            "[ \"$1\" = -- ] || exit 9\nshift\nDBUS_SESSION_BUS_ADDRESS=unix:path=/made-for-the-host exec \"$@\"",
+        )],
+    );
+    let path = with.to_string_lossy().into_owned();
+    let made = session(&path, None, &["sh", "-c", SHOW_BUS]);
+    assert_eq!(
+        String::from_utf8_lossy(&made.stdout),
+        "unix:path=/made-for-the-host"
+    );
+    // A bus that is already there is the host's, and no second one is made.
+    let kept = session(&path, Some("unix:path=/already"), &["sh", "-c", SHOW_BUS]);
+    assert_eq!(String::from_utf8_lossy(&kept.stdout), "unix:path=/already");
+    // Without it nothing changes: the program runs as it was started.
+    let without = programs("without", &[]);
+    let path = without.to_string_lossy().into_owned();
+    let plain = session(&path, None, &["sh", "-c", SHOW_BUS]);
+    assert_eq!(String::from_utf8_lossy(&plain.stdout), "none");
+    assert!(plain.status.success());
+    for dir in [with, without] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn the_session_wrapper_passes_the_programs_exit_status_on_so_a_requested_restart_still_restarts() {
+    let with = programs(
+        "status",
+        &[("dbus-run-session", "[ \"$1\" = -- ] && shift\nexec \"$@\"")],
+    );
+    let none = programs("status-none", &[]);
+    for dir in [&with, &none] {
+        let path = dir.to_string_lossy().into_owned();
+        assert_eq!(
+            session(&path, None, &["sh", "-c", "exit 75"]).status.code(),
+            Some(75)
+        );
+        assert_eq!(
+            session(&path, None, &["sh", "-c", "exit 0"]).status.code(),
+            Some(0)
+        );
+        // With no program there is nothing to run, which is a mistake in the unit and said so.
+        let none = session(&path, None, &[]);
+        assert_eq!(none.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&none.stderr).contains("usage"));
+    }
+    for dir in [with, none] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
