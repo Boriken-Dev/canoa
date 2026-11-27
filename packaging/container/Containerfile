@@ -31,7 +31,7 @@
 # wasm-bindgen build take the machine's own, and the site is architecture-independent. Build it on an x86-64 machine,
 # or with `--platform linux/amd64` under emulation, slowly.
 
-ARG BASE_IMAGE=docker.io/library/rust:1.89-bookworm@sha256:948f9b08a66e7fe01b03a98ef1c7568292e07ec2e4fe90d88c07bb14563c84ff
+ARG BASE_IMAGE=docker.io/library/rust:1.100-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
 ARG RUNTIME_IMAGE=docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
 
 # The image of the Flutter SDK named in tools/flutter.pin: the first ten digits of its FLUTTER_COMMIT (build.sh passes the

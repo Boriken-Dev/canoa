@@ -7,14 +7,18 @@
 # installed; its version column is the group that needs it.
 
 # Rust. The first rust line is the default toolchain: an exact stable, the newest the repository has been tested on.
-# The second is the minimum, Cargo.toml's rust-version.
+# The rows after it are the minimums: 1.89.0 is the workspace default `rust-version` (the libraries), which Cargo.toml's
+# `rust-version` must match; 1.94.0 is what `canoa-candle` and `canoa-whisper` declare (candle-core). The applications
+# (`canoa-host`, `canoa-ffi`, `canoa-launch`, `canoa-office`, `app/web_noise`, `app/web_whisper`) declare 1.100 and build
+# on the default row, which is therefore 1.100 or later.
 core rustup-init 1.29.2 windows-x64 00f139da614dced87d3c3d4121c43eebdac3c1bf8a5ee86b9d80dfd71c8d70fd https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-pc-windows-msvc/rustup-init.exe
 core rustup-init 1.29.2 windows-arm64 58005a321c5dcb9c4457c0a13bb5d6a56a5793efaef429004edaa1db33019b59 https://static.rust-lang.org/rustup/archive/1.29.2/aarch64-pc-windows-msvc/rustup-init.exe
 core rustup-init 1.29.2 linux-x64 5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4 https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init
 core rustup-init 1.29.2 linux-arm64 a9c168dbea81a84671c6b7a5c1795cb0eb699020110d107ddfca427bd797e697 https://static.rust-lang.org/rustup/archive/1.29.2/aarch64-unknown-linux-gnu/rustup-init
 core rustup-init 1.29.2 macos-arm64 f7c7e11eb2e07f006e532a8aaac77b32f4527d305ac386c0c633ca6133d35ca9 https://static.rust-lang.org/rustup/archive/1.29.2/aarch64-apple-darwin/rustup-init
 core rustup-init 1.29.2 macos-x64 b9610730ddeef52765723847866fd1e3540b2bf7d5ab0c324aa143a5edf25ba0 https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-apple-darwin/rustup-init
-core rust 1.98.1 any - -
+core rust 1.100.0 any - -
+core rust 1.94.0 any - -
 core rust 1.89.0 any - -
 core rust-component clippy any - -
 core rust-component rustfmt any - -

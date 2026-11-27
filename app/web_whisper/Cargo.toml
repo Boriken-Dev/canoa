@@ -2,7 +2,7 @@
 name = "canoa-whisper-web"
 version = "0.0.0-alpha.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100"
 license = "MPL-2.0"
 repository = "https://github.com/Boriken-Dev/canoa"
 description = "Whisper in the browser: canoa-candle's engine compiled to WebAssembly"

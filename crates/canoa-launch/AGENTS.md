@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-launch`: the portable Windows `CanoaUI.exe` and the packer that feeds it. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>; the release recipe is `docs/portable.md`.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). Two binaries and a library. `#![forbid(unsafe_code)]`. Depends on `sha2`, `zip` and `flate2`; on Windows `windows-permissions` (owner of a folder) and `win-msgbox` (a failed launch's message box).
+MSRV Rust 1.100. Version `0.0.0-alpha.0`, not published (`publish = false`). Two binaries and a library. `#![forbid(unsafe_code)]`. Depends on `sha2`, `zip` and `flate2`; on Windows `windows-permissions` (owner of a folder) and `win-msgbox` (a failed launch's message box).
 
 ## Programs
 

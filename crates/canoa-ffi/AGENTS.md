@@ -2,7 +2,7 @@
 
 Header-file-style reference for the `canoa-ffi` crate: the C ABI an application uses to run the Canoa host inside its own process, so it can be used without reading the source. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). A `cdylib` (`canoa_ffi.dll`, `libcanoa_ffi.so`) and an `rlib`. It depends on `canoa-host`, `clap`, `serde`, `serde_json`, `tracing`, `tracing-subscriber`, and `rustix` on Unix or `windows-sys` on Windows. It builds with `panic = "unwind"` and refuses to build otherwise.
+MSRV Rust 1.100. Version `0.0.0-alpha.0`, not published (`publish = false`). A `cdylib` (`canoa_ffi.dll`, `libcanoa_ffi.so`) and an `rlib`. It depends on `canoa-host`, `clap`, `serde`, `serde_json`, `tracing`, `tracing-subscriber`, and `rustix` on Unix or `windows-sys` on Windows. It builds with `panic = "unwind"` and refuses to build otherwise.
 
 | Feature | Adds | Default |
 | --- | --- | --- |

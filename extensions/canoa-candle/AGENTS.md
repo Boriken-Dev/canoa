@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-candle`: OpenAI's Whisper written in Rust over Hugging Face's Candle, for a Canoa host (the engine, and the `speech_provider` that transcribes with a model inside the host's own process), so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `candle-core`, `candle-nn`, `candle-transformers` 0.11 (the `whisper` module), `tokenizers` 0.23 (its regular expressions in Rust: feature `unstable_wasm`) and `serde_json`; with the default feature `host` also `canoa` (features `store`, `speech`), `coqui-acp-api`, `guatiao`, `guatiao-intake` and `rayon`. There is no C or C++ to build and nothing is fetched at build time.
+MSRV Rust 1.94 (`candle-core`). Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `candle-core`, `candle-nn`, `candle-transformers` 0.11 (the `whisper` module), `tokenizers` 0.23 (its regular expressions in Rust: feature `unstable_wasm`) and `serde_json`; with the default feature `host` also `canoa` (features `store`, `speech`), `coqui-acp-api`, `guatiao`, `guatiao-intake` and `rayon`. There is no C or C++ to build and nothing is fetched at build time.
 
 It is offered beside `canoa-whispercpp` (whisper.cpp): the person picks. What a host loads is `library` (below); the host names none of it. The models are the Whisper type's (`canoa-whisper`, whose `catalog` reads Hugging Face's listing of them, also in the web app); this crate has no Store type, catalog or model list of its own.
 
