@@ -5,7 +5,7 @@
 #
 #     canoa ALL=(root) NOPASSWD: /usr/libexec/canoa-instance
 #
-# and set the portal's `elevate = ["sudo", "-n"]` and `systemctl = "/usr/libexec/canoa-instance"`. The checks are here, in root's
+# and set the portal's `elevate = ["sudo", "-n"]` and `systemctl = "/usr/libexec/canoa-instance"` under `[instances.settings]`. The checks are here, in root's
 # own code, so a sudoers wildcard is never needed. NAME must match
 #
 # [A-Za-z_][A-Za-z0-9._-]{0,31}

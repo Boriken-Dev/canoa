@@ -15,6 +15,12 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::thread;
 
+use canoa::instance_controller::{
+    ControllerInfo, InstanceController, Link, LinkKind, Listed, Person, Reason, RemoveStorage,
+    Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
+};
+use coqui_acp_api::guatiao::Status as Code;
+use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_transport::Channel;
 use coqui_transport_pipe::{Listener, PipeName};
 
@@ -190,10 +196,12 @@ struct Hosts {
     introduced: Arc<Mutex<Vec<String>>>,
     /// How many `accept` requests are answered "not waiting" before one succeeds.
     refuse_accepts: usize,
+    /// What the hosts answer `activity` with: a host that does not know the request when it is null.
+    activity: Arc<Mutex<serde_json::Value>>,
 }
 
-impl Controller for Hosts {
-    fn start(&self, user: &str) -> io::Result<()> {
+impl Hosts {
+    fn start_host(&self, user: &str) -> io::Result<()> {
         if !valid_user(user) {
             return Err(io::Error::other("not a user"));
         }
@@ -211,6 +219,7 @@ impl Controller for Hosts {
         let entry = bind(home.join("entries").join("x.sock"));
         let control = bind(home.join("control.sock"));
         let (introduced, refuse) = (Arc::clone(&self.introduced), self.refuse_accepts);
+        let activity = Arc::clone(&self.activity);
         let name = user.to_owned();
         {
             let stop = Arc::clone(&stop);
@@ -244,6 +253,9 @@ impl Controller for Hosts {
                         Some("index") => {
                             serde_json::json!({"peer": STAND_IN_PEER, "method": "noise", "os": "linux",
                             "entries": [{"name": "x", "kind": "agent"}, {"name": "@control", "kind": "control"}]})
+                        }
+                        Some("activity") if !activity.lock().unwrap().is_null() => {
+                            activity.lock().unwrap().clone()
                         }
                         Some("accept") if refused < refuse => {
                             refused += 1;
@@ -295,7 +307,7 @@ impl Controller for Hosts {
         Ok(())
     }
 
-    fn stop(&self, user: &str) -> io::Result<()> {
+    fn stop_host(&self, user: &str) -> io::Result<()> {
         self.stops.fetch_add(1, Ordering::SeqCst);
         if let Some(stop) = self.running.lock().unwrap().remove(user) {
             stop.store(true, Ordering::SeqCst);
@@ -305,8 +317,75 @@ impl Controller for Hosts {
         Ok(())
     }
 
-    fn running(&self) -> io::Result<Vec<String>> {
-        Ok(self.running.lock().unwrap().keys().cloned().collect())
+    fn running_hosts(&self) -> Vec<String> {
+        self.running.lock().unwrap().keys().cloned().collect()
+    }
+}
+
+fn refused(error: &io::Error) -> ProviderError {
+    canoa::instance_controller::unavailable(error.to_string())
+}
+
+impl InstanceController for Hosts {
+    fn describe(&self) -> Result<ControllerInfo, ProviderError> {
+        Ok(ControllerInfo::new(
+            "stand-in",
+            vec![Storage::Persistent],
+            vec![LinkKind::Socket],
+        ))
+    }
+
+    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+        let user = request.person.name.as_str();
+        if !valid_user(user) {
+            return Err(canoa::instance_controller::bad_value("not a user"));
+        }
+        self.start_host(user).map_err(|error| refused(&error))?;
+        Ok(Started::at(Link::Socket {
+            dir: self.dir.join(user).to_string_lossy().into_owned(),
+            maker_uid: request.person.uid().unwrap_or(0),
+        }))
+    }
+
+    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+        self.stop_host(&request.name)
+            .map_err(|error| refused(&error))
+    }
+
+    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+        if !self.running_hosts().contains(&request.name) {
+            return Ok(Status::of(State::Absent));
+        }
+        let mut status = Status::of(State::Running);
+        status.link = Some(Link::Socket {
+            dir: self.dir.join(&request.name).to_string_lossy().into_owned(),
+            maker_uid: request
+                .person_key
+                .strip_prefix("uid:")
+                .and_then(|uid| uid.parse().ok())
+                .unwrap_or_else(mine),
+        });
+        Ok(status)
+    }
+
+    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+        Ok(self
+            .running_hosts()
+            .into_iter()
+            .map(|user| {
+                Listed::new(
+                    format!("name:{user}"),
+                    user,
+                    0,
+                    State::Running,
+                    StorageState::new(Storage::Persistent, true),
+                )
+            })
+            .collect())
+    }
+
+    fn remove_storage(&self, _request: RemoveStorage) -> Result<(), ProviderError> {
+        Err(canoa::instance_controller::unsupported("no storage"))
     }
 }
 
@@ -394,12 +473,12 @@ fn rig_policy<A: Accounts + 'static>(
         stops: AtomicUsize::new(0),
         introduced: Arc::new(Mutex::new(Vec::new())),
         refuse_accepts,
+        activity: Arc::new(Mutex::new(serde_json::Value::Null)),
     });
     let mut settings = Settings {
         socket: Some(sock.clone()),
         listen: Some("127.0.0.1:0".parse().unwrap()),
         site: Some(root.clone()),
-        socket_dir: dir.clone(),
         pair: Duration::from_secs(3),
         failure_floor: Duration::ZERO,
         slow: Duration::ZERO,
@@ -1436,6 +1515,66 @@ fn an_idle_host_is_stopped_and_comes_back_at_the_next_use_and_one_in_use_is_not(
 }
 
 #[test]
+fn a_host_that_says_it_is_busy_is_not_stopped_for_having_no_channel_and_one_that_says_it_is_idle_is()
+ {
+    let rig = rig(|settings| settings.idle = Duration::from_millis(300), 0);
+    let busy = serde_json::json!({"busy": true, "idle_ms": 0, "reasons": [{"kind": "terminal", "count": 1}]});
+    *rig.hosts.activity.lock().unwrap() = busy;
+    let cookie = signed_in(&rig, "canoatesta");
+    let origin = origin(&rig);
+    let mut socket = open_channel(&rig, "/portal/ws/entry/x", &cookie, &origin).unwrap();
+    assert_eq!(exchange(&mut socket, b"1"), "canoatesta/entry:1");
+    drop(socket);
+    thread::sleep(Duration::from_millis(2000));
+    assert_eq!(
+        rig.hosts.stops.load(Ordering::SeqCst),
+        0,
+        "a host with a terminal running was stopped for having no channel open"
+    );
+    // Idle, but not for as long as the portal waits: the host's own time counts.
+    *rig.hosts.activity.lock().unwrap() =
+        serde_json::json!({"busy": false, "idle_ms": 50, "reasons": []});
+    thread::sleep(Duration::from_millis(1200));
+    assert_eq!(rig.hosts.stops.load(Ordering::SeqCst), 0);
+    *rig.hosts.activity.lock().unwrap() =
+        serde_json::json!({"busy": false, "idle_ms": 60_000, "reasons": []});
+    let stopped = (0..60).any(|_| {
+        thread::sleep(Duration::from_millis(100));
+        rig.hosts.stops.load(Ordering::SeqCst) == 1
+    });
+    assert!(
+        stopped,
+        "a host that reports it has been idle was not stopped"
+    );
+}
+
+#[test]
+fn the_portal_reads_what_a_host_says_it_is_doing_and_nothing_when_it_cannot_say() {
+    let rig = rig(|_| {}, 0);
+    let cookie = signed_in(&rig, "canoatesta");
+    let origin = origin(&rig);
+    let _socket = open_channel(&rig, "/portal/ws/entry/x", &cookie, &origin).unwrap();
+    // A host that does not know the request answers with an error: no report.
+    assert_eq!(rig.inner.instances.activity("canoatesta"), None);
+    *rig.hosts.activity.lock().unwrap() = serde_json::json!({
+        "busy": true, "idle_ms": 0,
+        "reasons": [{"kind": "turn", "count": 1, "detail": "Claude"}]
+    });
+    let report = rig
+        .inner
+        .instances
+        .activity("canoatesta")
+        .expect("a report");
+    assert!(report.busy);
+    assert_eq!(report.reasons[0], {
+        let mut reason = Reason::new("turn", 1);
+        reason.detail = Some("Claude".to_owned());
+        reason
+    });
+    assert_eq!(rig.inner.instances.activity("nobody"), None);
+}
+
+#[test]
 fn the_unit_controller_takes_no_name_a_unit_is_not_made_of() {
     let systemd = Systemd {
         systemctl: PathBuf::from("/nonexistent/systemctl"),
@@ -1444,17 +1583,90 @@ fn the_unit_controller_takes_no_name_a_unit_is_not_made_of() {
         ..Systemd::new()
     };
     for bad in ["", "a b", "a@b", "../x", "a/b", "-x", "a\nb", "1000", "0"] {
-        let error = systemd.start(bad).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+        let error = systemd.start(start_of(bad, 1001)).unwrap_err();
+        assert_eq!(error.status, Code::GUATIAO_ERR_BAD_VALUE, "{bad:?}");
         assert_eq!(
-            systemd.stop(bad).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
+            systemd
+                .stop(Stop::of("uid:1001", bad, 1001))
+                .unwrap_err()
+                .status,
+            Code::GUATIAO_ERR_BAD_VALUE
         );
     }
     assert_ne!(
-        systemd.start("canoatesta").unwrap_err().kind(),
-        io::ErrorKind::InvalidInput
+        systemd
+            .start(start_of("canoatesta", 1001))
+            .unwrap_err()
+            .status,
+        Code::GUATIAO_ERR_BAD_VALUE
     );
+}
+
+fn start_of(name: &str, uid: u32) -> Start {
+    Start::new(Person::new(format!("uid:{uid}"), name, uid))
+}
+
+#[test]
+fn the_unit_controller_runs_a_host_for_the_persons_own_account_and_says_where_and_who() {
+    let dir = std::env::temp_dir().join(format!("canoa-portal-link-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("systemctl");
+    std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let systemd = Systemd {
+        systemctl: script,
+        socket_dir: PathBuf::from("/run/canoa"),
+        ..Systemd::new()
+    };
+    assert_eq!(systemd.describe().unwrap().problem(), None);
+    let started = systemd.start(start_of("canoatesta", 1001)).unwrap();
+    assert_eq!(
+        started.link,
+        Link::Socket {
+            dir: "/run/canoa/canoatesta".to_owned(),
+            maker_uid: 1001
+        },
+        "the sockets are the person's own folder's, made by the person's account"
+    );
+    // What a person's own account does not have is refused, and says which.
+    let mut instance_store = start_of("canoatesta", 1001);
+    instance_store.storage = Storage::Instance;
+    assert_eq!(
+        systemd.start(instance_store).unwrap_err().status,
+        Code::GUATIAO_ERR_UNSUPPORTED
+    );
+    let mut mapped = start_of("canoatesta", 1001);
+    mapped.id_map = Some(canoa::instance_controller::IdMap::new(
+        0,
+        2_000_000_000,
+        65536,
+    ));
+    assert_eq!(
+        systemd.start(mapped).unwrap_err().status,
+        Code::GUATIAO_ERR_UNSUPPORTED
+    );
+    // A person with no account id on the sign-in has no unit to run as.
+    let nameless = Start::new(Person::new("name:canoatesta", "canoatesta", 1));
+    assert_eq!(
+        systemd.start(nameless).unwrap_err().status,
+        Code::GUATIAO_ERR_BAD_VALUE
+    );
+    assert_eq!(
+        systemd
+            .remove_storage(RemoveStorage::of("uid:1001", "canoatesta", 1001))
+            .unwrap_err()
+            .status,
+        Code::GUATIAO_ERR_UNSUPPORTED
+    );
+    let bad_unit = Systemd {
+        unit: "canoa.service".to_owned(),
+        ..Systemd::new()
+    };
+    assert!(
+        bad_unit.describe().is_err(),
+        "a unit with no {{user}} is refused"
+    );
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -1470,11 +1682,19 @@ fn start_and_stop_never_wait_for_a_password() {
         unit: "canoa@{user}.service".to_owned(),
         ..Systemd::new()
     };
-    systemd.start("canoatesta").unwrap();
+    systemd.start(start_of("canoatesta", 1001)).unwrap();
     let said = std::fs::read_to_string(dir.join("systemctl.said")).unwrap();
     assert_eq!(
         said.trim(),
         "start --no-ask-password canoa@canoatesta.service"
+    );
+    systemd
+        .stop(Stop::of("uid:1001", "canoatesta", 1001))
+        .unwrap();
+    let said = std::fs::read_to_string(dir.join("systemctl.said")).unwrap();
+    assert_eq!(
+        said.trim(),
+        "stop --no-ask-password canoa@canoatesta.service"
     );
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1496,7 +1716,15 @@ fn the_running_hosts_are_the_users_named_in_the_units_systemctl_lists() {
         list: script,
         ..Systemd::new()
     };
-    assert_eq!(systemd.running().unwrap(), ["canoatesta"]);
+    let listed = systemd.list().unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|each| each.name.as_str())
+            .collect::<Vec<_>>(),
+        ["canoatesta"]
+    );
+    assert!(listed.iter().all(|each| each.state == State::Running));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1672,8 +1900,9 @@ fn a_call_to_systemctl_that_never_ends_is_ended() {
         ..Systemd::new()
     };
     let started = std::time::Instant::now();
-    let error = systemd.start("canoatesta").unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    let error = systemd.start(start_of("canoatesta", 1001)).unwrap_err();
+    assert_eq!(error.status, Code::GUATIAO_ERR_GONE);
+    assert!(error.message().contains("too long"), "{}", error.message());
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "{:?}",
@@ -1705,7 +1934,6 @@ fn a_portal_that_starts_again_adopts_the_hosts_already_running_and_stops_them_wh
         socket: Some(base.join("front").join("second.sock")),
         listen: None,
         site: Some(first.root.clone()),
-        socket_dir: first.dir.clone(),
         idle: Duration::from_millis(400),
         failure_floor: Duration::ZERO,
         ..Settings::default()

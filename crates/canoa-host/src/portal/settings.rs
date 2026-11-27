@@ -74,6 +74,29 @@ impl MatcherRule {
     }
 }
 
+/// `[instances]`: the provider of the `instance_controller` kind that starts and stops each person's host, and its own settings.
+/// `system` is built in; any other comes from `library`, which the portal loads under the rules of an authenticator's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InstanceSettings {
+    /// `controller`: the provider's id; `system` runs each host as the person's account through systemd.
+    pub controller: String,
+    /// `library`: the Guatiao library that provides a controller that is not built in.
+    pub library: Option<PathBuf>,
+    /// `settings`: the provider's own keys, checked against its schema when the portal binds.
+    pub settings: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Default for InstanceSettings {
+    fn default() -> Self {
+        Self {
+            controller: "system".to_owned(),
+            library: None,
+            settings: serde_json::Map::new(),
+        }
+    }
+}
+
 /// How the portal runs. `Settings::default()` is what runs with no file; each field is the file's key of the same name
 /// (a duration as `NAME_seconds`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,14 +123,8 @@ pub struct Settings {
     /// `adjust_contrast`: move the accent of the pages' buttons and links, and the text of their notices, until each holds a
     /// contrast of 4.5 where it is read (the default). Off, the colours of the app's default look are used as given.
     pub adjust_contrast: bool,
-    /// `socket_dir`: where each user's host keeps its sockets, `DIR/USER`.
-    pub socket_dir: PathBuf,
-    /// `unit`: the template unit of a user's host, `{user}` standing for the account.
-    pub unit: String,
-    /// `systemctl`: the program that starts and stops it.
-    pub systemctl: PathBuf,
-    /// `elevate`: a command put before `systemctl` to start and stop, for a machine with no polkit rule.
-    pub elevate: Vec<String>,
+    /// `[instances]`: what starts and stops each person's host.
+    pub instances: InstanceSettings,
     /// `pam_service`: the PAM service that checks a password.
     pub pam_service: String,
     /// `min_uid`: the lowest user id that may sign in. Root never may.
@@ -223,10 +240,7 @@ impl Default for Settings {
             brand: None,
             base_path: "/".to_owned(),
             adjust_contrast: true,
-            socket_dir: PathBuf::from("/run/canoa"),
-            unit: "canoa@{user}.service".to_owned(),
-            systemctl: PathBuf::from("systemctl"),
-            elevate: Vec::new(),
+            instances: InstanceSettings::default(),
             pam_service: "canoa".to_owned(),
             min_uid: 1000,
             groups: Vec::new(),
@@ -275,6 +289,14 @@ impl Default for Settings {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawInstances {
+    controller: Option<String>,
+    library: Option<PathBuf>,
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawEntry {
     provider: String,
     library: Option<PathBuf>,
@@ -309,10 +331,7 @@ struct Raw {
     brand: Option<PathBuf>,
     base_path: Option<String>,
     adjust_contrast: Option<bool>,
-    socket_dir: Option<PathBuf>,
-    unit: Option<String>,
-    systemctl: Option<PathBuf>,
-    elevate: Option<Vec<String>>,
+    instances: Option<RawInstances>,
     pam_service: Option<String>,
     min_uid: Option<u32>,
     groups: Option<Vec<String>>,
@@ -395,16 +414,15 @@ impl Settings {
             settings.base_path = super::mount::normalise(&path)?;
         }
         settings.adjust_contrast = raw.adjust_contrast.unwrap_or(settings.adjust_contrast);
-        if let Some(value) = raw.socket_dir {
-            settings.socket_dir = value;
+        if let Some(instances) = raw.instances {
+            settings.instances = InstanceSettings {
+                controller: instances
+                    .controller
+                    .unwrap_or(settings.instances.controller),
+                library: instances.library,
+                settings: instances.settings.unwrap_or_default(),
+            };
         }
-        if let Some(value) = raw.unit {
-            settings.unit = value;
-        }
-        if let Some(value) = raw.systemctl {
-            settings.systemctl = value;
-        }
-        settings.elevate = raw.elevate.unwrap_or(settings.elevate);
         if let Some(value) = raw.pam_service {
             settings.pam_service = value;
         }
@@ -539,8 +557,16 @@ impl Settings {
         {
             return Err("socket: an absolute path".to_owned());
         }
-        if !self.unit.contains("{user}") {
-            return Err("unit: needs {user}".to_owned());
+        if self.instances.controller.is_empty() {
+            return Err("instances: `controller` names a provider".to_owned());
+        }
+        if self
+            .instances
+            .library
+            .as_ref()
+            .is_some_and(|library| !library.is_absolute())
+        {
+            return Err("instances: `library` is an absolute path".to_owned());
         }
         if self.pam_service.is_empty() || self.pam_service.contains('/') {
             return Err("pam_service: a service name".to_owned());
@@ -551,9 +577,6 @@ impl Settings {
             .is_some_and(|brand| !brand.is_absolute())
         {
             return Err("brand: an absolute path".to_owned());
-        }
-        if !self.socket_dir.is_absolute() {
-            return Err("socket_dir: an absolute path".to_owned());
         }
         if self.authenticators.is_empty() {
             return Err("authenticators: name at least one provider".to_owned());
@@ -703,7 +726,16 @@ fn literal_secret(config: &serde_json::Map<String, serde_json::Value>) -> Option
 }
 
 impl Settings {
-    /// Refuses a root helper (`systemctl` when it is `canoa-instance`) whose `MIN_UID` or `ALLOWED_GROUPS` is not this
+    /// The program the system controller starts units with: `systemctl` of `[instances.settings]`, or `systemctl`.
+    fn helper(&self) -> PathBuf {
+        self.instances
+            .settings
+            .get("systemctl")
+            .and_then(serde_json::Value::as_str)
+            .map_or_else(|| PathBuf::from("systemctl"), PathBuf::from)
+    }
+
+    /// Refuses a root helper (`systemctl` of `[instances.settings]` when it is `canoa-instance`) whose `MIN_UID` or `ALLOWED_GROUPS` is not this
     /// portal's `min_uid` or `groups`: the helper is root's own copy, which the portal cannot write, and the two must say the
     /// same. A helper that cannot be read, or is another program, is not checked.
     ///
@@ -711,10 +743,11 @@ impl Settings {
     ///
     /// A message naming the setting and the helper's value.
     pub fn check_helper(&self) -> Result<(), String> {
-        if self.systemctl.file_name().and_then(|name| name.to_str()) != Some("canoa-instance") {
+        let helper = self.helper();
+        if helper.file_name().and_then(|name| name.to_str()) != Some("canoa-instance") {
             return Ok(());
         }
-        let Ok(text) = std::fs::read_to_string(&self.systemctl) else {
+        let Ok(text) = std::fs::read_to_string(&helper) else {
             return Ok(());
         };
         let value = |name: &str| {
@@ -728,7 +761,7 @@ impl Settings {
             return Err(format!(
                 "min_uid: {} here, {min} in {}: root's copy and this one must say the same",
                 self.min_uid,
-                self.systemctl.display()
+                helper.display()
             ));
         }
         if let Some(allowed) = value("ALLOWED_GROUPS") {
@@ -739,7 +772,7 @@ impl Settings {
             if theirs != ours {
                 return Err(format!(
                     "groups: {ours:?} here, {theirs:?} in {}: root's copy and this one must say the same",
-                    self.systemctl.display()
+                    helper.display()
                 ));
             }
         }
@@ -791,8 +824,16 @@ mod tests {
             "#!/bin/sh\nMIN_UID=1000\nPREFIX=canoa\nALLOWED_GROUPS=\"b a\"\n",
         )
         .unwrap();
+        let named = |path: &std::path::Path| {
+            let mut instances = super::InstanceSettings::default();
+            instances.settings.insert(
+                "systemctl".to_owned(),
+                path.to_string_lossy().into_owned().into(),
+            );
+            instances
+        };
         let mut settings = Settings {
-            systemctl: helper.clone(),
+            instances: named(&helper),
             min_uid: 1000,
             groups: vec!["a".to_owned(), "b".to_owned()],
             ..Settings::default()
@@ -803,7 +844,7 @@ mod tests {
         settings.min_uid = 1000;
         settings.groups = vec!["a".to_owned()];
         assert!(settings.check_helper().unwrap_err().starts_with("groups"));
-        settings.systemctl = dir.join("systemctl");
+        settings.instances = named(&dir.join("systemctl"));
         settings.check_helper().unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -824,6 +865,24 @@ mod tests {
         assert_eq!(settings.max_hosts, 3);
         assert_eq!(settings.max_failures_per_pair, 3);
         assert!(settings.socket.is_some());
+    }
+
+    #[test]
+    fn the_instance_controller_is_the_systems_unless_the_file_names_another_and_keeps_its_own_settings()
+     {
+        let defaults = Settings::default().instances;
+        assert_eq!(defaults.controller, "system");
+        assert!(defaults.library.is_none() && defaults.settings.is_empty());
+        let settings = Settings::from_toml(
+            "[instances]\ncontroller = \"other\"\nlibrary = \"/opt/other.so\"\n[instances.settings]\nunit = \"canoa@{user}.service\"\nelevate = [\"sudo\", \"-n\"]",
+        )
+        .unwrap();
+        assert_eq!(settings.instances.controller, "other");
+        assert_eq!(
+            settings.instances.library.as_deref(),
+            Some(std::path::Path::new("/opt/other.so"))
+        );
+        assert_eq!(settings.instances.settings["unit"], "canoa@{user}.service");
     }
 
     #[test]
@@ -914,7 +973,13 @@ mod tests {
             "max_passkey_ceremonies = 0",
             "max_hosts = 0",
             "max_failures_per_pair = 0",
-            "unit = \"canoa.service\"",
+            "[instances]\ncontroller = \"\"",
+            "[instances]\nlibrary = \"relative.so\"",
+            "[instances]\nunit = \"canoa.service\"",
+            "unit = \"canoa@{user}.service\"",
+            "socket_dir = \"/run/canoa\"",
+            "systemctl = \"systemctl\"",
+            "elevate = []",
             "pam_service = \"../x\"",
             "idle_seconds = 0",
             "matcher_directory = \"x\"",

@@ -1,6 +1,11 @@
-//! One host per user: started when a user signs in and uses it, stopped when nobody has for a while.
+//! One host per user: started when a user signs in and uses it, stopped when nobody has for a while and the host itself says it is
+//! idle.
 //!
-//! Each user's host has a state of its own, and no lock is held across a call to the system or a socket for longer than that
+//! What starts and stops a host is a provider of the `instance_controller` kind (`canoa::instance_controller`): the portal asks it
+//! for the person's instance and is told where to reach it. [`Systemd`] is the provider that runs the host as the person's own
+//! account through systemd.
+//!
+//! Each user's host has a state of its own, and no lock is held across a call to a controller or a socket for longer than that
 //! user's own start or stop: one user's slow host never delays another's.
 
 use alloc::sync::Arc;
@@ -14,47 +19,91 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
+use canoa::instance_controller::{
+    Activity, ControllerInfo, InstanceController, Link, LinkKind, Listed, Person, RemoveStorage,
+    Start, Started, State, Status, StatusOf, Stop, Storage, StorageState, bad_value, unavailable,
+    unsupported,
+};
+use coqui_acp_api::guatiao::library::ProviderError;
+use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status as Code, ToValue};
 use coqui_transport_pipe::{PipeName, ReadTimeout, Stream, WriteTimeout};
 
 use super::signin::valid_user;
-use crate::portal_link::{INTRODUCTION, entry_socket};
+use crate::portal_link::{CONTROL, INTRODUCTION, entry_socket};
 use crate::spawn::{Command, Stdio};
 
 /// The longest answer the introduction socket is read for.
-const MAX_ANSWER: usize = 64 * 1024;
+const MAX_ANSWER: usize = canoa::instance_controller::MAX_ACTIVITY_BYTES;
 /// How long a started host is asked again for its socket.
 const POLL: Duration = Duration::from_millis(100);
 /// How long one request to the introduction socket may take in all, however its answer arrives.
 const CALL_TIME: Duration = Duration::from_secs(5);
 
-/// Starts and stops one user's host. The portal calls it with names `valid_user` took, and a controller refuses any other.
-pub trait Controller: Send + Sync {
-    /// Starts the host of `user`; ends well when it already runs.
-    ///
-    /// # Errors
-    ///
-    /// When the user's host could not be started.
-    fn start(&self, user: &str) -> io::Result<()>;
-    /// Stops the host of `user`.
-    ///
-    /// # Errors
-    ///
-    /// When it could not be stopped.
-    fn stop(&self, user: &str) -> io::Result<()>;
-    /// The users whose host runs now.
-    ///
-    /// # Errors
-    ///
-    /// When the system could not say.
-    fn running(&self) -> io::Result<Vec<String>>;
+/// The provider id of the controller that runs a host as the person's own account through systemd.
+pub const SYSTEM: &str = "system";
+
+fn default_socket_dir() -> String {
+    "/run/canoa".to_owned()
+}
+
+fn default_unit() -> String {
+    "canoa@{user}.service".to_owned()
+}
+
+fn default_systemctl() -> String {
+    "systemctl".to_owned()
+}
+
+const fn default_timeout() -> u64 {
+    60
+}
+
+/// What the `system` controller is configured with (`[instances.settings]` of the portal's file).
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct SystemSettings {
+    /// Where each user's host keeps its sockets, `DIR/USER`: an absolute path.
+    #[map(default = default_socket_dir())]
+    pub socket_dir: String,
+    /// The unit of a user's host, `{user}` standing for the account.
+    #[map(default = default_unit())]
+    pub unit: String,
+    /// The program that starts and stops it.
+    #[map(default = default_systemctl())]
+    pub systemctl: String,
+    /// A command put before `systemctl` to start and stop, for a machine with no polkit rule.
+    #[map(default)]
+    pub elevate: Vec<String>,
+    /// The program that lists and asks after units, which needs no privilege: `systemctl` unless a helper stands in for it.
+    pub list: Option<String>,
+    /// How long a call to `systemctl` may take before it is ended.
+    #[map(default = default_timeout())]
+    pub timeout_seconds: u64,
+}
+
+impl Default for SystemSettings {
+    fn default() -> Self {
+        Self {
+            socket_dir: default_socket_dir(),
+            unit: default_unit(),
+            systemctl: default_systemctl(),
+            elevate: Vec::new(),
+            list: None,
+            timeout_seconds: default_timeout(),
+        }
+    }
 }
 
 /// systemd's template unit, `canoa@USER.service`, started and stopped with `systemctl`. The portal runs as a service user with
 /// no rights of its own, so `start` and `stop` are what a polkit rule or a root helper allows it for those units and nothing
 /// more (`elevate` puts a command, such as `sudo -n`, before `systemctl`; `systemctl` may then be the helper, which takes
-/// the same words).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// the same words). The host runs as the person's account, in `socket_dir/USER`, so the sockets in it are the person's.
+#[derive(Clone, Debug, PartialEq, Eq, Provider)]
+#[provider(InstanceController, id = "system", config = SystemSettings, crate = ::coqui_acp_api::guatiao)]
 pub struct Systemd {
+    /// Where each user's host keeps its sockets, `DIR/USER`.
+    pub socket_dir: PathBuf,
     /// The `systemctl` program.
     pub systemctl: PathBuf,
     /// A command put before `systemctl` for `start` and `stop`; listing runs without it, and without `systemctl` being the
@@ -68,17 +117,27 @@ pub struct Systemd {
     pub timeout: Duration,
 }
 
+impl From<SystemSettings> for Systemd {
+    fn from(settings: SystemSettings) -> Self {
+        let systemctl = PathBuf::from(&settings.systemctl);
+        Self {
+            socket_dir: PathBuf::from(settings.socket_dir),
+            list: settings
+                .list
+                .map_or_else(|| PathBuf::from("systemctl"), PathBuf::from),
+            systemctl,
+            elevate: settings.elevate.into_iter().map(OsString::from).collect(),
+            unit: settings.unit,
+            timeout: Duration::from_secs(settings.timeout_seconds),
+        }
+    }
+}
+
 impl Systemd {
-    /// `systemctl` and the unit `canoa@{user}.service`.
+    /// `systemctl` and the unit `canoa@{user}.service`, with sockets in `/run/canoa`.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            systemctl: PathBuf::from("systemctl"),
-            elevate: Vec::new(),
-            unit: "canoa@{user}.service".to_owned(),
-            list: PathBuf::from("systemctl"),
-            timeout: Duration::from_secs(60),
-        }
+        Self::from(SystemSettings::default())
     }
 
     /// Runs `command` for at most `timeout`: its output, or an error after ending it.
@@ -139,23 +198,8 @@ impl Systemd {
             String::from_utf8_lossy(&stderr).trim()
         )))
     }
-}
 
-impl Default for Systemd {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Controller for Systemd {
-    fn start(&self, user: &str) -> io::Result<()> {
-        self.run("start", &self.unit_of(user)?)
-    }
-
-    fn stop(&self, user: &str) -> io::Result<()> {
-        self.run("stop", &self.unit_of(user)?)
-    }
-
+    /// The users whose unit is active now.
     fn running(&self) -> io::Result<Vec<String>> {
         let pattern = self.unit.replace("{user}", "*");
         let mut command = Command::new(&self.list);
@@ -177,11 +221,168 @@ impl Controller for Systemd {
             })
             .collect())
     }
+
+    /// What `systemctl is-active` says of `unit`.
+    fn activity_of(&self, unit: &str) -> io::Result<String> {
+        let mut command = Command::new(&self.list);
+        command
+            .args(["is-active", unit])
+            .env("PATH", "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+            .stdin(Stdio::Null)
+            .stdout(Stdio::Piped)
+            .stderr(Stdio::Null);
+        let (_, stdout, _) = self.output(&mut command)?;
+        Ok(String::from_utf8_lossy(&stdout).trim().to_owned())
+    }
+
+    /// The account that owns the person's socket folder, which the unit makes for the account it runs the host as.
+    fn owner_of(&self, user: &str) -> Option<u32> {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(self.socket_dir.join(user))
+            .ok()
+            .map(|meta| meta.uid())
+    }
+
+    fn link_of(&self, user: &str, uid: u32) -> Link {
+        Link::Socket {
+            dir: self.socket_dir.join(user).to_string_lossy().into_owned(),
+            maker_uid: uid,
+        }
+    }
 }
 
-/// Connects to `path`, a socket the portal dials for a person whose user id is `uid`, and says it only when the system says the
-/// process that made the socket runs as that user. The person's own folder holds the path and so can make a link in it to
-/// another person's socket; whoever is there is that other person's host, and is turned away here.
+impl Default for Systemd {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A call's failure as the kind says it: a name no unit is made of is the caller's, anything else is the system's.
+fn failed(error: &io::Error) -> ProviderError {
+    match error.kind() {
+        io::ErrorKind::InvalidInput => bad_value(error.to_string()),
+        _ => unavailable(error.to_string()),
+    }
+}
+
+impl InstanceController for Systemd {
+    fn describe(&self) -> Result<ControllerInfo, ProviderError> {
+        if !self.unit.contains("{user}") {
+            return Err(bad_value("unit: needs {user}"));
+        }
+        if !self.socket_dir.is_absolute() {
+            return Err(bad_value("socket_dir: an absolute path"));
+        }
+        let mut info =
+            ControllerInfo::new("systemd", vec![Storage::Persistent], vec![LinkKind::Socket]);
+        info.detail = Some(
+            "Runs each host as the person's own account, in a unit of the machine's service manager; their home is the account's."
+                .to_owned(),
+        );
+        Ok(info)
+    }
+
+    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+        if request.storage != Storage::Persistent {
+            return Err(unsupported(
+                "the system controller has no instance store: a person's files are their account's",
+            ));
+        }
+        if request.id_map.is_some() {
+            return Err(unsupported(
+                "the system controller maps no ids: the host runs as the person's own account",
+            ));
+        }
+        let uid = request.person.uid().ok_or_else(|| {
+            bad_value(
+                "the system controller needs the person's account id, a key of the form uid:N",
+            )
+        })?;
+        let unit = self
+            .unit_of(&request.person.name)
+            .map_err(|error| failed(&error))?;
+        self.run("start", &unit).map_err(|error| failed(&error))?;
+        Ok(Started::at(self.link_of(&request.person.name, uid)))
+    }
+
+    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+        let unit = self
+            .unit_of(&request.name)
+            .map_err(|error| failed(&error))?;
+        self.run("stop", &unit).map_err(|error| failed(&error))
+    }
+
+    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+        let unit = self
+            .unit_of(&request.name)
+            .map_err(|error| failed(&error))?;
+        let said = self.activity_of(&unit).map_err(|error| failed(&error))?;
+        let state = match said.as_str() {
+            "active" | "reloading" => State::Running,
+            "activating" => State::Starting,
+            "deactivating" => State::Stopping,
+            "failed" => State::Failed,
+            _ => State::Absent,
+        };
+        let mut status = Status::of(state);
+        if state == State::Running
+            && let Some(uid) = request
+                .person_key
+                .strip_prefix("uid:")
+                .and_then(|uid| uid.parse().ok())
+                .or_else(|| self.owner_of(&request.name))
+        {
+            status.link = Some(self.link_of(&request.name, uid));
+        }
+        status.storage = Some(StorageState::new(Storage::Persistent, true));
+        Ok(status)
+    }
+
+    /// The units running now. A unit says only its user's name: the key is `name:NAME` and the slot 0.
+    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+        let users = self.running().map_err(|error| failed(&error))?;
+        Ok(users
+            .into_iter()
+            .map(|user| {
+                Listed::new(
+                    format!("name:{user}"),
+                    user,
+                    0,
+                    State::Running,
+                    StorageState::new(Storage::Persistent, true),
+                )
+            })
+            .collect())
+    }
+
+    fn remove_storage(&self, _request: RemoveStorage) -> Result<(), ProviderError> {
+        Err(unsupported(
+            "a person's home is their account's: the system controller removes no storage",
+        ))
+    }
+}
+
+/// A provider's error as the portal's own: what a caller of an instance reads, and the kind of failure.
+fn io_error(error: &ProviderError) -> io::Error {
+    let kind = if error.status == Code::GUATIAO_ERR_BAD_VALUE {
+        io::ErrorKind::InvalidInput
+    } else if error.status == Code::GUATIAO_ERR_UNSUPPORTED {
+        io::ErrorKind::Unsupported
+    } else if error.status == Code::GUATIAO_ERR_GONE {
+        io::ErrorKind::ConnectionRefused
+    } else {
+        io::ErrorKind::Other
+    };
+    let message = match error.message() {
+        "" => "the instance controller refused",
+        words => words,
+    };
+    io::Error::new(kind, message.to_owned())
+}
+
+/// Connects to `path`, a socket the portal dials for a person whose host the system says is made by user id `uid`, and says it
+/// only when the process that made the socket runs as that user. The person's own folder holds the path and so can make a link
+/// in it to another person's socket; whoever is there is that other person's host, and is turned away here.
 ///
 /// # Errors
 ///
@@ -209,14 +410,17 @@ struct Slot {
     /// Whether the host is up, as far as the portal knows: counted against `max_hosts`.
     up: AtomicBool,
     last: Mutex<Option<Instant>>,
+    /// Where the host is reached, from the last start or the controller's word.
+    link: Mutex<Option<Link>>,
+    /// The person's key and slot, as the controller knows them.
+    who: Mutex<Option<(String, u32)>>,
     /// Held while this user's host is started or stopped, and nowhere else.
     op: Mutex<()>,
 }
 
 /// What the portal knows of each user's host: who is using it, and since when nobody has.
 pub struct Instances {
-    controller: Arc<dyn Controller>,
-    dir: PathBuf,
+    controller: Arc<dyn InstanceController>,
     idle: Duration,
     start_wait: Duration,
     max_relays: usize,
@@ -255,13 +459,18 @@ impl Drop for Lease {
     }
 }
 
+/// What the portal knows of the person: the key their account id makes, the name the sign-in gave and, until the portal keeps a
+/// ledger of people, the account id as their slot.
+fn person_of(user: &str, uid: u32) -> Person {
+    Person::new(format!("uid:{uid}"), user, uid)
+}
+
 impl Instances {
-    /// Hosts started by `controller` whose sockets are under `dir/USER`, stopped after `idle` with nobody using them, given
-    /// `start_wait` to start, at most `max_relays` open for a user and `max_hosts` running.
+    /// Hosts started by `controller`, stopped after `idle` with nobody using them (and the host not busy), given `start_wait` to
+    /// start, at most `max_relays` open for a user and `max_hosts` running.
     #[must_use]
     pub fn new(
-        controller: Arc<dyn Controller>,
-        dir: impl Into<PathBuf>,
+        controller: Arc<dyn InstanceController>,
         idle: Duration,
         start_wait: Duration,
         max_relays: usize,
@@ -269,7 +478,6 @@ impl Instances {
     ) -> Arc<Self> {
         Arc::new(Self {
             controller,
-            dir: dir.into(),
             idle,
             start_wait,
             max_relays,
@@ -279,16 +487,45 @@ impl Instances {
         })
     }
 
-    /// The directory of `user`'s sockets.
-    #[must_use]
-    pub fn dir_of(&self, user: &str) -> PathBuf {
-        self.dir.join(user)
+    /// The sockets of `user`'s host: the folder the controller said it keeps them in, and the user id the system says made them.
+    /// An error for a host the portal has not reached yet, and for one reached another way than by sockets.
+    ///
+    /// # Errors
+    ///
+    /// When no link of `user`'s host is known, or it is not a folder of sockets.
+    pub fn sockets(&self, user: &str) -> io::Result<(PathBuf, u32)> {
+        let link = lock(&self.slot(user).link).clone();
+        match link {
+            Some(Link::Socket { dir, maker_uid }) => Ok((PathBuf::from(dir), maker_uid)),
+            Some(_) => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "this host is not reached through sockets",
+            )),
+            None => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no link to this host is known",
+            )),
+        }
     }
 
-    /// The socket of `user`'s entry `name`.
-    #[must_use]
-    pub fn entry_socket(&self, user: &str, name: &str) -> PathBuf {
-        entry_socket(&self.dir_of(user), name)
+    /// The socket of `user`'s entry `name`, and the user id that must have made it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Instances::sockets`].
+    pub fn entry_socket(&self, user: &str, name: &str) -> io::Result<(PathBuf, u32)> {
+        self.sockets(user)
+            .map(|(dir, uid)| (entry_socket(&dir, name), uid))
+    }
+
+    /// The control channel's socket of `user`'s host, and the user id that must have made it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Instances::sockets`].
+    pub fn control_socket(&self, user: &str) -> io::Result<(PathBuf, u32)> {
+        self.sockets(user)
+            .map(|(dir, uid)| (dir.join(CONTROL), uid))
     }
 
     fn slot(&self, user: &str) -> Arc<Slot> {
@@ -298,13 +535,17 @@ impl Instances {
 
     /// The hosts that already run are counted as used just now, so a portal that started again stops them in time.
     pub fn adopt(&self) {
-        let Ok(users) = self.controller.running() else {
+        let Ok(listed) = self.controller.list() else {
             return;
         };
-        for user in users {
-            let slot = self.slot(&user);
+        for each in listed {
+            if each.state != State::Running || !valid_user(&each.name) {
+                continue;
+            }
+            let slot = self.slot(&each.name);
             self.mark_up(&slot);
-            *slot.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+            *lock(&slot.who) = Some((each.person_key, each.slot));
+            *lock(&slot.last) = Some(Instant::now());
         }
     }
 
@@ -349,26 +590,43 @@ impl Instances {
 
     /// Counts a use of `user`'s host that is over in a moment, so that it is not stopped for being idle yet.
     pub fn touch(&self, user: &str) {
-        *self
-            .slot(user)
-            .last
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        *lock(&self.slot(user).last) = Some(Instant::now());
+    }
+
+    /// Where `user`'s host is, from what the portal last learned or else from the controller; `None` when it runs nowhere known.
+    fn known_link(&self, user: &str, slot: &Slot) -> Option<Link> {
+        if let Some(link) = lock(&slot.link).clone() {
+            return Some(link);
+        }
+        let (key, number) = lock(&slot.who)
+            .clone()
+            .unwrap_or_else(|| (format!("name:{user}"), 0));
+        let status = self
+            .controller
+            .status(StatusOf::of(key, user, number))
+            .ok()?;
+        let link = status.link.filter(|_| status.state == State::Running)?;
+        *lock(&slot.link) = Some(link.clone());
+        Some(link)
     }
 
     fn ready(&self, user: &str, uid: u32, slot: &Slot) -> io::Result<()> {
         let index = r#"{"op":"index"}"#;
         // Only this user's own start or stop waits on this.
         let _own = slot.op.lock().unwrap_or_else(PoisonError::into_inner);
+        let person = person_of(user, uid);
+        *lock(&slot.who) = Some((person.key.clone(), person.slot));
         // Taken before the first question, so a stop that is under way ends before this user is told the host is there.
-        match self.ask(user, uid, index) {
-            Ok(_) => {
-                self.mark_up(slot);
-                return Ok(());
+        if let Some(link) = self.known_link(user, slot) {
+            match ask_at(&link, index) {
+                Ok(_) => {
+                    self.mark_up(slot);
+                    return Ok(());
+                }
+                // A socket another user made is not a host to start over.
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+                Err(_) => {}
             }
-            // A socket another user made is not a host to start over.
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
-            Err(_) => {}
         }
         // The place is taken before the start, in the one count every person's start goes through.
         if !slot.up.load(Ordering::SeqCst) {
@@ -378,13 +636,19 @@ impl Instances {
             }
             slot.up.store(true, Ordering::SeqCst);
         }
-        if let Err(error) = self.controller.start(user) {
-            self.mark_down(slot);
-            return Err(error);
-        }
+        let mut start = Start::new(person);
+        start.idle_seconds = self.idle.as_secs();
+        let started = match self.controller.start(start) {
+            Ok(started) => started,
+            Err(error) => {
+                self.mark_down(slot);
+                return Err(io_error(&error));
+            }
+        };
+        *lock(&slot.link) = Some(started.link.clone());
         let until = Instant::now() + self.start_wait;
         loop {
-            match self.ask(user, uid, index) {
+            match ask_at(&started.link, index) {
                 Ok(_) => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
                 Err(_) => {}
@@ -405,40 +669,24 @@ impl Instances {
     /// # Errors
     ///
     /// When the socket cannot be reached, was made by another user, or does not answer with JSON in time.
-    pub fn ask(&self, user: &str, uid: u32, request: &str) -> io::Result<serde_json::Value> {
-        let stream = dial(&self.dir_of(user).join(INTRODUCTION), uid)?;
-        let deadline = Instant::now() + CALL_TIME;
-        let mut stream = &stream;
-        stream.set_write_timeout(Some(CALL_TIME))?;
-        stream.write_all(request.as_bytes())?;
-        stream.write_all(b"\n")?;
-        let mut answer = Vec::new();
-        let mut chunk = [0_u8; 4096];
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "the host answered too slowly",
-                ));
-            }
-            stream.set_read_timeout(Some(left))?;
-            match stream.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(read) => {
-                    answer.extend_from_slice(&chunk[..read]);
-                    if answer.len() > MAX_ANSWER {
-                        return Err(io::Error::other("the host's answer is too long"));
-                    }
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
-        serde_json::from_slice(&answer).map_err(io::Error::other)
+    pub fn ask(&self, user: &str, request: &str) -> io::Result<serde_json::Value> {
+        let slot = self.slot(user);
+        let link = self.known_link(user, &slot).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "no link to this host is known")
+        })?;
+        ask_at(&link, request)
     }
 
-    /// Stops each host nobody has used for `idle`; returns who was stopped.
+    /// What `user`'s host says it is doing, or `None` when it cannot say (not reached, or a host that does not know the request).
+    pub fn activity(&self, user: &str) -> Option<Activity> {
+        let answer = self.ask(user, r#"{"op":"activity"}"#).ok()?;
+        Activity::from_json(&answer)
+    }
+
+    /// Stops each host nobody has used for `idle` and that does not say it is busy; returns who was stopped.
+    ///
+    /// A host that holds anything (a turn, a terminal, a program, a session or service left going) is not stopped for having
+    /// no channel open: its own report decides, and a host that cannot give one is stopped by the portal's clock as before.
     pub fn sweep(&self) -> Vec<String> {
         let now = Instant::now();
         let candidates: Vec<(String, Arc<Slot>)> = {
@@ -452,11 +700,7 @@ impl Instances {
         for (user, slot) in candidates {
             let idle = |slot: &Slot| {
                 slot.relays.load(Ordering::SeqCst) == 0
-                    && slot
-                        .last
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .is_some_and(|last| now.duration_since(last) >= self.idle)
+                    && lock(&slot.last).is_some_and(|last| now.duration_since(last) >= self.idle)
             };
             if !idle(&slot) {
                 continue;
@@ -469,17 +713,98 @@ impl Instances {
             if !idle(&slot) {
                 continue;
             }
-            match self.controller.stop(&user) {
+            if let Some(activity) = self.activity(&user)
+                && (activity.busy || Duration::from_millis(activity.idle_ms) < self.idle)
+            {
+                continue;
+            }
+            let (key, number) = lock(&slot.who)
+                .clone()
+                .unwrap_or_else(|| (format!("name:{user}"), 0));
+            match self.controller.stop(Stop::of(key, &user, number)) {
                 Ok(()) => {
                     self.mark_down(&slot);
-                    *slot.last.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                    *lock(&slot.last) = None;
                     stopped.push(user);
                 }
                 Err(error) => {
-                    tracing::warn!("the idle host of {user} could not be stopped: {error}")
+                    tracing::warn!(
+                        "the idle host of {user} could not be stopped: {}",
+                        io_error(&error)
+                    );
                 }
             }
         }
         stopped
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One request to the introduction socket the link names.
+fn ask_at(link: &Link, request: &str) -> io::Result<serde_json::Value> {
+    let Link::Socket { dir, maker_uid } = link else {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this host is not reached through sockets",
+        ));
+    };
+    ask_socket(Path::new(dir), *maker_uid, request)
+}
+
+/// One request to the introduction socket in `dir`, made by a process of user `maker_uid`: a line of JSON, answered with a line of
+/// JSON.
+///
+/// # Errors
+///
+/// When the socket cannot be reached, was made by another user, or does not answer with JSON in time.
+pub fn ask_socket(dir: &Path, maker_uid: u32, request: &str) -> io::Result<serde_json::Value> {
+    let stream = dial(&dir.join(INTRODUCTION), maker_uid)?;
+    let deadline = Instant::now() + CALL_TIME;
+    let mut stream = &stream;
+    stream.set_write_timeout(Some(CALL_TIME))?;
+    stream.write_all(request.as_bytes())?;
+    stream.write_all(b"\n")?;
+    let mut answer = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the host answered too slowly",
+            ));
+        }
+        stream.set_read_timeout(Some(left))?;
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                answer.extend_from_slice(&chunk[..read]);
+                if answer.len() > MAX_ANSWER {
+                    return Err(io::Error::other("the host's answer is too long"));
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    serde_json::from_slice(&answer).map_err(io::Error::other)
+}
+
+coqui_acp_api::guatiao::local_providers!(
+    id = "canoa-instance-controllers",
+    version = env!("CARGO_PKG_VERSION"),
+    providers = [Systemd]
+);
+
+/// Adds the controllers the portal carries to `registry`.
+pub(super) fn register(
+    registry: &mut coqui_acp_api::guatiao::library::Registry,
+) -> Result<(), String> {
+    registry
+        .register_local("canoa-instance-controllers", library)
+        .map(drop)
+        .map_err(|error| error.to_string())
 }

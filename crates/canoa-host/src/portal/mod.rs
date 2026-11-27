@@ -10,6 +10,7 @@ mod access;
 mod account;
 mod brand;
 mod conn;
+mod controller;
 #[cfg(test)]
 mod device;
 mod factor;
@@ -37,14 +38,16 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Instant, SystemTime};
 
+use canoa::instance_controller::InstanceController;
 use coqui_access::{methods, purposes};
 use coqui_transport_pipe::{PipeName, SocketGroup};
 
 pub use access::{Access, FactorEntry};
 pub use conn::Conn;
-pub use instance::{Controller, Instances, Lease, Systemd};
+pub use controller::build as build_controller;
+pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_socket};
 pub use session::{Attempt, Session, Sessions, Throttle};
-pub use settings::{Entry, MatcherRule, Settings};
+pub use settings::{Entry, InstanceSettings, MatcherRule, Settings};
 pub use signin::{
     Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, MAX_PASSWORD,
     Method, NAME_PATTERN, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo, PinError,
@@ -182,7 +185,7 @@ impl Portal {
     pub fn bind(
         settings: Settings,
         accounts: Arc<dyn Accounts>,
-        controller: Arc<dyn Controller>,
+        controller: Arc<dyn InstanceController>,
     ) -> Result<Self, PortalError> {
         settings.check().map_err(PortalError::Settings)?;
         let policy =
@@ -195,7 +198,7 @@ impl Portal {
     fn bind_with_policy(
         settings: Settings,
         accounts: Arc<dyn Accounts>,
-        controller: Arc<dyn Controller>,
+        controller: Arc<dyn InstanceController>,
         policy: policy::Policy,
     ) -> Result<Self, PortalError> {
         let site = settings
@@ -238,7 +241,6 @@ impl Portal {
         };
         let instances = Instances::new(
             controller,
-            settings.socket_dir.clone(),
             settings.idle,
             settings.start,
             settings.max_relays_per_user,
@@ -1544,9 +1546,7 @@ fn index(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Re
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    let asked = inner
-        .instances
-        .ask(&session.user, session.uid, r#"{"op":"index"}"#);
+    let asked = inner.instances.ask(&session.user, r#"{"op":"index"}"#);
     drop(lease);
     let Ok(mut index) = asked else {
         return Response::refusal(503);
@@ -1610,7 +1610,7 @@ fn pair(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Res
     let ask = serde_json::json!({"op": "accept", "peer": peer}).to_string();
     let until = Instant::now() + inner.settings.pair;
     let result = loop {
-        match inner.instances.ask(&session.user, session.uid, &ask) {
+        match inner.instances.ask(&session.user, &ask) {
             Ok(answer) if answer.get("ok") == Some(&serde_json::Value::Bool(true)) => {
                 break Response::json(200, &serde_json::json!({"ok": true}));
             }
@@ -1759,17 +1759,15 @@ fn upgrade(inner: &Inner, conn: &mut Conn, request: &Request) {
         Ok(lease) => lease,
         Err(response) => return refuse(conn, response.status),
     };
-    let path = match &name {
+    let found = match &name {
         Some(name) => inner.instances.entry_socket(&session.user, name),
-        None => inner
-            .instances
-            .dir_of(&session.user)
-            .join(crate::portal_link::CONTROL),
+        None => inner.instances.control_socket(&session.user),
     };
-    // The socket is dialed for this person and must have been made by this person's own process.
+    // The socket is dialed for this person and must have been made by the process the controller says the host runs as.
     let max_message = inner.settings.max_message;
-    let channel =
-        instance::dial(&path, session.uid).map(|socket| PipeChannel::new(socket, max_message));
+    let channel = found
+        .and_then(|(path, maker)| instance::dial(&path, maker))
+        .map(|socket| PipeChannel::new(socket, max_message));
     let channel = match channel {
         Ok(channel) => channel,
         Err(error) => {

@@ -53,6 +53,11 @@ enum PortalAction {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// The people's hosts the instance controller runs: which run, what each is doing, and ending one.
+    Instances {
+        #[command(subcommand)]
+        action: InstanceAction,
+    },
 }
 
 /// `canoa portal config`.
@@ -75,6 +80,19 @@ enum ConfigAction {
     Unset {
         /// The key (`a.b` for a key inside a table).
         key: String,
+    },
+}
+
+/// `canoa portal instances`.
+#[derive(clap::Subcommand, Debug)]
+enum InstanceAction {
+    /// Print one line for each instance the controller made: the person, its state and, for one that runs, what its host says it
+    /// is doing (`busy`, how long it has been idle, and what holds it).
+    List,
+    /// End NAME's instance now, busy or not. The person's files are not touched.
+    Stop {
+        /// The person, by name, as `list` shows it.
+        name: String,
     },
 }
 
@@ -412,6 +430,75 @@ fn portal_factor(
     }
 }
 
+/// `canoa portal instances`: an administrator's way to see and end the hosts the controller runs.
+fn portal_instances(
+    settings: &crate::portal::Settings,
+    action: &InstanceAction,
+    front: &dyn Front,
+) -> Result<(), Failed> {
+    use canoa::instance_controller::{Activity, Link, State, StatusOf, Stop};
+    let controller = crate::portal::build_controller(settings).map_err(Failed::usage)?;
+    match action {
+        InstanceAction::List => {
+            for each in controller
+                .list()
+                .map_err(|error| Failed::run(error.message()))?
+            {
+                let state = match each.state {
+                    State::Absent => "absent",
+                    State::Starting => "starting",
+                    State::Running => "running",
+                    State::Stopping => "stopping",
+                    State::Exited { .. } => "exited",
+                    State::Failed => "failed",
+                    _ => "unknown",
+                };
+                let mut line = serde_json::json!({
+                    "person": each.person_key,
+                    "name": each.name,
+                    "slot": each.slot,
+                    "state": state,
+                    "storage": {"persistent": each.storage.exists},
+                });
+                if each.state == State::Running {
+                    let status = controller
+                        .status(StatusOf::of(&each.person_key, &each.name, each.slot))
+                        .ok();
+                    let activity = status.and_then(|status| {
+                        status.activity.or_else(|| match status.link? {
+                            Link::Socket { dir, maker_uid } => crate::portal::ask_socket(
+                                std::path::Path::new(&dir),
+                                maker_uid,
+                                r#"{"op":"activity"}"#,
+                            )
+                            .ok()
+                            .and_then(|answer| Activity::from_json(&answer)),
+                            _ => None,
+                        })
+                    });
+                    if let Some(activity) = activity {
+                        line["activity"] = activity.to_json();
+                    }
+                }
+                print(front, &line.to_string())?;
+            }
+            Ok(())
+        }
+        InstanceAction::Stop { name } => {
+            let found = controller
+                .list()
+                .map_err(|error| Failed::run(error.message()))?
+                .into_iter()
+                .find(|each| each.name == *name)
+                .ok_or_else(|| Failed::run(format!("{name} has no instance")))?;
+            controller
+                .stop(Stop::of(&found.person_key, &found.name, found.slot))
+                .map_err(|error| Failed::run(error.message()))?;
+            print(front, &serde_json::json!({"stopped": name}).to_string())
+        }
+    }
+}
+
 /// `canoa portal passkeys`: an administrator's way to list and remove passkeys, in the files the portal reads.
 fn portal_passkeys(
     settings: &crate::portal::Settings,
@@ -467,7 +554,7 @@ fn portal_passkeys(
 }
 
 pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed> {
-    use crate::portal::{Portal, Systemd};
+    use crate::portal::Portal;
     // `config set` and `unset` change the table as it is, so they do not need it to be one the portal would run with.
     if let Some(PortalAction::Config { action }) = &args.action {
         return portal_config(args, action, front);
@@ -479,23 +566,21 @@ pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed>
         Some(PortalAction::Passkeys { action }) => {
             return portal_passkeys(&settings, action, front);
         }
+        Some(PortalAction::Instances { action }) => {
+            return portal_instances(&settings, action, front);
+        }
         Some(PortalAction::Config { .. }) | None => {}
     }
     let (socket, tcp) = (settings.socket.clone(), settings.listen);
     let accounts = crate::portal::Access::new(&settings).map_err(Failed::usage)?;
-    let mut controller = Systemd::new();
-    controller.systemctl.clone_from(&settings.systemctl);
-    controller.elevate = settings.elevate.iter().map(Into::into).collect();
-    controller.unit.clone_from(&settings.unit);
-    let portal = Portal::bind(
-        settings,
-        std::sync::Arc::new(accounts),
-        std::sync::Arc::new(controller),
-    )
-    .map_err(|error| match error {
-        crate::portal::PortalError::Listen(_) => Failed::run(error),
-        _ => Failed::usage(error),
-    })?;
+    let controller = crate::portal::build_controller(&settings).map_err(Failed::usage)?;
+    let portal =
+        Portal::bind(settings, std::sync::Arc::new(accounts), controller).map_err(|error| {
+            match error {
+                crate::portal::PortalError::Listen(_) => Failed::run(error),
+                _ => Failed::usage(error),
+            }
+        })?;
     let line = serde_json::json!({
         "portal": {
             "socket": socket,

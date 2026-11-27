@@ -58,10 +58,7 @@ cat > /opt/canoatest/portal.toml <<EOF
 socket = "/run/canoatest-portal/portal.sock"
 socket_group = "$tester_group"
 site = "/opt/canoatest/site"
-socket_dir = "/run/canoatest"
-unit = "canoatest@{user}.service"
-elevate = ["sudo", "-n"]
-systemctl = "/opt/canoatest/canoa-instance"
+instances = { settings = { socket_dir = "/run/canoatest", unit = "canoatest@{user}.service", elevate = ["sudo", "-n"], systemctl = "/opt/canoatest/canoa-instance" } }
 pam_service = "canoatest"
 groups = ["canoatestusers"]
 min_uid = 1000
