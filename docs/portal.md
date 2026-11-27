@@ -708,7 +708,10 @@ A controller that reaches the host over the network does not use its sockets as 
 applies the lowest id and the system ranges to that id), and it listens on one TCP port. The portal makes a key for each start,
 the controller puts it where the host reads it (`--portal-link-key`, by default `/run/{{ program }}/link.key`), and each connection
 begins with a proof that both ends hold it: the portal can tell it reached the host it started and not another process at that
-address, and the host serves nothing to a caller that cannot. `{{ program }} container-entry` is what a container runs first: it makes the
+address, and the host serves nothing to a caller that cannot. The proof has five seconds in all, however slowly a caller sends, and
+each address may be proving at most eight connections at once. What follows the proof is sealed (AES-256-GCM, a key for each
+direction made from the key and both nonces), so a machine on the network between the portal and the container can neither read
+nor change what the two say to each other. `{{ program }} container-entry` is what a container runs first: it makes the
 person's `passwd` and `group` (and `sudoers` with `rights = "sudo"`) from `CANOA_USER` and `CANOA_RIGHTS`, makes the folder of the
 sockets and runs `serve` as them.
 
