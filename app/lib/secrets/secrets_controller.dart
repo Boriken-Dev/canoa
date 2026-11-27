@@ -114,6 +114,20 @@ class SecretsController extends ChangeNotifier {
     return run;
   }
 
+  /// Unlocks the entry [provider]: the host opens it with what it holds, or asks for the password, sealed. The table is read again when it
+  /// ends, so the state shown is the host's.
+  SecretSet unlock({required String provider}) {
+    final run = host.unlock(provider: provider);
+    void ended() {
+      if (run.running) return;
+      run.removeListener(ended);
+      unawaited(refresh());
+    }
+
+    run.addListener(ended);
+    return run;
+  }
+
   /// Sets up the entry [name] of [provider] and reads the list again. The host's reason when it will not, or null when it did.
   Future<String?> configure({required String name, required String provider, Map<String, Object?> settings = const {}, Map<String, SecretSource> from = const {}}) async {
     try {

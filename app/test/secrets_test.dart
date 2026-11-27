@@ -7,6 +7,7 @@ import 'package:canoa/secrets/secrets_host.dart';
 import 'package:canoa/secrets/secrets_index.dart';
 import 'package:canoa/secrets/secrets_section.dart';
 import 'package:canoa/forms/schema_fields.dart' show SecretSource;
+import 'package:canoa/l10n/app_text.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,10 +32,10 @@ class _FakeSecrets implements SecretsHost {
   }
 
   @override
-  Future<List<SecretEntry>> entries() async => const [
-    SecretEntry(name: 'form', provider: 'form', title: 'Form', canStore: false, canList: false, needsPerson: true),
-    SecretEntry(name: 'system', provider: 'system', title: 'System store', canStore: true, canList: true, needsPerson: false),
-    SecretEntry(
+  Future<List<SecretEntry>> entries() async => [
+    const SecretEntry(name: 'form', provider: 'form', title: 'Form', canStore: false, canList: false, needsPerson: true),
+    SecretEntry(name: 'system', provider: 'system', title: 'System store', canStore: true, canList: true, needsPerson: false, lock: lock),
+    const SecretEntry(
       name: 'work',
       provider: 'bitwarden',
       title: 'Bitwarden',
@@ -106,14 +107,27 @@ class _FakeSecrets implements SecretsHost {
     sets.add(run);
     return run;
   }
+
+  /// What the host says of the lock of the entry `locked`, when a test gives it one.
+  SecretLock? lock;
+  final unlocks = <SecretSet>[];
+
+  @override
+  SecretSet unlock({required String provider}) {
+    final run = SecretSet(provider: provider, name: '');
+    unlocks.add(run);
+    return run;
+  }
 }
 
-Future<(SecretsController, _FakeSecrets)> _page(WidgetTester tester, List<SecretRow> rows) async {
-  final host = _FakeSecrets(rows);
+Future<(SecretsController, _FakeSecrets)> _page(WidgetTester tester, List<SecretRow> rows, {SecretLock? lock, String? language}) async {
+  final host = _FakeSecrets(rows)..lock = lock;
   final controller = SecretsController(host: host);
   await tester.binding.setSurfaceSize(const Size(1200, 700));
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: Row(children: [SizedBox(width: 260, child: SecretsIndex(controller: controller)), Expanded(child: SecretsPage(controller: controller, refreshEvery: null))]))));
+  final page = Row(children: [SizedBox(width: 260, child: SecretsIndex(controller: controller)), Expanded(child: SecretsPage(controller: controller, refreshEvery: null))]);
+  // The text scope is above the navigator, as the app's is, so a dialog speaks the page's language too.
+  await tester.pumpWidget(MaterialApp(builder: language == null ? null : (_, child) => AppTextScope(text: AppText(language: language), child: child!), home: Scaffold(body: page)));
   await tester.pump();
   await tester.pump();
   return (controller, host);
@@ -411,5 +425,115 @@ void main() {
     expect(row.foreign, isFalse);
     final other = SecretRow.parse({'provider': 'system', 'name': 'Wifi', 'kept': 'stored', 'foreign': true, 'summary': 'alice'})!;
     expect((other.foreign, other.summary), (true, 'alice'));
+  });
+
+  group('a vault that can be locked', () {
+    const locked = SecretLock(state: 'locked', why: 'the operating system\'s credential store is locked: unlock it first', takesSecret: true);
+
+    testWidgets('says it is locked in the index and on its page, and offers Unlock; one that is open offers none', (tester) async {
+      final (_, host) = await _page(tester, const [], lock: locked);
+      expect(find.descendant(of: find.byKey(const Key('secrets-index vault system')), matching: find.textContaining('Locked')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const Key('secrets-index vault form')), matching: find.textContaining('Locked')), findsNothing);
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      expect(find.byKey(const Key('secrets-lock-state system locked')), findsOneWidget);
+      expect(find.text('Locked'), findsWidgets);
+      expect(find.byKey(const Key('secret-unlock system')), findsOneWidget);
+      // A vault whose provider cannot be locked says nothing of locks.
+      await tester.tap(find.byKey(const Key('secrets-index vault form')));
+      await tester.pump();
+      expect(find.byKey(const Key('secrets-lock form')), findsNothing);
+      expect(host.unlocks, isEmpty);
+
+      host.lock = const SecretLock(state: 'unlocked');
+      await tester.tap(find.byKey(const Key('secrets-refresh')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      expect(find.byKey(const Key('secrets-lock-state system unlocked')), findsOneWidget);
+      expect(find.byKey(const Key('secret-unlock system')), findsNothing);
+    });
+
+    testWidgets('says why one is not available and offers no Unlock, and names the secret that unlocks one by itself', (tester) async {
+      final (controller, host) = await _page(tester, const [], lock: const SecretLock(state: 'unavailable', why: 'this host has no operating system credential store to use (no session bus)'));
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      expect(find.byKey(const Key('secrets-lock-state system unavailable')), findsOneWidget);
+      expect(find.textContaining('no session bus'), findsOneWidget);
+      expect(find.byKey(const Key('secret-unlock system')), findsNothing);
+      host.lock = const SecretLock(state: 'locked', takesSecret: true, unlockWith: 'work:keyring-password');
+      await controller.refresh();
+      await tester.pump();
+      expect(find.text('Unlocks itself with the secret keyring-password of work.'), findsOneWidget);
+    });
+
+    testWidgets('Unlock starts the host unlocking, shows what ends it and reads the list again', (tester) async {
+      final (_, host) = await _page(tester, const [], lock: locked);
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('secret-unlock system')));
+      await tester.pump();
+      expect(find.byKey(const Key('secret-unlock-dialog')), findsOneWidget);
+      expect(find.text('Unlock system'), findsOneWidget);
+      expect(host.unlocks.single.provider, 'system');
+      expect(find.text('Waiting for the host'), findsOneWidget);
+      host.lock = const SecretLock(state: 'unlocked');
+      host.unlocks.single.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('secret-unlock-done')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secret-unlock-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('secret-unlock-dialog')), findsNothing);
+      expect(find.byKey(const Key('secrets-lock-state system unlocked')), findsOneWidget);
+      expect(find.byKey(const Key('secret-unlock system')), findsNothing);
+    });
+
+    testWidgets('a password the host refuses is shown in the host\'s words and the vault stays locked', (tester) async {
+      final (_, host) = await _page(tester, const [], lock: locked);
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('secret-unlock system')));
+      await tester.pump();
+      host.unlocks.single.fail('that is not the password of the system store: it is still locked');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('It was not unlocked: that is not the password of the system store'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secret-unlock-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('secrets-lock-state system locked')), findsOneWidget);
+    });
+
+    testWidgets('giving up cancels what the host is doing', (tester) async {
+      final (_, host) = await _page(tester, const [], lock: locked);
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('secret-unlock system')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('secret-unlock-cancel')));
+      await tester.pumpAndSettle();
+      expect(host.unlocks.single.cancelled, isTrue);
+      expect(find.byKey(const Key('secret-unlock-dialog')), findsNothing);
+    });
+
+    testWidgets('speaks Spanish when the app does', (tester) async {
+      await _page(tester, const [], lock: locked, language: 'es');
+      expect(find.descendant(of: find.byKey(const Key('secrets-index vault system')), matching: find.textContaining('Bloqueado')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      expect(find.text('Desbloquear'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secret-unlock system')));
+      await tester.pump();
+      expect(find.text('Desbloquear system'), findsOneWidget);
+      expect(find.text('Esperando al anfitrión'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secret-unlock-cancel')));
+      await tester.pumpAndSettle();
+    });
+
+    test('what the host says of a lock is read, and what is not a lock is left out', () {
+      final lock = SecretLock.parse({'state': 'locked', 'why': 'shut', 'takes_secret': true, 'unlock_with': 'work:pw'})!;
+      expect((lock.locked, lock.unavailable, lock.why, lock.takesSecret, lock.unlockWith), (true, false, 'shut', true, 'work:pw'));
+      expect(SecretLock.parse({'state': 'unavailable'})!.unavailable, isTrue);
+      expect(SecretLock.parse(null), isNull);
+      expect(SecretLock.parse({'why': 'x'}), isNull);
+    });
   });
 }

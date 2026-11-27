@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/look.dart';
+import '../l10n/app_text.dart';
 import 'provider_setup.dart';
 import 'secrets_controller.dart';
 
@@ -39,7 +40,11 @@ class SecretsIndex extends StatelessWidget {
                 rowKey: Key('secrets-index vault ${entry.name}'),
                 icon: entry.setUp ? Icons.lock_outline : Icons.shield_outlined,
                 title: entry.name,
-                detail: '${entry.title} · ${_count(controller.countIn(entry.name))}',
+                detail: [
+                  entry.title,
+                  _count(controller.countIn(entry.name)),
+                  if (entry.lock case final lock? when lock.locked || lock.unavailable) context.t(lock.locked ? 'secrets.lock.locked' : 'secrets.lock.unavailable'),
+                ].join(' · '),
                 selected: controller.vault == entry.name,
                 onTap: () => _choose(context, entry.name),
               ),

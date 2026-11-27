@@ -94,6 +94,36 @@ final class SecretProviderInfo {
   }
 }
 
+/// Whether a provider entry can be read now, as the host says it: `unlocked`, `locked` (it will answer once unlocked) or `unavailable`
+/// (it cannot answer on this host).
+final class SecretLock {
+  const SecretLock({required this.state, this.why, this.takesSecret = false, this.unlockWith});
+
+  final String state;
+
+  /// Why it is not unlocked, in the host's words, which never hold a secret.
+  final String? why;
+
+  /// Whether the host can give it a password: otherwise it asks the person in a prompt of its own.
+  final bool takesSecret;
+
+  /// The secret another entry gives that unlocks it without asking, written `entry:name`.
+  final String? unlockWith;
+
+  bool get locked => state == 'locked';
+  bool get unavailable => state == 'unavailable';
+
+  static SecretLock? parse(Object? json) {
+    if (json is! Map || json['state'] is! String) return null;
+    return SecretLock(
+      state: json['state']! as String,
+      why: json['why'] is String ? json['why']! as String : null,
+      takesSecret: json['takes_secret'] == true,
+      unlockWith: json['unlock_with'] is String ? json['unlock_with']! as String : null,
+    );
+  }
+}
+
 /// A provider entry of the host's `[secrets.providers]`, or one it has without being told, and what its provider can do.
 final class SecretEntry {
   const SecretEntry({
@@ -106,11 +136,15 @@ final class SecretEntry {
     this.keep,
     this.settings = const {},
     this.from = const {},
+    this.lock,
   });
 
   final String name, provider, title;
   final bool canStore, canList, needsPerson;
   final String? keep;
+
+  /// Whether it can be read now; null for an entry whose provider cannot be locked.
+  final SecretLock? lock;
 
   /// The provider's own settings as the entry holds them: plain data, never a secret.
   final Map<String, Object?> settings;
@@ -220,6 +254,10 @@ abstract interface class SecretsHost {
 
   /// Sets [name] in [provider]'s entry: the host asks for the value in a form only it and this app can read.
   SecretSet set({required String provider, required String name});
+
+  /// Unlocks the entry [provider]: with what the host holds, and when it holds nothing the host asks for the password in a form only it
+  /// and this app can read.
+  SecretSet unlock({required String provider});
 }
 
 /// How long a set may wait for the person: the host gives up on a question after four minutes.
@@ -269,6 +307,7 @@ final class ControlSecretsHost implements SecretsHost {
               canList: titles[each['provider']]?['can_list'] == true,
               needsPerson: titles[each['provider']]?['needs_person'] == true,
               keep: each['keep'] as String?,
+              lock: SecretLock.parse(each['lock']),
               settings: each['settings'] is Map ? (each['settings']! as Map).cast<String, Object?>() : const {},
               from: {
                 if (each['from'] case final Map<Object?, Object?> taken)
@@ -317,9 +356,15 @@ final class ControlSecretsHost implements SecretsHost {
   }
 
   @override
-  SecretSet set({required String provider, required String name}) {
+  SecretSet set({required String provider, required String name}) => _onLink('secrets/set', {'provider': provider, 'name': name}, (close) => SecretSet(provider: provider, name: name, onCancel: close));
+
+  @override
+  SecretSet unlock({required String provider}) => _onLink('secrets/unlock', {'provider': provider}, (close) => SecretSet(provider: provider, name: '', onCancel: close));
+
+  /// Runs [method] on a link of its own, which carries the host's form to the person and ends the request when it closes.
+  SecretSet _onLink(String method, Map<String, Object?> params, SecretSet Function(void Function() close) make) {
     ControlClient? client;
-    final run = SecretSet(provider: provider, name: name, onCancel: () => unawaited(client?.close()));
+    final run = make(() => unawaited(client?.close()));
     unawaited(() async {
       try {
         // A link of its own: closing it is how the host is told to stop.
@@ -327,9 +372,9 @@ final class ControlSecretsHost implements SecretsHost {
         if (!run.running) return;
         final secrets = await client!.linkSecrets();
         await client!.call(
-          'secrets/set',
-          {'provider': provider, 'name': name},
-          ControlListener(onRequest: (method, params) => _asked(run, secrets, method, params)),
+          method,
+          params,
+          ControlListener(onRequest: (asked, form) => _asked(run, secrets, asked, form)),
           secretSetWait,
         );
         run.complete();

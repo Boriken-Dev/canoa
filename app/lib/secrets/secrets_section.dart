@@ -4,10 +4,12 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import 'provider_setup.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
+import 'unlock_dialog.dart';
 
 /// What the row says of how long it is kept.
 String secretKeptText(SecretRow row) {
@@ -116,6 +118,7 @@ class _SecretsPageState extends State<SecretsPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${entry.title}${can.isEmpty ? '' : ': ${can.join(', ')}'}', style: theme.textTheme.bodyMedium),
         if (info?.description case final description?) Text(description, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+        if (entry.lock case final lock?) _lock(entry, lock, theme, scheme),
         const SizedBox(height: 8),
         for (final line in settings) Text(line, key: Key('secrets-vault-setting ${entry.name} $line'), style: theme.textTheme.bodySmall),
         if (entry.setUp)
@@ -126,6 +129,42 @@ class _SecretsPageState extends State<SecretsPage> {
           ])
         else
           Text('Built in: nothing to set up.', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+      ]),
+    );
+  }
+
+  Future<void> _unlock(SecretEntry entry) async {
+    await showDialog<void>(context: context, builder: (_) => UnlockDialog(controller: _secrets, entry: entry));
+    if (mounted) unawaited(_secrets.refresh());
+  }
+
+  /// Whether the vault can be read now, and for one that is locked a way to unlock it.
+  Widget _lock(SecretEntry entry, SecretLock lock, ThemeData theme, ColorScheme scheme) {
+    final word = lock.unavailable ? 'unavailable' : (lock.locked ? 'locked' : 'unlocked');
+    final unlockWith = lock.unlockWith?.split(':');
+    return Padding(
+      key: Key('secrets-lock ${entry.name}'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(lock.locked ? Icons.lock_outline : (lock.unavailable ? Icons.block : Icons.lock_open_outlined), size: 18, color: lock.locked ? scheme.error : scheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Text(context.t('secrets.lock.$word'), key: Key('secrets-lock-state ${entry.name} $word'), style: theme.textTheme.bodyMedium),
+        ]),
+        if (lock.locked) Text(context.t('secrets.lock.locked_note'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+        if (!lock.locked && lock.why != null) Text(lock.why!, key: Key('secrets-lock-why ${entry.name}'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+        if (unlockWith != null && unlockWith.length > 1)
+          Text(context.t('secrets.lock.unlock_with', {'entry': unlockWith.first, 'name': unlockWith.skip(1).join(':')}), style: theme.textTheme.bodySmall),
+        if (lock.locked)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: FilledButton.tonalIcon(
+              key: Key('secret-unlock ${entry.name}'),
+              onPressed: () => unawaited(_unlock(entry)),
+              icon: const Icon(Icons.lock_open, size: 18),
+              label: Text(context.t('secrets.lock.unlock')),
+            ),
+          ),
       ]),
     );
   }

@@ -93,6 +93,15 @@ void main() {
       }
     });
 
+    test('every word of the vault lock state is in English and in Spanish', () {
+      final english = baseStrings['en']!.keys.where((key) => key.startsWith('secrets.lock.'));
+      expect(english, isNotEmpty);
+      for (final key in english) {
+        expect(baseStrings['es']!.containsKey(key), isTrue, reason: '$key has no Spanish');
+        expect(baseStrings['es']![key], isNot(baseStrings['en']![key]), reason: '$key is not translated');
+      }
+    });
+
     test('every key the base has in another language is a key of the English', () {
       final english = baseStrings[baseLanguage]!.keys.toSet();
       for (final MapEntry(key: language, value: table) in baseStrings.entries) {
