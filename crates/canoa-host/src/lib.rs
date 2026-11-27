@@ -74,6 +74,7 @@ mod scripts;
 mod secrets;
 pub mod serve;
 mod services;
+mod session_trace;
 mod settings_sections;
 mod setup;
 mod share;

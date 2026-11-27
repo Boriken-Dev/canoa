@@ -20,6 +20,7 @@ use coqui_acp_api::{AcpHarness, ChannelSink, ProcessSpawner, StartRequest};
 use coqui_transport::{Channel, Failure};
 
 use crate::accounts::Watcher;
+use crate::session_trace::Trace;
 
 /// How often each direction looks up to see whether the other has ended.
 const POLL: Duration = Duration::from_millis(50);
@@ -130,6 +131,7 @@ struct ToClientSink {
     oversize: Arc<AtomicBool>,
     ending: Arc<Ending>,
     max_line: usize,
+    trace: Option<Arc<Trace>>,
 }
 
 fn kind_gone(why: &str) -> ProviderError {
@@ -144,6 +146,9 @@ impl ChannelSink for ToClientSink {
                 Status::GUATIAO_ERR_BAD_VALUE,
                 "a message over the limit",
             ));
+        }
+        if let Some(trace) = &self.trace {
+            trace.agent_message(bytes);
         }
         let Some(lines) = &self.lines else {
             return Err(kind_gone("the connection is closed"));
@@ -179,6 +184,11 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
     max_line: usize,
     control: &InProcess,
 ) -> End {
+    let trace = Trace::begin();
+    let spawner = match &trace {
+        Some(trace) => trace.spawner(spawner),
+        None => spawner,
+    };
     let (lines, queued) = mpsc::sync_channel::<Vec<u8>>(QUEUED);
     let gone = Arc::new(AtomicBool::new(false));
     let oversize = Arc::new(AtomicBool::new(false));
@@ -188,6 +198,7 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
         oversize: Arc::clone(&oversize),
         ending: Arc::clone(&ending),
         max_line,
+        trace: trace.clone(),
     }
     .into_object();
     let started = harness.start(request, spawner, sink);
@@ -203,6 +214,9 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
         }
     };
     // The harness has placed the account's login by now, which the watch reads from its first look.
+    if let Some(trace) = &trace {
+        trace.provider_started();
+    }
     let watching = watch.map(Watcher::begin);
     let finished = AtomicBool::new(false);
     let end = thread::scope(|scope| {
@@ -239,6 +253,9 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
                 }
                 match channel.receive(Some(POLL)) {
                     Ok(Some(message)) => {
+                        if let Some(trace) = &trace {
+                            trace.client_message(&message);
+                        }
                         if provider.send(&message).is_err() {
                             // It ended the connection, or refused the message: what it says is in `closed`.
                             break (End::AgentFailed, None);
