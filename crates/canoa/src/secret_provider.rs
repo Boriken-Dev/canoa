@@ -42,6 +42,10 @@ pub struct ProviderInfo {
     /// person is not there.
     #[map(default)]
     pub needs_person: bool,
+    /// Whether [`SecretProvider::lock`] means something: it can be locked, so a host shows its state and an Unlock action. A provider
+    /// that is always unlocked leaves it out.
+    #[map(default)]
+    pub can_lock: bool,
 }
 
 impl ProviderInfo {
@@ -54,6 +58,7 @@ impl ProviderInfo {
             can_store: false,
             can_list: false,
             needs_person: false,
+            can_lock: false,
         }
     }
 
@@ -198,6 +203,92 @@ impl Names {
     }
 }
 
+/// Whether a provider can be read now.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LockState {
+    /// It answers.
+    Unlocked,
+    /// It holds secrets and will answer once it is unlocked ([`SecretProvider::unlock`]).
+    Locked,
+    /// It cannot answer on this host and unlocking would not change that: no store is there, or a program it needs is missing.
+    Unavailable,
+}
+
+/// A provider's lock state, from [`SecretProvider::lock`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Lock {
+    /// Whether it answers.
+    pub state: LockState,
+    /// Why it does not, in words that hold no value; absent when it is unlocked.
+    pub why: Option<String>,
+    /// Whether [`SecretProvider::unlock`] takes a secret (a password) from the host. A provider that is locked and takes none opens
+    /// its own prompt to the person (a daemon's window), which the host cannot fill in.
+    #[map(default)]
+    pub takes_secret: bool,
+}
+
+impl Lock {
+    /// It answers.
+    #[must_use]
+    pub fn unlocked() -> Self {
+        Self {
+            state: LockState::Unlocked,
+            why: None,
+            takes_secret: false,
+        }
+    }
+
+    /// It is locked, for `why`; `takes_secret` says whether the host can give it the secret that unlocks it.
+    #[must_use]
+    pub fn locked(why: impl Into<String>, takes_secret: bool) -> Self {
+        Self {
+            state: LockState::Locked,
+            why: Some(why.into()),
+            takes_secret,
+        }
+    }
+
+    /// It cannot answer on this host, for `why`.
+    #[must_use]
+    pub fn unavailable(why: impl Into<String>) -> Self {
+        Self {
+            state: LockState::Unavailable,
+            why: Some(why.into()),
+            takes_secret: false,
+        }
+    }
+}
+
+/// What [`SecretProvider::unlock`] is given.
+#[derive(ToValue, FromValue, Schema, Debug)]
+#[map(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Unlocking {
+    /// The secret that unlocks it (a password), or absent when [`Lock::takes_secret`] is false and the provider asks the person
+    /// itself.
+    pub secret: Option<Secret<String>>,
+}
+
+impl Unlocking {
+    /// Unlock with `secret`.
+    #[must_use]
+    pub fn with(secret: impl Into<String>) -> Self {
+        Self {
+            secret: Some(Secret::new(secret.into())),
+        }
+    }
+
+    /// Unlock with no secret from the host.
+    #[must_use]
+    pub fn without() -> Self {
+        Self { secret: None }
+    }
+}
+
 /// A provider of secrets. One instance is one configuration of one provider. Every setting has a default, so a host can make an
 /// instance with none to describe the provider before anyone has set it up.
 ///
@@ -208,6 +299,10 @@ impl Names {
 /// A value is text. A provider that is asked something it cannot do answers `UNSUPPORTED` ([`crate::status::unsupported`]); one
 /// that cannot be reached or has not been unlocked answers `GONE` ([`crate::status::unavailable`]) with a reason that holds no
 /// value, and the host asks the person instead.
+///
+/// `lock` and `unlock` have defaults: a provider that cannot be locked is always unlocked, and refuses an unlock with `UNSUPPORTED`.
+/// A provider that holds its secrets behind a password (an operating system's store, a vault) answers `lock` with its state and takes
+/// the password in `unlock`; the host gives it the one the person typed, or the one another provider holds.
 #[guatiao::kind(name = "secret_provider")]
 pub trait SecretProvider: Send + Sync {
     /// What it is and can do. Cheap, and the same on every call.
@@ -236,6 +331,23 @@ pub trait SecretProvider: Send + Sync {
         request: Named,
         spawner: Object<dyn ProcessSpawner>,
     ) -> Result<(), ProviderError>;
+
+    /// Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`].
+    fn lock(&self, spawner: Object<dyn ProcessSpawner>) -> Result<Lock, ProviderError> {
+        drop(spawner);
+        Ok(Lock::unlocked())
+    }
+
+    /// Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
+    /// default: `UNSUPPORTED`.
+    fn unlock(
+        &self,
+        request: Unlocking,
+        spawner: Object<dyn ProcessSpawner>,
+    ) -> Result<(), ProviderError> {
+        drop((request, spawner));
+        Err(crate::status::unsupported("this provider cannot be locked"))
+    }
 }
 
 /// Why `name` cannot be a secret's name, or `None` when it can: text of any length with no control character.

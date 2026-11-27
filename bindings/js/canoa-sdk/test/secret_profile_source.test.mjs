@@ -22,6 +22,7 @@ import {
   keepingOf,
   nameOf,
   release,
+  secretOf,
   textOf,
   valuesOf,
   wordsOf,
@@ -52,6 +53,7 @@ test('SecretProvider, FormSecretProvider, and SystemStoreSecretProvider validate
     can_store: false,
     can_list: false,
     needs_person: true,
+    can_lock: false,
   });
   assert.deepEqual(form.get({ name: 'demo' }, spawner(gone)), {});
   assert.throws(() => form.names(spawner(gone)), Unsupported);
@@ -196,4 +198,39 @@ test('CatalogSource subclasses and SettingsSection describe and handle requests'
     schema: { type: 'object', properties: { name: { type: 'string' } } },
   });
   assert.deepEqual(region.read(), {});
+});
+
+test('a SecretProvider is unlocked unless it says otherwise, and a lockable one takes the secret', () => {
+  const gone = [];
+  class Plain extends SecretProvider {
+    static title = 'Plain';
+    get(_request, spawner) {
+      spawner.destroy();
+      return {};
+    }
+  }
+  assert.deepEqual(new Plain().lock(spawner(gone)), { state: 'unlocked' });
+  assert.throws(() => new Plain().unlock({ secret: 's' }, spawner(gone)), Unsupported);
+
+  class Safe extends Plain {
+    opened = false;
+    lock(sp) {
+      sp.destroy();
+      return this.opened ? { state: 'unlocked' } : { state: 'locked', why: 'the safe is shut', takes_secret: true };
+    }
+    unlock(request, sp) {
+      sp.destroy();
+      if (secretOf(request) !== 'open sesame') throw new BadValue('that is not the combination');
+      this.opened = true;
+    }
+  }
+  const safe = new Safe();
+  assert.equal(safe.lock(spawner(gone)).state, 'locked');
+  assert.throws(() => safe.unlock({ secret: 'wrong' }, spawner(gone)), BadValue);
+  assert.equal(safe.lock(spawner(gone)).state, 'locked');
+  safe.unlock({ secret: 'open sesame' }, spawner(gone));
+  assert.equal(safe.lock(spawner(gone)).state, 'unlocked');
+  assert.equal(secretOf({}), undefined);
+  assert.throws(() => secretOf({ secret: 1 }), BadValue);
+  assert.throws(() => secretOf({ secret: 's', extra: 1 }), BadValue);
 });

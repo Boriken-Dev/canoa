@@ -41,25 +41,29 @@ from ._provider import WithForm, abstract
 __all__ = [
     "FormSecretProvider",
     "Held",
+    "Lock",
     "ProviderInfo",
     "SecretProvider",
     "SystemStoreSecretProvider",
     "keeping_of",
     "name_of",
+    "secret_of",
 ]
 
 
 @dataclass
 class ProviderInfo(Model):
     """What a secret provider is and can do: its title, whether it keeps what it is given (`can_store`), lists its names
-    (`can_list`), and needs someone at the screen to answer (`needs_person`: a form to fill, a vault to unlock). The host asks
-    such a provider of no session whose person is not there."""
+    (`can_list`), needs someone at the screen to answer (`needs_person`: a form to fill, a vault to unlock) and can be locked
+    (`can_lock`: the host shows its state and an Unlock action, and asks `lock` and `unlock`). The host asks a provider that needs
+    a person of no session whose person is not there."""
 
     title: str
     description: Optional[str] = None
     can_store: bool = False
     can_list: bool = False
     needs_person: bool = False
+    can_lock: bool = False
 
 
 @dataclass
@@ -69,6 +73,18 @@ class Held(Model):
 
     value: Optional[str] = None
     expires_in: Optional[int] = None
+
+
+@dataclass
+class Lock(Model):
+    """What `lock` answers: `state` is `"unlocked"` (it answers), `"locked"` (it will answer once unlocked) or `"unavailable"` (it
+    cannot answer on this host and unlocking would not change that), and `why` says so in words that hold no value. `takes_secret`
+    says whether `unlock` is given a secret (a password) by the host; a locked provider that takes none opens its own prompt to the
+    person."""
+
+    state: str = "unlocked"
+    why: Optional[str] = None
+    takes_secret: bool = False
 
 
 def _plain(value: Any) -> Any:
@@ -104,6 +120,17 @@ def keeping_of(request: Ref) -> Tuple[str, str]:
     return _checked(body["name"]), value
 
 
+def secret_of(request: Ref) -> Optional[str]:
+    """The secret an `unlock` request carries (text), or `None` when the host gives none and the provider asks the person itself."""
+    body = _plain(request)
+    if not isinstance(body, dict) or set(body) - {"secret"}:
+        raise BadValue("an unlock request carries a secret and nothing else")
+    secret = body.get("secret")
+    if secret is not None and not isinstance(secret, str):
+        raise BadValue("a secret is text")
+    return secret
+
+
 class SecretProvider(WithForm, provide.Provider, kinds.SecretProvider, abstract=True):
     """Subclass it with `title` (and the optional attributes of `ProviderInfo`) and implement `get`; add `names`, `put` and
     `forget` for a provider that lists or keeps (and set `can_list` and `can_store`). A provider's settings are its `__init__`
@@ -115,10 +142,11 @@ class SecretProvider(WithForm, provide.Provider, kinds.SecretProvider, abstract=
     can_store: ClassVar[bool] = False
     can_list: ClassVar[bool] = False
     needs_person: ClassVar[bool] = False
+    can_lock: ClassVar[bool] = False
 
     def info(self) -> ProviderInfo:
         """The description, from the class attributes."""
-        return ProviderInfo(self.title, self.description, self.can_store, self.can_list, self.needs_person)
+        return ProviderInfo(self.title, self.description, self.can_store, self.can_list, self.needs_person, self.can_lock)
 
     def describe(self) -> ValueAnswer:
         return self.info().to_data()
@@ -139,6 +167,15 @@ class SecretProvider(WithForm, provide.Provider, kinds.SecretProvider, abstract=
     def forget(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
         """Forgets what it keeps under the name; not having it is no error."""
         raise Unsupported("this provider keeps nothing")
+
+    def lock(self, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+        """Whether it can be read now, asked without changing anything: a `Lock` as a map. The default is unlocked; a provider that
+        holds its secrets behind a password answers `Lock("locked", why, takes_secret=True).to_data()` until `unlock` succeeds."""
+        return Lock().to_data()
+
+    def unlock(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+        """Unlocks it with `secret_of(request)`. A secret that does not unlock it raises `BadValue` and leaves it locked."""
+        raise Unsupported("this provider cannot be locked")
 
 
 class FormSecretProvider(SecretProvider):

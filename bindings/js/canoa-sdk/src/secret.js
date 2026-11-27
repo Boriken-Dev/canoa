@@ -73,6 +73,20 @@ export function keepingOf(request) {
 }
 
 /**
+ * The secret an `unlock` request carries (text), or `undefined` when the host gives none and the provider asks the person itself.
+ * @param {unknown} request
+ * @returns {string | undefined}
+ */
+export function secretOf(request) {
+  const keys = request && typeof request === 'object' ? Object.keys(request) : [];
+  if (keys.some((key) => key !== 'secret')) throw new BadValue('an unlock request carries a secret and nothing else');
+  const { secret } = /** @type {{secret?: unknown}} */ (request ?? {});
+  if (secret === undefined || secret === null) return undefined;
+  if (typeof secret !== 'string') throw new BadValue('a secret is text');
+  return secret;
+}
+
+/**
  * Subclass it with `title` (and the optional fields of the description) and implement `get`; add `names`, `put` and `forget` for a
  * provider that lists or keeps (and set `can_list` and `can_store`). A provider's settings are its `static config` (an `s` schema from
  * `guatiao/provide`) with a form from `static meta = formMeta(...)`; a setting that is another secret (the key that unlocks a vault)
@@ -86,6 +100,7 @@ export class SecretProvider extends Provider {
   /** @type {boolean} it keeps what it is given */ static can_store = false;
   /** @type {boolean} it lists its names */ static can_list = false;
   /** @type {boolean} answering needs someone at the screen: a form to fill, a vault to unlock */ static needs_person = false;
+  /** @type {boolean} it can be locked: the host shows its state and an Unlock action, and asks `lock` and `unlock` */ static can_lock = false;
 
   /** The description, from the static fields. */
   info() {
@@ -96,6 +111,7 @@ export class SecretProvider extends Provider {
       can_store: c.can_store,
       can_list: c.can_list,
       needs_person: c.needs_person,
+      can_lock: c.can_lock,
     };
   }
 
@@ -142,6 +158,28 @@ export class SecretProvider extends Provider {
   forget(_request, spawner) {
     release(spawner);
     throw new Unsupported('this provider keeps nothing');
+  }
+
+  /**
+   * Whether it can be read now, asked without changing anything: `{ state, why?, takes_secret? }` where `state` is `'unlocked'` (the
+   * default), `'locked'` (it will answer once unlocked) or `'unavailable'` (it cannot answer on this host); `why` holds no value, and
+   * `takes_secret` says whether `unlock` is given a secret (a password) by the host.
+   * @param {Spawner} spawner
+   * @returns {{state: string, why?: string, takes_secret?: boolean}}
+   */
+  lock(spawner) {
+    release(spawner);
+    return { state: 'unlocked' };
+  }
+
+  /**
+   * Unlocks it with `secretOf(request)`. A secret that does not unlock it throws `BadValue` and leaves it locked.
+   * @param {unknown} _request `{ secret? }`
+   * @param {Spawner} spawner
+   */
+  unlock(_request, spawner) {
+    release(spawner);
+    throw new Unsupported('this provider cannot be locked');
   }
 }
 

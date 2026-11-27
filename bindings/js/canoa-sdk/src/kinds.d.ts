@@ -1663,6 +1663,10 @@ export declare const LentHttp: k.DescribedKind<LentHttp, LentHttpRemote, true>;
  * that cannot be reached or has not been unlocked answers `GONE` ([`crate::status::unavailable`]) with a reason that holds no
  * value, and the host asks the person instead.
  *
+ * `lock` and `unlock` have defaults: a provider that cannot be locked is always unlocked, and refuses an unlock with `UNSUPPORTED`.
+ * A provider that holds its secrets behind a password (an operating system's store, a vault) answers `lock` with its state and takes
+ * the password in `unlock`; the host gives it the one the person typed, or the one another provider holds.
+ *
  * The `secret_provider` kind: what a provider of it implements.
  */
 export interface SecretProvider {
@@ -1676,6 +1680,13 @@ export interface SecretProvider {
   put(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): void;
   /** Forgets what it keeps under the name; not having it is no error. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false. */
   forget(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): void;
+  /** Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`]. */
+  lock?(spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  /**
+   * Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
+   * default: `UNSUPPORTED`.
+   */
+  unlock?(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): void;
 }
 
 /** A caller's handle on a `secret_provider` table: a method per slot. */
@@ -1690,6 +1701,19 @@ export interface SecretProviderRemote extends k.RemoteBase<typeof SecretProvider
   put(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): void;
   /** Forgets what it keeps under the name; not having it is no error. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false. */
   forget(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): void;
+  /**
+   * Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`].
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  lock(spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  /**
+   * Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
+   * default: `UNSUPPORTED`.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  unlock(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): void;
 }
 
 /**
@@ -1703,6 +1727,10 @@ export interface SecretProviderRemote extends k.RemoteBase<typeof SecretProvider
  * A value is text. A provider that is asked something it cannot do answers `UNSUPPORTED` ([`crate::status::unsupported`]); one
  * that cannot be reached or has not been unlocked answers `GONE` ([`crate::status::unavailable`]) with a reason that holds no
  * value, and the host asks the person instead.
+ *
+ * `lock` and `unlock` have defaults: a provider that cannot be locked is always unlocked, and refuses an unlock with `UNSUPPORTED`.
+ * A provider that holds its secrets behind a password (an operating system's store, a vault) answers `lock` with its state and takes
+ * the password in `unlock`; the host gives it the one the person typed, or the one another provider holds.
  */
 export declare const SecretProvider: k.DescribedKind<SecretProvider, SecretProviderRemote, false>;
 

@@ -1853,7 +1853,7 @@ const described = kindsOf({
     },
     {
       "name": "secret_provider",
-      "floor_hash": 246402531,
+      "floor_hash": 1607817218,
       "object": false,
       "slots": [
         {
@@ -1923,6 +1923,40 @@ const described = kindsOf({
         {
           "name": "forget",
           "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "spawner",
+              "type": "object",
+              "kind": "process_spawner",
+              "pass": "taken"
+            }
+          ]
+        },
+        {
+          "name": "lock",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "spawner",
+              "type": "object",
+              "kind": "process_spawner",
+              "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "unlock",
+          "required": false,
           "fallible": true,
           "args": [
             {
@@ -3055,6 +3089,10 @@ export const LentHttp = described["lent_http"];
  * A value is text. A provider that is asked something it cannot do answers `UNSUPPORTED` ([`crate::status::unsupported`]); one
  * that cannot be reached or has not been unlocked answers `GONE` ([`crate::status::unavailable`]) with a reason that holds no
  * value, and the host asks the person instead.
+ *
+ * `lock` and `unlock` have defaults: a provider that cannot be locked is always unlocked, and refuses an unlock with `UNSUPPORTED`.
+ * A provider that holds its secrets behind a password (an operating system's store, a vault) answers `lock` with its state and takes
+ * the password in `unlock`; the host gives it the one the person typed, or the one another provider holds.
  */
 export const SecretProvider = described["secret_provider"];
 

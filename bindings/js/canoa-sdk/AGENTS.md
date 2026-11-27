@@ -38,6 +38,8 @@ bucket(id, {label, group, models, model_names, unit, used, limit, remaining, res
 class FormSecretProvider extends SecretProvider            // the person's form: needs_person, holds nothing
 class SystemStoreSecretProvider extends SecretProvider     // a store of keys and texts you supply (read, write, remove), with an index of names
 nameOf(request); keepingOf(request); release(spawner)      // a request's name and value, checked as the kind says; lets the host's spawner go
+secretOf(request)                                           // the secret an unlock request carries, or undefined when the provider asks the person itself
+// SecretProvider#lock(spawner) answers { state: 'unlocked' } and #unlock(request, spawner) throws Unsupported until a subclass overrides them; state is 'unlocked', 'locked' or 'unavailable'; a wrong secret throws BadValue
 class ProfileItem extends Provider {          // profile.js: one thing a profile sets; apply(request) -> an effect
   static item; static title; static help; static harnesses = [];   // item = the id the profile keeps its values under
   static values; static form;                 // the values' guatiao schema and intake form, plain data

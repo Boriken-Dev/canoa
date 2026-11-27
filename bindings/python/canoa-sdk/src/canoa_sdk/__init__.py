@@ -70,11 +70,13 @@ from .profile import (
 from .secret import (
     FormSecretProvider,
     Held,
+    Lock,
     ProviderInfo,
     SecretProvider,
     SystemStoreSecretProvider,
     keeping_of,
     name_of,
+    secret_of,
 )
 from .settings import SettingsSection
 from .source import CatalogSource, CommandCatalogSource, ReadCatalogSource, fields_of
@@ -116,6 +118,7 @@ __all__ = [
     "GatewayInfo",
     "GatewayLease",
     "Held",
+    "Lock",
     "ItemEffect",
     "LogPanelTab",
     "LoginForm",
@@ -178,6 +181,7 @@ __all__ = [
     "form_meta",
     "form_of",
     "keeping_of",
+    "secret_of",
     "login_absent",
     "login_present",
     "login_unknown",

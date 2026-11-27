@@ -60,7 +60,9 @@ use canoa::profile_item::{
     ApplyRequest, ClientCertificateHost, ItemEffect, ItemInfo, ProfileItemVtable, RouteEffect,
     RouteRule, Setting, Variable,
 };
-use canoa::secret_provider::{Held, Keeping, Named, Names, ProviderInfo, SecretProviderVtable};
+use canoa::secret_provider::{
+    Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProviderVtable, Unlocking,
+};
 use canoa::settings_section::{SectionInfo, SettingsSectionVtable, Stored};
 use canoa::store::extension::{
     CatalogWords, DefaultCatalog, ExtensionInfo, ExtensionType, StoreExtensionVtable,
@@ -334,6 +336,8 @@ fn the_committed_secret_schemas_are_what_this_build_describes() {
             ("Keeping", schema_of::<Keeping>()),
             ("Held", schema_of::<Held>()),
             ("Names", schema_of::<Names>()),
+            ("Lock", schema_of::<Lock>()),
+            ("Unlocking", schema_of::<Unlocking>()),
         ]),
     );
 }

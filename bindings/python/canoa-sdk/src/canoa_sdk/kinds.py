@@ -1162,7 +1162,7 @@ class SdkProvider(KindProtocol, Protocol, kind="sdk_provider", floor_hash=194429
         ...
 
 
-class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=246402531):
+class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=1607817218):
     """A provider of secrets. One instance is one configuration of one provider. Every setting has a default, so a host can make an
     instance with none to describe the provider before anyone has set it up.
 
@@ -1173,6 +1173,10 @@ class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=
     A value is text. A provider that is asked something it cannot do answers `UNSUPPORTED` ([`crate::status::unsupported`]); one
     that cannot be reached or has not been unlocked answers `GONE` ([`crate::status::unavailable`]) with a reason that holds no
     value, and the host asks the person instead.
+
+    `lock` and `unlock` have defaults: a provider that cannot be locked is always unlocked, and refuses an unlock with `UNSUPPORTED`.
+    A provider that holds its secrets behind a password (an operating system's store, a vault) answers `lock` with its state and takes
+    the password in `unlock`; the host gives it the one the person typed, or the one another provider holds.
     """
 
     @required
@@ -1203,6 +1207,18 @@ class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=
     @fallible
     def forget(self, request: Ref, spawner: Taken[ProcessSpawner]) -> None:
         """Forgets what it keeps under the name; not having it is no error. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false."""
+        ...
+
+    @fallible
+    def lock(self, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
+        """Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`]."""
+        ...
+
+    @fallible
+    def unlock(self, request: Ref, spawner: Taken[ProcessSpawner]) -> None:
+        """Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
+        default: `UNSUPPORTED`.
+        """
         ...
 
 

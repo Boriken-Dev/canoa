@@ -8,7 +8,8 @@
 )]
 
 use canoa::secret_provider::{
-    Held, Keeping, Named, Names, ProviderInfo, SecretProvider, SecretProviderVtable,
+    Held, Keeping, Lock, LockState, Named, Names, ProviderInfo, SecretProvider,
+    SecretProviderVtable, Unlocking,
 };
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_harness::LocalSpawner;
@@ -29,7 +30,7 @@ fn map(pairs: &[(&str, Value)]) -> Value {
 fn a_script_can_answer_with_the_few_keys_it_has() {
     let info = ProviderInfo::from_value(&map(&[("title", Value::from("Vault"))]))
         .expect("a title is all a description needs");
-    assert!(!info.can_store && !info.can_list && !info.needs_person);
+    assert!(!info.can_store && !info.can_list && !info.needs_person && !info.can_lock);
     let held = Held::from_value(&map(&[("value", Value::from("v"))])).expect("a value");
     assert_eq!(held.value.as_ref().map(|v| v.expose().as_str()), Some("v"));
     assert_eq!(held.expires_in, None);
@@ -79,7 +80,7 @@ fn a_value_round_trips_through_a_guatiao_value_and_is_not_printed() {
 }
 
 #[test]
-fn the_kind_is_the_five_calls_and_no_listing_of_values() {
+fn the_kind_is_the_five_calls_two_that_lock_and_no_listing_of_values() {
     let document: Json = serde_json::from_str(&SecretProviderVtable::description()).expect("JSON");
     let spawned = |name: &str| {
         document["slots"]
@@ -89,7 +90,7 @@ fn the_kind_is_the_five_calls_and_no_listing_of_values() {
     };
     // Every call that may run a program is handed the host's spawner; `describe` runs nothing.
     assert_eq!(spawned("describe"), Some(false));
-    for call in ["names", "get", "put", "forget"] {
+    for call in ["names", "get", "put", "forget", "lock", "unlock"] {
         assert_eq!(spawned(call), Some(true), "{call}");
     }
     let methods: Vec<&str> = document["methods"]
@@ -99,7 +100,18 @@ fn the_kind_is_the_five_calls_and_no_listing_of_values() {
         .iter()
         .filter_map(|method| method["name"].as_str())
         .collect();
-    assert_eq!(methods, ["describe", "names", "get", "put", "forget"]);
+    assert_eq!(
+        methods,
+        ["describe", "names", "get", "put", "forget", "lock", "unlock"]
+    );
+    // The two that lock are not required: a provider that cannot be locked writes neither.
+    for call in ["lock", "unlock"] {
+        let slot = document["slots"]
+            .as_array()
+            .and_then(|slots| slots.iter().find(|slot| slot["name"] == call))
+            .expect("a slot");
+        assert_eq!(slot["required"], false, "{call}");
+    }
 }
 
 /// A provider written in Rust implements the trait and nothing else is needed.
@@ -145,4 +157,39 @@ fn a_provider_that_cannot_do_a_call_says_so_with_unsupported() {
         .put(Keeping::new("n", "v"), LocalSpawner::new().into_object())
         .expect_err("refused");
     assert_eq!(error.status, guatiao::Status::GUATIAO_ERR_UNSUPPORTED);
+}
+
+#[test]
+fn a_provider_that_says_nothing_of_locks_is_unlocked_and_refuses_an_unlock() {
+    let fixed = Fixed;
+    let lock = fixed
+        .lock(LocalSpawner::new().into_object())
+        .expect("an answer");
+    assert_eq!(lock, Lock::unlocked());
+    assert_eq!(lock.state, LockState::Unlocked);
+    let error = fixed
+        .unlock(Unlocking::with("pw"), LocalSpawner::new().into_object())
+        .expect_err("refused");
+    assert_eq!(error.status, guatiao::Status::GUATIAO_ERR_UNSUPPORTED);
+}
+
+/// A script builds these from plain data: a state alone is a lock, and an unlock may carry no secret at all.
+#[test]
+fn a_script_can_answer_a_lock_with_a_state_alone_and_unlock_carries_one_optional_secret() {
+    let lock = Lock::from_value(&map(&[("state", Value::from("locked"))])).expect("a state");
+    assert_eq!(lock.state, LockState::Locked);
+    assert!(!lock.takes_secret && lock.why.is_none());
+    assert!(Lock::from_value(&map(&[("state", Value::from("ajar"))])).is_err());
+    assert!(
+        Lock::from_value(&map(&[
+            ("state", Value::from("locked")),
+            ("surprise", Value::from(1_i64))
+        ]))
+        .is_err()
+    );
+    let none = Unlocking::from_value(&map(&[])).expect("no secret");
+    assert!(none.secret.is_none());
+    let with = Unlocking::from_value(&map(&[("secret", Value::from("pw-text"))])).expect("a secret");
+    assert_eq!(with.secret.as_ref().map(|s| s.expose().as_str()), Some("pw-text"));
+    assert!(!format!("{with:?}").contains("pw-text"));
 }

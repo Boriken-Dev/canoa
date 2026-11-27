@@ -264,7 +264,7 @@ def test_a_secret_provider_answers_its_description_from_its_class_attributes() -
         def get(self, request, spawner):  # type: ignore[no-untyped-def]
             return sdk.Held("v", expires_in=30).to_data()
 
-    assert Vault().describe() == {"title": "Vault", "can_store": False, "can_list": True, "needs_person": False}
+    assert Vault().describe() == {"title": "Vault", "can_store": False, "can_list": True, "needs_person": False, "can_lock": False}
     assert Vault().get({"name": "n"}, None) == {"value": "v", "expires_in": 30}
     assert provide.library("vault", "1", providers=[Vault]).kinds == ("secret_provider",)
 
@@ -1035,3 +1035,47 @@ def test_a_file_viewer_describes_itself_and_answers_from_the_file_the_host_read(
     assert Page().describe()["shows"] == "page" and Page().describe()["priority"] == 3
     assert Page().render(asked) == "<p>6</p>"
     assert provide.library("viewers", "1", providers=[Stamp, Page]).kinds == ("file_viewer",)
+
+
+def test_a_secret_provider_is_unlocked_unless_it_says_otherwise_and_a_lockable_one_takes_the_secret() -> None:
+    from guatiao.errors import BadValue, Unsupported
+
+    class Plain(sdk.SecretProvider):
+        title = "Plain"
+
+        def get(self, request, spawner):  # type: ignore[no-untyped-def]
+            return sdk.Held().to_data()
+
+    assert Plain().lock(None) == {"state": "unlocked", "takes_secret": False}
+    with pytest.raises(Unsupported):
+        Plain().unlock({"secret": "s"}, None)
+
+    opened = []
+
+    class Safe(sdk.SecretProvider):
+        title = "Safe"
+
+        def get(self, request, spawner):  # type: ignore[no-untyped-def]
+            return sdk.Held().to_data()
+
+        def lock(self, spawner):  # type: ignore[no-untyped-def]
+            if opened:
+                return sdk.Lock().to_data()
+            return sdk.Lock("locked", "the safe is shut", takes_secret=True).to_data()
+
+        def unlock(self, request, spawner):  # type: ignore[no-untyped-def]
+            if sdk.secret_of(request) != "open sesame":
+                raise BadValue("that is not the combination")
+            opened.append(True)
+
+    safe = Safe()
+    assert safe.lock(None)["state"] == "locked"
+    with pytest.raises(BadValue):
+        safe.unlock({"secret": "wrong"}, None)
+    assert safe.lock(None)["state"] == "locked"
+    safe.unlock({"secret": "open sesame"}, None)
+    assert safe.lock(None)["state"] == "unlocked"
+    assert sdk.secret_of({}) is None
+    for bad in ({"secret": 1}, {"secret": "s", "extra": 1}):
+        with pytest.raises(BadValue):
+            sdk.secret_of(bad)
