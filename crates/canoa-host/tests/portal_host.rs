@@ -406,3 +406,291 @@ fn a_host_told_to_end_when_idle_ends_with_status_0_and_not_while_a_key_is_connec
         .expect("the host ends by itself once nothing holds it");
     assert!(status.success(), "it ends as it was asked to: {status:?}");
 }
+
+/// A key for the link in a file of its own, and the host run in a namespace with a link on loopback: the host, the folder of its
+/// sockets, the address of the link, the key and the key's file.
+fn linked_host(
+    tag: &str,
+    more: &[&str],
+) -> (
+    Host,
+    std::path::PathBuf,
+    std::net::SocketAddr,
+    canoa_host::link_proof::Key,
+    std::path::PathBuf,
+) {
+    let key = canoa_host::link_proof::Key::random().expect("a key");
+    let file = std::env::temp_dir().join(format!("canoa-link-key-{}-{tag}", std::process::id()));
+    std::fs::write(&file, format!("{}\n", key.to_hex())).expect("a key file");
+    let mut args = vec![
+        "--portal-namespace",
+        "--portal-link",
+        "tcp:127.0.0.1:0",
+        "--portal-link-key",
+        file.to_str().expect("utf-8"),
+    ];
+    args.extend_from_slice(more);
+    let (host, dir) = portal_host_with(my_uid(), &args);
+    // The entries the host serves are counted by the helper that started it; the link's line comes after the last of them.
+    let address = (0..16)
+        .find_map(|_| {
+            let line: Value = serde_json::from_str(&host.next_line()).expect("a line of JSON");
+            line["portal_link"].as_str().map(str::to_owned)
+        })
+        .expect("the host says where its link is")
+        .parse()
+        .expect("an address");
+    (host, dir, address, key, file)
+}
+
+/// One request to a target of the host over the link, proved with `key`: a line of JSON, answered with a line of JSON.
+fn ask_over(
+    address: std::net::SocketAddr,
+    key: &canoa_host::link_proof::Key,
+    target: &canoa_host::link_proof::Target,
+    request: &Value,
+) -> Result<Value, String> {
+    let mut stream = std::net::TcpStream::connect(address).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|error| error.to_string())?;
+    canoa_host::link_proof::open(&mut stream, key, target).map_err(|error| error.to_string())?;
+    stream
+        .write_all(format!("{request}\n").as_bytes())
+        .map_err(|error| error.to_string())?;
+    let mut answer = String::new();
+    stream
+        .read_to_string(&mut answer)
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str(answer.trim()).map_err(|error| format!("{error}: {answer:?}"))
+}
+
+#[test]
+fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_proves_the_key() {
+    use canoa_host::link_proof::{Key, Target, open};
+    use canoa_host::pipe::{PipeChannel, Wire};
+    let (host, _dir, address, key, file) = linked_host("serve", &[]);
+    let index = ask_over(address, &key, &Target::Introduction, &json!({"op": "index"}))
+        .expect("the introduction socket answers over the link");
+    assert_eq!(index["peer"], host.peer.to_string().as_str(), "{index}");
+    let report = ask_over(
+        address,
+        &key,
+        &Target::Introduction,
+        &json!({"op": "activity"}),
+    )
+    .expect("and says what holds the host");
+    assert_eq!(report["busy"], false, "{report}");
+    // Another key is turned away before a request is read.
+    let other = Key::random().expect("a key");
+    assert!(ask_over(address, &other, &Target::Introduction, &json!({"op": "index"})).is_err());
+    // A browser's key is introduced through the link, and then runs a turn on an entry through it, as the portal's relay does.
+    let browser = support::key();
+    let entry = Target::Entry("fixture".to_owned());
+    let connect = || {
+        let mut stream = std::net::TcpStream::connect(address).expect("connected");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("a timeout");
+        open(&mut stream, &key, &entry).expect("the host proved itself");
+        stream.set_read_timeout(None).expect("no timeout");
+        PipeChannel::over(Wire::Tcp(stream), 4 * 1024 * 1024)
+    };
+    let waiting = support::with_channel(connect(), &browser, host.peer, |rpc| rpc.initialize());
+    assert!(!matches!(waiting, Ok(Ok(_))), "{waiting:?}");
+    let accepted = ask_over(
+        address,
+        &key,
+        &Target::Introduction,
+        &json!({"op": "accept", "peer": browser.peer_id().to_string()}),
+    )
+    .expect("answered");
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    let work = cwd(&host.scratch);
+    let text = support::with_channel(connect(), &browser, host.peer, |rpc| {
+        rpc.initialize()?;
+        let session = rpc.request("session/new", json!({"cwd": work, "mcpServers": []}))?;
+        rpc.prompt(session["sessionId"].as_str().expect("an id"), "hello")
+    })
+    .expect("an introduced key is served over the link")
+    .expect("the turn ends");
+    assert_eq!(text, "echo: hello");
+    std::fs::remove_file(file).expect("cleaned");
+}
+
+#[test]
+fn a_host_in_a_namespace_refuses_a_link_it_cannot_prove_and_a_user_that_is_not_its_own() {
+    let scratch = Scratch::new();
+    let key = scratch.0.join("link.key");
+    let key_name = key.to_str().expect("utf-8").to_owned();
+    let run = |extra: &[&str]| {
+        let dir = scratch.0.join("run");
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let config = scratch.0.join("canoa.cfg");
+        std::fs::write(&config, "").expect("a file");
+        let uid = my_uid().to_string();
+        let output = Command::new(host_binary())
+            .args(["serve", "--allow-empty", "--config"])
+            .arg(&config)
+            .arg("--portal")
+            .arg(&dir)
+            .args(["--portal-user", &uid, "--portal-namespace"])
+            .args(extra)
+            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("USER", "run")
+            .stdin(Stdio::null())
+            .output()
+            .expect("runs");
+        (output.status.code(), dir.join("portal.sock").exists())
+    };
+    let link = || run(&["--portal-link", "tcp:127.0.0.1:0", "--portal-link-key", &key_name]);
+    // No file, a file that is not a key, a key that is short: nothing is bound.
+    assert_eq!(link(), (Some(2), false), "no key file");
+    std::fs::write(&key, "not a key\n").expect("written");
+    assert_eq!(link(), (Some(2), false), "a file that is not a key");
+    std::fs::write(&key, "abcd\n").expect("written");
+    assert_eq!(link(), (Some(2), false), "a key that is short");
+    // A link that is not an address.
+    assert_eq!(
+        run(&["--portal-link", "7870", "--portal-link-key", &key_name]),
+        (Some(2), false)
+    );
+    // A link without the namespace is a usage error of the command line itself.
+    let output = Command::new(host_binary())
+        .args(["serve", "--allow-empty", "--portal"])
+        .arg(scratch.0.join("run"))
+        .args(["--portal-user", &my_uid().to_string(), "--portal-link", "tcp:0"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    // The lowest id applies to the id outside: this account is below one it names.
+    assert_eq!(run(&["--portal-min-uid", "4000000"]), (Some(2), false));
+    // The portal's user is the user the host runs as, here: another id is refused.
+    let other = my_uid() + 1;
+    let uid = other.to_string();
+    let config = scratch.0.join("canoa.cfg");
+    let output = Command::new(host_binary())
+        .args(["serve", "--allow-empty", "--config"])
+        .arg(&config)
+        .arg("--portal")
+        .arg(scratch.0.join("run"))
+        .args(["--portal-user", &uid, "--portal-namespace"])
+        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("USER", "run")
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+/// Runs `canoa ARGS` as root of a user namespace of its own (`unshare --user --map-root-user`): the system then maps user id 0
+/// inside to this test's user outside, which is what a container's runtime does for a person.
+fn in_namespace(args: &[&std::ffi::OsStr], env: &[(&str, &str)]) -> std::process::Child {
+    let mut command = Command::new("unshare");
+    command
+        .args(["--user", "--map-root-user", "--"])
+        .arg(host_binary())
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    command.spawn().expect("unshare runs")
+}
+
+/// How a host run in a namespace went: whether it said it was ready, the status it ended with (none when it was still running and
+/// was ended), and what it said on standard error.
+type Outcome = (bool, Option<i32>, String);
+
+/// Waits for the child to say it is ready, or to end, and ends it.
+fn ready_or_ended(mut child: std::process::Child) -> Outcome {
+    use std::io::BufRead as _;
+    let stdout = child.stdout.take().expect("its output");
+    let (lines, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { return };
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let mut ready = false;
+    while std::time::Instant::now() < until {
+        if let Ok(line) = received.recv_timeout(Duration::from_millis(100))
+            && line.contains("\"ready\"")
+        {
+            ready = true;
+            break;
+        }
+        if child.try_wait().expect("status").is_some() {
+            break;
+        }
+    }
+    let _ = child.kill();
+    let status = child.wait().expect("ended");
+    let mut said = String::new();
+    if let Some(mut errors) = child.stderr.take() {
+        let _ = std::io::Read::read_to_string(&mut errors, &mut said);
+    }
+    (ready, status.code(), said)
+}
+
+#[test]
+#[ignore = "needs unprivileged user namespaces: `unshare --user --map-root-user true` must work"]
+fn root_of_a_real_user_namespace_may_run_a_host_for_a_portal_and_root_of_none_may_not() {
+    let usable = Command::new("unshare")
+        .args(["--user", "--map-root-user", "true"])
+        .status()
+        .is_ok_and(|status| status.success());
+    assert!(usable, "this machine gives a user no namespace of their own");
+    let scratch = Scratch::new();
+    let dir = scratch.0.join("run");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let config = scratch.0.join("canoa.cfg");
+    std::fs::write(&config, "").expect("a file");
+    let home = scratch.0.join("home");
+    let serve = |extra: &[&str]| {
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "serve".as_ref(),
+            "--allow-empty".as_ref(),
+            "--config".as_ref(),
+            config.as_os_str(),
+            "--portal".as_ref(),
+            dir.as_os_str(),
+            "--portal-user".as_ref(),
+            "0".as_ref(),
+        ];
+        args.extend(extra.iter().map(std::ffi::OsStr::new));
+        in_namespace(
+            &args,
+            &[
+                ("USER", "run"),
+                ("COQUI_AGENTIC_PEER_HOME", home.to_str().expect("utf-8")),
+            ],
+        )
+    };
+    // Without --portal-namespace root is root, as it always was, whatever maps it.
+    let (ready, status, said) = ready_or_ended(serve(&[]));
+    assert!(!ready && status == Some(2), "{status:?} {said}");
+    assert!(said.contains("must not run as root"), "{said}");
+    // With it, root inside that is this test's user outside is accepted: the account check is passed. What stops this host after that
+    // is the folder of its sockets: the one id this namespace maps leaves every folder above it another user's, which a container's
+    // own file system does not.
+    let outer = my_uid();
+    assert!(outer >= 1000, "run as an ordinary user");
+    let (ready, status, said) = ready_or_ended(serve(&["--portal-namespace"]));
+    assert!(!ready && status == Some(1), "{status:?} {said}");
+    assert!(said.contains("could not listen"), "{said}");
+    assert!(!said.contains("--portal"), "{said}");
+    // The rules of the id apply to the id outside: one below the lowest named is refused.
+    let above = (outer + 1).to_string();
+    let (ready, status, said) =
+        ready_or_ended(serve(&["--portal-namespace", "--portal-min-uid", &above]));
+    assert!(!ready && status == Some(2), "{status:?} {said}");
+    assert!(said.contains("below --portal-min-uid"), "{said}");
+}

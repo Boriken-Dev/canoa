@@ -6,11 +6,12 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use coqui_transport::{Channel, Failure};
-use coqui_transport_pipe::{OsIdentity, ReadTimeout};
+use coqui_transport_pipe::{OsIdentity, ReadTimeout, WriteTimeout};
 use coqui_transport_web::frame;
 
 pub use coqui_transport_pipe::{Error, Listener, PipeName, Stream};
@@ -27,10 +28,109 @@ struct Reading {
     buffer: Vec<u8>,
 }
 
+/// What a channel is carried on: a pipe or Unix socket, or a TCP stream that has proved its end (`link_proof`).
+#[derive(Debug)]
+pub enum Wire {
+    /// A pipe or Unix socket.
+    Pipe(Stream),
+    /// A TCP stream.
+    Tcp(TcpStream),
+}
+
+impl From<Stream> for Wire {
+    fn from(stream: Stream) -> Self {
+        Self::Pipe(stream)
+    }
+}
+
+impl From<TcpStream> for Wire {
+    fn from(stream: TcpStream) -> Self {
+        Self::Tcp(stream)
+    }
+}
+
+impl Wire {
+    /// How long a read may wait, or for ever when `None`.
+    ///
+    /// # Errors
+    ///
+    /// When the system refuses the setting.
+    pub fn set_read_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
+        match self {
+            Self::Pipe(stream) => ReadTimeout::set_read_timeout(stream, wait),
+            Self::Tcp(stream) => stream.set_read_timeout(wait),
+        }
+    }
+
+    /// How long a write may make no progress, or for ever when `None`.
+    ///
+    /// # Errors
+    ///
+    /// When the system refuses the setting.
+    pub fn set_write_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
+        match self {
+            Self::Pipe(stream) => WriteTimeout::set_write_timeout(stream, wait),
+            Self::Tcp(stream) => stream.set_write_timeout(wait),
+        }
+    }
+
+    /// Ends both directions, which wakes a reader that waits.
+    ///
+    /// # Errors
+    ///
+    /// When the system refuses.
+    pub fn shutdown(&self) -> io::Result<()> {
+        match self {
+            Self::Pipe(stream) => stream.shutdown(),
+            Self::Tcp(stream) => stream.shutdown(Shutdown::Both),
+        }
+    }
+
+    /// Who the system says is at the other end of a pipe or socket; a TCP stream has no such identity.
+    ///
+    /// # Errors
+    ///
+    /// When the system cannot say, and always for TCP.
+    pub fn peer(&self) -> io::Result<OsIdentity> {
+        match self {
+            Self::Pipe(stream) => stream.peer(),
+            Self::Tcp(_) => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "a TCP stream has no operating-system peer",
+            )),
+        }
+    }
+}
+
+impl Read for &Wire {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Wire::Pipe(stream) => (&*stream).read(buffer),
+            Wire::Tcp(stream) => (&*stream).read(buffer),
+        }
+    }
+}
+
+impl Write for &Wire {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        match self {
+            Wire::Pipe(stream) => (&*stream).write(buffer),
+            Wire::Tcp(stream) => (&*stream).write(buffer),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Wire::Pipe(stream) => (&*stream).flush(),
+            Wire::Tcp(stream) => (&*stream).flush(),
+        }
+    }
+}
+
 /// One end of a pipe or Unix socket, speaking whole messages.
 #[derive(Debug)]
 pub struct PipeChannel {
-    stream: Arc<Stream>,
+    stream: Arc<Wire>,
     reading: Mutex<Reading>,
     writing: Mutex<()>,
     max_receive: AtomicUsize,
@@ -42,8 +142,14 @@ impl PipeChannel {
     /// Wraps a connected stream, taking messages of at most `max_message` bytes each way.
     #[must_use]
     pub fn new(stream: Stream, max_message: usize) -> Self {
+        Self::over(Wire::Pipe(stream), max_message)
+    }
+
+    /// Wraps a connected stream of either kind, taking messages of at most `max_message` bytes each way.
+    #[must_use]
+    pub fn over(wire: Wire, max_message: usize) -> Self {
         Self {
-            stream: Arc::new(stream),
+            stream: Arc::new(wire),
             reading: Mutex::new(Reading::default()),
             writing: Mutex::new(()),
             max_receive: AtomicUsize::new(max_message),
@@ -62,7 +168,7 @@ impl PipeChannel {
         Stream::connect(name).map(|stream| Self::new(stream, max_message))
     }
 
-    /// Who the system says is at the other end. Information for a log; the key proof is what admits a peer.
+    /// Who the system says is at the other end of a pipe or socket. Information for a log; the key proof is what admits a peer.
     ///
     /// # Errors
     ///

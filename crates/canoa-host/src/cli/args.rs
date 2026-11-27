@@ -744,6 +744,20 @@ pub(super) struct ServeArgs {
     /// The lowest user id a host run for a portal may have; root, `nobody` and the system ranges never may.
     #[arg(long, value_name = "UID", default_value_t = 1000, requires = "portal")]
     pub(super) portal_min_uid: u32,
+    /// The host runs in a user namespace (a container) whose person has no account on this machine: user id 0 is accepted when
+    /// the namespace maps it to an id that is not root outside, `--portal-min-uid` and the system ranges are applied to that id
+    /// outside, no `--portal-group` is asked for, and `--portal-user` must be this process's own user. Set by the controller of
+    /// a container.
+    #[arg(long, requires = "portal")]
+    pub(super) portal_namespace: bool,
+    /// With --portal-namespace: also listen on TCP, `tcp:PORT` (every address) or `tcp:ADDRESS:PORT`, for a portal that proves it
+    /// holds the key in --portal-link-key. Nothing else reaches the host's sockets that way.
+    #[arg(long, value_name = "tcp:[ADDRESS:]PORT", requires = "portal_namespace")]
+    pub(super) portal_link: Option<String>,
+    /// With --portal-link: the file that holds the key, 64 hexadecimal digits (default /run/canoa/link.key). The host refuses to
+    /// start when it cannot read it.
+    #[arg(long, value_name = "FILE", requires = "portal_link")]
+    pub(super) portal_link_key: Option<PathBuf>,
     /// End the host when nothing has held it up for this many seconds: no turn, terminal, program, session left going,
     /// service call or open channel. The portal's per-user service says it, with `Restart=on-failure` so that the end stays.
     #[arg(long, value_name = "SECONDS", requires = "portal", value_parser = clap::value_parser!(u64).range(1..))]

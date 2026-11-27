@@ -166,8 +166,12 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
     bridge::refuse_program_flags(args)?;
     // Before anything of the home is touched: a host for a portal runs only as the account whose folder it is.
     if let Some(dir) = &args.portal {
-        crate::portal_link::check_account(dir, args.portal_min_uid, &args.portal_group)
-            .map_err(Failed::usage)?;
+        if args.portal_namespace {
+            crate::portal_link::check_namespace(dir, args.portal_min_uid)
+        } else {
+            crate::portal_link::check_account(dir, args.portal_min_uid, &args.portal_group)
+        }
+        .map_err(Failed::usage)?;
     }
     let (config, layers) = load_for_serving(args, front)?;
     crate::addresses::log(&config);
@@ -213,7 +217,31 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
             .ok_or_else(|| Failed::usage("--portal needs --portal-user"))?;
         let uid = crate::portal_link::uid_of(user)
             .map_err(|error| Failed::usage(format!("--portal-user: {error}")))?;
-        options = options.with_portal(crate::portal_link::PortalSockets::new(dir, uid));
+        let mut sockets = crate::portal_link::PortalSockets::new(dir, uid);
+        if args.portal_namespace {
+            // The sockets are the person's own inside the container: the portal reaches them through the link, not as a user.
+            #[cfg(unix)]
+            if uid != rustix::process::geteuid().as_raw() {
+                return Err(Failed::usage(
+                    "--portal-user: with --portal-namespace it is the user this host runs as",
+                ));
+            }
+        }
+        if let Some(spec) = &args.portal_link {
+            let listen = crate::portal_link::parse_link(spec).map_err(Failed::usage)?;
+            let file = args
+                .portal_link_key
+                .as_deref()
+                .unwrap_or_else(|| std::path::Path::new(crate::portal_link::DEFAULT_LINK_KEY));
+            let key = std::fs::read_to_string(file)
+                .map_err(|error| format!("{}: {error}", file.display()))
+                .and_then(|text| {
+                    crate::link_proof::Key::from_hex(&text).map_err(|why| format!("{}: {why}", file.display()))
+                })
+                .map_err(|why| Failed::usage(format!("--portal-link-key: {why}")))?;
+            sockets = sockets.with_link(crate::portal_link::TcpLink::new(listen, key));
+        }
+        options = options.with_portal(sockets);
     }
     if let Ok(layers) = layers_of(&args.config, front, false) {
         options = options.with_account_layers(layers);
@@ -245,6 +273,12 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
     if let Some(web) = &web {
         serving.note_web(&web.local_url(), web.office(), web.office_local());
         print(front, &serde_json::json!({ "web": web.url() }).to_string())?;
+    }
+    if let Some(address) = serving.portal_link() {
+        print(
+            front,
+            &serde_json::json!({ "portal_link": address.to_string() }).to_string(),
+        )?;
     }
     print(
         front,

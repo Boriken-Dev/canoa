@@ -550,6 +550,8 @@ pub struct Serving {
     listening: Vec<Listening>,
     /// The pipe a browser's native messaging host relays to, unless `[host.native]` turns it off.
     door: Option<Door>,
+    /// The address a portal's link listens on, when the host runs for a portal with one.
+    portal_link: Option<core::net::SocketAddr>,
 }
 
 /// What an entry listens on.
@@ -572,6 +574,12 @@ impl Serving {
     #[must_use]
     pub fn method(&self) -> Method {
         self.shared.method.method()
+    }
+
+    /// The TCP address the portal reaches this host at, when it runs for a portal over a link (`PortalSockets::with_link`).
+    #[must_use]
+    pub fn portal_link(&self) -> Option<core::net::SocketAddr> {
+        self.portal_link
     }
 
     /// This host's peer id, which a client pins: its identity's.

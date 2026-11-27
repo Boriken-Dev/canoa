@@ -35,6 +35,7 @@ mod kb_mcp;
 mod kind;
 mod launcher;
 mod limits;
+pub mod link_proof;
 mod local;
 mod loopback;
 mod makers;
