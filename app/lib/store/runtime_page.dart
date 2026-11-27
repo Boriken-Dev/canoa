@@ -186,7 +186,7 @@ class _DownloadFactsState extends State<_DownloadFacts> {
           const Text('Nothing to fetch: it is at the newest version.', key: Key('runtime-nothing-to-fetch'))
         else
           for (final (at, each) in plan.downloads.indexed) ...[
-            DetailField(key: Key('runtime-file-$at'), label: 'File', value: each.url),
+            DetailField(key: Key('runtime-file-$at'), label: 'File', value: each.uri),
             if (each.bytes != null) DetailField(label: 'Size', value: sizeText(each.bytes!)),
             if (each.verified)
               DetailField(key: Key('runtime-checksum-$at'), label: 'Checked against', value: '${each.how}${each.digest == null ? '' : ' ${each.digest}'}')

@@ -320,9 +320,9 @@ class PlanDialog extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(each.url, style: text.bodySmall),
+                    Text(each.uri, style: text.bodySmall),
                     if (each.verified)
-                      Text('Checked against the publisher\'s ${each.how}${each.bytes == null ? '' : ' · ${sizeText(each.bytes!)}'}',
+                      Text('${context.t('store.verified_with', {'algorithm': each.algorithm ?? each.how})}${each.bytes == null ? '' : ' · ${sizeText(each.bytes!)}'}',
                           style: text.bodySmall)
                     else
                       Text(
@@ -632,7 +632,7 @@ List<UpdateCandidate> programUpdates(ProgramStores programs, AppText text) => [
             ],
             attention: [
               for (final each in plan.downloads)
-                if (!each.verified) text('store.update_all_unverified', {'url': each.url}),
+                if (!each.verified) text('store.update_all_unverified', {'uri': each.uri}),
               ...plan.notices,
             ],
             run: (run) async {

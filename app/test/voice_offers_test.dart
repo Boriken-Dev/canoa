@@ -36,8 +36,8 @@ FakeStoreHost _store(OffersHost speech) {
           '1.9.5',
           bytes: 156 * 1024 * 1024,
           downloads: [
-            {'url': 'https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip', 'bytes': 8 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'ab' * 32}},
-            {'url': 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c/ggml-tiny.en.bin', 'bytes': 77 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'cd' * 32}},
+            {'uri': 'https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip', 'bytes': 8 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'ab' * 32}},
+            {'uri': 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c/ggml-tiny.en.bin', 'bytes': 77 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'cd' * 32}},
           ],
         ),
         'uninstall': planOf('uninstall', '1.9.5'),
@@ -296,7 +296,7 @@ final class _ModelHost implements HostLink {
           {
             'name': 'cloud',
             'provider': 'speech_endpoint',
-            'settings': {'url': 'https://api.openai.com/v1/audio/transcriptions'},
+            'settings': {'uri': 'https://api.openai.com/v1/audio/transcriptions'},
             'secrets_set': <Object?>[],
             'models': [
               {'id': 'gpt-transcribe', 'label': 'GPT Transcribe'},

@@ -257,8 +257,8 @@ void main() {
             from: '0.160.0',
             bytes: 38 * 1024 * 1024,
             downloads: [
-              {'url': 'https://downloads.example.test/two/two.zip', 'bytes': 38 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'c0' * 32}},
-              {'url': 'https://downloads.example.test/two/two-helper.bin', 'bytes': 1024, 'check': {'kind': 'unverified', 'why': 'no checksum is published'}},
+              {'uri': 'https://downloads.example.test/two/two.zip', 'bytes': 38 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'c0' * 32}},
+              {'uri': 'https://downloads.example.test/two/two-helper.bin', 'bytes': 1024, 'check': {'kind': 'unverified', 'why': 'no checksum is published'}},
             ],
             changes: [
               {'kind': 'path', 'target': 'PATH', 'detail': 'Adds its folder.', 'undone_by_uninstall': true},

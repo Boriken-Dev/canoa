@@ -41,7 +41,7 @@ FakeStoreHost _host() => FakeStoreHost([
         from: '24.1.0',
         bytes: 31 * 1024 * 1024,
         downloads: [
-          {'url': 'https://nodejs.org/dist/v24.2.0/node-v24.2.0-win-arm64.zip', 'bytes': 31 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': _digest}},
+          {'uri': 'https://nodejs.org/dist/v24.2.0/node-v24.2.0-win-arm64.zip', 'bytes': 31 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': _digest}},
         ],
       ),
       'uninstall': planOf('uninstall', '24.1.0'),
@@ -63,7 +63,7 @@ FakeStoreHost _host() => FakeStoreHost([
         '3.13.1',
         bytes: 40 * 1024 * 1024,
         downloads: [
-          {'url': 'https://github.com/astral-sh/python-build-standalone/releases/download/20251101/cpython-3.13.1.tar.gz', 'bytes': 40 * 1024 * 1024, 'check': {'kind': 'unverified', 'why': 'the release lists no checksum for this file'}},
+          {'uri': 'https://github.com/astral-sh/python-build-standalone/releases/download/20251101/cpython-3.13.1.tar.gz', 'bytes': 40 * 1024 * 1024, 'check': {'kind': 'unverified', 'why': 'the release lists no checksum for this file'}},
         ],
       ),
     },

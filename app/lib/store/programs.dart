@@ -281,9 +281,9 @@ final class ProgramStatus {
 
 /// One file a plan fetches.
 final class PlanDownload {
-  const PlanDownload({required this.url, this.bytes, required this.verified, this.how = '', this.digest});
+  const PlanDownload({required this.uri, this.bytes, required this.verified, this.how = '', this.digest});
 
-  final String url;
+  final String uri;
   final int? bytes;
 
   /// The checksum it is checked against, in hexadecimal, when the publisher gives one.
@@ -294,6 +294,15 @@ final class PlanDownload {
 
   /// The digest's kind when verified, else why it is not.
   final String how;
+
+  /// The name of the algorithm the publisher's digest is made with, as people write it; none for a download nothing checks.
+  String? get algorithm => switch (how) {
+        'sha256' => 'SHA-256',
+        'sha512' => 'SHA-512',
+        'md5' => 'MD5',
+        'git_blob' => 'git blob id',
+        _ => null,
+      };
 }
 
 /// One thing a plan changes outside the host's folder for the program.
@@ -344,7 +353,7 @@ final class ProgramPlan {
       downloads: [
         for (final each in _maps(map['downloads']))
           PlanDownload(
-            url: _text(each['url']) ?? '',
+            uri: _text(each['uri']) ?? '',
             bytes: each['bytes'] is int ? each['bytes'] as int : null,
             verified: _map(each['check'])['kind'] != 'unverified',
             how: _text(_map(each['check'])['why']) ?? _text(_map(each['check'])['kind']) ?? '',

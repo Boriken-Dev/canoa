@@ -36,8 +36,8 @@ FakeStoreHost _host() {
           '0.167.1',
           bytes: 38 * 1024 * 1024,
           downloads: [
-            {'url': 'https://downloads.example.test/two/0.167.1/two-windows-arm64.zip', 'bytes': 38 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'c0' * 32}},
-            {'url': 'https://downloads.example.test/two/0.167.1/two-helper.bin', 'bytes': 1024 * 1024, 'check': {'kind': 'unverified', 'why': 'the publisher lists no checksum for this file'}},
+            {'uri': 'https://downloads.example.test/two/0.167.1/two-windows-arm64.zip', 'bytes': 38 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'c0' * 32}},
+            {'uri': 'https://downloads.example.test/two/0.167.1/two-helper.bin', 'bytes': 1024 * 1024, 'check': {'kind': 'unverified', 'why': 'the publisher lists no checksum for this file'}},
           ],
           steps: ['unpack two-windows-arm64.zip into the program\'s folder', 'run the helper once to register its plugins'],
           changes: [],
