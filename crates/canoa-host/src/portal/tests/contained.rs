@@ -26,6 +26,8 @@ use crate::portal::settings::InstanceSettings;
 
 /// One stand-in instance: a listener that answers as a host does, to a caller that proves it holds the key.
 struct Running {
+    /// The key of the person the instance was made for, as a controller keeps instances by person.
+    person_key: String,
     address: core::net::SocketAddr,
     key: LinkSecret,
     stopped: Arc<AtomicBool>,
@@ -138,6 +140,7 @@ impl InstanceController for Contained {
         self.running.lock().expect("lock").insert(
             name,
             Running {
+                person_key: request.person.key.clone(),
                 address,
                 key: secret,
                 stopped,
@@ -159,7 +162,10 @@ impl InstanceController for Contained {
 
     fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
         let running = self.running.lock().expect("lock");
-        let Some(each) = running.get(&request.name) else {
+        let Some(each) = running
+            .get(&request.name)
+            .filter(|each| each.person_key == request.person_key)
+        else {
             return Ok(Status::of(State::Absent));
         };
         let mut status = Status::of(State::Running);
@@ -211,6 +217,15 @@ fn instances(
     configure: impl FnOnce(&mut InstanceSettings),
     ledger: &std::path::Path,
 ) -> Arc<Instances> {
+    idle_after(controller, Duration::from_secs(60), configure, ledger)
+}
+
+fn idle_after(
+    controller: &Arc<Contained>,
+    idle: Duration,
+    configure: impl FnOnce(&mut InstanceSettings),
+    ledger: &std::path::Path,
+) -> Arc<Instances> {
     let mut settings = InstanceSettings::default();
     settings.identity.ledger = Some(ledger.to_path_buf());
     configure(&mut settings);
@@ -219,7 +234,7 @@ fn instances(
     let people = People::new(&settings, &info).expect("people");
     Instances::new(
         controller,
-        Duration::from_secs(60),
+        idle,
         Duration::from_secs(5),
         4,
         10,
@@ -248,7 +263,7 @@ fn a_host_over_tcp_is_started_with_a_slot_a_slice_of_ids_and_a_key_and_is_reache
     assert_ne!(key_a, key_b, "each person's host has a key of its own");
     // The portal reaches the entry of the person's host through the link, proving itself, and the answer is theirs alone.
     let wire = people
-        .connect("alice", &Target::Entry("Claude".to_owned()))
+        .connect("alice", 5000, &Target::Entry("Claude".to_owned()))
         .expect("connected");
     let channel = PipeChannel::over(wire, 1 << 20);
     channel.send(b"hello").expect("sent");
@@ -355,7 +370,7 @@ fn a_portal_that_started_anew_finds_the_host_and_its_key_from_the_controller() {
     let second = instances(&controller, |_| {}, &ledger);
     second.adopt();
     let answer = second
-        .ask("alice", r#"{"op":"index"}"#)
+        .ask("alice", 5000, r#"{"op":"index"}"#)
         .expect("the host answers the new portal");
     assert_eq!(answer["peer"], "p");
     let again = second.acquire("alice", 5000).expect("the same host");
@@ -385,5 +400,106 @@ fn a_ledger_with_no_slot_left_refuses_the_start_and_starts_nothing() {
     let refused = people.acquire("bob", 2).expect_err("no room");
     assert!(refused.to_string().contains("full"), "{refused}");
     assert_eq!(controller.started.lock().expect("lock").len(), 1);
+    std::fs::remove_dir_all(&dir).expect("cleaned");
+}
+
+/// Takes `address`, once whatever listened there has let go of it, for a process that answers a caller's proof with one of its own
+/// that is not the host's: the portal sees a host that does not hold its key.
+fn squat(address: core::net::SocketAddr) -> Arc<AtomicBool> {
+    let stopped = Arc::new(AtomicBool::new(false));
+    for _ in 0..100 {
+        if let Ok(listener) = TcpListener::bind(address) {
+            listener.set_nonblocking(true).expect("nonblocking");
+            let stopped = Arc::clone(&stopped);
+            let done = Arc::clone(&stopped);
+            thread::spawn(move || {
+                while !stopped.load(Ordering::SeqCst) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        thread::sleep(Duration::from_millis(10));
+                        continue;
+                    };
+                    thread::spawn(move || {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        let _ = stream.write_all(&[7_u8; 16]);
+                        let mut asked = [0_u8; 256];
+                        let _ = stream.read(&mut asked);
+                        let _ = stream.write_all(&[0_u8; 32]);
+                    });
+                }
+            });
+            return done;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    panic!("the address was not given up: {address}");
+}
+
+#[test]
+fn a_name_the_directory_gives_to_another_account_does_not_reach_the_first_persons_host() {
+    let dir = folder("renamed");
+    let controller = Contained::new();
+    let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
+    drop(people.acquire("alice", 5000).expect("the first alice"));
+    assert!(people.connect("alice", 5000, &Target::Introduction).is_ok());
+    // The directory now calls another account alice. The portal made the first one's host for the first, and its link and key are
+    // theirs: the new person is given a host of their own.
+    drop(people.acquire("alice", 5001).expect("the second alice"));
+    let started = controller.started.lock().expect("lock").clone();
+    assert_eq!(started.len(), 2, "a host was started for the new account");
+    assert_eq!(started[1].person.key, "uid:5001");
+    assert_ne!(started[0].secret, started[1].secret);
+    assert_eq!(started[1].person.slot, 1);
+    assert!(
+        people.connect("alice", 5001, &Target::Introduction).is_ok(),
+        "the new person reaches their own host"
+    );
+    let first = people
+        .connect("alice", 5000, &Target::Introduction)
+        .map(drop)
+        .expect_err("the first person's link is not kept for a host made for another");
+    assert_eq!(first.kind(), std::io::ErrorKind::NotFound);
+    std::fs::remove_dir_all(&dir).expect("cleaned");
+}
+
+#[test]
+fn what_the_portal_knew_of_a_stopped_host_is_forgotten_so_a_squatter_at_its_address_locks_nobody_out() {
+    let dir = folder("swept");
+    let controller = Contained::new();
+    let people = idle_after(&controller, Duration::ZERO, |_| {}, &dir.join("people.jsonl"));
+    drop(people.acquire("alice", 5000).expect("alice's host"));
+    let address = controller.running.lock().expect("lock")["alice"].address;
+    assert_eq!(people.sweep(), vec!["alice".to_owned()], "the idle host was stopped");
+    // Whatever takes the address next holds a key of its own.
+    let squatter = squat(address);
+    let again = people
+        .acquire("alice", 5000)
+        .expect("alice is given a host again and is not refused for what took the address");
+    drop(again);
+    assert_eq!(controller.started.lock().expect("lock").len(), 2);
+    squatter.store(true, Ordering::SeqCst);
+    std::fs::remove_dir_all(&dir).expect("cleaned");
+}
+
+#[test]
+fn a_host_that_is_gone_and_whose_address_something_else_took_is_started_again() {
+    let dir = folder("squatted");
+    let controller = Contained::new();
+    let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
+    drop(people.acquire("alice", 5000).expect("alice's host"));
+    // The host is lost without the portal being told: the controller no longer has it, and another process holds its address.
+    let lost = controller.running.lock().expect("lock").remove("alice").expect("running");
+    lost.stopped.store(true, Ordering::SeqCst);
+    let squatter = squat(lost.address);
+    drop(
+        people
+            .acquire("alice", 5000)
+            .expect("a proof that fails is not the end: the host is started again"),
+    );
+    let started = controller.started.lock().expect("lock").clone();
+    assert_eq!(started.len(), 2);
+    assert_ne!(started[0].secret, started[1].secret, "with a key of its own");
+    assert!(people.activity("alice").is_some(), "and is reached");
+    squatter.store(true, Ordering::SeqCst);
     std::fs::remove_dir_all(&dir).expect("cleaned");
 }

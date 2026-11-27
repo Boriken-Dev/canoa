@@ -456,6 +456,15 @@ pub fn open(link: &Link, secret: Option<&LinkSecret>, target: &Target) -> io::Re
     }
 }
 
+/// Where a person's host is reached: its link, the key a TCP link is proved with, and the key and slot of the person both were made
+/// for. A name the directory gives to another account is another person, and nothing made for the first is used for them.
+#[derive(Clone)]
+struct Reach {
+    link: Link,
+    secret: Option<LinkSecret>,
+    who: (String, u32),
+}
+
 /// What the portal knows of one user's host.
 #[derive(Default)]
 struct Slot {
@@ -463,10 +472,9 @@ struct Slot {
     /// Whether the host is up, as far as the portal knows: counted against `max_hosts`.
     up: AtomicBool,
     last: Mutex<Option<Instant>>,
-    /// Where the host is reached, from the last start or the controller's word.
-    link: Mutex<Option<Link>>,
-    /// The key a TCP link is proved with: the one made for the last start, or the controller's word after a restart of the portal.
-    secret: Mutex<Option<LinkSecret>>,
+    /// Where the host is reached and the key its link is proved with, from the last start or the controller's word, and the person
+    /// they were made for.
+    reach: Mutex<Option<Reach>>,
     /// The person's key and slot, as the controller knows them.
     who: Mutex<Option<(String, u32)>>,
     /// Held while this user's host is started or stopped, and nowhere else.
@@ -539,19 +547,24 @@ impl Instances {
         })
     }
 
-    /// Opens `target` of `user`'s host, which the portal must have reached once already: a socket made by the user id the
-    /// controller said, or a TCP address that proves it holds the key made for the host's start.
+    /// Opens `target` of the host of `user`, the account of user id `uid`, which the portal must have reached once already for that
+    /// person: a socket made by the user id the controller said, or a TCP address that proves it holds the key made for the host's
+    /// start.
     ///
     /// # Errors
     ///
-    /// When no link of `user`'s host is known, or the host cannot be reached or is not the person's.
-    pub fn connect(&self, user: &str, target: &Target) -> io::Result<Wire> {
+    /// When no link of this person's host is known (one made for another person under the same name is not), or the host cannot be
+    /// reached or is not the person's.
+    pub fn connect(&self, user: &str, uid: u32, target: &Target) -> io::Result<Wire> {
+        let who = self.people.identity(user, uid)?;
         let slot = self.slot(user);
-        let link = lock(&slot.link).clone().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, "no link to this host is known")
-        })?;
-        let secret = lock(&slot.secret).clone();
-        open(&link, secret.as_ref(), target)
+        let reach = lock(&slot.reach)
+            .clone()
+            .filter(|reach| reach.who == who)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "no link to this host is known")
+            })?;
+        open(&reach.link, reach.secret.as_ref(), target)
     }
 
     fn slot(&self, user: &str) -> Arc<Slot> {
@@ -636,24 +649,36 @@ impl Instances {
         *lock(&self.slot(user).last) = Some(Instant::now());
     }
 
-    /// Where `user`'s host is, from what the portal last learned or else from the controller; `None` when it runs nowhere known.
-    fn known_link(&self, user: &str, slot: &Slot) -> Option<Link> {
-        if let Some(link) = lock(&slot.link).clone() {
-            return Some(link);
+    /// Where the host of `user`, the person `who`, is: what the portal last learned for that person, or else the controller's word.
+    /// What was learned for another person is dropped, and `None` is given when the host runs nowhere known.
+    fn reach_for(&self, user: &str, who: &(String, u32), slot: &Slot) -> Option<Reach> {
+        {
+            let mut held = lock(&slot.reach);
+            match held.as_ref() {
+                Some(reach) if reach.who == *who => return Some(reach.clone()),
+                Some(_) => *held = None,
+                None => {}
+            }
         }
-        let (key, number) = lock(&slot.who)
-            .clone()
-            .unwrap_or_else(|| (format!("name:{user}"), 0));
         let status = self
             .controller
-            .status(StatusOf::of(key, user, number))
+            .status(StatusOf::of(who.0.clone(), user, who.1))
             .ok()?;
         let link = status.link.filter(|_| status.state == State::Running)?;
-        *lock(&slot.link) = Some(link.clone());
-        if let Some(secret) = status.secret {
-            *lock(&slot.secret) = Some(secret);
-        }
-        Some(link)
+        let reach = Reach {
+            link,
+            secret: status.secret,
+            who: who.clone(),
+        };
+        *lock(&slot.reach) = Some(reach.clone());
+        Some(reach)
+    }
+
+    /// The person last served in `slot`, the instance of `user`'s name when nobody was.
+    fn who_of(user: &str, slot: &Slot) -> (String, u32) {
+        lock(&slot.who)
+            .clone()
+            .unwrap_or_else(|| (format!("name:{user}"), 0))
     }
 
     fn ready(&self, user: &str, uid: u32, slot: &Slot) -> io::Result<()> {
@@ -663,19 +688,43 @@ impl Instances {
         let mut start = self.people.start_for(user, uid).inspect_err(|error| {
             tracing::warn!("{user} was given no place: {error}");
         })?;
-        *lock(&slot.who) = Some((start.person.key.clone(), start.person.slot));
+        let who = (start.person.key.clone(), start.person.slot);
+        // A link made for another person (the directory gave this name to a new account) is not this person's.
+        {
+            let mut held = lock(&slot.reach);
+            if held.as_ref().is_some_and(|reach| reach.who != who) {
+                *held = None;
+            }
+        }
+        *lock(&slot.who) = Some(who.clone());
         // Taken before the first question, so a stop that is under way ends before this user is told the host is there.
-        if let Some(link) = self.known_link(user, slot) {
-            match self.ask_over(slot, &link, index) {
+        let mut reach = self.reach_for(user, &who, slot);
+        let mut asked_again = false;
+        while let Some(found) = reach.take() {
+            match ask_reach(&found, index) {
                 Ok(_) => {
                     self.mark_up(slot);
                     return Ok(());
                 }
                 // A socket another user made is not a host to start over.
-                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+                Err(error)
+                    if error.kind() == io::ErrorKind::PermissionDenied
+                        && matches!(found.link, Link::Socket { .. }) =>
+                {
+                    return Err(error);
+                }
+                // An address that no longer proves the key it was given is not this person's host, or its key is not the one the
+                // portal holds: what was learned is dropped and the controller is asked again, and when it does not settle it the
+                // host is started with a key of its own.
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied && !asked_again => {
+                    asked_again = true;
+                    *lock(&slot.reach) = None;
+                    reach = self.reach_for(user, &who, slot);
+                }
                 Err(_) => {}
             }
         }
+        *lock(&slot.reach) = None;
         // The place is taken before the start, in the one count every person's start goes through.
         if !slot.up.load(Ordering::SeqCst) {
             if self.hosts.fetch_add(1, Ordering::SeqCst) >= self.max_hosts {
@@ -692,13 +741,24 @@ impl Instances {
                 return Err(io_error(&error));
             }
         };
-        *lock(&slot.link) = Some(started.link.clone());
-        *lock(&slot.secret) = start.secret;
+        let reach = Reach {
+            link: started.link.clone(),
+            secret: start.secret,
+            who,
+        };
+        *lock(&slot.reach) = Some(reach.clone());
         let until = Instant::now() + self.start_wait;
         loop {
-            match self.ask_over(slot, &started.link, index) {
+            match ask_reach(&reach, index) {
                 Ok(_) => return Ok(()),
-                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+                Err(error)
+                    if error.kind() == io::ErrorKind::PermissionDenied
+                        && matches!(reach.link, Link::Socket { .. }) =>
+                {
+                    return Err(error);
+                }
+                // A TCP address that does not prove the key yet may be a host still starting: it is asked until the time is up, and a
+                // later request starts over from what the controller says.
                 Err(_) => {}
             }
             if Instant::now() >= until {
@@ -711,30 +771,27 @@ impl Instances {
         }
     }
 
-    /// One request to `user`'s introduction socket: a line of JSON, answered with a line of JSON, all within a few seconds
-    /// however the other end paces its bytes.
+    /// One request to the introduction socket of the host of `user`, the account of user id `uid`: a line of JSON, answered with a
+    /// line of JSON, all within a few seconds however the other end paces its bytes.
     ///
     /// # Errors
     ///
     /// When the socket cannot be reached, was made by another user, or does not answer with JSON in time.
-    pub fn ask(&self, user: &str, request: &str) -> io::Result<serde_json::Value> {
+    pub fn ask(&self, user: &str, uid: u32, request: &str) -> io::Result<serde_json::Value> {
+        let who = self.people.identity(user, uid)?;
         let slot = self.slot(user);
-        let link = self.known_link(user, &slot).ok_or_else(|| {
+        let reach = self.reach_for(user, &who, &slot).ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "no link to this host is known")
         })?;
-        self.ask_over(&slot, &link, request)
-    }
-
-    /// One request to the introduction socket the link names, proved with the slot's key where the link needs one.
-    fn ask_over(&self, slot: &Slot, link: &Link, request: &str) -> io::Result<serde_json::Value> {
-        let secret = lock(&slot.secret).clone();
-        ask_link(link, secret.as_ref(), request)
+        ask_reach(&reach, request)
     }
 
     /// What `user`'s host says it is doing, or `None` when it cannot say (not reached, or a host that does not know the request).
     pub fn activity(&self, user: &str) -> Option<Activity> {
-        let answer = self.ask(user, r#"{"op":"activity"}"#).ok()?;
-        Activity::from_json(&answer)
+        let slot = self.slot(user);
+        let who = Self::who_of(user, &slot);
+        let reach = self.reach_for(user, &who, &slot)?;
+        Activity::from_json(&ask_reach(&reach, r#"{"op":"activity"}"#).ok()?)
     }
 
     /// Stops each host nobody has used for `idle` and that does not say it is busy; returns who was stopped.
@@ -772,12 +829,13 @@ impl Instances {
             {
                 continue;
             }
-            let (key, number) = lock(&slot.who)
-                .clone()
-                .unwrap_or_else(|| (format!("name:{user}"), 0));
+            let (key, number) = Self::who_of(&user, &slot);
             match self.controller.stop(Stop::of(key, &user, number)) {
                 Ok(()) => {
                     self.mark_down(&slot);
+                    // The host is gone, and so is what the portal knew of how to reach it: whatever takes that address next is not
+                    // this person's host, and the next start makes a new key.
+                    *lock(&slot.reach) = None;
                     *lock(&slot.last) = None;
                     stopped.push(user);
                 }
@@ -795,6 +853,10 @@ impl Instances {
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn ask_reach(reach: &Reach, request: &str) -> io::Result<serde_json::Value> {
+    ask_link(&reach.link, reach.secret.as_ref(), request)
 }
 
 /// One request to the introduction socket of the host `link` names, made by the user id the link says (a socket link) or proved

@@ -119,12 +119,8 @@ impl People {
         let Some(ledger) = &self.ledger else {
             return Ok(Start::new(Person::new(format!("uid:{uid}"), name, uid)));
         };
-        let key = match self.source {
-            IdSource::SignIn => format!("uid:{uid}"),
-            IdSource::Generated => format!("name:{name}"),
-        };
         let held = ledger
-            .person(&key, name)
+            .person(&self.key_of(name, uid), name)
             .map_err(|error: LedgerError| io::Error::other(error.to_string()))?;
         let mut person = Person::new(held.key, name, held.slot);
         person.rights = self.rights;
@@ -145,6 +141,30 @@ impl People {
             start.secret = Some(LinkSecret::new(Key::random()?.to_hex()));
         }
         Ok(start)
+    }
+
+    /// The key a person who signed in as `name`, the account of user id `uid`, is known by.
+    fn key_of(&self, name: &str, uid: u32) -> String {
+        match self.source {
+            IdSource::SignIn => format!("uid:{uid}"),
+            IdSource::Generated => format!("name:{name}"),
+        }
+    }
+
+    /// The key and slot of the person `name`, the account of user id `uid`: what an instance and a link made for them are named by,
+    /// so that nothing made for another person under the same name is taken for theirs.
+    ///
+    /// # Errors
+    ///
+    /// When the ledger gives no slot.
+    pub fn identity(&self, name: &str, uid: u32) -> io::Result<(String, u32)> {
+        let Some(ledger) = &self.ledger else {
+            return Ok((format!("uid:{uid}"), uid));
+        };
+        ledger
+            .person(&self.key_of(name, uid), name)
+            .map(|held| (held.key, held.slot))
+            .map_err(|error: LedgerError| io::Error::other(error.to_string()))
     }
 
     /// The key and slot the ledger gave the person last called `name`, for an instance a controller lists by name alone.

@@ -1554,7 +1554,9 @@ fn index(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Re
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    let asked = inner.instances.ask(&session.user, r#"{"op":"index"}"#);
+    let asked = inner
+        .instances
+        .ask(&session.user, session.uid, r#"{"op":"index"}"#);
     drop(lease);
     let Ok(mut index) = asked else {
         return Response::refusal(503);
@@ -1618,7 +1620,7 @@ fn pair(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Res
     let ask = serde_json::json!({"op": "accept", "peer": peer}).to_string();
     let until = Instant::now() + inner.settings.pair;
     let result = loop {
-        match inner.instances.ask(&session.user, &ask) {
+        match inner.instances.ask(&session.user, session.uid, &ask) {
             Ok(answer) if answer.get("ok") == Some(&serde_json::Value::Bool(true)) => {
                 break Response::json(200, &serde_json::json!({"ok": true}));
             }
@@ -1776,7 +1778,7 @@ fn upgrade(inner: &Inner, conn: &mut Conn, request: &Request) {
     let max_message = inner.settings.max_message;
     let channel = inner
         .instances
-        .connect(&session.user, &target)
+        .connect(&session.user, session.uid, &target)
         .map(|wire| PipeChannel::over(wire, max_message));
     let channel = match channel {
         Ok(channel) => channel,
