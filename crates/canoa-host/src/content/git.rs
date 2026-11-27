@@ -1,4 +1,4 @@
-//! The `git+https`, `git+ssh` and `git+file` schemes: a file or a folder of a git repository at a branch, a tag or a commit,
+//! The `git+https`, `git+http`, `git+ssh` and `git+file` schemes: a file or a folder of a git repository at a branch, a tag or a commit,
 //! `git+https://host/owner/repo.git!/path/in/the/repo?ref=REV`. With no `ref` it is the default branch, so what is read is what the
 //! repository serves now; a `ref` that is a full commit id never changes.
 //!
@@ -20,8 +20,9 @@ use super::tree::TreeSource;
 use crate::control::{Fetched, GitNode, OverlayLimits, Overlays, Trust};
 
 /// The three git schemes.
-const SCHEMES: [(&str, &str); 3] = [
+const SCHEMES: [(&str, &str); 4] = [
     ("git+https", "A git repository over https"),
+    ("git+http", "A git repository over plain http"),
     ("git+ssh", "A git repository over ssh"),
     ("git+file", "A git repository on this computer"),
 ];
@@ -32,13 +33,16 @@ pub(super) struct GitSource {
 }
 
 impl GitSource {
-    pub(super) fn new(root: Option<&Path>) -> Self {
+    /// A provider over `shared`, or over a store of its own in `root`.
+    pub(super) fn new(root: Option<&Path>, shared: Option<Arc<Overlays>>) -> Self {
         Self {
-            overlays: root.map(|root| {
-                Arc::new(Overlays::new(
-                    Some(root.to_path_buf()),
-                    OverlayLimits::default(),
-                ))
+            overlays: shared.or_else(|| {
+                root.map(|root| {
+                    Arc::new(Overlays::new(
+                        Some(root.to_path_buf()),
+                        OverlayLimits::default(),
+                    ))
+                })
             }),
         }
     }
@@ -193,6 +197,12 @@ impl ContentSourceProvider for GitSource {
                         let mut stat = if entry.dir { Stat::dir() } else { Stat::file() };
                         stat.size = entry.size;
                         stat.revision = Some(fetched.commit.clone());
+                        if let Some(media) = entry.special {
+                            // A link or a submodule is listed so a reader of a tree can refuse it; it has no bytes to open.
+                            stat.content_type = Some(media.to_owned());
+                        } else if !entry.dir {
+                            stat.digests.push(Digest::published("git_blob", &entry.id));
+                        }
                         each.stat = Some(stat);
                         each
                     })

@@ -318,7 +318,9 @@ impl Control {
         }
         let checked = self
             .overlays
-            .check(caller, &params, &|repo| self.may_read_source(caller, repo))
+            .check_in(&self.tree_content(), caller, &params, &|repo| {
+                self.may_read_source(caller, repo)
+            })
             .map_err(why)?;
         let digest = text(&checked, "digest")
             .ok_or("the host read no digest")?

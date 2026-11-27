@@ -111,6 +111,8 @@ struct Built {
     fetching: Fetching,
     /// The folder fetched repositories are kept in; none leaves the `git+` schemes refusing.
     git_root: Option<std::path::PathBuf>,
+    /// The overlay store whose git settings and cache the `git+` schemes use, in place of a store of their own over `git_root`.
+    git_overlays: Option<Arc<crate::control::Overlays>>,
 }
 
 /// Every content source and catalog generator this host offers.
@@ -300,6 +302,7 @@ impl Content {
         content.build(Built {
             fetching,
             git_root: git_root.map(Path::to_path_buf),
+            git_overlays: None,
         });
         content
     }
@@ -312,7 +315,10 @@ impl Content {
             native_source(file::FileSource),
             native_source(https::HttpsSource),
             native_source(data::DataSource),
-            native_source(git::GitSource::new(built.git_root.as_deref())),
+            native_source(git::GitSource::new(
+                built.git_root.as_deref(),
+                built.git_overlays.clone(),
+            )),
         ];
         sources.append(&mut self.sources);
         self.sources = sources;
@@ -337,6 +343,16 @@ impl Content {
     pub(crate) fn keeping_in(mut self, folder: Option<&Path>) -> Self {
         let built = Built {
             git_root: folder.map(Path::to_path_buf),
+            ..self.built.clone()
+        };
+        self.build(built);
+        self
+    }
+
+    /// These providers fetching repositories as `overlays` does: with its git settings, into its folder.
+    pub(crate) fn git_through(mut self, overlays: &Arc<crate::control::Overlays>) -> Self {
+        let built = Built {
+            git_overlays: Some(Arc::clone(overlays)),
             ..self.built.clone()
         };
         self.build(built);
@@ -624,9 +640,27 @@ impl Content {
         max_entries: u32,
         cursor: Option<String>,
     ) -> Result<Listing, Refusal> {
+        self.list_pages(uri, person, max_entries, cursor, false)
+    }
+
+    /// As [`list_page`](Self::list_page); `recursive` asks for every file below the folder, which a provider that cannot answer
+    /// may give as the folder's own entries alone.
+    ///
+    /// # Errors
+    ///
+    /// As [`stat`](Self::stat).
+    pub(crate) fn list_pages(
+        &self,
+        uri: &str,
+        person: bool,
+        max_entries: u32,
+        cursor: Option<String>,
+        recursive: bool,
+    ) -> Result<Listing, Refusal> {
         let held = self.route(uri)?;
         let mut request = ListRequest::of(Self::target(uri, person), max_entries);
         request.cursor = cursor;
+        request.recursive = recursive;
         let mut listing = Self::ask(held, |provider| provider.list(request))?.into_result()?;
         // A name that is not one path component is not an entry.
         listing
@@ -794,6 +828,15 @@ impl Content {
     ) -> Result<String, Refusal> {
         String::from_utf8(self.open_bytes(uri, person, max_bytes)?)
             .map_err(|_| Refusal::new(RefusalKind::BadReply, format!("{} is not text", shown(uri))))
+    }
+
+    /// Whether the provider of `uri`'s scheme turns a moving reference into a revision.
+    pub(crate) fn resolves(&self, uri: &str) -> bool {
+        scheme_of(uri).is_some_and(|scheme| {
+            self.schemes()
+                .iter()
+                .any(|row| row.scheme == scheme && row.on && row.resolves)
+        })
     }
 
     /// `uri` with its revision fixed.

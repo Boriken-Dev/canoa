@@ -744,7 +744,8 @@ fn files_that_fail_to_be_placed_leave_the_pin_as_it_was() {
         .control
         .tool_prepare("s1", &grants(), &rig.change(Action::Install))
         .expect("prepared");
-    fs::remove_dir_all(rig.overlays().join(".cache")).expect("the fetched history goes");
+    // A file where the staging folder goes: the files cannot be placed.
+    fs::write(rig.overlays().join(".staging-alpha"), "in the way").expect("a blocker");
     rig.control
         .tool_commit("s1", &grants(), &prepared, &no_cancel())
         .expect_err("the files cannot be read back");
@@ -753,6 +754,7 @@ fn files_that_fail_to_be_placed_leave_the_pin_as_it_was() {
         "no pin for files that are not there"
     );
     assert!(!path_exists(&rig.overlays().join("alpha")));
+    fs::remove_file(rig.overlays().join(".staging-alpha")).expect("the blocker goes");
     // An update that fails leaves the old files under the old pin.
     let first = rig
         .control
@@ -770,7 +772,8 @@ fn files_that_fail_to_be_placed_leave_the_pin_as_it_was() {
         .control
         .tool_prepare("s1", &grants(), &rig.change(Action::Update))
         .expect("prepared");
-    fs::remove_dir_all(rig.overlays().join(".cache")).expect("the fetched history goes");
+    // A file where the staging folder goes: the files cannot be placed.
+    fs::write(rig.overlays().join(".staging-alpha"), "in the way").expect("a blocker");
     rig.control
         .tool_commit("s1", &grants(), &update, &no_cancel())
         .expect_err("the files cannot be read back");

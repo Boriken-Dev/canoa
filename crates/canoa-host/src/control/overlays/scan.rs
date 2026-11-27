@@ -1,15 +1,16 @@
-//! `skill/scan`: which skills a git source holds, found the way `npx skills` finds them and listed from their `SKILL.md` front
-//! matter alone. The source is fetched one commit deep into a scratch repository and read from git's objects; no skill's other
-//! file is read, nothing is installed and the scratch repository is removed.
-
-use std::ffi::OsString;
+//! `skill/scan`: which skills a source holds, found the way `npx skills` finds them and listed from their `SKILL.md` front
+//! matter alone. The tree is listed and each `SKILL.md` read through the content registry, so a scheme a library adds is scanned
+//! as a git repository is; no skill's other file is read and nothing is installed or kept.
 
 use coqui_aos::{
     Case, EXCLUDED_COMPONENTS, Format, Settings, read_front_matter, valid_relative_path,
 };
 use serde_json::{Value, json};
 
-use super::{Outcome, Overlays, refused, unique, valid_skill_name};
+use super::reach::{LINK, SUBMODULE};
+use super::tree::below;
+use super::{Outcome, Overlays, Trust, valid_skill_name};
+use crate::content::Content;
 
 /// The most entries a source's tree may list before a scan stops: a source this large names the folder to read.
 const MAX_ENTRIES: usize = 262_144;
@@ -55,10 +56,9 @@ fn skill_folders(custom: Option<&[String]>) -> Vec<String> {
     folders
 }
 
-/// One `SKILL.md` the tree holds: its folder below the folder scanned (empty for that folder itself), its blob and its size.
+/// One `SKILL.md` the tree holds: its folder below the folder scanned (empty for that folder itself) and its size.
 struct Found {
     folder: String,
-    blob: String,
     size: u64,
 }
 
@@ -67,102 +67,37 @@ impl Overlays {
     /// "truncated"}`: the skills the source holds at one commit. `path` is the folder of the source to read, the whole of it when
     /// empty; each skill's `path` is from the source's root, as `skill/fetch` takes it. A skill whose name is no skill name or
     /// is not its folder's carries a `problem` and is not to be installed. `skipped` counts what was left out: a `SKILL.md`
-    /// that is no skill (no front matter naming it and saying what it does), one marked internal, and a second of a name.
-    pub(crate) fn skill_scan(&self, params: &Value, local: &dyn Fn(&str) -> bool) -> Outcome {
-        let named = Self::skill_source(params, local)?;
-        self.with_scratch(|cache| {
-            let commit = self.fetch_commit(cache, &named)?;
-            let found = self.skill_files_of(cache, &commit, &named.path)?;
-            let (skills, skipped, truncated) = self.read_skills(cache, &named.path, found)?;
-            Ok(json!({
-                "commit": commit,
-                "skills": skills,
-                "skipped": skipped,
-                "truncated": truncated,
-            }))
-        })
-    }
-
-    /// Every `SKILL.md` below `path` at `commit`, from one `ls-tree`, chosen as `npx skills` chooses: the folder's own, else
-    /// those of the usual folders, else any within [`MAX_DEPTH`] folders.
-    fn skill_files_of(
+    /// that is no skill (no front matter naming it and saying what it does), one marked internal, and a second of a name. The
+    /// source is read through `content`.
+    pub(crate) fn skill_scan_in(
         &self,
-        cache: &std::path::Path,
-        commit: &str,
-        path: &str,
-    ) -> Result<Vec<Found>, (i32, String)> {
-        let mut args: Vec<OsString> = vec![
-            format!("--git-dir={}", cache.display()).into(),
-            "ls-tree".into(),
-            "-r".into(),
-            "-l".into(),
-            "-z".into(),
-            "--full-tree".into(),
-            commit.into(),
-            "--".into(),
-        ];
-        if !path.is_empty() {
-            args.push(path.into());
-        }
-        let out = self.run(&args, None, None, 64 * 1024 * 1024)?;
-        let prefix = if path.is_empty() {
-            String::new()
-        } else {
-            format!("{path}/")
-        };
-        let mut found = Vec::new();
-        for (count, record) in out
-            .split(|byte| *byte == 0)
-            .filter(|record| !record.is_empty())
-            .enumerate()
-        {
-            if count >= MAX_ENTRIES {
-                return Err(refused(format!(
-                    "The source holds more than {MAX_ENTRIES} entries: name a folder of it"
-                )));
-            }
-            let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
-                continue;
-            };
-            let Ok(full) = std::str::from_utf8(&record[tab + 1..]) else {
-                continue;
-            };
-            let Some(relative) = full.strip_prefix(&prefix) else {
-                continue;
-            };
-            let (folder, name) = relative.rsplit_once('/').unwrap_or(("", relative));
-            if name != "SKILL.md" {
-                continue;
-            }
-            let head = String::from_utf8_lossy(&record[..tab]).into_owned();
-            let fields: Vec<&str> = head.split_whitespace().collect();
-            let [mode, kind, blob, size] = fields[..] else {
-                continue;
-            };
-            // A link is no file; it is refused when the skill is fetched, if it is ever asked for.
-            if kind != "blob" || mode == "120000" {
-                continue;
-            }
-            if folder
-                .split('/')
-                .any(|part| EXCLUDED_COMPONENTS.contains(&part))
-            {
-                continue;
-            }
-            found.push(Found {
-                folder: folder.to_owned(),
-                blob: blob.to_owned(),
-                size: size.parse().unwrap_or(0),
-            });
-        }
-        found.sort_by(|a, b| a.folder.cmp(&b.folder));
-        Ok(choose(found, self.skill_folders.as_deref()))
+        content: &Content,
+        params: &Value,
+        local: &dyn Fn(&str) -> bool,
+    ) -> Outcome {
+        let named = Self::skill_source(params, local)?;
+        let person = named.trust == Trust::Own;
+        // The head is fixed once, so every `SKILL.md` is read at the revision the listing came from.
+        let (place, revision) = super::tree::fixed(content, person, &named.uri)?;
+        let listed = Self::list_tree(content, person, &place, MAX_ENTRIES)
+            .map_err(|(code, why)| (code, format!("{why}: name a folder of it")))?;
+        let found = choose_from(listed, self.skill_folders.as_deref());
+        let (skills, skipped, truncated) =
+            self.read_skills(content, person, &place, &named.path, found)?;
+        Ok(json!({
+            "commit": revision,
+            "skills": skills,
+            "skipped": skipped,
+            "truncated": truncated,
+        }))
     }
 
-    /// The listing of each `SKILL.md` in `found`: read from its blob, its front matter alone.
+    /// The listing of each `SKILL.md` in `found`, read at `place`: its front matter alone.
     fn read_skills(
         &self,
-        cache: &std::path::Path,
+        content: &Content,
+        person: bool,
+        place: &str,
         path: &str,
         found: Vec<Found>,
     ) -> Result<(Vec<Value>, usize, bool), (i32, String)> {
@@ -173,18 +108,21 @@ impl Overlays {
             .take(MAX_SKILLS)
             .collect();
         let mut skipped = found.len().min(MAX_SKILLS) - readable.len();
-        let ids = unique(readable.iter().map(|each| &each.blob));
-        let blobs = self.blobs(cache, &ids)?;
         let mut listed: Vec<(bool, String, Value)> = Vec::new();
         for each in readable {
-            let Some(bytes) = blobs.get(&each.blob) else {
-                return Err(refused("git did not give a file it was asked for"));
+            let file = if each.folder.is_empty() {
+                "SKILL.md".to_owned()
+            } else {
+                format!("{}/SKILL.md", each.folder)
             };
+            let bytes = content
+                .open_bytes(&below(place, &file)?, person, MAX_SKILL_MD)
+                .map_err(|why| super::tree::failure(&why))?;
             let Some(Said {
                 name,
                 description,
                 internal,
-            }) = front_matter_of(bytes)
+            }) = front_matter_of(&bytes)
             else {
                 skipped += 1;
                 continue;
@@ -233,6 +171,35 @@ impl Overlays {
             truncated,
         ))
     }
+}
+
+/// The `SKILL.md`s `listed` holds, chosen as `npx skills` chooses: a link is no file, and nothing under an excluded name counts.
+fn choose_from(
+    listed: Vec<canoa::content::ListEntry>,
+    custom_folders: Option<&[String]>,
+) -> Vec<Found> {
+    let mut found: Vec<Found> = listed
+        .into_iter()
+        .filter_map(|entry| {
+            let (folder, name) = entry.path.rsplit_once('/').unwrap_or(("", &entry.path));
+            let stat = entry.stat.as_ref();
+            let media = stat.and_then(|stat| stat.content_type.as_deref());
+            if name != "SKILL.md"
+                || matches!(media, Some(LINK | SUBMODULE))
+                || folder
+                    .split('/')
+                    .any(|part| EXCLUDED_COMPONENTS.contains(&part))
+            {
+                return None;
+            }
+            Some(Found {
+                folder: folder.to_owned(),
+                size: stat.and_then(|stat| stat.size).unwrap_or(0),
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.folder.cmp(&b.folder));
+    choose(found, custom_folders)
 }
 
 /// The `SKILL.md`s `npx skills` lists of `found`, in folder order: the folder's own alone when it has one, else those directly

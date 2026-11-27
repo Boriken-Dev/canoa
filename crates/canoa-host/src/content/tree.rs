@@ -26,7 +26,7 @@ const PATH: &AsciiSet = &CONTROLS
     .add(b'}');
 
 /// The git schemes a tree is read through.
-pub(crate) const GIT_SCHEMES: [&str; 3] = ["git+https", "git+ssh", "git+file"];
+pub(crate) const GIT_SCHEMES: [&str; 4] = ["git+https", "git+http", "git+ssh", "git+file"];
 
 /// A folder or a file of a git repository at a branch, a tag or a commit.
 #[derive(Clone, Debug, PartialEq, Eq)]

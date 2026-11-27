@@ -23,6 +23,7 @@ use coqui_aos::{TreeEntry, digest_entries, valid_overlay_name, valid_relative_pa
 use serde_json::{Value, json};
 
 use super::{Caller, REFUSED, bad, text_param};
+use crate::content::Content;
 use crate::profile::OverlaySource;
 use crate::profile::prepare;
 
@@ -31,6 +32,7 @@ mod contents;
 mod git;
 mod reach;
 pub(crate) use reach::{Fetched, GitNode};
+use tree::Tree;
 mod scan;
 mod skills;
 mod tree;
@@ -76,9 +78,6 @@ impl Default for OverlayLimits {
     }
 }
 
-/// What a source's tree holds: the files by path with their blob ids, the paths left out, the tree digest and the bytes.
-type Listing = (BTreeMap<String, String>, Vec<String>, String, u64);
-
 /// What `overlay/check` found, kept by the host for the `overlay/apply` that follows it.
 #[derive(Debug)]
 struct Plan {
@@ -92,6 +91,8 @@ struct Plan {
     skipped: Vec<String>,
     /// What its files hold, in bytes.
     bytes: u64,
+    /// The content of each file by its id, read when it was checked: what is shown and installed is what was hashed.
+    contents: BTreeMap<String, Vec<u8>>,
     at: Instant,
 }
 
@@ -108,7 +109,9 @@ pub(crate) struct Overlays {
     /// What the last look at each installed overlay's source found, and the one look at a time.
     updates: updates::Kept,
     /// The git processes this host has started, so a caller can tell an answer from a cache apart from one that went to git.
-    git_runs: std::sync::atomic::AtomicUsize,
+    git_runs: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// The registry a tree is read through when the caller brings none: the built-in schemes over this host's own git runs.
+    content: OnceLock<Content>,
     /// The network git reaches its remotes through; the process's when `None`.
     network: Option<std::sync::Arc<Network>>,
     /// Configured common folders to scan for skills instead of `skill_folders.txt`.
@@ -132,6 +135,27 @@ impl Overlays {
             limits,
             ..Self::default()
         }
+    }
+
+    /// A host with this one's folder, limits, network and git settings, which the built-in `git+` schemes fetch through.
+    fn twin(&self) -> Self {
+        Self {
+            root: self.root.clone(),
+            limits: self.limits,
+            git_runs: std::sync::Arc::clone(&self.git_runs),
+            network: self.network.clone(),
+            #[cfg(test)]
+            person: self.person.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// The registry of the built-in schemes, for a caller that has no other.
+    fn content(&self) -> &Content {
+        self.content.get_or_init(|| {
+            Content::built_in(crate::store::sources::Fetching::default(), None)
+                .git_through(&std::sync::Arc::new(self.twin()))
+        })
     }
 
     /// Replaces the built-in common skill folders (`skill_folders.txt`) with `folders` when set.
@@ -195,10 +219,6 @@ impl Overlays {
 
     fn plans(&self) -> std::sync::MutexGuard<'_, Vec<Plan>> {
         self.plans.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn cache(&self, name: &str) -> Result<PathBuf, (i32, String)> {
-        Ok(self.root()?.join(".cache").join(format!("{name}.git")))
     }
 
     /// Where a catalog is fetched to. An extensions catalog has a folder of its own, `.catalogs/.extensions`, whose name no overlay
@@ -299,8 +319,20 @@ impl Overlays {
     /// would change; nothing installed is touched. `local` says whether a source on this computer may be read. A `catalog` label says
     /// the overlay was chosen from that catalog, someone else's listing: it is fetched [`Trust::Isolated`], and one without the
     /// label (a source the person typed) as the person would from a shell.
+    #[cfg(test)]
     pub(crate) fn check(
         &self,
+        caller: &Caller,
+        params: &Value,
+        local: &dyn Fn(&str) -> bool,
+    ) -> Outcome {
+        self.check_in(self.content(), caller, params, local)
+    }
+
+    /// [`Self::check`], reading the source through `content`.
+    pub(crate) fn check_in(
+        &self,
+        content: &Content,
         caller: &Caller,
         params: &Value,
         local: &dyn Fn(&str) -> bool,
@@ -312,12 +344,13 @@ impl Overlays {
             }
             None => Trust::Own,
         };
-        self.check_as(trust, caller, params, local)
+        self.check_as(content, trust, caller, params, local)
     }
 
     /// [`Self::check`], fetching the source under `trust`.
     fn check_as(
         &self,
+        content: &Content,
         trust: Trust,
         caller: &Caller,
         params: &Value,
@@ -325,18 +358,17 @@ impl Overlays {
     ) -> Outcome {
         let name = checked_name(text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?)?;
         let pin = pin_of(params)?;
-        let (repo, reference, path, source) = git_source(params)?;
-        if is_local(&repo) && !local(&repo) {
-            return Err(refused(
-                "a source on this computer must be in a folder this key may browse",
-            ));
-        }
+        let (uri, source) = tree_place(params, local)?;
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let cache = self.cache(name)?;
-        self.init_cache(&cache)?;
-        let commit = self.fetch(trust, &cache, &repo, &reference)?;
-        let (files, skipped, digest, bytes) = self.list(&cache, &commit, &path)?;
+        let Tree {
+            commit,
+            files,
+            skipped,
+            digest,
+            bytes,
+            contents,
+        } = self.read_tree(content, trust, &uri, &self.limits)?;
         if let Some(pin) = &pin
             && !same_digest(pin, &digest)
         {
@@ -357,11 +389,9 @@ impl Overlays {
             })
             .unwrap_or_default();
         let manifest = match files.get("OVERLAY.md").or_else(|| files.get("overlay.cfg")) {
-            Some(blob) => {
-                let mut read = self.blobs(&cache, std::slice::from_ref(blob))?;
-                read.remove(blob)
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            }
+            Some(blob) => contents
+                .get(blob)
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned()),
             None => None,
         };
         let added: Vec<&String> = files
@@ -413,6 +443,7 @@ impl Overlays {
             files,
             skipped,
             bytes,
+            contents,
             at: Instant::now(),
         });
         Ok(answer)
@@ -441,6 +472,7 @@ impl Overlays {
                 files: plan.files.clone(),
                 skipped: plan.skipped.clone(),
                 bytes: plan.bytes,
+                contents: plan.contents.clone(),
                 at: plan.at,
             })
         }
@@ -454,13 +486,12 @@ impl Overlays {
                 "the overlay holds more than {MAX_READ_BYTES} bytes, more than one answer carries"
             )));
         }
-        let cache = self.cache(&plan.name)?;
-        let blobs = self.blobs(&cache, &unique(plan.files.values()))?;
         let mut files = serde_json::Map::new();
         for (path, blob) in &plan.files {
-            let bytes = blobs
+            let bytes = plan
+                .contents
                 .get(blob)
-                .ok_or_else(|| refused("git did not give a file it was asked for"))?;
+                .ok_or_else(|| refused("the checked overlay no longer holds a file it listed"))?;
             files.insert(
                 path.clone(),
                 Value::String(data_encoding::BASE64.encode(bytes)),
@@ -522,12 +553,11 @@ impl Overlays {
                 })
                 .and_then(|record| record.get("catalog")?.as_str().map(str::to_owned))
         });
-        let cache = self.cache(name)?;
         let staging = root.join(format!(".staging-{name}"));
         let _ = fs::remove_dir_all(&staging);
         fs::create_dir_all(&staging)
             .map_err(|error| refused(format!("the overlay could not be written: {error}")))?;
-        let written = self.write_files(&cache, &plan, &staging);
+        let written = self.write_files(&plan, &staging);
         if let Err(error) = written {
             let _ = fs::remove_dir_all(&staging);
             return Err(error);
@@ -565,8 +595,7 @@ impl Overlays {
         Ok(record)
     }
 
-    fn write_files(&self, cache: &Path, plan: &Plan, staging: &Path) -> Result<(), (i32, String)> {
-        let blobs = self.blobs(cache, &unique(plan.files.values()))?;
+    fn write_files(&self, plan: &Plan, staging: &Path) -> Result<(), (i32, String)> {
         let mut kept: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
         for (path, blob) in &plan.files {
             if !valid_relative_path(path) {
@@ -574,9 +603,10 @@ impl Overlays {
                     "the source holds a name that is not a relative path",
                 ));
             }
-            let bytes = blobs
+            let bytes = plan
+                .contents
                 .get(blob)
-                .ok_or_else(|| refused("git did not give a file it was asked for"))?;
+                .ok_or_else(|| refused("the checked overlay no longer holds a file it listed"))?;
             let file = staging.join(path);
             if let Some(parent) = file.parent() {
                 fs::create_dir_all(parent).map_err(|error| {
@@ -640,12 +670,10 @@ impl Overlays {
             let _ = prepare::run(&plan, coqui_aos::Change::Remove, &home, &finder, &[]);
         }
         prepare::delete(&home, name);
-        for dir in [root.join(name), self.cache(name)?] {
-            if dir.exists() {
-                fs::remove_dir_all(&dir).map_err(|error| {
-                    refused(format!("the overlay could not be removed: {error}"))
-                })?;
-            }
+        let dir = root.join(name);
+        if dir.exists() {
+            fs::remove_dir_all(&dir)
+                .map_err(|error| refused(format!("the overlay could not be removed: {error}")))?;
         }
         let record = root.join(format!("{name}.json"));
         if record.exists() {
@@ -655,18 +683,13 @@ impl Overlays {
         Ok(json!({"removed": true}))
     }
 
-    /// `overlay/discard` `{"name"}`: what a check fetched for an overlay that was not installed.
+    /// `overlay/discard` `{"name"}`: what a check read for an overlay, which is not installed: its plans are forgotten.
     pub(crate) fn discard(&self, params: &Value) -> Outcome {
         let name = checked_name(text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?)?;
-        let root = self.root()?;
+        self.root()?;
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        if record_of(root, name).is_none() {
-            let cache = self.cache(name)?;
-            if cache.exists() {
-                let _ = fs::remove_dir_all(cache);
-            }
-        }
+        self.plans().retain(|plan| plan.name != name);
         Ok(json!({"discarded": true}))
     }
 }
@@ -732,6 +755,41 @@ fn pin_of(params: &Value) -> Result<Option<String>, (i32, String)> {
 
 fn same_digest(a: &str, b: &str) -> bool {
     matches!((coqui_aos::Digest::parse(a), coqui_aos::Digest::parse(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// The place `params` name and the text canoa.cfg writes it as: `uri` (any scheme the host reads), or the git source `repo`, `ref`
+/// and `path` name. A place on this computer is one `local` allows.
+fn tree_place(
+    params: &Value,
+    local: &dyn Fn(&str) -> bool,
+) -> Result<(String, String), (i32, String)> {
+    if let Some(uri) = text_param(params, "uri")? {
+        if uri.len() > 4096 || uri.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(bad("uri is a line of text with no space in it"));
+        }
+        let folder = match crate::content::tree::TreeSource::parse(uri) {
+            Ok(place) => is_local(&place.repo).then_some(place.repo),
+            Err(_) => {
+                crate::content::tree::file_path(uri).map(|path| path.to_string_lossy().into_owned())
+            }
+        };
+        if canoa::content::scheme_of(uri).is_none() {
+            return Err(bad("uri names a scheme, as https://host/path does"));
+        }
+        if folder.is_some_and(|folder| !local(&folder)) {
+            return Err(refused(
+                "a source on this computer must be in a folder this key may browse",
+            ));
+        }
+        return Ok((uri.to_owned(), uri.to_owned()));
+    }
+    let (repo, reference, path, spec) = git_source(params)?;
+    if is_local(&repo) && !local(&repo) {
+        return Err(refused(
+            "a source on this computer must be in a folder this key may browse",
+        ));
+    }
+    Ok((tree::git_uri(&repo, Some(&reference), &path), spec))
 }
 
 /// Whether a repository is a place on this computer, which only a key allowed to browse it may name.

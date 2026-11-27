@@ -688,11 +688,18 @@ fn a_check_that_was_not_installed_is_discarded_and_an_install_is_kept() {
     let s = setup(None, OverlayLimits::default());
     let upstream = repo(&s.tmp, "up", &[("OVERLAY.md", "x\n")]);
     let who = Caller::Owner;
-    check(&s, &who, "o", &source(&upstream, ""));
-    let cache = s.overlays.join(".cache").join("o.git");
-    assert!(cache.exists());
+    let checked = check(&s, &who, "o", &source(&upstream, ""));
     ask(&s.control, &who, "overlay/discard", json!({"name": "o"}));
-    assert!(!cache.exists());
+    let gone = ask(
+        &s.control,
+        &who,
+        "overlay/apply",
+        json!({"token": checked["result"]["token"]}),
+    );
+    assert!(
+        gone["error"].is_object(),
+        "a discarded check cannot be applied: {gone}"
+    );
     let checked = check(&s, &who, "o", &source(&upstream, ""));
     ask(
         &s.control,
@@ -701,7 +708,10 @@ fn a_check_that_was_not_installed_is_discarded_and_an_install_is_kept() {
         json!({"token": checked["result"]["token"]}),
     );
     ask(&s.control, &who, "overlay/discard", json!({"name": "o"}));
-    assert!(cache.exists(), "an installed overlay keeps its history");
+    assert!(
+        s.overlays.join("o").join("OVERLAY.md").exists(),
+        "an installed overlay stays"
+    );
     // Names that are not names.
     for name in ["", "../x", "a b", "CON", &"x".repeat(65)] {
         let answer = ask(&s.control, &who, "overlay/remove", json!({"name": name}));

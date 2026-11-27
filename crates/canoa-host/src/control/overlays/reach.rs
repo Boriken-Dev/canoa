@@ -15,6 +15,11 @@ use sha2::{Digest as _, Sha256};
 use super::{Overlays, Trust, refused};
 use crate::profile::full_commit_id;
 
+/// The media type a listing gives a symbolic link, which a reader of a tree refuses.
+pub(crate) const LINK: &str = "inode/symlink";
+/// The media type a listing gives a submodule.
+pub(crate) const SUBMODULE: &str = "inode/x-submodule";
+
 /// One entry of a git folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GitEntry {
@@ -24,6 +29,10 @@ pub(crate) struct GitEntry {
     pub(crate) dir: bool,
     /// The size of a file.
     pub(crate) size: Option<u64>,
+    /// The object id of a file.
+    pub(crate) id: String,
+    /// What a link or a submodule is, by media type; none for a file or a folder.
+    pub(crate) special: Option<&'static str>,
 }
 
 /// What a path of a commit is.
@@ -97,45 +106,35 @@ impl Overlays {
         }
         self.init_cache(&cache)?;
         let commit = match reference {
-            Some(reference) => self.fetch(trust, &cache, repo, reference)?,
-            None => {
-                let dir = format!("--git-dir={}", cache.display());
-                self.run_as(
-                    trust,
-                    &[
-                        dir.clone().into(),
-                        "fetch".into(),
-                        "--quiet".into(),
-                        "--no-tags".into(),
-                        "--no-recurse-submodules".into(),
-                        "--depth=1".into(),
-                        "--".into(),
-                        repo.into(),
-                        "HEAD".into(),
-                    ],
-                    None,
-                    Some(&cache),
-                    1024 * 1024,
-                )?;
-                let found = self.run(
-                    &[
-                        dir.into(),
-                        "rev-parse".into(),
-                        "--verify".into(),
-                        "--end-of-options".into(),
-                        "FETCH_HEAD^{commit}".into(),
-                    ],
-                    None,
-                    None,
-                    4096,
-                )?;
-                String::from_utf8_lossy(&found).trim().to_owned()
+            // A whole commit id never changes: one the cache holds is not fetched again.
+            Some(reference)
+                if full_commit_id(reference) && self.holds_commit(&cache, reference) =>
+            {
+                reference.to_owned()
             }
+            Some(reference) => self.fetch(trust, &cache, repo, reference)?,
+            None => self.fetch_head(trust, &cache, repo)?,
         };
         if !full_commit_id(&commit) {
             return Err(refused("git did not give a commit id"));
         }
         Ok(Fetched { cache, commit })
+    }
+
+    /// Whether the bare repository `cache` holds the commit `id`.
+    fn holds_commit(&self, cache: &std::path::Path, id: &str) -> bool {
+        self.run(
+            &[
+                format!("--git-dir={}", cache.display()).into(),
+                "cat-file".into(),
+                "-e".into(),
+                format!("{id}^{{commit}}").into(),
+            ],
+            None,
+            None,
+            4096,
+        )
+        .is_ok()
     }
 
     /// The rows `git ls-tree` gives for `target` at the fetched commit; `deep` lists every file below a folder.
@@ -196,14 +195,22 @@ impl Overlays {
         Ok(self
             .content_rows(fetched, &prefix, deep)?
             .into_iter()
-            .filter(|(mode, kind, _, _)| mode != "160000" && mode != "120000" && kind != "commit")
-            .filter_map(|(_, kind, size, tail)| {
-                let name = tail.split_once('\t')?.1;
+            .filter_map(|(mode, kind, size, tail)| {
+                let (id, name) = tail.split_once('\t')?;
                 let relative = name.strip_prefix(&prefix).unwrap_or(name);
+                let special = if mode == "120000" {
+                    Some(LINK)
+                } else if mode == "160000" || kind == "commit" {
+                    Some(SUBMODULE)
+                } else {
+                    None
+                };
                 Some(GitEntry {
                     path: relative.to_owned(),
                     dir: kind == "tree",
                     size: (kind != "tree").then_some(size),
+                    id: id.to_owned(),
+                    special,
                 })
             })
             .collect())

@@ -143,6 +143,6 @@ fn readable_schemes(kind: &TypeCatalogs, sources: &crate::store::sources::Source
         .into_iter()
         .filter(|row| row.on)
         .filter(|row| !trees || crate::content::tree::GIT_SCHEMES.contains(&row.scheme.as_str()))
-        .map(|row| json!({"scheme": row.scheme, "grammar": row.grammar, "title": row.title}))
+        .map(|row| json!({"scheme": row.scheme, "grammar": row.grammar, "title": row.title, "resolves": row.resolves}))
         .collect()
 }

@@ -870,6 +870,9 @@ is the source (a bare string), or a table with a `source` and what a generator a
   runs a program on each refresh as you, and what it prints is the catalog.
 - A repository's file is `git+https://host/owner/repo.git!/path/in/the/repo?ref=REV`. A source follows its branch or tag: with no `ref`
   it is the repository's default branch, and what is read is what the repository serves now. A `pin` is your option, never a default.
+  In Settings, Catalog sources, and in the Add form, "Pin to this commit" asks the host which commit the source's ref names now
+  and writes it as `?ref=<commit>`; "Follow the branch" takes it out again, so the source follows its branch or tag. Only a scheme
+  whose provider can resolve offers the button.
 
 ```toml
 [store.overlays.catalogs]

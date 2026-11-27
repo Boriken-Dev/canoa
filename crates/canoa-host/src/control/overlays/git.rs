@@ -13,13 +13,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use canoa::network::{GitTls, Network};
-use coqui_aos::{EXCLUDED_COMPONENTS, TreeEntry, digest_entries};
 
 use crate::profile::full_commit_id;
 use crate::spawn::{Command, Stdio};
 
 use super::updates::Follows;
-use super::{HEAD, Listing, OverlayLimits, Overlays, Trust, refused, unique};
+use super::{HEAD, OverlayLimits, Overlays, Trust, refused};
 
 /// The git settings every isolated run is given: no credential helper, no redirect followed, every object received checked.
 const ISOLATED_SETTINGS: [&str; 3] = [
@@ -50,8 +49,6 @@ const KEPT_VARIABLES: [&str; 15] = [
     "all_proxy",
 ];
 
-/// The most entries a source's tree may list, excluded ones included.
-const MAX_ENTRIES: usize = 16384;
 /// The most bytes one fetch may write into the cache before it is ended.
 const MAX_FETCH_BYTES: u64 = 256 * 1024 * 1024;
 /// How long one git command may run before it is ended.
@@ -309,194 +306,6 @@ impl Overlays {
             4096,
         )?;
         Ok(String::from_utf8_lossy(&found).trim().to_owned())
-    }
-
-    /// Every entry under `path` at `commit`, read as git lists it and refused as soon as its files pass the limits, then
-    /// digested as AOS defines: a link, a submodule, a name that is not a relative path or two names equal without ASCII case
-    /// refuse the whole overlay. Entries under an excluded name are left out, never installed.
-    pub(super) fn list(
-        &self,
-        cache: &Path,
-        commit: &str,
-        path: &str,
-    ) -> Result<Listing, (i32, String)> {
-        self.list_within(cache, commit, path, &self.limits)
-    }
-
-    /// [`Self::list`] under `limits` in place of this host's overlay limits.
-    pub(super) fn list_within(
-        &self,
-        cache: &Path,
-        commit: &str,
-        path: &str,
-        limits: &OverlayLimits,
-    ) -> Result<Listing, (i32, String)> {
-        let prefix: Vec<u8> = if path.is_empty() {
-            Vec::new()
-        } else {
-            format!("{path}/").into_bytes()
-        };
-        let mut args: Vec<OsString> = vec![
-            format!("--git-dir={}", cache.display()).into(),
-            "ls-tree".into(),
-            "-r".into(),
-            "-l".into(),
-            "-z".into(),
-            "--full-tree".into(),
-            commit.into(),
-            "--".into(),
-        ];
-        if !path.is_empty() {
-            args.push(path.into());
-        }
-        let out = self.run(&args, None, None, 64 * 1024 * 1024)?;
-        struct Listed {
-            components: Vec<Vec<u8>>,
-            kind: Kind,
-            blob: String,
-        }
-        #[derive(PartialEq, Eq, Clone, Copy)]
-        enum Kind {
-            File,
-            Symlink,
-            Special,
-        }
-        let excluded = |entry: &Listed| {
-            entry.components.iter().any(|part| {
-                EXCLUDED_COMPONENTS
-                    .iter()
-                    .any(|name| name.as_bytes() == part.as_slice())
-            }) || (entry.kind == Kind::File
-                && entry
-                    .components
-                    .last()
-                    .is_some_and(|last| last.ends_with(b".pyc")))
-        };
-        let path_of = |entry: &Listed| {
-            entry
-                .components
-                .iter()
-                .map(|part| String::from_utf8_lossy(part).into_owned())
-                .collect::<Vec<_>>()
-                .join("/")
-        };
-        let mut entries: Vec<Listed> = Vec::new();
-        let mut folded: BTreeMap<String, String> = BTreeMap::new();
-        let (mut count, mut bytes) = (0_usize, 0_u64);
-        for record in out
-            .split(|byte| *byte == 0)
-            .filter(|record| !record.is_empty())
-        {
-            if entries.len() >= MAX_ENTRIES {
-                return Err(refused(format!(
-                    "The source holds more than {MAX_ENTRIES} entries"
-                )));
-            }
-            let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
-                continue;
-            };
-            let head = String::from_utf8_lossy(&record[..tab]).into_owned();
-            let full = &record[tab + 1..];
-            if full.len() <= prefix.len() || !full.starts_with(&prefix) {
-                continue;
-            }
-            let relative = &full[prefix.len()..];
-            let fields: Vec<&str> = head.split_whitespace().collect();
-            let [mode, kind, blob, size] = fields[..] else {
-                continue;
-            };
-            let kind = if mode == "120000" {
-                Kind::Symlink
-            } else if kind == "blob" {
-                Kind::File
-            } else {
-                Kind::Special
-            };
-            let entry = Listed {
-                components: relative
-                    .split(|byte| *byte == b'/')
-                    .map(<[u8]>::to_vec)
-                    .collect(),
-                kind,
-                blob: blob.to_owned(),
-            };
-            let skip = excluded(&entry);
-            if !skip && kind != Kind::File {
-                return Err(refused(
-                    "The source holds a link or a submodule, which no overlay has",
-                ));
-            }
-            if !skip {
-                // One directory on a file system that ignores case: two names it would merge refuse the overlay.
-                let path = path_of(&entry);
-                let names: Vec<&str> = path.split('/').collect();
-                for end in 1..=names.len() {
-                    let name = names[..end].join("/");
-                    let first = folded
-                        .entry(name.to_lowercase())
-                        .or_insert_with(|| name.clone());
-                    if *first != name {
-                        return Err(refused(
-                            "The source holds two names that differ only in case",
-                        ));
-                    }
-                }
-                count += 1;
-                bytes += size.parse::<u64>().unwrap_or(0);
-                if count > limits.files {
-                    return Err(refused(format!(
-                        "The overlay holds more than {} files",
-                        limits.files
-                    )));
-                }
-                if bytes > limits.bytes {
-                    return Err(refused(format!(
-                        "The overlay holds more than {} bytes",
-                        limits.bytes
-                    )));
-                }
-            }
-            entries.push(entry);
-        }
-        let members: Vec<&Listed> = entries
-            .iter()
-            .filter(|entry| entry.kind == Kind::File && !excluded(entry))
-            .collect();
-        if members.is_empty() {
-            return Err(refused("The source has no files at that path and commit"));
-        }
-        let ids: Vec<String> = unique(members.iter().map(|entry| &entry.blob));
-        let blobs = self.blobs_within(cache, &ids, limits)?;
-        let tree: Vec<(Vec<&[u8]>, TreeEntry)> = entries
-            .iter()
-            .map(|entry| {
-                let components: Vec<&[u8]> = entry.components.iter().map(Vec::as_slice).collect();
-                let tree = match entry.kind {
-                    Kind::File if excluded(entry) => TreeEntry::File(Vec::new()),
-                    Kind::File => {
-                        TreeEntry::File(blobs.get(&entry.blob).cloned().unwrap_or_default())
-                    }
-                    Kind::Symlink => TreeEntry::Symlink,
-                    Kind::Special => TreeEntry::Special,
-                };
-                (components, tree)
-            })
-            .collect();
-        let digest = digest_entries(
-            tree.iter()
-                .map(|(components, entry)| (components.clone(), entry)),
-        )
-        .map_err(|error| refused(format!("The source cannot be an overlay ({})", error.class)))?;
-        let files = members
-            .iter()
-            .map(|entry| (path_of(entry), entry.blob.clone()))
-            .collect();
-        let skipped = entries
-            .iter()
-            .filter(|entry| excluded(entry))
-            .map(&path_of)
-            .collect();
-        Ok((files, skipped, digest.digest.to_string(), bytes))
     }
 
     /// The bytes of each blob in `ids`, read from git's object store in one `cat-file --batch`, as stored.

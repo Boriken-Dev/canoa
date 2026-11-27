@@ -76,7 +76,7 @@ impl Overlays {
                 asked[key] = value.clone();
             }
         }
-        let planned = self.check_as(Trust::Isolated, caller, &asked, local)?;
+        let planned = self.check_as(self.content(), Trust::Isolated, caller, &asked, local)?;
         let token = planned
             .get("token")
             .and_then(Value::as_str)

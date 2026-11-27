@@ -563,9 +563,12 @@ impl Control {
             "overlay/prepare" => self.overlays.prepare(params),
             "overlay/read" => self.overlays.read(caller, params),
             "catalog/read" => self.overlays.catalog_read(params),
-            "overlay/check" => self
-                .overlays
-                .check(caller, params, &|repo| self.may_read_source(caller, repo)),
+            "overlay/check" => {
+                self.overlays
+                    .check_in(&self.tree_content(), caller, params, &|repo| {
+                        self.may_read_source(caller, repo)
+                    })
+            }
             "overlay/apply" => self.overlays.apply(caller, params),
             "overlay/remove" => self.overlays.remove(params),
             "overlay/discard" => self.overlays.discard(params),
@@ -577,10 +580,14 @@ impl Control {
             "skill/read" => self.overlays.skill_read(params),
             "skill/fetch" => self
                 .overlays
-                .skill_fetch(params, &|repo| self.may_read_source(caller, repo)),
+                .skill_fetch_in(&self.tree_content(), params, &|repo| {
+                    self.may_read_source(caller, repo)
+                }),
             "skill/scan" => self
                 .overlays
-                .skill_scan(params, &|repo| self.may_read_source(caller, repo)),
+                .skill_scan_in(&self.tree_content(), params, &|repo| {
+                    self.may_read_source(caller, repo)
+                }),
             "skill/save" => self.overlays.skill_save(params),
             "skill/remove" => self.overlays.skill_remove(params),
             "registry/fetch" => self.registry_fetch(caller, params),
@@ -1002,6 +1009,15 @@ impl Control {
             |_| crate::store::sources::Sources::built_in(),
             Stores::sources,
         )
+    }
+
+    /// The registry a tree of files is read through: the schemes the host's extensions register as well as the built-in ones, with
+    /// the `git+` schemes fetching as the overlay store does.
+    pub(crate) fn tree_content(&self) -> crate::content::Content {
+        self.catalog_sources()
+            .content()
+            .clone()
+            .git_through(&self.overlays)
     }
 
     /// `registry/fetch`: the person running the host reads any registry; a key reads the official one and those canoa.cfg lists.

@@ -120,7 +120,9 @@ impl Control {
         }
         let scanned = self
             .overlays
-            .skill_scan(&asked, &|repo| self.may_read_source(caller, repo))?;
+            .skill_scan_in(&self.tree_content(), &asked, &|repo| {
+                self.may_read_source(caller, repo)
+            })?;
         let skills: Vec<Value> = scanned["skills"]
             .as_array()
             .into_iter()
@@ -218,7 +220,7 @@ impl Control {
             // A repository is fetched into the folder this host keeps overlays in.
             content
                 .clone()
-                .keeping_in(self.overlays.root_path())
+                .git_through(&self.overlays)
                 .open_text(&address, person, super::registry::MAX_REGISTRY_BYTES)
                 .map_err(|refusal| (REFUSED, refusal.to_string()))?
         };

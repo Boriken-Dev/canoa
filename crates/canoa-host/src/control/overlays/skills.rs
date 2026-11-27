@@ -14,9 +14,10 @@ use coqui_aos::{
 use serde_json::{Map, Value, json};
 
 use super::{
-    Outcome, Overlays, PoisonError, Trust, bad, git_source, is_local, refused, text_param,
+    Outcome, OverlayLimits, Overlays, PoisonError, Trust, bad, refused, text_param, tree_place,
     valid_skill_name,
 };
+use crate::content::Content;
 use crate::profile::full_commit_id;
 
 /// What one skill may hold, as the profile reader reads it: 1024 files, 16 MiB.
@@ -29,8 +30,9 @@ const MAX_NAMING: usize = 256;
 
 /// A git source a skill request names, and whose settings its fetch uses.
 pub(super) struct NamedSource {
-    pub(super) repo: String,
-    pub(super) reference: String,
+    /// The place the skills are read from, as the content registry names it.
+    pub(super) uri: String,
+    /// The folder of a git source it is read below, empty for any other place.
     pub(super) path: String,
     pub(super) trust: Trust,
 }
@@ -190,88 +192,57 @@ impl Overlays {
             Some(Value::Bool(true)) => Trust::Own,
             Some(_) => return Err(bad("own is true or false")),
         };
-        let (repo, reference, path, _spec) = git_source(params)?;
-        if is_local(&repo) && !local(&repo) {
-            return Err(refused(
-                "a source on this computer must be in a folder this key may browse",
-            ));
-        }
-        Ok(NamedSource {
-            repo,
-            reference,
-            path,
-            trust,
-        })
-    }
-
-    /// Runs `work` with a scratch repository in this host's skills folder, and removes it after.
-    pub(super) fn with_scratch<T>(
-        &self,
-        work: impl FnOnce(&Path) -> Result<T, (i32, String)>,
-    ) -> Result<T, (i32, String)> {
-        let mut token = [0_u8; 8];
-        getrandom::fill(&mut token).map_err(|_| refused("no randomness to name the fetch"))?;
-        let cache = self.skills_dir()?.join(format!(
-            ".fetch-{}.git",
-            data_encoding::HEXLOWER.encode(&token)
-        ));
-        let answer = work(&cache);
-        let _ = fs::remove_dir_all(&cache);
-        answer
+        let (uri, _spec) = tree_place(params, local)?;
+        let path = crate::content::tree::TreeSource::parse(&uri)
+            .map(|place| place.path)
+            .unwrap_or_default();
+        Ok(NamedSource { uri, path, trust })
     }
 
     /// `skill/fetch` `{"repo", "ref"?, "path"?, "own"?}` -> `{"commit", "files": {path: base64}}`: the files of the skill a git
     /// source names, one commit deep, as the source holds them: nothing under an excluded name, no link, and no more than a skill
     /// may hold. Nothing is installed or kept. `local` says whether a source on this computer may be read.
     pub(crate) fn skill_fetch(&self, params: &Value, local: &dyn Fn(&str) -> bool) -> Outcome {
-        let named = Self::skill_source(params, local)?;
-        self.with_scratch(|cache| self.fetch_skill_files(cache, &named))
+        self.skill_fetch_in(self.content(), params, local)
     }
 
-    /// Makes `cache` an empty bare repository and fetches the commit `named` names into it, which it returns.
-    pub(super) fn fetch_commit(
+    /// [`Self::skill_fetch`], reading the source through `content`.
+    pub(crate) fn skill_fetch_in(
         &self,
-        cache: &Path,
-        named: &NamedSource,
-    ) -> Result<String, (i32, String)> {
-        fs::create_dir_all(cache)
-            .map_err(|error| refused(format!("the fetch could not be made: {error}")))?;
-        self.run(
-            &[
-                "init".into(),
-                "--quiet".into(),
-                "--bare".into(),
-                "--template=".into(),
-                cache.into(),
-            ],
-            None,
-            None,
-            1024 * 1024,
-        )?;
-        self.fetch(named.trust, cache, &named.repo, &named.reference)
-    }
-
-    fn fetch_skill_files(&self, cache: &Path, named: &NamedSource) -> Outcome {
-        let commit = self.fetch_commit(cache, named)?;
-        let (files, _skipped, _digest, bytes) = self.list(cache, &commit, &named.path)?;
-        if files.len() > MAX_SKILL_FILES || bytes > MAX_SKILL_BYTES {
-            return Err(refused(format!(
-                "a skill holds at most {MAX_SKILL_FILES} files and {MAX_SKILL_BYTES} bytes"
-            )));
-        }
-        let ids: Vec<String> = files.values().cloned().collect();
-        let blobs = self.blobs(cache, &super::unique(ids.iter()))?;
+        content: &Content,
+        params: &Value,
+        local: &dyn Fn(&str) -> bool,
+    ) -> Outcome {
+        let named = Self::skill_source(params, local)?;
+        let limits = OverlayLimits {
+            files: MAX_SKILL_FILES,
+            bytes: MAX_SKILL_BYTES,
+        };
+        let tree = self
+            .read_tree(content, named.trust, &named.uri, &limits)
+            .map_err(|(code, why)| {
+                if why.starts_with("The overlay holds more than") {
+                    (
+                        code,
+                        format!(
+                            "a skill holds at most {MAX_SKILL_FILES} files and {MAX_SKILL_BYTES} bytes"
+                        ),
+                    )
+                } else {
+                    (code, why)
+                }
+            })?;
         let mut out = Map::new();
-        for (path, blob) in &files {
-            let bytes = blobs
-                .get(blob)
-                .ok_or_else(|| refused("git did not give a file it was asked for"))?;
+        for path in tree.files.keys() {
+            let bytes = tree
+                .file(path)
+                .ok_or_else(|| refused("the source did not give a file it listed"))?;
             out.insert(
                 path.clone(),
                 Value::String(data_encoding::BASE64.encode(bytes)),
             );
         }
-        Ok(json!({"commit": commit, "files": out}))
+        Ok(json!({"commit": tree.commit, "files": out}))
     }
 
     /// The commit the repository's head names, fetched one commit deep.

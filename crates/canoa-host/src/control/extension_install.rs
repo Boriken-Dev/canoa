@@ -558,6 +558,7 @@ impl Control {
             ) => {
                 let load = wanted.entry.load.clone().unwrap_or_default();
                 let tree = self.overlays.fetch_tree(
+                    &self.tree_content(),
                     repo,
                     reference.as_deref(),
                     path.as_deref().unwrap_or(""),

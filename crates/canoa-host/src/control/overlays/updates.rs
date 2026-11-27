@@ -366,17 +366,9 @@ impl Overlays {
         };
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let Ok(cache) = self.cache(name) else {
-            return State::Available;
-        };
-        if self.init_cache(&cache).is_err() {
-            return State::Available;
-        }
-        let Ok(commit) = self.fetch(trust, &cache, repo, reference) else {
-            return State::Available;
-        };
-        match self.list(&cache, &commit, path) {
-            Ok((_, _, listed, _)) if same_digest(&listed, digest) => State::Current,
+        let uri = super::tree::git_uri(repo, Some(reference), path);
+        match self.read_tree(self.content(), trust, &uri, &self.limits) {
+            Ok(tree) if same_digest(&tree.digest, digest) => State::Current,
             _ => State::Available,
         }
     }
