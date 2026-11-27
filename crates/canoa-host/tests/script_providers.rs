@@ -723,45 +723,112 @@ mod javascript {
     }
 }
 
-/// A provider written in TypeScript: its types are stripped, and the JavaScript that results is loaded by the QuickJS source as
-/// any other library is.
-#[cfg(all(canoa_test_js, feature = "ts-oxc"))]
+/// A provider written in TypeScript: the host strips its types and the QuickJS source it carries loads the result as any other library.
+#[cfg(canoa_test_js)]
 mod typescript {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
-    use super::with_source::{build_source, check, config, copy_tree, list, repository};
+    use serde_json::{Value, json};
+
+    use super::with_source::{config, list, repository};
+    use crate::linked::{Hosted, ask};
+
+    /// What the host lists as agents when its extension entry reads the libraries in `dirs`, through the source it carries.
+    fn agents(dirs: &[PathBuf]) -> Value {
+        let settings = format!(
+            "dirs = {}
+",
+            list(dirs)
+        );
+        let hosted = Hosted::start_with_setup(
+            |_| config(Path::new("bundled:js"), "notes_extension_notes", &settings),
+            &[],
+        );
+        let link = hosted.local.open("@control").expect("a link");
+        let (listed, _) = ask(&link, 1, "providers/list", json!({})).expect("the agents");
+        drop(link);
+        hosted.stop();
+        listed
+    }
+
+    fn agent<'a>(listed: &'a Value, id: &str) -> Option<&'a Value> {
+        listed["providers"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["id"] == id)
+    }
 
     #[test]
-    fn a_vendor_written_in_typescript_is_stripped_and_offered_by_the_javascript_source() {
-        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ts");
-        let typescript =
-            std::fs::read_to_string(fixtures.join("quill_vendor.ts")).expect("the fixture");
-        let (javascript, map) =
-            canoa_host::ts_oxc::strip_ts(&typescript, "quill_vendor.ts").expect("it strips");
-        assert!(!javascript.contains("interface Mode"), "{javascript}");
-        assert!(!javascript.contains("import type"), "{javascript}");
-        assert!(!javascript.contains("Standard[]"), "{javascript}");
-        assert!(map.to_json_string().contains("quill_vendor.ts"));
-        let library = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ts_vendor");
-        let _ = std::fs::remove_dir_all(&library);
-        let folder = library.join("vendor");
-        std::fs::create_dir_all(&folder).expect("a folder");
-        std::fs::write(folder.join("quill_vendor.js"), javascript).expect("the module");
-        std::fs::copy(
-            fixtures.join("quill_vendor.guatiao"),
-            folder.join("quill_vendor.guatiao"),
+    fn a_vendor_written_in_typescript_is_offered_as_an_agent() {
+        let examples = repository().join("examples/providers/js");
+        let listed = agents(&[examples.join("vendor_ts"), examples.join("extension")]);
+        let quill = agent(&listed, "quill-ts")
+            .unwrap_or_else(|| panic!("the TypeScript vendor's agent is listed: {listed}"));
+        assert_eq!(quill["title"], "Quill TS");
+        assert_eq!(quill["program"], "Quill Agent");
+        assert_eq!(quill["vendor"], "quill-labs");
+        assert_eq!(
+            quill["standards"],
+            json!([{"id": "quill-key", "title": "Quill API key"}])
+        );
+        // `modes<Mode<'ask' | 'code'>>(...)` ran: the types around the call were removed and the call was not.
+        assert_eq!(
+            quill["modes"],
+            json!([{"id": "ask", "title": "Ask"}, {"id": "code", "title": "Code"}])
+        );
+    }
+
+    #[test]
+    fn a_vendor_that_uses_syntax_that_is_not_erasable_is_not_offered() {
+        let examples = repository().join("examples/providers/js");
+        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ts_refused");
+        let _ = std::fs::remove_dir_all(&folder);
+        let library = folder.join("vendor_ts");
+        std::fs::create_dir_all(&library).expect("a folder");
+        let source = examples.join("vendor_ts/quill_ts.ts");
+        let text = std::fs::read_to_string(&source).expect("the example");
+        std::fs::write(
+            library.join("quill_ts.ts"),
+            format!(
+                "{text}
+enum Mode {{ Ask }}
+"
+            ),
+        )
+        .expect("the module");
+        let sdk = repository().join("bindings/js/canoa-sdk/src");
+        std::fs::write(
+            library.join("quill_ts.guatiao"),
+            format!(
+                "type = \"js\"
+name = \"quill_vendor_ts\"
+version = \"1.0.0\"
+main = \"quill_ts.ts\"
+kinds = [\"agent_vendor\"]
+paths = [\".\", {}]
+",
+                crate::support::quoted(&sdk.to_string_lossy())
+            ),
         )
         .expect("the manifest");
-        copy_tree(
-            &repository().join("bindings/js/canoa-sdk/src"),
-            &library.join("sdk"),
+        let listed = agents(&[library, examples.join("extension")]);
+        assert!(
+            agent(&listed, "quill-ts").is_none(),
+            "a file with an enum is refused, so its agent is not listed: {listed}"
         );
-        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        // The library beside it is not affected.
+        let listed = agents(&[examples.join("vendor"), examples.join("extension")]);
+        assert!(agent(&listed, "quill").is_some(), "{listed}");
+    }
+
+    #[test]
+    fn a_javascript_vendor_still_loads_unchanged() {
         let examples = repository().join("examples/providers/js");
-        let settings = format!(
-            "dirs = {}\n",
-            list(&[folder, examples.join("extension"), examples.join("region")]),
-        );
-        check(config(&source, "notes_extension_notes", &settings));
+        let listed = agents(&[examples.join("vendor"), examples.join("extension")]);
+        let quill = agent(&listed, "quill")
+            .unwrap_or_else(|| panic!("the JavaScript vendor's agent is listed: {listed}"));
+        assert_eq!(quill["title"], "Quill");
+        assert_eq!(quill["origin"], "examples");
     }
 }

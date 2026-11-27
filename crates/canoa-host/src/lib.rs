@@ -79,12 +79,11 @@ mod telemetry;
 mod terminal;
 pub mod tool;
 mod transport;
+mod typescript;
 mod usage_log;
 mod usage_splice;
 mod utc;
 mod vendors;
-#[cfg(feature = "ts-oxc")]
-pub mod ts_oxc;
 pub mod web;
 mod worktree;
 

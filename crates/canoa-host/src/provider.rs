@@ -295,7 +295,7 @@ macro_rules! bundle_js {
 pub const BUNDLED_JS: &str = "bundled:js";
 
 /// Adds the source of JavaScript libraries built into the program to `registry`, with `config`, and has it read the libraries of
-/// its directories.
+/// its directories. A library written in TypeScript (`.ts`, `.mts`) is stripped of its types first (`typescript`).
 ///
 /// # Errors
 ///
@@ -319,12 +319,15 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
     let add = JS.get().ok_or_else(|| {
         ProviderError::Source("this program carries no JavaScript source".to_owned())
     })?;
-    add(registry, config).map_err(ProviderError::Source)?;
+    // QuickJS runs JavaScript: a library with TypeScript files is read from a copy with their types stripped.
+    let prepared = crate::typescript::prepare(config, &crate::scripts::root())
+        .map_err(ProviderError::Source)?;
+    add(registry, prepared.as_ref().unwrap_or(config)).map_err(ProviderError::Source)?;
     for refused in registry.refresh().refused {
         tracing::warn!(
             library = refused.id.as_deref().unwrap_or("?"),
             "the source refused a library: {}",
-            refused.reason
+            crate::typescript::locate(&refused.reason)
         );
     }
     Ok(())
