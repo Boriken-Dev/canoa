@@ -1,0 +1,17 @@
+[package]
+name = "tsrs_probe"
+version = "0.0.0"
+edition = "2024"
+# tsrs_core pins icu_normalizer = 2.3.0 and the workspace's boa_engine needs 2.0.x, so these crates cannot join the workspace's lockfile:
+# this probe is a workspace of its own, built with Rust 1.100 (`cargo +1.100.0 build --release`), and publishes nothing.
+publish = false
+
+[workspace]
+
+[dependencies]
+tsrs_parser = "=7.1.0-beta.tsrs5"
+tsrs_transformers = "=7.1.0-beta.tsrs5"
+tsrs_printer = "=7.1.0-beta.tsrs5"
+tsrs_core = "=7.1.0-beta.tsrs5"
+tsrs_ast = "=7.1.0-beta.tsrs5"
+tsrs_binder = "=7.1.0-beta.tsrs5"
