@@ -6,6 +6,20 @@ Imports only `guatiao`, `guatiao/kinds`, `guatiao/provide` and its own files by 
 `available()`) work as documented there; a module exports its provider classes and a `*.guatiao` manifest (`type = "js"`, `name`,
 `kinds`, `paths`, `main`) names it.
 
+## Writing a provider in TypeScript
+
+A provider may be a `.ts` or `.mts` file (`main = "quill_ts.ts"` in the manifest; imports name files as they are, `./util.ts` or a
+`.js` file beside it). `canoa-host` strips the types with oxc when `source = "bundled:js"` reads the library, then QuickJS runs the
+JavaScript. This package's `.d.ts` files (`npm run types`) and `tsc` type the base classes for the author: **types are checked by the
+author's tools (tsc, an editor), never at load**, and a type error does not stop a provider from loading.
+
+Only erasable syntax is accepted, as in Node's type stripping. Refused, with the file, line and column in the reason and the library
+not offered: `enum` (also `const enum`), a `namespace` that holds values, a parameter property (`constructor(private x)`), a
+decorator, `import x = require()` and `export =`. Accepted: interfaces, type aliases, generics, annotations, `as`, `satisfies`, `!`,
+`import type`, `declare` statements, abstract classes, a `namespace` of types alone. A `.ts` file is a module whatever its folder's
+`package.json` says; for `tsc` give the folder `{ "type": "module" }` (the example does) or use `.mts`. Example:
+`examples/providers/js/vendor_ts`, typechecked by `npm test` and loaded by `crates/canoa-host/tests/script_providers.rs`.
+
 ## Kinds
 
 ```js

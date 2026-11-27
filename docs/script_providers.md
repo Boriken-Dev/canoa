@@ -92,6 +92,37 @@ class Region(EnvProfileItem):
     variables = {"name": ["REGION"]}
 ```
 
+## A provider in TypeScript
+
+Write the same provider in a `.ts` or `.mts` file and name it in the manifest (`main = "region_ui.ts"`). {{ name }} strips the types when
+it loads the library and runs what is left in QuickJS; the SDK's `.d.ts` files give your editor and `tsc` the types of every base class.
+
+```ts
+// region_ui.ts
+import { EnvProfileItem } from './sdk/profile.js';
+
+export class Region extends EnvProfileItem {
+  static item = 'region';
+  static title = 'Region';
+  static variables: Record<string, string[]> = { name: ['REGION'] };
+}
+```
+
+**Types are checked by your own tools, never at load.** The host does not read a `tsconfig.json` and reports no type error: a
+provider whose types are wrong loads and runs, so run `tsc --noEmit` (or let your editor) over the library before you publish it.
+
+**Only erasable syntax**, the same TypeScript Node's type stripping runs: removing the types must leave valid JavaScript with the
+same behaviour. A file that uses `enum`, a `namespace` that holds values, a parameter property (`constructor(private x: number)`), a
+decorator, `import x = require()` or `export =` is refused with its file, line and column in the reason, and the library is not
+offered. A `namespace` of types alone, `declare` statements, `import type`, generics, `satisfies` and `as` are fine. Import a file as
+`./util.ts`, `./util.mts` or `./util.js` for a file that is itself JavaScript, as the file is named; the `.ts` and `.mts` files of the
+library's `paths` are all stripped.
+
+A library with TypeScript is read from a copy under `<home>/typescript`, named by the library and a digest of its files and made
+once: a library whose files did not change is not stripped again. A message that names a position in that copy names the TypeScript's
+instead. Stripping a source of two thousand lines takes about a millisecond. The source that Guatiao builds into a program of its
+own, and a library loaded through it (not `source = "bundled:js"`), is not stripped: give it JavaScript.
+
 ## Trying one
 
 Name the folder in the host's `{{ config_file }}`. JavaScript uses the engine the host carries:

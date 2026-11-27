@@ -15,6 +15,10 @@ export class Quill extends AgentVendor {
 }
 ```
 
+In TypeScript the same provider is a `.ts` or `.mts` file (`examples/providers/js/vendor_ts`). The host strips the types when it
+loads it, and only erasable syntax is accepted (no `enum`, `namespace` with values, parameter properties, decorators or `export =`);
+types are checked by your own tools (`tsc`, an editor), never at load.
+
 The package is plain ES modules with JSDoc and generated `.d.ts` files (`npm run types` writes `types/`), so it works from JavaScript
 and TypeScript alike. Its modules import each other and `guatiao`, `guatiao/kinds` and `guatiao/provide` only: QuickJS resolves
 nothing else, so a library imports the SDK by a relative path to where it is under the library's `paths`

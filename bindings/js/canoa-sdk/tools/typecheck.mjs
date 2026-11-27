@@ -1,4 +1,4 @@
-// Typechecks the SDK and the JavaScript examples (`tsc --noEmit`), and with `--types [DIR]` also writes the SDK's declaration files
+// Typechecks the SDK and the JavaScript and TypeScript examples (`tsc --noEmit`), and with `--types [DIR]` also writes the SDK's declaration files
 // (`.d.ts`) into DIR (default: a folder that is removed afterwards, so the run only proves they can be generated).
 //
 // The SDK imports `guatiao`, `guatiao/kinds` and `guatiao/provide`, which come from Guatiao's Node binding. GUATIAO_NODE names its
@@ -58,7 +58,7 @@ try {
     extends: 'tsconfig.json',
     body: {
       compilerOptions: { paths },
-      include: [slashed(path.join(pkg, 'src')), `${slashed(examples)}/**/*.js`],
+      include: [slashed(path.join(pkg, 'src')), `${slashed(examples)}/**/*.js`, `${slashed(examples)}/**/*.ts`],
     },
   });
   if (status === 0 && wantTypes) {

@@ -1043,7 +1043,7 @@ session = { entry = "form", name = "bw_session" }   # the key is a secret you ga
 
 Store, Secret providers lists Bitwarden's command line (`bw`), which it installs for you with a plan you confirm (the zip of your system, checked against the SHA-256 GitHub lists for it); {{ name }} runs it itself and no agent finds it by name.
 
-A script of your own is added as an extension that names the JavaScript {{ name }} carries: `source = "bundled:js"`, with `source_settings` of `dirs` (the folders of its `*.guatiao` manifests) and `kinds` (the description of the kind it serves, `canoa.secret.kinds.json`).
+A script of your own is added as an extension that names the JavaScript {{ name }} carries: `source = "bundled:js"`, with `source_settings` of `dirs` (the folders of its `*.guatiao` manifests) and `kinds` (the description of the kind it serves, `canoa.secret.kinds.json`). Its files may be TypeScript (`.ts`, `.mts`): the host strips the types, checks none, and refuses syntax that is not erasable; see [Providers written as scripts](script_providers.md#a-provider-in-typescript).
 
 A vault is not unlocked for you by guessing: until the key is given, a request for a name Bitwarden answers falls back to asking you, and a wrong or expired key does the same. The key goes to `bw` in its environment, never on a command line.
 
