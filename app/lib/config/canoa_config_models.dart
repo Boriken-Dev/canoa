@@ -110,7 +110,7 @@ const defaultVoiceBackend = 'system';
 /// that label a catalog of their own. The host reads the same pair. The app keeps its own because it shows a profile's effective view
 /// while its host is stopped; `host_constants_test.dart` holds the pair equal to the host's.
 const defaultCatalogLabel = 'boriken';
-const defaultCatalogSpec = 'https://github.com/Boriken-Dev/agent-overlays.git@main#catalog.toml';
+const defaultCatalogSpec = 'git+https://github.com/Boriken-Dev/agent-overlays.git!/catalog.toml?ref=main';
 
 /// Where a [CanoaConfig] was read from: the format and first-line marker of the person's own file, the layers below it (the
 /// installed copy and the system's file, lowest first), and the person's file as it was read. A save writes the person's

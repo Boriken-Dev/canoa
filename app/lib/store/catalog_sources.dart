@@ -339,7 +339,14 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
     }
     final kept = collectSchemaValues(form.schema, form.form, values);
     // What was typed is written as the full URI.
-    if (kept['source'] case final String typed) kept['source'] = sourceUri(typed, uris: widget.type.readsUris);
+    if (kept['source'] case final String typed) {
+      final uri = kept['source'] = sourceUri(typed, type: widget.type.id);
+      final why = widget.type.schemeProblem(uri);
+      if (why != null) {
+        setState(() => _problem = context.t(why, {'scheme': schemeOf(uri) ?? '', 'type': widget.type.title, 'schemes': widget.type.schemes.map((each) => each.scheme).join(', ')}));
+        return;
+      }
+    }
     final pin = _pin.text.trim();
     final document = form.id == readProvider && !form.generator;
     final bare = document && pin.isEmpty && kept.length == 1 && kept['source'] is String;

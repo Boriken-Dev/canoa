@@ -7,6 +7,7 @@ import '../config/catalog_specs.dart';
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../forms/schema_fields.dart' show schemaProperties;
+import 'source_uri.dart' show schemeOf;
 
 /// What a Store type calls its catalogs, and what they list.
 final class CatalogWords {
@@ -151,6 +152,7 @@ final class CatalogType {
     this.rows = const [],
     this.sources = const [],
     this.generators = const [],
+    this.schemes = const [],
   });
 
   factory CatalogType.fromAnswer(Map<Object?, Object?> each) {
@@ -191,6 +193,10 @@ final class CatalogType {
       ],
       sources: [for (final source in each['sources'] as List<Object?>? ?? const []) if (source is Map<Object?, Object?>) CatalogSourceForm.fromAnswer(source)],
       generators: [for (final one in each['generators'] as List<Object?>? ?? const []) if (one is Map<Object?, Object?>) CatalogSourceForm.generatorFromAnswer(one)],
+      schemes: [
+        for (final one in each['schemes'] as List<Object?>? ?? const [])
+          if (one is Map<Object?, Object?>) OfferedScheme(scheme: '${one['scheme']}', grammar: '${one['grammar'] ?? ''}'),
+      ],
     );
   }
 
@@ -222,8 +228,26 @@ final class CatalogType {
     ...sources.where((each) => each.id != readProvider),
   ];
 
-  /// Whether the type's catalogs are read through the content sources, so a source is written as a URI.
-  bool get readsUris => format != null;
+  /// The URI schemes a source of this type may be written in, as the host serves them now.
+  final List<OfferedScheme> schemes;
+
+  /// Why [uri], a source as it will be written, cannot be one of this type, in the person's words; null when it can be, or when
+  /// the host has listed no schemes yet and its own answer will say.
+  String? schemeProblem(String uri) {
+    final scheme = schemeOf(uri);
+    if (schemes.isEmpty) return null;
+    if (scheme == null) return 'catalogs.source_no_scheme';
+    return schemes.any((each) => each.scheme == scheme) ? null : 'catalogs.source_scheme_unknown';
+  }
+
+  /// The grammars of [schemes], one to a line, for a hint.
+  String get grammars => schemes.map((each) => each.grammar).join('\n');
+}
+
+/// A URI scheme the host reads a source in, and how it is written.
+final class OfferedScheme {
+  const OfferedScheme({required this.scheme, required this.grammar});
+  final String scheme, grammar;
 }
 
 /// Reads every Store type that has catalogs.

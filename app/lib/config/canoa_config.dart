@@ -14,12 +14,12 @@ import 'config_layers.dart';
 import 'connection.dart';
 import '../chat/modes.dart' show modeOrder;
 import '../ledger/session_ledger.dart';
-import '../profile/aos_support.dart' show holdsPassword;
 import '../permissions/approvers.dart';
 import '../permissions/protected_paths.dart' show protectedLinesOf;
 import '../profile/skill_copies.dart' show skillKey, skillsDirectory, validSkillName;
 import '../profile/profile.dart';
 import '../store/skill_sources.dart';
+import '../store/source_uri.dart' show GitUri;
 import '../store/store_settings.dart';
 import '../popout/open_in.dart';
 import '../theme/interface_zoom.dart' show maxZoom, minZoom;
@@ -1292,19 +1292,16 @@ final class CanoaConfig {
   static bool isCatalogLabel(String label) => isEntryName(label) && validOverlayName(label);
 
   static GitOverlay _catalogSource(String label, String spec) {
-    final GitOverlay source;
+    final GitUri place;
     try {
-      source = OverlaySource.parseGit(spec);
-    } on ProfileException {
-      throw FormatException('${Brand.configFile}: store.overlays.catalogs.$label is not <repository>@<ref>#<catalog file> of a source git may '
-          'fetch');
+      place = GitUri.parse(spec);
+    } on FormatException catch (error) {
+      throw FormatException('${Brand.configFile}: store.overlays.catalogs.$label: ${error.message}');
     }
-    if (source.path.isEmpty) throw FormatException('${Brand.configFile}: store.overlays.catalogs.$label names no catalog file after #');
-    if (holdsPassword(source.repo)) {
-      throw FormatException('${Brand.configFile}: store.overlays.catalogs.$label holds a password, which ${Brand.configFile} may not; use a credential '
-          'helper');
+    if (place.path.isEmpty) {
+      throw FormatException('${Brand.configFile}: store.overlays.catalogs.$label names no catalog file: add !/catalog.toml after the repository');
     }
-    return source;
+    return GitOverlay(repo: place.repo, reference: place.ref ?? 'HEAD', path: place.path, written: spec);
   }
 
   CanoaConfig _withTable(String name, Map<String, dynamic> table, {Map<String, OverlaySource>? overlays}) =>

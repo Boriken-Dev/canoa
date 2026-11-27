@@ -126,10 +126,10 @@ void main() {
       await tester.tap(find.byKey(const Key('catalog-add-overlays')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('catalog-entry-label')), 'extra');
-      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'https://example.org/e.git@main#catalog.toml');
+      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'git+https://example.org/e.git!/catalog.toml?ref=main');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
-      expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], 'https://example.org/e.git@main#catalog.toml');
+      expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], 'git+https://example.org/e.git!/catalog.toml?ref=main');
       expect(_tile('overlays', 'extra'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('catalog-add-whisper')));
@@ -167,7 +167,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'owner/repo');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
-      expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], 'owner/repo', reason: 'the overlays reader takes its own grammar');
+      expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], 'git+https://github.com/owner/repo.git');
     });
 
     testWidgets('a catalog is made by a generator: its source is written as a URI beside the generator and its own fields', (tester) async {
@@ -225,7 +225,7 @@ void main() {
           'mine': {'provider': 'whisper_hf', 'repo': 'me/models', 'pin': '9d8c7b6a5f4e3d2c1b0a99887766554433221100'},
           'mirror': {'provider': 'whisper_hf', 'repo': 'corp/whisper-mirror'},
         }
-        ..table['overlays'] = {'boriken': false, 'team': 'https://example.org/o.git@main#catalog.toml'};
+        ..table['overlays'] = {'boriken': false, 'team': 'git+https://example.org/o.git!/catalog.toml?ref=main'};
       final sources = _sources(host);
       await openSettings(tester, section: 'catalog_sources', size: size, catalogSources: sources);
       await tester.pumpAndSettle();

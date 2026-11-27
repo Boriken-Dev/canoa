@@ -286,8 +286,15 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
     }
     final kept = collectSchemaValues(form.schema, form.form, values);
     // What was typed is written as the full URI, for a type whose catalogs are read through the content sources.
-    final uris = widget.controller.typeOf(widget.type)?.readsUris ?? false;
-    if (kept['source'] case final String typed) kept['source'] = sourceUri(typed, uris: uris);
+    final type = widget.controller.typeOf(widget.type);
+    if (kept['source'] case final String typed) {
+      final uri = kept['source'] = sourceUri(typed, type: widget.type);
+      final why = type?.schemeProblem(uri);
+      if (why != null && type != null) {
+        setState(() => problem = context.t(why, {'scheme': schemeOf(uri) ?? '', 'type': type.title, 'schemes': type.schemes.map((each) => each.scheme).join(', ')}));
+        return;
+      }
+    }
     final why = await widget.controller.addCatalogOf(widget.type, label.text, form.id, kept, generator: form.generator);
     if (!mounted) return;
     setState(() => problem = why);

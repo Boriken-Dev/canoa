@@ -373,9 +373,9 @@ pdf = { source = "$skillsHost/pdf.git", pin = "${pinOf('pdf', pdfFiles)}" }
       await tester.pumpWidget(MaterialApp(
         home: StoreSection(
         readAhead: false,
-          config: CanoaConfig.parse('[store.overlays.catalogs]\nmain = "https://example.invalid/catalog.git@main#catalog.toml"\n'),
+          config: CanoaConfig.parse('[store.overlays.catalogs]\nmain = "git+https://example.invalid/catalog.git!/catalog.toml?ref=main"\n'),
           home: MemoryHome(overlays),
-          index: standInIndex(overlays, () => CanoaConfig.parse('[store.overlays.catalogs]\nmain = "https://example.invalid/catalog.git@main#catalog.toml"\n')),
+          index: standInIndex(overlays, () => CanoaConfig.parse('[store.overlays.catalogs]\nmain = "git+https://example.invalid/catalog.git!/catalog.toml?ref=main"\n')),
           onSave: (changed) async => changed,
         ),
       ));
@@ -602,7 +602,7 @@ pdf = { source = "$skillsHost/pdf.git", pin = "${pinOf('pdf', pdfFiles)}" }
       expect(() => CanoaConfig.parse('[skill_pins]\nreview = "abc"\n'), throwsFormatException);
       expect(() => CanoaConfig.parse('[skill_pins]\n"../x" = "$wrongPin"\n'), throwsFormatException);
       expect(() => CanoaConfig.parse('[skill_pins]\nA = "$wrongPin"\na = "$wrongPin"\n'), throwsFormatException);
-      expect(CanoaConfig.parse('[skill_pins]\nreview = "$wrongPin"\n').withCatalog('x', 'https://e.invalid/c.git@main#c.toml')
+      expect(CanoaConfig.parse('[skill_pins]\nreview = "$wrongPin"\n').withCatalog('x', 'git+https://e.invalid/c.git!/c.toml?ref=main')
           .skillPins['review'], wrongPin, reason: 'it survives a save');
     });
 

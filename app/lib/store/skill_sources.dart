@@ -1,19 +1,22 @@
-/// Where skills are looked for, written the way `npx skills add` takes them: a GitHub `owner/repo`, optionally with a folder
-/// (`owner/repo/skills/pdf`), a GitHub or GitLab tree URL, a git URL, or a folder on this computer; `#ref` or `@v1.2.3` pins a
-/// branch, tag or commit. The source says only where to look: which skills it holds is read from the `SKILL.md` files in it.
+/// Where skills are looked for. canoa.cfg holds a git URI, `git+https://host/owner/repo.git[!/folder][?ref=REV]`, which follows the
+/// ref's branch or tag (the default branch with none) and fixes a commit only when the person wrote one. A person may type what
+/// `npx skills add` takes instead: a GitHub `owner/repo`, optionally with a folder (`owner/repo/skills/pdf`), a GitHub or GitLab
+/// tree URL, a git URL, or a folder on this computer; `#ref` or `@v1.2.3` names a branch, tag or commit and `@name` one skill.
+/// The source says only where to look: which skills it holds is read from the `SKILL.md` files in it.
 library;
 
 import '../profile/aos_support.dart' show holdsPassword;
+import 'source_uri.dart';
 
 /// The source Canoa offers first, until the person removes it: the skills Anthropic publishes.
 const defaultSkillSourceLabel = 'anthropics';
-const defaultSkillSourceSpec = 'anthropics/skills';
+const defaultSkillSourceSpec = 'git+https://github.com/anthropics/skills.git';
 
 /// A place that holds skills, as the person wrote it.
 final class SkillSource {
   const SkillSource._({required this.spec, required this.repo, required this.ref, required this.path, required this.only, required this.local});
 
-  /// What the person wrote, trimmed.
+  /// The URI canoa.cfg holds for it.
   final String spec;
 
   /// What git fetches: a URL, or a folder on this computer.
@@ -50,8 +53,10 @@ final class SkillSource {
     if ((lower.startsWith('http://') || lower.startsWith('https://')) && (lower.endsWith('/skill.md') || _archive.hasMatch(lower))) {
       throw const FormatException('A link to one SKILL.md or an archive is not supported: name the git repository that holds it');
     }
+    if (lower.startsWith('git+')) return _fromUri(spec);
     if (_isFolder(spec)) {
-      return SkillSource._(spec: spec, repo: spec, ref: null, path: '', only: null, local: true);
+      final repo = lower.startsWith('file:') ? spec : fileUri(spec);
+      return SkillSource._(spec: 'git+$repo', repo: repo, ref: null, path: '', only: null, local: true);
     }
     var rest = spec;
     String? ref;
@@ -96,7 +101,9 @@ final class SkillSource {
     String repo;
     var path = '';
     if (isUrl) {
-      repo = rest.startsWith('git+') ? rest.substring(4) : rest;
+      repo = rest;
+      final shorthand = RegExp(r'^([\w.-]+)@([\w.-]+):(?!//)(.+)$').firstMatch(repo);
+      if (shorthand != null) repo = 'ssh://${shorthand.group(1)}@${shorthand.group(2)}/${shorthand.group(3)!.replaceAll(RegExp(r'^/+'), '')}';
       final tree = RegExp(r'^(https://(?:github\.com|gitlab\.com)/[^/]+/[^/]+?)(?:\.git)?/(?:-/)?tree/([^/]+)(?:/(.+))?$').firstMatch(repo);
       if (tree != null) {
         repo = tree.group(1)!;
@@ -118,8 +125,20 @@ final class SkillSource {
     path = path.replaceAll(RegExp(r'/+$'), '');
     if (path.isNotEmpty && !_goodPath(path)) throw const FormatException('A folder in a source is a relative path with no .. in it');
     if (repo.length > 2048) throw const FormatException('That source is too long');
-    return SkillSource._(spec: spec, repo: repo, ref: ref, path: path, only: only, local: false);
+    return SkillSource._(spec: GitUri(repo: repo, ref: ref, path: path).uri(extra: only == null ? '' : 'skill=$only'), repo: repo, ref: ref, path: path, only: only, local: false);
   }
+
+  /// Reads a `git+` URI, which may name one skill with `skill=NAME`.
+  static SkillSource _fromUri(String uri) {
+    final place = GitUri.parse(uri);
+    final only = RegExp(r'[?&]skill=([^&#]*)').firstMatch(uri)?.group(1);
+    if (only != null && !_name.hasMatch(only)) {
+      throw const FormatException('A skill named by skill= is a skill name: letters, digits, - _ and .');
+    }
+    return SkillSource._(spec: uri, repo: place.repo, ref: place.ref, path: place.path, only: only, local: place.local);
+  }
+
+  static final _name = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$');
 
   /// Where an `@` that starts a pin or a skill name may be: after the last `/`, or the last `:` of an scp-like address.
   static int _suffixAt(String text) {
