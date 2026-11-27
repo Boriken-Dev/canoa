@@ -1,10 +1,10 @@
 //! The `https` scheme, and `http` for this computer's own loopback: a document at an address, fetched with the host's own client, so
-//! the system's proxy, the operating system's certificate verifier and the person's network settings apply. Redirects are followed
-//! only within the address's own origin.
+//! the system's proxy, the operating system's certificate verifier and the person's network settings apply. The provider names the
+//! address and the host fetches it (a `locator`), so a redirect is followed only to the places the reader allows.
 
 use canoa::content::{
-    ContentInfo, ContentSourceProvider, ListAnswer, ListRequest, OpenAnswer, OpenRequest, Opened,
-    Refusal, RefusalKind, ResolveAnswer, SchemeInfo, Stat, StatAnswer, Target,
+    ContentInfo, ContentSourceProvider, Delivery, ListAnswer, ListRequest, OpenAnswer, OpenRequest,
+    Opened, Refusal, RefusalKind, ResolveAnswer, SchemeInfo, Stat, StatAnswer, Target,
 };
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -13,18 +13,10 @@ use super::{failed, shown};
 use crate::store::sources::Fetching;
 
 /// The `https` provider.
-pub(super) struct HttpsSource {
-    fetching: Fetching,
-}
-
-impl HttpsSource {
-    pub(super) const fn new(fetching: Fetching) -> Self {
-        Self { fetching }
-    }
-}
+pub(super) struct HttpsSource;
 
 /// `scheme://authority` of `url`.
-fn origin_of(url: &str) -> Option<String> {
+pub(super) fn origin_of(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
     (!authority.is_empty()).then(|| format!("{}://{authority}", scheme.to_ascii_lowercase()))
@@ -107,17 +99,17 @@ impl ContentSourceProvider for HttpsSource {
 
     fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
         let url = &request.target.uri;
-        let Some(origin) = origin_of(url) else {
+        if origin_of(url).is_none() {
             return Ok(OpenAnswer::refused(Refusal::new(
                 RefusalKind::RefusedPlace,
                 format!("{} is not an address this host reads", shown(url)),
             )));
-        };
-        let limit = request.max_inline.min(request.max_bytes);
-        Ok(match get_bytes(&self.fetching, url, vec![origin], limit) {
-            Ok(bytes) => OpenAnswer::found(Opened::inline(Stat::file(), bytes)),
-            Err(refusal) => OpenAnswer::refused(refusal),
-        })
+        }
+        // The host fetches it with its own client, so the redirect, network and certificate rules are one for every reader.
+        Ok(OpenAnswer::found(Opened::new(
+            Stat::file(),
+            Delivery::at(url),
+        )))
     }
 
     fn resolve(&self, _target: Target) -> Result<ResolveAnswer, ProviderError> {

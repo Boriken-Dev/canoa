@@ -305,7 +305,8 @@ pub struct Locator {
     pub ranges: bool,
 }
 
-/// How the content of an `open` reaches the host: exactly one member is set.
+/// How the content of an `open` reaches the host: exactly one member is set, or none for a file longer than the request's
+/// `max_inline` whose `stat` says it takes ranges, which the host then asks for a part at a time.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq, Default)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
@@ -319,7 +320,27 @@ pub struct Delivery {
     pub not_modified: bool,
 }
 
+impl Locator {
+    /// The address `url`, which takes no range.
+    #[must_use]
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            ranges: false,
+        }
+    }
+}
+
 impl Delivery {
+    /// The file is at the address `url`, which the host fetches itself.
+    #[must_use]
+    pub fn at(url: impl Into<String>) -> Self {
+        Self {
+            locator: Some(Locator::new(url)),
+            ..Self::default()
+        }
+    }
+
     /// The bytes, inline.
     #[must_use]
     pub fn inline(bytes: Vec<u8>) -> Self {
@@ -608,6 +629,17 @@ pub struct ByteRange {
     pub length: Option<u64>,
 }
 
+impl ByteRange {
+    /// `length` bytes from `start`.
+    #[must_use]
+    pub const fn of(start: u64, length: u64) -> Self {
+        Self {
+            start,
+            length: Some(length),
+        }
+    }
+}
+
 /// An open request.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
@@ -620,7 +652,8 @@ pub struct OpenRequest {
     pub range: Option<ByteRange>,
     /// The etag of a copy the host holds: the answer is `not_modified` when it still is that.
     pub if_none_match: Option<String>,
-    /// The most bytes an `inline` delivery may hold; a larger file is delivered another way or refused as too large.
+    /// The most bytes an `inline` delivery may hold; a larger file is delivered another way (a `locator`, or no delivery for a file
+    /// whose `stat` says it takes ranges) or refused as too large.
     pub max_inline: u64,
     /// The most bytes the caller will take at all.
     pub max_bytes: u64,
@@ -691,6 +724,13 @@ impl SchemeInfo {
     #[must_use]
     pub const fn resolving(mut self) -> Self {
         self.resolves = true;
+        self
+    }
+
+    /// This scheme answering `open` for a part of a file.
+    #[must_use]
+    pub const fn ranging(mut self) -> Self {
+        self.ranges = true;
         self
     }
 }

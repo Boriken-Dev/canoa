@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
 use canoa::content::{
-    ContentInfo, ContentSourceProvider, EntryKind, ListAnswer, ListEntry, ListRequest, Listing,
-    OpenAnswer, OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer, SchemeInfo, Stat,
-    StatAnswer, Target,
+    ContentInfo, ContentSourceProvider, Delivery, EntryKind, ListAnswer, ListEntry, ListRequest,
+    Listing, OpenAnswer, OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer, SchemeInfo,
+    Stat, StatAnswer, Target,
 };
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -83,6 +83,7 @@ fn stat_of(meta: &std::fs::Metadata) -> Stat {
     };
     if meta.is_file() {
         stat.size = Some(meta.len());
+        stat.ranges = true;
     }
     stat.modified_ms = meta
         .modified()
@@ -93,6 +94,16 @@ fn stat_of(meta: &std::fs::Metadata) -> Stat {
         stat.etag = Some(format!("{}-{}", meta.len(), stat.modified_ms.unwrap_or(0)));
     }
     stat
+}
+
+/// At most `length` bytes of the file from `start`.
+fn read_part(path: &std::path::Path, start: u64, length: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(length).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn named_by_the_person(target: &Target) -> Result<PathBuf, Refusal> {
@@ -117,7 +128,8 @@ impl ContentSourceProvider for FileSource {
                 "This computer",
                 "file:///abs/path, D:/folder/file or /home/me/file",
             )
-            .listing(),
+            .listing()
+            .ranging(),
         ))
     }
 
@@ -206,15 +218,30 @@ impl ContentSourceProvider for FileSource {
                 canoa::content::Delivery::not_modified(),
             )));
         }
-        if meta.len() > request.max_inline.min(request.max_bytes) {
+        if let Some(range) = request.range {
+            let length = range
+                .length
+                .unwrap_or(u64::MAX)
+                .min(request.max_inline)
+                .min(request.max_bytes);
+            return Ok(match read_part(&path, range.start, length) {
+                Ok(bytes) => OpenAnswer::found(Opened::inline(stat, bytes)),
+                Err(error) => OpenAnswer::refused(io_refusal(uri, &error)),
+            });
+        }
+        if meta.len() > request.max_bytes {
             return Ok(OpenAnswer::refused(Refusal::new(
                 RefusalKind::TooLarge,
                 format!(
                     "{uri} holds {} bytes, more than the {} this read takes",
                     meta.len(),
-                    request.max_inline.min(request.max_bytes)
+                    request.max_bytes
                 ),
             )));
+        }
+        if meta.len() > request.max_inline {
+            // Too long to hand over at once: the stat says it takes ranges, which the host asks for a part at a time.
+            return Ok(OpenAnswer::found(Opened::new(stat, Delivery::default())));
         }
         match std::fs::read(&path) {
             Ok(bytes) => Ok(OpenAnswer::found(Opened::inline(stat, bytes))),

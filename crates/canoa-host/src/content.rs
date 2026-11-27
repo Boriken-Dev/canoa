@@ -126,6 +126,41 @@ pub(crate) struct Content {
     ttl: core::time::Duration,
 }
 
+/// The most a download asks a provider to hand over at once: a larger file comes by its address or a part at a time.
+const DOWNLOAD_INLINE: u64 = 1 << 20;
+
+/// How the content of a file reaches a reader that writes it to disk.
+#[derive(Debug)]
+pub(crate) enum Body {
+    /// All of it, in hand.
+    Inline(Vec<u8>),
+    /// An address the reader fetches with its own client, and the places the provider says it may lead to: the reader allows those
+    /// besides its own, and a redirect to anywhere else is refused.
+    Locator { url: String, places: Vec<String> },
+    /// The provider hands it over a part at a time ([`Content::open_part`]).
+    Ranged,
+}
+
+/// What [`Content::download`] answers.
+#[derive(Debug)]
+pub(crate) struct Download {
+    /// What the provider knew of the file: its size and the digests it states.
+    pub(crate) stat: Stat,
+    pub(crate) body: Body,
+}
+
+/// The places a `locator` of `held` may lead to: the provider's `endpoints` and, when the locator is the address the reader named, its
+/// own origin.
+fn reachable(held: &SourceHeld, uri: &str, locator: &str) -> Vec<String> {
+    let mut places = held.info.endpoints.clone();
+    if locator == uri
+        && let Some(origin) = https::origin_of(locator)
+    {
+        places.push(origin);
+    }
+    places
+}
+
 /// A document read through [`Content::read_cached`].
 #[derive(Clone, Debug)]
 pub(crate) struct Read {
@@ -274,7 +309,7 @@ impl Content {
         self.generators.retain(|each| each.extension.is_some());
         let mut sources = vec![
             native_source(file::FileSource),
-            native_source(https::HttpsSource::new(built.fetching.clone())),
+            native_source(https::HttpsSource),
             native_source(data::DataSource),
             native_source(git::GitSource::new(built.git_root.as_deref())),
         ];
@@ -490,9 +525,8 @@ impl Content {
             .map(|each| (&each.info, each.extension.as_deref()))
     }
 
-    /// The provider that serves the scheme of `uri`.
+    /// The provider that serves the scheme of `uri`, which holds no password: a secret goes in the entry's credential.
     fn route(&self, uri: &str) -> Result<&SourceHeld, Refusal> {
-        let scheme = scheme_of(uri).unwrap_or_else(|| "file".to_owned());
         if canoa::content::holds_password(uri) {
             return Err(Refusal::new(
                 RefusalKind::RefusedPlace,
@@ -502,6 +536,12 @@ impl Content {
                 ),
             ));
         }
+        self.serving(uri)
+    }
+
+    /// The provider that serves the scheme of `uri`.
+    fn serving(&self, uri: &str) -> Result<&SourceHeld, Refusal> {
+        let scheme = scheme_of(uri).unwrap_or_else(|| "file".to_owned());
         let serving = |held: &&SourceHeld| held.info.schemes.iter().any(|each| each.name == scheme);
         let Some(held) = self.sources.iter().find(serving) else {
             let offered: Vec<&str> = self
@@ -667,7 +707,7 @@ impl Content {
             };
         }
         if let Some(locator) = opened.delivery.locator {
-            let allowed = held.info.endpoints.clone();
+            let allowed = reachable(held, uri, &locator.url);
             return https::get_bytes(&self.built.fetching, &locator.url, allowed, max_bytes)
                 .map(|bytes| (bytes, stat));
         }
@@ -675,6 +715,69 @@ impl Content {
             RefusalKind::BadReply,
             format!("{} gave no content for {}", held.info.id, shown(uri)),
         ))
+    }
+
+    /// How the file at `uri` reaches a reader that writes it to disk, which holds at most `max_bytes`: the bytes when they are
+    /// short, the address the reader fetches with its own client, or a file the reader asks for a part at a time.
+    ///
+    /// # Errors
+    ///
+    /// As [`stat`](Self::stat).
+    pub(crate) fn download(
+        &self,
+        uri: &str,
+        person: bool,
+        max_bytes: u64,
+    ) -> Result<Download, Refusal> {
+        // A download's address may carry the login its publisher asks for: whoever named it chose to.
+        let held = self.serving(uri)?;
+        let mut request = OpenRequest::of(Self::target(uri, person), max_bytes);
+        request.max_inline = request.max_inline.min(DOWNLOAD_INLINE);
+        let opened = Self::ask(held, |provider| provider.open(request))?.into_result()?;
+        let stat = opened.stat;
+        let delivery = opened.delivery;
+        let body = if let Some(inline) = delivery.inline {
+            Body::Inline(inline.0)
+        } else if let Some(locator) = delivery.locator {
+            Body::Locator {
+                places: held.info.endpoints.clone(),
+                url: locator.url,
+            }
+        } else if stat.ranges && !delivery.not_modified {
+            Body::Ranged
+        } else {
+            return Err(Refusal::new(
+                RefusalKind::BadReply,
+                format!("{} gave no content for {}", held.info.id, shown(uri)),
+            ));
+        };
+        Ok(Download { stat, body })
+    }
+
+    /// At most `length` bytes of the file at `uri` from `start`, for a file that [`download`](Self::download) said is ranged.
+    ///
+    /// # Errors
+    ///
+    /// As [`stat`](Self::stat), or the provider answered with no bytes it was asked for.
+    pub(crate) fn open_part(
+        &self,
+        uri: &str,
+        person: bool,
+        start: u64,
+        length: u64,
+    ) -> Result<Vec<u8>, Refusal> {
+        let held = self.serving(uri)?;
+        let mut request = OpenRequest::of(Self::target(uri, person), length);
+        request.range = Some(canoa::content::ByteRange::of(start, length));
+        let opened = Self::ask(held, |provider| provider.open(request))?.into_result()?;
+        match opened.delivery.inline {
+            Some(inline) if inline.0.len() as u64 <= length => Ok(inline.0),
+            Some(_) => Err(too_large(length, uri)),
+            None => Err(Refusal::new(
+                RefusalKind::BadReply,
+                format!("{} gave no part of {}", held.info.id, shown(uri)),
+            )),
+        }
     }
 
     /// The text of the file at `uri`, at most `max_bytes`.
