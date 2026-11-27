@@ -694,3 +694,68 @@ fn root_of_a_real_user_namespace_may_run_a_host_for_a_portal_and_root_of_none_ma
     assert!(!ready && status == Some(2), "{status:?} {said}");
     assert!(said.contains("below --portal-min-uid"), "{said}");
 }
+
+#[test]
+#[ignore = "needs unprivileged user namespaces: `unshare --user --map-root-user true` must work"]
+fn the_entry_point_makes_the_persons_files_and_runs_the_host_as_them() {
+    let usable = Command::new("unshare")
+        .args(["--user", "--map-root-user", "true"])
+        .status()
+        .is_ok_and(|status| status.success());
+    assert!(usable, "this machine gives a user no namespace of their own");
+    if my_uid() < 1000 {
+        return;
+    }
+    let scratch = Scratch::new();
+    let (run, etc, home_root) = (
+        scratch.0.join("run"),
+        scratch.0.join("etc"),
+        scratch.0.join("homes"),
+    );
+    let config = scratch.0.join("canoa.cfg");
+    std::fs::write(&config, "").expect("a file");
+    let peer_home = scratch.0.join("peer");
+    let user_dir = run.join("alice");
+    let args: Vec<&std::ffi::OsStr> = vec![
+        "container-entry".as_ref(),
+        "--user".as_ref(),
+        "alice".as_ref(),
+        "--run-dir".as_ref(),
+        run.as_os_str(),
+        "--etc-dir".as_ref(),
+        etc.as_os_str(),
+        "--home-root".as_ref(),
+        home_root.as_os_str(),
+        "--".as_ref(),
+        "serve".as_ref(),
+        "--allow-empty".as_ref(),
+        "--config".as_ref(),
+        config.as_os_str(),
+        "--portal".as_ref(),
+        user_dir.as_os_str(),
+        "--portal-user".as_ref(),
+        "0".as_ref(),
+        "--portal-namespace".as_ref(),
+    ];
+    let child = in_namespace(
+        &args,
+        &[("COQUI_AGENTIC_PEER_HOME", peer_home.to_str().expect("utf-8"))],
+    );
+    // The host passed the namespace rules, so its folder is the one the entry point made and named for the person it set as USER, and
+    // it ran as them (it is stopped, as above, by the folders above its sockets, which this namespace does not own).
+    let (ready, status, said) = ready_or_ended(child);
+    assert!(!ready && status == Some(1), "{status:?} {said}");
+    assert!(said.contains("could not listen"), "{said}");
+    assert!(!said.contains("--portal"), "{said}");
+    let passwd = std::fs::read_to_string(etc.join("passwd")).expect("passwd was written");
+    assert!(passwd.starts_with("alice:x:0:0:alice:"), "{passwd}");
+    assert!(user_dir.is_dir());
+    assert!(home_root.join("alice").is_dir());
+    // A name that is not a name stops it before anything is written.
+    let bad = in_namespace(
+        &["container-entry".as_ref(), "--user".as_ref(), "a:b".as_ref(), "--".as_ref(), "check".as_ref()],
+        &[],
+    );
+    let (ready, status, said) = ready_or_ended(bad);
+    assert!(!ready && status == Some(2), "{status:?} {said}");
+}

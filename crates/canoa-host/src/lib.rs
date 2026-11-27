@@ -16,6 +16,8 @@ pub mod cli;
 mod client_tools;
 pub mod config;
 mod config_store;
+#[cfg(unix)]
+pub mod container_entry;
 mod content;
 pub mod control;
 mod delegate;

@@ -537,12 +537,7 @@ pub const NAME_PATTERN: &str = "[A-Za-z_][A-Za-z0-9._-]{0,31}";
 /// with a `@`, a `/` or a leading digit, dot or hyphen is never one, whoever's account it is.
 #[must_use]
 pub fn valid_user(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && name.len() <= 32
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    crate::container_entry::valid_name(name)
 }
 
 #[cfg(test)]

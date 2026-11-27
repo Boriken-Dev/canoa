@@ -164,6 +164,8 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         Command::Portal(args) => portal::portal(&args, front),
         Command::Serve(args) => commands::serve(&args, front),
         Command::Check(args) => commands::check(&args, front),
+        #[cfg(unix)]
+        Command::ContainerEntry(args) => commands::container_entry(args, front),
         Command::OfficeLauncher(args) => office::office_launcher(&args, front),
         Command::Layers(args) => commands::layers(&args, front),
         Command::Control(args) => commands::control(&args, front),

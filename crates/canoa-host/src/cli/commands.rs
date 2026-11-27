@@ -682,6 +682,37 @@ pub(super) fn control(args: &super::args::ControlArgs, front: &dyn Front) -> Res
     print(front, &String::from_utf8_lossy(&answer))
 }
 
+/// `canoa container-entry`: makes the person's name service files and folders, then becomes `canoa` with the arguments given, as
+/// the person.
+#[cfg(unix)]
+pub(super) fn container_entry(
+    args: super::args::ContainerEntryArgs,
+    front: &dyn Front,
+) -> Result<(), Failed> {
+    let rights = args
+        .rights
+        .parse::<crate::container_entry::Rights>()
+        .map_err(Failed::usage)?;
+    let plan = crate::container_entry::plan(&args.user, rights, &args.home_root)
+        .map_err(Failed::usage)?;
+    crate::container_entry::apply(&plan, &args.etc_dir, &args.run_dir).map_err(|error| {
+        Failed::run(format!(
+            "the container's files for {} could not be made: {error}",
+            plan.name
+        ))
+    })?;
+    let program = front
+        .program()
+        .map_err(|error| Failed::run(format!("this program cannot find itself: {error}")))?;
+    let mut command = program.args;
+    command.extend(args.command);
+    Err(Failed::run(crate::container_entry::exec(
+        &plan,
+        program.path.as_os_str(),
+        &command,
+    )))
+}
+
 pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> {
     let config = load(args, front)?;
     for entry in &config.entries {

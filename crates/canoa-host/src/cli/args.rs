@@ -133,6 +133,11 @@ pub(super) enum Command {
     Serve(Box<ServeArgs>),
     /// Check canoa.cfg's [host] table and print its entries, serving nothing.
     Check(ConfigArgs),
+    /// The first process of a person's container: writes the name service files for the person NAME (passwd, group and, with
+    /// `sudo` rights, sudoers), makes the folder of the host's sockets and runs this program with the arguments after `--` as
+    /// them, in the person's environment. The portal's controller says who with CANOA_USER and CANOA_RIGHTS.
+    #[cfg(unix)]
+    ContainerEntry(ContainerEntryArgs),
     /// Stay resident and hold the Office add-in's address while no Canoa runs, so that a task pane opened then finds a
     /// page that offers to start Canoa. It lets go of the address as soon as a host holds the home, and starts the host
     /// `native install` recorded (else `serve`) when the page asks. Needs [host.web] with office and office_local.
@@ -780,6 +785,29 @@ pub(super) struct ServeArgs {
     /// The proof's method and session settings, which both forms of `serve` take, and with --program the program's own flags.
     #[command(flatten)]
     pub(super) bridge: coqui_acp_bridge::serve::Serve,
+}
+
+#[derive(Debug, Args)]
+#[cfg(unix)]
+pub(super) struct ContainerEntryArgs {
+    /// The person's name: letters, digits, `_`, `.` and `-`.
+    #[arg(long, env = "CANOA_USER", value_name = "NAME")]
+    pub(super) user: String,
+    /// What the person has inside: `root-alias` (their name on user id 0, no sudo) or `sudo` (user 1000, `sudo` with no password).
+    #[arg(long, env = "CANOA_RIGHTS", default_value = "root-alias", value_name = "RIGHTS")]
+    pub(super) rights: String,
+    /// Where the folder of the host's sockets, `DIR/NAME`, is made.
+    #[arg(long, default_value = "/run/canoa", value_name = "DIR")]
+    pub(super) run_dir: PathBuf,
+    /// Where passwd, group and sudoers are written, which the image's /etc links to.
+    #[arg(long, default_value = "/run/canoa/etc", value_name = "DIR")]
+    pub(super) etc_dir: PathBuf,
+    /// The folder that holds the person's home, `DIR/NAME`.
+    #[arg(long, default_value = "/home", value_name = "DIR")]
+    pub(super) home_root: PathBuf,
+    /// The arguments of the `canoa` command to run as the person, such as `serve --portal /run/canoa/NAME ...`.
+    #[arg(last = true, required = true, value_name = "ARGS")]
+    pub(super) command: Vec<std::ffi::OsString>,
 }
 
 #[derive(Debug, Args)]
