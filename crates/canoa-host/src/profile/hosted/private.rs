@@ -268,10 +268,7 @@ fn is_stale(prefix: &str, entry: &std::fs::DirEntry) -> bool {
     {
         // A live connection holds `.live` open without leave to delete it.
         let live = entry.path().join(LIVE);
-        if live.exists() && std::fs::remove_file(&live).is_err() {
-            return false;
-        }
-        true
+        !(live.exists() && std::fs::remove_file(&live).is_err())
     }
     #[cfg(not(windows))]
     {
