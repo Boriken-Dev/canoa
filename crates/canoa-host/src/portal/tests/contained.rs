@@ -70,7 +70,8 @@ impl Contained {
                     };
                     match target {
                         Target::Entry(name) => {
-                            let channel = PipeChannel::over(crate::pipe::Wire::Sealed(sealed), 1 << 20);
+                            let channel =
+                                PipeChannel::over(crate::pipe::Wire::Sealed(sealed), 1 << 20);
                             while let Ok(Some(message)) = channel.receive(None) {
                                 let mut reply = format!("{name}:").into_bytes();
                                 reply.extend_from_slice(&message);
@@ -84,7 +85,9 @@ impl Contained {
                             // closes with bytes of the request unread resets the connection.
                             let mut request = Vec::new();
                             let mut byte = [0_u8; 1];
-                            while (&sealed).read(&mut byte).is_ok_and(|read| read == 1) && byte[0] != b'\n' {
+                            while (&sealed).read(&mut byte).is_ok_and(|read| read == 1)
+                                && byte[0] != b'\n'
+                            {
                                 request.push(byte[0]);
                             }
                             let asked = String::from_utf8_lossy(&request);
@@ -130,8 +133,7 @@ impl InstanceController for Contained {
         let secret = request.secret.clone().ok_or_else(|| {
             canoa::instance_controller::bad_value("a link over TCP needs its key")
         })?;
-        let key = Key::from_hex(&secret.hex)
-            .map_err(canoa::instance_controller::bad_value)?;
+        let key = Key::from_hex(&secret.hex).map_err(canoa::instance_controller::bad_value)?;
         let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
         let address = listener.local_addr().expect("address");
         let stopped = Arc::new(AtomicBool::new(false));
@@ -232,21 +234,18 @@ fn idle_after(
     let controller: Arc<dyn InstanceController> = controller.clone();
     let info = controller.describe().expect("described");
     let people = People::new(&settings, &info).expect("people");
-    Instances::new(
-        controller,
-        idle,
-        Duration::from_secs(5),
-        4,
-        10,
-        people,
-    )
+    Instances::new(controller, idle, Duration::from_secs(5), 4, 10, people)
 }
 
 #[test]
 fn a_host_over_tcp_is_started_with_a_slot_a_slice_of_ids_and_a_key_and_is_reached_by_proving_it() {
     let dir = folder("start");
     let controller = Contained::new();
-    let people = instances(&controller, |settings| settings.rights = crate::portal::settings::RightsMode::Sudo, &dir.join("people.jsonl"));
+    let people = instances(
+        &controller,
+        |settings| settings.rights = crate::portal::settings::RightsMode::Sudo,
+        &dir.join("people.jsonl"),
+    );
     let _alice = people.acquire("alice", 5000).expect("alice's host");
     let _bob = people.acquire("bob", 70_000).expect("bob's host");
     let started = controller.started.lock().expect("lock").clone();
@@ -258,7 +257,10 @@ fn a_host_over_tcp_is_started_with_a_slot_a_slice_of_ids_and_a_key_and_is_reache
     let (map_a, map_b) = (a.id_map.expect("a slice"), b.id_map.expect("a slice"));
     assert_eq!(map_a.outer_start, 2_200_000_000);
     assert_eq!(map_b.outer_start, 2_200_000_000 + u64::from(map_a.size));
-    let (key_a, key_b) = (a.secret.clone().expect("a key"), b.secret.clone().expect("a key"));
+    let (key_a, key_b) = (
+        a.secret.clone().expect("a key"),
+        b.secret.clone().expect("a key"),
+    );
     assert_eq!(key_a.hex.len(), 64);
     assert_ne!(key_a, key_b, "each person's host has a key of its own");
     // The portal reaches the entry of the person's host through the link, proving itself, and the answer is theirs alone.
@@ -274,7 +276,9 @@ fn a_host_over_tcp_is_started_with_a_slot_a_slice_of_ids_and_a_key_and_is_reache
             .expect("a message"),
         b"Claude:hello"
     );
-    let activity = people.activity("alice").expect("the host says what it is doing");
+    let activity = people
+        .activity("alice")
+        .expect("the host says what it is doing");
     assert!(!activity.busy);
     assert_eq!(activity.idle_ms, 5);
     // The host did not need to be asked again to be known: a second use of the person's host is not a second start.
@@ -290,7 +294,9 @@ fn an_address_that_does_not_hold_the_key_is_not_the_persons_host() {
     let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
     let _lease = people.acquire("alice", 5000).expect("alice's host");
     let real = controller.running.lock().expect("lock")["alice"].address;
-    let secret = controller.running.lock().expect("lock")["alice"].key.clone();
+    let secret = controller.running.lock().expect("lock")["alice"]
+        .key
+        .clone();
     let link = Link::Tcp {
         address: real.ip().to_string(),
         port: real.port(),
@@ -463,13 +469,23 @@ fn a_name_the_directory_gives_to_another_account_does_not_reach_the_first_person
 }
 
 #[test]
-fn what_the_portal_knew_of_a_stopped_host_is_forgotten_so_a_squatter_at_its_address_locks_nobody_out() {
+fn what_the_portal_knew_of_a_stopped_host_is_forgotten_so_a_squatter_at_its_address_locks_nobody_out()
+ {
     let dir = folder("swept");
     let controller = Contained::new();
-    let people = idle_after(&controller, Duration::ZERO, |_| {}, &dir.join("people.jsonl"));
+    let people = idle_after(
+        &controller,
+        Duration::ZERO,
+        |_| {},
+        &dir.join("people.jsonl"),
+    );
     drop(people.acquire("alice", 5000).expect("alice's host"));
     let address = controller.running.lock().expect("lock")["alice"].address;
-    assert_eq!(people.sweep(), vec!["alice".to_owned()], "the idle host was stopped");
+    assert_eq!(
+        people.sweep(),
+        vec!["alice".to_owned()],
+        "the idle host was stopped"
+    );
     // Whatever takes the address next holds a key of its own.
     let squatter = squat(address);
     let again = people
@@ -488,7 +504,12 @@ fn a_host_that_is_gone_and_whose_address_something_else_took_is_started_again() 
     let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
     drop(people.acquire("alice", 5000).expect("alice's host"));
     // The host is lost without the portal being told: the controller no longer has it, and another process holds its address.
-    let lost = controller.running.lock().expect("lock").remove("alice").expect("running");
+    let lost = controller
+        .running
+        .lock()
+        .expect("lock")
+        .remove("alice")
+        .expect("running");
     lost.stopped.store(true, Ordering::SeqCst);
     let squatter = squat(lost.address);
     drop(
@@ -498,7 +519,10 @@ fn a_host_that_is_gone_and_whose_address_something_else_took_is_started_again() 
     );
     let started = controller.started.lock().expect("lock").clone();
     assert_eq!(started.len(), 2);
-    assert_ne!(started[0].secret, started[1].secret, "with a key of its own");
+    assert_ne!(
+        started[0].secret, started[1].secret,
+        "with a key of its own"
+    );
     assert!(people.activity("alice").is_some(), "and is reached");
     squatter.store(true, Ordering::SeqCst);
     std::fs::remove_dir_all(&dir).expect("cleaned");

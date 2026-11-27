@@ -128,11 +128,9 @@ impl People {
         start.id_map = match self.map {
             MapMode::Never => None,
             MapMode::WhenPossible if !self.per_person => None,
-            MapMode::Required | MapMode::WhenPossible => Some(IdMap::new(
-                0,
-                self.range.start(held.slot),
-                self.range.size,
-            )),
+            MapMode::Required | MapMode::WhenPossible => {
+                Some(IdMap::new(0, self.range.start(held.slot), self.range.size))
+            }
         };
         start.storage = self.storage;
         start.storage_bytes = self.storage_bytes;
@@ -219,8 +217,11 @@ mod tests {
 
     #[test]
     fn a_controller_reached_over_sockets_has_no_ledger_and_the_persons_own_id_is_their_slot() {
-        let people = People::new(&InstanceSettings::default(), &info(vec![LinkKind::Socket], false))
-            .expect("people");
+        let people = People::new(
+            &InstanceSettings::default(),
+            &info(vec![LinkKind::Socket], false),
+        )
+        .expect("people");
         assert!(!people.has_ledger());
         let start = people.start_for("alice", 1001).expect("a start");
         assert_eq!(
@@ -232,13 +233,13 @@ mod tests {
     }
 
     #[test]
-    fn a_container_controller_gets_the_ledgers_slot_the_slice_of_ids_that_is_theirs_and_a_key_for_each_start() {
+    fn a_container_controller_gets_the_ledgers_slot_the_slice_of_ids_that_is_theirs_and_a_key_for_each_start()
+     {
         let (mut settings, dir) = settings("slice");
         settings.rights = RightsMode::Sudo;
         settings.storage = StorageMode::Instance;
         settings.storage_bytes = Some(1 << 30);
-        let people =
-            People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect("people");
+        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect("people");
         assert!(people.has_ledger());
         let alice = people.start_for("alice", 5000).expect("a start");
         let bob = people.start_for("bob", 70_000).expect("a start");
@@ -246,8 +247,15 @@ mod tests {
         assert_eq!(alice.person.key, "uid:5000");
         assert_eq!(alice.person.rights, Rights::Sudo);
         let (a, b) = (alice.id_map.expect("a map"), bob.id_map.expect("a map"));
-        assert_eq!((a.inner_start, a.outer_start, a.size), (0, 2_200_000_000, 65_536));
-        assert_eq!(b.outer_start, 2_200_000_000 + 65_536, "slices do not overlap");
+        assert_eq!(
+            (a.inner_start, a.outer_start, a.size),
+            (0, 2_200_000_000, 65_536)
+        );
+        assert_eq!(
+            b.outer_start,
+            2_200_000_000 + 65_536,
+            "slices do not overlap"
+        );
         assert_eq!(alice.storage, Storage::Instance);
         assert_eq!(alice.storage_bytes, Some(1 << 30));
         assert_eq!(alice.limits.pids, Some(512));
@@ -279,8 +287,11 @@ mod tests {
         assert!(!people.agrees("uid:5", 7));
         assert!(!people.agrees("uid:99", 0));
         // With no ledger the account is the identity and every instance the controller lists is taken.
-        let none = People::new(&InstanceSettings::default(), &info(vec![LinkKind::Socket], false))
-            .expect("people");
+        let none = People::new(
+            &InstanceSettings::default(),
+            &info(vec![LinkKind::Socket], false),
+        )
+        .expect("people");
         assert!(none.agrees("name:anyone", 0));
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
@@ -317,7 +328,8 @@ mod tests {
     }
 
     #[test]
-    fn a_ledger_that_cannot_give_a_slot_refuses_the_start_and_one_that_cannot_be_read_stops_the_portal() {
+    fn a_ledger_that_cannot_give_a_slot_refuses_the_start_and_one_that_cannot_be_read_stops_the_portal()
+     {
         let (mut settings, dir) = settings("full");
         settings.identity.people = 1;
         let people = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect("people");
@@ -328,7 +340,10 @@ mod tests {
         people.start_for("alice", 1).expect("kept");
         std::fs::write(dir.join("people.jsonl"), "garbage\n").expect("written");
         let why = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect_err("corrupt");
-        assert!(why.contains("instances.identity") && why.contains("line 1"), "{why}");
+        assert!(
+            why.contains("instances.identity") && why.contains("line 1"),
+            "{why}"
+        );
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 }

@@ -529,9 +529,10 @@ fn portal_people(
 ) -> Result<(), Failed> {
     use crate::portal::ledger::{people, release};
     let identity = &settings.instances.identity;
-    let path = identity.ledger.clone().unwrap_or_else(|| {
-        std::path::PathBuf::from(crate::portal::DEFAULT_LEDGER)
-    });
+    let path = identity
+        .ledger
+        .clone()
+        .unwrap_or_else(|| std::path::PathBuf::from(crate::portal::DEFAULT_LEDGER));
     let range = identity.range();
     match action {
         PeopleAction::List => {
@@ -579,7 +580,10 @@ fn portal_people(
                 )));
             }
             let found = release(&path, key).map_err(Failed::run)?;
-            print(front, &serde_json::json!({"released": key, "found": found}).to_string())
+            print(
+                front,
+                &serde_json::json!({"released": key, "found": found}).to_string(),
+            )
         }
     }
 }

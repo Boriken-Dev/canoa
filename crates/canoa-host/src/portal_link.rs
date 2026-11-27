@@ -10,8 +10,8 @@ use core::time::Duration;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Mutex, PoisonError};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use coqui_peer_webcrypto::TrustStore;
@@ -599,13 +599,7 @@ pub(crate) fn serve_link(
 }
 
 /// One caller of the link: the proof, the socket it asks for, and the copy between the two.
-fn link_connection(
-    mut stream: TcpStream,
-    dir: &Path,
-    key: &Key,
-    place: Place,
-    from: SocketAddr,
-) {
+fn link_connection(mut stream: TcpStream, dir: &Path, key: &Key, place: Place, from: SocketAddr) {
     let proved = prove(&mut stream, key);
     drop(place);
     let (target, session) = match proved {
@@ -744,11 +738,11 @@ pub(crate) fn respond(
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::io::{Read, Write};
-    use std::path::Path;
     use alloc::sync::Arc;
     use core::sync::atomic::{AtomicBool, Ordering};
     use core::time::Duration;
+    use std::io::{Read, Write};
+    use std::path::Path;
 
     use super::check_account_of;
 
@@ -815,9 +809,8 @@ mod tests {
     #[test]
     fn root_in_a_namespace_that_maps_it_to_someone_is_that_someone_and_root_in_none_is_root() {
         let dir = Path::new("/run/canoa/alice");
-        let check = |uid, map, name, owner, min| {
-            super::check_namespace_of(uid, map, name, dir, owner, min)
-        };
+        let check =
+            |uid, map, name, owner, min| super::check_namespace_of(uid, map, name, dir, owner, min);
         let mapped = "         0 2200000000      65536\n";
         // The person's root is accepted: it is 2200000000 outside, above the lowest id and not a system one.
         assert!(check(0, mapped, Some("alice"), Some(0), 1000).is_ok());
@@ -998,8 +991,13 @@ mod tests {
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .expect("a timeout");
-        let _session = open(&mut stream, &key, &Target::Introduction, Duration::from_secs(5))
-            .expect("the proof is right");
+        let _session = open(
+            &mut stream,
+            &key,
+            &Target::Introduction,
+            Duration::from_secs(5),
+        )
+        .expect("the proof is right");
         // What a party on the path could say once the proof is over: the host's socket is never asked.
         stream.write_all(b"{\"op\":\"accept\"}\n").expect("sent");
         let mut answer = Vec::new();
@@ -1076,7 +1074,9 @@ mod tests {
             .collect();
         assert!(proving.enter(source).is_err(), "the cap of one address");
         assert!(
-            proving.enter("10.0.0.2".parse().expect("an address")).is_ok(),
+            proving
+                .enter("10.0.0.2".parse().expect("an address"))
+                .is_ok(),
             "another address has places"
         );
         drop(places);

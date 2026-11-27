@@ -794,7 +794,12 @@ pub(super) struct ContainerEntryArgs {
     #[arg(long, env = "CANOA_USER", value_name = "NAME")]
     pub(super) user: String,
     /// What the person has inside: `root-alias` (their name on user id 0, no sudo) or `sudo` (user 1000, `sudo` with no password).
-    #[arg(long, env = "CANOA_RIGHTS", default_value = "root-alias", value_name = "RIGHTS")]
+    #[arg(
+        long,
+        env = "CANOA_RIGHTS",
+        default_value = "root-alias",
+        value_name = "RIGHTS"
+    )]
     pub(super) rights: String,
     /// Where the folder of the host's sockets, `DIR/NAME`, is made.
     #[arg(long, default_value = "/run/canoa", value_name = "DIR")]

@@ -221,9 +221,11 @@ fn the_ledger_of_people_is_listed_and_released_by_the_command_and_its_range_is_c
     assert_eq!(after.len(), 1);
     assert_eq!(after[0]["key"], "uid:8");
     // The slot is not given again: the counter is past both.
-    assert!(std::fs::read_to_string(&ledger)
-        .unwrap()
-        .contains("{\"next\":4}"));
+    assert!(
+        std::fs::read_to_string(&ledger)
+            .unwrap()
+            .contains("{\"next\":4}")
+    );
     let again = lines(&run(&config, &dir.0, &["people", "release", "uid:7"]));
     assert_eq!(again[0]["found"], false);
 }
@@ -238,7 +240,10 @@ fn the_identity_keys_of_the_instances_are_read_and_a_range_that_cannot_be_used_i
     for (key, value) in [
         ("instances.identity.people", "50"),
         ("instances.identity.source", "generated"),
-        ("instances.identity.ledger", "/var/lib/canoa-portal/people.jsonl"),
+        (
+            "instances.identity.ledger",
+            "/var/lib/canoa-portal/people.jsonl",
+        ),
         ("instances.map", "when_possible"),
         ("instances.rights", "sudo"),
         ("instances.storage", "instance"),

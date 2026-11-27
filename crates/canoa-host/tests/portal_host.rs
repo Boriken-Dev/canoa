@@ -456,7 +456,9 @@ fn ask_over(
         .map_err(|error| error.to_string())?;
     let session = canoa_host::link_proof::open(&mut stream, key, target, Duration::from_secs(5))
         .map_err(|error| error.to_string())?;
-    let sealed = session.for_portal(stream).map_err(|error| error.to_string())?;
+    let sealed = session
+        .for_portal(stream)
+        .map_err(|error| error.to_string())?;
     (&sealed)
         .write_all(format!("{request}\n").as_bytes())
         .map_err(|error| error.to_string())?;
@@ -472,8 +474,13 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
     use canoa_host::link_proof::{Key, Target, open};
     use canoa_host::pipe::{PipeChannel, Wire};
     let (host, _dir, address, key, file) = linked_host("serve", &[]);
-    let index = ask_over(address, &key, &Target::Introduction, &json!({"op": "index"}))
-        .expect("the introduction socket answers over the link");
+    let index = ask_over(
+        address,
+        &key,
+        &Target::Introduction,
+        &json!({"op": "index"}),
+    )
+    .expect("the introduction socket answers over the link");
     assert_eq!(index["peer"], host.peer.to_string().as_str(), "{index}");
     let report = ask_over(
         address,
@@ -485,7 +492,15 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
     assert_eq!(report["busy"], false, "{report}");
     // Another key is turned away before a request is read.
     let other = Key::random().expect("a key");
-    assert!(ask_over(address, &other, &Target::Introduction, &json!({"op": "index"})).is_err());
+    assert!(
+        ask_over(
+            address,
+            &other,
+            &Target::Introduction,
+            &json!({"op": "index"})
+        )
+        .is_err()
+    );
     // A browser's key is introduced through the link, and then runs a turn on an entry through it, as the portal's relay does.
     let browser = support::key();
     let entry = Target::Entry("fixture".to_owned());
@@ -547,7 +562,14 @@ fn a_host_in_a_namespace_refuses_a_link_it_cannot_prove_and_a_user_that_is_not_i
             .expect("runs");
         (output.status.code(), dir.join("portal.sock").exists())
     };
-    let link = || run(&["--portal-link", "tcp:127.0.0.1:0", "--portal-link-key", &key_name]);
+    let link = || {
+        run(&[
+            "--portal-link",
+            "tcp:127.0.0.1:0",
+            "--portal-link-key",
+            &key_name,
+        ])
+    };
     // No file, a file that is not a key, a key that is short: nothing is bound.
     assert_eq!(link(), (Some(2), false), "no key file");
     std::fs::write(&key, "not a key\n").expect("written");
@@ -563,7 +585,12 @@ fn a_host_in_a_namespace_refuses_a_link_it_cannot_prove_and_a_user_that_is_not_i
     let output = Command::new(host_binary())
         .args(["serve", "--allow-empty", "--portal"])
         .arg(scratch.0.join("run"))
-        .args(["--portal-user", &my_uid().to_string(), "--portal-link", "tcp:0"])
+        .args([
+            "--portal-user",
+            &my_uid().to_string(),
+            "--portal-link",
+            "tcp:0",
+        ])
         .stdin(Stdio::null())
         .output()
         .expect("runs");
@@ -651,7 +678,10 @@ fn root_of_a_real_user_namespace_may_run_a_host_for_a_portal_and_root_of_none_ma
         .args(["--user", "--map-root-user", "true"])
         .status()
         .is_ok_and(|status| status.success());
-    assert!(usable, "this machine gives a user no namespace of their own");
+    assert!(
+        usable,
+        "this machine gives a user no namespace of their own"
+    );
     let scratch = Scratch::new();
     let dir = scratch.0.join("run");
     std::fs::create_dir_all(&dir).expect("a folder");
@@ -706,7 +736,10 @@ fn the_entry_point_makes_the_persons_files_and_runs_the_host_as_them() {
         .args(["--user", "--map-root-user", "true"])
         .status()
         .is_ok_and(|status| status.success());
-    assert!(usable, "this machine gives a user no namespace of their own");
+    assert!(
+        usable,
+        "this machine gives a user no namespace of their own"
+    );
     if my_uid() < 1000 {
         return;
     }
@@ -743,7 +776,10 @@ fn the_entry_point_makes_the_persons_files_and_runs_the_host_as_them() {
     ];
     let child = in_namespace(
         &args,
-        &[("COQUI_AGENTIC_PEER_HOME", peer_home.to_str().expect("utf-8"))],
+        &[(
+            "COQUI_AGENTIC_PEER_HOME",
+            peer_home.to_str().expect("utf-8"),
+        )],
     );
     // The host passed the namespace rules, so its folder is the one the entry point made and named for the person it set as USER, and
     // it ran as them (it is stopped, as above, by the folders above its sockets, which this namespace does not own).
@@ -757,7 +793,13 @@ fn the_entry_point_makes_the_persons_files_and_runs_the_host_as_them() {
     assert!(home_root.join("alice").is_dir());
     // A name that is not a name stops it before anything is written.
     let bad = in_namespace(
-        &["container-entry".as_ref(), "--user".as_ref(), "a:b".as_ref(), "--".as_ref(), "check".as_ref()],
+        &[
+            "container-entry".as_ref(),
+            "--user".as_ref(),
+            "a:b".as_ref(),
+            "--".as_ref(),
+            "check".as_ref(),
+        ],
         &[],
     );
     let (ready, status, said) = ready_or_ended(bad);

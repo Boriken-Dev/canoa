@@ -268,10 +268,7 @@ impl Key {
     }
 
     fn mac(&self, role: &[u8], nonce_h: &[u8], nonce_p: &[u8], target: &[u8]) -> [u8; TAG] {
-        hmac_sha256(
-            &self.0,
-            &[LABEL, role, nonce_h, nonce_p, target],
-        )
+        hmac_sha256(&self.0, &[LABEL, role, nonce_h, nonce_p, target])
     }
 }
 
@@ -326,7 +323,9 @@ pub fn accept<S: Read + Write + Paced>(
     deadline.read_exact(stream, &mut head)?;
     let (nonce_p, length) = (&head[..NONCE], usize::from(head[NONCE]));
     if length == 0 || length > MAX_TARGET {
-        return Err(ProofError::Refused("the link's target has no sensible length"));
+        return Err(ProofError::Refused(
+            "the link's target has no sensible length",
+        ));
     }
     let mut rest = vec![0_u8; length + TAG];
     deadline.read_exact(stream, &mut rest)?;
@@ -338,7 +337,9 @@ pub fn accept<S: Read + Write + Paced>(
     let target = core::str::from_utf8(target)
         .ok()
         .and_then(Target::parse)
-        .ok_or(ProofError::Refused("the link asks for what is not a target"))?;
+        .ok_or(ProofError::Refused(
+            "the link asks for what is not a target",
+        ))?;
     let words = target.wire();
     let mine = key.mac(b"host", &nonce_h, nonce_p, words.as_bytes());
     deadline.write_all(stream, &mine)?;
@@ -381,15 +382,17 @@ pub fn open<S: Read + Write + Paced>(
     if same(&wanted, &said) {
         Ok(Session::derive(key, &nonce_h, &nonce_p, words))
     } else {
-        Err(ProofError::Refused("the host did not prove it holds the link's key"))
+        Err(ProofError::Refused(
+            "the host did not prove it holds the link's key",
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use core::time::Duration;
     use std::net::{TcpListener, TcpStream};
     use std::thread;
-    use core::time::Duration;
 
     use super::*;
 
@@ -588,7 +591,13 @@ mod tests {
             ));
         }
         // A proof that is right for words that are not a target (a path out of the entries' folder) is refused after the MAC.
-        for words in ["entry:../control", "entry:", "entry:a/b", "introductions", "entry:a b"] {
+        for words in [
+            "entry:../control",
+            "entry:",
+            "entry:a/b",
+            "introductions",
+            "entry:a b",
+        ] {
             let (mut portal, mut host) = pair();
             let served = thread::spawn(move || accept(&mut host, &key(1), WITHIN));
             let mut nonce_h = [0_u8; NONCE];
@@ -602,7 +611,9 @@ mod tests {
             assert!(
                 matches!(
                     served.join().expect("joined"),
-                    Err(ProofError::Refused("the link asks for what is not a target"))
+                    Err(ProofError::Refused(
+                        "the link asks for what is not a target"
+                    ))
                 ),
                 "{words}"
             );
@@ -644,7 +655,10 @@ mod tests {
     #[test]
     fn the_two_ends_of_a_proved_link_seal_what_they_send_under_keys_only_they_hold() {
         let (mut portal, mut host) = pair();
-        let (host_tcp, portal_tcp) = (host.try_clone().expect("clone"), portal.try_clone().expect("clone"));
+        let (host_tcp, portal_tcp) = (
+            host.try_clone().expect("clone"),
+            portal.try_clone().expect("clone"),
+        );
         let served = thread::spawn(move || accept(&mut host, &key(7), WITHIN));
         let portals = open(&mut portal, &key(7), &Target::Control, WITHIN).expect("proved");
         let (target, hosts) = served.join().expect("joined").expect("accepted");
@@ -689,7 +703,10 @@ mod tests {
         let hex = made.to_hex();
         assert_eq!(hex.len(), 64);
         assert_eq!(Key::from_hex(&hex).expect("read back"), made);
-        assert_eq!(Key::from_hex(&format!("{hex}\n")).expect("a line end"), made);
+        assert_eq!(
+            Key::from_hex(&format!("{hex}\n")).expect("a line end"),
+            made
+        );
         assert!(!format!("{made:?}").contains(&hex[..8]));
         for bad in ["", "zz", &hex[..62], &format!("{hex}00")] {
             assert!(Key::from_hex(bad).is_err(), "{bad}");

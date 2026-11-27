@@ -49,7 +49,9 @@ pub use conn::Conn;
 pub use controller::build as build_controller;
 pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_link, ask_socket, open};
 pub use session::{Attempt, Session, Sessions, Throttle};
-pub use settings::{DEFAULT_LEDGER, Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings};
+pub use settings::{
+    DEFAULT_LEDGER, Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings,
+};
 pub use signin::{
     Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, MAX_PASSWORD,
     Method, NAME_PATTERN, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo, PinError,
@@ -244,8 +246,8 @@ impl Portal {
         let info = controller
             .describe()
             .map_err(|error| PortalError::Settings(format!("instances: {error}")))?;
-        let people = people::People::new(&settings.instances, &info)
-            .map_err(PortalError::Settings)?;
+        let people =
+            people::People::new(&settings.instances, &info).map_err(PortalError::Settings)?;
         let instances = Instances::new(
             controller,
             settings.idle,

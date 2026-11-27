@@ -214,7 +214,16 @@ mod tests {
             assert!(valid_name(good), "{good}");
         }
         for bad in [
-            "", "1a", "-a", "a:b", "a b", "a\nroot:x:0:0", "../a", "a/b", "é", &"a".repeat(33),
+            "",
+            "1a",
+            "-a",
+            "a:b",
+            "a b",
+            "a\nroot:x:0:0",
+            "../a",
+            "a/b",
+            "é",
+            &"a".repeat(33),
         ] {
             assert!(!valid_name(bad), "{bad:?}");
         }
@@ -248,7 +257,10 @@ mod tests {
             "bob:x:1000:1000:bob:/home/bob:/bin/sh"
         );
         assert_eq!(lines(&made.group)[0], "bob:x:1000:");
-        assert_eq!(made.sudoers.as_deref(), Some("bob ALL=(ALL) NOPASSWD:ALL\n"));
+        assert_eq!(
+            made.sudoers.as_deref(),
+            Some("bob ALL=(ALL) NOPASSWD:ALL\n")
+        );
     }
 
     #[test]

@@ -21,8 +21,8 @@ use std::time::Instant;
 
 use canoa::instance_controller::{
     Activity, ControllerInfo, InstanceController, Link, LinkKind, LinkSecret, Listed,
-    RemoveStorage, Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
-    bad_value, unavailable, unsupported,
+    RemoveStorage, Start, Started, State, Status, StatusOf, Stop, Storage, StorageState, bad_value,
+    unavailable, unsupported,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status as Code, ToValue};
@@ -437,17 +437,21 @@ pub fn open(link: &Link, secret: Option<&LinkSecret>, target: &Target) -> io::Re
                 .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
             let found = std::net::ToSocketAddrs::to_socket_addrs(&(address.as_str(), *port))?
                 .next()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no address for the host"))?;
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "no address for the host")
+                })?;
             let mut stream = std::net::TcpStream::connect_timeout(&found, LINK_TIME)?;
             stream.set_nodelay(true)?;
             // The host is the person's only when it proves it holds the key made for this start: another process that took the
             // address cannot. What follows is sealed under keys made from that proof.
-            let session = link_proof::open(&mut stream, &key, target, LINK_TIME).map_err(|error| match error {
-                link_proof::ProofError::Io(error) => error,
-                refused @ link_proof::ProofError::Refused(_) => {
-                    io::Error::new(io::ErrorKind::PermissionDenied, refused.to_string())
-                }
-            })?;
+            let session = link_proof::open(&mut stream, &key, target, LINK_TIME).map_err(
+                |error| match error {
+                    link_proof::ProofError::Io(error) => error,
+                    refused @ link_proof::ProofError::Refused(_) => {
+                        io::Error::new(io::ErrorKind::PermissionDenied, refused.to_string())
+                    }
+                },
+            )?;
             stream.set_read_timeout(None)?;
             stream.set_write_timeout(None)?;
             Ok(Wire::Sealed(session.for_portal(stream)?))
@@ -880,7 +884,10 @@ pub fn ask_link(
 ///
 /// When the socket cannot be reached, was made by another user, or does not answer with JSON in time.
 pub fn ask_socket(dir: &Path, maker_uid: u32, request: &str) -> io::Result<serde_json::Value> {
-    ask_wire(&dial(&dir.join(INTRODUCTION), maker_uid).map(Wire::Pipe)?, request)
+    ask_wire(
+        &dial(&dir.join(INTRODUCTION), maker_uid).map(Wire::Pipe)?,
+        request,
+    )
 }
 
 fn ask_wire(wire: &Wire, request: &str) -> io::Result<serde_json::Value> {

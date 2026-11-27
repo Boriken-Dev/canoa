@@ -236,7 +236,8 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
             let key = std::fs::read_to_string(file)
                 .map_err(|error| format!("{}: {error}", file.display()))
                 .and_then(|text| {
-                    crate::link_proof::Key::from_hex(&text).map_err(|why| format!("{}: {why}", file.display()))
+                    crate::link_proof::Key::from_hex(&text)
+                        .map_err(|why| format!("{}: {why}", file.display()))
                 })
                 .map_err(|why| Failed::usage(format!("--portal-link-key: {why}")))?;
             sockets = sockets.with_link(crate::portal_link::TcpLink::new(listen, key));
@@ -693,8 +694,8 @@ pub(super) fn container_entry(
         .rights
         .parse::<crate::container_entry::Rights>()
         .map_err(Failed::usage)?;
-    let plan = crate::container_entry::plan(&args.user, rights, &args.home_root)
-        .map_err(Failed::usage)?;
+    let plan =
+        crate::container_entry::plan(&args.user, rights, &args.home_root).map_err(Failed::usage)?;
     crate::container_entry::apply(&plan, &args.etc_dir, &args.run_dir).map_err(|error| {
         Failed::run(format!(
             "the container's files for {} could not be made: {error}",

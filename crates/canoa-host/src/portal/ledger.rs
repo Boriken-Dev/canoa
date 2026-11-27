@@ -60,7 +60,10 @@ impl core::fmt::Display for LedgerError {
         match self {
             Self::Io(error) => write!(f, "the ledger of people cannot be used: {error}"),
             Self::Corrupt { line, why } => {
-                write!(f, "the ledger of people is not readable at line {line}: {why}")
+                write!(
+                    f,
+                    "the ledger of people is not readable at line {line}: {why}"
+                )
             }
             Self::Full { people } => write!(
                 f,
@@ -537,7 +540,11 @@ mod tests {
         // A mode no umask makes of a new file.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o604)).expect("set");
         assert!(release(&path, "name:b").expect("released"));
-        let mode = std::fs::metadata(&path).expect("there").permissions().mode() & 0o7777;
+        let mode = std::fs::metadata(&path)
+            .expect("there")
+            .permissions()
+            .mode()
+            & 0o7777;
         assert_eq!(mode, 0o604, "{mode:o}");
         assert!(
             !path.with_extension("jsonl.new").exists(),
@@ -566,7 +573,11 @@ mod tests {
         // A lock file made for the first time by root is the ledger's owner's too, so the portal can take the lock.
         let lock = std::fs::metadata(path.with_extension("jsonl.lock")).expect("a lock file");
         assert_eq!((lock.uid(), lock.gid()), (portal_uid, portal_gid));
-        let held: Vec<_> = people(&path).expect("read").into_iter().map(|entry| entry.key).collect();
+        let held: Vec<_> = people(&path)
+            .expect("read")
+            .into_iter()
+            .map(|entry| entry.key)
+            .collect();
         assert_eq!(held, ["name:a"]);
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
@@ -576,7 +587,10 @@ mod tests {
         let dir = folder("corrupt");
         let path = dir.join("people.jsonl");
         for (text, line) in [
-            ("{\"key\":\"uid:1\",\"name\":\"a\",\"slot\":0}\nnot json\n", 2),
+            (
+                "{\"key\":\"uid:1\",\"name\":\"a\",\"slot\":0}\nnot json\n",
+                2,
+            ),
             ("{\"key\":\"uid:1\",\"name\":\"a\"}\n", 1),
             ("{\"next\":\"many\"}\n", 1),
             ("{\"key\":\"uid:1\",\"name\":\"a\",\"slot\":-1}\n", 1),
@@ -609,12 +623,22 @@ mod tests {
         let (a, b) = std::thread::scope(|scope| {
             let a = scope.spawn(|| {
                 (0..20)
-                    .map(|n| first.person(&format!("name:a{n}"), &format!("a{n}")).expect("a slot").slot)
+                    .map(|n| {
+                        first
+                            .person(&format!("name:a{n}"), &format!("a{n}"))
+                            .expect("a slot")
+                            .slot
+                    })
                     .collect::<Vec<_>>()
             });
             let b = scope.spawn(|| {
                 (0..20)
-                    .map(|n| second.person(&format!("name:b{n}"), &format!("b{n}")).expect("a slot").slot)
+                    .map(|n| {
+                        second
+                            .person(&format!("name:b{n}"), &format!("b{n}"))
+                            .expect("a slot")
+                            .slot
+                    })
                     .collect::<Vec<_>>()
             });
             (a.join().expect("joined"), b.join().expect("joined"))
