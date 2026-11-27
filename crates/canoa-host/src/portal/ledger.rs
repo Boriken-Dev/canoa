@@ -149,14 +149,35 @@ impl Locked {
     fn of(ledger: &Path) -> io::Result<Self> {
         let mut name = ledger.as_os_str().to_owned();
         name.push(".lock");
+        let name = PathBuf::from(name);
+        let made = !name.exists();
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(PathBuf::from(name))?;
+            .open(&name)?;
+        if made && let Ok(owner) = std::fs::metadata(ledger) {
+            // A lock file the portal's user cannot open would stop the portal from giving anyone a slot: it is the ledger's own user's.
+            let _ = keep_owner(&file, &owner);
+        }
         flock(&file, FlockOperation::LockExclusive).map_err(io::Error::from)?;
         Ok(Self { _held: file })
     }
+}
+
+/// Gives `file` the owner, group and mode of the file `like` describes, so that a file that replaces another stays that file's:
+/// whoever runs the command that rewrote it (root, say) does not take it from the portal.
+fn keep_owner(file: &File, like: &std::fs::Metadata) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, fchown};
+    let (uid, gid) = (like.uid(), like.gid());
+    let mine = (
+        rustix::process::geteuid().as_raw(),
+        rustix::process::getegid().as_raw(),
+    );
+    if (uid, gid) != mine {
+        fchown(file, Some(uid), Some(gid))?;
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(like.mode() & 0o7777))
 }
 
 fn line_of(entry: &Entry) -> String {
@@ -325,10 +346,17 @@ pub fn release(path: &Path, key: &str) -> Result<bool, LedgerError> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".new");
     let temporary = PathBuf::from(temporary);
+    // The ledger is the portal's file, and whoever rewrites it (an administrator as root, say) leaves it its owner's, with its mode.
+    let owner = std::fs::metadata(path)?;
     let mut file = File::create(&temporary)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(&temporary, path)?;
+    let written = keep_owner(&file, &owner)
+        .and_then(|()| file.write_all(text.as_bytes()))
+        .and_then(|()| file.sync_all())
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error.into());
+    }
     if let Some(parent) = path.parent() {
         let _ = File::open(parent).and_then(|folder| folder.sync_all());
     }
@@ -495,6 +523,51 @@ mod tests {
                 ("name:b".to_owned(), 3)
             ]
         );
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    fn a_release_keeps_the_ledgers_mode_whatever_the_umask_of_whoever_rewrites_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = folder("mode");
+        let path = dir.join("people.jsonl");
+        let ledger = Ledger::open(&path, 5).expect("opened");
+        ledger.person("name:a", "a").expect("0");
+        ledger.person("name:b", "b").expect("1");
+        // A mode no umask makes of a new file.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o604)).expect("set");
+        assert!(release(&path, "name:b").expect("released"));
+        let mode = std::fs::metadata(&path).expect("there").permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o604, "{mode:o}");
+        assert!(
+            !path.with_extension("jsonl.new").exists(),
+            "the temporary file is gone"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    #[ignore = "needs root: it gives the ledger to another user id"]
+    fn a_release_run_as_root_leaves_the_ledger_with_its_owner() {
+        use std::os::unix::fs::MetadataExt as _;
+        let dir = folder("owner");
+        let path = dir.join("people.jsonl");
+        let ledger = Ledger::open(&path, 5).expect("opened");
+        ledger.person("name:a", "a").expect("0");
+        ledger.person("name:b", "b").expect("1");
+        // The portal's user, by id: no account is needed.
+        let (portal_uid, portal_gid) = (64_321_u32, 64_322_u32);
+        std::os::unix::fs::chown(&path, Some(portal_uid), Some(portal_gid)).expect("given away");
+        // The portal has not made its lock file yet, so the release makes it.
+        std::fs::remove_file(path.with_extension("jsonl.lock")).expect("no lock file");
+        assert!(release(&path, "name:b").expect("released"));
+        let after = std::fs::metadata(&path).expect("there");
+        assert_eq!((after.uid(), after.gid()), (portal_uid, portal_gid));
+        // A lock file made for the first time by root is the ledger's owner's too, so the portal can take the lock.
+        let lock = std::fs::metadata(path.with_extension("jsonl.lock")).expect("a lock file");
+        assert_eq!((lock.uid(), lock.gid()), (portal_uid, portal_gid));
+        let held: Vec<_> = people(&path).expect("read").into_iter().map(|entry| entry.key).collect();
+        assert_eq!(held, ["name:a"]);
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 
