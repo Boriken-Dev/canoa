@@ -32,6 +32,8 @@ secret = ["dep:guatiao", "dep:coqui-acp-api"]
 content = ["dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde_json"]
 # The `config_store` kind: where the host's configuration lives (canoa.cfg's layers, or another store).
 config-store = ["dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
+# The `instance_controller` kind: how the portal runs one person's host (the system's service manager, a container engine, a cluster).
+instance-controller = ["dep:coqui-acp-api", "dep:guatiao", "dep:serde_json"]
 # The settings_section kind: a page, or a group on a page, of the application Settings.
 settings-section = ["dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake"]
 # The `approver` kind: somewhere an agent's permission request can be answered from (a rule, a phone).
@@ -121,7 +123,7 @@ required-features = ["store"]
 
 [[test]]
 name = "script_kinds"
-required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "network-route", "approver", "telemetry"]
+required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "network-route", "approver", "telemetry", "instance-controller"]
 
 [[test]]
 name = "speech_kinds"
@@ -150,3 +152,7 @@ required-features = ["history-store"]
 [[test]]
 name = "history_store_kinds"
 required-features = ["history-store"]
+
+[[test]]
+name = "instance_controller_kinds"
+required-features = ["instance-controller"]

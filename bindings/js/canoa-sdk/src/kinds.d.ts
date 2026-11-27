@@ -1274,6 +1274,65 @@ export interface HistoryDbRemote extends k.RemoteBase<typeof HistoryDb> {
 export declare const HistoryDb: k.DescribedKind<HistoryDb, HistoryDbRemote, true>;
 
 /**
+ * How the portal runs one person's host. One instance is one configuration of one provider.
+ *
+ * Every method is required; a provider with nothing to answer says `UNSUPPORTED`. The portal calls a method for one person at a
+ * time, with names its own sign-in checked, and ends a call that takes too long. Every slot takes `&self`.
+ *
+ * The `instance_controller` kind: what a provider of it implements.
+ */
+export interface InstanceController {
+  /** What it is and does. The same on every call, and nothing is run. */
+  describe(): unknown;
+  /**
+   * Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
+   * keeps the person's storage.
+   */
+  start(request: g.Ref): unknown;
+  /** Ends the person's instance, and ends well when there is none. Never removes storage. */
+  stop(request: g.Ref): void;
+  /** The state of the person's instance. */
+  status(request: g.Ref): unknown;
+  /** Every instance the controller made, running or not. */
+  list(): unknown;
+  /**
+   * Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
+   * takes as done.
+   */
+  removeStorage(request: g.Ref): void;
+}
+
+/** A caller's handle on a `instance_controller` table: a method per slot. */
+export interface InstanceControllerRemote extends k.RemoteBase<typeof InstanceController> {
+  /** What it is and does. The same on every call, and nothing is run. */
+  describe(): g.Value;
+  /**
+   * Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
+   * keeps the person's storage.
+   */
+  start(request: unknown): g.Value;
+  /** Ends the person's instance, and ends well when there is none. Never removes storage. */
+  stop(request: unknown): void;
+  /** The state of the person's instance. */
+  status(request: unknown): g.Value;
+  /** Every instance the controller made, running or not. */
+  list(): g.Value;
+  /**
+   * Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
+   * takes as done.
+   */
+  removeStorage(request: unknown): void;
+}
+
+/**
+ * How the portal runs one person's host. One instance is one configuration of one provider.
+ *
+ * Every method is required; a provider with nothing to answer says `UNSUPPORTED`. The portal calls a method for one person at a
+ * time, with names its own sign-in checked, and ends a call that takes too long. Every slot takes `&self`.
+ */
+export declare const InstanceController: k.DescribedKind<InstanceController, InstanceControllerRemote, false>;
+
+/**
  * The models of a Store type, and what the person does with each.
  *
  * Every method is required and synchronous, and every object a method is handed is the provider's to destroy. A provider with no

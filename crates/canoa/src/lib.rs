@@ -33,6 +33,9 @@ pub mod gateway;
 #[cfg(feature = "history-store")]
 #[cfg_attr(docsrs, doc(cfg(feature = "history-store")))]
 pub mod history_store;
+#[cfg(feature = "instance-controller")]
+#[cfg_attr(docsrs, doc(cfg(feature = "instance-controller")))]
+pub mod instance_controller;
 #[cfg(feature = "loopback")]
 #[cfg_attr(docsrs, doc(cfg(feature = "loopback")))]
 pub mod loopback;

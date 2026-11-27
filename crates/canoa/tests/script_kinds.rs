@@ -1,7 +1,7 @@
 //! The description of the kinds a library written in Python or JavaScript may serve (`agent_vendor`, `store_extension`, `model_store`,
 //! `secret_provider`, `profile_item`, `catalog_source`, `settings_section`, `panel_tab`, `file_viewer`, `usage_reader`, `model_gateway` and
 //! `account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
-//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry --test script_kinds`.
+//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller --test script_kinds`.
 #![cfg(all(
     feature = "store",
     feature = "vendor",
@@ -17,7 +17,8 @@
     feature = "notifier",
     feature = "network-route",
     feature = "approver",
-    feature = "telemetry"
+    feature = "telemetry",
+    feature = "instance-controller"
 ))]
 #![allow(
     clippy::std_instead_of_core,
@@ -43,7 +44,12 @@ use canoa::file_viewer::{FileViewerVtable, Shows as ViewerShows, ViewRequest, Vi
 use canoa::gateway::{GatewayInfo, GatewayLeaseVtable, GatewayRequest, ModelGatewayVtable};
 use canoa::network_route::{
     Checked, HostVariable, LeaseStatus, LeaseVariable, NetworkRouteVtable, OpenRequest, Reach,
-    RouteInfo, RouteLeaseVtable, Trust, Urls,
+    RouteInfo, RouteLeaseVtable, Trust, Urls
+};
+use canoa::instance_controller::{
+    Activity, ControllerInfo, IdMap, InstanceControllerVtable, Limits, Link, LinkSecret, Listed,
+    Maps, Person, Reason, RemoveStorage, Start, Started, State as InstanceState,
+    Status as InstanceStatus, StatusOf, Stop, StorageState,
 };
 use canoa::notifier::{
     Action, Delivery, Notice, NotifierInfo, NotifierVtable, Reply, ReplyRequest, ReplyTo,
@@ -265,6 +271,41 @@ fn the_committed_config_store_schemas_are_what_this_build_describes() {
             ("Changes", schema_of::<Changes>()),
             ("Op", schema_of::<Op>()),
             ("Changed", schema_of::<Changed>()),
+        ]),
+    );
+}
+
+#[test]
+fn the_committed_instance_controller_description_is_what_this_build_describes() {
+    committed(
+        "include/canoa.instance_controller.kinds.json",
+        &document(&InstanceControllerVtable::description()),
+    );
+}
+
+#[test]
+fn the_committed_instance_controller_schemas_are_what_this_build_describes() {
+    committed(
+        "include/canoa.instance_controller.schemas.json",
+        &schemas(vec![
+            ("ControllerInfo", schema_of::<ControllerInfo>()),
+            ("Maps", schema_of::<Maps>()),
+            ("Person", schema_of::<Person>()),
+            ("IdMap", schema_of::<IdMap>()),
+            ("Limits", schema_of::<Limits>()),
+            ("LinkSecret", schema_of::<LinkSecret>()),
+            ("Start", schema_of::<Start>()),
+            ("Started", schema_of::<Started>()),
+            ("Link", schema_of::<Link>()),
+            ("Stop", schema_of::<Stop>()),
+            ("StatusOf", schema_of::<StatusOf>()),
+            ("Status", schema_of::<InstanceStatus>()),
+            ("State", schema_of::<InstanceState>()),
+            ("StorageState", schema_of::<StorageState>()),
+            ("Activity", schema_of::<Activity>()),
+            ("Reason", schema_of::<Reason>()),
+            ("Listed", schema_of::<Listed>()),
+            ("RemoveStorage", schema_of::<RemoveStorage>()),
         ]),
     );
 }

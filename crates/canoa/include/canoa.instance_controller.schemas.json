@@ -1,0 +1,1236 @@
+{
+  "ControllerInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "Its name for people."
+      },
+      "storage": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "persistent",
+            "instance"
+          ],
+          "x-enum-labels": {
+            "persistent": "A volume or the person's own home, which outlives the instance: only [`InstanceController::remove_storage`] deletes it.",
+            "instance": "What the instance has while it exists, and loses with it."
+          }
+        },
+        "description": "The storage modes it gives."
+      },
+      "maps": {
+        "type": "object",
+        "properties": {
+          "per_person": {
+            "type": "boolean",
+            "description": "A range of ids of the person's own, outside, for each person ([`Start::id_map`]).",
+            "default": false
+          },
+          "root": {
+            "type": "boolean",
+            "description": "The person's root inside is an unprivileged id outside.",
+            "default": false
+          },
+          "daemon_wide": {
+            "type": "boolean",
+            "description": "One map for every person, set for the whole engine.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "What it does with identities.",
+        "default": {
+          "per_person": false,
+          "root": false,
+          "daemon_wide": false
+        }
+      },
+      "links": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "socket",
+            "tcp"
+          ],
+          "x-enum-labels": {
+            "socket": "Unix sockets in a folder the portal can reach.",
+            "tcp": "One TCP address, proved by a secret the controller hands both ends."
+          }
+        },
+        "description": "How it lets the portal reach a host."
+      },
+      "detail": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A line for people on what it is or needs."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "title",
+      "storage",
+      "links"
+    ]
+  },
+  "Maps": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "per_person": {
+        "type": "boolean",
+        "description": "A range of ids of the person's own, outside, for each person ([`Start::id_map`]).",
+        "default": false
+      },
+      "root": {
+        "type": "boolean",
+        "description": "The person's root inside is an unprivileged id outside.",
+        "default": false
+      },
+      "daemon_wide": {
+        "type": "boolean",
+        "description": "One map for every person, set for the whole engine.",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "Person": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "description": "The stable id of the person: `uid:N` where the sign-in gave an id, else `name:NAME`."
+      },
+      "name": {
+        "type": "string",
+        "description": "The sign-in's name, which the portal checked is a name an account can have."
+      },
+      "slot": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The number the portal gave the person; names the instance and its storage."
+      },
+      "rights": {
+        "type": "string",
+        "enum": [
+          "root_alias",
+          "sudo"
+        ],
+        "x-enum-labels": {
+          "root_alias": "The person's name on user id 0, with no `sudo`.",
+          "sudo": "An ordinary user with `sudo` and no password."
+        },
+        "description": "What the person's identity has inside."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "key",
+      "name",
+      "slot",
+      "rights"
+    ]
+  },
+  "IdMap": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "inner_start": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first id inside."
+      },
+      "outer_start": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The id outside it stands for."
+      },
+      "size": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many ids."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "inner_start",
+      "outer_start",
+      "size"
+    ]
+  },
+  "Limits": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "cpu_millis": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Processor time, in thousandths of a processor."
+      },
+      "memory_bytes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Memory, in bytes."
+      },
+      "pids": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Processes and threads."
+      }
+    },
+    "additionalProperties": false
+  },
+  "LinkSecret": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "hex": {
+        "type": "string",
+        "description": "The key."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "hex"
+    ]
+  },
+  "Start": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "person": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The stable id of the person: `uid:N` where the sign-in gave an id, else `name:NAME`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The sign-in's name, which the portal checked is a name an account can have."
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The number the portal gave the person; names the instance and its storage."
+          },
+          "rights": {
+            "type": "string",
+            "enum": [
+              "root_alias",
+              "sudo"
+            ],
+            "x-enum-labels": {
+              "root_alias": "The person's name on user id 0, with no `sudo`.",
+              "sudo": "An ordinary user with `sudo` and no password."
+            },
+            "description": "What the person's identity has inside."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "name",
+          "slot",
+          "rights"
+        ],
+        "description": "Whose instance."
+      },
+      "id_map": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "inner_start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The first id inside."
+          },
+          "outer_start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The id outside it stands for."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How many ids."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "inner_start",
+          "outer_start",
+          "size"
+        ],
+        "description": "The person's ids, when the controller maps them."
+      },
+      "storage": {
+        "type": "string",
+        "enum": [
+          "persistent",
+          "instance"
+        ],
+        "x-enum-labels": {
+          "persistent": "A volume or the person's own home, which outlives the instance: only [`InstanceController::remove_storage`] deletes it.",
+          "instance": "What the instance has while it exists, and loses with it."
+        },
+        "description": "Where their files live."
+      },
+      "storage_bytes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How much room the storage has, where it has a size."
+      },
+      "limits": {
+        "type": "object",
+        "properties": {
+          "cpu_millis": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Processor time, in thousandths of a processor."
+          },
+          "memory_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Memory, in bytes."
+          },
+          "pids": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Processes and threads."
+          }
+        },
+        "additionalProperties": false,
+        "description": "What the instance may use.",
+        "default": {}
+      },
+      "secret": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "hex": {
+            "type": "string",
+            "description": "The key."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "hex"
+        ],
+        "description": "The key of a `Tcp` link, which the controller hands the host."
+      },
+      "idle_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long the host reports idle before it ends itself; the controller passes it as `--portal-idle`."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "person",
+      "storage",
+      "idle_seconds"
+    ]
+  },
+  "Started": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "link": {
+        "type": "object",
+        "x-variant-tag": "kind",
+        "oneOf": [
+          {
+            "description": "A folder holding the host's sockets. `maker_uid` is the id the portal sees them made by: the portal turns away a socket made by another.",
+            "properties": {
+              "kind": {
+                "const": "socket"
+              },
+              "dir": {
+                "type": "string",
+                "description": "The folder."
+              },
+              "maker_uid": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The user id of the host's process, as the system tells the portal."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "dir",
+              "maker_uid"
+            ]
+          },
+          {
+            "description": "An address that speaks the link's proof.",
+            "properties": {
+              "kind": {
+                "const": "tcp"
+              },
+              "address": {
+                "type": "string",
+                "description": "The host name or address."
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535,
+                "description": "The port."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "address",
+              "port"
+            ]
+          }
+        ],
+        "description": "Where the host is reached."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "link"
+    ]
+  },
+  "Link": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "x-variant-tag": "kind",
+    "oneOf": [
+      {
+        "description": "A folder holding the host's sockets. `maker_uid` is the id the portal sees them made by: the portal turns away a socket made by another.",
+        "properties": {
+          "kind": {
+            "const": "socket"
+          },
+          "dir": {
+            "type": "string",
+            "description": "The folder."
+          },
+          "maker_uid": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The user id of the host's process, as the system tells the portal."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "dir",
+          "maker_uid"
+        ]
+      },
+      {
+        "description": "An address that speaks the link's proof.",
+        "properties": {
+          "kind": {
+            "const": "tcp"
+          },
+          "address": {
+            "type": "string",
+            "description": "The host name or address."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The port."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "address",
+          "port"
+        ]
+      }
+    ],
+    "properties": {}
+  },
+  "Stop": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "person_key": {
+        "type": "string",
+        "description": "Whose instance: [`Person::key`]."
+      },
+      "name": {
+        "type": "string",
+        "description": "The sign-in's name, as [`Person::name`]: what a system names its units by."
+      },
+      "slot": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The person's slot."
+      },
+      "grace_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long the instance has to end before it is made to."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "person_key",
+      "name",
+      "slot",
+      "grace_seconds"
+    ]
+  },
+  "StatusOf": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "person_key": {
+        "type": "string",
+        "description": "[`Person::key`]."
+      },
+      "name": {
+        "type": "string",
+        "description": "The sign-in's name, as [`Person::name`]."
+      },
+      "slot": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The person's slot."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "person_key",
+      "name",
+      "slot"
+    ]
+  },
+  "Status": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "object",
+        "x-variant-tag": "kind",
+        "oneOf": [
+          {
+            "description": "There is none.",
+            "properties": {
+              "kind": {
+                "const": "absent"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It is being made.",
+            "properties": {
+              "kind": {
+                "const": "starting"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It runs.",
+            "properties": {
+              "kind": {
+                "const": "running"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It is ending.",
+            "properties": {
+              "kind": {
+                "const": "stopping"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It ended and is still there.",
+            "properties": {
+              "kind": {
+                "const": "exited"
+              },
+              "code": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -2147483648,
+                "maximum": 2147483647,
+                "description": "Its exit status, when it has one."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It could not run.",
+            "properties": {
+              "kind": {
+                "const": "failed"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          }
+        ],
+        "description": "What state it is in."
+      },
+      "since_unix": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": -9223372036854775808,
+        "maximum": 9223372036854775807,
+        "description": "When it entered it, in seconds since the Unix epoch."
+      },
+      "link": {
+        "anyOf": [
+          {
+            "type": "object",
+            "x-variant-tag": "kind",
+            "oneOf": [
+              {
+                "description": "A folder holding the host's sockets. `maker_uid` is the id the portal sees them made by: the portal turns away a socket made by another.",
+                "properties": {
+                  "kind": {
+                    "const": "socket"
+                  },
+                  "dir": {
+                    "type": "string",
+                    "description": "The folder."
+                  },
+                  "maker_uid": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "The user id of the host's process, as the system tells the portal."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "dir",
+                  "maker_uid"
+                ]
+              },
+              {
+                "description": "An address that speaks the link's proof.",
+                "properties": {
+                  "kind": {
+                    "const": "tcp"
+                  },
+                  "address": {
+                    "type": "string",
+                    "description": "The host name or address."
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535,
+                    "description": "The port."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "address",
+                  "port"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Where its host is reached, while it runs."
+      },
+      "secret": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "hex": {
+            "type": "string",
+            "description": "The key."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "hex"
+        ],
+        "description": "The key of its `Tcp` link, for a portal that started again and has lost it."
+      },
+      "activity": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "busy": {
+            "type": "boolean",
+            "description": "Whether anything holds the host."
+          },
+          "idle_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Milliseconds since the last thing let go; 0 while busy."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "What kind of thing: `turn`, `terminal`, `program`, `session`, `service`, `connection` or `awake`."
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "How many of them."
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The name of an entry or service, never a prompt, a path or an output."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "count"
+              ]
+            },
+            "description": "What holds it.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "busy",
+          "idle_ms"
+        ],
+        "description": "What the host says it is doing, when the controller can read it: the portal asks the host when it cannot."
+      },
+      "storage": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "persistent",
+              "instance"
+            ],
+            "x-enum-labels": {
+              "persistent": "A volume or the person's own home, which outlives the instance: only [`InstanceController::remove_storage`] deletes it.",
+              "instance": "What the instance has while it exists, and loses with it."
+            },
+            "description": "Which mode."
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "Whether it exists now."
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How much it holds, when the controller can say."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "exists"
+        ],
+        "description": "The person's storage."
+      },
+      "detail": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Words for people."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "state"
+    ]
+  },
+  "State": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "x-variant-tag": "kind",
+    "oneOf": [
+      {
+        "description": "There is none.",
+        "properties": {
+          "kind": {
+            "const": "absent"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "description": "It is being made.",
+        "properties": {
+          "kind": {
+            "const": "starting"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "description": "It runs.",
+        "properties": {
+          "kind": {
+            "const": "running"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "description": "It is ending.",
+        "properties": {
+          "kind": {
+            "const": "stopping"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "description": "It ended and is still there.",
+        "properties": {
+          "kind": {
+            "const": "exited"
+          },
+          "code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "Its exit status, when it has one."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "description": "It could not run.",
+        "properties": {
+          "kind": {
+            "const": "failed"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ]
+      }
+    ],
+    "properties": {}
+  },
+  "StorageState": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "persistent",
+          "instance"
+        ],
+        "x-enum-labels": {
+          "persistent": "A volume or the person's own home, which outlives the instance: only [`InstanceController::remove_storage`] deletes it.",
+          "instance": "What the instance has while it exists, and loses with it."
+        },
+        "description": "Which mode."
+      },
+      "exists": {
+        "type": "boolean",
+        "description": "Whether it exists now."
+      },
+      "bytes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How much it holds, when the controller can say."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "kind",
+      "exists"
+    ]
+  },
+  "Activity": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "busy": {
+        "type": "boolean",
+        "description": "Whether anything holds the host."
+      },
+      "idle_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Milliseconds since the last thing let go; 0 while busy."
+      },
+      "reasons": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "description": "What kind of thing: `turn`, `terminal`, `program`, `session`, `service`, `connection` or `awake`."
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many of them."
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The name of an entry or service, never a prompt, a path or an output."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "count"
+          ]
+        },
+        "description": "What holds it.",
+        "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "busy",
+      "idle_ms"
+    ]
+  },
+  "Reason": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "description": "What kind of thing: `turn`, `terminal`, `program`, `session`, `service`, `connection` or `awake`."
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many of them."
+      },
+      "detail": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The name of an entry or service, never a prompt, a path or an output."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "kind",
+      "count"
+    ]
+  },
+  "Listed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "person_key": {
+        "type": "string",
+        "description": "[`Person::key`]."
+      },
+      "name": {
+        "type": "string",
+        "description": "The sign-in's name."
+      },
+      "slot": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The person's slot."
+      },
+      "state": {
+        "type": "object",
+        "x-variant-tag": "kind",
+        "oneOf": [
+          {
+            "description": "There is none.",
+            "properties": {
+              "kind": {
+                "const": "absent"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It is being made.",
+            "properties": {
+              "kind": {
+                "const": "starting"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It runs.",
+            "properties": {
+              "kind": {
+                "const": "running"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It is ending.",
+            "properties": {
+              "kind": {
+                "const": "stopping"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It ended and is still there.",
+            "properties": {
+              "kind": {
+                "const": "exited"
+              },
+              "code": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": -2147483648,
+                "maximum": 2147483647,
+                "description": "Its exit status, when it has one."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "description": "It could not run.",
+            "properties": {
+              "kind": {
+                "const": "failed"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ]
+          }
+        ],
+        "description": "Its state."
+      },
+      "storage": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "persistent",
+              "instance"
+            ],
+            "x-enum-labels": {
+              "persistent": "A volume or the person's own home, which outlives the instance: only [`InstanceController::remove_storage`] deletes it.",
+              "instance": "What the instance has while it exists, and loses with it."
+            },
+            "description": "Which mode."
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "Whether it exists now."
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How much it holds, when the controller can say."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "exists"
+        ],
+        "description": "Its storage."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "person_key",
+      "name",
+      "slot",
+      "state",
+      "storage"
+    ]
+  },
+  "RemoveStorage": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "person_key": {
+        "type": "string",
+        "description": "[`Person::key`]."
+      },
+      "name": {
+        "type": "string",
+        "description": "The sign-in's name, as [`Person::name`]."
+      },
+      "slot": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The person's slot."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "person_key",
+      "name",
+      "slot"
+    ]
+  }
+}

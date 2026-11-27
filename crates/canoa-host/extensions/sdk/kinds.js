@@ -1336,6 +1336,85 @@ const described = kindsOf({
       ]
     },
     {
+      "name": "instance_controller",
+      "floor_hash": 1029179865,
+      "object": false,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "start",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "stop",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ]
+        },
+        {
+          "name": "status",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "list",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "remove_storage",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "model_store",
       "floor_hash": 2161844408,
       "object": false,
@@ -2898,6 +2977,14 @@ export const HistoryStore = described["history_store"];
 
 /** An opened store. */
 export const HistoryDb = described["history_db"];
+
+/**
+ * How the portal runs one person's host. One instance is one configuration of one provider.
+ *
+ * Every method is required; a provider with nothing to answer says `UNSUPPORTED`. The portal calls a method for one person at a
+ * time, with names its own sign-in checked, and ends a call that takes too long. Every slot takes `&self`.
+ */
+export const InstanceController = described["instance_controller"];
 
 /**
  * The models of a Store type, and what the person does with each.

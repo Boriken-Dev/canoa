@@ -2,7 +2,7 @@
 
 Header-file-style reference for the `canoa` crate: every public item with its signature, contract and gotchas, so the crate can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = false`). The 14 Cargo features:
+A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = false`). The 15 Cargo features:
 
 | Feature | Enables | Purpose |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `secret` | `canoa::secret_provider` | the `secret_provider` kind: secret vaults and prompts (`guatiao`, `coqui-acp-api`) |
 | `config-store` | `canoa::config_store` | the `config_store` kind: where the host's configuration lives (`guatiao`, `coqui-acp-api`, `guatiao-serde`, `serde_json`) |
 | `content` | `canoa::content` | the `content_source` and `catalog_generator` kinds: a file or a tree by URI, and what turns it into a catalog (`guatiao`, `coqui-acp-api`, `guatiao-intake`, `serde_json`) |
+| `instance-controller` | `canoa::instance_controller` | the `instance_controller` kind: how the portal runs one person's host (`guatiao`, `coqui-acp-api`, `serde_json`) |
 | `settings-section` | `canoa::settings_section` | the `settings_section` kind: Settings pages and groups (`coqui-acp-api`, `guatiao`, `guatiao-intake`) |
 | `notifier` | `canoa::notifier` | the `notifier` kind: somewhere a notice about what happened on the host is sent (`coqui-acp-api`, `guatiao`, `guatiao-intake`) |
 | `approver` | `canoa::approver` | the `approver` kind: somewhere a permission request can be answered from, besides the window (`coqui-acp-api`, `guatiao`) |
@@ -901,6 +902,28 @@ pub const KIND: &str = "config_store";
 - **A removal reaches the writable layer only.** A path only a lower layer names is refused (`BAD_VALUE`, naming that layer's label): what a lower layer holds is shown, never silently hidden.
 - **`Changes.expect_revision`** makes a write from a stale read fail with `BUSY` (`status::changed`); **`check_only`** answers `Changed.document` (what the writable layer would hold) and writes nothing, which is how a host checks a change before it lets it stand.
 - **`MemoryStore`** is a store held in memory (`with_lower` adds a read-only layer); **`contract::check(&store)`** is the behaviour every store meets, which a provider's own tests run.
+
+## `canoa::instance_controller` (feature `instance-controller`)
+
+The `instance_controller` kind: how the portal runs one person's host. The machine's service manager is the host's `system` provider; a container engine, a cluster or an extension's own is another, and the portal names none. Models are plain data (`include/canoa.instance_controller.kinds.json`, `include/canoa.instance_controller.schemas.json`).
+
+```rust
+pub const KIND: &str = "instance_controller"; pub const KIND_VERSIONS: [&str; 1] = ["1"];
+#[guatiao::kind(name = "instance_controller")] pub trait InstanceController: Send + Sync {   // every method is required; a provider with nothing to answer says UNSUPPORTED
+    fn describe(&self) -> Result<ControllerInfo, ProviderError>;                  // title, storage modes, what it maps, links; the same every call, nothing run
+    fn start(&self, request: Start) -> Result<Started, ProviderError>;            // creates or starts the person's instance; ends well when it runs; Started.link says where
+    fn stop(&self, request: Stop) -> Result<(), ProviderError>;                   // ends it; ends well when absent; never removes storage
+    fn status(&self, request: StatusOf) -> Result<Status, ProviderError>;         // state, link, the host's activity when readable, storage
+    fn list(&self) -> Result<Vec<Listed>, ProviderError>;                         // every instance the controller made, running or not
+    fn remove_storage(&self, request: RemoveStorage) -> Result<(), ProviderError>;  // the person's volume; refused while an instance runs; NOT_FOUND when there is none
+}
+```
+
+- **`Person { key, name, slot, rights }`** names whose instance: `key` is `uid:N` (the sign-in's account id) or `name:NAME`, `slot` is the portal's number for the person and names the instance and its storage, `Person::uid()` reads a `uid:` key. `Storage` is `Persistent` (outlives the instance) or `Instance`; `Link` is `Socket { dir, maker_uid }` (the portal dials sockets in `dir` and turns away any not made by `maker_uid`) or `Tcp { address, port }`.
+- **`Status::activity`** is the host's own report (`Activity { busy, idle_ms, reasons }`): whether anything holds the host (a turn, a terminal, a program, a session or service left going, a connection, the keep-awake setting) and for how long nothing has. A provider that cannot read it leaves it `None`, and the portal asks the host. `Activity::to_json` / `from_json` are the one wire shape of the host's `{"op":"activity"}` answer.
+- **A secret** (`LinkSecret`) is never in `Debug`.
+- **Errors**: `unsupported`, `unavailable` (`GONE`), `not_found`, `bad_value`, `internal`, in `canoa::instance_controller`.
+- **`MemoryController`** keeps instances in memory (`report` sets the activity a status carries); **`contract::check(&controller, slot, uid)`** is the behaviour every controller meets, which a provider's own tests run against a slot no person has.
 
 ## `canoa::status` (any `coqui-acp-api` kind feature)
 
