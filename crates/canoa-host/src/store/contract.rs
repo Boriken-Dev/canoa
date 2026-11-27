@@ -951,11 +951,11 @@ impl Runner<'_> {
                 ),
             }
             for download in &plan.downloads {
-                let times = applied.urls.iter().filter(|u| **u == download.url).count();
+                let times = applied.urls.iter().filter(|u| **u == download.uri).count();
                 if times > 1 {
                     self.fail(
                         "apply.mismatch_no_retry",
-                        format!("{} was fetched {times} times", download.url),
+                        format!("{} was fetched {times} times", download.uri),
                     );
                 }
             }

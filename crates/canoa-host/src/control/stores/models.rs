@@ -443,13 +443,13 @@ impl Stores {
             if let Some(file) = row
                 .files
                 .iter()
-                .find(|file| !is_reached(&own, &extra, &file.url))
+                .find(|file| !is_reached(&own, &extra, &file.uri))
             {
                 return Err((
                     REFUSED,
                     format!(
                         "{model} cannot be installed: its file {} is at {}, which is none of the places {} downloads from; a catalog entry names more with endpoints = [\"https://...\"]",
-                        file.file, file.url, held.info.title
+                        file.file, file.uri, held.info.title
                     ),
                 ));
             }

@@ -526,10 +526,14 @@ impl Control {
         match (&wanted.entry.source, &wanted.entry.digest) {
             (Source::Url(url), Digest::File(sha256)) => {
                 let name = file_name_of(url)?;
-                let tools = LocalTools::new(Arc::clone(&self.extensions.transport), Vec::new())
+                let mut tools = LocalTools::new(Arc::clone(&self.extensions.transport), Vec::new())
                     .granted(staging)
                     .anywhere(true)
                     .loopback_http(self.extensions.loopback_http);
+                // The schemes the host's extensions register serve the download as they serve a catalog.
+                if let Some(Ok(stores)) = self.stores.get() {
+                    tools = tools.through(stores.sources().content().clone());
+                }
                 tools
                     .fetch(FetchRequest::new(
                         url.clone(),

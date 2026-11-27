@@ -2011,7 +2011,7 @@ export interface InstallTools {
    */
   find(request: g.Ref): unknown;
   /** A small text document: a version file, a manifest. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes`. */
-  fetchText(url: string, maxBytes: bigint): string;
+  fetchText(uri: string, maxBytes: bigint): string;
   /**
    * The releases this program's catalogs list, read and merged by the host: the text of one `canoa.releases/1` document
    * ([`crate::store::catalog::RELEASES_FORMAT`]). `GUATIAO_ERR_UNSUPPORTED` for a store that registers no catalogs, and the
@@ -2038,7 +2038,7 @@ export interface InstallToolsRemote extends k.RemoteBase<typeof InstallTools> {
    */
   find(request: unknown): g.Value;
   /** A small text document: a version file, a manifest. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes`. */
-  fetchText(url: string, maxBytes: number | bigint): string;
+  fetchText(uri: string, maxBytes: number | bigint): string;
   /**
    * The releases this program's catalogs list, read and merged by the host: the text of one `canoa.releases/1` document
    * ([`crate::store::catalog::RELEASES_FORMAT`]). `GUATIAO_ERR_UNSUPPORTED` for a store that registers no catalogs, and the

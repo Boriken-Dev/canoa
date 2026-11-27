@@ -159,6 +159,9 @@ impl Stores {
                 .clone();
             me.releases_of(program, &section)
         }));
+        let me = self.clone();
+        self.programs
+            .read_content_with(Arc::new(move || me.sources.content().clone()));
     }
 
     /// These stores keeping what they learn in `caches`, which the host that serves them also reads and renews.

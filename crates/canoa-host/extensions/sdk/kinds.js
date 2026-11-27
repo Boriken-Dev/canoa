@@ -2275,7 +2275,7 @@ const described = kindsOf({
           "fallible": true,
           "args": [
             {
-              "name": "url",
+              "name": "uri",
               "type": "str"
             },
             {

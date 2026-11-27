@@ -52,7 +52,7 @@ fn every_file_has_the_sha256_github_lists_for_it_at_its_tags_download_address() 
         .expect("a digest in the listing");
     assert_eq!(part.file.check, Some(FileCheck::Sha256(listed)));
     assert_eq!(
-        part.file.url,
+        part.file.uri,
         format!(
             "https://github.com/anomalyco/opencode/releases/download/v{}/opencode-linux-x64.tar.gz",
             newest.version

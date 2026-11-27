@@ -59,7 +59,7 @@ fn each_channel_names_its_version_and_every_program_has_the_sha256_the_signed_ma
     let part = &windows.parts[0];
     assert!(part.executable);
     assert_eq!(
-        part.file.url,
+        part.file.uri,
         "https://downloads.claude.ai/claude-code-releases/2.1.332/win32-x64/claude.exe"
     );
     assert_eq!(
@@ -70,7 +70,7 @@ fn each_channel_names_its_version_and_every_program_has_the_sha256_the_signed_ma
     );
     assert_eq!(part.file.bytes, Some(403_083_424));
     assert_eq!(
-        latest.platforms["linux-aarch64"].parts[0].file.url,
+        latest.platforms["linux-aarch64"].parts[0].file.uri,
         "https://downloads.claude.ai/claude-code-releases/2.1.332/linux-arm64/claude"
     );
 }

@@ -488,9 +488,9 @@
               "items": {
                 "type": "object",
                 "properties": {
-                  "url": {
+                  "uri": {
                     "type": "string",
-                    "description": "Where it is served from: an `https` address in one of the endpoints of the type's first program store."
+                    "description": "Where it is served from: a URI in one of the endpoints of the type's first program store."
                   },
                   "file": {
                     "type": "string",
@@ -512,7 +512,7 @@
                 },
                 "additionalProperties": false,
                 "required": [
-                  "url",
+                  "uri",
                   "file",
                   "sha256"
                 ]
@@ -966,9 +966,9 @@
         "items": {
           "type": "object",
           "properties": {
-            "url": {
+            "uri": {
               "type": "string",
-              "description": "Where it is served from: an `https` address in one of the endpoints of the type's first program store."
+              "description": "Where it is served from: a URI in one of the endpoints of the type's first program store."
             },
             "file": {
               "type": "string",
@@ -990,7 +990,7 @@
           },
           "additionalProperties": false,
           "required": [
-            "url",
+            "uri",
             "file",
             "sha256"
           ]

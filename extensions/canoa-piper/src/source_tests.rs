@@ -118,7 +118,7 @@ fn the_recorded_voices_have_their_reviewed_digests() {
         assert_eq!(description.bytes, Some(json_bytes));
         assert!(matches!(description.check, Some(FileCheck::GitBlob(_))));
         assert!(
-            description.url.contains(REVISION) && model.url.contains(REVISION),
+            description.uri.contains(REVISION) && model.uri.contains(REVISION),
             "both are read at the commit"
         );
         assert_eq!(
@@ -352,7 +352,7 @@ fn the_real_listings_at_the_pinned_commit_give_the_recorded_voices_and_the_blob_
     ];
     for (item, sha256) in catalog.items.iter().zip(golden) {
         let file = &item.files[1];
-        let bytes = curl(&file.url);
+        let bytes = curl(&file.uri);
         assert_eq!(
             Some(FileCheck::GitBlob(blob_id(&bytes))),
             file.check,

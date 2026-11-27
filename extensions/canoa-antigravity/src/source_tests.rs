@@ -33,7 +33,7 @@ fn the_catalog_lists_the_one_version_the_manifests_name_with_a_build_for_each_pl
     assert!(part.executable);
     assert!(
         part.file
-            .url
+            .uri
             .ends_with("/windows-arm/cli_windows_arm64.exe")
     );
     assert!(

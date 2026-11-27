@@ -372,6 +372,9 @@ pub struct Applied {
 /// document, or why none.
 pub(crate) type Releases = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
+/// What hands out the content registry a store's downloads go through.
+pub(crate) type ContentReader = Arc<dyn Fn() -> crate::content::Content + Send + Sync>;
+
 /// The programs this host keeps, through the stores a registry offers.
 #[must_use]
 pub struct Programs {
@@ -382,6 +385,8 @@ pub struct Programs {
     transport: Arc<dyn Transport>,
     options: Options,
     releases: RwLock<Option<Releases>>,
+    /// The registry of content schemes every download of a store is obtained through; the shipped schemes when none is given.
+    content: RwLock<Option<ContentReader>>,
     places: RwLock<BTreeMap<String, Vec<String>>>,
     /// How long a lookup waits to connect and for an answer; `[host.store] connect_timeout` and `lookup_timeout`.
     lookups: Mutex<(Duration, Duration)>,
@@ -417,6 +422,7 @@ impl Programs {
             transport: Arc::new(HttpTransport::default()),
             options: Options::default(),
             releases: RwLock::new(None),
+            content: RwLock::new(None),
             places: RwLock::new(BTreeMap::new()),
             lookups: Mutex::new((
                 ToolsLimits::default().lookup_connect,
@@ -543,6 +549,11 @@ impl Programs {
         Arc::clone(&self.transport)
     }
 
+    /// Takes `reader` as what hands out the content registry a download goes through, in place of the one named before.
+    pub(crate) fn read_content_with(&self, reader: ContentReader) {
+        *self.content.write().unwrap_or_else(PoisonError::into_inner) = Some(reader);
+    }
+
     /// Takes `reader` as what reads the catalogs of a program's scope, by the program's id, in place of the one named before.
     pub(crate) fn read_releases_with(&self, reader: Releases) {
         *self
@@ -588,10 +599,19 @@ impl Programs {
             lookup_response,
             ..ToolsLimits::default()
         };
-        LocalTools::new(Arc::clone(&self.transport), endpoints.to_vec())
+        let tools = LocalTools::new(Arc::clone(&self.transport), endpoints.to_vec())
             .limits(limits)
             .lookup(self.lookup(&self.options.environment))
-            .loopback_http(self.options.loopback_http)
+            .loopback_http(self.options.loopback_http);
+        let content = self
+            .content
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match content {
+            Some(content) => tools.through(content()),
+            None => tools,
+        }
     }
 
     fn managed(&self, info: &StoreInfo) -> Result<Option<ManagedCopy>, StoreError> {
@@ -1161,12 +1181,12 @@ impl Programs {
                 f.iter()
                     .map(|r| FileRecord {
                         path: r.path.clone(),
-                        url: r.url.clone(),
+                        url: r.uri.clone(),
                         sha256: r.sha256.clone(),
                         verified: plan
                             .downloads
                             .iter()
-                            .find(|d| d.url == r.url)
+                            .find(|d| d.uri == r.uri)
                             .is_none_or(|d| !d.is_unverified()),
                     })
                     .collect()
@@ -1301,7 +1321,7 @@ impl Programs {
                     |checks| checks[at].clone(),
                 );
                 let request = canoa::store::FetchRequest::new(
-                    file.url.clone(),
+                    file.uri.clone(),
                     partial.to_string_lossy().replace('\\', "/"),
                     check,
                     file.bytes.unwrap_or(1 << 30).max(1),

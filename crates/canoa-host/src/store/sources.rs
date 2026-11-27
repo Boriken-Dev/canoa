@@ -176,6 +176,11 @@ impl Fetching {
         }
     }
 
+    /// Fetching through `transport` under `limits`.
+    pub(crate) fn over(transport: Arc<dyn Transport>, limits: ToolsLimits) -> Self {
+        Self { transport, limits }
+    }
+
     /// Tools that reach `endpoints` and nothing else, over this client and these limits.
     pub(crate) fn tools(&self, endpoints: Vec<String>) -> LocalTools {
         LocalTools::new(Arc::clone(&self.transport), endpoints).limits(self.limits.clone())

@@ -37,10 +37,10 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "required": ["url", "path"],
+                    "required": ["uri", "path"],
                     "additionalProperties": false,
                     "properties": {
-                      "url": { "type": "string", "pattern": "^https://" },
+                      "uri": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]+:", "description": "Where the file is, as a URI whose scheme a content source serves." },
                       "path": { "type": "string", "minLength": 1 },
                       "file": { "type": "string" },
                       "bytes": { "type": "integer", "minimum": 0 },

@@ -171,8 +171,8 @@ pub struct ModelQuery {
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct ModelFile {
-    /// Where it is served from: an `https` address in one of the endpoints of the type's first program store.
-    pub url: String,
+    /// Where it is served from: a URI in one of the endpoints of the type's first program store.
+    pub uri: String,
     /// Where it is kept, relative to the models folder: plain names joined by `/`.
     pub file: String,
     /// Its size in bytes, when the publisher says; the download may not pass it.
@@ -553,9 +553,11 @@ impl ModelStoreInfo {
         if let Some(bad) = self
             .endpoints
             .iter()
-            .find(|origin| !origin.starts_with("https://"))
+            .find(|origin| !crate::store::catalog::is_place(origin))
         {
-            return Some(format!("the endpoint {bad:?} is not an https address"));
+            return Some(format!(
+                "the endpoint {bad:?} is not an origin or a prefix with a scheme"
+            ));
         }
         if self.voice.as_deref().is_some_and(|id| id.trim().is_empty()) {
             return Some("its voice provider has no id".into());
@@ -932,16 +934,16 @@ impl RowVariant {
 }
 
 impl ModelFile {
-    /// The file `file` of the models folder, downloaded from `url` and checked against `sha256`.
+    /// The file `file` of the models folder, downloaded from `uri` and checked against `sha256`.
     #[must_use]
     pub fn new(
-        url: impl Into<String>,
+        uri: impl Into<String>,
         file: impl Into<String>,
         bytes: Option<u64>,
         sha256: impl Into<String>,
     ) -> Self {
         Self {
-            url: url.into(),
+            uri: uri.into(),
             file: file.into(),
             bytes,
             sha256: sha256.into(),

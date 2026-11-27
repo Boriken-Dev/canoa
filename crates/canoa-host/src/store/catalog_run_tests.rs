@@ -166,7 +166,7 @@ fn models(revision: &str, ids: &[&str]) -> String {
         .iter()
         .map(|id| {
             json!({"id": id, "label": id, "files": [{
-                "url": format!("https://hub.example/{id}.bin"), "file": format!("{id}.bin"),
+                "uri": format!("https://hub.example/{id}.bin"), "file": format!("{id}.bin"),
                 "check": {"sha256": SHA}}]})
         })
         .collect();

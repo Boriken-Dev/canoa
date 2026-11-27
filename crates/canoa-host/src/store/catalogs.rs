@@ -372,14 +372,14 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
                             .filter(|places| {
                                 places
                                     .iter()
-                                    .all(|place| canoa::store::source::is_endpoint(place))
+                                    .all(|place| canoa::store::catalog::is_place(place))
                             })
                             .ok_or_else(|| {
-                                problem("endpoints is a list of https origins or prefixes")
+                                problem("endpoints is a list of places: an origin or a prefix of a URI, such as https://host/bucket")
                             })?,
                         Some(_) => {
                             return Err(problem(
-                                "endpoints is a list of https origins or prefixes",
+                                "endpoints is a list of places: an origin or a prefix of a URI, such as https://host/bucket",
                             ));
                         }
                     };

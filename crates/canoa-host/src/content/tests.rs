@@ -68,7 +68,7 @@ impl ContentSourceProvider for Demo {
             // A catalog in the format of a type that lists models.
             serde_json::json!({"format": "canoa.models/1", "revision": "demo", "items": [{
                 "id": "base", "label": "base", "files": [{
-                    "url": "https://hub.example/base.bin", "file": "base.bin",
+                    "uri": "https://hub.example/base.bin", "file": "base.bin",
                     "check": {"sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"}}]}]})
             .to_string()
         } else if name.ends_with("/id.txt") {
@@ -149,7 +149,7 @@ impl CatalogGeneratorProvider for OneModel {
         let sha = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe";
         Ok(serde_json::json!({"format": "canoa.models/1", "items": [{
             "id": name, "label": name, "files": [{
-                "url": format!("https://hub.example/{name}.bin"), "file": format!("{name}.bin"),
+                "uri": format!("https://hub.example/{name}.bin"), "file": format!("{name}.bin"),
                 "check": {"sha256": sha}}]}]})
         .to_string())
     }

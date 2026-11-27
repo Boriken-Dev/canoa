@@ -27,7 +27,7 @@ fn check_json(check: Option<&FileCheck>) -> Value {
 
 fn file_json(file: &CatalogFile) -> Value {
     json!({
-        "url": file.url,
+        "uri": file.uri,
         "file": file.file,
         "bytes": file.bytes,
         "check": check_json(file.check.as_ref()),

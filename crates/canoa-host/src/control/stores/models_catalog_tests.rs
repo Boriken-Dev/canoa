@@ -38,9 +38,9 @@ fn digest(bytes: &[u8]) -> String {
 fn snapshot() -> String {
     json!({"format": "canoa.models/1", "revision": "r1", "items": [
         {"id": "base", "label": "Base", "by": "acme", "tags": ["multilingual"], "license": "MIT",
-         "files": [{"url": format!("{ORIGIN}base.bin"), "file": "base.bin", "bytes": WEIGHTS.len(),
+         "files": [{"uri": format!("{ORIGIN}base.bin"), "file": "base.bin", "bytes": WEIGHTS.len(),
                     "check": {"sha256": digest(WEIGHTS)}}]},
-        {"id": "bare", "label": "Bare", "files": [{"url": format!("{ORIGIN}bare.bin"), "file": "bare.bin"}]},
+        {"id": "bare", "label": "Bare", "files": [{"uri": format!("{ORIGIN}bare.bin"), "file": "bare.bin"}]},
     ]})
     .to_string()
 }
@@ -351,8 +351,8 @@ fn an_entry_replaces_the_default_adds_a_catalog_or_turns_the_default_off() {
     let mine = host.file(
         "mine.json",
         &json!({"format": "canoa.models/1", "items": [
-            {"id": "base", "label": "My base", "files": [{"url": format!("{ORIGIN}base.bin"), "file": "mine.bin"}]},
-            {"id": "extra", "label": "Extra", "files": [{"url": format!("{ORIGIN}base.bin"), "file": "extra.bin",
+            {"id": "base", "label": "My base", "files": [{"uri": format!("{ORIGIN}base.bin"), "file": "mine.bin"}]},
+            {"id": "extra", "label": "Extra", "files": [{"uri": format!("{ORIGIN}base.bin"), "file": "extra.bin",
                 "check": {"sha256": digest(WEIGHTS)}}]},
         ]})
         .to_string(),
@@ -409,7 +409,7 @@ fn a_file_outside_the_places_the_type_downloads_from_is_refused_until_an_entry_n
     let mirrored = host.file(
         "mirror.json",
         &json!({"format": "canoa.models/1", "items": [
-            {"id": "mirrored", "label": "Mirrored", "files": [{"url": "https://mirror.example/models/m.bin", "file": "m.bin",
+            {"id": "mirrored", "label": "Mirrored", "files": [{"uri": "https://mirror.example/models/m.bin", "file": "m.bin",
                 "check": {"sha256": digest(WEIGHTS)}}]},
         ]})
         .to_string(),
@@ -443,7 +443,7 @@ fn a_file_outside_the_places_the_type_downloads_from_is_refused_until_an_entry_n
 /// A catalog of one item with two engines: the first reads what is downloaded, the second a file the action `make` writes after it.
 fn engines_catalog() -> String {
     json!({"format": "canoa.models/1", "items": [
-        {"id": "m", "label": "M", "files": [{"url": format!("{ORIGIN}base.bin"), "file": "m/a.bin", "check": {"sha256": digest(WEIGHTS)}}],
+        {"id": "m", "label": "M", "files": [{"uri": format!("{ORIGIN}base.bin"), "file": "m/a.bin", "check": {"sha256": digest(WEIGHTS)}}],
          "engines": [
             {"id": "first", "label": "First", "files": ["m/a.bin"]},
             {"id": "second", "label": "Second", "files": ["m/made.bin"], "make": "make",

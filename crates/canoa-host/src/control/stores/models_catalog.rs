@@ -162,7 +162,7 @@ fn row_of(
                 Some(FileCheck::Sha256(value)) => value.clone(),
                 _ => String::new(),
             };
-            ModelFile::new(&file.url, &file.file, file.bytes, sha256)
+            ModelFile::new(&file.uri, &file.file, file.bytes, sha256)
         })
         .collect();
     if checks.is_some() {

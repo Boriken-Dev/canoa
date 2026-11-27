@@ -214,7 +214,7 @@ impl ProgramStore for Bad {
                 {
                     let download = &request.plan.downloads[0];
                     let mut fetch = FetchRequest::new(
-                        download.url.clone(),
+                        download.uri.clone(),
                         "again",
                         Check::Unverified {
                             why: "the digest did not match".into(),

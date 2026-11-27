@@ -247,10 +247,10 @@ impl<R: Recipe> Engine<R> {
                 Check::Unverified { why } => format!("not verified: {why}"),
             };
             plan.steps
-                .push(format!("Download {} ({how})", part.download.url));
+                .push(format!("Download {} ({how})", part.download.uri));
             if part.download.is_unverified() {
                 plan.notices
-                    .push(format!("Not verified: {}", part.download.url));
+                    .push(format!("Not verified: {}", part.download.uri));
             }
             if let Some(step) = &part.unpack {
                 plan.steps.push(format!("Unpack it as {}", step.format));
@@ -327,13 +327,13 @@ impl<R: Recipe> Engine<R> {
         for (index, part) in release.parts.iter().enumerate() {
             cancelled()?;
             prompter.progress(Progress::new(
-                format!("Downloading {}", part.download.url),
+                format!("Downloading {}", part.download.uri),
                 index as u64,
                 Some(total),
             ))?;
-            prompter.say(&format!("Downloading {}", part.download.url))?;
+            prompter.say(&format!("Downloading {}", part.download.uri))?;
             let mut fetch = FetchRequest::new(
-                part.download.url.clone(),
+                part.download.uri.clone(),
                 part.path.clone(),
                 part.download.check.clone(),
                 part.download.bytes.unwrap_or(1 << 30).max(1),
@@ -455,7 +455,7 @@ fn token_of(
             Check::GitBlob { value } => format!("gitblob:{value}"),
             _ => "unverified".to_owned(),
         };
-        let _ = write!(text, "|{}|{}|{check}", part.download.url, part.path);
+        let _ = write!(text, "|{}|{}|{check}", part.download.uri, part.path);
     }
     data_encoding::HEXLOWER.encode(&Sha256::digest(text.as_bytes()))
 }

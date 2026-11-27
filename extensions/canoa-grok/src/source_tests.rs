@@ -39,7 +39,7 @@ fn every_file_is_one_nothing_checks_so_it_is_not_verified() {
     let catalog = catalog();
     let part = &catalog.releases[0].platforms["windows-aarch64"].parts[0];
     assert_eq!(
-        part.file.url,
+        part.file.uri,
         "https://x.ai/cli/grok-1.0.92-windows-aarch64.exe"
     );
     assert_eq!(part.path, "grok.exe");
@@ -47,7 +47,7 @@ fn every_file_is_one_nothing_checks_so_it_is_not_verified() {
     assert!(matches!(part.file.check, Some(FileCheck::Unverified(_))));
     assert_eq!(part.file.verified_with(), None);
     let linux = &catalog.releases[0].platforms["linux-x86_64"].parts[0];
-    assert_eq!(linux.file.url, "https://x.ai/cli/grok-1.0.92-linux-x86_64");
+    assert_eq!(linux.file.uri, "https://x.ai/cli/grok-1.0.92-linux-x86_64");
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn the_real_channels_give_a_catalog_of_programs_that_are_there() {
     let catalog = catalog_of(ORIGIN, &live).expect("a catalog");
     let newest = &catalog.releases[0].platforms["linux-x86_64"].parts[0]
         .file
-        .url;
+        .uri;
     let head = std::process::Command::new("curl")
         .args(["-sfIL", newest])
         .output()

@@ -830,7 +830,7 @@ fn the_bitwarden_plan_fetches_the_zip_of_this_system_and_checks_the_digest_githu
         panic!("one download: {plan:#?}");
     };
     assert_eq!(
-        download.url,
+        download.uri,
         format!(
             "{BITWARDEN_DOWNLOADS}cli-v2026.10.1/{}",
             BitwardenFixture::name("2026.10.1")
@@ -936,9 +936,9 @@ fn a_platform_the_store_was_not_measured_on_is_for_the_publishers_release_to_acc
         panic!("one download: {plan:#?}");
     };
     assert!(
-        download.url.ends_with("node-v2.0.0-darwin-arm64.tar.gz"),
+        download.uri.ends_with("node-v2.0.0-darwin-arm64.tar.gz"),
         "{}",
-        download.url
+        download.uri
     );
     let refused = node.plan(
         PlanRequest::new(Action::Install, Platform::new("freebsd", "x86_64")),
@@ -965,7 +965,7 @@ fn a_plan_fetches_one_file_from_the_publisher_and_checks_its_published_digest() 
     let [download] = plan.downloads.as_slice() else {
         panic!("one download: {plan:#?}");
     };
-    assert!(download.url.starts_with(NODE_ORIGIN), "{}", download.url);
+    assert!(download.uri.starts_with(NODE_ORIGIN), "{}", download.uri);
     let expected = sha256(&NodeFixture::archive("2.0.0", 0, b""));
     assert_eq!(
         download.check,
@@ -981,12 +981,12 @@ fn a_plan_fetches_one_file_from_the_publisher_and_checks_its_published_digest() 
         panic!("one download: {plan:#?}");
     };
     assert!(
-        download.url.starts_with(PYTHON_RELEASES),
+        download.uri.starts_with(PYTHON_RELEASES),
         "{}",
-        download.url
+        download.uri
     );
     assert!(
-        download.url.contains("%2B"),
+        download.uri.contains("%2B"),
         "the plus is spelled as GitHub does"
     );
     assert_eq!(
@@ -1011,7 +1011,7 @@ fn the_foundry_plan_fetches_the_one_file_of_this_system_and_checks_the_digest_gi
         panic!("one download: {plan:#?}");
     };
     assert_eq!(
-        download.url,
+        download.uri,
         format!(
             "{DOWNLOADS}cli-preview-0.14.0/{}",
             FoundryFixture::name("0.14.0")
@@ -1066,7 +1066,7 @@ fn the_git_bash_plan_fetches_the_portable_release_of_windows_and_checks_the_dige
         panic!("one download: {plan:#?}");
     };
     assert_eq!(
-        download.url,
+        download.uri,
         format!(
             "{GIT_DOWNLOADS}v2.56.0.windows.1/{}",
             GitBashFixture::name("2.56.0")
@@ -1129,7 +1129,7 @@ fn the_powershell_plan_fetches_the_zip_or_the_archive_of_this_system_and_checks_
         panic!("one download: {plan:#?}");
     };
     assert_eq!(
-        download.url,
+        download.uri,
         format!(
             "{POWERSHELL_DOWNLOADS}v7.7.0/{}",
             PowerShellFixture::name("7.7.0")
@@ -1184,7 +1184,7 @@ fn foundry_local_is_offered_for_apple_silicon_as_the_zip_and_for_no_other_mac() 
         panic!("one download: {plan:#?}");
     };
     assert_eq!(
-        download.url,
+        download.uri,
         format!("{DOWNLOADS}cli-preview-0.14.0/foundry-0.14.0-osx-arm64.zip")
     );
     assert_eq!(download.check, Check::Sha256 { value: sha });

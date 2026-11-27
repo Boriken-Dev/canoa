@@ -7,6 +7,8 @@ pub(crate) mod catalog_run;
 pub(crate) mod catalog_view;
 pub(crate) mod catalogs;
 pub mod contract;
+#[cfg(test)]
+mod download_tests;
 pub mod echo;
 pub(crate) mod extension_catalog;
 #[cfg(test)]

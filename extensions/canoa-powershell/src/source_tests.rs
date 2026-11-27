@@ -42,7 +42,7 @@ fn every_file_is_at_the_releases_download_address_with_the_sha256_github_lists_f
     };
     assert_eq!(part.file.file, "PowerShell-7.7.0-win-arm64.zip");
     assert_eq!(
-        part.file.url,
+        part.file.uri,
         "https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/PowerShell-7.7.0-win-arm64.zip"
     );
     let listed = listing[0]["assets"]

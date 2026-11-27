@@ -35,7 +35,7 @@ fn the_catalog_lists_the_newest_release_with_the_digest_the_checksums_and_the_ch
         "codex-package-x86_64-pc-windows-msvc.tar.gz"
     );
     assert_eq!(
-        part.file.url,
+        part.file.uri,
         "https://releases.openai.com/codex/releases/0.172.0/codex-package-x86_64-pc-windows-msvc.tar.gz"
     );
     assert_eq!(

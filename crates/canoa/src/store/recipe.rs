@@ -472,7 +472,7 @@ pub fn catalog_release(
         .iter()
         .map(|part| {
             let download =
-                Download::new(part.file.url.clone(), part.file.bytes, check_of(&part.file));
+                Download::new(part.file.uri.clone(), part.file.bytes, check_of(&part.file));
             let mut made = Part::new(download, part.path.clone());
             made.executable = part.executable;
             made
@@ -523,11 +523,11 @@ pub fn serves_when(provider: &str, key: &str, value: &str) -> Serves {
 /// A JSON document fetched through the host.
 pub fn get_json(
     tools: &Object<dyn InstallTools>,
-    url: &str,
+    uri: &str,
 ) -> Result<serde_json::Value, ProviderError> {
-    let text = tools.fetch_text(url, 4 << 20)?;
+    let text = tools.fetch_text(uri, 4 << 20)?;
     serde_json::from_str(&text)
-        .map_err(|e| crate::status::internal(format!("{url} is not JSON: {e}")))
+        .map_err(|e| crate::status::internal(format!("{uri} is not JSON: {e}")))
 }
 
 /// Whether `version` is a plain version name a URL can carry.

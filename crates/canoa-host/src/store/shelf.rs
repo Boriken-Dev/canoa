@@ -117,7 +117,7 @@ impl LaunchRecord {
 pub struct FileRecord {
     /// The path inside the version's folder.
     pub path: String,
-    /// Where it came from.
+    /// The URI it came from.
     pub url: String,
     /// Its SHA-256.
     pub sha256: String,

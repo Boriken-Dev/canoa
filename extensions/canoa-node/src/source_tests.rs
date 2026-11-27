@@ -60,7 +60,7 @@ fn every_archive_has_the_sha256_the_releases_checksums_give_at_its_release_folde
     let part = &lts.platforms["windows-aarch64"].parts[0];
     assert_eq!(part.file.file, "node-v26.13.1-win-arm64.zip");
     assert_eq!(
-        part.file.url,
+        part.file.uri,
         "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-arm64.zip"
     );
     let listed = LTS

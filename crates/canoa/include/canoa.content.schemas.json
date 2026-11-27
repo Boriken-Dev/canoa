@@ -733,7 +733,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 18446744073709551615,
-        "description": "The most bytes an `inline` delivery may hold; a larger file is delivered another way or refused as too large."
+        "description": "The most bytes an `inline` delivery may hold; a larger file is delivered another way (a `locator`, or no delivery for a file whose `stat` says it takes ranges) or refused as too large."
       },
       "max_bytes": {
         "type": "integer",

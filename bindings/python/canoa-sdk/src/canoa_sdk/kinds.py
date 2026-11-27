@@ -1322,7 +1322,7 @@ class InstallTools(KindProtocol, Protocol, kind="install_tools", floor_hash=4462
 
     @required
     @fallible
-    def fetch_text(self, url: str, max_bytes: U64) -> str:
+    def fetch_text(self, uri: str, max_bytes: U64) -> str:
         """A small text document: a version file, a manifest. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes`."""
         ...
 

@@ -424,8 +424,8 @@ pub enum Check {
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct Download {
-    /// Where from; an `https` URL in one of the store's endpoints.
-    pub url: String,
+    /// Where from; a URI in one of the store's endpoints, whose scheme a content source serves.
+    pub uri: String,
     /// How big, when known.
     pub bytes: Option<u64>,
     /// How it is checked.
@@ -584,8 +584,8 @@ pub struct Found {
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct FetchRequest {
-    /// An `https` URL in one of the store's endpoints.
-    pub url: String,
+    /// A URI in one of the store's endpoints, whose scheme a content source serves (an `https` address, for one).
+    pub uri: String,
     /// Where it goes, relative to the granted folder.
     pub path: String,
     /// What it must match.
@@ -725,7 +725,7 @@ pub trait InstallTools: Send + Sync {
     fn find(&self, request: FindRequest) -> Result<Vec<Found>, ProviderError>;
 
     /// A small text document: a version file, a manifest. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes`.
-    fn fetch_text(&self, url: &str, max_bytes: u64) -> Result<String, ProviderError>;
+    fn fetch_text(&self, uri: &str, max_bytes: u64) -> Result<String, ProviderError>;
 
     /// The releases this program's catalogs list, read and merged by the host: the text of one `canoa.releases/1` document
     /// ([`crate::store::catalog::RELEASES_FORMAT`]). `GUATIAO_ERR_UNSUPPORTED` for a store that registers no catalogs, and the
@@ -828,11 +828,11 @@ impl PlanRequest {
 }
 
 impl Download {
-    /// A download of `url`, checked by `check`.
+    /// A download of `uri`, checked by `check`.
     #[must_use]
-    pub fn new(url: impl Into<String>, bytes: Option<u64>, check: Check) -> Self {
+    pub fn new(uri: impl Into<String>, bytes: Option<u64>, check: Check) -> Self {
         Self {
-            url: url.into(),
+            uri: uri.into(),
             bytes,
             check,
         }
@@ -910,16 +910,16 @@ impl Found {
 }
 
 impl FetchRequest {
-    /// Fetches `url` to `path`, which must match `check` and be at most `max_bytes`.
+    /// Fetches `uri` to `path`, which must match `check` and be at most `max_bytes`.
     #[must_use]
     pub fn new(
-        url: impl Into<String>,
+        uri: impl Into<String>,
         path: impl Into<String>,
         check: Check,
         max_bytes: u64,
     ) -> Self {
         Self {
-            url: url.into(),
+            uri: uri.into(),
             path: path.into(),
             check,
             max_bytes,

@@ -28,7 +28,7 @@ fn releases(versions: &[&str], stable: &str) -> String {
             (
                 key,
                 json!({"launch": format!("feed{suffix}"), "parts": [
-                    {"url": format!("https://feed.example/feed-1.0{suffix}"), "path": format!("feed{suffix}"),
+                    {"uri": format!("https://feed.example/feed-1.0{suffix}"), "path": format!("feed{suffix}"),
                      "executable": true, "bytes": 5, "check": {"sha256": SHA256}}]}),
             )
         })
@@ -179,7 +179,7 @@ fn the_newest_version_and_the_plan_come_from_the_default_catalog_the_extension_r
     assert_eq!(download["check"]["kind"], "sha256");
     assert_eq!(download["check"]["value"], SHA256);
     assert!(
-        download["url"]
+        download["uri"]
             .as_str()
             .is_some_and(|url| url.starts_with("https://feed.example/")),
         "{plan}"

@@ -80,15 +80,15 @@
     },
     "file": {
       "type": "object",
-      "required": ["url"],
+      "required": ["uri"],
       "additionalProperties": false,
       "properties": {
-        "url": { "type": "string", "pattern": "^https://" },
-        "file": { "type": "string", "description": "A relative path of plain names, `/` between them (a model of several files keeps them in a folder of its own); the last part of the URL when absent." },
+        "uri": { "type": "string", "pattern": "^[a-z][a-z0-9+.-]+:", "description": "Where the file is, as a URI whose scheme a content source serves (`https://...`, `hf://...`)." },
+        "file": { "type": "string", "description": "A relative path of plain names, `/` between them (a model of several files keeps them in a folder of its own); the last part of the URI when absent." },
         "bytes": { "type": "integer", "minimum": 0 },
         "derived": {
           "type": "boolean",
-          "description": "The digest was computed from content at a URL that names a full commit, not given by the publisher."
+          "description": "The digest was computed from content at a URI that names a full commit, not given by the publisher."
         },
         "check": {
           "oneOf": [
@@ -118,7 +118,7 @@
                 "git_blob": {
                   "type": "string",
                   "pattern": "^[0-9a-fA-F]{40}$",
-                  "description": "A git SHA-1 blob id; accepted only when the URL names a full 40-digit commit."
+                  "description": "A git SHA-1 blob id; accepted only when the URI names a full 40-digit commit."
                 }
               }
             },

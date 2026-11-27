@@ -947,9 +947,9 @@
         "items": {
           "type": "object",
           "properties": {
-            "url": {
+            "uri": {
               "type": "string",
-              "description": "Where from; an `https` URL in one of the store's endpoints."
+              "description": "Where from; a URI in one of the store's endpoints, whose scheme a content source serves."
             },
             "bytes": {
               "type": [
@@ -1055,7 +1055,7 @@
           },
           "additionalProperties": false,
           "required": [
-            "url",
+            "uri",
             "check"
           ]
         },
@@ -1135,9 +1135,9 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
-      "url": {
+      "uri": {
         "type": "string",
-        "description": "Where from; an `https` URL in one of the store's endpoints."
+        "description": "Where from; a URI in one of the store's endpoints, whose scheme a content source serves."
       },
       "bytes": {
         "type": [
@@ -1243,7 +1243,7 @@
     },
     "additionalProperties": false,
     "required": [
-      "url",
+      "uri",
       "check"
     ]
   },
@@ -1409,9 +1409,9 @@
             "items": {
               "type": "object",
               "properties": {
-                "url": {
+                "uri": {
                   "type": "string",
-                  "description": "Where from; an `https` URL in one of the store's endpoints."
+                  "description": "Where from; a URI in one of the store's endpoints, whose scheme a content source serves."
                 },
                 "bytes": {
                   "type": [
@@ -1517,7 +1517,7 @@
               },
               "additionalProperties": false,
               "required": [
-                "url",
+                "uri",
                 "check"
               ]
             },
@@ -1809,9 +1809,9 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
-      "url": {
+      "uri": {
         "type": "string",
-        "description": "An `https` URL in one of the store's endpoints."
+        "description": "A URI in one of the store's endpoints, whose scheme a content source serves (an `https` address, for one)."
       },
       "path": {
         "type": "string",
@@ -1923,7 +1923,7 @@
     },
     "additionalProperties": false,
     "required": [
-      "url",
+      "uri",
       "path",
       "check",
       "max_bytes"

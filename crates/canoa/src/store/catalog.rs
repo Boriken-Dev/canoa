@@ -3,7 +3,7 @@
 //! publisher's release feed) is normalised into, so the host and the application know the formats and never a model or program.
 //!
 //! The JSON Schema of each is [`MODELS_SCHEMA`] and [`RELEASES_SCHEMA`]; the parsers below check what a schema cannot (a digest's
-//! length, a revision in a URL). A file with no digest parses, with no check, and is offered as not verified.
+//! length, a revision in a URI). A file with no digest parses, with no check, and is offered as not verified.
 
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
@@ -39,7 +39,7 @@ pub enum FileCheck {
     Sha512(String),
     /// Its MD5, in lower-case hexadecimal.
     Md5(String),
-    /// A git SHA-1 blob id, which says what the file holds only because its URL names a full commit.
+    /// A git SHA-1 blob id, which says what the file holds only because its URI names a full commit.
     GitBlob(String),
     /// The publisher gives nothing to check it against, for the reason given.
     Unverified(String),
@@ -64,7 +64,7 @@ impl FileCheck {
 #[non_exhaustive]
 pub struct CatalogFile {
     /// Where it is downloaded from.
-    pub url: String,
+    pub uri: String,
     /// Its name inside the folder it is kept in.
     pub file: String,
     /// Its size, when known.
@@ -330,15 +330,37 @@ fn hex(text: &str, length: usize) -> Option<String> {
         .then(|| text.to_ascii_lowercase())
 }
 
-/// Whether `url` has a path segment that is a full 40-digit commit id, which is what makes a git blob id say what a file holds.
-fn names_commit(url: &str) -> bool {
-    url.split(['/', '?', '#'])
+/// Whether `uri` has a path segment that is a full 40-digit commit id, which is what makes a git blob id say what a file holds.
+fn names_commit(uri: &str) -> bool {
+    uri.split(['/', '?', '#', '=', '@'])
         .any(|part| hex(part, 40).is_some())
+}
+
+/// Whether `text` is a place a download may come from: an origin or a prefix of a URI of any scheme (`https://host/bucket`,
+/// `hf://owner`), with no query.
+#[must_use]
+pub fn is_place(text: &str) -> bool {
+    has_scheme(text)
+        && text.split_once("://").is_some_and(|(_, rest)| {
+            !rest.is_empty() && !rest.starts_with('/') && !rest.contains(['\\', ' ', '?', '#'])
+        })
+}
+
+/// Whether `uri` names a scheme, as `https://host/x` and `hf://owner/name` do. A plain path or a drive letter names none.
+fn has_scheme(uri: &str) -> bool {
+    uri.split_once(':').is_some_and(|(scheme, rest)| {
+        scheme.len() >= 2
+            && scheme.starts_with(|c: char| c.is_ascii_lowercase())
+            && scheme.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'.' | b'-')
+            })
+            && !rest.is_empty()
+    })
 }
 
 fn check_of(
     map: &Map<String, Value>,
-    url: &str,
+    uri: &str,
     what: &str,
 ) -> Result<(Option<FileCheck>, bool), String> {
     let derived = matches!(map.get("derived"), Some(Value::Bool(true)));
@@ -360,9 +382,9 @@ fn check_of(
         ["sha512"] => FileCheck::Sha512(digest("sha512", 128)?),
         ["md5"] => FileCheck::Md5(digest("md5", 32)?),
         ["git_blob"] => {
-            if !names_commit(url) {
+            if !names_commit(uri) {
                 return Err(format!(
-                    "{what}: a git blob id checks a file only at a URL that names a full commit"
+                    "{what}: a git blob id checks a file only at a URI that names a full commit"
                 ));
             }
             FileCheck::GitBlob(digest("git_blob", 40)?)
@@ -381,9 +403,9 @@ fn check_of(
             ));
         }
     };
-    if derived && !names_commit(url) {
+    if derived && !names_commit(uri) {
         return Err(format!(
-            "{what}: a derived digest is believed only at a URL that names a full commit"
+            "{what}: a derived digest is believed only at a URI that names a full commit"
         ));
     }
     Ok((Some(one), derived))
@@ -394,15 +416,22 @@ fn file_of(
     default_name: Option<&str>,
     what: &str,
 ) -> Result<CatalogFile, String> {
-    let url = text(map, "url", what)?;
-    if !url.starts_with("https://") {
-        return Err(format!("{what}: {url:?} is not an https address"));
+    let uri = text(map, "uri", what)?;
+    if !has_scheme(uri) {
+        return Err(format!(
+            "{what}: {uri:?} names no scheme (a file is named by an address such as https://host/file)"
+        ));
     }
     let name = match optional(map, "file", what)? {
         Some(name) if !name.is_empty() => name,
         _ => default_name
             .map(str::to_owned)
-            .or_else(|| url.rsplit('/').next().map(str::to_owned))
+            .or_else(|| {
+                uri.split(['?', '#'])
+                    .next()
+                    .and_then(|bare| bare.rsplit('/').next())
+                    .map(str::to_owned)
+            })
             .filter(|name| !name.is_empty())
             .ok_or_else(|| format!("{what} has no file name"))?,
     };
@@ -423,9 +452,9 @@ fn file_of(
                 .ok_or_else(|| format!("{what}: bytes is not a whole number"))?,
         ),
     };
-    let (check, derived) = check_of(map, url, what)?;
+    let (check, derived) = check_of(map, uri, what)?;
     Ok(CatalogFile {
-        url: url.to_owned(),
+        uri: uri.to_owned(),
         file: name,
         bytes,
         check,
@@ -710,11 +739,11 @@ pub fn wildcard(pattern: &str, name: &str) -> bool {
 }
 
 impl CatalogFile {
-    /// A file at `url` kept as `file`, with no digest yet.
+    /// A file at `uri` kept as `file`, with no digest yet.
     #[must_use]
-    pub fn new(url: impl Into<String>, file: impl Into<String>) -> Self {
+    pub fn new(uri: impl Into<String>, file: impl Into<String>) -> Self {
         Self {
-            url: url.into(),
+            uri: uri.into(),
             file: file.into(),
             bytes: None,
             check: None,
@@ -745,7 +774,7 @@ impl CatalogFile {
 
     fn to_value(&self, with_name: bool) -> Value {
         let mut map = Map::new();
-        map.insert("url".into(), Value::String(self.url.clone()));
+        map.insert("uri".into(), Value::String(self.uri.clone()));
         if with_name {
             map.insert("file".into(), Value::String(self.file.clone()));
         }
@@ -1026,7 +1055,7 @@ mod tests {
         format!(
             r#"{{"format":"canoa.models/1","revision":"5359861c","items":[{{"id":"base","label":"Base","by":"ggerganov",
             "tags":["multilingual"],"facts":[{{"label":"Language","value":"every"}}],
-            "files":[{{"url":"https://huggingface.co/x/resolve/5359861c5359861c5359861c5359861c5359861c/ggml-base.bin",
+            "files":[{{"uri":"https://huggingface.co/x/resolve/5359861c5359861c5359861c5359861c5359861c/ggml-base.bin",
             "file":"ggml-base.bin","bytes":147951465{check}}}]}}]}}"#
         )
     }
@@ -1114,7 +1143,7 @@ mod tests {
             r#"{{"format":"canoa.releases/1","channels":{{"stable":"1.0.92"}},
             "releases":[{{"version":"1.0.92","channels":["stable"],"notices":["n"],
             "platforms":{{"windows-x86_64":{{"launch":"grok.exe","parts":[
-            {{"url":"https://x.ai/cli/grok.exe","path":"grok.exe","executable":true,"check":{{"sha256":"{SHA256}"}}}}]}}}}}}],
+            {{"uri":"https://x.ai/cli/grok.exe","path":"grok.exe","executable":true,"check":{{"sha256":"{SHA256}"}}}}]}}}}}}],
             "signed":{{"by":"5A3F","over":"manifest.json"}}}}"#
         );
         let catalog = parse_releases(&text).expect("a document");
@@ -1129,7 +1158,7 @@ mod tests {
         assert_eq!(check_format(RELEASES_FORMAT, &text), Ok(()));
     }
 
-    const ENGINES: &str = r#"{"format": "canoa.models/1", "items": [{"id": "m", "files": [{"url": "https://h.example/m/a.bin"}],
+    const ENGINES: &str = r#"{"format": "canoa.models/1", "items": [{"id": "m", "files": [{"uri": "https://h.example/m/a.bin"}],
         "engines": [
             {"id": "one", "label": "One", "files": ["m/a.bin"]},
             {"id": "two", "files": ["m/b.bin", "m/b.json"], "make": "write_b",
@@ -1155,7 +1184,7 @@ mod tests {
         let again = parse_models(&catalog.to_json()).expect("read again");
         assert_eq!(again, catalog);
         let bare = parse_models(
-            r#"{"format": "canoa.models/1", "items": [{"id": "m", "files": [{"url": "https://h.example/a.bin"}]}]}"#,
+            r#"{"format": "canoa.models/1", "items": [{"id": "m", "files": [{"uri": "https://h.example/a.bin"}]}]}"#,
         )
         .expect("a catalog");
         assert!(
@@ -1169,7 +1198,7 @@ mod tests {
     fn an_engine_that_is_not_well_formed_is_refused_with_its_name() {
         let with = |engines: &str| {
             parse_models(&format!(
-                r#"{{"format": "canoa.models/1", "items": [{{"id": "m", "files": [{{"url": "https://h.example/a.bin"}}], "engines": {engines}}}]}}"#
+                r#"{{"format": "canoa.models/1", "items": [{{"id": "m", "files": [{{"uri": "https://h.example/a.bin"}}], "engines": {engines}}}]}}"#
             ))
         };
         for (engines, says) in [

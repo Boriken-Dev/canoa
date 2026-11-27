@@ -143,7 +143,7 @@ fn releases_doc(files: &[Listed]) -> String {
         for channel in file.channels {
             channels.insert((*channel).to_owned(), file.version.into());
         }
-        let mut part = serde_json::json!({"url": file.url, "path": file.path, "bytes": file.bytes, "check": file.check});
+        let mut part = serde_json::json!({"uri": file.url, "path": file.path, "bytes": file.bytes, "check": file.check});
         if file.executable {
             part["executable"] = true.into();
         }
@@ -835,7 +835,7 @@ fn the_opencode_store_plans_the_archive_and_digest_the_release_lists_for_each_pl
             panic!("{platform:?}: {:?}", plan.downloads);
         };
         assert_eq!(
-            download.url,
+            download.uri,
             format!("{}/v2.0.0/{name}", OpenCodeFixture::DOWNLOADS),
             "{platform:?}"
         );

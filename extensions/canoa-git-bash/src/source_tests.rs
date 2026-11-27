@@ -71,7 +71,7 @@ fn the_catalog_lists_the_stable_releases_newest_first_with_the_digest_github_lis
         .expect("a digest in the listing");
     assert_eq!(arm.check, Some(FileCheck::Sha256(listed)));
     assert!(
-        arm.url
+        arm.uri
             .starts_with("https://github.com/git-for-windows/git/releases/download/v")
     );
 }

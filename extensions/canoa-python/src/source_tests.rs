@@ -49,7 +49,7 @@ fn every_archive_has_the_sha256_the_digest_list_gives_at_the_builds_own_tag() {
     assert_eq!(release.platforms.len(), 4);
     let part = &release.platforms["windows-aarch64"].parts[0];
     assert_eq!(
-        part.file.url,
+        part.file.uri,
         "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18%2B20261124-aarch64-pc-windows-msvc-install_only.tar.gz"
     );
     let listed = SUMS

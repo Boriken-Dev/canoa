@@ -86,8 +86,8 @@ fn each_platforms_plan_fetches_the_pinned_archive_alone_and_checks_its_digest() 
             "{os} {arch}: the program alone, the voices are installed on their own"
         );
         let download = &plan.downloads[0];
-        assert!(download.url.ends_with(file), "{}", download.url);
-        assert!(download.url.contains("/2023.11.14-2/"));
+        assert!(download.uri.ends_with(file), "{}", download.uri);
+        assert!(download.uri.contains("/2023.11.14-2/"));
         let Check::Sha256 { value } = &download.check else {
             panic!("a download with no digest: {download:?}");
         };
@@ -97,9 +97,9 @@ fn each_platforms_plan_fetches_the_pinned_archive_alone_and_checks_its_digest() 
         assert!(
             info.endpoints
                 .iter()
-                .any(|endpoint| download.url.starts_with(endpoint.as_str())),
+                .any(|endpoint| download.uri.starts_with(endpoint.as_str())),
             "{} is outside the endpoints",
-            download.url
+            download.uri
         );
         assert!(plan.changes.is_empty(), "nothing outside the folder");
         let notices = plan.notices.join("\n");
@@ -377,7 +377,7 @@ fn the_real_release_installs_and_speaks() {
         let at = inside.join("voices").join(&file.file);
         tools
             .fetch(canoa::store::FetchRequest::new(
-                file.url.clone(),
+                file.uri.clone(),
                 at.to_string_lossy().replace('\\', "/"),
                 check,
                 1 << 30,

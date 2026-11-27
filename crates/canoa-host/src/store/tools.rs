@@ -1,6 +1,10 @@
 //! [`LocalTools`]: the host's [`InstallTools`], on this machine. A store never opens a connection or writes a file by
-//! itself; it asks for each here, and each is checked on the way: the origin of every URL and redirect, the digest of every
+//! itself; it asks for each here, and each is checked on the way: the place of every URI and redirect, the digest of every
 //! download as it is written, and every path of an archive before a byte of it is.
+//!
+//! A file is named by a URI and obtained through the content registry, so a scheme an extension registers serves a download as it
+//! serves a catalog: the provider of the scheme says where the bytes are (inline, at an address the host fetches with its own
+//! client, or a part at a time) and this writes and checks them.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -20,6 +24,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use canoa::content::{Provenance, Refusal, RefusalKind, Stat};
 use canoa::network::Network;
 use canoa::store::{
     Check, FetchRequest, Fetched, FindRequest, Found, InstallTools, UnpackRequest, Unpacked,
@@ -28,6 +33,9 @@ use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
 use md5::Md5;
 use sha2::{Digest, Sha256, Sha512};
+
+use crate::content::{Body, Content};
+use crate::store::sources::Fetching;
 
 /// Limits a host puts on what a store fetches and unpacks. Each has a default and no floor.
 #[derive(Debug, Clone)]
@@ -331,8 +339,8 @@ impl Lookup {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FetchRecord {
-    /// The URL.
-    pub url: String,
+    /// The URI.
+    pub uri: String,
     /// The path inside the granted folder.
     pub path: String,
     /// Its SHA-256.
@@ -355,6 +363,8 @@ pub struct LocalTools {
     cancel: Arc<AtomicBool>,
     deadline: Option<std::time::Instant>,
     releases: Option<ReleasesReader>,
+    /// The registry a URI is obtained through; the schemes the host ships, over this transport, when none is given.
+    content: Option<Content>,
 }
 
 /// What reads and merges the releases catalogs of one program's scope: the text of a `canoa.releases/1` document, or why none.
@@ -386,7 +396,24 @@ impl LocalTools {
             cancel: Arc::new(AtomicBool::new(false)),
             deadline: None,
             releases: None,
+            content: None,
         }
+    }
+
+    /// These tools obtaining every URI through `content`, which holds the schemes the host and its extensions register.
+    pub(crate) fn through(mut self, content: Content) -> Self {
+        self.content = Some(content);
+        self
+    }
+
+    /// The registry a URI is obtained through.
+    fn content(&self) -> Content {
+        self.content.clone().unwrap_or_else(|| {
+            Content::built_in(
+                Fetching::over(Arc::clone(&self.transport), self.limits.clone()),
+                None,
+            )
+        })
     }
 
     /// These tools answering `releases` with what `reader` makes of the program's catalogs.
@@ -504,19 +531,26 @@ impl LocalTools {
         Ok(root.join(relative_path(relative)?))
     }
 
-    /// Opens `url`, following redirects while each hop stays in an endpoint.
-    fn open(&self, url: &str) -> Result<Reply, ProviderError> {
-        self.open_with(url, false)
+    /// Opens `url`, following redirects while each hop stays in an endpoint. A `lookup` is a document a store reads, which waits less
+    /// and may be answered from what was kept.
+    fn open_with(&self, url: &str, lookup: bool) -> Result<Reply, ProviderError> {
+        self.open_among(url, lookup, &[])
     }
 
-    /// As [`open`](Self::open); a `lookup` is a document a store reads, which waits less and may be answered from what was kept.
-    fn open_with(&self, url: &str, lookup: bool) -> Result<Reply, ProviderError> {
+    /// As [`open_with`](Self::open_with), each hop also allowed at one of `places`, which the provider that named the address says it
+    /// leads to.
+    fn open_among(
+        &self,
+        url: &str,
+        lookup: bool,
+        places: &[String],
+    ) -> Result<Reply, ProviderError> {
         let mut limits = self.limits.clone();
         limits.lookup = lookup;
         let mut current = url.to_owned();
         for _ in 0..=self.limits.redirects {
             self.gone()?;
-            self.allowed(&current)?;
+            self.allowed(&current, places)?;
             if let Ok(mut urls) = self.urls.lock() {
                 urls.push(current.clone());
             }
@@ -545,7 +579,7 @@ impl LocalTools {
         Err(refused(Status::GUATIAO_ERR_INTERNAL, "too many redirects"))
     }
 
-    fn allowed(&self, url: &str) -> Result<(), ProviderError> {
+    fn allowed(&self, url: &str, places: &[String]) -> Result<(), ProviderError> {
         // Where any origin is allowed, user information is the person's own credentials for it: the origin is its host.
         let parsed = if self.anywhere {
             split_origin_any(url)
@@ -577,15 +611,159 @@ impl LocalTools {
             && !self
                 .endpoints
                 .iter()
+                .chain(places)
                 .any(|endpoint| endpoint_reaches(endpoint, url, &origin))
         {
-            return Err(refused(
-                Status::GUATIAO_ERR_BAD_VALUE,
-                &format!("{origin} is not one of the store's endpoints"),
-            ));
+            return Err(self.outside(&origin));
         }
         Ok(())
     }
+
+    /// The refusal of an address that is none of the places this download may come from, which names them.
+    fn outside(&self, place: &str) -> ProviderError {
+        let listed = if self.endpoints.is_empty() {
+            String::from(", and it names none")
+        } else {
+            format!("; the places are {}", self.endpoints.join(", "))
+        };
+        refused(
+            Status::GUATIAO_ERR_BAD_VALUE,
+            &format!("{place} is not one of the store's endpoints{listed}"),
+        )
+    }
+
+    /// Whether the file named by `uri` is at a place this download may come from. An `https` address has the rules of a fetch (only
+    /// `https`, no dot segment, an endpoint); a URI of another scheme must be in an endpoint as well, as a prefix.
+    fn reaches(&self, uri: &str) -> Result<(), ProviderError> {
+        if canoa::content::scheme_of(uri)
+            .is_some_and(|scheme| scheme == "https" || scheme == "http")
+        {
+            return self.allowed(uri, &[]);
+        }
+        let (scheme, authority) = split_origin_any(uri)
+            .ok_or_else(|| refused(Status::GUATIAO_ERR_BAD_VALUE, "a URI this host cannot read"))?;
+        let origin = format!("{scheme}://{authority}");
+        if has_dot_segment(uri) {
+            return Err(refused(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                &format!(
+                    "{origin} is not one of the store's endpoints: the path has a dot segment"
+                ),
+            ));
+        }
+        if !self.anywhere
+            && !self
+                .endpoints
+                .iter()
+                .any(|endpoint| endpoint_reaches(endpoint, uri, &origin))
+        {
+            return Err(self.outside(&origin));
+        }
+        Ok(())
+    }
+
+    /// What the provider of `uri`'s scheme says it is and how its content reaches this host, before any of it is fetched.
+    fn delivery(&self, uri: &str, max_bytes: u64) -> Result<(Content, Stat, Body), ProviderError> {
+        self.gone()?;
+        self.reaches(uri)?;
+        let content = self.content();
+        // A catalog document named the URI, never the person.
+        let download = content
+            .download(uri, false, max_bytes)
+            .map_err(|refusal| failure_of(&refusal))?;
+        Ok((content, download.stat, download.body))
+    }
+
+    /// The bytes of `body`, which `uri` named, as a reader; this is where the network is first reached.
+    fn read_body(
+        &self,
+        content: Content,
+        uri: &str,
+        stat: &Stat,
+        body: Body,
+        lookup: bool,
+    ) -> Result<Box<dyn Read + Send>, ProviderError> {
+        Ok(match body {
+            Body::Inline(bytes) => Box::new(io::Cursor::new(bytes)),
+            Body::Locator { url, places } => self.open_among(&url, lookup, &places)?.body,
+            Body::Ranged => Box::new(Ranged {
+                content,
+                uri: uri.to_owned(),
+                next: 0,
+                size: stat.size,
+                part: io::Cursor::new(Vec::new()),
+            }),
+        })
+    }
+}
+
+/// How many bytes of a ranged file one request asks for.
+const PART_BYTES: u64 = 1 << 20;
+
+/// A file a provider hands over a part at a time.
+struct Ranged {
+    content: Content,
+    uri: String,
+    next: u64,
+    size: Option<u64>,
+    part: io::Cursor<Vec<u8>>,
+}
+
+impl Read for Ranged {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let count = self.part.read(buffer)?;
+            if count > 0 || buffer.is_empty() {
+                return Ok(count);
+            }
+            if self.size.is_some_and(|size| self.next >= size) {
+                return Ok(0);
+            }
+            let bytes = self
+                .content
+                .open_part(&self.uri, false, self.next, PART_BYTES)
+                .map_err(|refusal| io::Error::other(refusal.why))?;
+            if bytes.is_empty() {
+                return Ok(0);
+            }
+            self.next += bytes.len() as u64;
+            self.part = io::Cursor::new(bytes);
+        }
+    }
+}
+
+/// What a refusal of the place a file was asked for means for the download.
+fn failure_of(refusal: &Refusal) -> ProviderError {
+    match refusal.kind {
+        RefusalKind::RefusedPlace | RefusalKind::TooLarge => {
+            refused(Status::GUATIAO_ERR_BAD_VALUE, &refusal.why)
+        }
+        _ => refused(
+            Status::GUATIAO_ERR_INTERNAL,
+            &format!("download failed: {}", refusal.why),
+        ),
+    }
+}
+
+/// The check a download is held to: the one the item gave or, when it gave none, a digest the provider of an unchanging URI states.
+fn check_of(given: &Check, stat: &Stat) -> Check {
+    if !matches!(given, Check::Unverified { .. }) || !stat.immutable {
+        return given.clone();
+    }
+    stat.digests
+        .iter()
+        .filter(|digest| digest.provenance == Provenance::Published)
+        .find_map(|digest| {
+            let value = digest.value.to_ascii_lowercase();
+            match digest.algorithm.as_str() {
+                "sha256" => Some(Check::Sha256 { value }),
+                "sha512" => Some(Check::Sha512 { value }),
+                "md5" => Some(Check::Md5 { value }),
+                "git_blob" => Some(Check::GitBlob { value }),
+                _ => None,
+            }
+        })
+        .unwrap_or_else(|| given.clone())
 }
 
 /// Whether `url`, whose origin is `origin`, is at the endpoint `endpoint`: an origin allows every path of its host, and an endpoint
@@ -876,21 +1054,40 @@ impl InstallTools for LocalTools {
         reader().map_err(|why| refused(Status::GUATIAO_ERR_INTERNAL, &why))
     }
 
-    fn fetch_text(&self, url: &str, max_bytes: u64) -> Result<String, ProviderError> {
-        let body = self.fetch_bytes(url, max_bytes)?;
+    fn fetch_text(&self, uri: &str, max_bytes: u64) -> Result<String, ProviderError> {
+        let (content, stat, body) = self.delivery(uri, max_bytes)?;
+        let reader = self.read_body(content, uri, &stat, body, true)?;
+        let mut body = Vec::new();
+        reader
+            .take(max_bytes.saturating_add(1))
+            .read_to_end(&mut body)
+            .map_err(|e| {
+                refused(
+                    Status::GUATIAO_ERR_INTERNAL,
+                    &format!("download failed: {e}"),
+                )
+            })?;
+        if body.len() as u64 > max_bytes {
+            return Err(refused(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                "the document is larger than the limit",
+            ));
+        }
         String::from_utf8(body)
             .map_err(|_| refused(Status::GUATIAO_ERR_BAD_VALUE, "the document is not text"))
     }
 
     fn fetch(&self, request: FetchRequest) -> Result<Fetched, ProviderError> {
         let target = self.within_granted(&request.path)?;
-        if matches!(request.check, Check::Unverified { .. }) && !self.allow_unverified {
+        let (content, stat, body) = self.delivery(&request.uri, request.max_bytes)?;
+        let check = check_of(&request.check, &stat);
+        if matches!(check, Check::Unverified { .. }) && !self.allow_unverified {
             return Err(refused(
                 Status::GUATIAO_ERR_BAD_VALUE,
                 "a download nothing checks is not allowed here",
             ));
         }
-        let mut reply = self.open(&request.url)?;
+        let mut reader = self.read_body(content, &request.uri, &stat, body, false)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| io_error(&e))?;
         }
@@ -899,14 +1096,14 @@ impl InstallTools for LocalTools {
             .create_new(true)
             .open(&target)
             .map_err(|e| io_error(&e))?;
-        let mut hashes = Hashes::for_check(&request.check);
+        let mut hashes = Hashes::for_check(&check);
         let mut written: u64 = 0;
         let mut buffer = vec![0u8; 64 * 1024];
         let outcome: Result<(), ProviderError> = loop {
             if let Err(error) = self.gone() {
                 break Err(error);
             }
-            let count = match reply.body.read(&mut buffer) {
+            let count = match reader.read(&mut buffer) {
                 Ok(0) => break Ok(()),
                 Ok(count) => count,
                 Err(error) => {
@@ -933,15 +1130,15 @@ impl InstallTools for LocalTools {
             let _ = fs::remove_file(&target);
             return Err(error);
         }
-        let (sha256, mut matches) = hashes.finish(&request.check);
-        if let Check::GitBlob { value } = &request.check {
+        let (sha256, mut matches) = hashes.finish(&check);
+        if let Check::GitBlob { value } = &check {
             matches = git_blob_of(&target, written).is_ok_and(|id| id.eq_ignore_ascii_case(value));
         }
         if !matches {
             let _ = fs::remove_file(&target);
             return Err(refused(
                 Status::GUATIAO_ERR_BAD_VALUE,
-                &format!("checksum mismatch: {}", request.url),
+                &format!("checksum mismatch: {}", request.uri),
             ));
         }
         if request.executable {
@@ -949,7 +1146,7 @@ impl InstallTools for LocalTools {
         }
         if let Ok(mut fetched) = self.fetched.lock() {
             fetched.push(FetchRecord {
-                url: request.url.clone(),
+                uri: request.uri.clone(),
                 path: request.path.clone(),
                 sha256: sha256.clone(),
             });
