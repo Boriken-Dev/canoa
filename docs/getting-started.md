@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Rust 1.89 or later to build the crates.
+- Rust 1.100 or later to build the host, the C ABI, the launcher, the Office add-in and the web crates; the libraries (`canoa` and the extensions) build on 1.89, and `canoa-candle` and `canoa-whisper` on 1.94.
 - Node.js 22 or later to run Chromium extension policy tests.
 - Flutter from its `main` branch at commit `c0205700e0` (`flutter --version`: 3.51.0-1.0.pre-291, Dart 3.15.0-173.0.dev) for the standalone application, with the windowing feature on (`flutter config --enable-windowing`). The app is built and tested on that commit; the stable channel is too old, and a later `main` may need changes. `tools/flutter.pin` names it once (the commit, the version and the engine); see [the Flutter SDK](#the-flutter-sdk) for getting it without a request to Google's storage.
 

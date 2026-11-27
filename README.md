@@ -1,7 +1,7 @@
 # Canoa
 
 [![Version](https://img.shields.io/badge/version-0.0.0--alpha.0-blue.svg)](https://github.com/Boriken-Dev/canoa/blob/main/Cargo.toml)
-[![Rust version](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](https://github.com/Boriken-Dev/canoa/blob/main/Cargo.toml)
+[![Rust version](https://img.shields.io/badge/rust-1.89%E2%80%931.100-orange.svg)](https://github.com/Boriken-Dev/canoa/blob/main/Cargo.toml)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](https://github.com/Boriken-Dev/canoa/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-online-blue.svg)](https://boriken-dev.github.io/canoa/)
 [![Rust CI](https://img.shields.io/github/actions/workflow/status/Boriken-Dev/canoa/test.yml?label=Rust%20CI)](https://github.com/Boriken-Dev/canoa/actions/workflows/test.yml)
@@ -84,7 +84,7 @@ python tools/dev.py check                                        # what is missi
 
 ### Checks
 
-Rust 1.89+:
+Rust 1.100+ (the libraries alone need 1.89, the Whisper crates 1.94):
 
 ```sh
 cargo fmt --all --check

@@ -39,4 +39,4 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 mkdocs build --strict
 ```
 
-Files are LF, on every platform. The Rust version is 1.89, checked in CI beside stable.
+Files are LF, on every platform. Each crate declares its own `rust-version`: 1.89 for the libraries, 1.94 for `canoa-candle` and `canoa-whisper` (`candle-core`), 1.100 for the applications (`canoa-host`, `canoa-ffi`, `canoa-launch`, `canoa-office`, the web crates). CI checks each package on its own version beside stable.
