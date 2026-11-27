@@ -58,6 +58,28 @@ enum PortalAction {
         #[command(subcommand)]
         action: InstanceAction,
     },
+    /// The ledger of people the portal gives a slot, which names their instance and storage and is the slice of ids outside a
+    /// container that is theirs.
+    People {
+        #[command(subcommand)]
+        action: PeopleAction,
+    },
+}
+
+/// `canoa portal people`.
+#[derive(clap::Subcommand, Debug)]
+enum PeopleAction {
+    /// Print one line for each person in the ledger: their key, name, slot and the first id outside that is theirs.
+    List,
+    /// Print what of this machine's own accounts and sub-id ranges lies inside the ids the portal gives people. Nothing printed
+    /// means nothing overlaps.
+    Check,
+    /// Take the person KEY (`uid:N` or `name:NAME`, as `list` shows it) out of the ledger, so they are a new person at their next
+    /// sign-in. Refused while they have an instance or storage; their slot is never given again.
+    Release {
+        /// The person's key.
+        key: String,
+    },
 }
 
 /// `canoa portal config`.
@@ -436,7 +458,7 @@ fn portal_instances(
     action: &InstanceAction,
     front: &dyn Front,
 ) -> Result<(), Failed> {
-    use canoa::instance_controller::{Activity, Link, State, StatusOf, Stop};
+    use canoa::instance_controller::{Activity, State, StatusOf, Stop};
     let controller = crate::portal::build_controller(settings).map_err(Failed::usage)?;
     match action {
         InstanceAction::List => {
@@ -465,15 +487,15 @@ fn portal_instances(
                         .status(StatusOf::of(&each.person_key, &each.name, each.slot))
                         .ok();
                     let activity = status.and_then(|status| {
-                        status.activity.or_else(|| match status.link? {
-                            Link::Socket { dir, maker_uid } => crate::portal::ask_socket(
-                                std::path::Path::new(&dir),
-                                maker_uid,
+                        status.activity.or_else(|| {
+                            let link = status.link?;
+                            crate::portal::ask_link(
+                                &link,
+                                status.secret.as_ref(),
                                 r#"{"op":"activity"}"#,
                             )
                             .ok()
-                            .and_then(|answer| Activity::from_json(&answer)),
-                            _ => None,
+                            .and_then(|answer| Activity::from_json(&answer))
                         })
                     });
                     if let Some(activity) = activity {
@@ -495,6 +517,69 @@ fn portal_instances(
                 .stop(Stop::of(&found.person_key, &found.name, found.slot))
                 .map_err(|error| Failed::run(error.message()))?;
             print(front, &serde_json::json!({"stopped": name}).to_string())
+        }
+    }
+}
+
+/// `canoa portal people`: the ledger of people, and what of the machine's own ids lies in the range the portal gives them.
+fn portal_people(
+    settings: &crate::portal::Settings,
+    action: &PeopleAction,
+    front: &dyn Front,
+) -> Result<(), Failed> {
+    use crate::portal::ledger::{people, release};
+    let identity = &settings.instances.identity;
+    let path = identity.ledger.clone().unwrap_or_else(|| {
+        std::path::PathBuf::from(crate::portal::DEFAULT_LEDGER)
+    });
+    let range = identity.range();
+    match action {
+        PeopleAction::List => {
+            for each in people(&path).map_err(Failed::run)? {
+                let line = serde_json::json!({
+                    "key": each.key,
+                    "name": each.name,
+                    "slot": each.slot,
+                    "outer_start": range.start(each.slot),
+                    "size": range.size,
+                });
+                print(front, &line.to_string())?;
+            }
+            Ok(())
+        }
+        PeopleAction::Check => {
+            let read = |file: &str| std::fs::read_to_string(file).unwrap_or_default();
+            for overlap in range.overlaps(
+                &read("/etc/passwd"),
+                &read("/etc/subuid"),
+                &read("/etc/subgid"),
+            ) {
+                print(
+                    front,
+                    &serde_json::json!({"overlap": overlap, "from": range.base, "to": range.end()})
+                        .to_string(),
+                )?;
+            }
+            Ok(())
+        }
+        PeopleAction::Release { key } => {
+            // Whoever has an instance or a volume still has a use for the slot that names it.
+            let controller = crate::portal::build_controller(settings).map_err(Failed::usage)?;
+            let held = controller
+                .list()
+                .map_err(|error| Failed::run(error.message()))?;
+            if let Some(each) = held.iter().find(|each| {
+                each.person_key == *key
+                    && (each.state != canoa::instance_controller::State::Absent
+                        || each.storage.exists)
+            }) {
+                return Err(Failed::run(format!(
+                    "{key} still has an instance or storage (slot {}): stop it and remove its storage first",
+                    each.slot
+                )));
+            }
+            let found = release(&path, key).map_err(Failed::run)?;
+            print(front, &serde_json::json!({"released": key, "found": found}).to_string())
         }
     }
 }
@@ -569,6 +654,7 @@ pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed>
         Some(PortalAction::Instances { action }) => {
             return portal_instances(&settings, action, front);
         }
+        Some(PortalAction::People { action }) => return portal_people(&settings, action, front),
         Some(PortalAction::Config { .. }) | None => {}
     }
     let (socket, tcp) = (settings.socket.clone(), settings.listen);

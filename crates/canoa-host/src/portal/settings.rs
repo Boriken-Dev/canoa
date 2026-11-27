@@ -74,6 +74,96 @@ impl MatcherRule {
     }
 }
 
+/// Where the portal keeps its ledger of people when `[instances.identity] ledger` does not say, and a controller needs one.
+pub const DEFAULT_LEDGER: &str = "/var/lib/canoa-portal/people.jsonl";
+
+/// Where a person's key comes from (`[instances.identity] source`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IdSource {
+    /// The id the sign-in gave (`uid:N`): a person keeps their slot when they are renamed.
+    #[default]
+    SignIn,
+    /// The portal's own: the key is the name (`name:NAME`), whatever id the sign-in gave.
+    Generated,
+}
+
+/// What the portal does when a controller cannot give each person ids of their own (`[instances] map`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MapMode {
+    /// Ask for a slice of the range for each person, and let the controller refuse the start when it cannot map it.
+    #[default]
+    Required,
+    /// Ask only when the controller says it can, and say in the log when it cannot.
+    WhenPossible,
+    /// Ask for none.
+    Never,
+}
+
+/// What the person's identity has inside a container (`[instances] rights`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RightsMode {
+    /// Their name on user id 0, with no `sudo`.
+    #[default]
+    RootAlias,
+    /// An ordinary user with `sudo` and no password.
+    Sudo,
+}
+
+/// Where a person's files live (`[instances] storage`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageMode {
+    /// A volume that outlives the instance.
+    #[default]
+    Persistent,
+    /// What the instance has while it exists.
+    Instance,
+}
+
+/// `[instances.identity]`: who a person is to the controller, and the ids outside a container that are theirs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct IdentitySettings {
+    /// `source`: `sign-in` (default) or `generated`.
+    pub source: IdSource,
+    /// `ledger`: the file of people. Unset: none for a controller that reaches hosts over sockets (the person's own account is
+    /// their identity), `DEFAULT_LEDGER` for any other.
+    pub ledger: Option<PathBuf>,
+    /// `outer_base`: the first id outside that the portal gives people.
+    pub outer_base: u64,
+    /// `map_size`: how many ids each person has.
+    pub map_size: u32,
+    /// `people`: how many people the range has room for. `outer_base + people * map_size` stays below 4294967295.
+    pub people: u32,
+}
+
+impl Default for IdentitySettings {
+    fn default() -> Self {
+        Self {
+            source: IdSource::SignIn,
+            ledger: None,
+            outer_base: 2_200_000_000,
+            map_size: 65_536,
+            people: 10_000,
+        }
+    }
+}
+
+impl IdentitySettings {
+    /// The ids outside these settings give the people.
+    #[must_use]
+    pub fn range(&self) -> super::ledger::Range {
+        super::ledger::Range {
+            base: self.outer_base,
+            size: self.map_size,
+            people: self.people,
+        }
+    }
+}
+
 /// `[instances]`: the provider of the `instance_controller` kind that starts and stops each person's host, and its own settings.
 /// `system` is built in; any other comes from `library`, which the portal loads under the rules of an authenticator's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +175,22 @@ pub struct InstanceSettings {
     pub library: Option<PathBuf>,
     /// `settings`: the provider's own keys, checked against its schema when the portal binds.
     pub settings: serde_json::Map<String, serde_json::Value>,
+    /// `identity`: the people's keys, slots and ids.
+    pub identity: IdentitySettings,
+    /// `map`: what to do when a controller cannot give each person ids of their own.
+    pub map: MapMode,
+    /// `rights`: what a person has inside a container.
+    pub rights: RightsMode,
+    /// `storage`: where a person's files live.
+    pub storage: StorageMode,
+    /// `storage_bytes`: how much room the storage has, where it has a size. Unset: the controller's own.
+    pub storage_bytes: Option<u64>,
+    /// `cpu_millis`: processor time an instance may use, in thousandths of a processor.
+    pub cpu_millis: u32,
+    /// `memory_bytes`: memory an instance may use.
+    pub memory_bytes: u64,
+    /// `pids`: processes and threads an instance may have.
+    pub pids: u32,
 }
 
 impl Default for InstanceSettings {
@@ -93,6 +199,14 @@ impl Default for InstanceSettings {
             controller: "system".to_owned(),
             library: None,
             settings: serde_json::Map::new(),
+            identity: IdentitySettings::default(),
+            map: MapMode::default(),
+            rights: RightsMode::default(),
+            storage: StorageMode::default(),
+            storage_bytes: None,
+            cpu_millis: 2000,
+            memory_bytes: 2 * 1024 * 1024 * 1024,
+            pids: 512,
         }
     }
 }
@@ -293,6 +407,24 @@ struct RawInstances {
     controller: Option<String>,
     library: Option<PathBuf>,
     settings: Option<serde_json::Map<String, serde_json::Value>>,
+    identity: Option<RawIdentity>,
+    map: Option<MapMode>,
+    rights: Option<RightsMode>,
+    storage: Option<StorageMode>,
+    storage_bytes: Option<u64>,
+    cpu_millis: Option<u32>,
+    memory_bytes: Option<u64>,
+    pids: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawIdentity {
+    source: Option<IdSource>,
+    ledger: Option<PathBuf>,
+    outer_base: Option<u64>,
+    map_size: Option<u32>,
+    people: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -415,12 +547,32 @@ impl Settings {
         }
         settings.adjust_contrast = raw.adjust_contrast.unwrap_or(settings.adjust_contrast);
         if let Some(instances) = raw.instances {
+            let before = settings.instances;
+            let identity = instances.identity.unwrap_or(RawIdentity {
+                source: None,
+                ledger: None,
+                outer_base: None,
+                map_size: None,
+                people: None,
+            });
             settings.instances = InstanceSettings {
-                controller: instances
-                    .controller
-                    .unwrap_or(settings.instances.controller),
+                controller: instances.controller.unwrap_or(before.controller),
                 library: instances.library,
                 settings: instances.settings.unwrap_or_default(),
+                identity: IdentitySettings {
+                    source: identity.source.unwrap_or(before.identity.source),
+                    ledger: identity.ledger,
+                    outer_base: identity.outer_base.unwrap_or(before.identity.outer_base),
+                    map_size: identity.map_size.unwrap_or(before.identity.map_size),
+                    people: identity.people.unwrap_or(before.identity.people),
+                },
+                map: instances.map.unwrap_or(before.map),
+                rights: instances.rights.unwrap_or(before.rights),
+                storage: instances.storage.unwrap_or(before.storage),
+                storage_bytes: instances.storage_bytes,
+                cpu_millis: instances.cpu_millis.unwrap_or(before.cpu_millis),
+                memory_bytes: instances.memory_bytes.unwrap_or(before.memory_bytes),
+                pids: instances.pids.unwrap_or(before.pids),
             };
         }
         if let Some(value) = raw.pam_service {
@@ -567,6 +719,18 @@ impl Settings {
             .is_some_and(|library| !library.is_absolute())
         {
             return Err("instances: `library` is an absolute path".to_owned());
+        }
+        if self
+            .instances
+            .identity
+            .ledger
+            .as_ref()
+            .is_some_and(|ledger| !ledger.is_absolute())
+        {
+            return Err("instances.identity: `ledger` is an absolute path".to_owned());
+        }
+        if let Some(problem) = self.instances.identity.range().problem() {
+            return Err(format!("instances.identity: {problem}"));
         }
         if self.pam_service.is_empty() || self.pam_service.contains('/') {
             return Err("pam_service: a service name".to_owned());

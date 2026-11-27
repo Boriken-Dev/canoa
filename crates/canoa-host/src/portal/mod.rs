@@ -15,10 +15,12 @@ mod controller;
 mod device;
 mod factor;
 mod instance;
+pub mod ledger;
 mod mount;
 mod office;
 mod page;
 mod passkeys;
+mod people;
 mod policy;
 mod relay;
 mod session;
@@ -45,9 +47,9 @@ use coqui_transport_pipe::{PipeName, SocketGroup};
 pub use access::{Access, FactorEntry};
 pub use conn::Conn;
 pub use controller::build as build_controller;
-pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_socket};
+pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_link, ask_socket, open};
 pub use session::{Attempt, Session, Sessions, Throttle};
-pub use settings::{Entry, InstanceSettings, MatcherRule, Settings};
+pub use settings::{DEFAULT_LEDGER, Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings};
 pub use signin::{
     Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, MAX_PASSWORD,
     Method, NAME_PATTERN, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo, PinError,
@@ -239,12 +241,18 @@ impl Portal {
             }
             None => None,
         };
+        let info = controller
+            .describe()
+            .map_err(|error| PortalError::Settings(format!("instances: {error}")))?;
+        let people = people::People::new(&settings.instances, &info)
+            .map_err(PortalError::Settings)?;
         let instances = Instances::new(
             controller,
             settings.idle,
             settings.start,
             settings.max_relays_per_user,
             settings.max_hosts,
+            people,
         );
         instances.adopt();
         if settings.office {
@@ -1759,15 +1767,17 @@ fn upgrade(inner: &Inner, conn: &mut Conn, request: &Request) {
         Ok(lease) => lease,
         Err(response) => return refuse(conn, response.status),
     };
-    let found = match &name {
-        Some(name) => inner.instances.entry_socket(&session.user, name),
-        None => inner.instances.control_socket(&session.user),
+    let target = match &name {
+        Some(name) => crate::link_proof::Target::Entry(name.clone()),
+        None => crate::link_proof::Target::Control,
     };
-    // The socket is dialed for this person and must have been made by the process the controller says the host runs as.
+    // The host is reached for this person: a socket made by the process the controller says the host runs as, or an address that
+    // proves it holds the key made for this start.
     let max_message = inner.settings.max_message;
-    let channel = found
-        .and_then(|(path, maker)| instance::dial(&path, maker))
-        .map(|socket| PipeChannel::new(socket, max_message));
+    let channel = inner
+        .instances
+        .connect(&session.user, &target)
+        .map(|wire| PipeChannel::over(wire, max_message));
     let channel = match channel {
         Ok(channel) => channel,
         Err(error) => {

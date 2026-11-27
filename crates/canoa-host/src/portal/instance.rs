@@ -20,15 +20,18 @@ use std::thread;
 use std::time::Instant;
 
 use canoa::instance_controller::{
-    Activity, ControllerInfo, InstanceController, Link, LinkKind, Listed, Person, RemoveStorage,
-    Start, Started, State, Status, StatusOf, Stop, Storage, StorageState, bad_value, unavailable,
-    unsupported,
+    Activity, ControllerInfo, InstanceController, Link, LinkKind, LinkSecret, Listed,
+    RemoveStorage, Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
+    bad_value, unavailable, unsupported,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status as Code, ToValue};
-use coqui_transport_pipe::{PipeName, ReadTimeout, Stream, WriteTimeout};
+use coqui_transport_pipe::{PipeName, Stream};
 
+use super::people::People;
 use super::signin::valid_user;
+use crate::link_proof::{self, Key, Target};
+use crate::pipe::Wire;
 use crate::portal_link::{CONTROL, INTRODUCTION, entry_socket};
 use crate::spawn::{Command, Stdio};
 
@@ -38,6 +41,8 @@ const MAX_ANSWER: usize = canoa::instance_controller::MAX_ACTIVITY_BYTES;
 const POLL: Duration = Duration::from_millis(100);
 /// How long one request to the introduction socket may take in all, however its answer arrives.
 const CALL_TIME: Duration = Duration::from_secs(5);
+/// How long a connection to a host's address may take to be made and proved.
+const LINK_TIME: Duration = Duration::from_secs(5);
 
 /// The provider id of the controller that runs a host as the person's own account through systemd.
 pub const SYSTEM: &str = "system";
@@ -403,6 +408,56 @@ pub fn dial(path: &Path, uid: u32) -> io::Result<Stream> {
     Ok(stream)
 }
 
+/// Opens `target` of the host `link` names, for a person whose host's sockets must have been made by user id `maker_uid` (a
+/// socket link) or whose host proves it holds `secret` (a TCP link). Whoever answers on the other end has been shown to be that
+/// person's host, or the connection is not made.
+///
+/// # Errors
+///
+/// When the host cannot be reached, is not the person's, or a TCP link has no key.
+pub fn open(link: &Link, secret: Option<&LinkSecret>, target: &Target) -> io::Result<Wire> {
+    match link {
+        Link::Socket { dir, maker_uid } => {
+            let dir = Path::new(dir);
+            let path = match target {
+                Target::Introduction => dir.join(INTRODUCTION),
+                Target::Control => dir.join(CONTROL),
+                Target::Entry(name) => entry_socket(dir, name),
+            };
+            dial(&path, *maker_uid).map(Wire::Pipe)
+        }
+        Link::Tcp { address, port } => {
+            let secret = secret.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "a host reached over TCP is not known without its key",
+                )
+            })?;
+            let key = Key::from_hex(&secret.hex)
+                .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+            let found = std::net::ToSocketAddrs::to_socket_addrs(&(address.as_str(), *port))?
+                .next()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no address for the host"))?;
+            let mut stream = std::net::TcpStream::connect_timeout(&found, LINK_TIME)?;
+            stream.set_nodelay(true)?;
+            stream.set_read_timeout(Some(LINK_TIME))?;
+            stream.set_write_timeout(Some(LINK_TIME))?;
+            // The host is the person's only when it proves it holds the key made for this start: another process that took the
+            // address cannot.
+            link_proof::open(&mut stream, &key, target).map_err(|error| match error {
+                link_proof::ProofError::Io(error) => error,
+                refused @ link_proof::ProofError::Refused(_) => {
+                    io::Error::new(io::ErrorKind::PermissionDenied, refused.to_string())
+                }
+            })?;
+            stream.set_read_timeout(None)?;
+            stream.set_write_timeout(None)?;
+            Ok(Wire::Tcp(stream))
+        }
+        _ => Err(io::Error::from(io::ErrorKind::Unsupported)),
+    }
+}
+
 /// What the portal knows of one user's host.
 #[derive(Default)]
 struct Slot {
@@ -412,6 +467,8 @@ struct Slot {
     last: Mutex<Option<Instant>>,
     /// Where the host is reached, from the last start or the controller's word.
     link: Mutex<Option<Link>>,
+    /// The key a TCP link is proved with: the one made for the last start, or the controller's word after a restart of the portal.
+    secret: Mutex<Option<LinkSecret>>,
     /// The person's key and slot, as the controller knows them.
     who: Mutex<Option<(String, u32)>>,
     /// Held while this user's host is started or stopped, and nowhere else.
@@ -425,6 +482,7 @@ pub struct Instances {
     start_wait: Duration,
     max_relays: usize,
     max_hosts: usize,
+    people: People,
     /// Hosts up or being started: one count, so that starts by different people cannot together pass `max_hosts`.
     hosts: AtomicUsize,
     slots: Mutex<HashMap<String, Arc<Slot>>>,
@@ -459,15 +517,9 @@ impl Drop for Lease {
     }
 }
 
-/// What the portal knows of the person: the key their account id makes, the name the sign-in gave and, until the portal keeps a
-/// ledger of people, the account id as their slot.
-fn person_of(user: &str, uid: u32) -> Person {
-    Person::new(format!("uid:{uid}"), user, uid)
-}
-
 impl Instances {
     /// Hosts started by `controller`, stopped after `idle` with nobody using them (and the host not busy), given `start_wait` to
-    /// start, at most `max_relays` open for a user and `max_hosts` running.
+    /// start, at most `max_relays` open for a user and `max_hosts` running, for the people `people` describes.
     #[must_use]
     pub fn new(
         controller: Arc<dyn InstanceController>,
@@ -475,6 +527,7 @@ impl Instances {
         start_wait: Duration,
         max_relays: usize,
         max_hosts: usize,
+        people: People,
     ) -> Arc<Self> {
         Arc::new(Self {
             controller,
@@ -482,50 +535,25 @@ impl Instances {
             start_wait,
             max_relays,
             max_hosts,
+            people,
             hosts: AtomicUsize::new(0),
             slots: Mutex::new(HashMap::new()),
         })
     }
 
-    /// The sockets of `user`'s host: the folder the controller said it keeps them in, and the user id the system says made them.
-    /// An error for a host the portal has not reached yet, and for one reached another way than by sockets.
+    /// Opens `target` of `user`'s host, which the portal must have reached once already: a socket made by the user id the
+    /// controller said, or a TCP address that proves it holds the key made for the host's start.
     ///
     /// # Errors
     ///
-    /// When no link of `user`'s host is known, or it is not a folder of sockets.
-    pub fn sockets(&self, user: &str) -> io::Result<(PathBuf, u32)> {
-        let link = lock(&self.slot(user).link).clone();
-        match link {
-            Some(Link::Socket { dir, maker_uid }) => Ok((PathBuf::from(dir), maker_uid)),
-            Some(_) => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "this host is not reached through sockets",
-            )),
-            None => Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "no link to this host is known",
-            )),
-        }
-    }
-
-    /// The socket of `user`'s entry `name`, and the user id that must have made it.
-    ///
-    /// # Errors
-    ///
-    /// As [`Instances::sockets`].
-    pub fn entry_socket(&self, user: &str, name: &str) -> io::Result<(PathBuf, u32)> {
-        self.sockets(user)
-            .map(|(dir, uid)| (entry_socket(&dir, name), uid))
-    }
-
-    /// The control channel's socket of `user`'s host, and the user id that must have made it.
-    ///
-    /// # Errors
-    ///
-    /// As [`Instances::sockets`].
-    pub fn control_socket(&self, user: &str) -> io::Result<(PathBuf, u32)> {
-        self.sockets(user)
-            .map(|(dir, uid)| (dir.join(CONTROL), uid))
+    /// When no link of `user`'s host is known, or the host cannot be reached or is not the person's.
+    pub fn connect(&self, user: &str, target: &Target) -> io::Result<Wire> {
+        let slot = self.slot(user);
+        let link = lock(&slot.link).clone().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "no link to this host is known")
+        })?;
+        let secret = lock(&slot.secret).clone();
+        open(&link, secret.as_ref(), target)
     }
 
     fn slot(&self, user: &str) -> Arc<Slot> {
@@ -542,9 +570,26 @@ impl Instances {
             if each.state != State::Running || !valid_user(&each.name) {
                 continue;
             }
+            // A controller that lists an instance by its name alone (the system one) says nothing of the person's slot: the ledger,
+            // when the portal keeps one, does.
+            let who = self
+                .people
+                .named(&each.name)
+                .filter(|_| each.person_key.starts_with("name:"))
+                .unwrap_or((each.person_key, each.slot));
+            // An instance is the person's only if the ledger says that person has that slot: the portal reaches none that it did not
+            // make for someone it knows.
+            if !self.people.agrees(&who.0, who.1) {
+                tracing::warn!(
+                    "an instance of {} that the ledger of people does not know (slot {}) is not adopted",
+                    each.name,
+                    who.1
+                );
+                continue;
+            }
             let slot = self.slot(&each.name);
             self.mark_up(&slot);
-            *lock(&slot.who) = Some((each.person_key, each.slot));
+            *lock(&slot.who) = Some(who);
             *lock(&slot.last) = Some(Instant::now());
         }
     }
@@ -607,6 +652,9 @@ impl Instances {
             .ok()?;
         let link = status.link.filter(|_| status.state == State::Running)?;
         *lock(&slot.link) = Some(link.clone());
+        if let Some(secret) = status.secret {
+            *lock(&slot.secret) = Some(secret);
+        }
         Some(link)
     }
 
@@ -614,11 +662,13 @@ impl Instances {
         let index = r#"{"op":"index"}"#;
         // Only this user's own start or stop waits on this.
         let _own = slot.op.lock().unwrap_or_else(PoisonError::into_inner);
-        let person = person_of(user, uid);
-        *lock(&slot.who) = Some((person.key.clone(), person.slot));
+        let mut start = self.people.start_for(user, uid).inspect_err(|error| {
+            tracing::warn!("{user} was given no place: {error}");
+        })?;
+        *lock(&slot.who) = Some((start.person.key.clone(), start.person.slot));
         // Taken before the first question, so a stop that is under way ends before this user is told the host is there.
         if let Some(link) = self.known_link(user, slot) {
-            match ask_at(&link, index) {
+            match self.ask_over(slot, &link, index) {
                 Ok(_) => {
                     self.mark_up(slot);
                     return Ok(());
@@ -636,9 +686,8 @@ impl Instances {
             }
             slot.up.store(true, Ordering::SeqCst);
         }
-        let mut start = Start::new(person);
         start.idle_seconds = self.idle.as_secs();
-        let started = match self.controller.start(start) {
+        let started = match self.controller.start(start.clone()) {
             Ok(started) => started,
             Err(error) => {
                 self.mark_down(slot);
@@ -646,9 +695,10 @@ impl Instances {
             }
         };
         *lock(&slot.link) = Some(started.link.clone());
+        *lock(&slot.secret) = start.secret;
         let until = Instant::now() + self.start_wait;
         loop {
-            match ask_at(&started.link, index) {
+            match self.ask_over(slot, &started.link, index) {
                 Ok(_) => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
                 Err(_) => {}
@@ -674,7 +724,13 @@ impl Instances {
         let link = self.known_link(user, &slot).ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "no link to this host is known")
         })?;
-        ask_at(&link, request)
+        self.ask_over(&slot, &link, request)
+    }
+
+    /// One request to the introduction socket the link names, proved with the slot's key where the link needs one.
+    fn ask_over(&self, slot: &Slot, link: &Link, request: &str) -> io::Result<serde_json::Value> {
+        let secret = lock(&slot.secret).clone();
+        ask_link(link, secret.as_ref(), request)
     }
 
     /// What `user`'s host says it is doing, or `None` when it cannot say (not reached, or a host that does not know the request).
@@ -743,15 +799,18 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// One request to the introduction socket the link names.
-fn ask_at(link: &Link, request: &str) -> io::Result<serde_json::Value> {
-    let Link::Socket { dir, maker_uid } = link else {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "this host is not reached through sockets",
-        ));
-    };
-    ask_socket(Path::new(dir), *maker_uid, request)
+/// One request to the introduction socket of the host `link` names, made by the user id the link says (a socket link) or proved
+/// with `secret` (a TCP link): a line of JSON, answered with a line of JSON, all within a few seconds.
+///
+/// # Errors
+///
+/// When the host cannot be reached, is not the person's, or does not answer with JSON in time.
+pub fn ask_link(
+    link: &Link,
+    secret: Option<&LinkSecret>,
+    request: &str,
+) -> io::Result<serde_json::Value> {
+    ask_wire(&open(link, secret, &Target::Introduction)?, request)
 }
 
 /// One request to the introduction socket in `dir`, made by a process of user `maker_uid`: a line of JSON, answered with a line of
@@ -761,10 +820,13 @@ fn ask_at(link: &Link, request: &str) -> io::Result<serde_json::Value> {
 ///
 /// When the socket cannot be reached, was made by another user, or does not answer with JSON in time.
 pub fn ask_socket(dir: &Path, maker_uid: u32, request: &str) -> io::Result<serde_json::Value> {
-    let stream = dial(&dir.join(INTRODUCTION), maker_uid)?;
+    ask_wire(&dial(&dir.join(INTRODUCTION), maker_uid).map(Wire::Pipe)?, request)
+}
+
+fn ask_wire(wire: &Wire, request: &str) -> io::Result<serde_json::Value> {
     let deadline = Instant::now() + CALL_TIME;
-    let mut stream = &stream;
-    stream.set_write_timeout(Some(CALL_TIME))?;
+    let mut stream = wire;
+    wire.set_write_timeout(Some(CALL_TIME))?;
     stream.write_all(request.as_bytes())?;
     stream.write_all(b"\n")?;
     let mut answer = Vec::new();
@@ -777,7 +839,7 @@ pub fn ask_socket(dir: &Path, maker_uid: u32, request: &str) -> io::Result<serde
                 "the host answered too slowly",
             ));
         }
-        stream.set_read_timeout(Some(left))?;
+        wire.set_read_timeout(Some(left))?;
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(read) => {

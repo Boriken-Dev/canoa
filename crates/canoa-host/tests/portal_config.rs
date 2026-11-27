@@ -175,3 +175,102 @@ x = 1
         serde_json::json!({"idle_seconds": 5})
     );
 }
+
+#[test]
+fn the_ledger_of_people_is_listed_and_released_by_the_command_and_its_range_is_checked() {
+    let dir = Folder::new("people");
+    let ledger = dir.0.join("people.jsonl");
+    std::fs::write(
+        &ledger,
+        "{\"key\":\"uid:7\",\"name\":\"alice\",\"slot\":0}\n{\"key\":\"uid:8\",\"name\":\"bob\",\"slot\":3}\n",
+    )
+    .unwrap();
+    let file = dir.0.join("canoa.cfg");
+    // `list` is the program that says which instances run; nothing does here, so nobody holds a slot but the ledger.
+    std::fs::write(
+        &file,
+        format!(
+            "[portal.instances.settings]\nlist = \"/bin/true\"\n[portal.instances.identity]\nledger = \"{}\"\nouter_base = 3000000000\nmap_size = 1000\npeople = 100\n",
+            ledger.display()
+        ),
+    )
+    .unwrap();
+    let config = file.display().to_string();
+    let lines = |output: &Output| -> Vec<serde_json::Value> {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
+    let listed = lines(&run(&config, &dir.0, &["people", "list"]));
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert_eq!(listed[0]["key"], "uid:7");
+    assert_eq!(listed[0]["outer_start"], 3_000_000_000_u64);
+    assert_eq!(listed[1]["outer_start"], 3_000_003_000_u64);
+    assert_eq!(listed[1]["size"], 1000);
+    // Nothing of this machine's own lies in a range this far up.
+    assert!(lines(&run(&config, &dir.0, &["people", "check"])).is_empty());
+    let released = lines(&run(&config, &dir.0, &["people", "release", "uid:7"]));
+    assert_eq!(released[0]["found"], true);
+    let after = lines(&run(&config, &dir.0, &["people", "list"]));
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["key"], "uid:8");
+    // The slot is not given again: the counter is past both.
+    assert!(std::fs::read_to_string(&ledger)
+        .unwrap()
+        .contains("{\"next\":4}"));
+    let again = lines(&run(&config, &dir.0, &["people", "release", "uid:7"]));
+    assert_eq!(again[0]["found"], false);
+}
+
+#[test]
+fn the_identity_keys_of_the_instances_are_read_and_a_range_that_cannot_be_used_is_refused() {
+    let dir = Folder::new("identity");
+    let file = dir.0.join("canoa.cfg");
+    std::fs::write(&file, "[portal]\nidle_seconds = 5\n").unwrap();
+    let config = file.display().to_string();
+    let set = |key: &str, value: &str| run(&config, &dir.0, &["config", "set", key, value]);
+    for (key, value) in [
+        ("instances.identity.people", "50"),
+        ("instances.identity.source", "generated"),
+        ("instances.identity.ledger", "/var/lib/canoa-portal/people.jsonl"),
+        ("instances.map", "when_possible"),
+        ("instances.rights", "sudo"),
+        ("instances.storage", "instance"),
+        ("instances.pids", "64"),
+    ] {
+        let done = set(key, value);
+        assert!(
+            done.status.success(),
+            "{key}: {}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    }
+    let said = json(&run(&config, &dir.0, &["config", "get", "instances"]));
+    assert_eq!(said["identity"]["people"], 50);
+    assert_eq!(said["rights"], "sudo");
+    for (key, value, word) in [
+        ("instances.identity.people", "0", "range"),
+        ("instances.identity.outer_base", "4294967000", "4294967295"),
+        ("instances.identity.map_size", "0", "range"),
+        ("instances.identity.ledger", "people.jsonl", "ledger"),
+        ("instances.identity.source", "invented", "source"),
+        ("instances.identity.extra", "1", "extra"),
+        ("instances.map", "sometimes", "map"),
+        ("instances.rights", "wizard", "rights"),
+        ("instances.storage", "cloud", "storage"),
+    ] {
+        let refused = set(key, value);
+        assert!(!refused.status.success(), "{key} = {value}");
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains(word),
+            "{key}: {}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+    }
+}
