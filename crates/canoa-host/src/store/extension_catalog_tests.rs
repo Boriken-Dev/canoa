@@ -28,7 +28,7 @@ fn a_catalog_is_read_with_its_tree_and_file_entries() {
 description = "What the team installs."
 
 [extensions.speech-kit]
-source = "https://github.com/example/extensions.git"
+source = "git+https://github.com/example/extensions.git"
 ref = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 pin = "{pin}"
 load = "bin/speech_kit.dll"
@@ -164,11 +164,11 @@ fn an_entry_is_refused_alone_by_what_is_wrong_with_it() {
         ),
         (file(json!({"ref": "v2"})), Refusal::RefNotAllowed),
         (
-            tree(json!({"source": "https://example.org/x.git@v1", "ref": "v2"})),
+            tree(json!({"source": "git+https://example.org/x.git?ref=v1", "ref": "v2"})),
             Refusal::RefNotAllowed,
         ),
         (
-            tree(json!({"source": "https://example.org/x.git", "ref": "-x"})),
+            tree(json!({"source": "git+https://example.org/x.git", "ref": "-x"})),
             Refusal::InvalidEntry,
         ),
         (
@@ -180,7 +180,7 @@ fn an_entry_is_refused_alone_by_what_is_wrong_with_it() {
             Refusal::InvalidSource,
         ),
         (
-            tree(json!({"source": "https://example.org/x.git#../up"})),
+            tree(json!({"source": "git+https://example.org/x.git!/../up"})),
             Refusal::InvalidSource,
         ),
     ] {
@@ -283,7 +283,7 @@ fn a_file_that_is_not_a_catalog_is_refused_whole() {
 fn what_the_index_kept_is_read_again_into_the_same_entry() {
     let (pin, sha) = (pin(), sha());
     let text = format!(
-        "[extensions.t]\nsource = \"https://example.org/e.git@v1#sub/dir\"\npin = \"{pin}\"\nload = \"l.bin\"\nprovider = \"p\"\n\
+        "[extensions.t]\nsource = \"git+https://example.org/e.git!/sub/dir?ref=v1\"\npin = \"{pin}\"\nload = \"l.bin\"\nprovider = \"p\"\n\
          needs = {{ kind = \"store_extension\", version = \"1\" }}\n\n\
          [extensions.f]\nsource = \"https://example.org/f.so\"\nsha256 = \"{sha}\"\nprovider = \"q\"\n"
     );
@@ -359,30 +359,23 @@ fn nothing_is_refused_for_where_a_source_is_or_what_it_needs_to_be_reached() {
         entry_of("x", &table, &base())
     };
     for git in [
-        "/srv/repos/x",
-        "/srv/repos/x.git@v1#ext/a",
-        "C:/repos/x",
-        "C:\\repos\\x@main",
-        "file:///srv/x.git",
-        "file:///srv/x",
-        "git@example.org:team/x.git@v2#sub",
-        "ssh://git@example.org/team/x.git",
-        "git://example.org/x.git",
-        "https://localhost/x.git",
-        "https://tok@example.org/x.git",
-        "https://user:secret@example.org/x.git@v1#a",
-        "http://example.org/x.git",
+        "git+file:///srv/repos/x",
+        "git+file:///srv/repos/x.git!/ext/a?ref=v1",
+        "git+file:///C:/repos/x",
+        "git+ssh://git@example.org/team/x.git?ref=v2",
+        "git+https://localhost/x.git",
+        "git+https://tok@example.org/x.git",
         "git+https://example.org/x",
         "./a b/c",
     ] {
         let entry = ok(git).unwrap_or_else(|why| panic!("{git}: {why:?}"));
         assert!(matches!(entry.source, Source::Git { .. }), "{git}");
     }
-    let entry = ok("git@example.org:team/x.git@v2#sub").expect("scp-like");
+    let entry = ok("git+ssh://git@example.org/team/x.git!/sub?ref=v2").expect("ssh");
     assert_eq!(
         entry.source,
         Source::Git {
-            repo: "git@example.org:team/x.git".into(),
+            repo: "ssh://git@example.org/team/x.git".into(),
             reference: Some("v2".into()),
             path: Some("sub".into())
         }
@@ -397,7 +390,7 @@ fn nothing_is_refused_for_where_a_source_is_or_what_it_needs_to_be_reached() {
         assert_eq!(entry.source, Source::Url(file.into()));
     }
     // A ref with a slash is a branch git knows, given as `ref`.
-    let table = json!({"source": "https://example.org/x.git", "ref": "release/1.0", "pin": pin(), "load": "l", "provider": "p"});
+    let table = json!({"source": "git+https://example.org/x.git", "ref": "release/1.0", "pin": pin(), "load": "l", "provider": "p"});
     assert!(entry_of("x", &table, &base()).is_ok());
 }
 

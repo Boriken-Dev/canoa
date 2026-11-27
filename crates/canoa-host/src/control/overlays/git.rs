@@ -19,7 +19,7 @@ use crate::profile::full_commit_id;
 use crate::spawn::{Command, Stdio};
 
 use super::updates::Follows;
-use super::{Listing, OverlayLimits, Overlays, Trust, refused, unique};
+use super::{HEAD, Listing, OverlayLimits, Overlays, Trust, refused, unique};
 
 /// The git settings every isolated run is given: no credential helper, no redirect followed, every object received checked.
 const ISOLATED_SETTINGS: [&str; 3] = [
@@ -112,6 +112,10 @@ impl Overlays {
         if full_commit_id(reference) {
             return Ok((Follows::Commit, reference.to_owned()));
         }
+        if reference == HEAD {
+            let id = self.content_commit(trust, repo, None)?;
+            return Ok((Follows::Branch, id));
+        }
         let listed = self.run_as(
             trust,
             &[
@@ -193,7 +197,11 @@ impl Overlays {
         repo: &str,
         reference: &str,
     ) -> Result<String, (i32, String)> {
-        let commit = self.fetch_into(trust, cache, repo, reference)?;
+        let commit = if reference == HEAD {
+            self.fetch_head(trust, cache, repo)?
+        } else {
+            self.fetch_into(trust, cache, repo, reference)?
+        };
         // What the fetch wrote counts against the folder's cap at once: past it the history goes and nothing more is fetched.
         if folder_size(self.root()?) > MAX_FOLDER_BYTES {
             let _ = fs::remove_dir_all(cache);

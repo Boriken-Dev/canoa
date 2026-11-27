@@ -11,11 +11,12 @@ use std::sync::Arc;
 use canoa::content::{
     ContentInfo, ContentSourceProvider, Digest, EntryKind, ListAnswer, ListEntry, ListRequest,
     Listing, OpenAnswer, OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer, Resolved,
-    SchemeInfo, Stat, StatAnswer, Target, query_param, without_query,
+    SchemeInfo, Stat, StatAnswer, Target,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 
 use super::shown;
+use super::tree::TreeSource;
 use crate::control::{Fetched, GitNode, OverlayLimits, Overlays, Trust};
 
 /// The three git schemes.
@@ -43,48 +44,11 @@ impl GitSource {
     }
 }
 
-/// What a `git+` URI names.
-struct Place {
-    /// The repository's address as git takes it (`https://host/owner/repo.git`).
-    repo: String,
-    /// The path inside the repository, without slashes at its ends.
-    path: String,
-    /// The branch, tag or commit; none is the default branch.
-    reference: Option<String>,
-}
+type Place = TreeSource;
 
 fn place(uri: &str) -> Result<Place, Refusal> {
-    let bad = |why: &str| Refusal::new(RefusalKind::RefusedPlace, format!("{}: {why}", shown(uri)));
-    let rest = uri
-        .strip_prefix("git+")
-        .or_else(|| {
-            uri.get(4..)
-                .filter(|_| uri[..4].eq_ignore_ascii_case("git+"))
-        })
-        .ok_or_else(|| bad("a git address starts with git+"))?;
-    let reference = query_param(rest, "ref")
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
-    let location = without_query(rest);
-    let (repo, path) = location
-        .split_once("!/")
-        .map_or((location, ""), |(repo, path)| (repo, path));
-    if repo.is_empty() || !repo.contains("://") {
-        return Err(bad("the repository is an address with a scheme"));
-    }
-    let path = path.trim_matches('/');
-    if path.split('/').any(|part| part == "..") {
-        return Err(bad("the path goes above the repository"));
-    }
-    let path = percent_encoding::percent_decode_str(path)
-        .decode_utf8()
-        .map_err(|_| bad("the path is not UTF-8"))?
-        .into_owned();
-    Ok(Place {
-        repo: repo.to_owned(),
-        path,
-        reference,
-    })
+    TreeSource::parse(uri)
+        .map_err(|why| Refusal::new(RefusalKind::RefusedPlace, format!("{}: {why}", shown(uri))))
 }
 
 fn refusal_of(uri: &str, (code, why): &(i32, String)) -> Refusal {

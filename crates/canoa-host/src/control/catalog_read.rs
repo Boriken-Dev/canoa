@@ -6,7 +6,6 @@
 //! reads that as data.
 
 use serde_json::{Value, json};
-use sha2::Digest as _;
 
 use super::{Caller, Control, NOT_FOUND, REFUSED, bad, text_param};
 use crate::store::catalogs::{self, Entry, TypeCatalogs, built_in_types, table_of};
@@ -158,8 +157,38 @@ impl Control {
         let source = entry
             .source()
             .ok_or_else(|| bad("a registry is written in the source field"))?;
-        let body = if source.contains(['@', '#']) {
-            self.read_git_registry(caller, source)?
+        // The address is canoa.cfg's, so any key may ask for it: it is the person's own choice of registry.
+        let person = entry.origin != catalogs::Origin::Default;
+        let sources = self.catalog_sources();
+        let content = sources.content();
+        let lower = source.to_ascii_lowercase();
+        let address = if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+            // Not an address that serves a registry's list: what it names is the list itself, a file of a repository, a file on
+            // this computer or whatever another scheme gives.
+            let local = if lower.starts_with("git+") {
+                let tree = crate::content::tree::TreeSource::parse(source)
+                    .map_err(|why| (REFUSED, why))?;
+                if tree.path.is_empty() {
+                    return Err((
+                        REFUSED,
+                        "A git registry names its file: add !/registry.json after the repository"
+                            .to_owned(),
+                    ));
+                }
+                super::overlays::is_local(&tree.repo).then_some(tree.repo)
+            } else {
+                crate::content::tree::file_path(source)
+                    .map(|path| path.to_string_lossy().into_owned())
+            };
+            if let Some(repo) = local
+                && !self.may_read_source(caller, &repo)
+            {
+                return Err((
+                    REFUSED,
+                    "a source on this computer must be in a folder this key may browse".to_owned(),
+                ));
+            }
+            source.to_owned()
         } else {
             use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
             let mut url = format!("{}/v0.1/servers?limit={PAGE}", source.trim_end_matches('/'));
@@ -175,81 +204,27 @@ impl Control {
                     utf8_percent_encode(search.trim(), NON_ALPHANUMERIC)
                 ));
             }
-            // The address is canoa.cfg's, so any key may ask for it: it is the person's own choice of registry.
+            url
+        };
+        let body = if lower.starts_with("https://") || lower.starts_with("http://") {
+            // The registry's own list endpoint, read with the host's client and its rules for one.
             self.registry
-                .fetch(&json!({"url": url}), None)?
+                .fetch(&json!({"url": address}), None)?
                 .get("body")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned()
+        } else {
+            // A repository is fetched into the folder this host keeps overlays in.
+            content
+                .clone()
+                .keeping_in(self.overlays.root_path())
+                .open_text(&address, person, super::registry::MAX_REGISTRY_BYTES)
+                .map_err(|refusal| (REFUSED, refusal.to_string()))?
         };
         listings::mcp_page(&body, search)
             .map(|page| page.to_value())
             .map_err(|why| (REFUSED, format!("The registry gave no list: {why}")))
-    }
-
-    /// The text of the file a git registry names, at the commit its ref names now.
-    fn read_git_registry(&self, caller: &Caller, source: &str) -> Result<String, Failure> {
-        if listings::holds_password(source) {
-            return Err((
-                REFUSED,
-                "A registry's address may not hold a password; use a credential helper".to_owned(),
-            ));
-        }
-        let canonical = if source.starts_with("git+") {
-            source.to_owned()
-        } else {
-            format!("git+{source}")
-        };
-        let Ok(crate::profile::OverlaySource::Git {
-            repo,
-            reference,
-            path,
-        }) = crate::profile::OverlaySource::parse_git(&canonical)
-        else {
-            return Err((
-                REFUSED,
-                "A git registry is <repository>@<ref>#<file>, a source git may fetch".to_owned(),
-            ));
-        };
-        if path.is_empty() {
-            return Err((REFUSED, "A git registry names its file after #".to_owned()));
-        }
-        // Kept where the catalogs are, under a name fixed by its address, so reading it again fetches only what moved.
-        let label = format!(
-            "registry-{}",
-            &data_encoding::HEXLOWER.encode(&sha2::Sha256::digest(source.as_bytes()))[..16]
-        );
-        let fetched = self.overlays.catalog_fetch(
-            &json!({"label": label, "extensions": false, "repo": repo, "ref": reference, "path": path}),
-            &|repo| self.may_read_source(caller, repo),
-        )?;
-        let commit = fetched
-            .get("commit")
-            .and_then(Value::as_str)
-            .ok_or_else(|| (REFUSED, "the fetch named no commit".to_owned()))?;
-        let read = self.overlays.catalog_read(&json!({
-            "label": label, "extensions": false, "commit": commit, "paths": [path],
-            "maxBytes": super::registry::MAX_REGISTRY_BYTES,
-        }))?;
-        let file = read
-            .get("files")
-            .and_then(|files| files.get(&path))
-            .filter(|file| file.is_object())
-            .ok_or_else(|| (REFUSED, format!("It has no file {path} at that commit")))?;
-        let data = file.get("data").and_then(Value::as_str).ok_or_else(|| {
-            (
-                REFUSED,
-                "The registry's file is larger than Canoa reads".to_owned(),
-            )
-        })?;
-        let bytes = data_encoding::BASE64.decode(data.as_bytes()).map_err(|_| {
-            (
-                REFUSED,
-                "The registry's file did not come through".to_owned(),
-            )
-        })?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// A catalog a provider other than `read` answers: a program the person named, or an extension's source.

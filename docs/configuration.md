@@ -781,8 +781,8 @@ adds one.
   off for every agent in `[agents.NAME.mcp]`, so nothing starts until you allow it.
   A team's own servers can be listed by another registry that serves the same API, added by its `https` address (or
   `http` on the loopback address), or by a git repository holding a JSON file in the API's list shape, added as
-  `<repository>@<ref>#<file>`; they are kept in `[store.mcps.catalogs]` and chosen beside the official one in Available.
-  A git list is fetched at its ref like a catalog and read as one page.
+  `git+https://host/team/lists.git!/servers.json?ref=main`; they are kept in `[store.mcps.catalogs]` and chosen beside the official one in Available.
+  A git list is fetched at its ref (the default branch with none) like a catalog and read as one page; a `file:` address of a list on this computer is read the same way.
 - **Applying a change.** The host reads {{ config_file }}'s layers again when each session of its own sources starts, so a
   change to `[overlays]`, `[profile]` or `[agents.*.mcp]` reaches the next session and ends none that is open. A file
   that no longer parses is refused and the profile stays as the last good file gave it.
@@ -803,7 +803,7 @@ word = "writing"
 
 [store.mcps.catalogs]          # a label of yours for each registry
 team = "https://registry.team.example"
-lists = "https://git.team.example/lists.git@main#servers.json"
+lists = "git+https://git.team.example/lists.git!/servers.json?ref=main"
 
 [store.mcp.files]             # where an MCP server the store installed came from
 registry = "https://registry.modelcontextprotocol.io"
@@ -1056,26 +1056,30 @@ A value that comes with an end of its own (a token that expires) is kept no long
 
 ### Skill sources
 
-Skills are looked for the way `npx skills add` looks, in their own list, `[store.skills.catalogs]`, a label of yours
-for each source written as that command takes it. In Store, Skills, Available the sources are chips; choosing one is what
+Skills are looked for in their own list, `[store.skills.catalogs]`, a label of yours for each source, written as a git
+URI: `git+https://host/owner/repo.git[!/folder][?ref=REV][&skill=NAME]`. The source follows its `ref`, a branch or a tag, and
+with none the repository's default branch, so what is read is what the repository serves now; a commit is fixed only when you
+write one. In Store, Skills, Available the sources are chips; choosing one is what
 fetches its repository (nothing is fetched by listing it), reads which skills it holds and lists them, and installing one asks first, with
 the commit that was read shown, and fetches exactly that commit.
 
-| Written | Means |
+The Add form also takes what `npx skills add` takes and writes the URI for you:
+
+| Typed | Written |
 | --- | --- |
-| `anthropics/skills` | GitHub `owner/repo` |
-| `owner/repo/skills/pdf` | a folder in it |
-| `owner/repo#dev`, `owner/repo@v1.2.3` | a branch, tag or whole commit (`@` names a skill instead when it is not a version or a commit: `owner/repo@pdf`) |
-| `https://github.com/owner/repo`, `.../tree/main/skills` | a URL, or a GitHub or GitLab tree URL |
-| `git@host:owner/repo.git`, `ssh://`, `git://`, `https://host/x.git` | any git source |
-| `/home/ana/skills`, `C:\skills`, `file:///...` | a folder on this computer |
+| `anthropics/skills` | `git+https://github.com/anthropics/skills.git` |
+| `owner/repo/skills/pdf` | the same with `!/skills/pdf` |
+| `owner/repo#dev`, `owner/repo@v1.2.3` | the same with `?ref=dev` (`@` names a skill instead when it is not a version or a commit: `owner/repo@pdf` is `&skill=pdf`) |
+| `https://github.com/owner/repo`, `.../tree/main/skills` | the repository, with the ref and folder of a tree address |
+| `git@host:owner/repo.git`, `ssh://`, `git://` | `git+ssh://...` |
+| `/home/ana/skills`, `C:\skills`, `file:///...` | `git+file:///...` |
 
 A link to one `SKILL.md`, an archive, and a site's `/.well-known/` list are not read yet: name the git repository. A source is searched
 for `SKILL.md` as `npx skills` searches: the source's own, else the folders under `skills/` and the ones agents read
 (`.claude/skills`, `.agents/skills`, ...), else any within five folders. A skill's name has to be its folder's, as the
 [Agent Skills specification](https://agentskills.io/specification) says, and one that is not is listed with why it cannot be installed.
 
-{{ name }} offers `anthropics` (`anthropics/skills`) first. It is fetched with none of your git settings, credentials or keys; a source you
+{{ name }} offers `anthropics` (`git+https://github.com/anthropics/skills.git`) first. It is fetched with none of your git settings, credentials or keys; a source you
 add is yours, so it is fetched as you would from a shell, which reads a private repository with your credentials. To remove the
 default, use Remove this source or set `anthropics = false`; giving the label a source of yours replaces it.
 
@@ -1109,12 +1113,12 @@ is dropped, and one whose repository has no `SKILL.md` for it says so. Turning t
 An extension is code the host loads to add to {{ name }}: a library that adds store types, or a [package of scripts](script_providers.md)
 that serves any kind of provider. Store, Extensions lists the extensions of
 the **extensions catalogs** you name in `[store.extensions.catalogs]`, a label of yours for each, written as a catalog is in
-`[store.overlays.catalogs]` (`<repository>@<ref>#<file>`) but a list of its own: none is offered until you add one, and a catalog of overlays is
+`[store.overlays.catalogs]` (`git+<repository>!/<file>?ref=<ref>`) but a list of its own: none is offered until you add one, and a catalog of overlays is
 never read as one of extensions. {{ name }}'s own format, described here, is not the overlay catalog's.
 
 ```toml
 [store.extensions.catalogs]
-team = "https://github.com/example/canoa-extensions.git@main#extensions.toml"
+team = "git+https://github.com/example/canoa-extensions.git!/extensions.toml?ref=main"
 ```
 
 The file is TOML in a git repository (at most 4 MiB). Its `[extensions.NAME]` tables are the entries; `name` and `description` at the top
@@ -1162,8 +1166,8 @@ provider = "team_notes_notes"
 
 | Key | Meaning |
 | --- | --- |
-| `source` | Required. A git repository wherever git reads one (a folder of this computer by its path, `file:`, `ssh`, `git@host:path`, `https` with the credentials the address holds), written `<repository>` with an optional `@<ref>` and `#<folder>` (a `git+` before it names git when the address does not end in `.git`); a folder of the catalog's own repository (`./kits/x`, `../x`), at the catalog's ref and from the catalog file's folder; or an `http` or `https` URL of one file, with any query or credentials it needs |
-| `ref` | The branch, tag or commit of a git `source` written without `@<ref>` (a branch may hold `/`). The repository's head when neither is given |
+| `source` | Required. A git repository wherever git reads one (a folder of this computer by its path, `file:`, `ssh`, `git@host:path`, `https` with the credentials the address holds), written `git+<repository>` with an optional `!/<folder>` and `?ref=<ref>`, the repository an `https://`, `ssh://` or `file://` address; a folder of the catalog's own repository (`./kits/x`, `../x`), at the catalog's ref and from the catalog file's folder; or an `http` or `https` URL of one file, with any query or credentials it needs |
+| `ref` | The branch, tag or commit of a git `source` written without `?ref=` (a branch may hold `/`). The repository's default branch when neither is given |
 | `pin` | Required with a git or relative `source`, refused with a URL: the tree digest of the folder (`sha256:` and 64 hexadecimal digits), the same digest an overlay's `pin` is |
 | `sha256` | Required with a URL, refused with a git `source`: the SHA-256 of the file, 64 hexadecimal digits |
 | `load` | The library file in the tree the host loads (a `/`-separated path of plain names). Required for a tree by this host, refused with a URL, whose file is the library |
@@ -1184,7 +1188,7 @@ settings, one anywhere else with none of them, no credential helper, ssh key or 
 | an entry that is not a table, has a key this list does not, or a value of the wrong form (`invalid-entry`) | a misspelt `pin` or `load` would otherwise be read as no pin or no file |
 | a source that is empty, holds a control character, names a scheme neither git nor the download speaks (`s3:`, `ftp:`), or a folder with an empty, `.` or `..` name (`invalid-source`) | it cannot be handed to git or the download, or names nothing |
 | a relative source that leaves the repository (`leaves-repository`) | there is nothing there to fetch |
-| a `ref` beside a relative source, a URL, or an `@<ref>` of the source's own (`ref-not-allowed`), or a `ref` git cannot be asked for (`:`, `\`, `@`, `#`, `?`, `*`, `[`, `^`, `~`, `..`, white space, a leading `-`) | the source would have two refs or none to put it on, and git would read the others as a refspec or an option |
+| a `ref` beside a relative source, a URL, or a `?ref=` of the source's own (`ref-not-allowed`), or a `ref` git cannot be asked for (`:`, `\`, `@`, `#`, `?`, `*`, `[`, `^`, `~`, `..`, white space, a leading `-`) | the source would have two refs or none to put it on, and git would read the others as a refspec or an option |
 | a `pin` or `sha256` that is not a digest (`invalid-pin`), a `pin` with a URL or a `sha256` with a git source, a `load` with a URL (`invalid-entry`), no digest (`unpinned`) | the digest is the install's integrity, not a restriction: what is fetched is checked against it before anything is kept, so an entry that gives none, or one its source cannot be checked by, has nothing to check |
 | a `needs` this host does not offer: another `kind` or `version`, or other `platforms` | the library cannot run here |
 | a tree with no `load` and no `runtime` | this host loads one library file; with no name it cannot choose |
@@ -1252,10 +1256,10 @@ a file in a git repository, TOML, JSON (or, with any other name, `overlay.cfg`'s
 source, with a summary, an icon, tags and the like for each. {{ name }} fetches it as it fetches an overlay (git objects at
 the ref named, one commit deep, never checked out, with the same limits), and reads YAML in neither. A `#path` that is
 a directory of the repository is a catalog too: each subdirectory is an overlay of that name, as `dotagents` reads a
-repository of overlays (`https://github.com/example/overlays.git@main#overlays`).
+repository of overlays (`git+https://github.com/example/overlays.git!/overlays?ref=main`).
 
 {{ name }} offers one catalog of its own, first, with nothing configured: `boriken`, Boriken Dev's overlays
-(`https://github.com/Boriken-Dev/agent-overlays.git@main#catalog.toml`). It is fetched like any catalog, by the host,
+(`git+https://github.com/Boriken-Dev/agent-overlays.git!/catalog.toml?ref=main`). It is fetched like any catalog, by the host,
 so a desktop app and a served page list the same. Yours add beside it. To remove it, use Remove on the Overlays settings page in the Store, or
 set `boriken = false` in your own {{ config_file }}: that is kept across restarts and never edits a lower layer. Giving the label
 `boriken` a source of yours replaces it, and the Overlays settings page's Add, or the Store's own offer brings it back.
@@ -1263,7 +1267,7 @@ set `boriken = false` in your own {{ config_file }}: that is kept across restart
 ```toml
 [store.overlays.catalogs]
 boriken = false   # leave out the catalog {{ name }} offers by default
-team = "https://github.com/example/overlays.git@main#catalog.toml"   # a label of yours = <repository>@<ref>#<catalog file>
+team = "git+https://github.com/example/overlays.git!/catalog.toml?ref=main"   # a label of yours = a git URI of the catalog file
 
 [store]
 catalog_max_bytes = 4194304   # a catalog file's size, 4 MiB

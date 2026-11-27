@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use coqui_aos::{OverlayTree, Settings, valid_overlay_name};
 use serde_json::{Value, json};
 
+use crate::content::tree::{TreeSource, aos_to_uri};
 use crate::control::Overlays;
 use crate::profile::OverlaySource;
 
@@ -91,7 +92,7 @@ pub(crate) type Row = Result<CatalogSource, (String, String)>;
 /// replaces it. canoa.cfg's reader in the app holds the same pair.
 pub(crate) const DEFAULT_CATALOG_LABEL: &str = "boriken";
 pub(crate) const DEFAULT_CATALOG_SPEC: &str =
-    "https://github.com/Boriken-Dev/agent-overlays.git@main#catalog.toml";
+    "git+https://github.com/Boriken-Dev/agent-overlays.git!/catalog.toml?ref=main";
 
 /// The catalogs in effect: the default one, unless the table names its label, then the table's own rows.
 pub(crate) fn catalog_rows(section: &Value) -> Vec<Row> {
@@ -148,33 +149,27 @@ fn parse_table(section: &Value, extensions: bool) -> Vec<Row> {
                 });
             }
             let spec = entry.source().ok_or_else(|| {
-                problem("It is not a git source, <repository>@<ref>#<catalog file>")
+                problem("It names no source: write git+https://host/owner/repo.git!/catalog.toml")
             })?;
-            let canonical = if spec.starts_with("git+") {
-                spec.to_owned()
-            } else {
-                format!("git+{spec}")
-            };
-            match OverlaySource::parse_git(&canonical) {
-                Ok(OverlaySource::Git {
-                    repo,
-                    reference,
-                    path,
-                }) => Ok(CatalogSource {
-                    label: entry.label.clone(),
-                    spec: spec.to_owned(),
-                    repo,
-                    reference,
-                    path,
-                    extensions,
-                    provider: entry.provider.clone(),
-                    generator: None,
-                    fields: entry.fields.clone(),
-                }),
-                _ => Err(problem(
-                    "It is not a git source, <repository>@<ref>#<catalog file>",
-                )),
+            let tree = TreeSource::parse(spec).map_err(|why| problem(&why))?;
+            if tree.path.is_empty() {
+                return Err(problem(
+                    "It names no catalog file: add !/catalog.toml after the repository",
+                ));
             }
+            Ok(CatalogSource {
+                label: entry.label.clone(),
+                spec: spec.to_owned(),
+                repo: tree.repo,
+                reference: tree
+                    .reference
+                    .unwrap_or_else(|| crate::control::HEAD.to_owned()),
+                path: tree.path,
+                extensions,
+                provider: entry.provider.clone(),
+                generator: None,
+                fields: entry.fields.clone(),
+            })
         })
         .collect()
 }
@@ -802,13 +797,22 @@ impl StoreIndex {
                         } else {
                             format!("{}/{entry_name}", source.path)
                         };
+                        // The same source as the content kind reads it, which the Store resolves and pins by.
+                        let uri = aos_to_uri(&OverlaySource::Git {
+                            repo: source.repo.clone(),
+                            reference: source.reference.clone(),
+                            path: folder.clone(),
+                        })
+                        .ok();
                         listed.push(Listed {
                         kind: "overlay",
                         name: entry_name,
                         here: Some(folder.clone()),
                         base: Some(folder.clone()),
-                        shown: format!("{}@{}#{folder}", source.repo, source.reference),
-                        origin: json!({"kind": "git", "location": source.repo, "ref": source.reference, "path": folder}),
+                        shown: uri.clone().unwrap_or_else(|| {
+                            format!("{}@{}#{folder}", source.repo, source.reference)
+                        }),
+                        origin: json!({"kind": "git", "location": source.repo, "ref": source.reference, "path": folder, "uri": uri}),
                         pin: None,
                         description: None,
                         about: None,

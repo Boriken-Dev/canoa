@@ -101,7 +101,7 @@ fn host(scratch: Scratch, repo: &Path) -> Hosted {
                 return kept;
             }
             format!(
-                "[store.extensions.catalogs]\nteam = \"{catalog}@main#extensions.toml\"\n\n{}",
+                "[store.extensions.catalogs]\nteam = \"git+{catalog}!/extensions.toml?ref=main\"\n\n{}",
                 entry("fixture", "")
             )
         },

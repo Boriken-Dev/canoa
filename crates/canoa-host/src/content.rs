@@ -20,6 +20,7 @@ mod file;
 mod git;
 mod https;
 mod reading;
+pub(crate) mod tree;
 
 use std::path::Path;
 use std::sync::Arc;

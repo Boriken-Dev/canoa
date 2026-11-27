@@ -32,8 +32,6 @@ pub(super) struct NamedSource {
     pub(super) repo: String,
     pub(super) reference: String,
     pub(super) path: String,
-    /// The request names no ref, so the repository's head is meant.
-    pub(super) headless: bool,
     pub(super) trust: Trust,
 }
 
@@ -192,15 +190,7 @@ impl Overlays {
             Some(Value::Bool(true)) => Trust::Own,
             Some(_) => return Err(bad("own is true or false")),
         };
-        let headless = matches!(params.get("ref"), None | Some(Value::Null));
-        let named = if headless {
-            let mut with = params.clone();
-            with["ref"] = Value::String("HEAD".into());
-            git_source(&with)?
-        } else {
-            git_source(params)?
-        };
-        let (repo, reference, path, _spec) = named;
+        let (repo, reference, path, _spec) = git_source(params)?;
         if is_local(&repo) && !local(&repo) {
             return Err(refused(
                 "a source on this computer must be in a folder this key may browse",
@@ -210,7 +200,6 @@ impl Overlays {
             repo,
             reference,
             path,
-            headless,
             trust,
         })
     }
@@ -259,11 +248,7 @@ impl Overlays {
             None,
             1024 * 1024,
         )?;
-        if named.headless {
-            self.fetch_head(named.trust, cache, &named.repo)
-        } else {
-            self.fetch(named.trust, cache, &named.repo, &named.reference)
-        }
+        self.fetch(named.trust, cache, &named.repo, &named.reference)
     }
 
     fn fetch_skill_files(&self, cache: &Path, named: &NamedSource) -> Outcome {

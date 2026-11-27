@@ -100,7 +100,7 @@ fn a_catalog_is_replaced_added_turned_off_and_taken_out_through_the_host_and_the
         &Caller::Owner,
         "overlays",
         "Boriken",
-        json!("https://example.org/b.git@main#c.toml"),
+        json!("git+https://example.org/b.git!/c.toml?ref=main"),
     );
     let shown = row(&replaced, "boriken");
     assert_eq!(shown["origin"], "replaced", "{replaced}");
@@ -117,7 +117,7 @@ fn a_catalog_is_replaced_added_turned_off_and_taken_out_through_the_host_and_the
         &Caller::Owner,
         "overlays",
         "team",
-        json!({"provider": "read", "source": "https://example.org/t.git@main#c.toml", "pin": "abc", "ttl": 60}),
+        json!({"provider": "read", "source": "git+https://example.org/t.git!/c.toml?ref=main", "pin": "abc", "ttl": 60}),
     );
     let team = row(&added, "team");
     assert_eq!(team["origin"], "added");

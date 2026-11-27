@@ -1,0 +1,33 @@
+{
+  "aos": [
+    {"repo": "https://github.com/example/overlays.git", "ref": "main", "path": "", "uri": "git+https://github.com/example/overlays.git?ref=main"},
+    {"repo": "https://github.com/example/overlays.git", "ref": "main", "path": "overlays/team", "uri": "git+https://github.com/example/overlays.git!/overlays/team?ref=main"},
+    {"repo": "git@github.com:example/overlays.git", "ref": "v1.2.0", "path": "kits/x y", "uri": "git+ssh://git@github.com/example/overlays.git!/kits/x%20y?ref=v1.2.0"},
+    {"repo": "ssh://git@example.org/team/overlays.git", "ref": "feature/x", "path": "", "uri": "git+ssh://git@example.org/team/overlays.git?ref=feature/x"},
+    {"repo": "file:///srv/repos/overlays.git", "ref": "main", "path": "a", "uri": "git+file:///srv/repos/overlays.git!/a?ref=main"},
+    {"repo": "/srv/repos/overlays.git", "ref": "main", "path": "", "uri": "git+file:///srv/repos/overlays.git?ref=main"},
+    {"repo": "C:/repos/overlays", "ref": "main", "path": "", "uri": "git+file:///C:/repos/overlays?ref=main"},
+    {"repo": "https://github.com/example/overlays.git", "ref": "0123456789abcdef0123456789abcdef01234567", "path": "", "uri": "git+https://github.com/example/overlays.git?ref=0123456789abcdef0123456789abcdef01234567"}
+  ],
+  "aos_refused": [
+    {"repo": "./overlays", "ref": "main", "path": ""},
+    {"repo": "overlays.git", "ref": "main", "path": ""}
+  ],
+  "parse": [
+    {"uri": "git+https://github.com/o/r.git", "repo": "https://github.com/o/r.git", "ref": null, "path": ""},
+    {"uri": "git+https://github.com/o/r.git!/skills/pdf?ref=main", "repo": "https://github.com/o/r.git", "ref": "main", "path": "skills/pdf"},
+    {"uri": "git+https://github.com/o/r.git!/a%20b/?ref=v1&skill=x", "repo": "https://github.com/o/r.git", "ref": "v1", "path": "a b"},
+    {"uri": "GIT+ssh://git@host:2222/o/r.git", "repo": "ssh://git@host:2222/o/r.git", "ref": null, "path": ""},
+    {"uri": "git+file:///srv/r.git!/f?ref=feature/x", "repo": "file:///srv/r.git", "ref": "feature/x", "path": "f"}
+  ],
+  "refused": [
+    "https://github.com/o/r.git",
+    "git+https://user:secret@host/r.git",
+    "git+https://host/r.git!/../x",
+    "git+ftp://host/r.git",
+    "git+https://host/r.git?ref=-x",
+    "git+https://host/r.git?ref=a..b",
+    "git+https://host/r .git",
+    "git+host/r.git"
+  ]
+}

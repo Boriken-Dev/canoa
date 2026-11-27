@@ -5,10 +5,10 @@ use super::*;
 #[test]
 fn a_string_is_read_by_the_read_provider_and_a_table_names_its_provider_and_fields() {
     let table = json!({
-        "plain": "https://example.org/o.git@main#catalog.toml",
-        "full": {"provider": "read", "source": "https://example.org/p.git@main#c.toml"},
+        "plain": "git+https://example.org/o.git!/catalog.toml?ref=main",
+        "full": {"provider": "read", "source": "git+https://example.org/p.git!/c.toml?ref=main"},
         "made": {"provider": "command", "command": ["gen", "--all"], "timeout": 5},
-        "bare": {"source": "https://example.org/b.git@main#c.toml"},
+        "bare": {"source": "git+https://example.org/b.git!/c.toml?ref=main"},
         "off": false,
     });
     let parsed = read(&table);
@@ -25,7 +25,7 @@ fn a_string_is_read_by_the_read_provider_and_a_table_names_its_provider_and_fiel
     assert_eq!(entries[3].provider, READ, "a table naming none is read");
     assert_eq!(
         entries[0].source(),
-        Some("https://example.org/o.git@main#catalog.toml")
+        Some("git+https://example.org/o.git!/catalog.toml?ref=main")
     );
     assert_eq!(entries[2].provider, "command");
     assert_eq!(entries[2].fields["command"], json!(["gen", "--all"]));
@@ -36,12 +36,12 @@ fn a_string_is_read_by_the_read_provider_and_a_table_names_its_provider_and_fiel
 #[test]
 fn what_is_no_catalog_says_why_and_the_others_stay() {
     let table = json!({
-        "my catalog": "https://example.org/o.git@main#c.toml",
-        "Team": "https://example.org/t.git@main#c.toml",
-        "team": "https://example.org/u.git@main#c.toml",
+        "my catalog": "git+https://example.org/o.git!/c.toml?ref=main",
+        "Team": "git+https://example.org/t.git!/c.toml?ref=main",
+        "team": "git+https://example.org/u.git!/c.toml?ref=main",
         "number": 3,
         "odd": {"provider": 7},
-        "good": "https://example.org/g.git@main#c.toml",
+        "good": "git+https://example.org/g.git!/c.toml?ref=main",
     });
     let parsed = read(&table);
     let bad: Vec<&str> = parsed
@@ -63,13 +63,13 @@ fn what_is_no_catalog_says_why_and_the_others_stay() {
 fn only_a_source_the_file_does_not_already_hold_counts_as_new() {
     let now = json!({"overlays": {"catalogs": {
         "made": {"provider": "command", "command": ["gen"]},
-        "plain": "https://example.org/o.git@main#c.toml",
+        "plain": "git+https://example.org/o.git!/c.toml?ref=main",
     }}});
     // The same table written back, with a plain catalog added: nothing new runs.
     let same = json!({"overlays": {"catalogs": {
         "made": {"provider": "command", "command": ["gen"]},
-        "plain": "https://example.org/o.git@main#c.toml",
-        "more": {"provider": "read", "source": "https://example.org/m.git@main#c.toml"},
+        "plain": "git+https://example.org/o.git!/c.toml?ref=main",
+        "more": {"provider": "read", "source": "git+https://example.org/m.git!/c.toml?ref=main"},
         "text": "owner/repo",
     }}, "skills": {"catalogs": {"mine": "owner/repo"}}, "contents_ttl_seconds": 5});
     assert!(!names_new_source(&now, &same));
@@ -84,10 +84,10 @@ fn only_a_source_the_file_does_not_already_hold_counts_as_new() {
 #[test]
 fn each_type_reads_its_own_table_so_a_catalog_of_one_is_never_another_types() {
     let store = json!({
-        "overlays": {"catalogs": {"team": "https://example.org/o.git@main#c.toml"}},
+        "overlays": {"catalogs": {"team": "git+https://example.org/o.git!/c.toml?ref=main"}},
         "skills": {"catalogs": {"mine": "owner/repo"}},
         "mcps": {"catalogs": {"corp": "https://registry.example/"}},
-        "extensions": {"catalogs": {"ext": "https://example.org/e.git@main#extensions.toml"}},
+        "extensions": {"catalogs": {"ext": "git+https://example.org/e.git!/extensions.toml?ref=main"}},
     });
     let labels = |kind: &str| -> Vec<String> {
         read(table_of(&store, kind))
@@ -118,7 +118,7 @@ fn a_default_catalog_is_listed_first_until_its_label_is_named_or_turned_off() {
     };
     assert_eq!(labels(json!(null)), ["boriken"]);
     assert_eq!(
-        labels(json!({"mine": "https://example.org/m.git@main#c.toml"})),
+        labels(json!({"mine": "git+https://example.org/m.git!/c.toml?ref=main"})),
         ["boriken", "mine"]
     );
     assert_eq!(
@@ -127,7 +127,7 @@ fn a_default_catalog_is_listed_first_until_its_label_is_named_or_turned_off() {
         "a default turned off is still listed, off"
     );
     assert_eq!(
-        labels(json!({"boriken": "https://example.org/b.git@main#c.toml"})),
+        labels(json!({"boriken": "git+https://example.org/b.git!/c.toml?ref=main"})),
         ["boriken"]
     );
 

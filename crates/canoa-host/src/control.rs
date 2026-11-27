@@ -36,7 +36,9 @@ use grants::allow;
 pub(crate) use import::{Homes, IMPORT_KEY};
 use ledger::private_file;
 pub(crate) use moves::Moves;
-pub(crate) use overlays::{Fetched, GitNode, OverlayLimits, Overlays, Trust, valid_skill_name};
+pub(crate) use overlays::{
+    Fetched, GitNode, HEAD, OverlayLimits, Overlays, Trust, valid_skill_name,
+};
 pub(crate) use registry::Registry;
 use routes::whole_machine;
 use serde_json::{Value, json};

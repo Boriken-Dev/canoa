@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use coqui_aos::valid_relative_path;
 
+use crate::content::tree::TreeSource;
 use crate::control::valid_skill_name;
 
 /// The most skills one listing carries.
@@ -17,9 +18,9 @@ pub(crate) const MAX_SERVERS: usize = 2000;
 /// The most characters of a description a listing carries.
 const MAX_DESCRIPTION: usize = 1024;
 
-/// A place that holds skills, as a person writes it for `npx skills add`: `owner/repo`, optionally with a folder, a `github:` or
-/// `gitlab:` prefix, a GitHub or GitLab tree address, a git address, or a folder on this computer; `#ref` or `@v1.2.3` pins a
-/// branch, tag or commit, and `@name` asks for the one skill of that name.
+/// A place that holds skills: a git repository at a branch, a tag or a commit, and the folder to look in,
+/// `git+https://host/owner/repo.git[!/folder][?ref=REV]`. With no `ref` it is the repository's default branch, so what is read is
+/// what the repository serves now. `?skill=NAME` asks for the one skill of that name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SkillSpec {
     /// What was written, trimmed.
@@ -43,72 +44,6 @@ fn word(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-fn is_version(text: &str) -> bool {
-    let body = text.strip_prefix('v').unwrap_or(text);
-    let (numbers, tail) = body
-        .find(['-', '+'])
-        .map_or((body, ""), |at| body.split_at(at));
-    !numbers.is_empty()
-        && numbers
-            .split('.')
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-        && tail
-            .chars()
-            .skip(1)
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-'))
-}
-
-fn is_commit(text: &str) -> bool {
-    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-fn is_folder(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    text.starts_with(['/', '\\'])
-        || text.starts_with("./")
-        || text.starts_with("../")
-        || (bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && matches!(bytes[2], b'\\' | b'/'))
-        || text.to_ascii_lowercase().starts_with("file://")
-}
-
-/// Whether `text` starts like `user@host:`, the address form scp takes.
-fn scp_like(text: &str) -> bool {
-    let name = |part: &str| {
-        !part.is_empty()
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-    };
-    text.split_once('@').is_some_and(|(user, rest)| {
-        name(user) && rest.split_once(':').is_some_and(|(host, _)| name(host))
-    })
-}
-
-/// Where an `@` that starts a pin or a skill name may be: after the last `/`, or the last `:` of an scp-like address.
-fn suffix_at(text: &str) -> Option<usize> {
-    let from = text
-        .rfind('/')
-        .into_iter()
-        .chain(text.rfind(':'))
-        .max()
-        .map_or(0, |at| at + 1);
-    text[from..].find('@').map(|at| at + from)
-}
-
-/// Whether a location carries a password: `scheme://user:password@host`.
-pub(crate) fn holds_password(location: &str) -> bool {
-    let Some((_, rest)) = location.split_once("://") else {
-        return false;
-    };
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    rest[..end]
-        .rsplit_once('@')
-        .is_some_and(|(user, _)| user.contains(':'))
-}
-
 fn good_path(path: &str) -> bool {
     !path.contains('\\')
         && path.split('/').all(|part| {
@@ -121,159 +56,30 @@ impl SkillSpec {
     pub(crate) fn parse(text: &str) -> Result<Self, String> {
         let spec = text.trim();
         if spec.is_empty() {
-            return Err("Name a source: owner/repo, a git URL or a folder".to_owned());
-        }
-        if spec.chars().any(char::is_control) {
-            return Err("A source is one line of text".to_owned());
-        }
-        if holds_password(spec) {
             return Err(
-                "A source with a password in it is not kept: use a credential helper".to_owned(),
+                "Name a source: git+https://host/owner/repo.git[!/folder][?ref=REV]".to_owned(),
             );
         }
-        let lower = spec.to_ascii_lowercase();
-        if lower.contains("/.well-known/") {
-            return Err("A site that lists its skills at /.well-known is not supported yet: name its git repository".to_owned());
-        }
-        let archive = [".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2", ".tar.xz"]
-            .iter()
-            .any(|ext| lower.ends_with(ext));
-        if (lower.starts_with("http://") || lower.starts_with("https://"))
-            && (lower.ends_with("/skill.md") || archive)
-        {
-            return Err("A link to one SKILL.md or an archive is not supported: name the git repository that holds it".to_owned());
-        }
-        if is_folder(spec) {
-            return Ok(Self {
-                spec: spec.to_owned(),
-                repo: spec.to_owned(),
-                reference: None,
-                path: String::new(),
-                only: None,
-            });
-        }
-        let mut rest = spec;
-        let mut host = "github.com";
-        for (known, site) in [("github:", "github.com"), ("gitlab:", "gitlab.com")] {
-            if rest.to_ascii_lowercase().starts_with(known) {
-                host = site;
-                rest = &rest[known.len()..];
-            }
-        }
-        let prefixed = host != "github.com" || spec.len() != rest.len();
-        let is_url =
-            !prefixed && (rest.contains("://") || rest.starts_with("git+") || scp_like(rest));
-        let mut reference: Option<String> = None;
-        let mut only: Option<String> = None;
-        let mut rest = rest.to_owned();
-        if let Some(hash) = rest.rfind('#') {
-            let mut after = rest[hash + 1..].to_owned();
-            rest.truncate(hash);
-            if after.is_empty() {
-                return Err("Nothing follows the #: name a branch, a tag or a commit".to_owned());
-            }
-            if let Some(at) = suffix_at(&after) {
-                only = Some(after[at + 1..].to_owned());
-                after.truncate(at);
-            }
-            reference = Some(after);
-        } else if let Some(at) = suffix_at(&rest) {
-            let tail = rest[at + 1..].to_owned();
-            rest.truncate(at);
-            if is_version(&tail) || is_commit(&tail) {
-                reference = Some(tail);
-            } else {
-                only = Some(tail);
-            }
-        }
+        let only = canoa::content::query_param(spec, "skill")
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
         if only.as_deref().is_some_and(|name| !word(name)) {
             return Err(
-                "A skill named after @ is a skill name: letters, digits, - _ and .".to_owned(),
+                "A skill named by skill= is a skill name: letters, digits, - _ and .".to_owned(),
             );
         }
-        if reference.as_deref().is_some_and(|name| {
-            name.is_empty() || name.starts_with('-') || name.contains("..") || name.contains(' ')
-        }) {
-            return Err("That is not a branch, tag or commit".to_owned());
-        }
-        let mut path = String::new();
-        let repo = if is_url {
-            let mut repo = rest.strip_prefix("git+").unwrap_or(&rest).to_owned();
-            if let Some((bare, tree_ref, tree_path)) = tree_address(&repo) {
-                repo = bare;
-                reference.get_or_insert(tree_ref);
-                path = tree_path;
-            }
-            let schemes = ["https://", "http://", "ssh://", "git://", "file://"];
-            if !(schemes.iter().any(|scheme| repo.starts_with(scheme)) || scp_like(&repo)) {
-                return Err("A source git may fetch starts with https://, ssh://, git://, file:// or user@host:".to_owned());
-            }
-            repo
-        } else {
-            let parts: Vec<&str> = rest.split('/').collect();
-            let bare = |part: &str| part.strip_suffix(".git").unwrap_or(part).to_owned();
-            if parts.len() < 2 || !word(parts[0]) || !word(&bare(parts[1])) {
-                return Err(
-                    "Write a source as owner/repo, a git URL, or a folder on this computer"
-                        .to_owned(),
-                );
-            }
-            path = parts[2..].join("/");
-            format!("https://{host}/{}/{}.git", parts[0], bare(parts[1]))
-        };
-        let path = path.trim_end_matches('/').to_owned();
-        if !path.is_empty() && !good_path(&path) {
-            return Err("A folder in a source is a relative path with no .. in it".to_owned());
-        }
-        if repo.len() > 2048 {
+        let tree = TreeSource::parse(spec)?;
+        if tree.repo.len() > 2048 {
             return Err("That source is too long".to_owned());
         }
         Ok(Self {
             spec: spec.to_owned(),
-            repo,
-            reference,
-            path,
+            repo: tree.repo,
+            reference: tree.reference,
+            path: tree.path,
             only,
         })
     }
-}
-
-/// `https://github.com/owner/repo/tree/ref/folder`, or the same on GitLab (with `/-/tree/`): the repository, the ref and the
-/// folder, when `repo` is one.
-fn tree_address(repo: &str) -> Option<(String, String, String)> {
-    let rest = ["https://github.com/", "https://gitlab.com/"]
-        .iter()
-        .find_map(|site| repo.strip_prefix(site).map(|rest| (*site, rest)))?;
-    let (site, rest) = rest;
-    let parts: Vec<&str> = rest.split('/').collect();
-    let owner = *parts.first()?;
-    let name = *parts.get(1)?;
-    if owner.is_empty() || name.is_empty() {
-        return None;
-    }
-    let mut at = 2;
-    if parts.get(at) == Some(&"-") {
-        at += 1;
-    }
-    if parts.get(at) != Some(&"tree") {
-        return None;
-    }
-    let reference = *parts.get(at + 1)?;
-    if reference.is_empty() {
-        return None;
-    }
-    let path = parts[at + 2..].join("/");
-    if parts.len() > at + 2 && path.is_empty() {
-        return None;
-    }
-    Some((
-        format!(
-            "{site}{owner}/{}",
-            name.strip_suffix(".git").unwrap_or(name)
-        ),
-        reference.to_owned(),
-        path,
-    ))
 }
 
 /// One skill a listing names.
@@ -320,7 +126,7 @@ pub(crate) struct SkillListing {
 }
 
 /// Reads a skills listing: a JSON object with a `skills` list, each entry `{"name", "description"?, "source", "path"?, "ref"?}`.
-/// `source` is where the skill is, written as a skills source is (`owner/repo`, a git address, a folder); `path` is the skill's
+/// `source` is where the skill is, written as a skills source is (`git+https://host/owner/repo.git`); `path` is the skill's
 /// folder from that repository's root, when the source does not already name it; `ref` pins a branch, tag or commit. An entry
 /// with no name or source is left out and counted, as is a second of a name; one whose name or source is not valid is listed
 /// with the reason it cannot be installed.

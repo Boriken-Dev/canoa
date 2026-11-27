@@ -163,7 +163,7 @@ fn a_key_needs_the_grant_and_reads_only_listed_registries() {
 
 #[test]
 fn the_bases_a_key_may_read_are_the_official_one_and_the_http_ones_listed() {
-    let store = json!({"mcps": {"catalogs": {"a": "https://a.example/", "git": "https://git.example/r.git@main#list.json", "b": "https://b.example/x"}}});
+    let store = json!({"mcps": {"catalogs": {"a": "https://a.example/", "git": "git+https://git.example/r.git!/list.json?ref=main", "b": "https://b.example/x"}}});
     let bases = listed_bases(&store);
     assert_eq!(bases.len(), 3, "{bases:?}");
     assert!(same_base(

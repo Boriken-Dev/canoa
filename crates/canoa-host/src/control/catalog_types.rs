@@ -124,9 +124,25 @@ fn answer_for(
             .collect::<Vec<_>>(),
         "sources": offered,
         "generators": generators,
+        "schemes": readable_schemes(kind, sources),
     });
     if kind.id == "skills" {
         row["skills_search"] = json!(crate::control::skill_search::DEFAULT_BASE);
     }
     row
+}
+
+/// The URI schemes a source of `kind` may be written in: the ones this host serves now (a provider turned off offers none) that
+/// the type reads. Overlays, skills and extensions are read out of a git repository; any other type reads a document from any
+/// scheme.
+fn readable_schemes(kind: &TypeCatalogs, sources: &crate::store::sources::Sources) -> Vec<Value> {
+    let trees = matches!(kind.id.as_str(), "overlays" | "skills" | "extensions");
+    sources
+        .content()
+        .schemes()
+        .into_iter()
+        .filter(|row| row.on)
+        .filter(|row| !trees || crate::content::tree::GIT_SCHEMES.contains(&row.scheme.as_str()))
+        .map(|row| json!({"scheme": row.scheme, "grammar": row.grammar, "title": row.title}))
+        .collect()
 }

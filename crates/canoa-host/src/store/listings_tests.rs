@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{SkillSpec, holds_password, mcp_page, skills_listing};
+use super::{SkillSpec, mcp_page, skills_listing};
 
 const COMMIT: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
@@ -13,125 +13,66 @@ fn refused(text: &str) -> String {
 }
 
 #[test]
-fn a_skills_source_is_written_the_way_npx_skills_takes_it() {
-    let anthropic = "https://github.com/anthropics/skills.git";
-    let source = parse("anthropics/skills");
+fn a_skills_source_is_a_git_address_at_a_ref_a_folder_and_perhaps_one_skill() {
+    let source = parse("git+https://github.com/anthropics/skills.git");
     assert_eq!(
         (&*source.repo, source.reference, &*source.path, source.only),
-        (anthropic, None, "", None)
+        ("https://github.com/anthropics/skills.git", None, "", None),
+        "no ref follows the default branch"
     );
-    let source = parse("owner/repo/skills/pdf");
-    assert_eq!(
-        (&*source.repo, &*source.path),
-        ("https://github.com/owner/repo.git", "skills/pdf")
-    );
-    assert_eq!(parse("owner/repo#dev").reference.as_deref(), Some("dev"));
-    assert_eq!(
-        parse("owner/repo@v1.2.3").reference.as_deref(),
-        Some("v1.2.3")
-    );
-    let named = parse("owner/repo@pdf");
-    assert_eq!(
-        (named.reference, named.only.as_deref()),
-        (None, Some("pdf"))
-    );
-    assert_eq!(
-        parse(&format!("owner/repo@{COMMIT}")).reference.as_deref(),
-        Some(COMMIT)
-    );
-    assert_eq!(
-        parse("github:owner/repo").repo,
-        "https://github.com/owner/repo.git"
-    );
-    assert_eq!(
-        parse("gitlab:owner/repo").repo,
-        "https://gitlab.com/owner/repo.git"
-    );
-}
-
-#[test]
-fn an_address_a_tree_address_and_a_folder_are_sources_too() {
-    let source = parse("https://github.com/o/r/tree/main/skills/pdf");
+    let source = parse("git+https://github.com/o/r.git!/skills/pdf?ref=main");
     assert_eq!(
         (&*source.repo, source.reference.as_deref(), &*source.path),
-        ("https://github.com/o/r", Some("main"), "skills/pdf")
+        ("https://github.com/o/r.git", Some("main"), "skills/pdf")
     );
-    let source = parse("https://gitlab.com/o/r/-/tree/v1.0.0");
+    let source = parse("git+https://example.test/team/skills.git?ref=v2.0.0");
+    assert_eq!(source.reference.as_deref(), Some("v2.0.0"));
+    let source = parse(&format!("git+https://example.test/s.git?ref={COMMIT}"));
+    assert_eq!(source.reference.as_deref(), Some(COMMIT));
+    let source = parse("git+https://example.test/team/skills.git?ref=release&skill=pdf");
     assert_eq!(
-        (&*source.repo, source.reference.as_deref(), &*source.path),
-        ("https://gitlab.com/o/r", Some("v1.0.0"), "")
+        (source.reference.as_deref(), source.only.as_deref()),
+        (Some("release"), Some("pdf"))
     );
-    let source = parse("https://example.test/team/skills.git@v2.0.0");
+    let source = parse("git+ssh://git@example.org:2222/o/r.git");
+    assert_eq!(source.repo, "ssh://git@example.org:2222/o/r.git");
+    let source = parse("git+file:///home/ana/skills");
     assert_eq!(
-        (&*source.repo, source.reference.as_deref()),
-        ("https://example.test/team/skills.git", Some("v2.0.0"))
+        (&*source.repo, source.reference, &*source.path),
+        ("file:///home/ana/skills", None, "")
     );
-    let source = parse("git+https://example.test/team/skills.git#release");
-    assert_eq!(
-        (&*source.repo, source.reference.as_deref()),
-        ("https://example.test/team/skills.git", Some("release"))
-    );
-    let source = parse("git@github.com:o/r.git@pdf");
-    assert_eq!(
-        (&*source.repo, source.only.as_deref()),
-        ("git@github.com:o/r.git", Some("pdf"))
-    );
-    assert_eq!(
-        parse("https://example.test:8443/o/r.git").repo,
-        "https://example.test:8443/o/r.git"
-    );
-    for folder in [
-        "/home/ana/skills",
-        "./skills",
-        "../skills",
-        r"C:\skills",
-        "C:/skills",
-        "file:///home/ana/skills",
-    ] {
-        let source = parse(folder);
-        assert_eq!(
-            (&*source.repo, source.reference, &*source.path),
-            (folder, None, ""),
-            "{folder}"
-        );
-    }
 }
 
 #[test]
 fn what_cannot_be_a_source_is_refused_with_the_reason() {
     for (text, why) in [
         ("", "Name a source"),
-        ("owner", "owner/repo"),
-        ("owner/repo/../x", ".."),
-        ("owner/repo#", "Nothing follows"),
-        ("owner/repo@a b", "skill name"),
-        ("https://user:secret@example.test/o/r.git", "password"),
-        ("https://example.test/o/SKILL.md", "SKILL.md"),
-        ("https://example.test/o/skills.tar.gz", "archive"),
-        (
-            "https://skills.example.test/.well-known/agent-skills/index.json",
-            "well-known",
-        ),
-        ("two\nlines", "one line"),
+        ("anthropics/skills", "not a git address"),
+        ("https://github.com/o/r.git", "not a git address"),
+        ("git+https://github.com/o/r.git!/../x", ".."),
+        ("git+https://example.test/o/r.git?skill=a b", "skill name"),
+        ("git+https://example.test/o/r.git?skill=-x", "skill name"),
+        ("git+https://user:secret@example.test/o/r.git", "password"),
+        ("git+https://example.test/o/r.git?ref=-x", "ref"),
+        ("git+example.test/o/r.git", "starting https"),
+        ("two\nlines", "not a git address"),
     ] {
         assert!(refused(text).contains(why), "{text:?}: {}", refused(text));
     }
-    assert!(holds_password("ssh://u:p@host/x"));
-    assert!(!holds_password("ssh://git@host/x"));
 }
 
 #[test]
 fn a_skills_listing_names_each_skill_and_the_source_that_holds_it() {
     let text = json!({"skills": [
-        {"name": "pdf", "description": "Fill forms.", "source": "anthropics/skills", "path": "skills/pdf"},
-        {"name": "lint", "source": "owner/repo/tools/lint@v2.0.0"},
-        {"name": "PDF", "source": "owner/other"},
-        {"description": "no name", "source": "owner/repo"},
+        {"name": "pdf", "description": "Fill forms.", "source": "git+https://github.com/anthropics/skills.git", "path": "skills/pdf"},
+        {"name": "lint", "source": "git+https://github.com/owner/repo.git!/tools/lint?ref=v2.0.0"},
+        {"name": "PDF", "source": "git+https://github.com/owner/other.git"},
+        {"description": "no name", "source": "git+https://github.com/o/r.git"},
         {"name": "nosource"},
-        {"name": "bad name!", "source": "owner/repo"},
+        {"name": "bad name!", "source": "git+https://github.com/o/r.git"},
         {"name": "far", "source": "owner"},
-        {"name": "up", "source": "owner/repo", "path": "../x"},
-        {"name": "pinned", "source": "owner/repo", "ref": "-bad"},
+        {"name": "up", "source": "git+https://github.com/o/r.git", "path": "../x"},
+        {"name": "pinned", "source": "git+https://github.com/o/r.git", "ref": "-bad"},
         "not an entry",
     ]})
     .to_string();
@@ -145,7 +86,7 @@ fn a_skills_listing_names_each_skill_and_the_source_that_holds_it() {
     };
     let pdf = by_name("pdf");
     assert_eq!(pdf.description, "Fill forms.");
-    assert_eq!(pdf.source, "anthropics/skills");
+    assert_eq!(pdf.source, "git+https://github.com/anthropics/skills.git");
     assert_eq!(pdf.path, "skills/pdf");
     assert_eq!(pdf.problem, None);
     let lint = by_name("lint");
@@ -159,7 +100,10 @@ fn a_skills_listing_names_each_skill_and_the_source_that_holds_it() {
     assert_eq!(listing.skipped, 4);
     assert_eq!(listing.skills.len(), 6);
     assert!(!listing.truncated);
-    assert_eq!(pdf.to_value()["source"], "anthropics/skills");
+    assert_eq!(
+        pdf.to_value()["source"],
+        "git+https://github.com/anthropics/skills.git"
+    );
     assert!(pdf.to_value().get("problem").is_none());
     assert!(by_name("far").to_value()["problem"].is_string());
 
@@ -171,7 +115,7 @@ fn a_skills_listing_names_each_skill_and_the_source_that_holds_it() {
 #[test]
 fn a_listing_is_cut_at_the_most_skills_one_lists() {
     let skills: Vec<_> = (0..super::MAX_SKILLS + 5)
-        .map(|n| json!({"name": format!("s{n}"), "source": "o/r"}))
+        .map(|n| json!({"name": format!("s{n}"), "source": "git+https://github.com/o/r.git"}))
         .collect();
     let listing = skills_listing(&json!({"skills": skills}).to_string()).expect("listing");
     assert_eq!(listing.skills.len(), super::MAX_SKILLS);

@@ -80,7 +80,9 @@ impl Rig {
     }
 
     fn rows(&self) -> Vec<crate::store::index::Row> {
-        parse_sources(&json!({"team": format!("{}@main#catalog.toml", url(&self.upstream))}))
+        parse_sources(
+            &json!({"team": format!("git+{}!/catalog.toml?ref=main", url(&self.upstream))}),
+        )
     }
 
     fn index(&self, ttl: Duration) -> Arc<StoreIndex> {
@@ -169,9 +171,9 @@ fn the_first_call_indexes_and_a_second_within_the_ttl_runs_no_git() {
         json!({"kind": "git", "location": url(&rig.upstream), "ref": "main", "path": "overlays/alpha"})
     );
     assert!(
-        alpha["source"]
-            .as_str()
-            .is_some_and(|s| s.ends_with("@main#overlays/alpha")),
+        alpha["source"].as_str().is_some_and(
+            |s| s.ends_with("@main#overlays/alpha") || s.ends_with("!/overlays/alpha?ref=main")
+        ),
         "{alpha}"
     );
 
@@ -386,7 +388,8 @@ fn only_the_newest_commit_stays_in_the_cache() {
 fn a_directory_of_overlays_is_a_catalog_in_its_minimal_form() {
     let rig = Rig::new();
     let index = rig.index(Duration::from_secs(3600));
-    let rows = parse_sources(&json!({"dirs": format!("{}@main#overlays", url(&rig.upstream))}));
+    let rows =
+        parse_sources(&json!({"dirs": format!("git+{}!/overlays?ref=main", url(&rig.upstream))}));
     let answer = index
         .catalogs(&rig.overlays, &rows, false)
         .pop()
@@ -401,7 +404,7 @@ fn a_directory_of_overlays_is_a_catalog_in_its_minimal_form() {
 #[test]
 fn a_row_that_is_no_source_shows_with_its_reason() {
     let rows = parse_sources(
-        &json!({"ok": "https://example.com/c.git@main#c.toml", "nope": 3, "Bad Label": "x@main#c"}),
+        &json!({"ok": "git+https://example.com/c.git!/c.toml?ref=main", "nope": 3, "Bad Label": "git+https://x.example/r.git!/c?ref=main"}),
     );
     assert_eq!(rows.iter().filter(|row| row.is_ok()).count(), 1);
     let bad: Vec<&(String, String)> = rows.iter().filter_map(|row| row.as_ref().err()).collect();
@@ -449,7 +452,10 @@ fn the_grants_are_the_ones_the_catalog_and_program_calls_already_need() {
     let rig = Rig::new();
     let control = configured(
         &rig,
-        &format!("team = \"{}@main#catalog.toml\"", url(&rig.upstream)),
+        &format!(
+            "team = \"git+{}!/catalog.toml?ref=main\"",
+            url(&rig.upstream)
+        ),
     );
     let owner = ask(&control, &Caller::Owner, "store/index", json!({}));
     let sources = owner["result"]["sources"].as_array().expect("sources");
@@ -502,7 +508,10 @@ fn program_entries_need_the_programs_grant_and_catalog_entries_do_not_leak_to_it
     );
     let control = configured(
         &rig,
-        &format!("team = \"{}@main#catalog.toml\"", url(&rig.upstream)),
+        &format!(
+            "team = \"git+{}!/catalog.toml?ref=main\"",
+            url(&rig.upstream)
+        ),
     )
     .with_stores(stores);
     let installer = key("sha256:dd", &[Grant::StorePrograms]);
@@ -536,7 +545,10 @@ fn the_tools_read_the_index_with_the_grants_they_were_given_and_never_more() {
     let rig = Rig::new();
     let control = Arc::new(configured(
         &rig,
-        &format!("team = \"{}@main#catalog.toml\"", url(&rig.upstream)),
+        &format!(
+            "team = \"git+{}!/catalog.toml?ref=main\"",
+            url(&rig.upstream)
+        ),
     ));
     let backend = ToolsBackend(Arc::clone(&control));
     let reader: std::collections::BTreeSet<Grant> = [Grant::OverlayRead].into();
@@ -573,16 +585,16 @@ fn the_default_catalog_is_offered_first_and_a_false_label_removes_it() {
     assert_eq!(labels(json!({})), [DEFAULT_CATALOG_LABEL]);
     assert_eq!(labels(json!(null)), [DEFAULT_CATALOG_LABEL]);
     assert_eq!(
-        labels(json!({"aaa": "https://example.org/a.git@main#c.toml"})),
+        labels(json!({"aaa": "git+https://example.org/a.git!/c.toml?ref=main"})),
         [DEFAULT_CATALOG_LABEL, "aaa"],
         "a person's own catalog sits beside it, after it"
     );
     assert!(labels(json!({"Boriken": false})).is_empty());
     assert_eq!(
-        labels(json!({"boriken": false, "mine": "https://example.org/a.git@main#c.toml"})),
+        labels(json!({"boriken": false, "mine": "git+https://example.org/a.git!/c.toml?ref=main"})),
         ["mine"]
     );
-    let own = catalog_rows(&json!({"boriken": "https://example.org/b.git@dev#x.toml"}));
+    let own = catalog_rows(&json!({"boriken": "git+https://example.org/b.git!/x.toml?ref=dev"}));
     assert_eq!(own.len(), 1, "{own:?}");
     assert_eq!(own[0].as_ref().expect("source").reference, "dev");
     let default = catalog_rows(&json!({}));

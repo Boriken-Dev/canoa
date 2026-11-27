@@ -1504,7 +1504,7 @@ pub fn full_commit_id(reference: &str) -> bool {
 }
 
 /// The ref names `git check-ref-format` takes, without its options, plus a commit id; never one that opens with `-`.
-fn git_ref(reference: &str) -> bool {
+pub(crate) fn git_ref(reference: &str) -> bool {
     !reference.is_empty()
         && !reference.starts_with(['-', '/', '.'])
         && !reference.ends_with(['/', '.'])

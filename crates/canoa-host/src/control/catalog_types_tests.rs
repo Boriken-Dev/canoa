@@ -89,10 +89,10 @@ fn labels(answer: &Value, kind: &str) -> Vec<String> {
 fn each_type_lists_only_its_own_catalogs() {
     let rig = Rig::new("catalog-types");
     let control = rig.control(
-        "[store.overlays.catalogs]\nboriken = false\nteam = \"https://example.org/o.git@main#catalog.toml\"\n\n\
+        "[store.overlays.catalogs]\nboriken = false\nteam = \"git+https://example.org/o.git!/catalog.toml?ref=main\"\n\n\
          [store.skills.catalogs]\nanthropics = false\nmine = \"owner/repo\"\n\n\
          [store.mcps.catalogs]\ncorp = \"https://registry.example/\"\n\n\
-         [store.extensions.catalogs]\nplugins = \"https://example.org/e.git@main#extensions.toml\"\n",
+         [store.extensions.catalogs]\nplugins = \"git+https://example.org/e.git!/extensions.toml?ref=main\"\n",
         false,
     );
     let all = ask(&control, &Caller::Owner, "store/catalogs", json!({}));
@@ -337,7 +337,7 @@ fn a_key_without_hosting_cannot_name_a_source_that_runs_something_but_may_write_
     }
     let plain = json!({"section": "store", "value": {"overlays": {"catalogs": {
         "boriken": false,
-        "mine": "https://example.org/o.git@main#c.toml",
+        "mine": "git+https://example.org/o.git!/c.toml?ref=main",
     }}}});
     let written = ask(&control, &writer, "config/set", plain);
     assert!(written["result"].is_object(), "{written}");

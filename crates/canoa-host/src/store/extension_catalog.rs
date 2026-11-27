@@ -1,4 +1,4 @@
-//! Canoa's extensions catalog: a TOML file in a git repository, named as `<repository>@<ref>#extensions.toml`, that lists
+//! Canoa's extensions catalog: a TOML file in a git repository, named as `git+https://host/owner/repo.git!/extensions.toml?ref=REF`, that lists
 //! extensions the host can install. Each `[extensions.NAME]` is pinned, so nothing of it is kept before what was fetched has
 //! the digest the entry gives. The format is Canoa's own and is written down in `docs/configuration.md`.
 //!
@@ -16,6 +16,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
+
+use crate::content::tree::TreeSource;
 
 /// The largest catalog file read.
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -389,16 +391,6 @@ fn join_path(folder: &str, relative: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// The end of the authority of a location: after `://`, the first `/`; for `host:path` and a drive path, the `:`; else 0.
-fn authority_end(body: &str) -> usize {
-    match body.find("://") {
-        Some(at) => body[at + 3..]
-            .find('/')
-            .map_or(body.len(), |slash| at + 3 + slash),
-        None => body.find(':').unwrap_or(0),
-    }
-}
-
 /// The source `text` names, with `reference` (the entry's `ref`), made absolute against `base` when it is relative.
 fn source_of(
     text: &str,
@@ -428,70 +420,35 @@ fn source_of(
             path: (!path.is_empty()).then_some(path),
         });
     }
-    let (forced, body) = match text.get(..4) {
-        Some(prefix) if prefix.eq_ignore_ascii_case("git+") => (true, &text[4..]),
-        _ => (false, text),
-    };
-    let lower = body.to_ascii_lowercase();
-    let web = lower.starts_with("https://") || lower.starts_with("http://");
-    let remote_git = lower.starts_with("ssh://")
-        || lower.starts_with("git://")
-        || lower.starts_with("file:")
-        || body.starts_with("git@");
-    // Where git reads a repository from this computer: a folder by its path, absolute or with a drive.
-    let local = body.starts_with(['/', '\\']) || body.as_bytes().get(1) == Some(&b':');
-    if !(web || remote_git || local) {
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("git+") {
+        // A repository, a folder of it and a ref, as a content URI.
+        let tree = TreeSource::parse(text).map_err(|_| Refusal::InvalidSource)?;
+        if tree.reference.is_some() && reference.is_some() {
+            return Err(Refusal::RefNotAllowed);
+        }
+        let chosen = tree.reference.or_else(|| reference.map(str::to_owned));
+        if chosen.as_deref().is_some_and(|text| !is_ref(text)) {
+            return Err(Refusal::InvalidEntry);
+        }
+        return Ok(Source::Git {
+            repo: tree.repo,
+            reference: chosen,
+            path: (!tree.path.is_empty()).then_some(tree.path),
+        });
+    }
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
         // A scheme neither git nor the download tool speaks, or text that names nothing.
         return Err(Refusal::InvalidSource);
     }
-    let (before, path) = match body.split_once('#') {
-        Some((before, path)) => (before, Some(path)),
-        None => (body, None),
-    };
-    let mut location = before;
-    let mut own_ref = None;
-    if let Some(at) = before.rfind('@')
-        && at > authority_end(before)
-        && !before[at + 1..].contains(['/', ':', '\\'])
-    {
-        location = &before[..at];
-        own_ref = Some(&before[at + 1..]);
+    // One file at an address: it has no ref and no folder.
+    if text.contains('#') {
+        return Err(Refusal::InvalidSource);
     }
-    if web && !forced && !location.ends_with(".git") {
-        // One file at a URL: it has no ref and no folder, and `@` is part of its name.
-        if path.is_some() {
-            return Err(Refusal::InvalidSource);
-        }
-        if reference.is_some() {
-            return Err(Refusal::RefNotAllowed);
-        }
-        return Ok(Source::Url(body.to_owned()));
-    }
-    if own_ref.is_some() && reference.is_some() {
+    if reference.is_some() {
         return Err(Refusal::RefNotAllowed);
     }
-    let chosen = own_ref.or(reference);
-    if chosen.is_some_and(|text| !is_ref(text)) {
-        return Err(Refusal::InvalidEntry);
-    }
-    let path = match path {
-        None => None,
-        Some(path) => {
-            let path = path.trim_matches('/');
-            if path.is_empty() {
-                None
-            } else if is_plain_path(path) {
-                Some(path.to_owned())
-            } else {
-                return Err(Refusal::InvalidSource);
-            }
-        }
-    };
-    Ok(Source::Git {
-        repo: location.to_owned(),
-        reference: chosen.map(str::to_owned),
-        path,
-    })
+    Ok(Source::Url(text.to_owned()))
 }
 
 /// The parts of an entry's table that do not depend on where its source is: the provider, the file to load and what it needs.

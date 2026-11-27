@@ -118,23 +118,19 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-/// A source as the person is shown it: the repository, `@ref` and `#folder` of a tree, or the URL of a file.
+/// A source as the person is shown it: the git URI of a tree, or the URL of a file.
 fn source_shown(source: &Source) -> String {
     match source {
         Source::Git {
             repo,
             reference,
             path,
-        } => format!(
-            "{repo}{}{}",
-            reference
-                .as_ref()
-                .map(|each| format!("@{each}"))
-                .unwrap_or_default(),
-            path.as_ref()
-                .map(|each| format!("#{each}"))
-                .unwrap_or_default()
-        ),
+        } => crate::content::tree::TreeSource {
+            repo: repo.clone(),
+            reference: reference.clone(),
+            path: path.clone().unwrap_or_default(),
+        }
+        .uri(),
         Source::Url(url) => url.clone(),
     }
 }

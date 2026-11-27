@@ -157,8 +157,8 @@ fn names(answer: &Value, key: &str) -> Vec<String> {
 }
 
 const LISTING: &str = r#"{"skills": [
-  {"name": "pdf", "description": "Fill forms.", "source": "anthropics/skills", "path": "skills/pdf"},
-  {"name": "lint", "description": "Lint it.", "source": "owner/tools@v2.0.0"}
+  {"name": "pdf", "description": "Fill forms.", "source": "git+https://github.com/anthropics/skills.git", "path": "skills/pdf"},
+  {"name": "lint", "description": "Lint it.", "source": "git+https://github.com/owner/tools.git?ref=v2.0.0"}
 ]}"#;
 
 const PAGE: &str = r#"{"servers": [
@@ -182,7 +182,10 @@ fn a_program_generates_a_skills_catalog_and_a_failing_one_says_why() {
     assert_eq!(answer["result"]["type"], "skills");
     assert_eq!(answer["result"]["commit"], Value::Null);
     let pdf = &answer["result"]["skills"][0];
-    assert_eq!(pdf["source"], "anthropics/skills");
+    assert_eq!(
+        pdf["source"],
+        "git+https://github.com/anthropics/skills.git"
+    );
     assert_eq!(pdf["path"], "skills/pdf");
     let lint = &answer["result"]["skills"][1];
     assert_eq!(lint["ref"], "v2.0.0", "{lint}");
@@ -293,7 +296,7 @@ fn the_read_source_scans_a_repository_for_its_skills() {
             ("skills/docx/SKILL.md", &docx),
         ],
     );
-    let url = file_url(&upstream);
+    let url = format!("git+{}", file_url(&upstream));
     let control = rig.control(&format!(
         "[store.skills.catalogs]\nanthropics = false\nmine = \"{url}\"\n"
     ));
@@ -362,7 +365,7 @@ fn a_host_with_no_catalog_settings_lists_what_each_default_source_holds() {
 fn the_read_source_reads_a_registry_by_address_with_the_search_and_cursor_and_a_git_file() {
     let rig = Rig::new("read-mcps");
     let upstream = repo(&rig.tmp, "servers", &[("servers.json", PAGE)]);
-    let git = format!("{}@main#servers.json", file_url(&upstream));
+    let git = format!("git+{}!/servers.json?ref=main", file_url(&upstream));
     let control = rig.control(&format!(
         "[store.mcps.catalogs]\ncorp = \"https://registry.example/\"\nlocal = \"{git}\"\n"
     ));

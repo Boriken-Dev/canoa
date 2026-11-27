@@ -54,6 +54,8 @@ pub const DEFAULT_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// What a plan is good for after it was made.
 const PLAN_TIME: Duration = Duration::from_secs(15 * 60);
 /// The plans one caller may hold; the oldest goes first.
+/// The `ref` that names the repository's default branch, which no branch of a repository can be called.
+pub(crate) const HEAD: &str = "HEAD";
 const MAX_PLANS: usize = 16;
 /// The most bytes of file contents one answer carries.
 pub const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
@@ -690,12 +692,13 @@ fn checked_name(name: &str) -> Result<&str, (i32, String)> {
     }
 }
 
-/// The source `params` name: `repo`, `ref` and `path` (empty for the root), held to what the host fetches, and `spec`, the text
-/// canoa.cfg writes it as, which the record keeps (the canonical form when none is given).
+/// The source `params` name: `repo`, `ref` (the default branch, [`HEAD`], when absent) and `path` (empty for the root), held to
+/// what the host fetches, and `spec`, the text canoa.cfg writes it as, which the record keeps (the canonical form when none is
+/// given).
 fn git_source(params: &Value) -> Result<(String, String, String, String), (i32, String)> {
     let wrong = || bad("repo and ref name a git source this host fetches");
     let repo = text_param(params, "repo")?.ok_or_else(wrong)?;
-    let reference = text_param(params, "ref")?.ok_or_else(wrong)?;
+    let reference = text_param(params, "ref")?.unwrap_or(HEAD);
     let path = text_param(params, "path")?.unwrap_or("");
     let repo = repo.strip_prefix("git+").unwrap_or(repo);
     let canonical = if path.is_empty() {
@@ -732,7 +735,7 @@ fn same_digest(a: &str, b: &str) -> bool {
 }
 
 /// Whether a repository is a place on this computer, which only a key allowed to browse it may name.
-fn is_local(repo: &str) -> bool {
+pub(crate) fn is_local(repo: &str) -> bool {
     if let Some((scheme, _)) = repo.split_once("://") {
         return scheme == "file";
     }

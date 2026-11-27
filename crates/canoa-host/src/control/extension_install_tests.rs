@@ -113,7 +113,7 @@ fn rig_with(served: &[(&str, &[u8])], library: &str) -> Rig {
          needs = {{ kind = \"viewer\", version = \"1\" }}\n\n\
          [extensions.file]\nsource = \"https://downloads.example/files/file.lib\"\nsha256 = \"{}\"\nprovider = \"q\"\n\n\
          [extensions.tampered]\nsource = \"https://downloads.example/files/tampered.lib\"\nsha256 = \"{}\"\nprovider = \"q\"\n\n\
-         [extensions.abs]\nsource = \"{}#ext/pack\"\nref = \"main\"\npin = \"{pin}\"\nload = \"lib.bin\"\nprovider = \"p\"\n\n\
+         [extensions.abs]\nsource = \"git+{}/!/ext/pack\"\nref = \"main\"\npin = \"{pin}\"\nload = \"lib.bin\"\nprovider = \"p\"\n\n\
          [extensions.plain]\nsource = \"http://downloads.example/files/plain.lib\"\nsha256 = \"{}\"\nprovider = \"q\"\n\n\
          [extensions.signed]\nsource = \"https://user:pw@downloads.example/files/signed.lib?sig=1\"\nsha256 = \"{}\"\nprovider = \"q\"\n\n\
          [extensions.scripts]\nsource = \"./ext/scripts\"\npin = \"{scripts_pin}\"\nruntime = \"js\"\nprovider = \"notes_extension_notes\"\n\n\
@@ -131,9 +131,9 @@ fn rig_with(served: &[(&str, &[u8])], library: &str) -> Rig {
     std::fs::write(
         &config,
         format!(
-            "[store.extensions.catalogs]\nteam = \"{}@main#extensions.toml\"\n",
+            "[store.extensions.catalogs]\nteam = \"git+{}!/extensions.toml?ref=main\"\n",
             // The catalog is a folder of this computer, named by its path as the person writes it.
-            upstream.to_string_lossy().replace('\\', "/")
+            url(&upstream)
         ),
     )
     .expect("config");
@@ -236,7 +236,7 @@ fn a_plan_names_the_source_and_the_digest_and_fetches_nothing() {
     assert!(
         result["downloads"][0]["url"]
             .as_str()
-            .is_some_and(|url| url.contains("catalog") && url.ends_with("#ext/pack")),
+            .is_some_and(|url| url.contains("catalog") && url.contains("!/ext/pack")),
         "the source is shown as the catalog gave it: {plan}"
     );
     assert!(
@@ -626,7 +626,8 @@ fn nothing_the_person_chose_to_reach_is_refused_a_local_catalog_a_local_source_h
     let named = rig.plan("abs");
     let notices = named["result"]["notices"].to_string();
     assert!(notices.contains("none of your git settings"), "{notices}");
-    assert_eq!(rig.apply(&named)["result"]["installed"], true);
+    let applied_abs = rig.apply(&named);
+    assert_eq!(applied_abs["result"]["installed"], true, "{applied_abs}");
     assert_eq!(
         std::fs::read_to_string(rig.home.join("abs").join("lib.bin")).expect("the library"),
         LIBRARY
