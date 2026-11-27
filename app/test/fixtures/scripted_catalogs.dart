@@ -1,10 +1,17 @@
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
+import 'package:canoa/store/source_uri.dart' show withRef;
+
+/// The commit `content/resolve` gives every place.
+const resolvedCommit = '0f3c9d1a5b7e2c4d6f8091a2b3c4d5e6f7a8b9c0';
 
 /// A host that merges the catalogs of two scopes as the real one does: the extension's default (a pinned `acme` of the type `whisper`,
 /// with a shipped snapshot), canoa.cfg's entries by label (replace, add, `false`), and the types the host reads itself. It answers
 /// `store/catalogs` and `store/catalog_set` and keeps every call.
 final class ScriptedCatalogs {
-  ScriptedCatalogs({this.refuse});
+  ScriptedCatalogs({this.refuse, this.schemes = const []});
+
+  /// The schemes the host lists for the types it reads itself (`overlays`); none leaves any address accepted.
+  final List<Map<String, Object?>> schemes;
 
   /// What `store/catalog_set` is refused with, when set.
   String? refuse;
@@ -26,6 +33,9 @@ final class ScriptedCatalogs {
           'schema': 1,
           'types': [_overlays(), _whisper()],
         };
+      case 'content/resolve':
+        if (refuse != null) throw ControlFailed(-32602, refuse!);
+        return {'uri': withRef(params['uri']! as String, resolvedCommit), 'revision': resolvedCommit, 'immutable': true};
       case 'store/catalog_set':
         if (refuse != null) throw ControlFailed(-32602, refuse!);
         final type = params['type']! as String, label = params['label']! as String, entry = params['entry'];
@@ -43,6 +53,7 @@ final class ScriptedCatalogs {
     'words': {'noun': 'catalog', 'plural': 'catalogs', 'lists': 'overlays'},
     'default': {'label': 'boriken', 'source': 'https://example.org/boriken.git@main#catalog.toml'},
     'format': null,
+    if (schemes.isNotEmpty) 'schemes': schemes,
     'catalogs': _merge('overlays', [
       {'label': 'boriken', 'provider': 'read', 'fields': {'source': 'https://example.org/boriken.git@main#catalog.toml'}, 'source': 'https://example.org/boriken.git@main#catalog.toml'},
     ], format: false),

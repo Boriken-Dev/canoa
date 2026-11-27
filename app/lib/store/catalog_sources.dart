@@ -68,6 +68,48 @@ class CatalogSources extends ChangeNotifier {
     }
   }
 
+  /// The place [uri] names with its revision fixed, as the host's provider of the scheme says it (`content/resolve`). Throws
+  /// [ControlFailed] with the host's words.
+  Future<String> resolveUri(String uri) async {
+    final answer = await _call('content/resolve', {'uri': uri});
+    if (answer is Map && answer['uri'] is String && (answer['uri'] as String).isNotEmpty) return answer['uri']! as String;
+    throw ControlFailed(-32602, 'the host gave no fixed address');
+  }
+
+  /// The ref each source followed before it was pinned, by `type/label`, so following it again goes back to the same branch or tag.
+  final _followed = <String, String>{};
+
+  /// Pins the catalog [label] of [type], whose source is [spec]'s, to the commit its ref names now: canoa.cfg then holds the source
+  /// with `?ref=<commit>`. Returns what is wrong, or null.
+  Future<String?> pin(String type, String label, CatalogSpec spec) async {
+    final source = spec.source ?? (spec.fields['source'] is String ? spec.fields['source']! as String : null);
+    if (source == null) return null;
+    try {
+      final fixed = await resolveUri(source);
+      final before = refOf(source);
+      if (before != null && !isCommitId(before)) _followed['$type/$label'] = before;
+      return await set(type, label, _with(spec, fixed).toRaw());
+    } on ControlFailed catch (error) {
+      return error.message;
+    } on Object catch (error) {
+      return '$error';
+    }
+  }
+
+  /// Undoes [pin]: the source follows its branch or tag again, the one it followed before when this session knows it, else the
+  /// repository's default branch.
+  Future<String?> follow(String type, String label, CatalogSpec spec) async {
+    final source = spec.source ?? (spec.fields['source'] is String ? spec.fields['source']! as String : null);
+    if (source == null) return null;
+    return set(type, label, _with(spec, withRef(source, _followed.remove('$type/$label'))).toRaw());
+  }
+
+  /// [spec] reading [source] in place of what it read.
+  static CatalogSpec _with(CatalogSpec spec, String source) {
+    final fields = {...spec.fields, 'source': source};
+    return spec.generator != null ? CatalogSpec.generated(spec.generator!, fields) : CatalogSpec(spec.provider, fields);
+  }
+
   /// Makes the catalog [label] of [type] what [entry] says: `false` turns it off, a string or a table replaces or adds it, and null
   /// takes the entry out of canoa.cfg. Returns what is wrong in the host's words, or null once canoa.cfg holds it.
   Future<String?> set(String type, String label, Object? entry) async {
@@ -199,6 +241,15 @@ class _CatalogSourceTile extends StatelessWidget {
     if (problem != null && context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
   }
 
+  /// The source of a catalog that can be pinned or let follow its branch again: one the person may change that reads a place.
+  String? _pinning(CatalogRow row) => row.fixed || !row.enabled || row.spec == null ? null : row.spec!.source;
+
+  Future<void> _pin(BuildContext context, {required bool follow}) async {
+    final spec = row.spec!;
+    final problem = follow ? await sources.follow(type.id, row.label, spec) : await sources.pin(type.id, row.label, spec);
+    if (problem != null && context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+  }
+
   String _read(BuildContext context) {
     if (row.from == 'snapshot') return context.t('catalogs.read.snapshot');
     final at = row.fetched;
@@ -227,6 +278,21 @@ class _CatalogSourceTile extends StatelessWidget {
         if (row.trust != null && row.enabled) ...[const SizedBox(width: 8), TrustBadge(key: Key('catalog-trust-${type.id}-${row.label}'), trust: row.trust!)],
         if (!row.enabled) ...[const SizedBox(width: 8), OffBadge(reason: context.t('catalogs.off_reason', {'label': row.label}))],
         const SizedBox(width: 4),
+        if (_pinning(row) case final source?)
+          if (isPinnedUri(source))
+            IconButton(
+              key: Key('catalog-follow-${type.id}-${row.label}'),
+              tooltip: context.t('catalogs.follow_branch'),
+              icon: const Icon(Icons.push_pin),
+              onPressed: busy ? null : () => unawaited(_pin(context, follow: true)),
+            )
+          else if (type.resolves(source))
+            IconButton(
+              key: Key('catalog-pin-${type.id}-${row.label}'),
+              tooltip: context.t('catalogs.pin_to_commit'),
+              icon: const Icon(Icons.push_pin_outlined),
+              onPressed: busy ? null : () => unawaited(_pin(context, follow: false)),
+            ),
         if (!row.fixed && row.origin != 'added')
           IconButton(
             key: Key('catalog-replace-${type.id}-${row.label}'),
@@ -300,7 +366,47 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
   static String _idOfSpec(CatalogSpec spec) => spec.generator != null ? 'generator:${spec.generator}' : spec.provider;
   String? _problem;
   var _saving = false;
-  final _generation = 0;
+  var _generation = 0;
+  var _resolving = false;
+
+  /// The source the form holds, written as the full URI, or null when it holds none.
+  String? get _source {
+    final typed = _held[_idOf(_form)]?['source'];
+    return typed is String && typed.trim().isNotEmpty ? sourceUri(typed, type: widget.type.id) : null;
+  }
+
+  /// Writes [source] into the source field and draws it again.
+  void _write(String source) => setState(() {
+    _held.putIfAbsent(_idOf(_form), () => {})['source'] = source;
+    _generation++;
+    _problem = null;
+  });
+
+  Future<void> _pinSource() async {
+    final source = _source;
+    if (source == null) return;
+    setState(() => _resolving = true);
+    try {
+      final fixed = await widget.sources.resolveUri(source);
+      if (!mounted) return;
+      final before = refOf(source);
+      if (before != null && !isCommitId(before)) _before[fixed] = before;
+      _write(fixed);
+    } on ControlFailed catch (error) {
+      if (mounted) setState(() => _problem = error.message);
+    } finally {
+      if (mounted) setState(() => _resolving = false);
+    }
+  }
+
+  /// The ref a source followed before it was pinned here, by the pinned source.
+  final _before = <String, String>{};
+
+  void _followSource() {
+    final source = _source;
+    if (source == null) return;
+    _write(withRef(source, _before.remove(source)));
+  }
 
   @override
   void dispose() {
@@ -406,9 +512,30 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
               idPrefix: 'catalog-entry-${form.id}',
               keys: form.id == readProvider || form.generator ? const {'source': 'catalog-entry-source'} : const {},
               unsetEntry: true,
-              onValues: (values) => _held[_idOf(form)] = values,
+              onValues: (values) => setState(() => _held[_idOf(form)] = values),
               onSubmitted: () => unawaited(_save()),
             ),
+            if (_source case final source?)
+              if (isPinnedUri(source))
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('catalog-entry-follow'),
+                    icon: const Icon(Icons.push_pin),
+                    label: Text(context.t('catalogs.follow_branch')),
+                    onPressed: _followSource,
+                  ),
+                )
+              else if (widget.type.resolves(source))
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('catalog-entry-pin-commit'),
+                    icon: const Icon(Icons.push_pin_outlined),
+                    label: Text(context.t('catalogs.pin_to_commit')),
+                    onPressed: _resolving ? null : () => unawaited(_pinSource()),
+                  ),
+                ),
             TextField(
               key: const Key('catalog-entry-pin'),
               controller: _pin,

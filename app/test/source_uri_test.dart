@@ -60,4 +60,14 @@ void main() {
     expect(GitUri.fromAos('git@h:o/r.git', 'v1', 'k x'), 'git+ssh://git@h/o/r.git!/k%20x?ref=v1');
     expect(GitUri.fromAos('/srv/r', 'main', ''), 'git+file:///srv/r?ref=main');
   });
+
+  test('a ref is read, set and taken out with every other part of the address kept', () {
+    expect(refOf('git+https://h/o/r.git!/c.toml?ref=dev'), 'dev');
+    expect(refOf('git+https://h/o/r.git'), isNull);
+    expect(isPinnedUri('git+https://h/o/r.git?ref=0f3c9d1a5b7e2c4d6f8091a2b3c4d5e6f7a8b9c0'), isTrue);
+    expect(isPinnedUri('git+https://h/o/r.git?ref=main'), isFalse, reason: 'a branch is followed, not fixed');
+    expect(withRef('git+https://h/o/r.git!/c.toml?ref=main&x=1', 'abc'), 'git+https://h/o/r.git!/c.toml?x=1&ref=abc');
+    expect(withRef('git+https://h/o/r.git!/c.toml?ref=main', null), 'git+https://h/o/r.git!/c.toml');
+    expect(withRef('git+https://h/o/r.git', 'v1'), 'git+https://h/o/r.git?ref=v1');
+  });
 }

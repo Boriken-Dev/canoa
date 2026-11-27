@@ -56,6 +56,89 @@ void main() {
     });
   });
 
+  group('pinning a source to its commit', () {
+    const gitScheme = {'scheme': 'git+https', 'grammar': 'git+https://host/owner/repo.git[!/path][?ref=REV]', 'resolves': true};
+    const fileScheme = {'scheme': 'file', 'grammar': 'file:///path', 'resolves': false};
+    const followed = 'git+https://example.org/o.git!/catalog.toml?ref=main';
+    const fixed = 'git+https://example.org/o.git!/catalog.toml?ref=$resolvedCommit';
+
+    ScriptedCatalogs host() => ScriptedCatalogs(schemes: [gitScheme, fileScheme])..table['overlays'] = {'team': followed};
+
+    test('Pin to this commit writes ?ref=<commit> into the entry, and Follow the branch takes it out', () async {
+      final scripted = host();
+      final sources = _sources(scripted);
+      await sources.load();
+      final row = sources.types.first.rows.firstWhere((each) => each.label == 'team');
+      expect(await sources.pin('overlays', 'team', row.spec!), isNull);
+      expect(scripted.table['overlays']!['team'], fixed);
+      expect(scripted.calls.where((call) => call.$1 == 'content/resolve').single.$2, {'uri': followed});
+
+      final pinned = sources.types.first.rows.firstWhere((each) => each.label == 'team');
+      expect(await sources.follow('overlays', 'team', pinned.spec!), isNull);
+      expect(scripted.table['overlays']!['team'], followed, reason: 'the branch it followed is the one it follows again');
+      sources.dispose();
+    });
+
+    test('a source that followed the default branch follows it again, and a refusal leaves the entry as it was', () async {
+      final scripted = host()..table['overlays'] = {'team': 'git+https://example.org/o.git'};
+      final sources = _sources(scripted);
+      await sources.load();
+      var spec = sources.types.first.rows.firstWhere((each) => each.label == 'team').spec!;
+      expect(await sources.pin('overlays', 'team', spec), isNull);
+      expect(scripted.table['overlays']!['team'], 'git+https://example.org/o.git?ref=$resolvedCommit');
+      spec = sources.types.first.rows.firstWhere((each) => each.label == 'team').spec!;
+      expect(await sources.follow('overlays', 'team', spec), isNull);
+      expect(scripted.table['overlays']!['team'], 'git+https://example.org/o.git');
+
+      scripted.refuse = 'the repository is not reachable';
+      expect(await sources.pin('overlays', 'team', spec), contains('not reachable'));
+      expect(scripted.table['overlays']!['team'], 'git+https://example.org/o.git');
+      sources.dispose();
+    });
+
+    testWidgets('the tile offers the one that applies, and no button for a scheme with no revisions', (tester) async {
+      final scripted = host()..table['overlays'] = {'team': followed, 'plain': 'file:///C:/overlays/catalog.toml'};
+      final sources = _sources(scripted);
+      await openSettings(tester, section: 'catalog_sources', size: const Size(1100, 1800), catalogSources: sources);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('catalog-pin-overlays-plain')), findsNothing, reason: 'a folder on this computer has no commit to resolve');
+      expect(find.byKey(const Key('catalog-follow-overlays-team')), findsNothing);
+      await tester.tap(find.byKey(const Key('catalog-pin-overlays-team')));
+      await tester.pumpAndSettle();
+      expect(scripted.table['overlays']!['team'], fixed);
+      expect(find.byKey(const Key('catalog-pin-overlays-team')), findsNothing);
+      await tester.tap(find.byKey(const Key('catalog-follow-overlays-team')));
+      await tester.pumpAndSettle();
+      expect(scripted.table['overlays']!['team'], followed);
+      expect(find.byKey(const Key('catalog-pin-overlays-team')), findsOneWidget);
+    });
+
+    testWidgets('the Add form pins what was typed before it is saved, and follows the branch again', (tester) async {
+      final scripted = host();
+      final sources = _sources(scripted);
+      await openSettings(tester, section: 'catalog_sources', size: const Size(1100, 1800), catalogSources: sources);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('catalog-add-overlays')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('catalog-entry-pin-commit')), findsNothing, reason: 'nothing typed yet');
+      await tester.enterText(find.byKey(const Key('catalog-entry-label')), 'extra');
+      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'git+https://example.org/e.git!/catalog.toml?ref=dev');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('catalog-entry-pin-commit')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byKey(const Key('catalog-entry-source'))).controller!.text, 'git+https://example.org/e.git!/catalog.toml?ref=$resolvedCommit');
+      expect(find.byKey(const Key('catalog-entry-follow')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('catalog-entry-follow')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byKey(const Key('catalog-entry-source'))).controller!.text, 'git+https://example.org/e.git!/catalog.toml?ref=dev');
+      await tester.tap(find.byKey(const Key('catalog-entry-pin-commit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('catalog-entry-save')));
+      await tester.pumpAndSettle();
+      expect(scripted.table['overlays']!['extra'], 'git+https://example.org/e.git!/catalog.toml?ref=$resolvedCommit');
+    });
+  });
+
   group('the page', () {
     Future<(ScriptedCatalogs, CatalogSources)> open(WidgetTester tester, {ScriptedCatalogs? scripted, Size size = const Size(1100, 1800)}) async {
       final host = scripted ?? ScriptedCatalogs();

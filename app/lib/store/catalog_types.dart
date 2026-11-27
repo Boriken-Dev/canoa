@@ -195,7 +195,7 @@ final class CatalogType {
       generators: [for (final one in each['generators'] as List<Object?>? ?? const []) if (one is Map<Object?, Object?>) CatalogSourceForm.generatorFromAnswer(one)],
       schemes: [
         for (final one in each['schemes'] as List<Object?>? ?? const [])
-          if (one is Map<Object?, Object?>) OfferedScheme(scheme: '${one['scheme']}', grammar: '${one['grammar'] ?? ''}'),
+          if (one is Map<Object?, Object?>) OfferedScheme(scheme: '${one['scheme']}', grammar: '${one['grammar'] ?? ''}', resolves: one['resolves'] == true),
       ],
     );
   }
@@ -240,14 +240,23 @@ final class CatalogType {
     return schemes.any((each) => each.scheme == scheme) ? null : 'catalogs.source_scheme_unknown';
   }
 
+  /// Whether the host can turn a place written as [uri] into its commit: its scheme says it resolves.
+  bool resolves(String uri) {
+    final scheme = schemeOf(uri);
+    return scheme != null && schemes.any((each) => each.scheme == scheme && each.resolves);
+  }
+
   /// The grammars of [schemes], one to a line, for a hint.
   String get grammars => schemes.map((each) => each.grammar).join('\n');
 }
 
 /// A URI scheme the host reads a source in, and how it is written.
 final class OfferedScheme {
-  const OfferedScheme({required this.scheme, required this.grammar});
+  const OfferedScheme({required this.scheme, required this.grammar, this.resolves = false});
   final String scheme, grammar;
+
+  /// Whether the provider turns a branch or tag of this scheme into the revision it names now.
+  final bool resolves;
 }
 
 /// Reads every Store type that has catalogs.

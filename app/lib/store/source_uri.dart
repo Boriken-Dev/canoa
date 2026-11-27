@@ -152,3 +152,42 @@ String? schemeOf(String uri) {
   final match = RegExp(r'^([A-Za-z][A-Za-z0-9+.-]+):').firstMatch(uri.trim());
   return match?.group(1)?.toLowerCase();
 }
+
+/// Whether [text] is a whole commit id, 40 or 64 hexadecimal digits.
+bool isCommitId(String text) => RegExp(r'^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$').hasMatch(text);
+
+/// The `ref` [uri] names, or null when it follows the repository's default branch (or the scheme has no revisions).
+String? refOf(String uri) {
+  final text = uri.trim();
+  final hash = text.indexOf('#');
+  final body = hash < 0 ? text : text.substring(0, hash);
+  final question = body.indexOf('?');
+  if (question < 0) return null;
+  for (final pair in body.substring(question + 1).split('&')) {
+    if (pair.startsWith('ref=') && pair.length > 4) return Uri.decodeComponent(pair.substring(4));
+  }
+  return null;
+}
+
+/// Whether [uri] is fixed to a commit the person chose, which a source otherwise never is: it follows its branch or tag.
+bool isPinnedUri(String uri) => switch (refOf(uri)) {
+  final ref? => isCommitId(ref),
+  null => false,
+};
+
+/// [uri] with its `ref` set to [ref], or with none when [ref] is null (the default branch); every other part is kept as written.
+String withRef(String uri, String? ref) {
+  final text = uri.trim();
+  final hash = text.indexOf('#');
+  final tail = hash < 0 ? '' : text.substring(hash);
+  final body = hash < 0 ? text : text.substring(0, hash);
+  final question = body.indexOf('?');
+  final head = question < 0 ? body : body.substring(0, question);
+  final pairs = [
+    if (question >= 0)
+      for (final pair in body.substring(question + 1).split('&'))
+        if (pair.isNotEmpty && !pair.startsWith('ref=')) pair,
+    if (ref != null) 'ref=${_encode(ref)}',
+  ];
+  return '$head${pairs.isEmpty ? '' : '?${pairs.join('&')}'}$tail';
+}
