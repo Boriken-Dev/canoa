@@ -79,6 +79,35 @@ impl Front for Standard {
 
 fn main() -> ExitCode {
     canoa_host::bundle_js!();
+    // Measurement hook: strips the TypeScript file named by CANOA_TS_PROBE, CANOA_TS_PROBE_RUNS times, and prints the median time.
+    #[cfg(feature = "ts-oxc")]
+    if let Some(file) = std::env::var_os("CANOA_TS_PROBE") {
+        let source = std::fs::read_to_string(&file).expect("a readable file");
+        let runs: usize = std::env::var("CANOA_TS_PROBE_RUNS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(1);
+        let mut times = Vec::new();
+        let mut last = None;
+        for _ in 0..runs {
+            let start = std::time::Instant::now();
+            last = Some(canoa_host::ts_oxc::strip_ts(
+                &source,
+                &file.to_string_lossy(),
+            ));
+            times.push(start.elapsed());
+        }
+        times.sort();
+        match last.expect("one run") {
+            Ok((code, _)) => println!(
+                "ok {} bytes, median {:?}",
+                code.len(),
+                times[times.len() / 2]
+            ),
+            Err(error) => println!("refused: {error}"),
+        }
+        return ExitCode::SUCCESS;
+    }
     // A browser starts a native messaging host with the extension's origin as its first argument and no way to name a command.
     let mut arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if arguments

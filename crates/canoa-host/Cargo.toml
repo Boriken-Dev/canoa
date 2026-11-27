@@ -32,6 +32,8 @@ foundry = ["canoa-foundry/sdk"]
 # `canoa portal`: sign users in through the operating system's accounts and give each their own host, as themselves. Unix only;
 # it links the system's libpam.
 portal = ["dep:coqui-access", "dep:coqui-access-system", "dep:coqui-access-signin", "dep:coqui-access-kit", "dep:coqui-peer-tls", "dep:qrcode", "dep:tungstenite"]
+# TypeScript type stripping with oxc, under measurement.
+ts-oxc = ["dep:oxc_allocator", "dep:oxc_parser", "dep:oxc_span", "dep:oxc_diagnostics", "dep:oxc_semantic", "dep:oxc_transformer", "dep:oxc_codegen", "dep:oxc_sourcemap"]
 
 # build.rs checks the Office.js files it carries against the digests tools/cdn_files.json pins.
 [build-dependencies]
@@ -145,6 +147,14 @@ ureq.workspace = true
 tar.workspace = true
 flate2.workspace = true
 zip.workspace = true
+oxc_allocator = { workspace = true, optional = true }
+oxc_parser = { workspace = true, optional = true }
+oxc_span = { workspace = true, optional = true }
+oxc_diagnostics = { workspace = true, optional = true }
+oxc_semantic = { workspace = true, optional = true }
+oxc_transformer = { workspace = true, optional = true }
+oxc_codegen = { workspace = true, optional = true }
+oxc_sourcemap = { workspace = true, optional = true }
 tracing-subscriber.workspace = true
 
 # Ends a provider's process group, through a safe call; the pseudo-terminal a terminal runs on; and passes the descriptors of a child's standard streams to the host's own

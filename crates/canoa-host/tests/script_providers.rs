@@ -70,7 +70,7 @@ mod with_source {
             .to_path_buf()
     }
 
-    fn copy_tree(from: &Path, to: &Path) {
+    pub fn copy_tree(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).expect("a directory");
         for entry in std::fs::read_dir(from).expect("a readable checkout") {
             let entry = entry.expect("a readable entry");
@@ -720,5 +720,48 @@ mod javascript {
             list(&[examples.join("usage"), examples.join("extension")]),
         );
         check_usage(usage_config(&source, "notes_extension_notes", &settings));
+    }
+}
+
+/// A provider written in TypeScript: its types are stripped, and the JavaScript that results is loaded by the QuickJS source as
+/// any other library is.
+#[cfg(all(canoa_test_js, feature = "ts-oxc"))]
+mod typescript {
+    use std::path::PathBuf;
+
+    use super::with_source::{build_source, check, config, copy_tree, list, repository};
+
+    #[test]
+    fn a_vendor_written_in_typescript_is_stripped_and_offered_by_the_javascript_source() {
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ts");
+        let typescript =
+            std::fs::read_to_string(fixtures.join("quill_vendor.ts")).expect("the fixture");
+        let (javascript, map) =
+            canoa_host::ts_oxc::strip_ts(&typescript, "quill_vendor.ts").expect("it strips");
+        assert!(!javascript.contains("interface Mode"), "{javascript}");
+        assert!(!javascript.contains("import type"), "{javascript}");
+        assert!(!javascript.contains("Standard[]"), "{javascript}");
+        assert!(map.to_json_string().contains("quill_vendor.ts"));
+        let library = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ts_vendor");
+        let _ = std::fs::remove_dir_all(&library);
+        let folder = library.join("vendor");
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(folder.join("quill_vendor.js"), javascript).expect("the module");
+        std::fs::copy(
+            fixtures.join("quill_vendor.guatiao"),
+            folder.join("quill_vendor.guatiao"),
+        )
+        .expect("the manifest");
+        copy_tree(
+            &repository().join("bindings/js/canoa-sdk/src"),
+            &library.join("sdk"),
+        );
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!(
+            "dirs = {}\n",
+            list(&[folder, examples.join("extension"), examples.join("region")]),
+        );
+        check(config(&source, "notes_extension_notes", &settings));
     }
 }

@@ -150,6 +150,15 @@ tokenizers = { version = "0.23", default-features = false, features = ["unstable
 rayon = "1"
 rpassword = "7"
 sha2 = { version = "0.11", default-features = false, features = ["oid"] }
+# TypeScript type stripping, behind the ts-oxc feature of canoa-host.
+oxc_allocator = { version = "0.160.0", default-features = false }
+oxc_parser = { version = "0.160.0", default-features = false }
+oxc_span = { version = "0.160.0", default-features = false }
+oxc_diagnostics = { version = "0.160.0", default-features = false }
+oxc_semantic = { version = "0.160.0", default-features = false }
+oxc_transformer = { version = "0.160.0", default-features = false }
+oxc_codegen = { version = "0.160.0", default-features = false, features = ["sourcemap"] }
+oxc_sourcemap = { version = "10.0.0", default-features = false }
 # What reads an OpenPGP signature of a publisher's release (canoa::store::openpgp): the generation of RustCrypto the graph holds.
 sha1 = { version = "0.11", default-features = false }
 # MD5, for a download a publisher gives only that digest for (`canoa-host`'s fetch).
