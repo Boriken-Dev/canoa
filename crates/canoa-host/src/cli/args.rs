@@ -744,6 +744,10 @@ pub(super) struct ServeArgs {
     /// The lowest user id a host run for a portal may have; root, `nobody` and the system ranges never may.
     #[arg(long, value_name = "UID", default_value_t = 1000, requires = "portal")]
     pub(super) portal_min_uid: u32,
+    /// End the host when nothing has held it up for this many seconds: no turn, terminal, program, session left going,
+    /// service call or open channel. The portal's per-user service says it, with `Restart=on-failure` so that the end stays.
+    #[arg(long, value_name = "SECONDS", requires = "portal", value_parser = clap::value_parser!(u64).range(1..))]
+    pub(super) portal_idle: Option<u64>,
     /// Serve the host's own sources too (every bundled agent's), to this process only: they have no address,
     /// and each line says what a source is missing.
     #[arg(long)]

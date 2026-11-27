@@ -206,6 +206,40 @@ fn what_is_typed_reaches_the_shell_and_what_it_prints_comes_back() {
 }
 
 #[test]
+fn a_shell_that_runs_holds_the_host_up_until_it_ends_or_its_link_does() {
+    let ledger = crate::activity::ActivityLedger::new();
+    let control = control(terminals().counting(Arc::clone(&ledger)));
+    let ((), _) = on_a_link(&control, &Caller::Owner, |page| {
+        assert!(!ledger.activity().busy);
+        let id = page.open(&json!({}));
+        let held = ledger.activity();
+        assert!(held.busy, "an open terminal holds the host");
+        assert_eq!(held.reasons[0].kind, "terminal");
+        page.type_in(id, &format!("exit 0{}", newline()));
+        page.until_exit();
+        let until = Instant::now() + WAIT;
+        while ledger.activity().busy && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !ledger.activity().busy,
+            "a shell that ended no longer holds it"
+        );
+        // A shell left running is let go of when its link ends.
+        page.open(&json!({}));
+        assert!(ledger.activity().busy);
+    });
+    let until = Instant::now() + WAIT;
+    while ledger.activity().busy && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        !ledger.activity().busy,
+        "the shells of a link that ended are ended with it"
+    );
+}
+
+#[test]
 fn the_shell_ending_is_told_with_its_code() {
     let control = control(terminals());
     let ((), _) = on_a_link(&control, &Caller::Owner, |page| {

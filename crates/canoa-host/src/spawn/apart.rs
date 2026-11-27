@@ -933,6 +933,7 @@ impl Link {
                 fate,
                 collected: false,
             }),
+            hold: None,
         })
     }
 }

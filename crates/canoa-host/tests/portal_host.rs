@@ -35,6 +35,11 @@ fn my_uid() -> u32 {
 
 /// A host for a portal run by user `uid`, with an entry whose own file asks for a TCP address, and the directory of its sockets.
 fn portal_host(uid: u32) -> (Host, std::path::PathBuf) {
+    portal_host_with(uid, &[])
+}
+
+/// As [`portal_host`], with more arguments to `serve`.
+fn portal_host_with(uid: u32, more: &[&str]) -> (Host, std::path::PathBuf) {
     let scratch = Scratch::new();
     let dir = scratch.0.join("run");
     std::fs::create_dir_all(&dir).expect("the folder the unit makes");
@@ -44,7 +49,7 @@ fn portal_host(uid: u32) -> (Host, std::path::PathBuf) {
     );
     let uid = uid.to_string();
     let group = my_group();
-    let args = [
+    let mut args = vec![
         "--portal",
         dir.to_str().expect("utf-8"),
         "--portal-user",
@@ -52,6 +57,7 @@ fn portal_host(uid: u32) -> (Host, std::path::PathBuf) {
         "--portal-group",
         &group,
     ];
+    args.extend_from_slice(more);
     // One line for the entry, one for the control channel and one for each of the host's own sources (Claude, Codex, Antigravity,
     // Grok and Pi), which a host for a portal serves on sockets too.
     // The account's name is the last part of the folder, as the unit makes it.
@@ -319,4 +325,84 @@ fn a_host_for_a_portal_starts_for_a_person_who_has_no_canoa_cfg_and_the_first_se
     .expect("the setting is written");
     let written = std::fs::read_to_string(&own).expect("the first setting creates the file");
     assert!(written.contains("accent"), "{written}");
+}
+
+/// The host's own report of what holds it, over the introduction socket.
+fn activity(dir: &std::path::Path) -> Value {
+    ask(dir, &json!({"op": "activity"})).expect("the introduction socket answers")
+}
+
+/// Waits until `wanted` says so of the host's report, up to ten seconds; the last report.
+fn until_activity(dir: &std::path::Path, wanted: impl Fn(&Value) -> bool) -> Value {
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let now = activity(dir);
+        if wanted(&now) || std::time::Instant::now() >= until {
+            return now;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Pairs `key` with the host, as the portal does: the key connects and waits, then the introduction socket accepts it.
+fn introduce(host: &Host, dir: &std::path::Path, key: &cabuya::auth::Identity) {
+    let listen = host.url("fixture").to_owned();
+    let _ = with_pipe_link(&listen, key, host.peer, |rpc| rpc.initialize());
+    let accepted = ask(
+        dir,
+        &json!({"op": "accept", "peer": key.peer_id().to_string()}),
+    )
+    .expect("answered");
+    assert_eq!(accepted["ok"], true, "{accepted}");
+}
+
+#[test]
+fn a_host_says_it_is_idle_until_a_key_is_connected_and_idle_again_when_it_goes() {
+    let (host, dir) = portal_host(my_uid());
+    let idle = until_activity(&dir, |report| report["busy"] == false);
+    assert_eq!(idle["busy"], false, "{idle}");
+    assert!(
+        idle["reasons"].as_array().is_some_and(Vec::is_empty),
+        "{idle}"
+    );
+    let key = support::key();
+    introduce(&host, &dir, &key);
+    let listen = host.url("fixture").to_owned();
+    let held = with_pipe_link(&listen, &key, host.peer, |rpc| {
+        rpc.initialize().expect("initialized");
+        until_activity(&dir, |report| report["busy"] == true)
+    })
+    .expect("an introduced key is served");
+    assert_eq!(held["busy"], true, "{held}");
+    assert!(
+        held["reasons"]
+            .as_array()
+            .expect("reasons")
+            .iter()
+            .any(|reason| reason["kind"] == "connection" && reason["detail"] == "fixture"),
+        "{held}"
+    );
+    let after = until_activity(&dir, |report| report["busy"] == false);
+    assert_eq!(after["busy"], false, "a link that ended lets go: {after}");
+}
+
+#[test]
+fn a_host_told_to_end_when_idle_ends_with_status_0_and_not_while_a_key_is_connected() {
+    let (mut host, dir) = portal_host_with(my_uid(), &["--portal-idle", "3"]);
+    let key = support::key();
+    // Introducing the key is a use of the host, so the three seconds count from there.
+    introduce(&host, &dir, &key);
+    let listen = host.url("fixture").to_owned();
+    let still = with_pipe_link(&listen, &key, host.peer, |rpc| {
+        rpc.initialize().expect("initialized");
+        // Longer than the idle time: a connected key is something the host is doing.
+        std::thread::sleep(Duration::from_millis(5000));
+        activity(&dir)["busy"] == true
+    })
+    .expect("served");
+    assert!(still, "the host was busy with a key connected");
+    let status = host
+        .ended_within(Duration::from_secs(20))
+        .expect("the host ends by itself once nothing holds it");
+    assert!(status.success(), "it ends as it was asked to: {status:?}");
 }

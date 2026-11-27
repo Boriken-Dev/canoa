@@ -1350,6 +1350,10 @@ impl Serving {
                 keep_awake: crate::awake::KeepAwake::new(config.keep_awake),
                 notices,
                 run_record,
+                activity: Arc::clone(crate::activity::ledger()),
+                _awake: config
+                    .keep_awake
+                    .then(|| crate::activity::ledger().hold(crate::activity::kind::AWAKE)),
                 control_grants: config
                     .control
                     .as_ref()
@@ -1417,6 +1421,7 @@ impl Serving {
                 sockets,
                 Arc::clone(&serving.shared.store),
                 index,
+                Arc::clone(&serving.shared.activity),
                 Arc::clone(&serving.shared.stopped),
             )?;
         }

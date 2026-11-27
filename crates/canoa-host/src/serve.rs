@@ -248,6 +248,10 @@ struct Shared {
     /// This run, recorded as ended when the host ends.
     #[expect(dead_code, reason = "held for its drop")]
     run_record: Option<crate::notify::run::Record>,
+    /// What the host is doing, which a portal asks it.
+    activity: Arc<crate::activity::ActivityLedger>,
+    /// The person's keep-awake setting also asks the host to stay, when it is on.
+    _awake: Option<crate::activity::Hold>,
 }
 
 impl Shared {
@@ -644,6 +648,28 @@ impl Serving {
     #[must_use]
     pub fn stopper(&self) -> Stopper {
         Stopper(Arc::clone(&self.shared))
+    }
+
+    /// Ends the host, as [`Stopper::stop`] does, once nothing has held it up for `after`: no turn, terminal, program, kept session,
+    /// service call or open channel, and no use of its introduction socket. The host's own report of idleness, which a portal
+    /// reads, is what decides; the watcher ends with the host.
+    pub fn stop_when_idle(&self, after: core::time::Duration) {
+        let shared = Arc::clone(&self.shared);
+        let spawned = std::thread::Builder::new()
+            .name("canoa-idle".to_owned())
+            .spawn(move || {
+                while !shared.stopped.load(Ordering::SeqCst) {
+                    std::thread::sleep(core::time::Duration::from_millis(200));
+                    if shared.activity.idle_for() >= after {
+                        tracing::info!("nothing has held this host for {after:?}: it ends");
+                        Stopper(Arc::clone(&shared)).stop();
+                        break;
+                    }
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!("the idle watcher could not start: {error}");
+        }
     }
 
     /// Raised when a key asked the host to end so that it starts again (`host/restart`).

@@ -357,6 +357,7 @@ impl Services {
             .iter()
             .find(|entry| entry.info.id == id)
             .ok_or_else(no_method)?;
+        let _held = crate::activity::ledger().hold_for(crate::activity::kind::SERVICE, id);
         let reply = entry
             .with(|service| {
                 service.control(
@@ -445,6 +446,8 @@ impl Extra for ServiceExtra {
 
     fn call(&self, access: &Access, name: &str, args: &Value) -> Value {
         let entry = &self.0;
+        let _held =
+            crate::activity::ledger().hold_for(crate::activity::kind::SERVICE, &entry.info.id);
         let call = ToolCall::new(name, args.to_string());
         let outcome = match entry.with(|service| service.call(entry.context.clone(), call)) {
             Ok(outcome) => outcome,

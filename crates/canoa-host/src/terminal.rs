@@ -138,7 +138,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// What every link's terminals share: which shell to start, where, and how many there are.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Terminals {
     shell: Option<String>,
     home: Option<PathBuf>,
@@ -147,6 +147,14 @@ pub(crate) struct Terminals {
     lookup: Option<crate::shells::Lookup>,
     /// The environments a request may open a shell in.
     environments: Option<Arc<crate::environments::Environments>>,
+    /// What a shell that runs holds up.
+    ledger: Arc<crate::activity::ActivityLedger>,
+}
+
+impl Default for Terminals {
+    fn default() -> Self {
+        Self::new(None, None)
+    }
 }
 
 impl Terminals {
@@ -158,7 +166,15 @@ impl Terminals {
             live: Arc::new(AtomicUsize::new(0)),
             lookup: None,
             environments: None,
+            ledger: Arc::clone(crate::activity::ledger()),
         }
+    }
+
+    /// These terminals holding up `ledger` while a shell runs, in place of the process's.
+    #[cfg(test)]
+    pub(crate) fn counting(mut self, ledger: Arc<crate::activity::ActivityLedger>) -> Self {
+        self.ledger = ledger;
+        self
     }
 
     /// These terminals able to open a shell in an environment of `environments`, which a request names with `environment`.
@@ -267,24 +283,33 @@ fn resolve(name: &std::ffi::OsStr) -> Option<PathBuf> {
         .find_map(|dir| with_extension(dir.join(name)))
 }
 
-/// One place of the host's `max` terminals, given back when it is dropped.
-struct Slot(Arc<AtomicUsize>);
+/// One place of the host's `max` terminals, given back when it is dropped, and the hold the terminal has on the host.
+struct Slot {
+    live: Arc<AtomicUsize>,
+    _hold: crate::activity::Hold,
+}
 
 impl Slot {
-    fn take(live: &Arc<AtomicUsize>) -> Option<Self> {
+    fn take(
+        live: &Arc<AtomicUsize>,
+        ledger: &Arc<crate::activity::ActivityLedger>,
+    ) -> Option<Self> {
         let before = live.fetch_add(1, Ordering::SeqCst);
         if before >= MAX_PER_HOST {
             live.fetch_sub(1, Ordering::SeqCst);
             None
         } else {
-            Some(Self(Arc::clone(live)))
+            Some(Self {
+                live: Arc::clone(live),
+                _hold: ledger.hold(crate::activity::kind::TERMINAL),
+            })
         }
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        self.live.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -428,7 +453,7 @@ impl<'scope, 'env: 'scope, C: Channel> Link<'scope, 'env, C> {
                 "a link may hold at most 32 terminals, ended ones included: close some".to_owned(),
             ));
         }
-        let slot = Slot::take(&self.host.live).ok_or_else(|| {
+        let slot = Slot::take(&self.host.live, &self.host.ledger).ok_or_else(|| {
             Fail::Refused(format!(
                 "this host runs at most {MAX_PER_HOST} terminals at once"
             ))
@@ -538,7 +563,7 @@ impl<'scope, 'env: 'scope, C: Channel> Link<'scope, 'env, C> {
                 "a link may have at most {MAX_PER_LINK} terminals open: close one"
             )));
         }
-        let slot = Slot::take(&self.host.live).ok_or_else(|| {
+        let slot = Slot::take(&self.host.live, &self.host.ledger).ok_or_else(|| {
             Fail::Refused(format!(
                 "this host runs at most {MAX_PER_HOST} terminals at once"
             ))

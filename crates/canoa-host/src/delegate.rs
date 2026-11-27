@@ -383,6 +383,7 @@ impl Engine {
             engine: Arc::clone(self),
             session: Arc::clone(session),
             remote,
+            _hold: crate::activity::ledger().hold(crate::activity::kind::SESSION),
         })
     }
 
@@ -506,6 +507,8 @@ pub(crate) struct Reservation {
     session: Arc<Session>,
     /// Whether it was counted among the tasks of keys from other machines.
     remote: bool,
+    /// The task holds the host up while it runs.
+    _hold: crate::activity::Hold,
 }
 
 impl Drop for Reservation {

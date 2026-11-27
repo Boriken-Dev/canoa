@@ -135,7 +135,9 @@ impl Drop for TurnGuard {
 pub(crate) struct AwakeChannel<'a, C: ?Sized> {
     inner: &'a C,
     manager: Arc<KeepAwake>,
-    in_flight: Mutex<Vec<(Value, TurnGuard)>>,
+    /// The host's ledger and the entry's name, when each turn also holds the host up.
+    counting: Option<(Arc<crate::activity::ActivityLedger>, String)>,
+    in_flight: Mutex<Vec<(Value, TurnGuard, Option<crate::activity::Hold>)>>,
 }
 
 impl<'a, C: ?Sized> AwakeChannel<'a, C> {
@@ -143,12 +145,27 @@ impl<'a, C: ?Sized> AwakeChannel<'a, C> {
         Self {
             inner,
             manager,
+            counting: None,
             in_flight: Mutex::new(Vec::new()),
         }
     }
 
+    /// Each turn on this connection also holds the host up in `ledger`, under the entry `entry`.
+    pub(crate) fn counting(
+        mut self,
+        ledger: Arc<crate::activity::ActivityLedger>,
+        entry: &str,
+    ) -> Self {
+        self.counting = Some((ledger, entry.to_owned()));
+        self
+    }
+
+    fn tracking(&self) -> bool {
+        self.manager.inhibitor.is_some() || self.counting.is_some()
+    }
+
     fn track_prompt(&self, message: &[u8]) {
-        if self.manager.inhibitor.is_none() {
+        if !self.tracking() {
             return;
         }
         let Some(id) = prompt_request_id(message) else {
@@ -158,11 +175,15 @@ impl<'a, C: ?Sized> AwakeChannel<'a, C> {
             .in_flight
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        active.push((id, self.manager.turn()));
+        let hold = self
+            .counting
+            .as_ref()
+            .map(|(ledger, entry)| ledger.hold_for(crate::activity::kind::TURN, entry));
+        active.push((id, self.manager.turn(), hold));
     }
 
     fn finish_prompt(&self, message: &[u8]) {
-        if self.manager.inhibitor.is_none() {
+        if !self.tracking() {
             return;
         }
         let Some(id) = response_id(message) else {
@@ -172,7 +193,7 @@ impl<'a, C: ?Sized> AwakeChannel<'a, C> {
             .in_flight
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(pos) = active.iter().position(|(pending, _)| *pending == id) {
+        if let Some(pos) = active.iter().position(|(pending, _, _)| *pending == id) {
             active.swap_remove(pos);
         }
     }
@@ -569,5 +590,36 @@ mod tests {
         drop(awake);
         assert_eq!(manager.active_turns(), 0);
         assert_eq!(fake.releases.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_turn_holds_the_host_up_whether_or_not_the_computer_is_kept_awake() {
+        let ledger = crate::activity::ActivityLedger::new();
+        let server = TestChannel::new(vec![
+            br#"{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{}}"#,
+            br#"{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{}}"#,
+        ]);
+        let awake = AwakeChannel::new(&server, KeepAwake::disabled())
+            .counting(Arc::clone(&ledger), "Claude");
+        assert!(!ledger.activity().busy);
+        awake.receive(Some(Duration::from_secs(1))).unwrap();
+        let held = ledger.activity();
+        assert!(held.busy);
+        assert_eq!(held.reasons[0].kind, "turn");
+        assert_eq!(held.reasons[0].detail.as_deref(), Some("Claude"));
+        // A message that is no answer to it leaves the turn going, and its answer ends it.
+        awake
+            .send(br#"{"jsonrpc":"2.0","method":"session/update","params":{}}"#)
+            .unwrap();
+        assert!(ledger.activity().busy);
+        awake
+            .send(br#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#)
+            .unwrap();
+        assert!(!ledger.activity().busy);
+        // A connection that goes while a turn runs lets go of it.
+        awake.receive(Some(Duration::from_secs(1))).unwrap();
+        assert!(ledger.activity().busy);
+        drop(awake);
+        assert!(!ledger.activity().busy);
     }
 }

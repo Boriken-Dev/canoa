@@ -297,6 +297,9 @@ pub(super) fn serve_proven<C: Channel>(
         tracing::info!(entry = served.name, %peer, "turned away: max_peers are running");
         return;
     };
+    let _attached = shared
+        .activity
+        .hold_for(crate::activity::kind::CONNECTION, &served.name);
     let mut first = sealed.receive(Some(FIRST_MESSAGE));
     if let Run::Agent { worktrees, .. } = &served.run {
         let mut answered = 0;
@@ -584,7 +587,8 @@ fn launch_agent_program<C: Channel>(
                             envs,
                         ),
                         Arc::clone(&shared.keep_awake),
-                    ),
+                    )
+                    .counting(Arc::clone(&shared.activity), &served.name),
                     shared.mcp_list,
                     given,
                 ),
@@ -618,7 +622,8 @@ fn launch_agent_program<C: Channel>(
                             envs,
                         ),
                         Arc::clone(&shared.keep_awake),
-                    ),
+                    )
+                    .counting(Arc::clone(&shared.activity), &served.name),
                     shared.mcp_list,
                     Given::for_connection(None),
                 ),

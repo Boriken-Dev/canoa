@@ -266,9 +266,10 @@ pub(crate) fn index_of(peer: &str, method: &str, entries: &[crate::serve::Listen
 }
 
 /// Listens on the introduction socket until `stopped`: `{"op":"index"}` answers the host's entries,
-/// `{"op":"accept","peer":ID}` accepts a key that waits in the trust store, and `{"op":"revoke","peer":ID}` removes one. A
+/// `{"op":"accept","peer":ID}` accepts a key that waits in the trust store, `{"op":"revoke","peer":ID}` removes one, and
+/// `{"op":"activity"}` answers what holds the host up and for how long nothing has (`canoa::instance_controller::Activity`). A
 /// caller is let in only when the system says it runs as the portal's user; the keys it accepts still prove themselves on every
-/// connection.
+/// connection. Every request but `activity` counts as a use of the host, so a host the portal has just started is not idle.
 ///
 /// # Errors
 ///
@@ -277,6 +278,7 @@ pub(crate) fn introduce(
     sockets: &PortalSockets,
     store: Arc<TrustStore>,
     index: String,
+    ledger: Arc<crate::activity::ActivityLedger>,
     stopped: Arc<AtomicBool>,
 ) -> Result<(), ServeError> {
     let name = PipeName::at(sockets.dir.join(INTRODUCTION)).map_err(|error| ServeError::Pipe {
@@ -293,7 +295,9 @@ pub(crate) fn introduce(
         .spawn(move || {
             while !stopped.load(Ordering::SeqCst) {
                 match listener.accept_timeout(Some(REST)) {
-                    Ok(stream) if from_user(&stream, uid) => answer(&stream, &store, &index),
+                    Ok(stream) if from_user(&stream, uid) => {
+                        answer(&stream, &store, &index, &ledger);
+                    }
                     Ok(_) => tracing::warn!(
                         "a connection to the introduction socket from another user was refused"
                     ),
@@ -312,7 +316,12 @@ pub(crate) fn introduce(
     Ok(())
 }
 
-fn answer(stream: &Stream, store: &TrustStore, index: &str) {
+fn answer(
+    stream: &Stream,
+    store: &TrustStore,
+    index: &str,
+    ledger: &crate::activity::ActivityLedger,
+) {
     use coqui_transport_pipe::ReadTimeout;
     let mut stream = stream;
     let _ = stream.set_read_timeout(Some(REQUEST_TIME));
@@ -325,18 +334,30 @@ fn answer(stream: &Stream, store: &TrustStore, index: &str) {
             _ => break,
         }
     }
-    let reply = respond(&request, store, index);
+    let reply = respond(&request, store, index, ledger);
     let _ = stream.write_all(reply.as_bytes());
     let _ = stream.write_all(b"\n");
 }
 
 /// The line the introduction socket answers `request` with.
-fn respond(request: &[u8], store: &TrustStore, index: &str) -> String {
+pub(crate) fn respond(
+    request: &[u8],
+    store: &TrustStore,
+    index: &str,
+    ledger: &crate::activity::ActivityLedger,
+) -> String {
     let Ok(request) = serde_json::from_slice::<serde_json::Value>(request) else {
         return serde_json::json!({"error": "not JSON"}).to_string();
     };
     let peer = request.get("peer").and_then(serde_json::Value::as_str);
-    match (request.get("op").and_then(serde_json::Value::as_str), peer) {
+    let op = request.get("op").and_then(serde_json::Value::as_str);
+    if op == Some("activity") {
+        return ledger.activity().to_json().to_string();
+    }
+    if matches!(op, Some("index" | "accept" | "revoke")) {
+        ledger.touch();
+    }
+    match (op, peer) {
         (Some("index"), _) => index.to_owned(),
         (Some("accept"), Some(peer)) => match peers::accept(store, peer) {
             Ok(id) => serde_json::json!({"ok": true, "peer": id.to_string()}).to_string(),
@@ -355,6 +376,66 @@ mod tests {
     use std::path::Path;
 
     use super::check_account_of;
+
+    fn ask(
+        store: &coqui_peer_webcrypto::TrustStore,
+        ledger: &crate::activity::ActivityLedger,
+        request: &str,
+    ) -> serde_json::Value {
+        let line = super::respond(request.as_bytes(), store, "{}", ledger);
+        serde_json::from_str(&line).expect("a line of JSON")
+    }
+
+    #[test]
+    fn the_introduction_socket_says_what_holds_the_host_and_how_long_nothing_has() {
+        let dir = std::env::temp_dir().join(format!("canoa-activity-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("made");
+        let store = coqui_peer_webcrypto::TrustStore::open(&dir).expect("a store");
+        let ledger = crate::activity::ActivityLedger::new();
+        std::thread::sleep(core::time::Duration::from_millis(40));
+        let idle = ask(&store, &ledger, r#"{"op":"activity"}"#);
+        assert_eq!(idle["busy"], false);
+        assert!(
+            idle["idle_ms"].as_u64().is_some_and(|ms| ms >= 40),
+            "{idle}"
+        );
+        // Asking is not using: the answer does not start the idle time again.
+        let again = ask(&store, &ledger, r#"{"op":"activity"}"#);
+        assert!(again["idle_ms"].as_u64() >= idle["idle_ms"].as_u64());
+        let _terminal = ledger.hold(crate::activity::kind::TERMINAL);
+        let _turn = ledger.hold_for(crate::activity::kind::TURN, "Claude");
+        let busy = ask(&store, &ledger, r#"{"op":"activity"}"#);
+        assert_eq!(busy["busy"], true);
+        assert_eq!(busy["idle_ms"], 0);
+        let reasons = busy["reasons"].as_array().expect("reasons");
+        assert!(
+            reasons
+                .iter()
+                .any(|reason| reason["kind"] == "turn" && reason["detail"] == "Claude")
+        );
+        assert!(reasons.iter().any(|reason| reason["kind"] == "terminal"));
+        let read = canoa::instance_controller::Activity::from_json(&busy).expect("an activity");
+        assert!(read.busy);
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    fn a_request_of_the_portal_counts_as_a_use_of_the_host_and_asking_for_activity_does_not() {
+        let dir = std::env::temp_dir().join(format!("canoa-touch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("made");
+        let store = coqui_peer_webcrypto::TrustStore::open(&dir).expect("a store");
+        let ledger = crate::activity::ActivityLedger::new();
+        std::thread::sleep(core::time::Duration::from_millis(80));
+        ask(&store, &ledger, r#"{"op":"activity"}"#);
+        assert!(ledger.idle_for() >= core::time::Duration::from_millis(80));
+        let index = ask(&store, &ledger, r#"{"op":"index"}"#);
+        assert!(index.is_object());
+        assert!(
+            ledger.idle_for() < core::time::Duration::from_millis(80),
+            "a host that has just introduced itself is not idle"
+        );
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
 
     #[test]
     fn the_entries_of_a_portal_host_listen_on_its_sockets() {

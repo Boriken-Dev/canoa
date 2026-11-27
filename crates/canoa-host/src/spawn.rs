@@ -204,9 +204,9 @@ impl Command {
         self.put_proxy_variables();
         #[cfg(unix)]
         if let Some(link) = apart::link()? {
-            return link.spawn(self);
+            return link.spawn(self).map(Child::holding);
         }
-        self.spawn_own()
+        self.spawn_own().map(Child::holding)
     }
 
     /// Runs the process to its end and collects its output. Standard output and error are piped unless set otherwise, and
@@ -400,6 +400,7 @@ impl Command {
                 child,
                 collected: false,
             },
+            hold: None,
         })
     }
 
@@ -472,6 +473,8 @@ pub struct Child {
     /// Its standard error, when it was [`Stdio::Piped`] and has not been taken.
     pub stderr: Option<ChildStderr>,
     inner: Inner,
+    /// Keeps the host from reporting itself idle while the process is not given up.
+    hold: Option<crate::activity::Hold>,
 }
 
 #[derive(Debug)]
@@ -491,6 +494,12 @@ enum Inner {
 }
 
 impl Child {
+    /// This child, holding the host up in the process's ledger until it is dropped.
+    fn holding(mut self) -> Self {
+        self.hold = Some(crate::activity::ledger().hold(crate::activity::kind::PROGRAM));
+        self
+    }
+
     /// Its process id.
     #[must_use]
     pub fn id(&self) -> u32 {
@@ -1030,5 +1039,30 @@ mod tests {
             scan(root, root, &mut found);
         }
         assert!(found.is_empty(), "std starts a process here: {found:#?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_the_host_started_holds_it_up_until_it_is_given_up() {
+        let program = |ledger: &crate::activity::ActivityLedger| {
+            ledger
+                .activity()
+                .reasons
+                .iter()
+                .find(|reason| reason.kind == crate::activity::kind::PROGRAM)
+                .map_or(0, |reason| reason.count)
+        };
+        let ledger = crate::activity::ledger();
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::Null)
+            .stdout(Stdio::Null)
+            .stderr(Stdio::Null)
+            .spawn()
+            .expect("started");
+        assert!(program(ledger) >= 1, "a running program holds the host");
+        child.kill().expect("ended");
+        let _ = child.wait();
+        drop(child);
     }
 }

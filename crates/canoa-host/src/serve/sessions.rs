@@ -1502,9 +1502,13 @@ fn open<C: Channel>(
     };
     let driving = {
         let (shared, session) = (Arc::clone(shared), Arc::clone(&session));
+        let kept = shared
+            .activity
+            .hold_for(crate::activity::kind::SESSION, &served.name);
         thread::Builder::new()
             .name("canoa-session".to_owned())
             .spawn(move || {
+                let _kept = kept;
                 session.drive(&shared.stopped);
                 shared.hosted.remove(&session);
             })

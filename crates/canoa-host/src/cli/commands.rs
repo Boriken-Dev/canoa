@@ -225,6 +225,9 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
         })?;
     front.local(serving.local());
     serving.start_schedules();
+    if let Some(seconds) = args.portal_idle {
+        serving.stop_when_idle(core::time::Duration::from_secs(seconds));
+    }
     let web = web
         .map(|web| WebServer::bind(&web, &serving))
         .transpose()
