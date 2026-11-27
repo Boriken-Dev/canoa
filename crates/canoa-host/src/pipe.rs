@@ -6,13 +6,14 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use coqui_transport::{Channel, Failure};
 use coqui_transport_pipe::{OsIdentity, ReadTimeout, WriteTimeout};
 use coqui_transport_web::frame;
+
+use crate::link_seal::Sealed;
 
 pub use coqui_transport_pipe::{Error, Listener, PipeName, Stream};
 
@@ -28,13 +29,14 @@ struct Reading {
     buffer: Vec<u8>,
 }
 
-/// What a channel is carried on: a pipe or Unix socket, or a TCP stream that has proved its end (`link_proof`).
+/// What a channel is carried on: a pipe or Unix socket, or a TCP stream that has proved its end (`link_proof`) and carries
+/// its bytes in sealed records (`link_seal`).
 #[derive(Debug)]
 pub enum Wire {
     /// A pipe or Unix socket.
     Pipe(Stream),
-    /// A TCP stream.
-    Tcp(TcpStream),
+    /// A TCP stream, proved and sealed.
+    Sealed(Sealed),
 }
 
 impl From<Stream> for Wire {
@@ -43,9 +45,9 @@ impl From<Stream> for Wire {
     }
 }
 
-impl From<TcpStream> for Wire {
-    fn from(stream: TcpStream) -> Self {
-        Self::Tcp(stream)
+impl From<Sealed> for Wire {
+    fn from(stream: Sealed) -> Self {
+        Self::Sealed(stream)
     }
 }
 
@@ -58,7 +60,7 @@ impl Wire {
     pub fn set_read_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
         match self {
             Self::Pipe(stream) => ReadTimeout::set_read_timeout(stream, wait),
-            Self::Tcp(stream) => stream.set_read_timeout(wait),
+            Self::Sealed(stream) => stream.set_read_timeout(wait),
         }
     }
 
@@ -70,7 +72,7 @@ impl Wire {
     pub fn set_write_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
         match self {
             Self::Pipe(stream) => WriteTimeout::set_write_timeout(stream, wait),
-            Self::Tcp(stream) => stream.set_write_timeout(wait),
+            Self::Sealed(stream) => stream.set_write_timeout(wait),
         }
     }
 
@@ -82,7 +84,15 @@ impl Wire {
     pub fn shutdown(&self) -> io::Result<()> {
         match self {
             Self::Pipe(stream) => stream.shutdown(),
-            Self::Tcp(stream) => stream.shutdown(Shutdown::Both),
+            Self::Sealed(stream) => stream.shutdown(),
+        }
+    }
+
+    /// Says nothing more will be written, so the other end reads the rest and then the end of the stream. A pipe or socket has no
+    /// half to end and goes on until [`Wire::shutdown`].
+    pub fn finish(&self) {
+        if let Self::Sealed(stream) = self {
+            stream.finish();
         }
     }
 
@@ -94,7 +104,7 @@ impl Wire {
     pub fn peer(&self) -> io::Result<OsIdentity> {
         match self {
             Self::Pipe(stream) => stream.peer(),
-            Self::Tcp(_) => Err(io::Error::new(
+            Self::Sealed(_) => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "a TCP stream has no operating-system peer",
             )),
@@ -106,7 +116,7 @@ impl Read for &Wire {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         match self {
             Wire::Pipe(stream) => (&*stream).read(buffer),
-            Wire::Tcp(stream) => (&*stream).read(buffer),
+            Wire::Sealed(stream) => (&*stream).read(buffer),
         }
     }
 }
@@ -115,14 +125,14 @@ impl Write for &Wire {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         match self {
             Wire::Pipe(stream) => (&*stream).write(buffer),
-            Wire::Tcp(stream) => (&*stream).write(buffer),
+            Wire::Sealed(stream) => (&*stream).write(buffer),
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
         match self {
             Wire::Pipe(stream) => (&*stream).flush(),
-            Wire::Tcp(stream) => (&*stream).flush(),
+            Wire::Sealed(stream) => (&*stream).flush(),
         }
     }
 }

@@ -440,11 +440,9 @@ pub fn open(link: &Link, secret: Option<&LinkSecret>, target: &Target) -> io::Re
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no address for the host"))?;
             let mut stream = std::net::TcpStream::connect_timeout(&found, LINK_TIME)?;
             stream.set_nodelay(true)?;
-            stream.set_read_timeout(Some(LINK_TIME))?;
-            stream.set_write_timeout(Some(LINK_TIME))?;
             // The host is the person's only when it proves it holds the key made for this start: another process that took the
-            // address cannot.
-            link_proof::open(&mut stream, &key, target).map_err(|error| match error {
+            // address cannot. What follows is sealed under keys made from that proof.
+            let session = link_proof::open(&mut stream, &key, target, LINK_TIME).map_err(|error| match error {
                 link_proof::ProofError::Io(error) => error,
                 refused @ link_proof::ProofError::Refused(_) => {
                     io::Error::new(io::ErrorKind::PermissionDenied, refused.to_string())
@@ -452,7 +450,7 @@ pub fn open(link: &Link, secret: Option<&LinkSecret>, target: &Target) -> io::Re
             })?;
             stream.set_read_timeout(None)?;
             stream.set_write_timeout(None)?;
-            Ok(Wire::Tcp(stream))
+            Ok(Wire::Sealed(session.for_portal(stream)?))
         }
         _ => Err(io::Error::from(io::ErrorKind::Unsupported)),
     }

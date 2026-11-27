@@ -454,12 +454,14 @@ fn ask_over(
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|error| error.to_string())?;
-    canoa_host::link_proof::open(&mut stream, key, target).map_err(|error| error.to_string())?;
-    stream
+    let session = canoa_host::link_proof::open(&mut stream, key, target, Duration::from_secs(5))
+        .map_err(|error| error.to_string())?;
+    let sealed = session.for_portal(stream).map_err(|error| error.to_string())?;
+    (&sealed)
         .write_all(format!("{request}\n").as_bytes())
         .map_err(|error| error.to_string())?;
     let mut answer = String::new();
-    stream
+    (&sealed)
         .read_to_string(&mut answer)
         .map_err(|error| error.to_string())?;
     serde_json::from_str(answer.trim()).map_err(|error| format!("{error}: {answer:?}"))
@@ -492,9 +494,11 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .expect("a timeout");
-        open(&mut stream, &key, &entry).expect("the host proved itself");
+        let session = open(&mut stream, &key, &entry, Duration::from_secs(10))
+            .expect("the host proved itself");
         stream.set_read_timeout(None).expect("no timeout");
-        PipeChannel::over(Wire::Tcp(stream), 4 * 1024 * 1024)
+        let sealed = session.for_portal(stream).expect("sealed");
+        PipeChannel::over(Wire::Sealed(sealed), 4 * 1024 * 1024)
     };
     let waiting = support::with_channel(connect(), &browser, host.peer, |rpc| rpc.initialize());
     assert!(!matches!(waiting, Ok(Ok(_))), "{waiting:?}");

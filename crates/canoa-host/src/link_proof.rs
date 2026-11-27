@@ -11,11 +11,19 @@
 //! host   -> portal  HMAC-SHA256(key, LABEL "host" nonce_h nonce_p target) (32)
 //! ```
 //!
-//! What follows is the stream the target names on the host's own sockets, byte for byte.
+//! The whole exchange has one deadline, however slowly a sender paces its bytes. What follows it is the stream the target names on
+//! the host's own sockets, carried in sealed records (`link_seal`) under two keys made from the same key and both nonces, one for
+//! each direction: [`Session`].
 
+use core::time::Duration;
 use std::io::{self, Read, Write};
+use std::net::TcpStream;
+use std::time::Instant;
 
 use sha2::{Digest as _, Sha256};
+use zeroize::Zeroize as _;
+
+use crate::link_seal::Sealed;
 
 /// Starts every MAC, so that a MAC made for another use of the key is not one of these.
 const LABEL: &[u8] = b"canoa-link/1";
@@ -107,6 +115,115 @@ impl From<io::Error> for ProofError {
     }
 }
 
+/// A stream whose reads and writes can each be told how long to wait, so that a proof can have one deadline for all of them.
+pub trait Paced {
+    /// Gives every later read and write `left` to make progress.
+    ///
+    /// # Errors
+    ///
+    /// When the system refuses the setting.
+    fn pace(&self, left: Duration) -> io::Result<()>;
+}
+
+impl Paced for TcpStream {
+    fn pace(&self, left: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(left))?;
+        self.set_write_timeout(Some(left))
+    }
+}
+
+/// The time a whole proof has: every read and write is given what is left of it.
+struct Deadline(Instant);
+
+impl Deadline {
+    fn pace<S: Paced>(&self, stream: &S) -> io::Result<()> {
+        let left = self.0.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the link's proof took too long",
+            ));
+        }
+        stream.pace(left)
+    }
+
+    fn read_exact<S: Read + Paced>(&self, stream: &mut S, buffer: &mut [u8]) -> io::Result<()> {
+        let mut done = 0;
+        while done < buffer.len() {
+            self.pace(stream)?;
+            match stream.read(&mut buffer[done..]) {
+                Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+                Ok(read) => done += read,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn write_all<S: Write + Paced>(&self, stream: &mut S, buffer: &[u8]) -> io::Result<()> {
+        let mut done = 0;
+        while done < buffer.len() {
+            self.pace(stream)?;
+            match stream.write(&buffer[done..]) {
+                Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
+                Ok(written) => done += written,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.pace(stream)?;
+        stream.flush()
+    }
+}
+
+/// The two keys a proved link seals its stream with, one for each direction. They are made from the link's key, both nonces and
+/// the target, so each connection has keys of its own and a record of one cannot be put into another.
+pub struct Session {
+    to_host: [u8; KEY_BYTES],
+    to_portal: [u8; KEY_BYTES],
+}
+
+impl core::fmt::Debug for Session {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Session(..)")
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.to_host.zeroize();
+        self.to_portal.zeroize();
+    }
+}
+
+impl Session {
+    fn derive(key: &Key, nonce_h: &[u8], nonce_p: &[u8], target: &[u8]) -> Self {
+        Self {
+            to_host: key.mac(b"seal/to-host", nonce_h, nonce_p, target),
+            to_portal: key.mac(b"seal/to-portal", nonce_h, nonce_p, target),
+        }
+    }
+
+    /// The host's end of the proved `stream`: what the host writes goes sealed to the portal.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice: only when a key is not the size the cipher takes.
+    pub fn for_host(self, stream: TcpStream) -> io::Result<Sealed> {
+        Sealed::new(stream, &self.to_portal, &self.to_host)
+    }
+
+    /// The portal's end of the proved `stream`.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice: only when a key is not the size the cipher takes.
+    pub fn for_portal(self, stream: TcpStream) -> io::Result<Sealed> {
+        Sealed::new(stream, &self.to_host, &self.to_portal)
+    }
+}
+
 /// The key of one instance's link. It is never shown: `Debug` says nothing of it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Key([u8; KEY_BYTES]);
@@ -189,24 +306,30 @@ fn nonce() -> io::Result<[u8; NONCE]> {
 }
 
 /// The host's half: sends a nonce, reads what the portal asks for and its proof, checks it against `key` and proves the host's
-/// own. Returns the target the portal asked for, and only for a portal that knew the key. `stream` should have a read timeout, so
-/// that a connection that says nothing does not hold a thread.
+/// own. Returns the target the portal asked for and the keys of the sealed stream, and only for a portal that knew the key. The
+/// whole of it has `within`, however slowly the other end sends: a connection that says little holds a thread for that long and
+/// no longer.
 ///
 /// # Errors
 ///
-/// [`ProofError::Refused`] when the proof is wrong or the target is not one, [`ProofError::Io`] when the stream fails or is cut
-/// short. Nothing is sent after a refusal.
-pub fn accept<S: Read + Write>(stream: &mut S, key: &Key) -> Result<Target, ProofError> {
+/// [`ProofError::Refused`] when the proof is wrong or the target is not one, [`ProofError::Io`] when the stream fails, is cut
+/// short or takes longer than `within`. Nothing is sent after a refusal.
+pub fn accept<S: Read + Write + Paced>(
+    stream: &mut S,
+    key: &Key,
+    within: Duration,
+) -> Result<(Target, Session), ProofError> {
+    let deadline = Deadline(Instant::now() + within);
     let nonce_h = nonce()?;
-    stream.write_all(&nonce_h)?;
+    deadline.write_all(stream, &nonce_h)?;
     let mut head = [0_u8; NONCE + 1];
-    stream.read_exact(&mut head)?;
+    deadline.read_exact(stream, &mut head)?;
     let (nonce_p, length) = (&head[..NONCE], usize::from(head[NONCE]));
     if length == 0 || length > MAX_TARGET {
         return Err(ProofError::Refused("the link's target has no sensible length"));
     }
     let mut rest = vec![0_u8; length + TAG];
-    stream.read_exact(&mut rest)?;
+    deadline.read_exact(stream, &mut rest)?;
     let (target, said) = rest.split_at(length);
     let wanted = key.mac(b"portal", &nonce_h, nonce_p, target);
     if !same(&wanted, said) {
@@ -216,26 +339,29 @@ pub fn accept<S: Read + Write>(stream: &mut S, key: &Key) -> Result<Target, Proo
         .ok()
         .and_then(Target::parse)
         .ok_or(ProofError::Refused("the link asks for what is not a target"))?;
-    let mine = key.mac(b"host", &nonce_h, nonce_p, target.wire().as_bytes());
-    stream.write_all(&mine)?;
-    stream.flush()?;
-    Ok(target)
+    let words = target.wire();
+    let mine = key.mac(b"host", &nonce_h, nonce_p, words.as_bytes());
+    deadline.write_all(stream, &mine)?;
+    let session = Session::derive(key, &nonce_h, nonce_p, words.as_bytes());
+    Ok((target, session))
 }
 
 /// The portal's half: reads the host's nonce, asks for `target` with a proof, and checks the host's. After it `stream` is the
-/// target's.
+/// target's, in the sealed records `session` makes. The whole of it has `within`.
 ///
 /// # Errors
 ///
 /// [`ProofError::Refused`] when the host's proof is wrong (another instance answered, or one that does not hold the key),
-/// [`ProofError::Io`] when the stream fails or is cut short.
-pub fn open<S: Read + Write>(
+/// [`ProofError::Io`] when the stream fails, is cut short or takes longer than `within`.
+pub fn open<S: Read + Write + Paced>(
     stream: &mut S,
     key: &Key,
     target: &Target,
-) -> Result<(), ProofError> {
+    within: Duration,
+) -> Result<Session, ProofError> {
+    let deadline = Deadline(Instant::now() + within);
     let mut nonce_h = [0_u8; NONCE];
-    stream.read_exact(&mut nonce_h)?;
+    deadline.read_exact(stream, &mut nonce_h)?;
     let nonce_p = nonce()?;
     let words = target.wire();
     let words = words.as_bytes();
@@ -248,13 +374,12 @@ pub fn open<S: Read + Write>(
     message.push(length);
     message.extend_from_slice(words);
     message.extend_from_slice(&key.mac(b"portal", &nonce_h, &nonce_p, words));
-    stream.write_all(&message)?;
-    stream.flush()?;
+    deadline.write_all(stream, &message)?;
     let mut said = [0_u8; TAG];
-    stream.read_exact(&mut said)?;
+    deadline.read_exact(stream, &mut said)?;
     let wanted = key.mac(b"host", &nonce_h, &nonce_p, words);
     if same(&wanted, &said) {
-        Ok(())
+        Ok(Session::derive(key, &nonce_h, &nonce_p, words))
     } else {
         Err(ProofError::Refused("the host did not prove it holds the link's key"))
     }
@@ -267,6 +392,9 @@ mod tests {
     use core::time::Duration;
 
     use super::*;
+
+    /// Far longer than a proof takes on loopback.
+    const WITHIN: Duration = Duration::from_secs(5);
 
     fn key(byte: u8) -> Key {
         Key([byte; KEY_BYTES])
@@ -315,9 +443,9 @@ mod tests {
         ] {
             let (mut portal, mut host) = pair();
             let secret = key(7);
-            let served = thread::spawn(move || accept(&mut host, &secret));
-            open(&mut portal, &key(7), &target).expect("the host proved itself");
-            assert_eq!(served.join().expect("joined").expect("accepted"), target);
+            let served = thread::spawn(move || accept(&mut host, &secret, WITHIN));
+            open(&mut portal, &key(7), &target, WITHIN).expect("the host proved itself");
+            assert_eq!(served.join().expect("joined").expect("accepted").0, target);
         }
     }
 
@@ -325,11 +453,11 @@ mod tests {
     fn a_portal_with_another_key_is_refused_and_is_sent_nothing_but_the_nonce() {
         let (mut portal, mut host) = pair();
         let served = thread::spawn(move || {
-            let result = accept(&mut host, &key(1));
+            let result = accept(&mut host, &key(1), WITHIN);
             drop(host);
             result
         });
-        let refused = open(&mut portal, &key(2), &Target::Introduction);
+        let refused = open(&mut portal, &key(2), &Target::Introduction, WITHIN);
         assert!(
             matches!(refused, Err(ProofError::Io(_))),
             "the host closed without proving anything: {refused:?}"
@@ -355,7 +483,7 @@ mod tests {
             let fake = key(3).mac(b"host", &nonce_h, &head[..NONCE], target);
             host.write_all(&fake).expect("sent");
         });
-        let refused = open(&mut portal, &key(4), &Target::Control);
+        let refused = open(&mut portal, &key(4), &Target::Control, WITHIN);
         assert!(
             matches!(refused, Err(ProofError::Refused(_))),
             "{refused:?}"
@@ -380,10 +508,10 @@ mod tests {
             portal.write_all(&message).expect("sent");
             message
         });
-        let _ = accept(&mut host, &secret);
+        let _ = accept(&mut host, &secret, WITHIN);
         let message = recorded.join().expect("joined");
         let (mut again, mut host) = pair();
-        let served = thread::spawn(move || accept(&mut host, &key(5)));
+        let served = thread::spawn(move || accept(&mut host, &key(5), WITHIN));
         let mut fresh = [0_u8; NONCE];
         again.read_exact(&mut fresh).expect("a new nonce");
         again.write_all(&message).expect("replayed");
@@ -396,7 +524,7 @@ mod tests {
     #[test]
     fn the_proof_names_the_target_so_a_target_changed_on_the_way_is_refused() {
         let (mut portal, mut host) = pair();
-        let served = thread::spawn(move || accept(&mut host, &key(6)));
+        let served = thread::spawn(move || accept(&mut host, &key(6), WITHIN));
         let mut nonce_h = [0_u8; NONCE];
         portal.read_exact(&mut nonce_h).expect("read");
         let nonce_p = [2_u8; NONCE];
@@ -417,7 +545,7 @@ mod tests {
     fn the_hosts_own_proof_is_not_a_proof_of_the_portal() {
         // Reflection: the MAC the host would send is not accepted as the portal's, since each carries its role.
         let (mut portal, mut host) = pair();
-        let served = thread::spawn(move || accept(&mut host, &key(8)));
+        let served = thread::spawn(move || accept(&mut host, &key(8), WITHIN));
         let mut nonce_h = [0_u8; NONCE];
         portal.read_exact(&mut nonce_h).expect("read");
         let nonce_p = [3_u8; NONCE];
@@ -436,7 +564,7 @@ mod tests {
     fn a_proof_that_stops_short_or_asks_for_a_target_that_is_not_one_ends_the_connection() {
         // Cut off in the middle of the proof: the stream ends, which is an error and no target.
         let (mut portal, mut host) = pair();
-        let served = thread::spawn(move || accept(&mut host, &key(1)));
+        let served = thread::spawn(move || accept(&mut host, &key(1), WITHIN));
         let mut nonce_h = [0_u8; NONCE];
         portal.read_exact(&mut nonce_h).expect("read");
         portal.write_all(&[0_u8; NONCE + 1 + 3]).expect("sent");
@@ -448,7 +576,7 @@ mod tests {
         // A length of nothing and one past the longest target are refused before the rest is read.
         for length in [0_u8, 71] {
             let (mut portal, mut host) = pair();
-            let served = thread::spawn(move || accept(&mut host, &key(1)));
+            let served = thread::spawn(move || accept(&mut host, &key(1), WITHIN));
             let mut nonce_h = [0_u8; NONCE];
             portal.read_exact(&mut nonce_h).expect("read");
             let mut head = [0_u8; NONCE + 1];
@@ -462,7 +590,7 @@ mod tests {
         // A proof that is right for words that are not a target (a path out of the entries' folder) is refused after the MAC.
         for words in ["entry:../control", "entry:", "entry:a/b", "introductions", "entry:a b"] {
             let (mut portal, mut host) = pair();
-            let served = thread::spawn(move || accept(&mut host, &key(1)));
+            let served = thread::spawn(move || accept(&mut host, &key(1), WITHIN));
             let mut nonce_h = [0_u8; NONCE];
             portal.read_exact(&mut nonce_h).expect("read");
             let nonce_p = [4_u8; NONCE];
@@ -479,6 +607,80 @@ mod tests {
                 "{words}"
             );
         }
+    }
+
+    #[test]
+    fn a_sender_that_trickles_its_bytes_is_cut_off_at_the_deadline_of_the_whole_proof() {
+        // Every byte comes inside the stream's own 5 second read timeout, so a deadline per read would wait for all of them.
+        let (mut portal, mut host) = pair();
+        let started = std::time::Instant::now();
+        let served = thread::spawn(move || accept(&mut host, &key(1), Duration::from_millis(600)));
+        let mut nonce_h = [0_u8; NONCE];
+        portal.read_exact(&mut nonce_h).expect("read");
+        let message = [7_u8; NONCE + 1 + 7 + TAG];
+        for byte in message {
+            if portal.write_all(&[byte]).is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        match served.join().expect("joined") {
+            Err(ProofError::Io(error)) => assert!(
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ),
+                "{error:?}"
+            ),
+            other => panic!("a sender that trickles was not cut off: {other:?}"),
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "the proof took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn the_two_ends_of_a_proved_link_seal_what_they_send_under_keys_only_they_hold() {
+        let (mut portal, mut host) = pair();
+        let (host_tcp, portal_tcp) = (host.try_clone().expect("clone"), portal.try_clone().expect("clone"));
+        let served = thread::spawn(move || accept(&mut host, &key(7), WITHIN));
+        let portals = open(&mut portal, &key(7), &Target::Control, WITHIN).expect("proved");
+        let (target, hosts) = served.join().expect("joined").expect("accepted");
+        assert_eq!(target, Target::Control);
+        let portal_end = portals.for_portal(portal_tcp).expect("sealed");
+        let host_end = hosts.for_host(host_tcp).expect("sealed");
+        (&portal_end).write_all(b"to the host").expect("written");
+        (&host_end).write_all(b"to the portal").expect("written");
+        let mut said = [0_u8; 11];
+        (&host_end).read_exact(&mut said).expect("read");
+        assert_eq!(&said, b"to the host");
+        let mut said = [0_u8; 13];
+        (&portal_end).read_exact(&mut said).expect("read");
+        assert_eq!(&said, b"to the portal");
+    }
+
+    #[test]
+    fn the_keys_of_a_session_differ_by_direction_connection_target_and_link_key() {
+        let base = Session::derive(&key(7), &[1; NONCE], &[2; NONCE], b"control");
+        assert_ne!(base.to_host, base.to_portal);
+        for other in [
+            Session::derive(&key(7), &[9; NONCE], &[2; NONCE], b"control"),
+            Session::derive(&key(7), &[1; NONCE], &[9; NONCE], b"control"),
+            Session::derive(&key(7), &[1; NONCE], &[2; NONCE], b"introduction"),
+            Session::derive(&key(8), &[1; NONCE], &[2; NONCE], b"control"),
+        ] {
+            assert_ne!(other.to_host, base.to_host);
+            assert_ne!(other.to_portal, base.to_portal);
+            assert_ne!(other.to_host, base.to_portal);
+        }
+        // A key is not the MAC of the proof that made it.
+        assert_ne!(
+            base.to_host,
+            key(7).mac(b"portal", &[1; NONCE], &[2; NONCE], b"control")
+        );
+        assert!(!format!("{base:?}").contains("["));
     }
 
     #[test]

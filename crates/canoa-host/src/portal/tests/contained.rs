@@ -57,13 +57,18 @@ impl Contained {
                 thread::spawn(move || {
                     stream.set_nonblocking(false).expect("blocking");
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                    let Ok(target) = link_proof::accept(&mut stream, &key) else {
+                    let Ok((target, session)) =
+                        link_proof::accept(&mut stream, &key, Duration::from_secs(5))
+                    else {
                         return;
                     };
                     let _ = stream.set_read_timeout(None);
+                    let Ok(sealed) = session.for_host(stream) else {
+                        return;
+                    };
                     match target {
                         Target::Entry(name) => {
-                            let channel = PipeChannel::over(crate::pipe::Wire::Tcp(stream), 1 << 20);
+                            let channel = PipeChannel::over(crate::pipe::Wire::Sealed(sealed), 1 << 20);
                             while let Ok(Some(message)) = channel.receive(None) {
                                 let mut reply = format!("{name}:").into_bytes();
                                 reply.extend_from_slice(&message);
@@ -77,7 +82,7 @@ impl Contained {
                             // closes with bytes of the request unread resets the connection.
                             let mut request = Vec::new();
                             let mut byte = [0_u8; 1];
-                            while stream.read(&mut byte).is_ok_and(|read| read == 1) && byte[0] != b'\n' {
+                            while (&sealed).read(&mut byte).is_ok_and(|read| read == 1) && byte[0] != b'\n' {
                                 request.push(byte[0]);
                             }
                             let asked = String::from_utf8_lossy(&request);
@@ -86,7 +91,8 @@ impl Contained {
                             } else {
                                 r#"{"peer":"p","method":"noise","entries":[]}"#
                             };
-                            let _ = stream.write_all(reply.as_bytes());
+                            let _ = (&sealed).write_all(reply.as_bytes());
+                            sealed.finish();
                         }
                     }
                 });

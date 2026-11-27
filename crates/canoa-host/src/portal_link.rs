@@ -4,11 +4,13 @@
 
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
+use core::net::{IpAddr, SocketAddr};
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
+use std::collections::HashMap;
 use std::io::{Read, Write};
-use core::net::SocketAddr;
 use std::net::{TcpListener, TcpStream};
+use std::sync::{Mutex, PoisonError};
 use std::path::{Path, PathBuf};
 use std::thread;
 
@@ -16,7 +18,7 @@ use coqui_peer_webcrypto::TrustStore;
 use coqui_transport_pipe::{Listener, PipeName, Stream};
 
 use crate::config::{Config, ControlConfig, Listen};
-use crate::link_proof::{self, Key, Target};
+use crate::link_proof::{self, Key, Session, Target};
 use crate::peers;
 use crate::serve::ServeError;
 
@@ -455,8 +457,79 @@ pub(crate) fn introduce(
 /// How many connections may be proving that they hold the link's key at once: a caller that cannot prove it holds a thread for at
 /// most [`PROOF_TIME`], and no more than this many at a time.
 const PROVING: usize = 32;
-/// How long a caller has to finish the proof.
+/// How many of those may come from one address: a party that can reach the link cannot take every place for itself.
+const PROVING_PER_SOURCE: usize = 8;
+/// How long a caller has to finish the whole proof, however it paces its bytes.
 const PROOF_TIME: Duration = Duration::from_secs(5);
+
+/// The connections that are proving that they hold the link's key, in all and by the address each comes from.
+#[derive(Debug, Default)]
+struct Proving {
+    held: Mutex<Held>,
+}
+
+#[derive(Debug, Default)]
+struct Held {
+    total: usize,
+    by_source: HashMap<IpAddr, usize>,
+}
+
+impl Proving {
+    /// A place for a connection from `source`, or why there is none.
+    fn enter(self: &Arc<Self>, source: IpAddr) -> Result<Place, &'static str> {
+        let source = source.to_canonical();
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.total >= PROVING {
+            return Err("too many are proving themselves");
+        }
+        let count = held.by_source.entry(source).or_default();
+        if *count >= PROVING_PER_SOURCE {
+            return Err("too many from this address are proving themselves");
+        }
+        *count += 1;
+        held.total += 1;
+        Ok(Place {
+            proving: Arc::clone(self),
+            source,
+        })
+    }
+}
+
+/// One connection's place among those proving: given back when it is dropped, however the connection ends or whether its thread
+/// ever started.
+#[derive(Debug)]
+struct Place {
+    proving: Arc<Proving>,
+    source: IpAddr,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut held = self
+            .proving
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        held.total = held.total.saturating_sub(1);
+        if let Some(count) = held.by_source.get_mut(&self.source) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                held.by_source.remove(&self.source);
+            }
+        }
+    }
+}
+
+/// Runs `work` with `place` on the thread `spawn` starts. A thread that cannot be started drops `place` with the work.
+fn launch(
+    place: Place,
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
+    work: impl FnOnce(Place) + Send + 'static,
+) {
+    if let Err(error) = spawn(Box::new(move || work(place))) {
+        tracing::warn!("a connection to the portal link was dropped: {error}");
+    }
+}
 
 /// Listens on the link's address until `stopped`, if the host has one: a caller that proves it holds the link's key is given the
 /// socket of the host it asked for, and the rest of its connection is copied to and from that socket. The sockets stay as they are
@@ -484,7 +557,7 @@ pub(crate) fn serve_link(
         .local_addr()
         .map_err(|error| transport(error.to_string()))?;
     let (dir, key) = (sockets.dir.clone(), link.key.clone());
-    let proving = Arc::new(core::sync::atomic::AtomicUsize::new(0));
+    let proving = Arc::new(Proving::default());
     thread::Builder::new()
         .name("canoa-link".to_owned())
         .spawn(move || {
@@ -501,20 +574,24 @@ pub(crate) fn serve_link(
                         continue;
                     }
                 };
-                if proving.fetch_add(1, Ordering::SeqCst) >= PROVING {
-                    proving.fetch_sub(1, Ordering::SeqCst);
-                    tracing::warn!(%from, "a connection to the portal link was dropped: too many are proving themselves");
-                    continue;
-                }
-                let (dir, key, proving) = (dir.clone(), key.clone(), Arc::clone(&proving));
-                let spawned = thread::Builder::new()
-                    .name("canoa-link-peer".to_owned())
-                    .spawn(move || {
-                        link_connection(stream, &dir, &key, &proving, from);
-                    });
-                if let Err(error) = spawned {
-                    tracing::warn!("a connection to the portal link was dropped: {error}");
-                }
+                let place = match proving.enter(from.ip()) {
+                    Ok(place) => place,
+                    Err(why) => {
+                        tracing::warn!(%from, "a connection to the portal link was dropped: {why}");
+                        continue;
+                    }
+                };
+                let (dir, key) = (dir.clone(), key.clone());
+                launch(
+                    place,
+                    |task| {
+                        thread::Builder::new()
+                            .name("canoa-link-peer".to_owned())
+                            .spawn(task)
+                            .map(drop)
+                    },
+                    move |place| link_connection(stream, &dir, &key, place, from),
+                );
             }
         })
         .map_err(|error| transport(error.to_string()))?;
@@ -526,13 +603,13 @@ fn link_connection(
     mut stream: TcpStream,
     dir: &Path,
     key: &Key,
-    proving: &core::sync::atomic::AtomicUsize,
+    place: Place,
     from: SocketAddr,
 ) {
     let proved = prove(&mut stream, key);
-    proving.fetch_sub(1, Ordering::SeqCst);
-    let target = match proved {
-        Ok(target) => target,
+    drop(place);
+    let (target, session) = match proved {
+        Ok(proved) => proved,
         Err(error) => {
             tracing::warn!(%from, "a connection to the portal link was refused: {error}");
             return;
@@ -556,20 +633,22 @@ fn link_connection(
     if stream.set_read_timeout(None).is_err() || stream.set_write_timeout(None).is_err() {
         return;
     }
-    bridge(stream, local);
+    // What follows the proof is sealed under keys made from it, so a party on the path reads and changes none of it.
+    let Ok(sealed) = session.for_host(stream) else {
+        return;
+    };
+    bridge(crate::pipe::Wire::from(sealed), local);
 }
 
-fn prove(stream: &mut TcpStream, key: &Key) -> Result<Target, link_proof::ProofError> {
+fn prove(stream: &mut TcpStream, key: &Key) -> Result<(Target, Session), link_proof::ProofError> {
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(PROOF_TIME))?;
-    stream.set_write_timeout(Some(PROOF_TIME))?;
-    link_proof::accept(stream, key)
+    link_proof::accept(stream, key, PROOF_TIME)
 }
 
-/// Copies between a proved TCP stream and the host's own socket until either ends.
-fn bridge(stream: TcpStream, local: Stream) {
+/// Copies between a proved, sealed stream and the host's own socket until either ends.
+fn bridge(net: crate::pipe::Wire, local: Stream) {
     use crate::pipe::Wire;
-    let (net, local) = (Arc::new(Wire::from(stream)), Arc::new(Wire::from(local)));
+    let (net, local) = (Arc::new(net), Arc::new(Wire::from(local)));
     let back = {
         let (net, local) = (Arc::clone(&net), Arc::clone(&local));
         thread::Builder::new()
@@ -577,9 +656,7 @@ fn bridge(stream: TcpStream, local: Stream) {
             .spawn(move || {
                 copy(&local, &net);
                 // The host has said all it will: the caller sees the end of the stream, and ends its own.
-                if let Wire::Tcp(stream) = &*net {
-                    let _ = stream.shutdown(std::net::Shutdown::Write);
-                }
+                net.finish();
             })
     };
     if back.is_err() {
@@ -864,12 +941,13 @@ mod tests {
         says: &str,
     ) -> std::io::Result<String> {
         let mut stream = std::net::TcpStream::connect(address)?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        crate::link_proof::open(&mut stream, key, target)
+        let session = crate::link_proof::open(&mut stream, key, target, Duration::from_secs(5))
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        stream.write_all(says.as_bytes())?;
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let sealed = session.for_portal(stream)?;
+        (&sealed).write_all(says.as_bytes())?;
         let mut answer = [0_u8; 64];
-        let read = stream.read(&mut answer)?;
+        let read = (&sealed).read(&mut answer)?;
         Ok(String::from_utf8_lossy(&answer[..read]).into_owned())
     }
 
@@ -909,6 +987,100 @@ mod tests {
         stopped.store(true, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(100));
         std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    fn a_caller_that_proves_the_key_but_sends_plain_bytes_is_served_nothing() {
+        use crate::link_proof::{Key, Target, open};
+        let key = Key::random().expect("a key");
+        let (dir, address, stopped) = linked("plain", &key);
+        let mut stream = std::net::TcpStream::connect(address).expect("connected");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("a timeout");
+        let _session = open(&mut stream, &key, &Target::Introduction, Duration::from_secs(5))
+            .expect("the proof is right");
+        // What a party on the path could say once the proof is over: the host's socket is never asked.
+        stream.write_all(b"{\"op\":\"accept\"}\n").expect("sent");
+        let mut answer = Vec::new();
+        let ended = stream.read_to_end(&mut answer);
+        assert!(
+            !String::from_utf8_lossy(&answer).contains("portal.sock"),
+            "the host answered a plain request: {answer:?} {ended:?}"
+        );
+        stopped.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    fn one_address_cannot_take_every_place_among_the_connections_that_are_proving() {
+        use crate::link_proof::{Key, Target};
+        assert!(
+            super::PROVING_PER_SOURCE < super::PROVING,
+            "one address must not be able to fill every place"
+        );
+        let key = Key::random().expect("a key");
+        let (dir, address, stopped) = linked("source", &key);
+        let connect = |wait: Duration| -> std::io::Result<std::net::TcpStream> {
+            let mut stream = std::net::TcpStream::connect(address)?;
+            stream.set_read_timeout(Some(wait))?;
+            // A connection with a place is sent the host's nonce at once.
+            stream.read_exact(&mut [0_u8; 16])?;
+            Ok(stream)
+        };
+        let mut held = Vec::new();
+        for _ in 0..super::PROVING_PER_SOURCE {
+            held.push(connect(Duration::from_secs(5)).expect("a place"));
+        }
+        assert!(
+            connect(Duration::from_millis(600)).is_err(),
+            "a ninth from one address was given a place"
+        );
+        // A place given back is taken again: the host sees its caller go and frees it.
+        drop(held.pop());
+        let mut again = None;
+        for _ in 0..40 {
+            if let Ok(stream) = connect(Duration::from_millis(250)) {
+                again = Some(stream);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(again.is_some(), "a place that was given back was not free");
+        drop(held);
+        drop(again);
+        assert_eq!(
+            through(address, &key, &Target::Introduction, "x").unwrap_or_default(),
+            "portal.sock:X"
+        );
+        stopped.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    fn a_connection_whose_thread_could_not_start_gives_its_place_back() {
+        let proving = Arc::new(super::Proving::default());
+        let source: core::net::IpAddr = "10.0.0.1".parse().expect("an address");
+        for _ in 0..(super::PROVING_PER_SOURCE * 3) {
+            let place = proving.enter(source).expect("a place");
+            super::launch(
+                place,
+                |_task| Err(std::io::Error::other("no thread")),
+                |_place| {},
+            );
+        }
+        let places: Vec<_> = (0..super::PROVING_PER_SOURCE)
+            .map(|_| proving.enter(source).expect("every place was given back"))
+            .collect();
+        assert!(proving.enter(source).is_err(), "the cap of one address");
+        assert!(
+            proving.enter("10.0.0.2".parse().expect("an address")).is_ok(),
+            "another address has places"
+        );
+        drop(places);
+        assert!(proving.enter(source).is_ok());
     }
 
     #[test]

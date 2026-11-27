@@ -38,6 +38,7 @@ mod kind;
 mod launcher;
 mod limits;
 pub mod link_proof;
+pub mod link_seal;
 mod local;
 mod loopback;
 mod makers;
