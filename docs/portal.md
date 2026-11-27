@@ -663,6 +663,17 @@ max_passkey_ceremonies = 1024          # passkey challenges waiting for their an
 [instances]                            # what starts and stops each person's host, see "The instance controller"
 controller = "system"                  # the provider's id: `system` is built in; any other names the `library` that provides it
 # library = "/usr/lib/{{ program }}/other_controller.so"   # owned by root and written by no one else, as an authenticator's is
+# The keys below matter to a controller that runs hosts in containers; the system controller reads none of them.
+# map = "required"                     # `required`, `when_possible` or `never`: whether each person is given ids of their own outside
+# rights = "root-alias"                # `root-alias` (their name on user id 0, no sudo) or `sudo` (user 1000 with sudo and no password)
+# storage = "persistent"               # `persistent` or `instance` (lost with the instance), and storage_bytes for its size
+# cpu_millis = 2000                    # limits of one instance, with memory_bytes = 2147483648 and pids = 512
+
+[instances.identity]                   # who a person is to a container controller, and the ids outside that are theirs
+# source = "sign-in"                   # `sign-in`: the key is the id the sign-in gave (uid:N); `generated`: the name (name:NAME)
+# ledger = "/var/lib/{{ program }}-portal/people.jsonl"   # the file of people; default for a controller with no socket link, none otherwise
+# outer_base = 2200000000              # the first id outside the portal gives, then map_size = 65536 for each person,
+# people = 10000                       # for at most this many; outer_base + people * map_size stays below 4294967295
 
 [instances.settings]                   # the provider's own keys; the system controller's are these
 socket_dir = "/run/{{ program }}"             # where each person's host keeps its sockets, DIR/NAME
@@ -680,6 +691,26 @@ portal always did (the template unit, as that account, with the sockets in `sock
 extension or an administrator provides, loaded under the rules of an authenticator's library. `unit`, `systemctl` and
 `elevate` are the system controller's settings and are written under `[portal.instances.settings]`. `{{ program }} portal instances list`
 prints each instance with what its host says it is doing, and `{{ program }} portal instances stop NAME` ends one, busy or not.
+
+A controller that runs each host in a container has no account of the person's to name them by, so the portal keeps a ledger of
+people (`[portal.instances.identity] ledger`): the first time a person is started they are given the next slot of a counter, and
+the slot names their instance and storage and is the slice of ids outside that the controller maps their root to
+(`outer_base + slot * map_size`). A slot is never given twice, not even after `{{ program }} portal people release KEY`, so no one
+inherits another's files. A person is known by the id the sign-in gave them (`uid:N`), or by their name (`source = "generated"`); a
+second name for one id is refused, and a name that comes back under another id is a new person. The ledger is a file of one JSON
+line a person, written only by the portal and by `{{ program }} portal people`; one that cannot be read stops the portal at start
+and is never begun again from nothing. `portal people list` shows it, and `portal people check` prints the accounts and sub-id
+ranges of the machine that lie inside the range, which the portal also logs when it starts. The system controller, which runs
+a person as their own account, keeps no ledger unless `ledger` is set.
+
+A controller that reaches the host over the network does not use its sockets as a user. The host runs with `serve --portal-namespace
+--portal-link tcp:7870`: it accepts user id 0 because the container's user namespace maps it to an id that is not root outside (and
+applies the lowest id and the system ranges to that id), and it listens on one TCP port. The portal makes a key for each start,
+the controller puts it where the host reads it (`--portal-link-key`, by default `/run/{{ program }}/link.key`), and each connection
+begins with a proof that both ends hold it: the portal can tell it reached the host it started and not another process at that
+address, and the host serves nothing to a caller that cannot. `{{ program }} container-entry` is what a container runs first: it makes the
+person's `passwd` and `group` (and `sudoers` with `rights = "sudo"`) from `CANOA_USER` and `CANOA_RIGHTS`, makes the folder of the
+sockets and runs `serve` as them.
 
 `listen = "127.0.0.1:7890"` opens a loopback TCP address as well, for development: any local user can connect to it, or bind
 it first while the portal is down, so what a client says there about the browser's address is never believed and passwords
