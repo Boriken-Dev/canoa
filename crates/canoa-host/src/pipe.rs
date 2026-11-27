@@ -36,7 +36,7 @@ pub enum Wire {
     /// A pipe or Unix socket.
     Pipe(Stream),
     /// A TCP stream, proved and sealed.
-    Sealed(Sealed),
+    Sealed(Box<Sealed>),
 }
 
 impl From<Stream> for Wire {
@@ -47,7 +47,7 @@ impl From<Stream> for Wire {
 
 impl From<Sealed> for Wire {
     fn from(stream: Sealed) -> Self {
-        Self::Sealed(stream)
+        Self::Sealed(Box::new(stream))
     }
 }
 
@@ -116,7 +116,7 @@ impl Read for &Wire {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         match self {
             Wire::Pipe(stream) => (&*stream).read(buffer),
-            Wire::Sealed(stream) => (&*stream).read(buffer),
+            Wire::Sealed(stream) => (&**stream).read(buffer),
         }
     }
 }
@@ -125,14 +125,14 @@ impl Write for &Wire {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         match self {
             Wire::Pipe(stream) => (&*stream).write(buffer),
-            Wire::Sealed(stream) => (&*stream).write(buffer),
+            Wire::Sealed(stream) => (&**stream).write(buffer),
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
         match self {
             Wire::Pipe(stream) => (&*stream).flush(),
-            Wire::Sealed(stream) => (&*stream).flush(),
+            Wire::Sealed(stream) => (&**stream).flush(),
         }
     }
 }

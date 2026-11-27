@@ -71,7 +71,7 @@ impl Contained {
                     match target {
                         Target::Entry(name) => {
                             let channel =
-                                PipeChannel::over(crate::pipe::Wire::Sealed(sealed), 1 << 20);
+                                PipeChannel::over(crate::pipe::Wire::from(sealed), 1 << 20);
                             while let Ok(Some(message)) = channel.receive(None) {
                                 let mut reply = format!("{name}:").into_bytes();
                                 reply.extend_from_slice(&message);

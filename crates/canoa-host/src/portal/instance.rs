@@ -454,7 +454,7 @@ pub fn open(link: &Link, secret: Option<&LinkSecret>, target: &Target) -> io::Re
             )?;
             stream.set_read_timeout(None)?;
             stream.set_write_timeout(None)?;
-            Ok(Wire::Sealed(session.for_portal(stream)?))
+            Ok(Wire::from(session.for_portal(stream)?))
         }
         _ => Err(io::Error::from(io::ErrorKind::Unsupported)),
     }

@@ -513,7 +513,7 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
             .expect("the host proved itself");
         stream.set_read_timeout(None).expect("no timeout");
         let sealed = session.for_portal(stream).expect("sealed");
-        PipeChannel::over(Wire::Sealed(sealed), 4 * 1024 * 1024)
+        PipeChannel::over(Wire::from(sealed), 4 * 1024 * 1024)
     };
     let waiting = support::with_channel(connect(), &browser, host.peer, |rpc| rpc.initialize());
     assert!(!matches!(waiting, Ok(Ok(_))), "{waiting:?}");

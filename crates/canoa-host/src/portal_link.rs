@@ -1011,13 +1011,12 @@ mod tests {
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 
+    /// One address must not be able to fill every place.
+    const _: () = assert!(super::PROVING_PER_SOURCE < super::PROVING);
+
     #[test]
     fn one_address_cannot_take_every_place_among_the_connections_that_are_proving() {
         use crate::link_proof::{Key, Target};
-        assert!(
-            super::PROVING_PER_SOURCE < super::PROVING,
-            "one address must not be able to fill every place"
-        );
         let key = Key::random().expect("a key");
         let (dir, address, stopped) = linked("source", &key);
         let connect = |wait: Duration| -> std::io::Result<std::net::TcpStream> {
