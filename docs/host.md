@@ -547,6 +547,8 @@ the service's address (`endpoint`; the running service's own is read from `~/.fo
 
 An environment is where an agent works, which need not be the computer the host runs on: a machine reached over a link, a container, a virtual machine. Each kind of environment is a provider of the `environment` kind that a library adds, so the host names none; the host's own computer is the environment `here`, which every host has and which needs no entry. An environment says what it is and what it can do as a list of capability names (`exec`, `terminal`, `fs.read`, `fs.write`, `fs.list`, and any name of its own, such as `snapshot` or `ui`), each with its facts; the host does nothing the environment does not offer, and a refusal names the capability. What an agent may do in an environment is what the environment grants, and the session's permission mode asks about the rest as it does anywhere.
 
+A {{ name }} build carries two kinds of environment, offered by Bohío's providers: `kind = "bohio"` (a machine reached through a Bohío node: `endpoint`, the node's id as `server`, and the `identity` file that holds this host's key, which the node's operator approves), `kind = "ssh"` (a machine over the secure shell: `host`, `port`, `user`, `identity` or the agent, and the `host_key` to expect; programs, SFTP files and terminals). A host or user that starts with `-` is refused when the environment is made.
+
 ```toml
 [host.environments.build-box]          # made by the provider `kind` names; the other keys are its settings
 kind = "some_environment"             # an id a library offers
