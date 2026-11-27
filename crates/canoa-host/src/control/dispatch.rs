@@ -1086,6 +1086,11 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Secrets),
         Control::r_needs_progress_link,
     ),
+    rpc(
+        "secrets/unlock",
+        Access::Require(Grant::Secrets),
+        Control::r_needs_progress_link,
+    ),
 ];
 
 impl Control {

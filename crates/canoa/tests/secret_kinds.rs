@@ -102,7 +102,9 @@ fn the_kind_is_the_five_calls_two_that_lock_and_no_listing_of_values() {
         .collect();
     assert_eq!(
         methods,
-        ["describe", "names", "get", "put", "forget", "lock", "unlock"]
+        [
+            "describe", "names", "get", "put", "forget", "lock", "unlock"
+        ]
     );
     // The two that lock are not required: a provider that cannot be locked writes neither.
     for call in ["lock", "unlock"] {
@@ -189,7 +191,11 @@ fn a_script_can_answer_a_lock_with_a_state_alone_and_unlock_carries_one_optional
     );
     let none = Unlocking::from_value(&map(&[])).expect("no secret");
     assert!(none.secret.is_none());
-    let with = Unlocking::from_value(&map(&[("secret", Value::from("pw-text"))])).expect("a secret");
-    assert_eq!(with.secret.as_ref().map(|s| s.expose().as_str()), Some("pw-text"));
+    let with =
+        Unlocking::from_value(&map(&[("secret", Value::from("pw-text"))])).expect("a secret");
+    assert_eq!(
+        with.secret.as_ref().map(|s| s.expose().as_str()),
+        Some("pw-text")
+    );
     assert!(!format!("{with:?}").contains("pw-text"));
 }

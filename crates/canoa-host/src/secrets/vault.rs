@@ -27,6 +27,8 @@ use super::builtin::{FILE, FORM, SYSTEM};
 use super::catalog::{Catalog, Listed};
 use super::settings::{Entry, Keep, Settings};
 
+pub(crate) use unlock::Opened;
+
 /// Where `[secrets]` is read from each time it is needed, so a change of canoa.cfg applies at once.
 pub(crate) type Source = Arc<dyn Fn() -> Result<Option<Value>, String> + Send + Sync>;
 
@@ -100,6 +102,8 @@ pub(crate) struct Vault {
     catalog: Mutex<Arc<Catalog>>,
     source: Mutex<Source>,
     cache: Mutex<HashMap<String, Cached>>,
+    /// What the person typed to unlock an entry, by the entry's name, apart from `cache` so no request for a secret can reach it.
+    unlocks: Mutex<HashMap<String, Cached>>,
     clock: Clock,
     spawners: Mutex<Spawners>,
     /// The host's home, where an entry of sealed files with no folder of its own keeps them.
@@ -137,6 +141,7 @@ impl Vault {
             catalog: Mutex::new(Arc::new(catalog)),
             source: Mutex::new(source),
             cache: Mutex::new(HashMap::new()),
+            unlocks: Mutex::new(HashMap::new()),
             clock,
             spawners: Mutex::new(Arc::new(super::spawner::spawner)),
             home: Mutex::new(None),
@@ -300,7 +305,10 @@ impl Vault {
             return None;
         }
         let provider = self.instance(&catalog, settings, entry, depth)?;
-        match provider.get(Named::new(name), self.spawner()) {
+        let read = self.unlocking(settings, entry_name, depth, &*provider, |provider| {
+            provider.get(Named::new(name), self.spawner())
+        });
+        match read {
             Ok(held) => {
                 if held.expires_in == Some(0) {
                     return None;
@@ -473,9 +481,10 @@ impl Vault {
             let provider = self
                 .instance(&catalog, &settings, &entry, 0)
                 .ok_or("the provider that keeps secrets cannot be reached")?;
-            provider
-                .put(Keeping::new(name, value), self.spawner())
-                .map_err(|error| error.message().to_owned())?;
+            self.unlocking(&settings, &entry_name, 0, &*provider, |provider| {
+                provider.put(Keeping::new(name, value), self.spawner())
+            })
+            .map_err(|error| error.message().to_owned())?;
             // What the store holds is read from it from now on, so no copy of an older value stays in memory.
             lock(&self.cache).remove(name);
             tracing::debug!(entry = entry_name, "a secret was kept in its store");
@@ -518,7 +527,11 @@ impl Vault {
             }
         }
         for (name, entry) in &settings.entries {
-            if entry.provider == name.as_str() && entry.config.is_empty() && entry.from.is_empty() {
+            if entry.provider == name.as_str()
+                && entry.config.is_empty()
+                && entry.from.is_empty()
+                && entry.unlock_with.is_none()
+            {
                 continue;
             }
             let Some(provider) = listed.iter().find(|each| each.id == entry.provider) else {
@@ -556,6 +569,28 @@ impl Vault {
                     ));
                 }
             }
+            if let Some(taken) = &entry.unlock_with {
+                if !catalog
+                    .info(&entry.provider)
+                    .is_some_and(|info| info.can_lock)
+                {
+                    return Err(format!(
+                        "{name}: {} cannot be locked, so unlock_with means nothing there",
+                        entry.provider
+                    ));
+                }
+                let asks = settings
+                    .entries
+                    .get(&taken.entry)
+                    .and_then(|source| catalog.info(&source.provider))
+                    .is_some_and(|info| info.needs_person);
+                if asks {
+                    return Err(format!(
+                        "{name}: unlock_with names {}, which asks you each time: a typed password is kept by Unlock in Settings",
+                        taken.entry
+                    ));
+                }
+            }
             catalog
                 .instance(&entry.provider, &entry.config)
                 .map_err(|why| format!("{name}: {why}"))?;
@@ -564,15 +599,17 @@ impl Vault {
     }
 
     /// The entry `entry_name` made, for a read or a write of another kind's: its provider, its settings and any secret they are taken from.
-    fn provider_of(&self, entry_name: &str) -> Result<Arc<dyn SecretProvider>, String> {
+    fn provider_of(&self, entry_name: &str) -> Result<(Settings, Arc<dyn SecretProvider>), String> {
         let settings = self.settings();
         let entry = settings
             .entries
             .get(entry_name)
             .ok_or_else(|| format!("there is no provider entry {entry_name}"))?;
         let catalog = self.catalog();
-        self.instance(&catalog, &settings, entry, 0)
-            .ok_or_else(|| format!("the provider entry {entry_name} cannot be reached"))
+        let provider = self
+            .instance(&catalog, &settings, entry, 0)
+            .ok_or_else(|| format!("the provider entry {entry_name} cannot be reached"))?;
+        Ok((settings, provider))
     }
 
     /// What the entry `entry` holds under `name`, asked of the provider now and never of the cache, for a kind that keeps its secrets
@@ -589,9 +626,11 @@ impl Vault {
         if let Some(why) = name_problem(name) {
             return Err(why);
         }
+        let (settings, provider) = self.provider_of(entry)?;
         let held = self
-            .provider_of(entry)?
-            .get(Named::new(name), self.spawner())
+            .unlocking(&settings, entry, 0, &*provider, |provider| {
+                provider.get(Named::new(name), self.spawner())
+            })
             .map_err(|error| error.message().to_owned())?;
         Ok(held
             .value
@@ -607,9 +646,11 @@ impl Vault {
         if let Some(why) = name_problem(name) {
             return Err(why);
         }
-        self.provider_of(entry)?
-            .put(Keeping::new(name, value), self.spawner())
-            .map_err(|error| error.message().to_owned())?;
+        let (settings, provider) = self.provider_of(entry)?;
+        self.unlocking(&settings, entry, 0, &*provider, |provider| {
+            provider.put(Keeping::new(name, value), self.spawner())
+        })
+        .map_err(|error| error.message().to_owned())?;
         // What the cache held of that name is not what the provider holds now.
         lock(&self.cache).remove(name);
         Ok(())
@@ -624,9 +665,11 @@ impl Vault {
         if let Some(why) = name_problem(name) {
             return Err(why);
         }
-        self.provider_of(entry)?
-            .forget(Named::new(name), self.spawner())
-            .map_err(|error| error.message().to_owned())?;
+        let (settings, provider) = self.provider_of(entry)?;
+        self.unlocking(&settings, entry, 0, &*provider, |provider| {
+            provider.forget(Named::new(name), self.spawner())
+        })
+        .map_err(|error| error.message().to_owned())?;
         lock(&self.cache).remove(name);
         Ok(())
     }
@@ -736,8 +779,10 @@ impl Vault {
         let Some(instance) = self.instance(&catalog, &settings, entry, 0) else {
             return Ok(None);
         };
-        let held = instance
-            .get(Named::new(name), self.spawner())
+        let held = self
+            .unlocking(&settings, provider, 0, &*instance, |instance| {
+                instance.get(Named::new(name), self.spawner())
+            })
             .map_err(|error| error.message().to_owned())?;
         Ok(match held.value {
             Some(value) if held.expires_in != Some(0) => {
@@ -775,9 +820,10 @@ impl Vault {
             let instance = self
                 .instance(&catalog, &settings, entry, 0)
                 .ok_or("that provider cannot be reached")?;
-            instance
-                .put(Keeping::new(name, text), self.spawner())
-                .map_err(|error| error.message().to_owned())?;
+            self.unlocking(&settings, provider, 0, &*instance, |instance| {
+                instance.put(Keeping::new(name, text), self.spawner())
+            })
+            .map_err(|error| error.message().to_owned())?;
             lock(&self.cache).remove(name);
             return Ok(());
         }
@@ -827,6 +873,8 @@ impl core::fmt::Debug for Vault {
             .finish_non_exhaustive()
     }
 }
+
+mod unlock;
 
 #[cfg(test)]
 mod tests;

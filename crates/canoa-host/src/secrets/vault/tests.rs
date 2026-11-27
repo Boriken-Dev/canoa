@@ -168,6 +168,7 @@ fn catalog() -> Catalog {
     registry
         .register_local("canoa-secret-standins", library)
         .expect("registered");
+    crate::secrets::safe::register(&mut registry);
     Catalog::from_registries(vec![("test".to_owned(), registry)])
 }
 
@@ -521,4 +522,259 @@ fn an_accounts_credentials_are_a_named_secret_the_table_lists_and_removing_the_a
     assert!(rig.vault.rows().is_empty());
     assert!(accounts.load("acc-1").expect("reads").is_none());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// A provider that can be locked, and the three ways the host opens it.
+
+use canoa::secret_provider::LockState;
+
+use crate::secrets::safe;
+use crate::secrets::settings::Taken;
+
+/// A made-up password no real one looks like, so a leak is found by its text.
+const PASSWORD: &str = "kx4-not-a-real-password-91cd";
+
+/// An entry for the stand-in safe `tag`, which holds `token` once open.
+fn shut_safe(tag: &str, extra: Value) -> Value {
+    let mut entry = json!({
+        "provider": "safe", "tag": tag, "password": PASSWORD,
+        "values": json!({"token": VALUE}).to_string(),
+    });
+    for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+        entry[key] = value;
+    }
+    entry
+}
+
+#[test]
+fn a_shut_entry_says_locked_and_a_read_of_it_is_refused_in_the_providers_words() {
+    let rig = rig(json!({"providers": {"safe": shut_safe("says_locked", json!({}))}}));
+    let lock = rig.vault.lock_of("safe").expect("a provider that locks");
+    assert_eq!(lock.state, LockState::Locked);
+    assert!(lock.takes_secret);
+    assert_eq!(lock.unlock_with, None);
+    // An entry whose provider cannot be locked says nothing of locks.
+    assert!(rig.vault.lock_of("form").is_none());
+    assert!(rig.vault.lock_of("ghost").is_none());
+    let refused = rig.vault.get_in("safe", "token").expect_err("it is shut");
+    assert!(refused.contains("locked"), "{refused}");
+    assert_eq!(lock.json()["state"], "locked");
+}
+
+#[test]
+fn a_typed_password_opens_it_and_a_wrong_one_is_refused_with_the_providers_words_and_kept_nowhere()
+{
+    let rig = rig(json!({"providers": {"safe": shut_safe("typed", json!({}))}}));
+    let wrong = rig
+        .vault
+        .unlock_typed("safe", "not-it-at-all", "close")
+        .expect_err("refused");
+    assert!(wrong.contains("not the safe's password"), "{wrong}");
+    assert!(!wrong.contains("not-it-at-all"), "{wrong}");
+    assert!(!safe::is_open("typed"));
+    // The wrong one was not kept to be tried again.
+    assert_eq!(rig.vault.open_quietly("safe"), Ok(Opened::NeedsSecret));
+    assert_eq!(safe::given("typed").len(), 1);
+    rig.vault.unlock_typed("safe", PASSWORD, "once").unwrap();
+    assert_eq!(
+        rig.vault.lock_of("safe").unwrap().state,
+        LockState::Unlocked
+    );
+    assert_eq!(
+        rig.vault
+            .get_in("safe", "token")
+            .unwrap()
+            .as_deref()
+            .map(String::as_str),
+        Some(VALUE)
+    );
+    assert!(rig.vault.unlock_typed("safe", PASSWORD, "forever").is_err());
+}
+
+#[test]
+fn what_was_typed_is_kept_as_chosen_and_a_store_that_locks_again_is_opened_without_asking() {
+    // For the session (or until Canoa closes): the password is kept, and a read of a shut store opens it.
+    for keep in ["session", "close"] {
+        let tag = format!("kept_{keep}");
+        let rig = rig(json!({"providers": {"safe": shut_safe(&tag, json!({}))}}));
+        rig.vault.unlock_typed("safe", PASSWORD, keep).unwrap();
+        safe::shut(&tag);
+        assert_eq!(
+            rig.vault
+                .get_in("safe", "token")
+                .unwrap()
+                .as_deref()
+                .map(String::as_str),
+            Some(VALUE),
+            "{keep}"
+        );
+        assert_eq!(
+            safe::given(&tag).len(),
+            2,
+            "{keep}: opened again by what was kept"
+        );
+    }
+    // Once keeps nothing: one unlock that lasts is all it takes, and a store that locks again asks again.
+    let rig_once = rig(json!({"providers": {"safe": shut_safe("kept_once", json!({}))}}));
+    rig_once
+        .vault
+        .unlock_typed("safe", PASSWORD, "once")
+        .unwrap();
+    safe::shut("kept_once");
+    assert_eq!(rig_once.vault.open_quietly("safe"), Ok(Opened::NeedsSecret));
+    assert!(rig_once.vault.get_in("safe", "token").is_err());
+    assert_eq!(safe::given("kept_once").len(), 1);
+}
+
+#[test]
+fn a_kept_password_ends_with_its_time() {
+    let rig = rig(json!({"providers": {"safe": shut_safe("ttl", json!({}))}}));
+    rig.vault.unlock_typed("safe", PASSWORD, "ttl:60").unwrap();
+    safe::shut("ttl");
+    rig.seconds(30);
+    assert_eq!(rig.vault.open_quietly("safe"), Ok(Opened::Yes));
+    safe::shut("ttl");
+    rig.seconds(31);
+    assert_eq!(rig.vault.open_quietly("safe"), Ok(Opened::NeedsSecret));
+}
+
+#[test]
+fn a_kept_password_that_no_longer_opens_it_is_dropped_and_not_tried_again() {
+    let rig = rig(json!({"providers": {"safe": shut_safe("stale", json!({}))}}));
+    // What was kept is not what opens the store now (the password changed since).
+    rig.vault
+        .keep_unlock("safe", "the-old-password", Keep::Close);
+    assert_eq!(rig.vault.open_quietly("safe"), Ok(Opened::NeedsSecret));
+    assert_eq!(rig.vault.open_quietly("safe"), Ok(Opened::NeedsSecret));
+    assert_eq!(safe::given("stale"), [Some("the-old-password".to_owned())]);
+}
+
+#[test]
+fn another_entry_that_holds_the_password_unlocks_it_and_a_wrong_one_is_refused_naming_it() {
+    let held = rig(json!({"providers": {
+        "vault": {"provider": "manager", "tag": "uw", "values": json!({"keyring-password": PASSWORD}).to_string()},
+        "safe": shut_safe("unlock_with", json!({"unlock_with": "vault:keyring-password"})),
+    }}));
+    assert_eq!(
+        held.vault.lock_of("safe").unwrap().unlock_with,
+        Some(Taken {
+            entry: "vault".to_owned(),
+            name: "keyring-password".to_owned()
+        })
+    );
+    // A read of the shut store opens it with what the other entry holds, and does so again when it shuts again.
+    assert_eq!(
+        held.vault
+            .get_in("safe", "token")
+            .unwrap()
+            .as_deref()
+            .map(String::as_str),
+        Some(VALUE)
+    );
+    safe::shut("unlock_with");
+    assert_eq!(held.vault.open_quietly("safe"), Ok(Opened::Yes));
+    assert_eq!(safe::given("unlock_with").len(), 2);
+
+    let wrong = rig(json!({"providers": {
+        "vault": {"provider": "manager", "tag": "uw2", "values": json!({"keyring-password": "nope-nope"}).to_string()},
+        "safe": shut_safe("unlock_with_wrong", json!({"unlock_with": "vault:keyring-password"})),
+    }}));
+    let why = wrong.vault.open_quietly("safe").expect_err("refused");
+    assert!(
+        why.contains("vault")
+            && why.contains("keyring-password")
+            && why.contains("not the safe's password"),
+        "{why}"
+    );
+    assert!(
+        !why.contains("nope-nope") && !why.contains(PASSWORD),
+        "{why}"
+    );
+    assert!(!safe::is_open("unlock_with_wrong"));
+}
+
+#[test]
+fn an_entry_that_gives_nothing_leaves_the_person_to_be_asked() {
+    // The other entry holds no such secret, or is itself locked: nothing is guessed, and the person is asked.
+    let rig = rig(json!({"providers": {
+        "vault": {"provider": "manager", "tag": "uw3", "values": "{}"},
+        "locked_vault": {"provider": "manager", "tag": "uw4", "unlock": "a", "key": "b"},
+        "one": shut_safe("asks_1", json!({"unlock_with": "vault:keyring-password"})),
+        "two": shut_safe("asks_2", json!({"unlock_with": "locked_vault:keyring-password"})),
+    }}));
+    assert_eq!(rig.vault.open_quietly("one"), Ok(Opened::NeedsSecret));
+    assert_eq!(rig.vault.open_quietly("two"), Ok(Opened::NeedsSecret));
+    assert!(safe::given("asks_1").is_empty() && safe::given("asks_2").is_empty());
+}
+
+#[test]
+fn a_store_that_asks_for_its_password_itself_is_never_opened_by_a_request_for_some_other_secret() {
+    let rig =
+        rig(json!({"providers": {"safe": shut_safe("itself", json!({"asks_itself": true}))}}));
+    assert!(!rig.vault.lock_of("safe").unwrap().takes_secret);
+    // A read does not open its window; the person's Unlock does.
+    assert_eq!(rig.vault.open_quietly("safe"), Ok(Opened::NeedsSecret));
+    assert!(rig.vault.get_in("safe", "token").is_err());
+    assert!(safe::given("itself").is_empty());
+    rig.vault.unlock_by_prompt("safe").unwrap();
+    assert_eq!(safe::given("itself"), [None]);
+    assert!(rig.vault.get_in("safe", "token").is_ok());
+}
+
+#[test]
+fn an_unlock_with_that_cannot_work_is_refused_where_it_is_written() {
+    let rig = rig(json!({}));
+    for (section, why) in [
+        (
+            json!({"providers": {"k": {"provider": "keeper", "unlock_with": "form:x"}}}),
+            "cannot be locked",
+        ),
+        (
+            json!({"providers": {"s": shut_safe("refused_1", json!({"unlock_with": "form:x"}))}}),
+            "asks you each time",
+        ),
+        (
+            json!({"providers": {"s": shut_safe("refused_2", json!({"unlock_with": "s:x"}))}}),
+            "itself",
+        ),
+        (
+            json!({"providers": {"s": shut_safe("refused_3", json!({"unlock_with": "ghost:x"}))}}),
+            "no provider",
+        ),
+        (
+            json!({"providers": {"s": shut_safe("refused_4", json!({"unlock_with": "nocolon"}))}}),
+            "entry:name",
+        ),
+        (
+            json!({"providers": {"s": shut_safe("refused_5", json!({"unlock_with": "form:"}))}}),
+            "entry:name",
+        ),
+    ] {
+        let error = rig.vault.check_section(&section).expect_err("refused");
+        assert!(error.contains(why), "{section}: {error}");
+    }
+    let fine = json!({"providers": {
+        "vault": {"provider": "manager", "tag": "fine"},
+        "s": shut_safe("fine_safe", json!({"unlock_with": "vault:keyring-password"})),
+    }});
+    rig.vault.check_section(&fine).expect("a usable section");
+}
+
+#[test]
+fn no_unlock_password_is_in_a_print_a_row_a_listing_or_the_answer_to_a_request_for_a_secret() {
+    let rig = rig(json!({"providers": {"safe": shut_safe("no_leak", json!({}))}}));
+    rig.vault.unlock_typed("safe", PASSWORD, "close").unwrap();
+    let mut shown = format!("{:?}", rig.vault);
+    shown.push_str(&rig.vault.lock_of("safe").unwrap().json().to_string());
+    for row in rig.vault.rows() {
+        shown.push_str(&row.json().to_string());
+    }
+    for listed in rig.vault.providers() {
+        shown.push_str(&listed.json().to_string());
+    }
+    assert!(!shown.contains(PASSWORD), "{shown}");
+    // A request for a secret by the entry's name, or by the name the unlock is kept under, is answered with nothing.
+    for name in ["safe", "unlock:safe", "no_leak", "password"] {
+        assert_eq!(recalled(&rig.vault, "s1", name), None, "{name}");
+    }
 }

@@ -24,6 +24,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use aes_gcm::aead::{Aead, Generate, Key, KeyInit, Payload};
 use aes_gcm::aes::cipher::consts::U12;
 use aes_gcm::{Aes256Gcm, Nonce};
+use canoa::secret_provider::Lock;
+use coqui_acp_api::ProcessSpawner;
 use keyring_core::{CredentialStore, Entry, Error as KeyError};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroize as _;
@@ -56,6 +58,17 @@ impl fmt::Display for StoreError {
 }
 
 impl core::error::Error for StoreError {}
+
+/// Why a store was not unlocked. It carries words and never the secret that was tried.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum UnlockError {
+    /// The store cannot be locked, or the host has no way to unlock it.
+    Unsupported,
+    /// The secret given is not the one that unlocks it; the store is still locked.
+    Wrong,
+    /// Unlocking could not be tried or did not finish.
+    Failed(String),
+}
 
 fn failed(what: &str, error: impl fmt::Display) -> StoreError {
     StoreError(format!("{what}: {error}"))
@@ -125,6 +138,18 @@ impl SecretStore for Migrating {
         }
         Ok(())
     }
+
+    fn lock(&self) -> Lock {
+        self.current.lock()
+    }
+
+    fn unlock(
+        &self,
+        secret: Option<&str>,
+        spawner: &dyn ProcessSpawner,
+    ) -> Result<(), UnlockError> {
+        self.current.unlock(secret, spawner)
+    }
 }
 
 /// Bytes kept by account id.
@@ -140,6 +165,25 @@ pub(crate) trait SecretStore: Send + Sync + fmt::Debug {
 
     /// Forgets `id`; not having it is no error.
     fn remove(&self, id: &str) -> Result<(), StoreError>;
+
+    /// Whether the store can be read now, asked without changing anything. The default: unlocked, as a store with no password is.
+    fn lock(&self) -> Lock {
+        Lock::unlocked()
+    }
+
+    /// Unlocks the store with `secret` (its password), or with none when the store asks the person itself. The default: it cannot be
+    /// locked, so there is nothing to do.
+    ///
+    /// # Errors
+    ///
+    /// [`UnlockError::Wrong`] when `secret` does not unlock it, and why the unlocking could not be done otherwise.
+    fn unlock(
+        &self,
+        _secret: Option<&str>,
+        _spawner: &dyn ProcessSpawner,
+    ) -> Result<(), UnlockError> {
+        Err(UnlockError::Unsupported)
+    }
 }
 
 /// A digest of `text`, as 32 hex digits: a name that holds no character a store reads as structure.
@@ -244,16 +288,25 @@ fn platform_store() -> Result<Arc<CredentialStore>, StoreError> {
 }
 
 impl Backend {
+    /// Whether this is the operating system's store and not the process's memory, without making the store.
+    fn is_platform(self) -> bool {
+        match self {
+            Self::Chosen => {
+                !(cfg!(test) || std::env::var(STORE_VARIABLE).is_ok_and(|value| value == "memory"))
+            }
+            #[cfg(test)]
+            Self::Platform => true,
+        }
+    }
+
     /// The store, and whether it is the operating system's.
     fn open(self) -> Result<(Arc<CredentialStore>, bool), StoreError> {
         match self {
             Self::Chosen => {
-                let in_memory = cfg!(test)
-                    || std::env::var(STORE_VARIABLE).is_ok_and(|value| value == "memory");
-                if in_memory {
-                    memory_store().map(|store| (store, false))
-                } else {
+                if self.is_platform() {
                     platform_store().map(|store| (store, true))
+                } else {
+                    memory_store().map(|store| (store, false))
                 }
             }
             #[cfg(test)]
@@ -509,7 +562,20 @@ impl SecretStore for KeyringStore {
         "the operating system's credential store"
     }
 
+    fn lock(&self) -> Lock {
+        self.lock_state()
+    }
+
+    fn unlock(
+        &self,
+        secret: Option<&str>,
+        spawner: &dyn ProcessSpawner,
+    ) -> Result<(), UnlockError> {
+        self.unlock_store(secret, spawner)
+    }
+
     fn get(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        self.ensure_unlocked()?;
         let _turn = one_at_a_time();
         let Some(index) = self.index(id).map_err(IndexError::into_error)? else {
             return Ok(None);
@@ -547,6 +613,7 @@ impl SecretStore for KeyringStore {
     }
 
     fn put(&self, id: &str, bytes: &[u8]) -> Result<(), StoreError> {
+        self.ensure_unlocked()?;
         let _turn = one_at_a_time();
         // An index that cannot be read is not a reason to start again at generation 1 over what it names.
         let before = self.index_of_shown(id).map_err(IndexError::into_error)?;
@@ -590,6 +657,7 @@ impl SecretStore for KeyringStore {
     }
 
     fn remove(&self, id: &str) -> Result<(), StoreError> {
+        self.ensure_unlocked()?;
         let _turn = one_at_a_time();
         self.shown().remove(id);
         // Windows' Credential Manager under load answers "no such credential" to a delete of an entry that is there, so a
@@ -844,6 +912,7 @@ impl SecretStore for FileStore {
     }
 }
 
+pub(crate) mod lock;
 pub(crate) mod outside;
 
 #[cfg(test)]

@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use super::files::Files;
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED, error_line, text_param};
 use crate::secrets::ask::{Asker, METHOD};
-use crate::secrets::vault::Vault;
+use crate::secrets::vault::{Opened, Vault};
 
 type Outcome = Result<Value, (i32, String)>;
 
@@ -42,9 +42,10 @@ fn target(params: &Value) -> Result<(&str, &str), (i32, String)> {
 /// The section of canoa.cfg these methods write.
 const SECTION: &str = "secrets";
 
-/// `secrets/configure` `{"name", "provider", "settings"?, "from"?, "keep"?}` sets up the entry `name` of `[secrets.providers]`, or
-/// `{"name", "remove": true}` takes it away. A setting is plain data; one the provider's schema marks secret is never written, and
-/// is given instead as `from`: `{setting: {"entry", "name"}}`, the secret another entry gives (the form, for one the person types).
+/// `secrets/configure` `{"name", "provider", "settings"?, "from"?, "unlock_with"?, "keep"?}` sets up the entry `name` of
+/// `[secrets.providers]`, or `{"name", "remove": true}` takes it away. A setting is plain data; one the provider's schema marks secret
+/// is never written, and is given instead as `from`: `{setting: {"entry", "name"}}`, the secret another entry gives (the form, for one
+/// the person types). `unlock_with` (`"entry:name"`) names the secret another entry gives that unlocks a provider that can be locked.
 fn configure(vault: &Arc<Vault>, files: &Files, params: &Value) -> Outcome {
     let name = text_param(params, "name")?
         .filter(|text| !text.is_empty())
@@ -76,6 +77,9 @@ fn configure(vault: &Arc<Vault>, files: &Files, params: &Value) -> Outcome {
                 table.insert("from".to_owned(), from.clone());
             }
             Some(_) => return Err((BAD_PARAMS, "from is an object".to_owned())),
+        }
+        if let Some(unlock_with) = text_param(params, "unlock_with")? {
+            table.insert("unlock_with".to_owned(), json!(unlock_with));
         }
         Some(Value::Object(table))
     };
@@ -138,6 +142,8 @@ fn providers(vault: &Vault) -> Value {
         "entries": vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
             "name": name, "provider": entry.provider, "keep": entry.keep.id(),
             "settings": entry.config,
+            "lock": vault.lock_of(&name).map(|lock| lock.json()),
+            "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
             "from": entry.from.iter().map(|(setting, taken)| (
                 setting.clone(), json!({"entry": taken.entry, "name": taken.name}),
             )).collect::<serde_json::Map<String, Value>>(),
@@ -221,6 +227,62 @@ fn form(vault: &Vault, provider: &str) -> Result<String, (i32, String)> {
     Ok(json!({"type": "object", "properties": properties, "required": ["value"]}).to_string())
 }
 
+/// Puts `schema` to the person on `channel`, which carries the form's request until the answer, and waits for it. The host asks sealed
+/// to the key that asked. Other requests on the link are answered as they come by `others`. The answer, or the line to end the request
+/// with: a link that ends, no answer within `wait`, or a form declined.
+fn ask_person<C: Channel>(
+    asker: &Asker,
+    title: &str,
+    schema: &str,
+    wait: Duration,
+    id: &Value,
+    channel: &C,
+    others: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Result<crate::secrets::ask::Answer, Vec<u8>> {
+    let (asked_params, asked) = asker
+        .ask("secrets", title, schema, wait)
+        .map_err(|why| error_line(id, REFUSED, &why))?;
+    let line = serde_json::to_vec(&json!({
+        "jsonrpc": "2.0", "id": asked.request_id(), "method": METHOD, "params": asked_params,
+    }))
+    .map_err(|_| error_line(id, REFUSED, "the form cannot be put to the person"))?;
+    if channel.send(&line).is_err() {
+        return Err(error_line(id, REFUSED, "the link ended"));
+    }
+    let since = Instant::now();
+    let reply = loop {
+        if since.elapsed() > wait {
+            return Err(error_line(id, REFUSED, "the person gave no answer"));
+        }
+        match channel.receive(Some(POLL)) {
+            Ok(Some(received)) => {
+                let message: Value = serde_json::from_slice(&received).unwrap_or(Value::Null);
+                if message.get("method").is_some() {
+                    if let Some(answer) = others(&received)
+                        && channel.send(&answer).is_err()
+                    {
+                        return Err(error_line(id, REFUSED, "the link ended"));
+                    }
+                    continue;
+                }
+                if message.get("id").and_then(Value::as_str) == Some(asked.request_id()) {
+                    break message;
+                }
+            }
+            Err(Failure::Timeout) => {}
+            Ok(None) | Err(_) => return Err(error_line(id, REFUSED, "the link ended")),
+        }
+    };
+    let Some(result) = reply.get("result") else {
+        return Err(error_line(id, REFUSED, "the person gave no answer"));
+    };
+    match asker.open(asked, result) {
+        Ok(Some(answer)) => Ok(answer),
+        Ok(None) => Err(error_line(id, REFUSED, "the person declined")),
+        Err(why) => Err(error_line(id, REFUSED, &why)),
+    }
+}
+
 /// `secrets/set` on `channel`, which carries the form's request until the answer: the host asks the person for the value, sealed to the
 /// key that asked, and keeps it in the provider entry's own store or in memory as the person chose. Other requests on the link are
 /// answered as they come by `others`. A form declined, a link that ends, or no answer within `wait` sets nothing.
@@ -241,54 +303,16 @@ pub(crate) fn set<C: Channel>(
         ))?;
         let (provider, name) = target(&params)?;
         let schema = form(vault, provider)?;
-        let title = format!("Set the secret {name} in {provider}");
-        let (asked_params, asked) = asker
-            .ask("secrets", &title, &schema, wait)
-            .map_err(|why| (REFUSED, why))?;
-        let line = serde_json::to_vec(&json!({
-            "jsonrpc": "2.0", "id": asked.request_id(), "method": METHOD, "params": asked_params,
-        }))
-        .map_err(|_| (REFUSED, "the form cannot be put to the person".to_owned()))?;
-        Ok::<_, (i32, String)>((asker, provider.to_owned(), name.to_owned(), asked, line))
+        Ok::<_, (i32, String)>((asker, provider.to_owned(), name.to_owned(), schema))
     })();
-    let (asker, provider, name, asked, line) = match started {
+    let (asker, provider, name, schema) = match started {
         Ok(started) => started,
         Err((code, message)) => return error_line(&id, code, &message),
     };
-    if channel.send(&line).is_err() {
-        return error_line(&id, REFUSED, "the link ended");
-    }
-    let since = Instant::now();
-    let reply = loop {
-        if since.elapsed() > wait {
-            return error_line(&id, REFUSED, "the person gave no answer");
-        }
-        match channel.receive(Some(POLL)) {
-            Ok(Some(received)) => {
-                let message: Value = serde_json::from_slice(&received).unwrap_or(Value::Null);
-                if message.get("method").is_some() {
-                    if let Some(answer) = others(&received)
-                        && channel.send(&answer).is_err()
-                    {
-                        return error_line(&id, REFUSED, "the link ended");
-                    }
-                    continue;
-                }
-                if message.get("id").and_then(Value::as_str) == Some(asked.request_id()) {
-                    break message;
-                }
-            }
-            Err(Failure::Timeout) => {}
-            Ok(None) | Err(_) => return error_line(&id, REFUSED, "the link ended"),
-        }
-    };
-    let Some(result) = reply.get("result") else {
-        return error_line(&id, REFUSED, "the person gave no answer");
-    };
-    let answer = match asker.open(asked, result) {
-        Ok(Some(answer)) => answer,
-        Ok(None) => return error_line(&id, REFUSED, "the person declined"),
-        Err(why) => return error_line(&id, REFUSED, &why),
+    let title = format!("Set the secret {name} in {provider}");
+    let answer = match ask_person(asker, &title, &schema, wait, &id, channel, others) {
+        Ok(answer) => answer,
+        Err(line) => return line,
     };
     let Some(value) = answer.secrets.get("value") else {
         return error_line(&id, BAD_PARAMS, "the form came back with no value");
@@ -305,7 +329,127 @@ pub(crate) fn set<C: Channel>(
     }
 }
 
-/// Whether the request is a call `secrets/set` answers.
-pub(crate) fn is_set(method: &str) -> bool {
-    method == "secrets/set"
+/// The form `secrets/unlock` puts to the person: the password, and how long to keep it so that the entry is opened again without
+/// asking if it locks again. Keeping it "once" keeps nothing, which is all a store that stays unlocked needs.
+fn unlock_form(vault: &Vault) -> String {
+    let keeps: Vec<Value> = vault
+        .keeps()
+        .into_iter()
+        .filter(|keep| keep.id() != "store")
+        .map(|keep| json!({"const": keep.id(), "title": keep.label()}))
+        .collect();
+    let first = keeps
+        .first()
+        .and_then(|keep| keep["const"].as_str())
+        .unwrap_or("session")
+        .to_owned();
+    json!({
+        "type": "object",
+        "properties": {
+            "secret": {"type": "string", "writeOnly": true, "title": "Password"},
+            "keep": {"type": "string", "title": "Keep it", "oneOf": keeps, "default": first},
+        },
+        "required": ["secret"],
+    })
+    .to_string()
+}
+
+/// `secrets/unlock` `{"provider"}` on `channel`: unlocks the provider entry with what the host holds (the secret another entry gives,
+/// or what the person typed before), and when it holds none asks the person for the password through a form sealed to the key that
+/// asked, which it keeps as the person chose. A provider that takes no password from the host opens a prompt of its own, which the
+/// person answers there. A wrong password is refused with the provider's words and kept nowhere.
+pub(crate) fn unlock<C: Channel>(
+    vault: &Arc<Vault>,
+    asker: Option<&Asker>,
+    wait: Duration,
+    request: &Value,
+    channel: &C,
+    others: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Vec<u8> {
+    let id = request.get("id").cloned().unwrap_or(Value::Null);
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    let done = || {
+        serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": {"unlocked": true}}))
+            .unwrap_or_default()
+    };
+    let provider = match text_param(&params, "provider") {
+        Ok(Some(provider)) if !provider.is_empty() => provider.to_owned(),
+        Ok(_) => return error_line(&id, BAD_PARAMS, "provider is text"),
+        Err((code, message)) => return error_line(&id, code, &message),
+    };
+    let Some(lock) = vault.lock_of(&provider) else {
+        return error_line(
+            &id,
+            if vault.entries().iter().any(|(name, _)| *name == provider) {
+                REFUSED
+            } else {
+                NOT_FOUND
+            },
+            &format!("{provider} is not a provider entry that can be locked"),
+        );
+    };
+    match vault.open_quietly(&provider) {
+        Ok(Opened::Yes) => return done(),
+        Err(why) => return error_line(&id, REFUSED, &why),
+        Ok(Opened::NeedsSecret) => {}
+    }
+    if !lock.takes_secret {
+        return match vault.unlock_by_prompt(&provider) {
+            Ok(()) => done(),
+            Err(why) => error_line(&id, REFUSED, &why),
+        };
+    }
+    let Some(asker) = asker else {
+        return error_line(
+            &id,
+            REFUSED,
+            "this host has no secret to seal a typed answer with, so it cannot ask",
+        );
+    };
+    let title = format!("Unlock {provider}");
+    let answer = match ask_person(
+        asker,
+        &title,
+        &unlock_form(vault),
+        wait,
+        &id,
+        channel,
+        others,
+    ) {
+        Ok(answer) => answer,
+        Err(line) => return line,
+    };
+    let Some(secret) = answer.secrets.get("secret") else {
+        return error_line(&id, BAD_PARAMS, "the form came back with no password");
+    };
+    let keep = answer
+        .plain
+        .get("keep")
+        .and_then(Value::as_str)
+        .unwrap_or("session");
+    match vault.unlock_typed(&provider, secret, keep) {
+        Ok(()) => done(),
+        Err(why) => error_line(&id, REFUSED, &why),
+    }
+}
+
+/// `secrets/set` or `secrets/unlock` on `channel`.
+pub(crate) fn on_link<C: Channel>(
+    vault: &Arc<Vault>,
+    asker: Option<&Asker>,
+    wait: Duration,
+    request: &Value,
+    channel: &C,
+    others: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Vec<u8> {
+    if request.get("method").and_then(Value::as_str) == Some("secrets/unlock") {
+        unlock(vault, asker, wait, request, channel, others)
+    } else {
+        set(vault, asker, wait, request, channel, others)
+    }
+}
+
+/// Whether the request is a call that puts a form to the person (`secrets/set`, `secrets/unlock`).
+pub(crate) fn is_link_method(method: &str) -> bool {
+    method == "secrets/set" || method == "secrets/unlock"
 }

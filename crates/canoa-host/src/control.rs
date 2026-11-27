@@ -816,7 +816,7 @@ fn is_apply(line: &[u8]) -> bool {
                 .is_some_and(|method| {
                     method == "store/apply"
                         || method == "host/pair"
-                        || secrets::is_set(method)
+                        || secrets::is_link_method(method)
                         || accounts::Long::of(method).is_some()
                 })
     })
@@ -893,7 +893,7 @@ impl Control {
         if request
             .get("method")
             .and_then(Value::as_str)
-            .is_some_and(secrets::is_set)
+            .is_some_and(secrets::is_link_method)
         {
             if let Err((code, message)) = allow(caller, Grant::Secrets) {
                 return error_line(&id, code, &message);
@@ -907,7 +907,7 @@ impl Control {
                 .as_ref()
                 .and_then(|sealer| sealer.0.asker_of(peer));
             return match self.vault() {
-                Ok(vault) => secrets::set(
+                Ok(vault) => secrets::on_link(
                     &vault,
                     asker.as_ref(),
                     self.sealer

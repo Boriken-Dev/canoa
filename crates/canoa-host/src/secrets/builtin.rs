@@ -11,7 +11,8 @@ use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
 
 use canoa::secret_provider::{
-    Held, Keeping, Named, Names, Other, ProviderInfo, SecretProvider, name_problem,
+    Held, Keeping, Lock, LockState, Named, Names, Other, ProviderInfo, SecretProvider, Unlocking,
+    name_problem,
 };
 use canoa::status::{bad_value, internal, unavailable, unsupported};
 use coqui_acp_api::ProcessSpawner;
@@ -20,7 +21,7 @@ use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue};
 use guatiao_intake::Form;
 
 use crate::accounts::store::outside::Outside;
-use crate::accounts::store::{FileStore, KeyringStore, SecretStore};
+use crate::accounts::store::{FileStore, KeyringStore, SecretStore, UnlockError};
 
 /// The id of the form provider, and of the entry that is there with no configuration.
 pub(crate) const FORM: &str = "form";
@@ -130,16 +131,30 @@ impl SystemSecrets {
         }
     }
 
-    /// Why this provider cannot answer on this host, when the operating system's store is behind it and does not.
+    /// Why this provider cannot answer now: the operating system's store is not there, or it is locked. A locked store is said so in
+    /// place of making a call that would wait for a prompt nobody can answer.
     fn ready(&self) -> Result<(), ProviderError> {
-        if !self.system {
-            return Ok(());
+        let lock = self.state();
+        match lock.state {
+            LockState::Unlocked => Ok(()),
+            LockState::Locked => Err(unavailable(lock.why.unwrap_or_default())),
+            _ => Err(unavailable(format!(
+                "{}; keep it in another entry, such as `file`",
+                lock.why.unwrap_or_default()
+            ))),
         }
-        crate::accounts::store::os_store().map_err(|why| {
-            unavailable(format!(
-                "this host has no operating system credential store to use ({why}); keep it in another entry, such as `file`"
-            ))
-        })
+    }
+
+    /// The store's state: unavailable where the operating system has none to use, else what the store says.
+    fn state(&self) -> Lock {
+        if self.system
+            && let Err(why) = crate::accounts::store::os_store()
+        {
+            return Lock::unavailable(format!(
+                "this host has no operating system credential store to use ({why})"
+            ));
+        }
+        self.store.lock()
     }
 
     /// The provider over `store`, which also lists and reads the entries `outside` shows.
@@ -208,7 +223,47 @@ impl SecretProvider for SystemSecrets {
         );
         info.can_store = true;
         info.can_list = true;
+        info.can_lock = true;
         Ok(info)
+    }
+
+    fn lock(&self, _: Object<dyn ProcessSpawner>) -> Result<Lock, ProviderError> {
+        Ok(self.state())
+    }
+
+    fn unlock(
+        &self,
+        request: Unlocking,
+        spawner: Object<dyn ProcessSpawner>,
+    ) -> Result<(), ProviderError> {
+        let lock = self.state();
+        match lock.state {
+            LockState::Unlocked => return Ok(()),
+            LockState::Locked => {}
+            _ => return Err(unavailable(lock.why.unwrap_or_default())),
+        }
+        let secret = request
+            .secret
+            .as_ref()
+            .map(|secret| secret.expose().as_str());
+        if secret.is_some() && !lock.takes_secret {
+            return Err(bad_value(
+                "this store asks for its password in a prompt of its own, which the host cannot answer for you",
+            ));
+        }
+        self.store
+            .unlock(secret, &*spawner)
+            .map_err(|error| match error {
+                UnlockError::Wrong => {
+                    bad_value("that is not the password of the system store: it is still locked")
+                }
+                UnlockError::Failed(why) => {
+                    unavailable(format!("the system store was not unlocked: {why}"))
+                }
+                UnlockError::Unsupported => {
+                    unsupported("the system store cannot be unlocked from here")
+                }
+            })
     }
 
     fn names(&self, _: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError> {
@@ -747,5 +802,175 @@ mod tests {
         assert!(provider.names(spawner()).unwrap().names.is_empty());
         // The index entry the test made is removed with the rest.
         provider.store.remove(INDEX).unwrap();
+    }
+
+    /// A store that is shut until it is given its password, and fails a test that calls it while it is: what the operating system's
+    /// store is when its collection is locked, and a call to it then waits for a prompt nobody can answer.
+    #[derive(Debug)]
+    struct Shut {
+        kept: Memory,
+        password: &'static str,
+        /// Whether the host can give it the password (otherwise it asks in a prompt of its own).
+        takes_secret: bool,
+        open: Mutex<bool>,
+    }
+
+    impl Shut {
+        fn new(takes_secret: bool) -> Self {
+            Self {
+                kept: Memory::default(),
+                password: "kx4-not-a-real-password-91cd",
+                takes_secret,
+                open: Mutex::new(false),
+            }
+        }
+
+        fn open(&self) -> bool {
+            *self.open.lock().unwrap()
+        }
+
+        fn called(&self) {
+            assert!(self.open(), "a call reached a store that is locked");
+        }
+    }
+
+    impl SecretStore for Shut {
+        fn describe(&self) -> &'static str {
+            "a shut store"
+        }
+        fn get(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
+            self.called();
+            self.kept.get(id)
+        }
+        fn put(&self, id: &str, bytes: &[u8]) -> Result<(), StoreError> {
+            self.called();
+            self.kept.put(id, bytes)
+        }
+        fn remove(&self, id: &str) -> Result<(), StoreError> {
+            self.called();
+            self.kept.remove(id)
+        }
+        fn lock(&self) -> Lock {
+            if self.open() {
+                Lock::unlocked()
+            } else {
+                Lock::locked(
+                    "the operating system's credential store is locked",
+                    self.takes_secret,
+                )
+            }
+        }
+        fn unlock(&self, secret: Option<&str>, _: &dyn ProcessSpawner) -> Result<(), UnlockError> {
+            if !self.takes_secret || secret == Some(self.password) {
+                *self.open.lock().unwrap() = true;
+                return Ok(());
+            }
+            Err(UnlockError::Wrong)
+        }
+    }
+
+    #[test]
+    fn the_system_provider_says_it_can_be_locked_and_reports_each_state_of_its_store() {
+        let provider = SystemSecrets::over(Box::new(Shut::new(true)));
+        assert!(provider.describe().unwrap().can_lock);
+        let shut = provider.lock(spawner()).unwrap();
+        assert_eq!(shut.state, LockState::Locked);
+        assert!(shut.takes_secret);
+        // A store that is not locked says unlocked, and a host with none says it cannot answer.
+        assert_eq!(system().lock(spawner()).unwrap().state, LockState::Unlocked);
+        let _no_store = crate::accounts::store::naming_os_store(Err("no session bus".to_owned()));
+        let absent = SystemSecrets::from(SystemSettings {
+            service: Some("in-memory.locks".to_owned()),
+        });
+        let lock = absent.lock(spawner()).unwrap();
+        assert_eq!(lock.state, LockState::Unavailable);
+        assert!(
+            lock.why
+                .is_some_and(|why| why.contains("no operating system credential store"))
+        );
+    }
+
+    #[test]
+    fn a_locked_store_is_said_locked_in_place_of_a_failure_and_is_never_called() {
+        let provider = SystemSecrets::over(Box::new(Shut::new(true)));
+        for said in [
+            provider.names(spawner()).map(|_| ()),
+            provider.get(Named::new("a"), spawner()).map(|_| ()),
+            provider.put(Keeping::new("a", "v"), spawner()),
+            provider.forget(Named::new("a"), spawner()),
+        ] {
+            let said = said.expect_err("locked").message().to_string();
+            assert!(said.contains("is locked"), "{said}");
+            assert!(
+                !said.contains("org.freedesktop") && !said.contains("D-Bus"),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_right_password_opens_the_store_and_a_wrong_one_is_refused_with_a_message_and_leaves_it_locked()
+     {
+        let provider = SystemSecrets::over(Box::new(Shut::new(true)));
+        let wrong = provider
+            .unlock(Unlocking::with("not-it-at-all"), spawner())
+            .expect_err("refused");
+        assert_eq!(
+            wrong.status,
+            coqui_acp_api::guatiao::Status::GUATIAO_ERR_BAD_VALUE
+        );
+        let said = wrong.message().to_string();
+        assert!(
+            said.contains("not the password") && said.contains("still locked"),
+            "{said}"
+        );
+        assert!(!said.contains("not-it-at-all"), "{said}");
+        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Locked);
+        provider
+            .unlock(Unlocking::with("kx4-not-a-real-password-91cd"), spawner())
+            .unwrap();
+        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Unlocked);
+        provider.put(Keeping::new("a", "v"), spawner()).unwrap();
+        assert_eq!(
+            provider
+                .get(Named::new("a"), spawner())
+                .unwrap()
+                .value
+                .unwrap()
+                .expose(),
+            "v"
+        );
+        // Unlocking what is open is no error and asks nothing.
+        provider.unlock(Unlocking::without(), spawner()).unwrap();
+    }
+
+    #[test]
+    fn a_store_that_asks_for_its_password_itself_is_given_none_and_refuses_one() {
+        let provider = SystemSecrets::over(Box::new(Shut::new(false)));
+        let lock = provider.lock(spawner()).unwrap();
+        assert_eq!(lock.state, LockState::Locked);
+        assert!(!lock.takes_secret);
+        let refused = provider
+            .unlock(Unlocking::with("a-password"), spawner())
+            .expect_err("it takes none from the host");
+        assert!(refused.message().to_string().contains("prompt of its own"));
+        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Locked);
+        provider.unlock(Unlocking::without(), spawner()).unwrap();
+        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Unlocked);
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_locked_has_nothing_to_unlock() {
+        let provider = system();
+        provider.unlock(Unlocking::with("x"), spawner()).unwrap();
+        let files = FileSecrets::from(FileSettings { directory: None });
+        assert_eq!(files.lock(spawner()).unwrap().state, LockState::Unlocked);
+        let refused = files
+            .unlock(Unlocking::with("x"), spawner())
+            .expect_err("it cannot be locked");
+        assert_eq!(
+            refused.status,
+            coqui_acp_api::guatiao::Status::GUATIAO_ERR_UNSUPPORTED
+        );
     }
 }

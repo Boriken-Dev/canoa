@@ -54,7 +54,7 @@ impl Listed {
         json!({
             "id": self.id, "title": self.info.title, "description": self.info.description,
             "origin": self.origin, "can_store": self.info.can_store, "can_list": self.info.can_list,
-            "needs_person": self.info.needs_person, "schema": self.schema, "form": self.form,
+            "needs_person": self.info.needs_person, "can_lock": self.info.can_lock, "schema": self.schema, "form": self.form,
         })
     }
 }

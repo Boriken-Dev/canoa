@@ -19,6 +19,10 @@
 //!
 //! [secrets.providers.work_vault.from]   # a setting of the provider's that is another secret, never asked for
 //! session = { entry = "form", name = "bw_session" }
+//!
+//! [secrets.providers.system]
+//! provider = "system"
+//! unlock_with = "work_vault:keyring-password"   # a provider that can be locked is unlocked with the secret another entry gives
 //! ```
 //!
 //! The entries `form` and `system` are there without being written.
@@ -126,6 +130,8 @@ pub(crate) struct Entry {
     pub(crate) config: Map<String, Value>,
     /// The settings of the provider that are another secret (a field its schema marks `x-from-secret`), by the setting's name.
     pub(crate) from: BTreeMap<String, Taken>,
+    /// The secret another entry gives that unlocks this one when its provider is locked.
+    pub(crate) unlock_with: Option<Taken>,
 }
 
 /// What `[secrets]` says.
@@ -176,6 +182,7 @@ fn implicit() -> BTreeMap<String, Entry> {
                     keep: Keep::Session,
                     config: Map::new(),
                     from: BTreeMap::new(),
+                    unlock_with: None,
                 },
             )
         })
@@ -189,7 +196,7 @@ pub(crate) const AUTO: &str = "auto";
 pub(crate) const DEFAULT_WAIT: u64 = 240;
 
 /// The keys of an entry's table that are the host's and not the provider's own settings.
-const HOST_KEYS: [&str; 3] = ["provider", "keep", "from"];
+const HOST_KEYS: [&str; 4] = ["provider", "keep", "from", "unlock_with"];
 
 /// The longest name an entry or a secret may be given.
 const MAX_ENTRY: usize = 64;
@@ -237,6 +244,8 @@ struct RawEntryFields {
     /// Settings populated from another secret entry rather than literals.
     #[map(default)]
     from: BTreeMap<String, RawTaken>,
+    /// `entry:name`: the secret another entry gives that unlocks this one.
+    unlock_with: Option<String>,
 }
 
 impl Settings {
@@ -324,6 +333,19 @@ impl Settings {
             ));
         }
         for (entry_name, entry) in &settings.entries {
+            if let Some(taken) = &entry.unlock_with {
+                if taken.entry == *entry_name {
+                    return Err(format!(
+                        "[secrets.providers.{entry_name}] unlock_with names {entry_name} itself: it is locked, so it cannot give the secret that unlocks it"
+                    ));
+                }
+                if !settings.entries.contains_key(&taken.entry) {
+                    return Err(format!(
+                        "[secrets.providers.{entry_name}] unlock_with names {}, which is no provider of [secrets.providers]",
+                        taken.entry
+                    ));
+                }
+            }
             for (setting, taken) in &entry.from {
                 if !settings.entries.contains_key(&taken.entry) {
                     return Err(format!(
@@ -373,6 +395,8 @@ fn entry(name: &str, value: &GuatiaoValue) -> Result<Entry, String> {
         let msg = error.to_string();
         if msg.contains("keep") {
             format!("[secrets.providers.{name}] keep is once, session, close, 15m, 1h, 8h, 1d or ttl:SECONDS")
+        } else if msg.contains("unlock_with") {
+            format!("[secrets.providers.{name}] unlock_with is an entry and a secret's name, written entry:name")
         } else if msg.contains("from") {
             format!("[secrets.providers.{name}.from] is a table of an entry and a name")
         } else {
@@ -417,11 +441,38 @@ fn entry(name: &str, value: &GuatiaoValue) -> Result<Entry, String> {
             },
         );
     }
+    let unlock_with = parsed
+        .unlock_with
+        .map(|text| unlock_source(name, &text))
+        .transpose()?;
     Ok(Entry {
         provider: parsed.provider,
         keep,
         config,
         from,
+        unlock_with,
+    })
+}
+
+/// The entry and the secret's name `unlock_with` gives, written `entry:name`: an entry's name holds no `:`, so the first one divides them.
+fn unlock_source(entry_name: &str, text: &str) -> Result<Taken, String> {
+    let wrong = || {
+        format!(
+            "[secrets.providers.{entry_name}] unlock_with is an entry and a secret's name, written entry:name"
+        )
+    };
+    let (entry, name) = text.split_once(':').ok_or_else(wrong)?;
+    if entry.is_empty() || name.is_empty() {
+        return Err(wrong());
+    }
+    if let Some(why) = canoa::secret_provider::name_problem(name) {
+        return Err(format!(
+            "[secrets.providers.{entry_name}] unlock_with: {why}"
+        ));
+    }
+    Ok(Taken {
+        entry: entry.to_owned(),
+        name: name.to_owned(),
     })
 }
 
@@ -568,6 +619,49 @@ mod tests {
                 host_store_schema["properties"].get(field).is_some(),
                 "missing field {field}"
             );
+        }
+    }
+
+    #[test]
+    fn an_entry_names_the_secret_that_unlocks_it_as_an_entry_and_a_name() {
+        let settings = Settings::read(Some(&json!({"providers": {
+            "vault": {"provider": "bitwarden", "command": "bw"},
+            "system": {"provider": "system", "unlock_with": "vault:keyring-password"},
+            "spaced": {"provider": "system", "unlock_with": "vault:Work: keyring"},
+        }})))
+        .unwrap();
+        let taken = settings.entries["system"].unlock_with.as_ref().unwrap();
+        assert_eq!(
+            (taken.entry.as_str(), taken.name.as_str()),
+            ("vault", "keyring-password")
+        );
+        // The first colon divides them, so a name may hold one; and it is no setting of the provider's.
+        let spaced = settings.entries["spaced"].unlock_with.as_ref().unwrap();
+        assert_eq!(spaced.name, "Work: keyring");
+        assert!(
+            !settings.entries["system"]
+                .config
+                .contains_key("unlock_with")
+        );
+        assert_eq!(settings.entries["vault"].unlock_with, None);
+    }
+
+    #[test]
+    fn an_unlock_that_is_not_written_entry_name_or_names_itself_or_nothing_is_refused() {
+        for (unlock, why) in [
+            (json!("nocolon"), "entry:name"),
+            (json!(":name"), "entry:name"),
+            (json!("vault:"), "entry:name"),
+            (json!(7), "entry:name"),
+            (json!("system:x"), "itself"),
+            (json!("ghost:x"), "no provider"),
+        ] {
+            let error = Settings::read(Some(&json!({"providers": {
+                "vault": {"provider": "bitwarden"},
+                "system": {"provider": "system", "unlock_with": unlock},
+            }})))
+            .expect_err("refused");
+            assert!(error.contains(why), "{unlock}: {error}");
         }
     }
 }

@@ -24,6 +24,8 @@ mod http;
 mod layers;
 mod link;
 #[cfg(test)]
+pub(crate) mod safe;
+#[cfg(test)]
 mod script_tests;
 pub(crate) mod settings;
 pub(crate) mod spawner;

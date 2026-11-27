@@ -153,6 +153,8 @@ rustix = { workspace = true, features = ["process", "net", "event", "fs", "syste
 # The operating system's credential store: Secret Service on a Linux or other Unix desktop.
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { workspace = true, features = ["crypto-rust"] }
+# Whether its collection is locked, and unlocking it through the daemon's own prompt; the same crate the store above is made of.
+secret-service.workspace = true
 
 # The Keychain.
 [target.'cfg(target_os = "macos")'.dependencies]

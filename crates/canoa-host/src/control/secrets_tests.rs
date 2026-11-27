@@ -250,6 +250,17 @@ fn a_secret_is_shown_when_asked_for_by_name_and_forgotten_when_told_to() {
 
 /// The person's app answering the form the host put on `client`: sealed under the link's secret, with `value` typed and `keep` chosen.
 fn app_answers(hub: &Hub, request: &Value, plain: &str, value: Option<&str>) -> Value {
+    app_answers_field(hub, request, plain, "value", value)
+}
+
+/// The same for a form whose secret field is called `field`.
+fn app_answers_field(
+    hub: &Hub,
+    request: &Value,
+    plain: &str,
+    field: &str,
+    value: Option<&str>,
+) -> Value {
     let key = LinkKey::derive(&*hub.link_secret().expect("a link secret")).expect("a key");
     let verifier = Verifier::builder(key.identity(LinkRole::App))
         .link(&key, LinkRole::App)
@@ -273,8 +284,8 @@ fn app_answers(hub: &Hub, request: &Value, plain: &str, value: Option<&str>) -> 
     let mut sealed = std::collections::BTreeMap::new();
     if let Some(value) = value {
         sealed.insert(
-            "value".to_owned(),
-            collector.seal("value", value).expect("sealed"),
+            field.to_owned(),
+            collector.seal(field, value).expect("sealed"),
         );
     }
     let auth = collector
@@ -711,4 +722,330 @@ fn the_operating_systems_store_is_not_offered_where_it_does_not_answer() {
         said.contains("`auto` keeps accounts") && said.contains("no session bus"),
         "{said}"
     );
+}
+
+// A provider entry that can be locked, and `secrets/unlock`.
+
+use crate::secrets::safe;
+
+/// A made-up password no real one looks like, so a leak is found by its text.
+const PASSWORD: &str = "kx4-not-a-real-password-91cd";
+
+/// A rig whose vault offers the stand-in safe, with `entries` as the text of `[secrets.providers]` in its canoa.cfg.
+fn rig_with_safe(name: &str, entries: &str) -> Rig {
+    let (rig, config) = rig_in(name, true);
+    std::fs::write(&config, entries).expect("a canoa.cfg");
+    let mut registry = coqui_acp_api::guatiao::library::Registry::new("canoa", "0.0.0");
+    safe::register(&mut registry);
+    rig.hub.vault().configure(
+        crate::secrets::catalog::Catalog::from_registries(vec![("test".to_owned(), registry)]),
+        crate::secrets::settings::source_of(Some(config)),
+    );
+    rig
+}
+
+fn safe_entry(tag: &str, extra: &str) -> String {
+    format!(
+        "[secrets.providers.safe]\nprovider = \"safe\"\ntag = \"{tag}\"\npassword = \"{PASSWORD}\"\n{extra}\n"
+    )
+}
+
+/// Runs `secrets/unlock` on a link of its own, and answers its form with `answer`; the line the host ends with, and every line it sent.
+fn unlock_through(
+    rig: &Rig,
+    provider: &str,
+    answer: impl FnOnce(&Value) -> Option<Value>,
+) -> (Value, Vec<String>) {
+    let (client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let request = json!({"jsonrpc": "2.0", "id": 9, "method": "secrets/unlock", "params": {"provider": provider}});
+    let asker = rig.hub.asker_of(None);
+    let vault = rig.hub.vault();
+    let mut sent = Vec::new();
+    let ended = std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            secrets::on_link(
+                vault,
+                asker.as_ref(),
+                Duration::from_secs(20),
+                &request,
+                &host,
+                &|_| None,
+            )
+        });
+        // A form is put only when the host holds nothing that unlocks the entry: wait a moment for one.
+        if let Ok(Some(line)) = client.receive(Some(Duration::from_millis(1500))) {
+            sent.push(String::from_utf8_lossy(&line).into_owned());
+            let asked: Value = serde_json::from_slice(&line).expect("JSON");
+            match answer(&asked) {
+                Some(reply) => client.send(reply.to_string().as_bytes()).expect("sent"),
+                None => client.close(),
+            }
+        }
+        worker.join().expect("the call ended")
+    });
+    (serde_json::from_slice(&ended).expect("JSON"), sent)
+}
+
+fn safe_lock(rig: &Rig) -> Value {
+    let listed = ask(&rig.control, &Caller::Owner, "secrets/providers", json!({}));
+    listed["result"]["entries"]
+        .as_array()
+        .and_then(|entries| entries.iter().find(|entry| entry["name"] == "safe"))
+        .map(|entry| entry["lock"].clone())
+        .expect("the safe is listed")
+}
+
+#[test]
+fn a_provider_that_locks_is_listed_with_its_state_and_one_that_cannot_has_none() {
+    let rig = rig_with_safe("lock_listed", &safe_entry("ctl_listed", ""));
+    let listed = ask(&rig.control, &Caller::Owner, "secrets/providers", json!({}));
+    let result = &listed["result"];
+    let provider = |id: &str| {
+        result["providers"]
+            .as_array()
+            .and_then(|all| all.iter().find(|each| each["id"] == id))
+            .expect("a provider")
+            .clone()
+    };
+    assert_eq!(provider("safe")["can_lock"], true, "{listed}");
+    assert_eq!(provider("form")["can_lock"], false);
+    let lock = safe_lock(&rig);
+    assert_eq!(lock["state"], "locked", "{lock}");
+    assert_eq!(lock["takes_secret"], true);
+    assert_eq!(lock["unlock_with"], Value::Null);
+    let form = result["entries"]
+        .as_array()
+        .and_then(|all| all.iter().find(|each| each["name"] == "form"))
+        .expect("the form entry");
+    assert_eq!(form["lock"], Value::Null, "{form}");
+    // What the listing says of the lock holds no password (the stand-in is configured with its own as a plain setting).
+    assert!(!lock.to_string().contains(PASSWORD), "{lock}");
+}
+
+#[test]
+fn unlocking_by_asking_keeps_the_password_as_chosen_and_asks_again_only_when_it_was_not_kept() {
+    let rig = rig_with_safe("lock_prompt", &safe_entry("ctl_prompt", ""));
+    let (ended, sent) = unlock_through(&rig, "safe", |asked| {
+        assert_eq!(asked["method"], "_coqui_acp/secret_request");
+        let schema = asked["params"]["schema"].as_str().expect("a schema");
+        assert!(
+            schema.contains("\"secret\"")
+                && schema.contains("Until Canoa closes")
+                && !schema.contains("Remember"),
+            "{schema}"
+        );
+        assert!(
+            asked["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.contains("safe")),
+            "{asked}"
+        );
+        Some(app_answers_field(
+            &rig.hub,
+            asked,
+            r#"{"keep":"close"}"#,
+            "secret",
+            Some(PASSWORD),
+        ))
+    });
+    assert_eq!(ended["result"], json!({"unlocked": true}), "{ended}");
+    assert_eq!(ended["id"], 9);
+    assert!(!sent.join("\n").contains(PASSWORD) && !ended.to_string().contains(PASSWORD));
+    assert_eq!(safe_lock(&rig)["state"], "unlocked");
+    // It locks again, and what was kept opens it without a question.
+    safe::shut("ctl_prompt");
+    let (again, asked_again) = unlock_through(&rig, "safe", |asked| panic!("asked again: {asked}"));
+    assert_eq!(again["result"], json!({"unlocked": true}), "{again}");
+    assert!(asked_again.is_empty());
+    assert_eq!(safe::given("ctl_prompt").len(), 2);
+
+    // Kept "once", a password is asked for the next time.
+    let once = rig_with_safe("lock_once", &safe_entry("ctl_once", ""));
+    let (done, _) = unlock_through(&once, "safe", |asked| {
+        Some(app_answers_field(
+            &once.hub,
+            asked,
+            r#"{"keep":"once"}"#,
+            "secret",
+            Some(PASSWORD),
+        ))
+    });
+    assert_eq!(done["result"], json!({"unlocked": true}), "{done}");
+    safe::shut("ctl_once");
+    let (second, questions) = unlock_through(&once, "safe", |_| None);
+    assert_eq!(second["error"]["code"], REFUSED, "{second}");
+    assert_eq!(questions.len(), 1, "it was asked for the password again");
+}
+
+#[test]
+fn a_wrong_password_is_refused_with_the_providers_words_and_leaves_it_locked_and_unkept() {
+    let rig = rig_with_safe("lock_wrong", &safe_entry("ctl_wrong", ""));
+    let (ended, sent) = unlock_through(&rig, "safe", |asked| {
+        Some(app_answers_field(
+            &rig.hub,
+            asked,
+            r#"{"keep":"close"}"#,
+            "secret",
+            Some("not-the-one-9"),
+        ))
+    });
+    assert_eq!(ended["error"]["code"], REFUSED, "{ended}");
+    let message = ended["error"]["message"].as_str().expect("a message");
+    assert!(message.contains("not the safe's password"), "{message}");
+    assert!(!message.contains("not-the-one-9") && !sent.join("\n").contains("not-the-one-9"));
+    assert_eq!(safe_lock(&rig)["state"], "locked");
+    // The wrong one was not kept: the next unlock asks.
+    let (_, questions) = unlock_through(&rig, "safe", |_| None);
+    assert_eq!(questions.len(), 1);
+    assert_eq!(safe::given("ctl_wrong"), [Some("not-the-one-9".to_owned())]);
+}
+
+#[test]
+fn another_entry_that_holds_the_password_unlocks_it_with_no_question() {
+    let keys =
+        std::env::temp_dir().join(format!("canoa-secrets-control-keys-{}", std::process::id()));
+    let entries = format!(
+        "{}\n[secrets.providers.keys]\nprovider = \"file\"\ndirectory = {:?}\n",
+        safe_entry("ctl_from", "unlock_with = \"keys:keyring-password\""),
+        keys.to_string_lossy()
+    );
+    let rig = rig_with_safe("lock_from", &entries);
+    rig.hub
+        .vault()
+        .set("keys", "keyring-password", PASSWORD.as_bytes(), "session")
+        .expect("the password is kept in the other entry");
+    assert_eq!(safe_lock(&rig)["unlock_with"], "keys:keyring-password");
+    let (ended, sent) = unlock_through(&rig, "safe", |asked| panic!("asked: {asked}"));
+    assert_eq!(ended["result"], json!({"unlocked": true}), "{ended}");
+    assert!(sent.is_empty());
+    assert_eq!(safe::given("ctl_from"), [Some(PASSWORD.to_owned())]);
+    let _ = std::fs::remove_dir_all(&keys);
+}
+
+#[test]
+fn a_store_that_asks_for_its_password_itself_is_opened_by_its_own_prompt_and_not_asked_here() {
+    let rig = rig_with_safe(
+        "lock_itself",
+        &safe_entry("ctl_itself", "asks_itself = true"),
+    );
+    assert_eq!(safe_lock(&rig)["takes_secret"], false);
+    let (ended, sent) = unlock_through(&rig, "safe", |asked| panic!("asked: {asked}"));
+    assert_eq!(ended["result"], json!({"unlocked": true}), "{ended}");
+    assert!(sent.is_empty());
+    assert_eq!(safe::given("ctl_itself"), [None]);
+}
+
+#[test]
+fn an_entry_that_cannot_be_locked_or_is_not_there_is_refused_and_nothing_is_asked() {
+    let rig = rig_with_safe("lock_refused", &safe_entry("ctl_refused", ""));
+    let (form, sent) = unlock_through(&rig, "form", |asked| panic!("asked: {asked}"));
+    assert_eq!(form["error"]["code"], REFUSED, "{form}");
+    let (ghost, _) = unlock_through(&rig, "ghost", |_| None);
+    assert_eq!(ghost["error"]["code"], NOT_FOUND, "{ghost}");
+    assert!(sent.is_empty());
+    let (nameless, _) = {
+        let (client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+        let request = json!({"jsonrpc": "2.0", "id": 1, "method": "secrets/unlock", "params": {}});
+        let ended = secrets::on_link(
+            rig.hub.vault(),
+            None,
+            Duration::from_secs(1),
+            &request,
+            &host,
+            &|_| None,
+        );
+        drop(client);
+        (serde_json::from_slice::<Value>(&ended).expect("JSON"), ())
+    };
+    assert_eq!(nameless["error"]["code"], BAD_PARAMS, "{nameless}");
+}
+
+#[test]
+fn an_unlock_with_nothing_to_seal_the_answer_with_is_refused_before_anything_is_asked() {
+    let rig = rig_with_safe("lock_no_asker", &safe_entry("ctl_no_asker", ""));
+    let (_client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let request = json!({"jsonrpc": "2.0", "id": 3, "method": "secrets/unlock", "params": {"provider": "safe"}});
+    let ended = secrets::on_link(
+        rig.hub.vault(),
+        None,
+        Duration::from_secs(1),
+        &request,
+        &host,
+        &|_| None,
+    );
+    let ended: Value = serde_json::from_slice(&ended).expect("JSON");
+    assert_eq!(ended["error"]["code"], REFUSED, "{ended}");
+}
+
+#[test]
+fn secrets_unlock_needs_the_secrets_grant_and_a_link() {
+    let rig = rig("unlock_grant");
+    let answer = ask(
+        &rig.control,
+        &peer(&[Grant::ConfigRead]),
+        "secrets/unlock",
+        json!({"provider": "form"}),
+    );
+    assert_eq!(answer["error"]["code"], DENIED, "{answer}");
+    let owner = ask(
+        &rig.control,
+        &Caller::Owner,
+        "secrets/unlock",
+        json!({"provider": "form"}),
+    );
+    assert_eq!(owner["error"]["code"], REFUSED, "{owner}");
+}
+
+#[test]
+fn an_entry_is_set_up_with_the_secret_that_unlocks_it_and_a_setup_that_cannot_work_is_refused() {
+    let rig = rig_with_safe("configure_unlock", "");
+    let keys = std::env::temp_dir().join(format!(
+        "canoa-secrets-configure-keys-{}",
+        std::process::id()
+    ));
+    let configure = |params: Value| ask(&rig.control, &Caller::Owner, "secrets/configure", params);
+    let saved = configure(
+        json!({"name": "keys", "provider": "file", "settings": {"directory": keys.to_string_lossy()}}),
+    );
+    assert_eq!(saved["result"]["saved"], true, "{saved}");
+    let saved = configure(json!({
+        "name": "safe", "provider": "safe", "settings": {"tag": "ctl_configure"},
+        "unlock_with": "keys:keyring-password",
+    }));
+    assert_eq!(saved["result"]["saved"], true, "{saved}");
+    assert_eq!(safe_lock(&rig)["unlock_with"], "keys:keyring-password");
+    for (params, why) in [
+        (
+            json!({"name": "other", "provider": "safe", "unlock_with": "form:x"}),
+            "asks you each time",
+        ),
+        (
+            json!({"name": "other", "provider": "file", "unlock_with": "keys:x"}),
+            "cannot be locked",
+        ),
+        (
+            json!({"name": "other", "provider": "safe", "unlock_with": "ghost:x"}),
+            "no provider",
+        ),
+        (
+            json!({"name": "other", "provider": "safe", "unlock_with": "nocolon"}),
+            "entry:name",
+        ),
+    ] {
+        let refused = configure(params);
+        assert_eq!(refused["error"]["code"], REFUSED, "{refused}");
+        let message = refused["error"]["message"].as_str().expect("a message");
+        assert!(message.contains(why), "{message}");
+    }
+    // Nothing refused was written.
+    let listed = ask(&rig.control, &Caller::Owner, "secrets/providers", json!({}));
+    assert!(
+        !listed["result"]["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .any(|entry| entry["name"] == "other"),
+        "{listed}"
+    );
+    let _ = std::fs::remove_dir_all(&keys);
 }

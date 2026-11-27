@@ -119,9 +119,9 @@ pub enum Grant {
     /// person set up, whose secrets the host keeps and whose servers the host connects to with them. What it sets up is what a key
     /// holding `services` then reads, so it is as much as access to what the service gives.
     ServicesSetup,
-    /// `secrets/providers`, `secrets/list`, `secrets/reveal`, `secrets/forget` and `secrets/set`: the list of the secrets this host holds
-    /// (where each is kept, its name, how long it has left), showing the value of one on request, forgetting one and setting one by a
-    /// form sealed to the key that asked. A secret is whatever an agent may be given a handle to use, so this is as much as access to
+    /// `secrets/providers`, `secrets/list`, `secrets/reveal`, `secrets/forget`, `secrets/set` and `secrets/unlock`: the list of the secrets this
+    /// host holds (where each is kept, its name, how long it has left), showing the value of one on request, forgetting one, setting one
+    /// by a form sealed to the key that asked and unlocking a vault that is locked, by a password typed into such a form. A secret is whatever an agent may be given a handle to use, so this is as much as access to
     /// them. A key never holds it unless canoa.cfg gives it; the application in this process does.
     Secrets,
     /// `notify/subscribe`, `notify/attended`, `notify/notifiers`, `notify/events`, `notify/test` and `notify/keep`: the window of this
