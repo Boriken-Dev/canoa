@@ -32,8 +32,10 @@ browser ──HTTPS──> proxy ──HTTP over a Unix socket──> {{ program
   to be this site's own scheme and host, and `/canoa.json`, which starts a host, refuses a browser that says it is a
   cross-site request. The sign-in page sends `Referrer-Policy: same-origin`, since a browser posts `Origin: null` from a page
   that sends no referrer.
-- **Starts the person's host** as the template unit `{{ program }}@NAME.service` when they first use it, and **stops it** after
-  `idle_seconds` with no channel open. At most `max_hosts` run at once. The account is looked up again each time a host is
+- **Starts the person's host** when they first use it, through an instance controller (by default the template unit
+  `{{ program }}@NAME.service`, as that account), and **stops it** after `idle_seconds` with no channel open and the host
+  itself saying it is idle: a host that is running a turn, a terminal, a program or a session the person left going is
+  busy, and is not stopped for having no channel. At most `max_hosts` run at once. The account is looked up again each time a host is
   wanted: one that was removed or renamed since the sign-in loses its sessions. A host that is slow to answer delays only its
   own person.
 - **Introduces the browser's own key to that host.** The host still proves itself to the browser and the browser to the host by
@@ -580,7 +582,17 @@ account with its code and no mark, and one that is not leaves the mark and no co
 Every entry and the control channel listen on a Unix socket in the directory (`entries/ENTRY.sock`, `control.sock`), whatever
 {{ config_file }} says of an address, and the web app is not served from it. `portal.sock` takes three requests, each a line of JSON
 answered with a line of JSON: `{"op":"index"}` (the host's id, method and entries), `{"op":"accept","peer":ID}` (accepts a key
-that connected and is waiting, as `{{ program }} accept` does) and `{"op":"revoke","peer":ID}`.
+that connected and is waiting, as `{{ program }} accept` does), `{"op":"revoke","peer":ID}` and `{"op":"activity"}`, which
+answers what the host is doing: `{"busy":true,"idle_ms":0,"reasons":[{"kind":"terminal","count":1}]}`. A host is busy while any of
+these holds it: a prompt turn (`turn`, with the entry's name), a terminal's shell, a program it started that has not ended
+(`program`), a session that outlives its connection or a task another agent was handed (`session`), a call of a service
+(`service`), a channel open on it (`connection`) and the person's keep-awake setting (`awake`). `idle_ms` is how long nothing
+has held it; it counts from the host's last request from the portal other than `activity`, so a host the portal has just
+started is not idle. No reason carries a prompt, a path or an output.
+
+With `--portal-idle SECONDS` the host ends itself, with status 0, once it has been idle that long; a unit with
+`Restart=on-failure` leaves it stopped. The portal's own `idle_seconds` is the other half: it stops a host with no channel
+open only when the host says it has been idle for that long too, or cannot say.
 
 The host **refuses to run**, whatever the portal asked for, as root, in the system and dynamic-user ranges (61184 to 65535,
 `nobody` included; the ids a directory gives people are larger or smaller), as a user id below `--portal-min-uid` (default
@@ -605,7 +617,7 @@ portal enforces. The same file is read by every user's host, so it is readable b
 environment variable that holds a secret (`bind_password_env`) and never the secret, and the portal refuses a `config` that holds
 one as text. `{{ program }} portal config get [KEY]`, `set KEY VALUE` (checked against the whole table first) and `unset KEY`
 read and change the table, as an account that may write the file; Settings, Advanced, Portal shows it and does not write it.
-When `systemctl` is the root helper `canoa-instance`, `min_uid` and `groups` must say what its `MIN_UID` and `ALLOWED_GROUPS` say,
+When `systemctl` of `[portal.instances.settings]` is the root helper `canoa-instance`, `min_uid` and `groups` must say what its `MIN_UID` and `ALLOWED_GROUPS` say,
 and the portal does not start when they differ.
 
 ```toml
@@ -615,8 +627,6 @@ site = "/opt/{{ program }}/site"               # the web app's build (flutter bu
 # brand = "/etc/{{ program }}/brand.json"      # the name and mark of the portal's pages, see "The portal's pages carry a brand"; the build's own when unset
 # base_path = "/"                      # the path the proxy serves the portal under, such as "/{{ program }}/", see "Under a path prefix"
 # adjust_contrast = true               # move the pages' accent and notice text until each holds a contrast of 4.5; false uses the default look's colours as given
-socket_dir = "/run/{{ program }}"
-unit = "{{ program }}@{user}.service"
 pam_service = "{{ program }}"
 min_uid = 1000                         # the lowest user id that may sign in; root never may
 groups = ["{{ program }}-users"]               # the groups an account must be in: name them
@@ -648,7 +658,28 @@ max_factor_failures_per_person = 5     # failed second-step tries for one accoun
 max_factor_failures_per_day = 20       # and in factor_day_seconds
 factor_day_seconds = 86400
 max_passkey_ceremonies = 1024          # passkey challenges waiting for their answers at once, from every browser
+
+# The two tables below are `[portal.instances]` and `[portal.instances.settings]` in the file.
+[instances]                            # what starts and stops each person's host, see "The instance controller"
+controller = "system"                  # the provider's id: `system` is built in; any other names the `library` that provides it
+# library = "/usr/lib/{{ program }}/other_controller.so"   # owned by root and written by no one else, as an authenticator's is
+
+[instances.settings]                   # the provider's own keys; the system controller's are these
+socket_dir = "/run/{{ program }}"             # where each person's host keeps its sockets, DIR/NAME
+unit = "{{ program }}@{user}.service"         # the person's unit, {user} standing for the account
+# systemctl = "systemctl"              # what starts and stops it; with the helper below, its path
+# elevate = []                         # a command put before it, such as ["sudo", "-n"], for a machine with no polkit rule
+# timeout_seconds = 60                 # how long a call to it may take
 ```
+
+### The instance controller
+
+The portal does not start a host itself: it asks the provider `[portal.instances] controller` names, of the `instance_controller` kind,
+to start, stop and describe the instance of one person, and is told where to reach it. `system` is built in and does what the
+portal always did (the template unit, as that account, with the sockets in `socket_dir/NAME`); another is a library an
+extension or an administrator provides, loaded under the rules of an authenticator's library. `unit`, `systemctl` and
+`elevate` are the system controller's settings and are written under `[portal.instances.settings]`. `{{ program }} portal instances list`
+prints each instance with what its host says it is doing, and `{{ program }} portal instances stop NAME` ends one, busy or not.
 
 `listen = "127.0.0.1:7890"` opens a loopback TCP address as well, for development: any local user can connect to it, or bind
 it first while the portal is down, so what a client says there about the browser's address is never believed and passwords
@@ -668,12 +699,12 @@ that `polkitd` runs, and check its systemd version: the rule's safety depends on
 {{ program }} ALL=(root) NOPASSWD: /usr/libexec/{{ program }}-instance
 ```
 
-to a sudoers file, and set `elevate = ["sudo", "-n"]` and `systemctl = "/usr/libexec/{{ program }}-instance"`. It takes
+to a sudoers file, and set `elevate = ["sudo", "-n"]` and `systemctl = "/usr/libexec/{{ program }}-instance"` under `[portal.instances.settings]`. It takes
 `start|stop {{ program }}@NAME.service` and nothing else, checks NAME against the pattern above, requires the account to be in one of
 its `ALLOWED_GROUPS` (set it to the portal's `groups`; with none it starts nothing), and refuses a user id below 1000 or in the
 system and dynamic-user ranges (61184 to 65535, which includes `nobody`). It needs the portal's unit to leave out `NoNewPrivileges` and `CapabilityBoundingSet` (see below).
 
-**The polkit rule**, which needs neither, in `/etc/polkit-1/rules.d/50-{{ program }}.rules` (set `elevate` and `systemctl` to nothing
+**The polkit rule**, which needs neither, in `/etc/polkit-1/rules.d/50-{{ program }}.rules` (leave `elevate` and `systemctl` out of `[portal.instances.settings]`
 and the portal runs plain `systemctl`):
 
 ```js
@@ -723,7 +754,7 @@ User=%i
 WorkingDirectory=~
 ExecStartPre=+/usr/bin/install -d -m 0711 /run/{{ program }}
 ExecStartPre=+/usr/bin/install -d -o %i -g {{ program }} -m 0710 /run/{{ program }}/%i
-ExecStart=/opt/{{ program }}/{{ program }} serve --portal /run/{{ program }}/%i --portal-user {{ program }} --portal-group {{ program }}-users --supervised
+ExecStart=/opt/{{ program }}/{{ program }} serve --portal /run/{{ program }}/%i --portal-user {{ program }} --portal-group {{ program }}-users --portal-idle 1800 --supervised
 RestrictSUIDSGID=yes
 Restart=on-failure
 RestartForceExitStatus=75
@@ -1012,8 +1043,9 @@ and WKWebView block third-party cookies, and a pane in them is expected to ask f
 
 ## What to know
 
-- A host nobody has a channel open to stops after `idle_seconds`, and so does what it was running: a long task in an agent
-  ends with it. Keep a page open, or raise the setting.
+- A host nobody has a channel open to stops after `idle_seconds`, but only when it says it is idle: a turn, a terminal or a
+  program that is running, or a session left going, keeps it up whether or not a page is open, and what it is running goes on.
+  When it does stop, so does what it was running. A terminal ends with the control channel that opened it.
 - A person's host is started once, however many requests come together, and given `start_seconds` to answer.
 - Kerberos tickets for the person's processes are not provided by the portal.
 - The control channel can change a person's own {{ config_file }} sections and uploads; it is the person's own account that does it.
