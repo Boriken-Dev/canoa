@@ -454,10 +454,9 @@ export declare const LoginPrompter: k.DescribedKind<LoginPrompter, LoginPrompter
 
 /**
  * Starts programs where the host chooses: on this machine, on another over SSH, in a container or
- * a virtual machine. The host implements it and hands one to every
- * [`AcpHarness::start`](crate::AcpHarness::start); the provider owns it from then on, starts its
- * programs through it, or never calls it, and destroys it by the time it calls the sink's
- * `closed`.
+ * a virtual machine. The host implements it and hands one to whatever starts programs for it (a
+ * harness provider's `start`, an environment's caller); that one owns it from then on, starts its
+ * programs through it, or never calls it, and destroys it when it is done.
  *
  * Every slot takes `&self`, so a provider may call it from several threads at once.
  *
@@ -568,10 +567,9 @@ export interface ProcessSpawnerRemote extends k.RemoteBase<typeof ProcessSpawner
 
 /**
  * Starts programs where the host chooses: on this machine, on another over SSH, in a container or
- * a virtual machine. The host implements it and hands one to every
- * [`AcpHarness::start`](crate::AcpHarness::start); the provider owns it from then on, starts its
- * programs through it, or never calls it, and destroys it by the time it calls the sink's
- * `closed`.
+ * a virtual machine. The host implements it and hands one to whatever starts programs for it (a
+ * harness provider's `start`, an environment's caller); that one owns it from then on, starts its
+ * programs through it, or never calls it, and destroys it when it is done.
  *
  * Every slot takes `&self`, so a provider may call it from several threads at once.
  */
@@ -1024,61 +1022,1033 @@ export interface ContentHostRemote extends k.RemoteBase<typeof ContentHost> {
 export declare const ContentHost: k.DescribedKind<ContentHost, ContentHostRemote, true>;
 
 /**
- * A place an agent works. One instance is one configuration of one provider (an address, a key to expect, the folders it grants).
+ * A place an agent works. One instance is one configuration of one provider (an address, a key to expect, the
+ * folders it grants).
  *
- * A provider that cannot do something answers `UNSUPPORTED` ([`unsupported`]) and does not declare its capability; the host asks
- * a method only of an environment that declares it. One that cannot be reached answers `GONE` ([`unavailable`]).
+ * A part the environment does not have answers `UNSUPPORTED` and is absent from [`EnvironmentInfo`]; the host asks
+ * only for what it describes. One that cannot be reached answers `GONE` ([`crate::unavailable`]).
  *
  * Every slot takes `&self`, so the host may call it from several threads at once.
  *
  * The `environment` kind: what a provider of it implements.
  */
 export interface Environment {
-  /** What it is and what it offers now. */
+  /**
+   * What it is and what it offers now.
+   *
+   * # Errors
+   *
+   * Only an environment that cannot even describe itself; one that is down says so in its [`State`].
+   */
   describe(): unknown;
   /**
-   * The spawner a harness, an agent or a shell is started through. Its programs run in this environment; the host destroys it
-   * when it has no more to start.
+   * The spawner a harness, an agent or a shell is started through. Its programs run in this environment; the
+   * host destroys it when it has no more to start.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` for an environment that runs no programs, `GONE` when it cannot be reached.
    */
-  spawner(): ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>;
-  /** A file's bytes. Asked only when `fs.read` is declared. */
-  readFile(request: g.Ref): unknown;
-  /** Writes a file, replacing one there and making the folders on the way. Asked only when `fs.write` is declared. */
-  writeFile(request: g.Ref): void;
-  /** A folder's entries. Asked only when `fs.list` is declared. */
-  listDir(request: g.Ref): unknown;
-  /** A capability the host maps to nothing, by its name. Asked only of a name the environment declared. */
-  call(request: g.Ref): unknown;
+  spawner?(): ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>;
+  /**
+   * Starts a program there, as an exec source does.
+   *
+   * # Errors
+   *
+   * As [`crate::ExecSource::start`]; `UNSUPPORTED` when [`EnvironmentInfo::exec`] is absent.
+   */
+  start?(request: g.Ref): HostExecProcess | k.ObjectHandle<typeof HostExecProcess>;
+  /**
+   * Opens the directory `path`, in the environment's own syntax, as a files source does.
+   *
+   * # Errors
+   *
+   * As [`crate::FilesSource::open_dir`]; `UNSUPPORTED` when [`EnvironmentInfo::files`] is absent.
+   */
+  openDir?(path: string): HostDirectory | k.ObjectHandle<typeof HostDirectory>;
+  /**
+   * Opens a terminal there, as a terminal source does.
+   *
+   * # Errors
+   *
+   * As [`crate::TerminalSource::open`]; `UNSUPPORTED` when [`EnvironmentInfo::terminal`] is absent.
+   */
+  openTerminal?(request: g.Ref): HostTerminalSession | k.ObjectHandle<typeof HostTerminalSession>;
+  /**
+   * A capability the host maps to nothing, by its name. Asked only of a name the environment declared.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` for a name it does not have, or anything the capability answers.
+   */
+  call?(request: g.Ref): unknown;
 }
 
 /** A caller's handle on a `environment` table: a method per slot. */
 export interface EnvironmentRemote extends k.RemoteBase<typeof Environment> {
-  /** What it is and what it offers now. */
+  /**
+   * What it is and what it offers now.
+   *
+   * # Errors
+   *
+   * Only an environment that cannot even describe itself; one that is down says so in its [`State`].
+   */
   describe(): g.Value;
   /**
-   * The spawner a harness, an agent or a shell is started through. Its programs run in this environment; the host destroys it
-   * when it has no more to start.
+   * The spawner a harness, an agent or a shell is started through. Its programs run in this environment; the
+   * host destroys it when it has no more to start.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` for an environment that runs no programs, `GONE` when it cannot be reached.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
   spawner(): k.ObjectHandle<typeof ProcessSpawner>;
-  /** A file's bytes. Asked only when `fs.read` is declared. */
-  readFile(request: unknown): g.Value;
-  /** Writes a file, replacing one there and making the folders on the way. Asked only when `fs.write` is declared. */
-  writeFile(request: unknown): void;
-  /** A folder's entries. Asked only when `fs.list` is declared. */
-  listDir(request: unknown): g.Value;
-  /** A capability the host maps to nothing, by its name. Asked only of a name the environment declared. */
+  /**
+   * Starts a program there, as an exec source does.
+   *
+   * # Errors
+   *
+   * As [`crate::ExecSource::start`]; `UNSUPPORTED` when [`EnvironmentInfo::exec`] is absent.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  start(request: unknown): k.ObjectHandle<typeof HostExecProcess>;
+  /**
+   * Opens the directory `path`, in the environment's own syntax, as a files source does.
+   *
+   * # Errors
+   *
+   * As [`crate::FilesSource::open_dir`]; `UNSUPPORTED` when [`EnvironmentInfo::files`] is absent.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  openDir(path: string): k.ObjectHandle<typeof HostDirectory>;
+  /**
+   * Opens a terminal there, as a terminal source does.
+   *
+   * # Errors
+   *
+   * As [`crate::TerminalSource::open`]; `UNSUPPORTED` when [`EnvironmentInfo::terminal`] is absent.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  openTerminal(request: unknown): k.ObjectHandle<typeof HostTerminalSession>;
+  /**
+   * A capability the host maps to nothing, by its name. Asked only of a name the environment declared.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` for a name it does not have, or anything the capability answers.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
   call(request: unknown): g.Value;
 }
 
 /**
- * A place an agent works. One instance is one configuration of one provider (an address, a key to expect, the folders it grants).
+ * A place an agent works. One instance is one configuration of one provider (an address, a key to expect, the
+ * folders it grants).
  *
- * A provider that cannot do something answers `UNSUPPORTED` ([`unsupported`]) and does not declare its capability; the host asks
- * a method only of an environment that declares it. One that cannot be reached answers `GONE` ([`unavailable`]).
+ * A part the environment does not have answers `UNSUPPORTED` and is absent from [`EnvironmentInfo`]; the host asks
+ * only for what it describes. One that cannot be reached answers `GONE` ([`crate::unavailable`]).
  *
  * Every slot takes `&self`, so the host may call it from several threads at once.
  */
 export declare const Environment: k.DescribedKind<Environment, EnvironmentRemote, false>;
+
+/**
+ * A source of processes.
+ *
+ * The `host_exec` kind: what a provider of it implements.
+ */
+export interface HostExec {
+  /**
+   * What this source is and can do now; asked at every `info`, never cached by the host.
+   *
+   * # Errors
+   *
+   * Only a source that cannot even describe itself.
+   */
+  describe(): unknown;
+  /**
+   * Starts a program in a tree of its own. The host has already decided the grant.
+   *
+   * # Errors
+   *
+   * `NOT_FOUND` (the program or the working directory), `BAD_VALUE` (a request the source cannot serve), `GONE`
+   * (the source is unavailable), `BUSY` (the source is running as many programs as it may).
+   */
+  start(request: g.Ref): HostExecProcess | k.ObjectHandle<typeof HostExecProcess>;
+}
+
+/** A caller's handle on a `host_exec` table: a method per slot. */
+export interface HostExecRemote extends k.RemoteBase<typeof HostExec> {
+  /**
+   * What this source is and can do now; asked at every `info`, never cached by the host.
+   *
+   * # Errors
+   *
+   * Only a source that cannot even describe itself.
+   */
+  describe(): g.Value;
+  /**
+   * Starts a program in a tree of its own. The host has already decided the grant.
+   *
+   * # Errors
+   *
+   * `NOT_FOUND` (the program or the working directory), `BAD_VALUE` (a request the source cannot serve), `GONE`
+   * (the source is unavailable), `BUSY` (the source is running as many programs as it may).
+   */
+  start(request: unknown): k.ObjectHandle<typeof HostExecProcess>;
+}
+
+/** A source of processes. */
+export declare const HostExec: k.DescribedKind<HostExec, HostExecRemote, false>;
+
+/**
+ * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
+ * exit from threads of its own.
+ *
+ * The `host_exec_process` kind: what an object of it implements.
+ */
+export interface HostExecProcess {
+  /**
+   * Reads `stream` ([`STDOUT`] or [`STDERR`]) into `dst`, waiting up to `wait_ms` for some. Answers the bytes
+   * read; `0` ([`READ_NONE`]) when none came in time; `-1` ([`READ_ENDED`]) when that stream has ended and nothing more will come. A source that
+   * merges the two answers everything on [`STDOUT`] and ends [`STDERR`] at once.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  read(stream: number, dst: Uint8Array, waitMs: bigint): number | bigint;
+  /**
+   * Writes `data` to standard input. Answers the bytes taken, all of them unless the input has been closed.
+   *
+   * # Errors
+   *
+   * `GONE` when the input is closed or the source went away.
+   */
+  write(data: Uint8Array): number | bigint;
+  /**
+   * Ends standard input.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  closeInput(): void;
+  /**
+   * How the program ended, waiting up to `wait_ms` for it; `None` while it runs.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  wait(waitMs: bigint): unknown;
+  /**
+   * Ends the program and everything it started, and answers how it ended. Calling it again answers the same.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): unknown;
+  /**
+   * The program's process id where it runs, when there is one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   */
+  pid?(): unknown;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source cannot signal (it lacks `signals`).
+   */
+  signal?(name: string): unknown;
+}
+
+/** A caller's handle on a `host_exec_process` table or object: a method per slot. */
+export interface HostExecProcessRemote extends k.RemoteBase<typeof HostExecProcess> {
+  /**
+   * Reads `stream` ([`STDOUT`] or [`STDERR`]) into `dst`, waiting up to `wait_ms` for some. Answers the bytes
+   * read; `0` ([`READ_NONE`]) when none came in time; `-1` ([`READ_ENDED`]) when that stream has ended and nothing more will come. A source that
+   * merges the two answers everything on [`STDOUT`] and ends [`STDERR`] at once.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  read(stream: number, dst: Uint8Array, waitMs: number | bigint): bigint;
+  /**
+   * Writes `data` to standard input. Answers the bytes taken, all of them unless the input has been closed.
+   *
+   * # Errors
+   *
+   * `GONE` when the input is closed or the source went away.
+   */
+  write(data: Uint8Array | ArrayBuffer | ArrayBufferView): bigint;
+  /**
+   * Ends standard input.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  closeInput(): void;
+  /**
+   * How the program ended, waiting up to `wait_ms` for it; `None` while it runs.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  wait(waitMs: number | bigint): g.Value;
+  /**
+   * Ends the program and everything it started, and answers how it ended. Calling it again answers the same.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): g.Value;
+  /**
+   * The program's process id where it runs, when there is one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  pid(): g.Value;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source cannot signal (it lacks `signals`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  signal(name: string): g.Value;
+}
+
+/**
+ * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
+ * exit from threads of its own.
+ */
+export declare const HostExecProcess: k.DescribedKind<HostExecProcess, HostExecProcessRemote, true>;
+
+/**
+ * A source of directory trees.
+ *
+ * The `host_files` kind: what a provider of it implements.
+ */
+export interface HostFiles {
+  /**
+   * What this source is and can do now; asked at every `info`, never cached by the host.
+   *
+   * # Errors
+   *
+   * Only a source that cannot even describe itself.
+   */
+  describe(): unknown;
+  /**
+   * Opens the directory `path` (absolute, in the source's own syntax) as the handle names below it are resolved
+   * against.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`not_found`, `denied`, `not_a_directory`...), or `GONE` when the source is unavailable.
+   */
+  openDir(path: string): HostDirectory | k.ObjectHandle<typeof HostDirectory>;
+  /**
+   * Renames `from` below the directory `from_root` to `to` below `to_root`, two directories of this source, in
+   * one step. Only a source whose directories can share a file system (the local one) offers it.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`crosses_devices`, `unsupported`).
+   */
+  renameAcross?(fromRoot: string, from: string, toRoot: string, to: string, overwrite: boolean): void;
+}
+
+/** A caller's handle on a `host_files` table: a method per slot. */
+export interface HostFilesRemote extends k.RemoteBase<typeof HostFiles> {
+  /**
+   * What this source is and can do now; asked at every `info`, never cached by the host.
+   *
+   * # Errors
+   *
+   * Only a source that cannot even describe itself.
+   */
+  describe(): g.Value;
+  /**
+   * Opens the directory `path` (absolute, in the source's own syntax) as the handle names below it are resolved
+   * against.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`not_found`, `denied`, `not_a_directory`...), or `GONE` when the source is unavailable.
+   */
+  openDir(path: string): k.ObjectHandle<typeof HostDirectory>;
+  /**
+   * Renames `from` below the directory `from_root` to `to` below `to_root`, two directories of this source, in
+   * one step. Only a source whose directories can share a file system (the local one) offers it.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`crosses_devices`, `unsupported`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  renameAcross(fromRoot: string, from: string, toRoot: string, to: string, overwrite: boolean): void;
+}
+
+/** A source of directory trees. */
+export declare const HostFiles: k.DescribedKind<HostFiles, HostFilesRemote, false>;
+
+/**
+ * One open directory. A `relative` name is below it, with `.` for the directory itself; a `confined` source refuses
+ * one that leaves it.
+ *
+ * The `host_directory` kind: what an object of it implements.
+ */
+export interface HostDirectory {
+  /**
+   * A handle for the directory `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  openDir(relative: string): HostDirectory | k.ObjectHandle<typeof HostDirectory>;
+  /**
+   * The attributes of `relative`; a symbolic link is followed only when `follow`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  stat(relative: string, follow: boolean): unknown;
+  /**
+   * Starts listing the directory `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readDir(relative: string): HostDirReader | k.ObjectHandle<typeof HostDirReader>;
+  /**
+   * Opens the file `relative` as `options` say.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  openFile(relative: string, options: g.Ref): HostFile | k.ObjectHandle<typeof HostFile>;
+  /**
+   * Makes the directory `relative`, with `mode` where the system has modes. With `parents` the missing
+   * directories above it are made too and one that exists is not a failure.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`exists`, `not_found` for a missing parent).
+   */
+  createDir(relative: string, mode: g.Ref, parents: boolean): void;
+  /**
+   * Removes the empty directory `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`not_empty`).
+   */
+  removeDir(relative: string): void;
+  /**
+   * Removes the directory `relative` and everything in it, without following a link.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  removeDirAll(relative: string): void;
+  /**
+   * Removes the file or symbolic link `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  removeFile(relative: string): void;
+  /**
+   * Renames `from` to `to`, both below this directory. With `overwrite` an existing `to` is replaced in one
+   * step; without it an existing `to` is `exists`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`exists`; `unsupported` when `overwrite` cannot be done in one step and the source lacks
+   * `atomic_replace`).
+   */
+  rename(from: string, to: string, overwrite: boolean): void;
+  /**
+   * Makes `to` another name of the file `from`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` for a source that lacks `hard_link`).
+   */
+  hardLink?(from: string, to: string): void;
+  /**
+   * Makes the symbolic link `link` to `target` (text, as the link holds it); `to_directory` says a Windows link
+   * is to a directory.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  symlink(target: string, link: string, toDirectory: boolean): void;
+  /**
+   * The text of the symbolic link `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readLink(relative: string): string;
+  /**
+   * Sets the times of `relative`; an absent one is left alone.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setTimes(relative: string, accessed: g.Ref, modified: g.Ref): void;
+  /**
+   * Sets the permission bits of `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` where the system has no modes).
+   */
+  setMode(relative: string, mode: number): void;
+  /**
+   * Sets or clears the read-only attribute of `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setReadonly(relative: string, readonly: boolean): void;
+  /**
+   * The space of the file system `relative` is on.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source cannot tell (it lacks `statvfs`).
+   */
+  statvfs?(relative: string): unknown;
+}
+
+/** A caller's handle on a `host_directory` table or object: a method per slot. */
+export interface HostDirectoryRemote extends k.RemoteBase<typeof HostDirectory> {
+  /**
+   * A handle for the directory `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  openDir(relative: string): k.ObjectHandle<typeof HostDirectory>;
+  /**
+   * The attributes of `relative`; a symbolic link is followed only when `follow`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  stat(relative: string, follow: boolean): g.Value;
+  /**
+   * Starts listing the directory `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readDir(relative: string): k.ObjectHandle<typeof HostDirReader>;
+  /**
+   * Opens the file `relative` as `options` say.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  openFile(relative: string, options: unknown): k.ObjectHandle<typeof HostFile>;
+  /**
+   * Makes the directory `relative`, with `mode` where the system has modes. With `parents` the missing
+   * directories above it are made too and one that exists is not a failure.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`exists`, `not_found` for a missing parent).
+   */
+  createDir(relative: string, mode: unknown, parents: boolean): void;
+  /**
+   * Removes the empty directory `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`not_empty`).
+   */
+  removeDir(relative: string): void;
+  /**
+   * Removes the directory `relative` and everything in it, without following a link.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  removeDirAll(relative: string): void;
+  /**
+   * Removes the file or symbolic link `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  removeFile(relative: string): void;
+  /**
+   * Renames `from` to `to`, both below this directory. With `overwrite` an existing `to` is replaced in one
+   * step; without it an existing `to` is `exists`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`exists`; `unsupported` when `overwrite` cannot be done in one step and the source lacks
+   * `atomic_replace`).
+   */
+  rename(from: string, to: string, overwrite: boolean): void;
+  /**
+   * Makes `to` another name of the file `from`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` for a source that lacks `hard_link`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  hardLink(from: string, to: string): void;
+  /**
+   * Makes the symbolic link `link` to `target` (text, as the link holds it); `to_directory` says a Windows link
+   * is to a directory.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  symlink(target: string, link: string, toDirectory: boolean): void;
+  /**
+   * The text of the symbolic link `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readLink(relative: string): string;
+  /**
+   * Sets the times of `relative`; an absent one is left alone.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setTimes(relative: string, accessed: unknown, modified: unknown): void;
+  /**
+   * Sets the permission bits of `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` where the system has no modes).
+   */
+  setMode(relative: string, mode: number): void;
+  /**
+   * Sets or clears the read-only attribute of `relative`.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setReadonly(relative: string, readonly: boolean): void;
+  /**
+   * The space of the file system `relative` is on.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source cannot tell (it lacks `statvfs`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  statvfs(relative: string): g.Value;
+}
+
+/**
+ * One open directory. A `relative` name is below it, with `.` for the directory itself; a `confined` source refuses
+ * one that leaves it.
+ */
+export declare const HostDirectory: k.DescribedKind<HostDirectory, HostDirectoryRemote, true>;
+
+/**
+ * A listing in progress.
+ *
+ * The `host_dir_reader` kind: what an object of it implements.
+ */
+export interface HostDirReader {
+  /**
+   * The next entries, at most `max` of them, in no order. An empty answer is the end.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  next(max: bigint): unknown;
+}
+
+/** A caller's handle on a `host_dir_reader` table or object: a method per slot. */
+export interface HostDirReaderRemote extends k.RemoteBase<typeof HostDirReader> {
+  /**
+   * The next entries, at most `max` of them, in no order. An empty answer is the end.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  next(max: number | bigint): g.Value;
+}
+
+/** A listing in progress. */
+export declare const HostDirReader: k.DescribedKind<HostDirReader, HostDirReaderRemote, true>;
+
+/**
+ * An open file. Reads and writes carry their offset, so one handle serves threads that read different places.
+ *
+ * The `host_file` kind: what an object of it implements.
+ */
+export interface HostFile {
+  /**
+   * Reads at `offset` into `dst` and answers the bytes read; fewer than `dst` only at the end, `0` at it.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readAt(offset: bigint, dst: Uint8Array): number | bigint;
+  /**
+   * Writes `data` at `offset` and answers the bytes written, all of them unless the file system is full.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  writeAt(offset: bigint, data: Uint8Array): number | bigint;
+  /**
+   * Sets the file's length, cutting it or extending it with zeros.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setLen(len: bigint): void;
+  /**
+   * Waits until what was written is on the medium, when the source can say so.
+   *
+   * # Errors
+   *
+   * A [`failure`]; `unsupported` for a source that lacks `sync`.
+   */
+  sync(): void;
+  /**
+   * The file's attributes.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  stat(): unknown;
+  /**
+   * Sets the file's modification time.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setModified(time: g.Ref): void;
+  /**
+   * Sets the file's permission bits.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` where the system has no modes).
+   */
+  setMode(mode: number): void;
+}
+
+/** A caller's handle on a `host_file` table or object: a method per slot. */
+export interface HostFileRemote extends k.RemoteBase<typeof HostFile> {
+  /**
+   * Reads at `offset` into `dst` and answers the bytes read; fewer than `dst` only at the end, `0` at it.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readAt(offset: number | bigint, dst: Uint8Array): bigint;
+  /**
+   * Writes `data` at `offset` and answers the bytes written, all of them unless the file system is full.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  writeAt(offset: number | bigint, data: Uint8Array | ArrayBuffer | ArrayBufferView): bigint;
+  /**
+   * Sets the file's length, cutting it or extending it with zeros.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setLen(len: number | bigint): void;
+  /**
+   * Waits until what was written is on the medium, when the source can say so.
+   *
+   * # Errors
+   *
+   * A [`failure`]; `unsupported` for a source that lacks `sync`.
+   */
+  sync(): void;
+  /**
+   * The file's attributes.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  stat(): g.Value;
+  /**
+   * Sets the file's modification time.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setModified(time: unknown): void;
+  /**
+   * Sets the file's permission bits.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` where the system has no modes).
+   */
+  setMode(mode: number): void;
+}
+
+/** An open file. Reads and writes carry their offset, so one handle serves threads that read different places. */
+export declare const HostFile: k.DescribedKind<HostFile, HostFileRemote, true>;
+
+/**
+ * A source of terminals.
+ *
+ * The `host_terminal` kind: what a provider of it implements.
+ */
+export interface HostTerminal {
+  /**
+   * What this source is and can do now; asked at every `info`, never cached by the host.
+   *
+   * # Errors
+   *
+   * Only a source that cannot even describe itself.
+   */
+  describe(): unknown;
+  /**
+   * Opens a terminal. The host has already decided the grant: the request holds what the source needs and nothing
+   * an agent may not ask.
+   *
+   * # Errors
+   *
+   * `NOT_FOUND` (the program), `BAD_VALUE` (a request the source cannot serve, as a program for a console),
+   * `GONE` (the source is unavailable), `BUSY`.
+   */
+  open(request: g.Ref): HostTerminalSession | k.ObjectHandle<typeof HostTerminalSession>;
+}
+
+/** A caller's handle on a `host_terminal` table: a method per slot. */
+export interface HostTerminalRemote extends k.RemoteBase<typeof HostTerminal> {
+  /**
+   * What this source is and can do now; asked at every `info`, never cached by the host.
+   *
+   * # Errors
+   *
+   * Only a source that cannot even describe itself.
+   */
+  describe(): g.Value;
+  /**
+   * Opens a terminal. The host has already decided the grant: the request holds what the source needs and nothing
+   * an agent may not ask.
+   *
+   * # Errors
+   *
+   * `NOT_FOUND` (the program), `BAD_VALUE` (a request the source cannot serve, as a program for a console),
+   * `GONE` (the source is unavailable), `BUSY`.
+   */
+  open(request: unknown): k.ObjectHandle<typeof HostTerminalSession>;
+}
+
+/** A source of terminals. */
+export declare const HostTerminal: k.DescribedKind<HostTerminal, HostTerminalRemote, false>;
+
+/**
+ * One open terminal. Every method takes `&self`: the host reads on one thread and writes on another.
+ *
+ * The `host_terminal_session` kind: what an object of it implements.
+ */
+export interface HostTerminalSession {
+  /**
+   * Reads output into `dst`, waiting up to `wait_ms` for some. Answers the bytes read; `0` when none came in
+   * time; `-1` when the terminal has ended and nothing more will come.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  read(dst: Uint8Array, waitMs: bigint): number | bigint;
+  /**
+   * Types `data` at the terminal. Answers the bytes taken, all of them unless the terminal has ended.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  write(data: Uint8Array): number | bigint;
+  /**
+   * Ends the terminal's program and everything it started and closes the terminal. A console that starts no
+   * program has nothing to end and only lets go of its attach. Answers how the program ended.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): unknown;
+  /**
+   * How the program ended, `None` while it runs. A source with no program never ends it by itself.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  exit(): unknown;
+  /**
+   * The program's process id on the host, when it has one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   */
+  pid?(): unknown;
+  /**
+   * Changes the terminal's size to `cols` columns by `rows` rows: columns first, the other way round from
+   * [`crate::spawner::TerminalSize::new`], which takes rows first.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no size (it lacks `resize`).
+   */
+  resize?(cols: number, rows: number): void;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
+   */
+  signal?(name: string): unknown;
+}
+
+/** A caller's handle on a `host_terminal_session` table or object: a method per slot. */
+export interface HostTerminalSessionRemote extends k.RemoteBase<typeof HostTerminalSession> {
+  /**
+   * Reads output into `dst`, waiting up to `wait_ms` for some. Answers the bytes read; `0` when none came in
+   * time; `-1` when the terminal has ended and nothing more will come.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  read(dst: Uint8Array, waitMs: number | bigint): bigint;
+  /**
+   * Types `data` at the terminal. Answers the bytes taken, all of them unless the terminal has ended.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  write(data: Uint8Array | ArrayBuffer | ArrayBufferView): bigint;
+  /**
+   * Ends the terminal's program and everything it started and closes the terminal. A console that starts no
+   * program has nothing to end and only lets go of its attach. Answers how the program ended.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): g.Value;
+  /**
+   * How the program ended, `None` while it runs. A source with no program never ends it by itself.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  exit(): g.Value;
+  /**
+   * The program's process id on the host, when it has one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  pid(): g.Value;
+  /**
+   * Changes the terminal's size to `cols` columns by `rows` rows: columns first, the other way round from
+   * [`crate::spawner::TerminalSize::new`], which takes rows first.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no size (it lacks `resize`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  resize(cols: number, rows: number): void;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  signal(name: string): g.Value;
+}
+
+/** One open terminal. Every method takes `&self`: the host reads on one thread and writes on another. */
+export declare const HostTerminalSession: k.DescribedKind<HostTerminalSession, HostTerminalSessionRemote, true>;
 
 /**
  * A way to show a file.
@@ -2353,12 +3323,6 @@ export interface AgentVendor {
    */
   hookSupport?(request: g.Ref): unknown;
   /**
-   * How the agent's own file and shell tools are taken over by a [`HookKind::PreTool`] hook, so that they act in the
-   * environment a session's tools are served from; `None` for an agent whose tools cannot be taken over. The default: they
-   * cannot.
-   */
-  toolHook?(): unknown;
-  /**
    * The rules the person gave the agent that refuse or ask about a file, a folder or a command, read from the agent's own
    * settings as the agent reads them (every layer: the person's, the project's, the machine's). The host applies them to the
    * calls the agent makes to the tools it serves from an environment, which the agent's own rules cannot see into. The default:
@@ -2466,14 +3430,6 @@ export interface AgentVendorRemote extends k.RemoteBase<typeof AgentVendor> {
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
   hookSupport(request: unknown): g.Value;
-  /**
-   * How the agent's own file and shell tools are taken over by a [`HookKind::PreTool`] hook, so that they act in the
-   * environment a session's tools are served from; `None` for an agent whose tools cannot be taken over. The default: they
-   * cannot.
-   *
-   * Throws `Unsupported` when the table lacks it: `has()` asks first.
-   */
-  toolHook(): g.Value;
   /**
    * The rules the person gave the agent that refuse or ask about a file, a folder or a command, read from the agent's own
    * settings as the agent reads them (every layer: the person's, the project's, the machine's). The host applies them to the

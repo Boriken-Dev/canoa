@@ -91,7 +91,7 @@ class AccountProvider extends Provider {      // account.js: static title, descr
 class AccountWatch   // account.js: stop()
 credentialSchema(title?, description?); accountKind(fields); loginMethod(fields); endpointSlot(fields); loginOutcome(fields); modelsListed(models, signedOut?) (a model: id, name, ..., capabilities, capabilities_from, limits); modelsUnknown(reason, unknownKind?); loginPresent(variable?); loginAbsent(reason); loginUnknown(reason); usageUnsupported(reason, account?); renewed(credentials, expiresAt?); renewUnchanged(reason); release(...handles)
 class ConfigStore extends Provider {           // config.js: where the host's configuration lives; describe, read, get, change, revision throw Unsupported until implemented
-class Environment extends Provider {          // environment.js: a place an agent works; describe, spawner; readFile, writeFile, listDir, call throw Unsupported until overridden
+class Environment extends Provider {          // environment.js: a place an agent works (agentic-host's kind); describe; spawner, start, openDir, openTerminal, call throw Unsupported until overridden
 class SdkProvider extends Provider {          // sdk.js: a vendor's client for an account type; describe, open(request, http) -> Sdk
 class Sdk                                     // sdk.js: the opened client; models, chat, embed, rerank throw Unsupported until overridden
 class ModelGateway extends Provider {         // gateway.js: static kind, vendor, table?; open(request, spawner) -> GatewayLease

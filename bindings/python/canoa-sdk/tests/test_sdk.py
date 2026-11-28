@@ -89,7 +89,7 @@ def test_an_extension_type_carries_the_catalogs_it_ships() -> None:
     }
 
 
-def test_a_config_store_an_environment_and_an_sdk_provider_are_providers_of_their_kinds() -> None:
+def test_a_config_store_and_an_sdk_provider_are_providers_of_their_kinds() -> None:
     class Memory(sdk.ConfigStore):
         def describe(self) -> Any:
             return {"title": "Memory", "layers": []}
@@ -106,13 +106,6 @@ def test_a_config_store_an_environment_and_an_sdk_provider_are_providers_of_thei
         def revision(self) -> str:
             return "1"
 
-    class Sandbox(sdk.Environment):
-        def describe(self) -> Any:
-            return {"title": "Sandbox"}
-
-        def spawner(self) -> Any:
-            raise Unsupported("no spawner here")
-
     class Client(sdk.SdkProvider):
         def describe(self) -> Any:
             return {"title": "Client"}
@@ -121,11 +114,7 @@ def test_a_config_store_an_environment_and_an_sdk_provider_are_providers_of_thei
             return sdk.Sdk()
 
     assert provide.library("memory", "1", providers=[Memory]).kinds == ("config_store",)
-    assert provide.library("sandbox", "1", providers=[Sandbox]).kinds == ("environment",)
     assert provide.library("client", "1", providers=[Client]).kinds == ("sdk_provider",)
-    for call in (lambda: Sandbox().read_file({}), lambda: Sandbox().list_dir({}), lambda: Sandbox().call({})):
-        with pytest.raises(Unsupported):
-            call()
     for call in (lambda: Client().open({}, None).chat({}), lambda: Client().open({}, None).models()):
         with pytest.raises(Unsupported):
             call()

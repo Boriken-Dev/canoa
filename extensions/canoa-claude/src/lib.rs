@@ -31,7 +31,7 @@ use canoa::vendor::{
     AccessTarget, AgentVendor, GatewayRoute, HistoryAnswer, HistoryRequest, HookSupport,
     HookSupportRequest, HooksDelivery, HooksRequest, LoginFile, ModeTitle, PersonRule,
     RulesRequest, SessionListing, SessionsRequest, ShellAdvice, ShellRequest, SkillsDelivery,
-    SkillsRequest, StandardTitle, ToolHook, Variable, VendorInfo,
+    SkillsRequest, StandardTitle, Variable, VendorInfo,
 };
 use coqui_acp_api::AccountGrant;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -57,6 +57,13 @@ pub const PRESET: SourcePreset = SourcePreset::new("Claude", "claude")
     .harness("claude")
     .search(INSTALL)
     .own_tools();
+
+/// How Claude Code's own file and shell tools are taken over to act in an environment: its `PreToolUse` hook, as the provider's crate
+/// describes it.
+#[must_use]
+pub fn environment_hooks() -> alloc::sync::Arc<dyn coqui_acp_env::hook::HookVendor> {
+    alloc::sync::Arc::new(acp::environment::ClaudeHooks)
+}
 
 /// Claude Code's mark: SVG paths in the vendor's own colours, or in the text's where it has none of its own.
 pub const MARK: &str = include_str!("../mark.svg");
@@ -134,10 +141,6 @@ impl AgentVendor for ClaudeVendor {
         request: HookSupportRequest,
     ) -> Result<Option<HookSupport>, ProviderError> {
         Ok(delivery::hook_support(&request))
-    }
-
-    fn tool_hook(&self) -> Result<Option<ToolHook>, ProviderError> {
-        Ok(Some(delivery::tool_hook()))
     }
 
     fn person_rules(&self, request: RulesRequest) -> Result<Vec<PersonRule>, ProviderError> {

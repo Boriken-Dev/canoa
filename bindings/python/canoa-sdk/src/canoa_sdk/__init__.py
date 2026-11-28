@@ -9,7 +9,6 @@ descriptions, which the base classes sit on.
 from __future__ import annotations
 
 from .config import ConfigStore
-from .environment import Environment
 from .sdk import Sdk, SdkProvider
 from .account import (
     AccountKindInfo,
@@ -110,7 +109,6 @@ __all__ = [
     "ContentSource",
     "EndpointSlot",
     "EnvProfileItem",
-    "Environment",
     "ExtensionInfo",
     "ExtensionType",
     "FileViewer",

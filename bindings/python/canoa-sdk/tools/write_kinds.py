@@ -15,11 +15,16 @@ HERE = pathlib.Path(__file__).resolve().parent
 PACKAGE = HERE.parent
 INCLUDE = PACKAGE.parents[2] / "crates" / "canoa" / "include"
 MODULE = PACKAGE / "src" / "canoa_sdk" / "kinds.py"
+# Guatiao's Python binding cannot load a kind that refers to itself through its slots (`host_directory` opens `host_directory`s),
+# so the environment kind, which is built on it, is not offered to a Python library.
+NOT_LOADABLE = {"canoa.environment.kinds.json"}
 
 
 def merged() -> str:
     kinds: dict[str, dict] = {}
     for path in sorted(INCLUDE.glob("canoa.*.kinds.json")):
+        if path.name in NOT_LOADABLE:
+            continue
         for kind in json.loads(path.read_text(encoding="utf-8"))["kinds"]:
             if kinds.setdefault(kind["name"], kind) != kind:
                 raise SystemExit(f"{path.name}: the kind {kind['name']} differs from another document's")

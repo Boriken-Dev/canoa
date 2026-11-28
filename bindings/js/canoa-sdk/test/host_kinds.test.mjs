@@ -36,9 +36,9 @@ test('ConfigStore, Environment and SdkProvider are libraries of their kinds and 
   const place = new Sandbox();
   for (const call of [
     () => place.spawner(),
-    () => place.readFile({}),
-    () => place.writeFile({}),
-    () => place.listDir({}),
+    () => place.start({}),
+    () => place.openDir('/'),
+    () => place.openTerminal({}),
     () => place.call({}),
   ]) {
     assert.throws(call, Unsupported);

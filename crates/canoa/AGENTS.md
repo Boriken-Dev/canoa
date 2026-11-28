@@ -28,7 +28,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `sdk` | `canoa::sdk` | the `sdk_provider` kind: a vendor's client for an account type over HTTP the host lends (implies `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`) |
 | `speech-builtin` | `canoa::speech::builtin` | built-in speech-to-text and speech-output providers (implies `speech`, `network`, `guatiao-intake`, `serde_json`) |
 | `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways (`httparse`, `serde_json`, `sha2`, `rustix`) |
-| `environment` | `canoa::environment` | the `environment` kind: a place an agent works, which hands out the spawner programs start through and serves files (`coqui-acp-api`) |
+| `environment` | `canoa::environment` | the `environment` kind (`agentic-host`'s, re-exported): a place an agent works, which hands out the spawner programs start through, starts programs, opens folders and terminals |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
 | `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api`, `guatiao`, `guatiao-serde`, `serde_json`, `percent-encoding`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
@@ -68,7 +68,6 @@ VendorInfo::new(agent, title); .problem() -> Option<String>                     
     fn skills_delivery(&self, request: SkillsRequest) -> Result<Option<SkillsDelivery>, ProviderError>;   // how it is given a profile's skills (a folder, files beside them, a plugin loaded through the request's `_meta`, an additional directory); default: it cannot be
     fn hooks_delivery(&self, request: HooksRequest) -> Result<Option<HooksDelivery>, ProviderError>;      // the files of a plugin whose hooks run the host's forwarder for the moments ACP does not show; default: its own hooks cannot be given
     fn hook_support(&self, request: HookSupportRequest) -> Result<Option<HookSupport>, ProviderError>;    // what its own hooks do for `cd`, `pre-compact` and a `session-start` after a `compact` or `clear`; default: nothing said
-    fn tool_hook(&self) -> Result<Option<ToolHook>, ProviderError>;                              // how a `pre-tool` hook takes its own file and shell tools over, so they act in the environment a session's tools are served from; default: they cannot be
     fn person_rules(&self, request: RulesRequest) -> Result<Vec<PersonRule>, ProviderError>;   // the deny and ask rules its person gave it, read from its own settings (every layer), in the host's terms; default none
     fn gateway_route(&self) -> Result<Option<GatewayRoute>, ProviderError>;                      // how it is given a gateway the host runs for a session (its own account kind, credential, address setting, suffix, fixed settings); default none
     fn gateway_files(&self, address: String) -> Result<Vec<DeliveredFile>, ProviderError>;       // the files it reads from its own folder to use a gateway at `address`; default none
@@ -81,10 +80,8 @@ VendorInfo::new(agent, title); .problem() -> Option<String>                     
 // ShellAdvice { env, notice } (`cannot(why)`, `sets(name, value)`), SessionsRequest { home?, limit, peek }, SessionFile { id, path, bytes, updated_ms, title?, cwd? },
 // SessionListing { home?, max_bytes, files (newest first; the newest `peek` carry title and cwd) }, HistoryRequest { text, session }, HistoryAnswer { history, title? }.
 // SkillsRequest { additional_directories }, SkillsDelivery { folder, files, plugin?, directory, how (`{name}`) }, PluginDelivery { folder, meta (value merged into the request's `_meta`; a string `PLUGIN_PATH` is the folder's path) },
-// DeliveredFile { path, text }, HookKind::{Start, PreCompact, Batch, PreTool}, HooksRequest { commands: [HookCommand { kind: HookKind, command }], timeout_seconds }, HooksDelivery { files, plugin },
-// ToolHook { tools: [HookTool { name, role: ToolRole::{Shell, Background, Files, Pass}, command?, shell?: ShellFamily }], pass_prefixes, name_at, input_at, mode_at?, modes: [ModeWord { word, mode }], deny, deny_reason_at, rewrite, rewrite_input_at, ask?, ask_reason_at?, mcp_prefix?, mcp_separator?, min_version? }
+// DeliveredFile { path, text }, HookKind::{Start, PreCompact, Batch}, HooksRequest { commands: [HookCommand { kind: HookKind, command }], timeout_seconds }, HooksDelivery { files, plugin },
 // RulesRequest { folder?, cwd }, PersonRule { decision: RuleDecision::{Deny, Ask}, access: RuleAccess::{Read, Write, Run}, pattern? }
-//   (`ToolHook::new(tools, (name_at, input_at), (deny, deny_reason_at), (rewrite, rewrite_input_at))`, `HookTool::shell(name, command, shell)`, `HookTool::files(name)`, `HookTool::passes(name)`, `ModeWord::new(word, mode)`),
 // HookSupportRequest { event, reason? }, HookSupport { fires, text } (`fires`, `cannot`), AccessTarget { harness, at_launch },
 // GatewayRoute { kind, credential, address?, suffix, fixed: [Variable] } (`GatewayRoute::new(kind, credential)`),
 // EntrySettingsRequest { managed: [Variable] (the launch settings of the Store's copy, as text), protected? } (`EntrySettingsRequest::new()`).
@@ -95,23 +92,9 @@ VendorInfo::new(agent, title); .problem() -> Option<String>                     
 - `title` is the name for people (`Claude`), `program` the program's (`Claude Code`; absent: the title). `vendor` stamps a session (`AGENTS_VENDOR`, `anthropic`); `aos` is the id in the standard registry of harnesses (`claude-code`); `model_variable` is where the running model is read from (`ANTHROPIC_MODEL`); `tool_name` is where the agent puts a tool's own name in a tool call's `_meta`, a JSON pointer below it (`/claudeCode/toolName`); `skills_folder` is the folder below a project where the agent reads skills from (`.claude/skills`), which a scan of a skill source looks in beside `skills/` and `.agents/skills`. Each may be absent. `context_files` (default none) are the files of a project's context the agent loads for itself, as paths below a directory written with `/` (`AGENTS.md`): the host does not feed the agent those again, and `fs/instructions` lists them. `home_variable` is the variable that names the folder the agent keeps its own files in (`CLAUDE_CONFIG_DIR`), `home_folder` that folder below the person's home when the variable is not set (`.claude`), and `home_context_files` the files in it the agent loads as the person's own instructions (`CLAUDE.md`); each may be absent.
 - `standards` are the credential standards that are the vendor's own, each with its name. `names` are the `agentInfo.name` values the agent reports; `markers` are the `initialize` `_meta` keys that are `true` for an agent that reports no name. `modes` are the modes it is known to offer before it has run. `endpoints` are the `https` addresses its program reaches while it runs (its API and login hosts), which the host asks the system's proxy about for the program.
 - `mark` is SVG text: a square `viewBox` and `path` elements with a `d` and an optional `#RRGGBB` `fill` (on the path or the root); a path with none, or `currentColor`, takes the text's colour. `look` is a JSON document with an `id`, a `label`, the agent's `vendor` (its `agent` id) and, for `light` and `dark`, colour tokens, as `looks/list` serves it. Both are at most `MAX_DOCUMENT_TEXT` characters.
-- `tool_hook` and `HookKind::PreTool`: a `pre-tool` command reads the agent's own hook payload on standard input and prints the
-  answer the agent reads (nothing, for a call that goes on as it is); it fails (any status but 0) when the host cannot answer, and
-  the vendor's `hooks_delivery` writes it to run before every tool and so that a failure refuses the call. A `start` command in the
-  same request reports that the agent's session started with the hook in force. `ToolHook` describes the agent's tools by role
-  (`Shell` with the input key of its command and the shell it is written for, `Files`, or `Pass` for a tool that acts on nothing of
-  the computer's, which runs as it is, as does a name starting with one of `pass_prefixes`); every other tool is refused. It says where the payload names the tool (`name_at`), holds its input (`input_at`) and says the
-  agent's mode (`mode_at`, read through `modes` into `manual`, `accept_edits`, `auto`, `plan`, `bypass` or `dont_ask`), and the
-  agent's own answers as JSON text with the place of the reason (`deny`) and of the new input (`rewrite`). The rewrite form must
-  decide nothing: the agent's own rules and mode judge the rewritten call. A tool not listed is not taken over. `Background` is a
-  tool that starts a command to watch (taken over as a `Shell`, but not offered for a command to wait for). `ask` (with
-  `ask_reason_at`) is the answer that makes the agent ask the person whatever its mode; without it a question is a refusal.
-  `mcp_prefix`, the server's name and `mcp_separator` name the agent's tool for each MCP tool, so the host can tell the calls of
-  its own `env_` servers. `min_version` is the oldest agent version (read from the first dotted number of `agentInfo.title`) whose
-  hook failures refuse the call; an older one is not started.
 - `person_rules`: the rules the person gave the agent that refuse (`deny`) or ask about (`ask`) a `Read`, `Write` or `Run` of a
   `pattern` (a line of the protected places' syntax for files, whole commands with `*` for commands, none for every one). The host
-  applies them to the calls to its environment servers' tools, which the agent's own rules cannot see into, in every mode.
+  applies them to the calls to its environment servers' tools, which the agent's own rules cannot see into, in every mode (a policy of `coqui-acp-env`: a deny refuses, an ask has the agent ask). How an agent's own tools are taken over to act in an environment is `coqui-acp-env`'s `HookVendor`, which the agent's provider crate gives (`coqui-acp-claude`'s `ClaudeHooks`), not a method of this kind.
 
 ## The form a provider asks for
 
@@ -380,37 +363,11 @@ pub const PAGE_POLICY: &str;   pub fn sealed_page(html: &str) -> String;
 
 ## `canoa::environment` (feature `environment`)
 
-The `environment` kind: a place an agent works, which is not necessarily the computer the host runs on (a machine over a link, a container, a virtual machine). Canoa names no kind of environment: each is a provider, the host's own computer (`here`) included.
+The `environment` kind: a place an agent works, which is not necessarily the computer the host runs on (a machine over a link, a container, a virtual machine). Canoa names no kind of environment: each is a provider, the host's own computer (`here`, `agentic-host-bohio`'s `local`) included. The kind is `agentic-host`'s, shared with every host of the family; this module re-exports it (`agentic_host::environment::*`, the root's `EnvironmentInfo`, `ProcessSpawner`, `SpawnSpec`, the source kinds `ExecSource`, `FilesSource`, `TerminalSource` and the object kinds `Process`, `Directory`, `File`, `DirReader`, `Terminal`, and the modules `exec`, `files`, `model`, `path`, `spawner`, `terminal`, `vocab`). Its header is `agentic-host`'s own `AGENTS.md`: `describe`, and `spawner`, `start`, `open_dir`, `open_terminal` and `call`, each asked only of an environment whose `describe` declares the part.
 
-```rust
-pub const KIND: &str = "environment";   pub const KIND_VERSIONS: [&str; 1] = ["1"];
-pub mod capability { pub const EXEC: &str = "exec"; TERMINAL = "terminal"; FS_READ = "fs.read"; FS_WRITE = "fs.write"; FS_LIST = "fs.list"; }
-#[non_exhaustive] pub struct Capability { pub name: String, pub facts: BTreeMap<String, String>, pub help: Option<String> }
-pub enum State { Ready, Waiting, Down }
-#[non_exhaustive] pub struct EnvironmentInfo { pub title: String, pub os: String, pub arch: String, pub local: bool, pub state: State,
-    pub detail: Option<String>, pub capabilities: Vec<Capability> }
-#[non_exhaustive] pub struct ReadFile { pub path: String, pub max_bytes: u64 }   pub struct FileContent { pub bytes: Bytes }
-#[non_exhaustive] pub struct WriteFile { pub path: String, pub bytes: Bytes }
-#[non_exhaustive] pub struct ListDir { pub path: String }   pub struct Listing { pub entries: Vec<DirEntry> }   pub struct DirEntry { pub name: String, pub dir: bool, pub len: Option<u64> }
-#[non_exhaustive] pub struct Call { pub capability: String, pub arguments: String }   pub struct CallAnswer { pub text: String }
-#[guatiao::kind(name = "environment")] pub trait Environment: Send + Sync {
-    fn describe(&self) -> Result<EnvironmentInfo, ProviderError>;                   // may change as its link does
-    fn spawner(&self) -> Result<Object<dyn ProcessSpawner>, ProviderError>;        // where a harness, an agent or a shell is started
-    fn read_file(&self, request: ReadFile) -> Result<FileContent, ProviderError>;   // asked only when `fs.read` is declared
-    fn write_file(&self, request: WriteFile) -> Result<(), ProviderError>;          // `fs.write`
-    fn list_dir(&self, request: ListDir) -> Result<Listing, ProviderError>;         // `fs.list`
-    fn call(&self, request: Call) -> Result<CallAnswer, ProviderError>;             // a capability of the environment's own, by its declared name
-}
-pub fn unsupported(why) / unavailable(why) / not_found(why) / bad_value(why) / internal(why) -> ProviderError;
-impl EnvironmentInfo { pub fn new(title, os, arch) -> Self; pub fn offering(self, Capability) -> Self; pub fn offers(&self, name) -> bool; pub fn problem(&self) -> Option<String> }
-```
+- The kind's description and schemas (the environment kind, the source kinds an environment's parts are, and their models) are `include/canoa.environment.kinds.json` and `.schemas.json`, checked by `tests/script_kinds.rs` (`CANOA_WRITE_KINDS=1` regenerates them); the JavaScript SDK's kinds are regenerated with `tools/write_kinds.mjs`. The Python SDK does not offer the kind: Guatiao's Python binding cannot load a kind that refers to itself through its slots (`host_directory` opens `host_directory`s), so `tools/write_kinds.py` leaves this document out.
 
-- **The capability list is open.** A name is 1 to 64 lower-case letters, digits, `_` and `.`; the `capability` names are the ones the host maps to ACP's file and terminal methods and to its tools, and any other is the environment's own (`ui`, `kb`, `snapshot`), reached through `call`. A name the environment does not declare is not possible there: the host refuses it, naming the capability, and never asks the provider.
-- **Every method is required**; a provider with no files answers `UNSUPPORTED` and does not declare `fs.*`. `describe` is asked often and may say `Down` or `Waiting` (with `detail`) while the link is.
-- `spawner` hands out the `ProcessSpawner` (coqui-acp-api) a harness, an agent program or a shell is started through; the program runs where the environment is, and `SpawnerInfo` says `local: false`.
-- The kind's description and schemas are `include/canoa.environment.kinds.json` and `.schemas.json`, checked by `tests/script_kinds.rs` (`CANOA_WRITE_KINDS=1` regenerates them); the SDKs' kinds are regenerated with `tools/write_kinds.{py,mjs}`.
-
-`SourcePreset::own_tools` says an agent does its own file and shell work and never asks its client for either (Claude Code, Codex and Pi, from their recorded sessions): the host turns that work to an environment its tools are served from where the agent's vendor answers `tool_hook`, and refuses the connection where it does not.
+`SourcePreset::own_tools` says an agent does its own file and shell work and never asks its client for either (Claude Code, Codex and Pi, from their recorded sessions): the host turns that work to an environment its tools are served from where the agent's crate gives a way (`coqui-acp-env`'s `HookVendor`: Claude Code's), and refuses the connection where it does not.
 
 ## `network_route` (`canoa::network_route`, feature `network-route`)
 

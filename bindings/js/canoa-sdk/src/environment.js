@@ -1,13 +1,12 @@
-// The `environment` kind: a place an agent works, with its own spawner and, when it declares them, files and capabilities. One
-// provider instance is one configuration of one place. `describe` and `spawner` are required; `readFile`, `writeFile`, `listDir`
-// and `call` are asked only of an environment that declares the capability in `describe`, and refuse with `Unsupported` until
-// overridden. Every slot may be called from several threads at once.
+// The `environment` kind: a place an agent works, shared with every host of the family. One provider instance is one configuration of
+// one place. `describe` is required; `spawner`, `start`, `openDir`, `openTerminal` and `call` are asked only of an environment whose
+// `describe` declares the part, and refuse with `Unsupported` until overridden. Every slot may be called from several threads at once.
 import { Unsupported } from 'guatiao';
 import { Provider } from 'guatiao/provide';
 
 import * as kinds from './kinds.js';
 
-/** Subclass it, answer `describe` and hand out a `spawner`; override the file and `call` slots for what `describe` declares. */
+/** Subclass it, answer `describe`, and override the slots for the parts `describe` declares. */
 export class Environment extends Provider {
   static kinds = [kinds.Environment];
 
@@ -17,22 +16,22 @@ export class Environment extends Provider {
 
   /** The spawner programs are started through in this environment; the host destroys it when it has no more to start. */
   spawner() {
-    throw new Unsupported('spawner is not implemented');
+    throw new Unsupported('this environment runs no programs');
   }
 
   /** @param {unknown} _request */
-  readFile(_request) {
-    throw new Unsupported('this environment does not read files');
+  start(_request) {
+    throw new Unsupported('this environment does not start programs one by one');
+  }
+
+  /** @param {string} _path */
+  openDir(_path) {
+    throw new Unsupported('this environment has no files');
   }
 
   /** @param {unknown} _request */
-  writeFile(_request) {
-    throw new Unsupported('this environment does not write files');
-  }
-
-  /** @param {unknown} _request */
-  listDir(_request) {
-    throw new Unsupported('this environment does not list folders');
+  openTerminal(_request) {
+    throw new Unsupported('this environment opens no terminal');
   }
 
   /** @param {unknown} _request */

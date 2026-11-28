@@ -73,7 +73,6 @@ class AccountProvider:    # canoa_sdk.account: title, description, kinds_offered
 class AccountWatch        # canoa_sdk.account: stop()
 credential_schema(title?, description?); models_listed(models, signed_out=False) (ModelInfo: id, name, ..., capabilities, capabilities_from, limits=ModelLimits); models_unknown(reason, unknown_kind?); login_present(variable?); login_absent(reason); login_unknown(reason); usage_unsupported(reason, account?); renewed(credentials, expires_at?); renew_unchanged(reason); release(*handles)
 class ConfigStore:        # canoa_sdk.config: where the host's configuration lives; abstract slots describe, read, get, change, revision
-class Environment:        # canoa_sdk.environment: a place an agent works; abstract slots describe, spawner; read_file, write_file, list_dir, call refuse UNSUPPORTED until overridden
 class SdkProvider:        # canoa_sdk.sdk: a vendor's client for an account type; abstract slots describe, open(request, http) -> Sdk
 class Sdk:                # canoa_sdk.sdk: the opened client; models, chat, embed, rerank refuse UNSUPPORTED until overridden
 class ModelGateway:       # canoa_sdk.gateway: kind, vendor, table?; abstract slot open(request, spawner) -> GatewayLease

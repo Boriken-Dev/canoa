@@ -983,7 +983,7 @@ const described = kindsOf({
     },
     {
       "name": "environment",
-      "floor_hash": 95687090,
+      "floor_hash": 543336198,
       "object": false,
       "slots": [
         {
@@ -997,7 +997,7 @@ const described = kindsOf({
         },
         {
           "name": "spawner",
-          "required": true,
+          "required": false,
           "fallible": true,
           "args": [],
           "answer": {
@@ -1006,8 +1006,55 @@ const described = kindsOf({
           }
         },
         {
-          "name": "read_file",
-          "required": true,
+          "name": "start",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_exec_process"
+          }
+        },
+        {
+          "name": "open_dir",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_directory"
+          }
+        },
+        {
+          "name": "open_terminal",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_terminal_session"
+          }
+        },
+        {
+          "name": "call",
+          "required": false,
           "fallible": true,
           "args": [
             {
@@ -1019,21 +1066,583 @@ const described = kindsOf({
           "answer": {
             "type": "value"
           }
+        }
+      ]
+    },
+    {
+      "name": "host_exec",
+      "floor_hash": 3687812134,
+      "object": false,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
         },
         {
-          "name": "write_file",
+          "name": "start",
           "required": true,
           "fallible": true,
           "args": [
             {
               "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_exec_process"
+          }
+        }
+      ]
+    },
+    {
+      "name": "host_exec_process",
+      "floor_hash": 3762830037,
+      "object": true,
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "stream",
+              "type": "u8"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "close_input",
+          "required": true,
+          "fallible": true,
+          "args": []
+        },
+        {
+          "name": "wait",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "kill",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        }
+      ]
+    },
+    {
+      "name": "host_files",
+      "floor_hash": 3433662462,
+      "object": false,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "open_dir",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_directory"
+          }
+        },
+        {
+          "name": "rename_across",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "from_root",
+              "type": "str"
+            },
+            {
+              "name": "from",
+              "type": "str"
+            },
+            {
+              "name": "to_root",
+              "type": "str"
+            },
+            {
+              "name": "to",
+              "type": "str"
+            },
+            {
+              "name": "overwrite",
+              "type": "bool"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "host_directory",
+      "floor_hash": 4168229759,
+      "object": true,
+      "slots": [
+        {
+          "name": "open_dir",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_directory"
+          }
+        },
+        {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            },
+            {
+              "name": "follow",
+              "type": "bool"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "read_dir",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_dir_reader"
+          }
+        },
+        {
+          "name": "open_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            },
+            {
+              "name": "options",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_file"
+          }
+        },
+        {
+          "name": "create_dir",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            },
+            {
+              "name": "mode",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "parents",
+              "type": "bool"
+            }
+          ]
+        },
+        {
+          "name": "remove_dir",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            }
+          ]
+        },
+        {
+          "name": "remove_dir_all",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            }
+          ]
+        },
+        {
+          "name": "remove_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "from",
+              "type": "str"
+            },
+            {
+              "name": "to",
+              "type": "str"
+            },
+            {
+              "name": "overwrite",
+              "type": "bool"
+            }
+          ]
+        },
+        {
+          "name": "hard_link",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "from",
+              "type": "str"
+            },
+            {
+              "name": "to",
+              "type": "str"
+            }
+          ]
+        },
+        {
+          "name": "symlink",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "target",
+              "type": "str"
+            },
+            {
+              "name": "link",
+              "type": "str"
+            },
+            {
+              "name": "to_directory",
+              "type": "bool"
+            }
+          ]
+        },
+        {
+          "name": "read_link",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "set_times",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            },
+            {
+              "name": "accessed",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "modified",
               "type": "value",
               "pass": "borrowed"
             }
           ]
         },
         {
-          "name": "list_dir",
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            },
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ]
+        },
+        {
+          "name": "set_readonly",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            },
+            {
+              "name": "readonly",
+              "type": "bool"
+            }
+          ]
+        },
+        {
+          "name": "statvfs",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "relative",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        }
+      ]
+    },
+    {
+      "name": "host_dir_reader",
+      "floor_hash": 3339468807,
+      "object": true,
+      "slots": [
+        {
+          "name": "next",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "max",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        }
+      ]
+    },
+    {
+      "name": "host_file",
+      "floor_hash": 316669372,
+      "object": true,
+      "slots": [
+        {
+          "name": "read_at",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "write_at",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "set_len",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "len",
+              "type": "u64"
+            }
+          ]
+        },
+        {
+          "name": "sync",
+          "required": true,
+          "fallible": true,
+          "args": []
+        },
+        {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "set_modified",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "time",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ]
+        },
+        {
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "host_terminal",
+      "floor_hash": 4168119332,
+      "object": false,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "open",
           "required": true,
           "fallible": true,
           "args": [
@@ -1044,18 +1653,99 @@ const described = kindsOf({
             }
           ],
           "answer": {
-            "type": "value"
+            "type": "object",
+            "kind": "host_terminal_session"
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "host_terminal_session",
+      "floor_hash": 1879845119,
+      "object": true,
+      "slots": [
         {
-          "name": "call",
+          "name": "read",
           "required": true,
           "fallible": true,
           "args": [
             {
-              "name": "request",
-              "type": "value",
-              "pass": "borrowed"
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "kill",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "exit",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "resize",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "cols",
+              "type": "u16"
+            },
+            {
+              "name": "rows",
+              "type": "u16"
+            }
+          ]
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
             }
           ],
           "answer": {
@@ -2583,7 +3273,7 @@ const described = kindsOf({
     },
     {
       "name": "agent_vendor",
-      "floor_hash": 883587881,
+      "floor_hash": 2085182844,
       "object": false,
       "slots": [
         {
@@ -2717,15 +3407,6 @@ const described = kindsOf({
               "pass": "borrowed"
             }
           ],
-          "answer": {
-            "type": "value"
-          }
-        },
-        {
-          "name": "tool_hook",
-          "required": false,
-          "fallible": true,
-          "args": [],
           "answer": {
             "type": "value"
           }
@@ -2882,10 +3563,9 @@ export const LoginPrompter = described["login_prompter"];
 
 /**
  * Starts programs where the host chooses: on this machine, on another over SSH, in a container or
- * a virtual machine. The host implements it and hands one to every
- * [`AcpHarness::start`](crate::AcpHarness::start); the provider owns it from then on, starts its
- * programs through it, or never calls it, and destroys it by the time it calls the sink's
- * `closed`.
+ * a virtual machine. The host implements it and hands one to whatever starts programs for it (a
+ * harness provider's `start`, an environment's caller); that one owns it from then on, starts its
+ * programs through it, or never calls it, and destroys it when it is done.
  *
  * Every slot takes `&self`, so a provider may call it from several threads at once.
  */
@@ -2977,14 +3657,45 @@ export const ContentSource = described["content_source"];
 export const ContentHost = described["content_host"];
 
 /**
- * A place an agent works. One instance is one configuration of one provider (an address, a key to expect, the folders it grants).
+ * A place an agent works. One instance is one configuration of one provider (an address, a key to expect, the
+ * folders it grants).
  *
- * A provider that cannot do something answers `UNSUPPORTED` ([`unsupported`]) and does not declare its capability; the host asks
- * a method only of an environment that declares it. One that cannot be reached answers `GONE` ([`unavailable`]).
+ * A part the environment does not have answers `UNSUPPORTED` and is absent from [`EnvironmentInfo`]; the host asks
+ * only for what it describes. One that cannot be reached answers `GONE` ([`crate::unavailable`]).
  *
  * Every slot takes `&self`, so the host may call it from several threads at once.
  */
 export const Environment = described["environment"];
+
+/** A source of processes. */
+export const HostExec = described["host_exec"];
+
+/**
+ * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
+ * exit from threads of its own.
+ */
+export const HostExecProcess = described["host_exec_process"];
+
+/** A source of directory trees. */
+export const HostFiles = described["host_files"];
+
+/**
+ * One open directory. A `relative` name is below it, with `.` for the directory itself; a `confined` source refuses
+ * one that leaves it.
+ */
+export const HostDirectory = described["host_directory"];
+
+/** A listing in progress. */
+export const HostDirReader = described["host_dir_reader"];
+
+/** An open file. Reads and writes carry their offset, so one handle serves threads that read different places. */
+export const HostFile = described["host_file"];
+
+/** A source of terminals. */
+export const HostTerminal = described["host_terminal"];
+
+/** One open terminal. Every method takes `&self`: the host reads on one thread and writes on another. */
+export const HostTerminalSession = described["host_terminal_session"];
 
 /**
  * A way to show a file.

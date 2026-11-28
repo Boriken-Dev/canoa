@@ -36,9 +36,15 @@ use canoa::config_store::{
     Changed, Changes, ConfigStoreVtable, Held as ConfigHeld, Key as ConfigKey, Layer, LayerInfo,
     Op, Snapshot, StoreInfo as ConfigStoreInfo,
 };
+use canoa::environment::exec::{ExecSourceVtable, ProcessVtable};
+use canoa::environment::files::{DirReaderVtable, DirectoryVtable, FileVtable, FilesSourceVtable};
+use canoa::environment::model::{
+    Delivery as HostDelivery, DirEntryModel, EnvVar, ExecStart, FileStat, OpenModel, ProgramSpec,
+    SourceInfo as HostSourceInfo, TerminalExit, TerminalOpen, TimeModel, VfsStat,
+};
+use canoa::environment::terminal::{TerminalSourceVtable, TerminalVtable};
 use canoa::environment::{
-    Call, CallAnswer, Capability, DirEntry, EnvironmentInfo, EnvironmentVtable, FileContent,
-    ListDir, Listing, ReadFile, State as EnvironmentState, WriteFile,
+    Call, CallAnswer, Capability, EnvironmentInfo, EnvironmentVtable, State as EnvironmentState,
 };
 use canoa::file_viewer::{FileViewerVtable, Shows as ViewerShows, ViewRequest, ViewerInfo};
 use canoa::gateway::{GatewayInfo, GatewayLeaseVtable, GatewayRequest, ModelGatewayVtable};
@@ -85,10 +91,10 @@ use canoa::usage_reader::{
 };
 use canoa::vendor::{
     AccessTarget, AgentVendorVtable, DeliveredFile, EntrySettingsRequest, GatewayRoute,
-    HistoryAnswer, HistoryRequest, HookCommand, HookSupport, HookSupportRequest, HookTool,
-    HooksDelivery, HooksRequest, LoginFile, ModeTitle, ModeWord, PluginDelivery, SessionFile,
-    SessionListing, SessionsRequest, ShellAdvice, ShellRequest, SkillsDelivery, SkillsRequest,
-    StandardTitle, ToolHook, Variable as VendorVariable, VendorInfo,
+    HistoryAnswer, HistoryRequest, HookCommand, HookSupport, HookSupportRequest, HooksDelivery,
+    HooksRequest, LoginFile, ModeTitle, PluginDelivery, SessionFile, SessionListing,
+    SessionsRequest, ShellAdvice, ShellRequest, SkillsDelivery, SkillsRequest, StandardTitle,
+    Variable as VendorVariable, VendorInfo,
 };
 use coqui_acp_api::guatiao::Schema;
 use coqui_acp_api::{
@@ -177,9 +183,6 @@ fn the_committed_vendor_schemas_are_what_this_build_describes() {
             ("HooksDelivery", schema_of::<HooksDelivery>()),
             ("HookSupportRequest", schema_of::<HookSupportRequest>()),
             ("HookSupport", schema_of::<HookSupport>()),
-            ("HookTool", schema_of::<HookTool>()),
-            ("ModeWord", schema_of::<ModeWord>()),
-            ("ToolHook", schema_of::<ToolHook>()),
             ("AccessTarget", schema_of::<AccessTarget>()),
             ("GatewayRoute", schema_of::<GatewayRoute>()),
             ("EntrySettingsRequest", schema_of::<EntrySettingsRequest>()),
@@ -617,9 +620,20 @@ fn the_committed_account_provider_schemas_are_what_this_build_describes() {
 
 #[test]
 fn the_committed_environment_description_is_what_this_build_describes() {
+    let kinds = [
+        EnvironmentVtable::description(),
+        ExecSourceVtable::description(),
+        ProcessVtable::description(),
+        FilesSourceVtable::description(),
+        DirectoryVtable::description(),
+        DirReaderVtable::description(),
+        FileVtable::description(),
+        TerminalSourceVtable::description(),
+        TerminalVtable::description(),
+    ];
     committed(
         "include/canoa.environment.kinds.json",
-        &document(&EnvironmentVtable::description()),
+        &document(&kinds.join(",")),
     );
 }
 
@@ -631,14 +645,20 @@ fn the_committed_environment_schemas_are_what_this_build_describes() {
             ("EnvironmentInfo", schema_of::<EnvironmentInfo>()),
             ("Capability", schema_of::<Capability>()),
             ("State", schema_of::<EnvironmentState>()),
-            ("ReadFile", schema_of::<ReadFile>()),
-            ("FileContent", schema_of::<FileContent>()),
-            ("WriteFile", schema_of::<WriteFile>()),
-            ("ListDir", schema_of::<ListDir>()),
-            ("Listing", schema_of::<Listing>()),
-            ("DirEntry", schema_of::<DirEntry>()),
             ("Call", schema_of::<Call>()),
             ("CallAnswer", schema_of::<CallAnswer>()),
+            ("SourceInfo", schema_of::<HostSourceInfo>()),
+            ("EnvVar", schema_of::<EnvVar>()),
+            ("ProgramSpec", schema_of::<ProgramSpec>()),
+            ("ExecStart", schema_of::<ExecStart>()),
+            ("TerminalOpen", schema_of::<TerminalOpen>()),
+            ("TerminalExit", schema_of::<TerminalExit>()),
+            ("Delivery", schema_of::<HostDelivery>()),
+            ("TimeModel", schema_of::<TimeModel>()),
+            ("FileStat", schema_of::<FileStat>()),
+            ("DirEntryModel", schema_of::<DirEntryModel>()),
+            ("OpenModel", schema_of::<OpenModel>()),
+            ("VfsStat", schema_of::<VfsStat>()),
         ]),
     );
 }

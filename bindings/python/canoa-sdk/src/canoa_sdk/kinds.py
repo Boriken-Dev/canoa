@@ -79,10 +79,9 @@ class SpawnedProcess(KindProtocol, Protocol, kind="spawned_process", floor_hash=
 
 class ProcessSpawner(KindProtocol, Protocol, kind="process_spawner", floor_hash=4038904472, is_object=True):
     """Starts programs where the host chooses: on this machine, on another over SSH, in a container or
-    a virtual machine. The host implements it and hands one to every
-    [`AcpHarness::start`](crate::AcpHarness::start); the provider owns it from then on, starts its
-    programs through it, or never calls it, and destroys it by the time it calls the sink's
-    `closed`.
+    a virtual machine. The host implements it and hands one to whatever starts programs for it (a
+    harness provider's `start`, an environment's caller); that one owns it from then on, starts its
+    programs through it, or never calls it, and destroys it when it is done.
 
     Every slot takes `&self`, so a provider may call it from several threads at once.
     """
@@ -680,54 +679,6 @@ class ContentSource(KindProtocol, Protocol, kind="content_source", floor_hash=37
     @fallible
     def resolve(self, target: Ref) -> ValueAnswer:
         """The same place with its revision fixed. `GUATIAO_ERR_UNSUPPORTED` for a scheme with no revisions."""
-        ...
-
-
-class Environment(KindProtocol, Protocol, kind="environment", floor_hash=95687090):
-    """A place an agent works. One instance is one configuration of one provider (an address, a key to expect, the folders it grants).
-
-    A provider that cannot do something answers `UNSUPPORTED` ([`unsupported`]) and does not declare its capability; the host asks
-    a method only of an environment that declares it. One that cannot be reached answers `GONE` ([`unavailable`]).
-
-    Every slot takes `&self`, so the host may call it from several threads at once.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What it is and what it offers now."""
-        ...
-
-    @required
-    @fallible
-    def spawner(self) -> ProcessSpawner:
-        """The spawner a harness, an agent or a shell is started through. Its programs run in this environment; the host destroys it
-        when it has no more to start.
-        """
-        ...
-
-    @required
-    @fallible
-    def read_file(self, request: Ref) -> ValueAnswer:
-        """A file's bytes. Asked only when `fs.read` is declared."""
-        ...
-
-    @required
-    @fallible
-    def write_file(self, request: Ref) -> None:
-        """Writes a file, replacing one there and making the folders on the way. Asked only when `fs.write` is declared."""
-        ...
-
-    @required
-    @fallible
-    def list_dir(self, request: Ref) -> ValueAnswer:
-        """A folder's entries. Asked only when `fs.list` is declared."""
-        ...
-
-    @required
-    @fallible
-    def call(self, request: Ref) -> ValueAnswer:
-        """A capability the host maps to nothing, by its name. Asked only of a name the environment declared."""
         ...
 
 
@@ -1589,7 +1540,7 @@ class UsageReader(KindProtocol, Protocol, kind="usage_reader", floor_hash=179363
         ...
 
 
-class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=883587881):
+class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=2085182844):
     """Describes an agent, and answers what Canoa does for it beyond its description. `describe` is the same answer on every call, with
     nothing run and no connection opened; every other method has a default that says the agent has nothing to add.
     """
@@ -1667,14 +1618,6 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=883587
         ...
 
     @fallible
-    def tool_hook(self) -> ValueAnswer:
-        """How the agent's own file and shell tools are taken over by a [`HookKind::PreTool`] hook, so that they act in the
-        environment a session's tools are served from; `None` for an agent whose tools cannot be taken over. The default: they
-        cannot.
-        """
-        ...
-
-    @fallible
     def person_rules(self, request: Ref) -> ValueAnswer:
         """The rules the person gave the agent that refuse or ask about a file, a folder or a command, read from the agent's own
         settings as the agent reads them (every layer: the person's, the project's, the machine's). The host applies them to the
@@ -1724,4 +1667,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=883587
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "Environment", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
