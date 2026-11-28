@@ -41,7 +41,7 @@ impl Fixture {
             .args(args)
             .arg("--config")
             .arg(&self.config)
-            .env("COQUI_AGENTIC_PEER_HOME", self.home())
+            .env("AGENTIC_PEER_HOME", self.home())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

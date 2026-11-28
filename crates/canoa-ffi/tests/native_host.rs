@@ -88,7 +88,7 @@ fn spawn_child(launch: &Launch, home: &Path, args: &[&str]) -> ChildGuard {
     let child = match launch {
         Launch::Direct => Command::new(&program)
             .args(args)
-            .env("COQUI_AGENTIC_PEER_HOME", home)
+            .env("AGENTIC_PEER_HOME", home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -112,7 +112,7 @@ fn spawn_child(launch: &Launch, home: &Path, args: &[&str]) -> ChildGuard {
             Command::new("cmd.exe")
                 .args(["/d", "/s", "/c"])
                 .raw_arg(format!("\"{line}\""))
-                .env("COQUI_AGENTIC_PEER_HOME", home)
+                .env("AGENTIC_PEER_HOME", home)
                 .creation_flags(CREATE_NO_WINDOW)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

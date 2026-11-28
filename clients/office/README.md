@@ -213,7 +213,7 @@ with one, so the steps serve HTTPS with a certificate the web view trusts, which
    no `dir`; otherwise add `dir = '<a flutter build web --csp output>'`.
 3. **Start the host**: `canoa serve --config +<that file>` (the `+` keeps your own and the installed files under it). Only one host
    runs on a home, and the desktop app's host holds yours while the app is open and does not serve the web app, so either close the
-   app or give the trial its own home with the `COQUI_AGENTIC_PEER_HOME` variable. Open `https://localhost:7800/office/taskpane.html`
+   app or give the trial its own home with the `AGENTIC_PEER_HOME` variable. Open `https://localhost:7800/office/taskpane.html`
    in a browser: a bar with "Loading Canoa" and no certificate warning means step 1 worked.
 4. **Render the manifest** for the origin, for Word and Excel (`--hosts` takes `Document`, `Workbook`, `Presentation`):
    `node clients/office/render.mjs documents --origin https://localhost:7800 --hosts Document,Workbook --out <manifest.xml>`

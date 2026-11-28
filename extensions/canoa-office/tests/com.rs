@@ -490,7 +490,7 @@ fn the_add_in_and_the_pane_work_through_com() {
         std::env::set_var("CANOA_OFFICE_NO_DIALOG", "1");
         // A pane looks for the host in this home, which holds nothing: the person's own is never read or started from a test.
         std::env::set_var(
-            "COQUI_AGENTIC_PEER_HOME",
+            "AGENTIC_PEER_HOME",
             std::env::temp_dir().join(format!("canoa-office-test-home-{}", std::process::id())),
         );
         std::env::set_var(

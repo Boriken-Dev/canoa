@@ -2,7 +2,7 @@
 //!
 //! The host that holds a home opens a door in it: a named pipe whose name is made from the home's path, which the browser
 //! extension's native host also uses. Its `@hello` says, among other things, where the host's web app is. The home is the one
-//! `canoa` itself uses (`COQUI_AGENTIC_PEER_HOME`, else the brand's home folder in the user's folder). With no host running, the program the
+//! `canoa` itself uses (`AGENTIC_PEER_HOME`, else the brand's home folder in the user's folder). With no host running, the program the
 //! config file recorded for starting one (`[host.native]` `program` and `args`) is started detached, so that sessions outlive Office.
 
 use std::fs::OpenOptions;
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 /// The environment variable that names a home other than the user's own.
-pub const HOME_ENV: &str = "COQUI_AGENTIC_PEER_HOME";
+pub const HOME_ENV: &str = "AGENTIC_PEER_HOME";
 /// The variable that names the canoa.cfg files, as `canoa` reads it.
 pub const CONFIG_ENV: &str = "CANOA_CONFIG";
 

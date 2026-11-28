@@ -67,7 +67,7 @@ fn bind_refused(config: &str) -> String {
     let output = host_command()
         .args(["serve", "--config"])
         .arg(&file)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(std::process::Stdio::null())
         .output()
         .expect("it runs");

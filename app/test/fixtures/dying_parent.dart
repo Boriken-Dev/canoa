@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:canoa/desktop/host_tool_io.dart';
 
 Future<void> main(List<String> args) async {
-  final tool = ProcessHostTool(args[0], environment: {'COQUI_AGENTIC_PEER_HOME': args[2]});
+  final tool = ProcessHostTool(args[0], environment: {'AGENTIC_PEER_HOME': args[2]});
   final child = await tool.start(['serve', '--config', args[1], '--until-stdin-closes']);
   child.errors.listen((_) {});
   await child.lines.first;

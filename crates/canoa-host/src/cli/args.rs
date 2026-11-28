@@ -34,7 +34,7 @@ Exit status: 0 success, 1 the operation failed, 2 the invocation or {file} was w
         config = canoa::brand::CONFIG,
         installed = canoa::brand::INSTALLED_DIR,
         log = canoa::brand::LOG,
-        home = "COQUI_AGENTIC_PEER_HOME",
+        home = "AGENTIC_PEER_HOME",
         color = "NO_COLOR",
         file = canoa::brand::CONFIG_FILE,
         home_dir = canoa::brand::HOME_DIR,

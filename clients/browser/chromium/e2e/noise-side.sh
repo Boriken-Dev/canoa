@@ -32,7 +32,7 @@ while True:
     except OSError:
         pass'
 }
-export COQUI_AGENTIC_PEER_HOME=$work/home
+export AGENTIC_PEER_HOME=$work/home
 
 pair_port=$(free_port)
 noise_port=$(free_port)

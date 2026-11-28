@@ -171,7 +171,7 @@ fn serve_refused(config: &str, args: &[&str]) -> (Option<i32>, String) {
         .arg(&path)
         .args(args)
         .args(["--method", method().name()])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("the host runs");
     (
@@ -229,7 +229,7 @@ fn a_site_holding_canoa_cfg_is_refused() {
             "127.0.0.1:0",
         ])
         .args(["--method", method().name()])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("the host runs");
     let said = String::from_utf8_lossy(&output.stderr);

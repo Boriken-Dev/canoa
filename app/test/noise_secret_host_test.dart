@@ -46,7 +46,7 @@ void main() {
   Future<ProcessResult> command(List<String> args) => Process.run(
     _hostBinary!,
     args,
-    environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'},
+    environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
   );
 
   setUpAll(() async {
@@ -60,7 +60,7 @@ void main() {
     host = await Process.start(
       _hostBinary!,
       ['serve', '--config', config.path, '--method', 'noise'],
-      environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
+      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
     );
     host.stderr.transform(utf8.decoder).listen(stderr.write);
     final line = await host.stdout.transform(utf8.decoder).transform(const LineSplitter()).first.timeout(const Duration(seconds: 30));

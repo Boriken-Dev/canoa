@@ -55,7 +55,7 @@ listen = "127.0.0.1:$agentPort"
     process = await Process.start(
       _hostBinary!,
       ['serve', '--config', config.path, '--method', 'noise', '--web', '$root/site', '--web-listen', '127.0.0.1:$webPort'],
-      environment: {'HOME': '$root/home', 'USERPROFILE': '$root/home', 'COQUI_AGENTIC_PEER_HOME': '$root/peers'},
+      environment: {'HOME': '$root/home', 'USERPROFILE': '$root/home', 'AGENTIC_PEER_HOME': '$root/peers'},
     );
     process.stderr.drain<void>();
     final ready = Completer<void>();

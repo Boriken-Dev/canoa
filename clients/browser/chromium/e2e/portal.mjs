@@ -142,7 +142,7 @@ try {
     `working_roots = [${JSON.stringify(forward(home))}]`, `peers = [${JSON.stringify(own)}]`,
     "[host.web]", `dir = ${JSON.stringify(forward(site))}`, `listen = "127.0.0.1:${webPort}"`, "",
   ].join("\n"));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, COQUI_AGENTIC_PEER_HOME: path.join(work, "peers"), CANOA_LOG: "info" };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, AGENTIC_PEER_HOME: path.join(work, "peers"), CANOA_LOG: "info" };
   host = spawn(hostProgram, ["serve", "--config", path.join(work, "cfg", "canoa.cfg"), "--method", METHOD, "--until-stdin-closes"],
     { env, stdio: ["pipe", "pipe", "inherit"] });
   const said = readline.createInterface({ input: host.stdout })[Symbol.asyncIterator]();

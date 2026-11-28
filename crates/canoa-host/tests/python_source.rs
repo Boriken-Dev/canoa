@@ -529,7 +529,7 @@ print(sys.version_info[0] * 100 + sys.version_info[1])
             .args(["serve", "--config"])
             .arg(&file)
             .envs(environment(python))
-            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .stdin(std::process::Stdio::null())
             .output()
             .expect("it runs");

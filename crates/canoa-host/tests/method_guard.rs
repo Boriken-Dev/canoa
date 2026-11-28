@@ -33,7 +33,7 @@ fn other() -> Method {
 fn canoa(home: &Path, args: &[&str]) -> Output {
     host_command()
         .args(args)
-        .env("COQUI_AGENTIC_PEER_HOME", home)
+        .env("AGENTIC_PEER_HOME", home)
         .output()
         .expect("the command runs")
 }

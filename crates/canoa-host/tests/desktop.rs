@@ -185,7 +185,7 @@ fn start_pairing(
         .arg("pair")
         .args(args)
         .args(["--method", support::method().name()])
-        .env("COQUI_AGENTIC_PEER_HOME", home)
+        .env("AGENTIC_PEER_HOME", home)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -228,7 +228,7 @@ fn join(url: &str, identity: &Identity, pin: &str, store: &TrustStore) -> Result
 fn accepted(home: &std::path::Path) -> Vec<String> {
     let listed = host_command()
         .args(["peers", "--format", "json"])
-        .env("COQUI_AGENTIC_PEER_HOME", home)
+        .env("AGENTIC_PEER_HOME", home)
         .output()
         .expect("peers runs");
     String::from_utf8_lossy(&listed.stdout)
@@ -329,7 +329,7 @@ fn pair_tied_to_its_input_ends_when_it_closes() {
     let scratch = Scratch::new();
     let mut child = host_command()
         .args(["pair", "--until-stdin-closes"])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -356,7 +356,7 @@ fn pair_listens_beyond_loopback_when_told_to_and_says_so_as_configuration() {
     let scratch = Scratch::new();
     let mut child = host_command()
         .args(["pair", "--listen", "0.0.0.0:0", "--until-stdin-closes"])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

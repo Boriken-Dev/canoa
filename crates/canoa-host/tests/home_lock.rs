@@ -33,7 +33,7 @@ fn second_serve(host: &Host) -> Output {
         .args(["serve", "--config"])
         .arg(host.scratch.0.join("canoa.cfg"))
         .args(["--method", support::method().name()])
-        .env("COQUI_AGENTIC_PEER_HOME", host.scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", host.scratch.0.join("home"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -71,7 +71,7 @@ fn a_dead_holders_lock_is_taken_over() {
         .args(["serve", "--config"])
         .arg(path)
         .args(["--method", support::method().name()])
-        .env("COQUI_AGENTIC_PEER_HOME", first.scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", first.scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -99,7 +99,7 @@ fn with_nothing_to_serve_it_ends_unless_told_to_stay() {
     let refused = host_command()
         .args(["serve", "--config"])
         .arg(&path)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("it runs");
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
@@ -107,7 +107,7 @@ fn with_nothing_to_serve_it_ends_unless_told_to_stay() {
     let mut stays = host_command()
         .args(["serve", "--allow-empty", "--until-stdin-closes", "--config"])
         .arg(&path)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -139,7 +139,7 @@ fn with_no_canoa_cfg_at_all_it_stays_only_when_told_to() {
     let refused = host_command()
         .args(["serve", "--config"])
         .arg(&path)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("it runs");
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
@@ -147,7 +147,7 @@ fn with_no_canoa_cfg_at_all_it_stays_only_when_told_to() {
     let mut stays = host_command()
         .args(["serve", "--allow-empty", "--until-stdin-closes", "--config"])
         .arg(&path)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -175,7 +175,7 @@ fn allow_empty_does_not_excuse_a_canoa_cfg_that_cannot_be_read() {
     let refused = host_command()
         .args(["serve", "--allow-empty", "--config"])
         .arg(&scratch.0)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::null())
         .output()
         .expect("it runs");
@@ -279,7 +279,7 @@ fn a_fixed_address_is_free_once_stop_returns_from_run() {
 fn id_with_base(base: &std::path::Path) -> Output {
     host_command()
         .args(["id", "--method", support::method().name()])
-        .env_remove("COQUI_AGENTIC_PEER_HOME")
+        .env_remove("AGENTIC_PEER_HOME")
         .env("LOCALAPPDATA", base)
         .env("APPDATA", base)
         .env("USERPROFILE", base)

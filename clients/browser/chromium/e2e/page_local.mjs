@@ -5,7 +5,7 @@
 //   CANOA_E2E_BROWSER=path/to/msedge.exe CANOA_E2E_HOST=path/to/canoa CANOA_E2E_AGENT=path/to/stdio_agent \
 //     [CANOA_E2E_MCP=path/to/mcp_http] [CANOA_E2E_NATIVE_BROWSER=edge|chrome|chromium] node e2e/page_local.mjs
 //
-// The browser gets a throwaway profile and `COQUI_AGENTIC_PEER_HOME` names a home of the run's own. Registering uses the user's
+// The browser gets a throwaway profile and `AGENTIC_PEER_HOME` names a home of the run's own. Registering uses the user's
 // registry keys (Windows) for `dev.boriken.canoa`: a run refuses to start when that is already registered. The stand-in MCP
 // server (`mcp_http`) makes its certificate for the run and writes it into the run's folder; nothing is committed. Needs no
 // `npm install`.
@@ -110,7 +110,7 @@ delete manifest.side_panel;
 manifest.host_permissions = ["http://localhost/*"];
 writeFileSync(path.join(unpacked, "manifest.json"), JSON.stringify(manifest));
 
-const env = { ...process.env, COQUI_AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: documents };
+const env = { ...process.env, AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: documents };
 const run = (args, options = {}) => execFileSync(canoa, args, { encoding: "utf8", env, ...options });
 const serveArgs = ["serve", "--config", config, "--method", "noise"];
 

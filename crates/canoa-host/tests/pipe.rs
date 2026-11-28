@@ -191,7 +191,7 @@ fn check_prints_a_pipe_entry_and_refuses_a_pipe_it_cannot_use() {
     let run = |args: &[&str]| {
         host_command()
             .args(args)
-            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .output()
             .expect("runs")
     };
@@ -232,7 +232,7 @@ fn a_name_that_is_taken_stops_the_host_before_it_serves() {
         .arg("serve")
         .arg("--config")
         .arg(&path)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(std::process::Stdio::null())
         .output()
         .expect("runs");

@@ -1,7 +1,7 @@
 // main.dart's own main, as a person's start runs it, in the built app with nothing but its library: one step per run, each
 // on a canoa.cfg and a home of its own, which the environment names since main.dart reads them there.
 //
-//   CANOA_TEST_LAUNCH_STEP=STEP CANOA_CONFIG=DIR/canoa.cfg COQUI_AGENTIC_PEER_HOME=DIR/home \
+//   CANOA_TEST_LAUNCH_STEP=STEP CANOA_CONFIG=DIR/canoa.cfg AGENTIC_PEER_HOME=DIR/home \
 //     flutter test integration_test/launch_test.dart -d windows   (or -d linux)
 //
 // STEP is `first` (no canoa.cfg at all), `flag` (`--no-local-host`), `config` (`[desktop] local_host = false`) or `hosted`
@@ -58,9 +58,9 @@ void main() {
   final environment = Platform.environment;
   final step = environment['CANOA_TEST_LAUNCH_STEP'];
   final cfg = environment['CANOA_CONFIG'];
-  final home = environment['COQUI_AGENTIC_PEER_HOME'];
+  final home = environment['AGENTIC_PEER_HOME'];
   final skip = step == null || cfg == null || home == null
-      ? 'CANOA_TEST_LAUNCH_STEP, CANOA_CONFIG and COQUI_AGENTIC_PEER_HOME name a step and its files'
+      ? 'CANOA_TEST_LAUNCH_STEP, CANOA_CONFIG and AGENTIC_PEER_HOME name a step and its files'
       : null;
 
   testWidgets('a person starting the app: step $step', skip: skip != null, (tester) async {

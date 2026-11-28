@@ -63,7 +63,7 @@ grants = { ${jsonEncode(browserId)} = ["folders"] }
 program = ${jsonEncode(exampleBinary('stdio_agent'))}
 args = ["--scripted"]
 ''');
-    final environment = {'HOME': home, 'USERPROFILE': home, 'COQUI_AGENTIC_PEER_HOME': '$root/peers'};
+    final environment = {'HOME': home, 'USERPROFILE': home, 'AGENTIC_PEER_HOME': '$root/peers'};
     host = await Process.start(_hostBinary!, ['serve', '--config', config.path, '--method', method.id], environment: environment);
     host.stderr.transform(utf8.decoder).listen(stderr.write);
     final urls = <String, String>{};

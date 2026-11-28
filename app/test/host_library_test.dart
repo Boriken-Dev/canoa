@@ -118,7 +118,7 @@ void main() {
       final supervisor = HostSupervisor(tool);
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'this host to be up');
-      final environment = {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'};
+      final environment = {'AGENTIC_PEER_HOME': '${dir.path}/home'};
       final refused = await Process.run(_host!, ['serve', '--allow-empty', '--config', cfg], environment: environment);
       expect(refused.exitCode, statusHeld, reason: '${refused.stderr}');
       expect(refused.stderr as String, contains('CanoaUI (process $pid)'));

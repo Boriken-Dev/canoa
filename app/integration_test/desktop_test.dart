@@ -108,7 +108,7 @@ void main() {
       );
       await cfg.writeAsString(config.encode());
       final host = HostSupervisor(
-        ProcessHostTool(_hostBinary!, environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'}),
+        ProcessHostTool(_hostBinary!, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'}),
       );
       final hosting = ValueNotifier<int>(0);
       final shell = TrayShell();

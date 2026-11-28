@@ -241,7 +241,7 @@ fn the_pane_finds_the_host_with_no_address_and_shows_the_chat_of_the_open_docume
         let home = temp("home");
         std::fs::create_dir_all(home.join("office")).unwrap();
         std::fs::write(home.join("office").join("secret"), "s3cret\n").unwrap();
-        std::env::set_var("COQUI_AGENTIC_PEER_HOME", &home);
+        std::env::set_var("AGENTIC_PEER_HOME", &home);
         std::env::set_var("CANOA_OFFICE_DATA", temp("data"));
         std::env::set_var("CANOA_OFFICE_LOG", temp("log").join("log.txt"));
     }

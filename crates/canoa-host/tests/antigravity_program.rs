@@ -63,7 +63,7 @@ fn options(scratch: &Scratch, local: &Path) -> Value {
         .env("LOCALAPPDATA", local)
         .env("HOME", scratch.0.join("user"))
         .env("USERPROFILE", scratch.0.join("user"))
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("canoa runs");
     assert!(

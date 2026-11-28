@@ -467,7 +467,7 @@ mod with_source {
                 .args(args)
                 .arg("--config")
                 .arg(&config)
-                .env("COQUI_AGENTIC_PEER_HOME", &home)
+                .env("AGENTIC_PEER_HOME", &home)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

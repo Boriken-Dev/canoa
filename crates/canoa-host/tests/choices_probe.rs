@@ -37,7 +37,7 @@ fn options(scratch: &Scratch, config: &str, more: &[&str]) -> Value {
             "options", "Probe", "--entry", "--config", config, "--format", "json",
         ])
         .args(more)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("canoa runs");
     assert!(

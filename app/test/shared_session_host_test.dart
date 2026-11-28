@@ -71,7 +71,7 @@ shared = true
     final process = await Process.start(
       _hostBinary!,
       ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
-      environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'},
+      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final bridges = <WebPeerBridge>[];
@@ -100,7 +100,7 @@ shared = true
       }
 
       Future<ProcessResult> command(List<String> args) =>
-          Process.run(_hostBinary!, args, environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'});
+          Process.run(_hostBinary!, args, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'});
 
       // Each key is turned away until the person accepts it on the host, which notes it only once it has been turned away.
       for (final app in [one, two]) {

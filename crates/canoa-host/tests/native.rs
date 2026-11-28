@@ -43,7 +43,7 @@ impl Relay {
         let mut child = host_command()
             .arg(origin)
             .envs(env.iter().copied())
-            .env("COQUI_AGENTIC_PEER_HOME", home)
+            .env("AGENTIC_PEER_HOME", home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -483,7 +483,7 @@ fn start_runs_the_recorded_program_only_when_no_host_holds_the_home() {
             "--config",
         ])
         .arg(&config)
-        .env("COQUI_AGENTIC_PEER_HOME", &home)
+        .env("AGENTIC_PEER_HOME", &home)
         .env("CANOA_CONFIG", &config)
         .output()
         .expect("native install runs");
@@ -492,7 +492,7 @@ fn start_runs_the_recorded_program_only_when_no_host_holds_the_home() {
         host_command()
             .args(["native", "uninstall", "--name", &name, "--profile"])
             .arg(scratch.0.join("profile"))
-            .env("COQUI_AGENTIC_PEER_HOME", &home)
+            .env("AGENTIC_PEER_HOME", &home)
             .env("CANOA_CONFIG", &config)
             .output()
             .expect("native uninstall runs")
@@ -580,7 +580,7 @@ fn install_status_and_uninstall_leave_nothing_behind() {
             .args(args)
             .args(["--name", &name, "--profile"])
             .arg(&profile)
-            .env("COQUI_AGENTIC_PEER_HOME", &home)
+            .env("AGENTIC_PEER_HOME", &home)
             .env("CANOA_CONFIG", &config)
             .output()
             .expect("canoa native runs")
@@ -606,7 +606,7 @@ fn install_status_and_uninstall_leave_nothing_behind() {
         ])
         .arg(&profile)
         .args(["--extension-id", &"b".repeat(32)])
-        .env("COQUI_AGENTIC_PEER_HOME", &home)
+        .env("AGENTIC_PEER_HOME", &home)
         .env("CANOA_CONFIG", &config);
     let installed = installed.output().expect("canoa native install runs");
     let outcome = std::panic::catch_unwind(|| {
@@ -676,7 +676,7 @@ fn pairing_door(home: &Path) -> (Child, Value) {
             "--method",
             support::method().name(),
         ])
-        .env("COQUI_AGENTIC_PEER_HOME", home)
+        .env("AGENTIC_PEER_HOME", home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

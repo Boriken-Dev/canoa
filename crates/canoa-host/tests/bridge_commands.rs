@@ -27,7 +27,7 @@ fn canoa(home: &Path) -> Command {
     }
     let mut command = host_command();
     command
-        .env("COQUI_AGENTIC_PEER_HOME", home)
+        .env("AGENTIC_PEER_HOME", home)
         .env("COQUI_ACP_DESCRIPTORS", home.join("descriptors"))
         .env("CANOA_CONFIG", &config);
     command
@@ -343,7 +343,7 @@ fn mcp_config_names_this_program_this_home_and_the_peer() {
         serde_json::json!(["mcp-shim", "--peer", peer])
     );
     assert_eq!(
-        server["env"]["COQUI_AGENTIC_PEER_HOME"].as_str(),
+        server["env"]["AGENTIC_PEER_HOME"].as_str(),
         scratch.0.to_str()
     );
     let program = server["command"].as_str().expect("a command");
@@ -366,7 +366,7 @@ fn the_commands_keep_their_files_in_this_hosts_own_home_when_none_is_named() {
     let peer = format!("sha256:{}", "ef".repeat(32));
     let mut command = host_command();
     command
-        .env_remove("COQUI_AGENTIC_PEER_HOME")
+        .env_remove("AGENTIC_PEER_HOME")
         .env_remove("CANOA_CONFIG")
         .env("HOME", &person)
         .env("USERPROFILE", &person)
@@ -416,7 +416,7 @@ fn serve_program_paired_leaves_out_a_key_canoa_cfg_limits_to_entries() {
     let port = free_port();
     let mut command = canoa(&home);
     command
-        .env("COQUI_AGENTIC_PEER_HOME", &home)
+        .env("AGENTIC_PEER_HOME", &home)
         .args([
             "serve",
             "--program",
@@ -615,7 +615,7 @@ fn mcp_shim_looks_for_its_door_in_this_hosts_home() {
     }
     let mut command = host_command();
     command
-        .env_remove("COQUI_AGENTIC_PEER_HOME")
+        .env_remove("AGENTIC_PEER_HOME")
         .env("HOME", &person)
         .env("USERPROFILE", &person)
         .env("LOCALAPPDATA", scratch.0.join("elsewhere"))

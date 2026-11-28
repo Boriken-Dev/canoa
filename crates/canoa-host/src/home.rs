@@ -80,14 +80,14 @@ impl fmt::Display for LockError {
                 holder: Some(holder),
             } => write!(
                 f,
-                "{} (process {}) already hosts this home, {}: stop it, or give this one another COQUI_AGENTIC_PEER_HOME",
+                "{} (process {}) already hosts this home, {}: stop it, or give this one another AGENTIC_PEER_HOME",
                 holder.name,
                 holder.pid,
                 dir.display()
             ),
             Self::Held { dir, holder: None } => write!(
                 f,
-                "another host already hosts this home, {}: stop it, or give this one another COQUI_AGENTIC_PEER_HOME",
+                "another host already hosts this home, {}: stop it, or give this one another AGENTIC_PEER_HOME",
                 dir.display()
             ),
             Self::Io { dir, source } => {
@@ -128,7 +128,7 @@ impl Home {
         Self { dir: dir.into() }
     }
 
-    /// This user's home: `COQUI_AGENTIC_PEER_HOME`, else `.canoa` in the user's home folder (`%USERPROFILE%\.canoa`
+    /// This user's home: `AGENTIC_PEER_HOME`, else `.canoa` in the user's home folder (`%USERPROFILE%\.canoa`
     /// on Windows), never a folder named after the library that keeps the identity.
     ///
     /// # Errors

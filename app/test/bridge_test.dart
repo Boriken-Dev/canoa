@@ -57,7 +57,7 @@ void main() {
   Map<String, String> home() {
     final config = File('${dir.path}/empty.cfg');
     if (!config.existsSync()) config.writeAsStringSync('');
-    return {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home', 'CANOA_CONFIG': config.path};
+    return {'AGENTIC_PEER_HOME': '${dir.path}/home', 'CANOA_CONFIG': config.path};
   }
 
   Future<Process> run(List<String> args) async {

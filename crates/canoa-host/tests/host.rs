@@ -272,7 +272,7 @@ fn check_names_a_removed_key_and_what_replaced_it() {
     std::fs::write(&path, "[host]\naccount_store = \"file\"\n").expect("written");
     let checked = host_command()
         .args(["check", "--config", &path.to_string_lossy()])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("runs");
     assert_eq!(checked.status.code(), Some(2), "{checked:?}");
@@ -288,7 +288,7 @@ fn check_prints_entries_and_a_bad_configuration_exits_2() {
     let run = |args: &[&str]| {
         host_command()
             .args(args)
-            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .output()
             .expect("runs")
     };
@@ -668,7 +668,7 @@ fn a_home_with_an_identity_of_each_method_uses_the_one_named_last() {
     // Its host is running, so the method is changed only when forced.
     let theirs = host_command()
         .args(["id", "--force", "--method", other.name()])
-        .env("COQUI_AGENTIC_PEER_HOME", host.home())
+        .env("AGENTIC_PEER_HOME", host.home())
         .output()
         .expect("id runs");
     assert!(theirs.status.success(), "{theirs:?}");
@@ -679,7 +679,7 @@ fn a_home_with_an_identity_of_each_method_uses_the_one_named_last() {
     );
     let neither = host_command()
         .arg("id")
-        .env("COQUI_AGENTIC_PEER_HOME", host.home())
+        .env("AGENTIC_PEER_HOME", host.home())
         .output()
         .expect("id runs");
     // The home records the method named last, so a program naming none, as Canoa's app runs the host, gets that one.
@@ -704,7 +704,7 @@ fn a_fresh_home_serves_by_the_default_method() {
     let mut child = host_command()
         .args(["serve", "--config"])
         .arg(&config)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -1328,7 +1328,7 @@ fn check_accepts_a_title_on_an_agent_and_refuses_it_elsewhere_or_blank() {
     let run = || {
         host_command()
             .args(["check", "--config", &path.to_string_lossy()])
-            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .output()
             .expect("runs")
     };
@@ -1355,7 +1355,7 @@ fn an_entry_naming_a_usage_reader_nobody_offers_stops_the_host_and_says_which() 
             "--method",
             support::method().name(),
         ])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .output()
         .expect("runs");
     assert_eq!(output.status.code(), Some(1), "{output:?}");

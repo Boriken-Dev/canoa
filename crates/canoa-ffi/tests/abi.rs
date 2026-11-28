@@ -430,7 +430,7 @@ fn started_by_a_browser_it_is_the_relay_and_answers_native_messages() {
     let scratch = Scratch::new();
     let mut relay = Command::new(child_entry())
         .arg("chrome-extension://lpppofcphpjkedfnpbpabhmiamaicaed/")
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

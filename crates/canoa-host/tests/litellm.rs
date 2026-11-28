@@ -90,7 +90,7 @@ impl Fixture {
             .args(args)
             .arg("--config")
             .arg(&self.config)
-            .env("COQUI_AGENTIC_PEER_HOME", self.scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", self.scratch.0.join("home"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

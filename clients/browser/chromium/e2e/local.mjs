@@ -4,7 +4,7 @@
 //   CANOA_E2E_BROWSER=path/to/msedge.exe CANOA_E2E_HOST=path/to/canoa CANOA_E2E_AGENT=path/to/stdio_agent
 //     [CANOA_E2E_NATIVE_BROWSER=edge|chrome|chromium] node e2e/local.mjs
 //
-// The browser gets a throwaway profile, and `COQUI_AGENTIC_PEER_HOME` names a home of the run's own, which its native host
+// The browser gets a throwaway profile, and `AGENTIC_PEER_HOME` names a home of the run's own, which its native host
 // inherits. Registering uses the user's registry keys (Windows) for `dev.boriken.canoa`: a run refuses to start when that is
 // already registered, so a person's own registration is never replaced. Needs `npm install` in e2e/, for the ws package.
 import assert from "node:assert/strict";
@@ -79,7 +79,7 @@ mkdirSync(path.join(unpacked, "ui"));
 writeFileSync(path.join(unpacked, "ui", "own.html"), '<!doctype html><title>own</title><script src="../acp-page.js"></script><script src="../acp-content.js"></script><p>own</p>');
 
 // The folders the host makes for sessions of the extension's own pages go in the run's own Documents.
-const env = { ...process.env, COQUI_AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: path.join(work, "documents") };
+const env = { ...process.env, AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: path.join(work, "documents") };
 
 // Two descriptor folders, each naming an agent that is really listening on loopback: the host reads the first, the native host the
 // browser starts (and anything it starts) reads the second, so a result says which of them answered.

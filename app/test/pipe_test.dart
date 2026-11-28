@@ -80,7 +80,7 @@ listen = ${jsonEncode(claudeListen)}
       _hostBinary!,
       ['serve', '--config', config.path],
       environment: {
-        'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home',
+        'AGENTIC_PEER_HOME': '${dir.path}/home',
         'STANDIN_RECORD': '${dir.path}/record.jsonl',
         'STANDIN_ENV': 'CLAUDE_CODE_PROMPT_CACHE_TTL',
       },
@@ -106,7 +106,7 @@ listen = ${jsonEncode(claudeListen)}
   }
 
   Future<ProcessResult> command(List<String> args) =>
-      Process.run(_hostBinary!, args, environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'});
+      Process.run(_hostBinary!, args, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'});
 
   Future<void> stop() async {
     process.kill();

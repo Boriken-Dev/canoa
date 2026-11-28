@@ -166,7 +166,7 @@ async function forTransport(transport) {
   const descriptors = path.join(work, "agents");
   mkdirSync(descriptors);
   unpack(unpacked);
-  const env = { ...process.env, COQUI_ACP_DESCRIPTORS: descriptors, COQUI_AGENTIC_PEER_HOME: path.join(work, "bridge-home") };
+  const env = { ...process.env, COQUI_ACP_DESCRIPTORS: descriptors, AGENTIC_PEER_HOME: path.join(work, "bridge-home") };
   const edge = new Browser(path.join(work, "profile"), unpacked, env);
   const bridges = [];
   const clients = [];
@@ -348,7 +348,7 @@ async function forTransport(transport) {
       assert.deepEqual((await fromPermissions((options) => ask(options, { type: "canoa.grants.list" }))).grants, []);
     });
 
-    const doorFile = path.join(env.COQUI_AGENTIC_PEER_HOME, "offers", `standing-${browserPeer.slice("sha256:".length)}.json`);
+    const doorFile = path.join(env.AGENTIC_PEER_HOME, "offers", `standing-${browserPeer.slice("sha256:".length)}.json`);
     let clientA;
     let tabId;
     await check(`${transport}: the client started from the printed entry sees only the asking tool, and calling another is refused`, async () => {

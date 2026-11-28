@@ -220,7 +220,7 @@ fn refused_with(user: &str, extra: &[String]) -> (Option<i32>, bool) {
         .arg(&dir)
         .args(["--portal-user", &uid])
         .args(extra)
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .env("USER", user)
         .stdin(Stdio::null())
         .output()
@@ -258,7 +258,7 @@ fn a_portal_user_that_is_not_an_account_is_a_usage_error_and_binds_nothing() {
         .args(["--portal"])
         .arg(scratch.0.join("run"))
         .args(["--portal-user", "canoa-no-such-account"])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::null())
         .output()
         .expect("runs");

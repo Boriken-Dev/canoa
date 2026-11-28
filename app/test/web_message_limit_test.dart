@@ -47,7 +47,7 @@ program = ${jsonEncode(exampleBinary('stdio_agent'))}
     final process = await Process.start(
       _hostBinary!,
       ['serve', '--config', '${dir.path}/canoa.cfg'],
-      environment: {'COQUI_AGENTIC_PEER_HOME': home},
+      environment: {'AGENTIC_PEER_HOME': home},
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final lines = process.stdout.transform(utf8.decoder).transform(const LineSplitter());
@@ -61,7 +61,7 @@ program = ${jsonEncode(exampleBinary('stdio_agent'))}
     );
     // The first attempt of an unpaired key is turned away and waits for the person to accept it on the host.
     await host.connect(browser).then<void>((client) => client.close(), onError: (Object _) {});
-    final accepted = await Process.run(_hostBinary!, ['accept', await browser.localId(host.method)], environment: {'COQUI_AGENTIC_PEER_HOME': home});
+    final accepted = await Process.run(_hostBinary!, ['accept', await browser.localId(host.method)], environment: {'AGENTIC_PEER_HOME': home});
     if (accepted.exitCode != 0) throw StateError('accept failed: ${accepted.stderr}');
     return host;
   }

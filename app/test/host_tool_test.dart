@@ -68,7 +68,7 @@ void main() {
   WebPeerBridge? browser;
 
   Future<ProcessResult> command(List<String> args) =>
-      Process.run(_hostBinary!, args, environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'});
+      Process.run(_hostBinary!, args, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'});
 
   setUpAll(() async {
     if (skip != null) return;
@@ -80,7 +80,7 @@ void main() {
     final started = await Process.start(
       _hostBinary!,
       ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
-      environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'},
+      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
     );
     host = started;
     started.stderr.transform(utf8.decoder).listen(stderr.write);

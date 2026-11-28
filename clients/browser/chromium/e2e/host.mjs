@@ -8,7 +8,7 @@
 // CANOA_E2E_METHOD is the method the host proves by, which the person names adding its entry: `noise` unless set.
 //
 // The entry must echo a prompt as `echo: TEXT`, as canoa's stdio_agent example does. With CANOA_E2E_ACCEPT the key is
-// paired by `canoa accept`, under this environment's COQUI_AGENTIC_PEER_HOME; without it the run waits up to five minutes
+// paired by `canoa accept`, under this environment's AGENTIC_PEER_HOME; without it the run waits up to five minutes
 // for a person to pair it in Canoa's Hosting dialog, comparing the id this prints.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";

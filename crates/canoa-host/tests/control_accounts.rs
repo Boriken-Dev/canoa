@@ -567,7 +567,7 @@ fn the_list_reads_canoa_cfg_again_so_an_account_the_command_line_added_shows() {
             "--config",
         ])
         .arg(host.scratch.0.join("canoa.cfg"))
-        .env("COQUI_AGENTIC_PEER_HOME", host.scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", host.scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

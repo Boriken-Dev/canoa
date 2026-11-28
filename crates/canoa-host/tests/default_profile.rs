@@ -316,7 +316,7 @@ harness = \"claude\"
                 "--config",
                 &path.to_string_lossy(),
             ])
-            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .output()
             .expect("runs");
         assert!(checked.status.success(), "{checked:?}");

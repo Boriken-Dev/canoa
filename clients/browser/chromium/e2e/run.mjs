@@ -215,7 +215,7 @@ async function freeForBoth() {
 
 let exitCode = 1;
 let nativeInstalled = false;
-const nativeEnv = () => ({ ...process.env, COQUI_AGENTIC_PEER_HOME: path.join(work, "canoa-home") });
+const nativeEnv = () => ({ ...process.env, AGENTIC_PEER_HOME: path.join(work, "canoa-home") });
 const bridges = [];
 const watchdog = setTimeout(() => {
   console.log(`FAILED: the run took too long, at: ${lastCall()}`);
@@ -494,7 +494,7 @@ try {
       const transport = flags ?? ["--tls-short-lived", "--webtransport-port", String(port)];
       const child = spawn(bridge, ["serve", "--program", "--listen", `127.0.0.1:${port}`, "--identity", key, "--allow", browserPeer, ...transport, ...extra,
         "--advertise", label, "--", process.execPath, ...program],
-      { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, COQUI_ACP_DESCRIPTORS: descriptors, COQUI_AGENTIC_PEER_HOME: path.join(work, "bridge-home") } });
+      { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, COQUI_ACP_DESCRIPTORS: descriptors, AGENTIC_PEER_HOME: path.join(work, "bridge-home") } });
       let said = "";
       child.stderr.on("data", (chunk) => {
         said += chunk;

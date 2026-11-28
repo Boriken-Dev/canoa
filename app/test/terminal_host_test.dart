@@ -62,7 +62,7 @@ void main() {
 listen = "127.0.0.1:${await freeLoopbackPort()}"
 grants = { ${jsonEncode(browserId)} = ["terminal", "folders"] }
 ''');
-    final environment = {'HOME': home, 'USERPROFILE': home, 'COQUI_AGENTIC_PEER_HOME': '$root/peers'};
+    final environment = {'HOME': home, 'USERPROFILE': home, 'AGENTIC_PEER_HOME': '$root/peers'};
     host = await Process.start(_hostBinary!, ['serve', '--config', config.path, '--method', method.id], environment: environment);
     host.stderr.transform(utf8.decoder).listen(stderr.write);
     final urls = <String, String>{};

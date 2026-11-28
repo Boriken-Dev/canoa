@@ -185,7 +185,7 @@ A site names no directories of its own: `additionalDirectories` is removed from 
 | `CANOA_OFFICE_JS` | at build time: `bundled` carries Office.js from the deps mirror, `cdn` has the add-in's pages name Microsoft's address and carries nothing | `bundled` |
 | `CANOA_DEPS` | at build time, `bundled`: the absolute path of a checkout of the deps branch, whose `cdn/office-js/` holds the OfficeDev/office-js tree `tools/office_js.json` pins | none; the build stops, naming this and `CANOA_OFFICE_JS=cdn` |
 | `CANOA_OFFICE_JS_DIR` | at build time, `bundled`: the absolute folder holding the office-js tree (`dist/`, `LICENSE.md`), in place of the deps checkout's `cdn/office-js` | none |
-| `COQUI_AGENTIC_PEER_HOME` | the directory of the identities (`identity` for WebCrypto, `identity-noise` for Noise) and trust store (`peers/`) | `.canoa` in the user's home folder (`%USERPROFILE%\.canoa` on Windows); no folder named after the peer library is made. canoa.cfg's place is unchanged and separate |
+| `AGENTIC_PEER_HOME` | the directory of the identities (`identity` for WebCrypto, `identity-noise` for Noise) and trust store (`peers/`) | `.canoa` in the user's home folder (`%USERPROFILE%\.canoa` on Windows); no folder named after the peer library is made. canoa.cfg's place is unchanged and separate |
 | `XDG_DOCUMENTS_DIR` | the Documents folder a webpage session's scratch folder is made in (absolute, or from `$HOME`), on any system | the system's: the Documents known folder on Windows, `user-dirs.dirs` then `~/Documents` on Linux, `~/Documents` on macOS |
 | `NO_COLOR` | no colour in the log | colour on a terminal |
 

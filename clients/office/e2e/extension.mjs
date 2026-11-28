@@ -185,7 +185,7 @@ delete manifest.side_panel;
 manifest.host_permissions = ['http://localhost/*'];
 writeFileSync(path.join(unpacked, 'manifest.json'), JSON.stringify(manifest));
 
-const env = { ...process.env, COQUI_AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: documents };
+const env = { ...process.env, AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: documents };
 const runHost = (args) => execFileSync(canoa, args, { encoding: 'utf8', env });
 const serveArgs = ['serve', '--config', config, '--method', 'noise'];
 

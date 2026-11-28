@@ -112,7 +112,7 @@ ${Platform.isWindows ? _sharedEntry(dir) : ''}
       _hostBinary!,
       ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
       // The Documents folder a webpage's sessions get their folders in, as this test's own.
-      environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
+      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final lines = process.stdout.transform(utf8.decoder).transform(const LineSplitter());
@@ -131,7 +131,7 @@ ${Platform.isWindows ? _sharedEntry(dir) : ''}
   Future<ProcessResult> command(List<String> args) => Process.run(
     _hostBinary!,
     args,
-    environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'},
+    environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
   );
 
   Future<void> stop() async {
@@ -422,7 +422,7 @@ void main() {
 program = ${jsonEncode(HostUnderTest._example('stdio_agent', library: false))}
 ''');
       supervisor = HostSupervisor(
-        ProcessHostTool(_hostBinary!, environment: {'COQUI_AGENTIC_PEER_HOME': '${dir.path}/home'}),
+        ProcessHostTool(_hostBinary!, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'}),
         firstPause: const Duration(milliseconds: 200),
         // The host's last words on standard error are awaited for as long as a loaded machine takes to deliver them.
         errorDrain: const Duration(minutes: 2),

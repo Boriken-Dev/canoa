@@ -333,7 +333,7 @@ mod office_login_tests {
             "CANOA_CONFIG",
             "CANOA_INSTALLED_DIR",
             "CANOA_LOG",
-            "COQUI_AGENTIC_PEER_HOME",
+            "AGENTIC_PEER_HOME",
             "NO_COLOR",
         ] {
             assert!(

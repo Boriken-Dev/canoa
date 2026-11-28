@@ -69,7 +69,7 @@ final class _Host {
   Map<String, String> get _environment => {
     'HOME': home,
     'USERPROFILE': home,
-    'COQUI_AGENTIC_PEER_HOME': '${dir.path}/peers',
+    'AGENTIC_PEER_HOME': '${dir.path}/peers',
   };
 
   Future<void> start() async {

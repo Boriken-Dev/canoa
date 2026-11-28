@@ -333,7 +333,7 @@ impl Host {
             .args(args)
             .args(["--method", method().name()])
             .envs(env.iter().map(|(name, value)| (name, value)))
-            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .env("CANOA_LOG", "debug")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -434,7 +434,7 @@ impl Host {
         Command::new(host_binary())
             .args(args)
             .args(if takes_method { &named[..] } else { &[] })
-            .env("COQUI_AGENTIC_PEER_HOME", self.home())
+            .env("AGENTIC_PEER_HOME", self.home())
             .output()
             .expect("the command runs")
     }

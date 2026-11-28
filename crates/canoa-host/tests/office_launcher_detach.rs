@@ -64,7 +64,7 @@ fn detach_ends_at_once_and_the_launcher_it_started_holds_the_address_and_logs() 
             "--config",
         ])
         .arg(&config)
-        .env("COQUI_AGENTIC_PEER_HOME", &home)
+        .env("AGENTIC_PEER_HOME", &home)
         .env_remove("CANOA_CONFIG")
         .stdin(Stdio::null())
         .stdout(File::create(&said_to).expect("a file"))
@@ -130,7 +130,7 @@ fn detach_refuses_a_config_with_no_address_to_hold_and_starts_nothing() {
     let output = Command::new(env!("CARGO_BIN_EXE_canoa"))
         .args(["office-launcher", "--detach", "--config"])
         .arg(&config)
-        .env("COQUI_AGENTIC_PEER_HOME", &home)
+        .env("AGENTIC_PEER_HOME", &home)
         .stdin(Stdio::null())
         .output()
         .expect("canoa runs");

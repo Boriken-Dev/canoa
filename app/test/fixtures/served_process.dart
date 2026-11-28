@@ -46,7 +46,7 @@ final class ServedProcess {
   Map<String, String> get _environment => {
     'HOME': home,
     'USERPROFILE': home,
-    'COQUI_AGENTIC_PEER_HOME': state,
+    'AGENTIC_PEER_HOME': state,
     ...environment,
   };
 

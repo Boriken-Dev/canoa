@@ -144,7 +144,7 @@ impl Fixture {
             .args(args)
             .arg("--config")
             .arg(&self.config)
-            .env("COQUI_AGENTIC_PEER_HOME", self.home())
+            .env("AGENTIC_PEER_HOME", self.home())
             .env("CLAUDE_CONFIG_DIR", self.claude_home())
             .env("CODEX_HOME", self.codex_home())
             .stdin(Stdio::piped())
@@ -1098,7 +1098,7 @@ fn a_rotated_login_is_stored_and_a_deleted_one_marks_the_account_for_a_sign_in()
         let out = host_command()
             .args(["accounts", "list", "--format", "json", "--config"])
             .arg(&cfg)
-            .env("COQUI_AGENTIC_PEER_HOME", host.home())
+            .env("AGENTIC_PEER_HOME", host.home())
             .output()
             .expect("canoa runs");
         serde_json::from_str(text(&out.stdout).lines().next().expect("an account")).expect("JSON")
@@ -1206,7 +1206,7 @@ fn a_canary_credential_is_in_no_configuration_log_argument_or_message() {
     let listed = host_command()
         .args(["accounts", "list", "--config"])
         .arg(&cfg)
-        .env("COQUI_AGENTIC_PEER_HOME", host.home())
+        .env("AGENTIC_PEER_HOME", host.home())
         .output()
         .expect("runs");
     let record = std::fs::read_to_string(&record).expect("the stand-in's record");
@@ -1282,7 +1282,7 @@ fn a_credential_written_in_canoa_cfg_is_refused_naming_its_key() {
     let served = host_command()
         .args(["serve", "--config"])
         .arg(&fixture.config)
-        .env("COQUI_AGENTIC_PEER_HOME", fixture.home())
+        .env("AGENTIC_PEER_HOME", fixture.home())
         .stdin(Stdio::null())
         .output()
         .expect("canoa runs");

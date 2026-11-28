@@ -27,7 +27,7 @@ writeFileSync(path.join(work, "canoa.cfg"), [
   "[host.web]", 'dir = "site"', 'listen = "127.0.0.1:0"', "",
 ].join("\n"));
 
-const env = { ...process.env, COQUI_AGENTIC_PEER_HOME: path.join(work, "home"), CANOA_LOG: "info" };
+const env = { ...process.env, AGENTIC_PEER_HOME: path.join(work, "home"), CANOA_LOG: "info" };
 const host = spawn(hostProgram, ["serve", "--config", path.join(work, "canoa.cfg"), "--until-stdin-closes"],
   { env, stdio: ["pipe", "pipe", "inherit"] });
 const said = readline.createInterface({ input: host.stdout })[Symbol.asyncIterator]();

@@ -610,7 +610,7 @@ no other program to install or start. Agents stay child processes of the host.
   is shown, and not retried until the person asks.
 - `local_host = false` under `[desktop]` in {{ config_file }}, or starting the app with `--no-local-host`, leaves it off. Hosting
   says so; the keys can still be managed, and sessions on other hosts work as before.
-- **One host on a home.** The app's host and a `{{ program }} serve` on the same `COQUI_AGENTIC_PEER_HOME` never run together: the
+- **One host on a home.** The app's host and a `{{ program }} serve` on the same `AGENTIC_PEER_HOME` never run together: the
   second says which is running (`{{ program }} (process 12) already hosts this home`, or `{{ executable }} ...`) and does not start. The app
   shows it in Hosting and tries again only when asked, so the two never take turns. A lock in the home decides, which a
   holder gives up however it ends.
@@ -629,7 +629,7 @@ a program to pair with.
 ## Pairing
 
 The host proves itself and its clients by the method of this host's identity, Noise or WebCrypto, kept with its trust store
-in `{{ home_dir }}` in the user's home folder (`%USERPROFILE%\{{ home_dir }}` on Windows; `COQUI_AGENTIC_PEER_HOME` names another). `{{ program }} serve --program --paired` reads the
+in `{{ home_dir }}` in the user's home folder (`%USERPROFILE%\{{ home_dir }}` on Windows; `AGENTIC_PEER_HOME` names another). `{{ program }} serve --program --paired` reads the
 same layout. A home keeps each method's identity in a file of its own:
 a home paired before Noise keeps its WebCrypto identity and its paired keys, and `--method` names one when a home has
 both. A key is of one method, and a client of the other is refused, which the host's log says. The home records the
