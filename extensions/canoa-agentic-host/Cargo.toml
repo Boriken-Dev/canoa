@@ -38,6 +38,7 @@ std_instead_of_alloc = "warn"
 alloc_instead_of_core = "warn"
 
 [dev-dependencies]
+guatiao.workspace = true
 guatiao-serde.workspace = true
 serde_json.workspace = true
 cabuya.workspace = true

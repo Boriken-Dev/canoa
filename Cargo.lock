@@ -1183,6 +1183,7 @@ dependencies = [
  "cabuya",
  "canoa",
  "coqui-acp-api",
+ "guatiao",
  "guatiao-serde",
  "serde_json",
 ]
