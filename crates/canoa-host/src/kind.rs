@@ -822,17 +822,20 @@ impl Harness {
         }
     }
 
-    /// Starts the processes a connection of this entry that runs on no account and no profile takes, so that its first session
-    /// finds one ready: through `spawner` where the entry runs in an environment (named `environment`), else on this computer.
-    /// `identity` is what a connection gives the program to say who the session is. Does nothing for an entry that keeps none
-    /// ahead (`warm_ahead` 0).
+    /// Starts the processes a connection of this entry takes when it runs on the program's own login (the automatic `local`
+    /// account, or none) and no profile, so that its first session finds one ready: through `spawner` where the entry runs in an
+    /// environment (named `environment`), else on this computer. `identity` is what a connection gives the program to say who
+    /// the session is. Does nothing for an entry that keeps none ahead (`warm_ahead` 0), and for one whose first account is
+    /// another, which changes how the program starts.
     pub(crate) fn prewarm(
         &self,
         cwd: &str,
         identity: &[(String, String)],
         placed: Option<(&str, Object<dyn ProcessSpawner>)>,
     ) -> Result<(), coqui_acp_api::guatiao::library::ProviderError> {
-        if !self.warms() {
+        // An account other than the program's own login changes how its process starts (its variables, its files), which a
+        // process started with none does not match.
+        if !self.warms() || !self.runs_on_local(&[]) {
             return Ok(());
         }
         let started = self.connection_as(
