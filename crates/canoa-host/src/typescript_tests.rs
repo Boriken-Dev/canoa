@@ -1,8 +1,14 @@
 use std::path::{Path, PathBuf};
 
 use coqui_acp_api::guatiao::{List, Map};
+use guatiao_bridge::Engine as _;
+use guatiao_source_js::JsEngine;
 
-use super::{locate, prepare, strip};
+use super::{locate, strip};
+
+fn prepare(config: &Map, home: &Path) -> Result<Option<Map>, String> {
+    super::prepare(config, home, &JsEngine::MANIFESTS)
+}
 
 /// A folder of this test's own, removed when the test ends.
 struct Folder(PathBuf);

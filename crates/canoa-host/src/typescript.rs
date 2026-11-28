@@ -15,9 +15,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use coqui_acp_api::guatiao::{List, Map};
-use guatiao_bridge::manifest::{self, Found};
-use guatiao_bridge::{Engine as _, text_list};
-use guatiao_source_js::JsEngine;
+use guatiao_bridge::manifest::{self, Found, ManifestFormat};
+use guatiao_bridge::text_list;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Declaration, Decorator, FormalParameter, ImportOrExportKind, Statement, TSEnumDeclaration,
@@ -419,7 +418,11 @@ fn common_ancestor(paths: &[PathBuf]) -> PathBuf {
 /// # Errors
 ///
 /// A copy that could not be written, or a `dirs` or `manifests` that is not a list of text.
-pub(crate) fn prepare(config: &Map, home: &Path) -> Result<Option<Map>, String> {
+pub(crate) fn prepare(
+    config: &Map,
+    home: &Path,
+    format: &ManifestFormat,
+) -> Result<Option<Map>, String> {
     let paths = |key| -> Result<Vec<PathBuf>, String> {
         Ok(text_list(config, key)
             .map_err(|error| error.to_string())?
@@ -427,7 +430,7 @@ pub(crate) fn prepare(config: &Map, home: &Path) -> Result<Option<Map>, String> 
             .map(PathBuf::from)
             .collect())
     };
-    let found = manifest::find(&JsEngine::MANIFESTS, &paths("dirs")?, &paths("manifests")?);
+    let found = manifest::find(format, &paths("dirs")?, &paths("manifests")?);
     let mut manifests = Vec::new();
     let mut any = false;
     for each in &found {

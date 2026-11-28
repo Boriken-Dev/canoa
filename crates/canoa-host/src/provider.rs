@@ -14,6 +14,7 @@ use coqui_acp::lines;
 use coqui_acp_provider::guatiao::library::{ImportSearch, Registry};
 use coqui_acp_provider::guatiao::{Alloc, Map, Value};
 use coqui_acp_provider::{AcpFacade, AgentProvider, Settings as FacadeSettings};
+use guatiao_bridge::manifest::ManifestFormat;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Origin, Settings};
@@ -261,15 +262,21 @@ fn serve_on(
 /// What adds the source of JavaScript libraries to a registry, with the source's settings (`dirs`, `kinds`, `limits`).
 pub type AddJs = fn(&mut Registry, &Map) -> Result<(), String>;
 
+/// What adds the source, and the manifest format its libraries are written in (which the host reads to strip a library's TypeScript).
+struct Js {
+    add: AddJs,
+    manifests: ManifestFormat,
+}
+
 /// Process-wide hook registering the bundled QuickJS runtime factory linked into the host binary (not into Guatiao libraries).
-static JS: std::sync::OnceLock<AddJs> = std::sync::OnceLock::new();
+static JS: std::sync::OnceLock<Js> = std::sync::OnceLock::new();
 
 /// Gives the host the source of JavaScript libraries that the program running it carries (QuickJS, built in), so `source =
 /// "bundled:js"` and the script providers that ship in the host work. A program that carries none leaves them unoffered. Call it
 /// once, as the program starts, with [`bundle_js!`](crate::bundle_js): the engine is linked into that program and not into this
 /// library, so a Guatiao library of its own that uses this crate does not export the engine's symbols beside its own.
-pub fn bundle_js(add: AddJs) {
-    let _ = JS.set(add);
+pub fn bundle_js(add: AddJs, manifests: ManifestFormat) {
+    let _ = JS.set(Js { add, manifests });
 }
 
 /// Gives the host the JavaScript source this program carries: the program depends on `guatiao-source-js`, `guatiao-bridge` and
@@ -277,17 +284,21 @@ pub fn bundle_js(add: AddJs) {
 #[macro_export]
 macro_rules! bundle_js {
     () => {
-        $crate::provider::bundle_js(|registry, config| {
-            let source = ::guatiao_bridge::BridgeSource::<::guatiao_source_js::JsEngine>::pinned(
-                config,
-                "guatiao-source-js",
-            )
-            .map_err(|error| error.to_string())?
-            .with_mechanism(::std::sync::Arc::new(::guatiao_libffi::Libffi));
-            registry
-                .add_source($crate::provider::BUNDLED_JS, source)
-                .map_err(|error| error.to_string())
-        })
+        $crate::provider::bundle_js(
+            |registry, config| {
+                let source =
+                    ::guatiao_bridge::BridgeSource::<::guatiao_source_js::JsEngine>::pinned(
+                        config,
+                        "guatiao-source-js",
+                    )
+                    .map_err(|error| error.to_string())?
+                    .with_mechanism(::std::sync::Arc::new(::guatiao_libffi::Libffi));
+                registry
+                    .add_source($crate::provider::BUNDLED_JS, source)
+                    .map_err(|error| error.to_string())
+            },
+            <::guatiao_source_js::JsEngine as ::guatiao_bridge::Engine>::MANIFESTS,
+        )
     };
 }
 
@@ -304,25 +315,29 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
     // A test of this library carries the engine itself.
     #[cfg(test)]
     JS.get_or_init(|| {
-        |registry, config| {
-            let source = guatiao_bridge::BridgeSource::<guatiao_source_js::JsEngine>::pinned(
-                config,
-                "guatiao-source-js",
-            )
-            .map_err(|error| error.to_string())?
-            .with_mechanism(Arc::new(guatiao_libffi::Libffi));
-            registry
-                .add_source(BUNDLED_JS, source)
-                .map_err(|error| error.to_string())
+        use guatiao_bridge::Engine as _;
+        Js {
+            add: |registry, config| {
+                let source = guatiao_bridge::BridgeSource::<guatiao_source_js::JsEngine>::pinned(
+                    config,
+                    "guatiao-source-js",
+                )
+                .map_err(|error| error.to_string())?
+                .with_mechanism(Arc::new(guatiao_libffi::Libffi));
+                registry
+                    .add_source(BUNDLED_JS, source)
+                    .map_err(|error| error.to_string())
+            },
+            manifests: guatiao_source_js::JsEngine::MANIFESTS,
         }
     });
-    let add = JS.get().ok_or_else(|| {
+    let js = JS.get().ok_or_else(|| {
         ProviderError::Source("this program carries no JavaScript source".to_owned())
     })?;
     // QuickJS runs JavaScript: a library with TypeScript files is read from a copy with their types stripped.
-    let prepared = crate::typescript::prepare(config, &crate::scripts::root())
+    let prepared = crate::typescript::prepare(config, &crate::scripts::root(), &js.manifests)
         .map_err(ProviderError::Source)?;
-    add(registry, prepared.as_ref().unwrap_or(config)).map_err(ProviderError::Source)?;
+    (js.add)(registry, prepared.as_ref().unwrap_or(config)).map_err(ProviderError::Source)?;
     for refused in registry.refresh().refused {
         tracing::warn!(
             library = refused.id.as_deref().unwrap_or("?"),
