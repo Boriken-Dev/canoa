@@ -107,12 +107,34 @@ impl Cli {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
+        let items: Vec<std::ffi::OsString> = items.into_iter().map(Into::into).collect();
+        // Building and walking this many nested commands takes more than a debug build's 1 MiB main-thread stack on Windows, so
+        // the parse runs on a thread that has room; a thread that cannot start parses here.
+        let on_thread = std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("canoa-args".to_owned())
+                .stack_size(PARSE_STACK)
+                .spawn_scoped(scope, || Self::parse_here(items.clone()))
+                .ok()
+                .map(|thread| thread.join())
+        });
+        match on_thread {
+            Some(Ok(parsed)) => parsed,
+            Some(Err(panic)) => std::panic::resume_unwind(panic),
+            None => Self::parse_here(items),
+        }
+    }
+
+    fn parse_here(items: Vec<std::ffi::OsString>) -> Result<Self, clap::Error> {
         let mut command = Self::command();
         let mut matches = command.try_get_matches_from_mut(items)?;
         <Self as clap::FromArgMatches>::from_arg_matches_mut(&mut matches)
             .map_err(|error| error.format(&mut command))
     }
 }
+
+/// The stack of the thread that parses the command line.
+const PARSE_STACK: usize = 16 * 1024 * 1024;
 
 /// Serves stdio ACP agents and Guatiao agent providers from canoa.cfg to paired keys, on loopback.
 #[derive(Debug, Parser)]

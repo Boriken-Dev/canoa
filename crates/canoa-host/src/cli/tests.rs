@@ -400,3 +400,15 @@ fn agent_takes_the_access_every_agent_takes_the_same_way_and_any_id() {
         );
     }
 }
+
+#[test]
+fn the_command_line_parses_from_a_thread_with_a_small_stack() {
+    // A debug build's parse needs more than the 1 MiB a Windows main thread has; it must not depend on the caller's stack.
+    let parsed = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| Cli::try_parse_from(["canoa", "peers"]).is_ok())
+        .expect("a thread starts")
+        .join()
+        .expect("the parse does not overflow");
+    assert!(parsed);
+}
