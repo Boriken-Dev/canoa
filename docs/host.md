@@ -339,8 +339,11 @@ conversation, and it is started with what fixes a process when it starts (the pr
 variables, and for Claude Code the folder, model, plugins and MCP servers), so a session that asks for something else starts its
 own as before. When the host starts serving it starts the first process of each entry that has no profiles, in the entry's first
 `working_roots` folder, or in your home folder when it names none (an entry that runs in an environment and names no root is left
-to its first session). A process is taken only by a session that opens in that folder on no account of its own, so a session
-that opens elsewhere, or on an account, starts its process as before.
+to its first session). A process is taken only by a session that opens in that folder (Codex's, in any folder) on the program's own login, the
+automatic `local` account, so a session that opens elsewhere, or on another account, starts its process as before. For Claude
+Code a chat also has to ask for the cache lifetime the process was started with, the agent's default: the app asks for a long one
+unless the entry names `cache_lifetime`, so an entry that wants its first Claude Code chat on a warm process sets
+`cache_lifetime = "default"`.
 
 ```toml
 [host.warm]
