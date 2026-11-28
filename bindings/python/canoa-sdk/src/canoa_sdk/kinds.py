@@ -887,6 +887,54 @@ class HistoryStore(KindProtocol, Protocol, kind="history_store", floor_hash=3516
         ...
 
 
+class InstanceController(KindProtocol, Protocol, kind="instance_controller", floor_hash=1029179865):
+    """How the portal runs one person's host. One instance is one configuration of one provider.
+
+    Every method is required; a provider with nothing to answer says `UNSUPPORTED`. The portal calls a method for one person at a
+    time, with names its own sign-in checked, and ends a call that takes too long. Every slot takes `&self`.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What it is and does. The same on every call, and nothing is run."""
+        ...
+
+    @required
+    @fallible
+    def start(self, request: Ref) -> ValueAnswer:
+        """Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
+        keeps the person's storage.
+        """
+        ...
+
+    @required
+    @fallible
+    def stop(self, request: Ref) -> None:
+        """Ends the person's instance, and ends well when there is none. Never removes storage."""
+        ...
+
+    @required
+    @fallible
+    def status(self, request: Ref) -> ValueAnswer:
+        """The state of the person's instance."""
+        ...
+
+    @required
+    @fallible
+    def list(self) -> ValueAnswer:
+        """Every instance the controller made, running or not."""
+        ...
+
+    @required
+    @fallible
+    def remove_storage(self, request: Ref) -> None:
+        """Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
+        takes as done.
+        """
+        ...
+
+
 class ModelStore(KindProtocol, Protocol, kind="model_store", floor_hash=2161844408):
     """The models of a Store type, and what the person does with each.
 
@@ -1660,4 +1708,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=883587
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "Environment", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "Environment", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
