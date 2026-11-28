@@ -289,8 +289,8 @@ void main() {
               '1.0.0',
               bytes: 24 * 1024 * 1024,
               downloads: [
-                {'url': 'https://example.test/one-1.0.0.bin', 'bytes': 24 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'ab' * 32}},
-                {'url': 'https://example.test/extra.bin', 'check': {'kind': 'unverified', 'why': 'the publisher lists no checksum for it'}},
+                {'uri': 'https://example.test/one-1.0.0.bin', 'bytes': 24 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'ab' * 32}},
+                {'uri': 'https://example.test/extra.bin', 'check': {'kind': 'unverified', 'why': 'the publisher lists no checksum for it'}},
               ],
               steps: ['unpack one-1.0.0.bin into the program\'s folder'],
               changes: [

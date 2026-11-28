@@ -201,7 +201,7 @@ void main() {
         latest: '3.13.1',
         plan: {
           'install': planOf('install', '3.13.1', bytes: 40 * 1024 * 1024, downloads: [
-            {'url': 'https://example.invalid/cpython-3.13.1.tar.gz', 'bytes': 40 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'c0' * 32}},
+            {'uri': 'https://example.invalid/cpython-3.13.1.tar.gz', 'bytes': 40 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'c0' * 32}},
           ]),
         },
       ),
