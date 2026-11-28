@@ -304,6 +304,11 @@ pub(crate) const TABLES: &[Table] = &[
         fields: &[("max_per_repository", Int), ("git_seconds", Int)],
     },
     Table {
+        path: &["host", "warm"],
+        shape: Shape::Flat,
+        fields: &[("ahead", Int), ("idle", Int)],
+    },
+    Table {
         path: &["host", "history"],
         shape: Shape::Flat,
         fields: &[

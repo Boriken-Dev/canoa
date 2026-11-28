@@ -271,6 +271,7 @@ pub(super) struct RawHost {
     pub(super) history: Option<RawHistory>,
     pub(super) worktrees: Option<RawWorktrees>,
     pub(super) usage: Option<RawHostUsage>,
+    pub(super) warm: Option<RawWarm>,
     pub(super) store: Option<RawStore>,
     pub(super) content: Option<RawContent>,
     /// `[host.disabled]`: provider ids by kind name that are not offered or run.
@@ -1203,4 +1204,12 @@ pub(super) fn openers_of(
         });
     }
     Ok(Some(out))
+}
+
+/// `[host.warm]`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawWarm {
+    pub(super) ahead: Option<usize>,
+    pub(super) idle: Option<u64>,
 }

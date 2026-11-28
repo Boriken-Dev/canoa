@@ -8,11 +8,13 @@
     reason = "environments and paths are std's"
 )]
 
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::Object;
@@ -200,6 +202,11 @@ pub(crate) struct Harness {
     /// What the shell the entry uses is told to the harness with: variables added to what each connection starts with, a
     /// profile's own of the same name taking the place of them.
     shell_env: Vec<(String, String)>,
+    /// The settings the instances were built from.
+    settings: Settings,
+    /// The instances that keep a warm process apart from another environment's, one for each environment a connection ran in,
+    /// and whether it is the profiled one.
+    placed: Mutex<BTreeMap<(String, bool), Arc<dyn AcpHarness>>>,
     /// Dropped after the instances, which point into what it loaded.
     _registry: Arc<Registry>,
 }
@@ -300,6 +307,8 @@ impl Harness {
             lifetime: None,
             entry: String::new(),
             shell_env: Vec::new(),
+            settings: settings.clone(),
+            placed: Mutex::new(BTreeMap::new()),
             _registry: Arc::clone(registry),
         })
     }
@@ -745,7 +754,62 @@ impl Harness {
         account: Option<&Held>,
         lifetime: CacheLifetime,
     ) -> Connection {
-        self.connection_as(profile, (&[], false), account, lifetime)
+        self.connection_as(profile, (&[], false), account, lifetime, None)
+    }
+
+    /// Whether the entry keeps agent processes started ahead of its sessions (`warm_ahead` above 0).
+    fn warms(&self) -> bool {
+        self.settings
+            .as_map()
+            .get("warm_ahead")
+            .and_then(serde_json::Value::as_u64)
+            .is_some_and(|ahead| ahead > 0)
+    }
+
+    /// The instance `from` stands for, as it keeps the warm processes of `environment`: a process started through one
+    /// environment's spawner is never taken by a session that runs in another, or on this computer. Built once for each
+    /// environment, with the entry's settings and `warm_scope` naming it. When it cannot be built the connection warms nothing.
+    fn in_environment(&self, from: &Arc<dyn AcpHarness>, environment: &str) -> Arc<dyn AcpHarness> {
+        if !self.warms() {
+            return Arc::clone(from);
+        }
+        let profiled = self
+            .profiled
+            .as_ref()
+            .is_some_and(|profiled| Arc::ptr_eq(profiled, from));
+        let mut placed = self.placed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = placed.get(&(environment.to_owned(), profiled)) {
+            return Arc::clone(found);
+        }
+        let build = |map: serde_json::Map<String, serde_json::Value>| {
+            instance(&self._registry, &self.id, &Settings::new(map)).map(|(built, _)| built)
+        };
+        let mut map = self.settings.as_map().clone();
+        if profiled {
+            map.insert(CLIENT_PLUGINS.to_owned(), serde_json::Value::Bool(true));
+        }
+        let mut scoped = map.clone();
+        let own = scoped
+            .get("warm_scope")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        scoped.insert(
+            "warm_scope".to_owned(),
+            serde_json::Value::String(format!("{own}environment:{environment}")),
+        );
+        let built = build(scoped).or_else(|error| {
+            tracing::warn!(
+                "entry {}: no warm processes in environment {environment}: {error}",
+                self.entry
+            );
+            map.insert("warm_ahead".to_owned(), serde_json::Value::from(0));
+            build(map)
+        });
+        let Ok(built) = built else {
+            return Arc::clone(from);
+        };
+        placed.insert((environment.to_owned(), profiled), Arc::clone(&built));
+        built
     }
 
     /// Whether a connection can be started to take a plugin of the host's (a provider that takes client plugins, built so).
@@ -762,6 +826,7 @@ impl Harness {
         (identity, plugins): (&[(String, String)], bool),
         account: Option<&Held>,
         lifetime: CacheLifetime,
+        environment: Option<&str>,
     ) -> Connection {
         let mut request = StartRequest::builder();
         for root in &self.roots {
@@ -802,6 +867,10 @@ impl Harness {
                     _ => Arc::clone(&self.plain),
                 }
             }
+        };
+        let harness = match environment {
+            Some(name) => self.in_environment(&harness, name),
+            None => harness,
         };
         request = request.cache_lifetime(honoured(harness.as_ref(), lifetime));
         let mut watch = None;

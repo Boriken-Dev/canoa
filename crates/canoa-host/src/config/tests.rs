@@ -2187,6 +2187,46 @@ fn host_usage_keeps_four_hundred_days_unless_told_and_refuses_zero_and_the_unkno
 }
 
 #[test]
+fn host_warm_keeps_one_process_for_five_minutes_unless_told_and_ahead_zero_keeps_none() {
+    assert_eq!(parse("").expect("parses").warm, WarmConfig::default());
+    let host_only = parse(
+        "[host]
+",
+    )
+    .expect("parses")
+    .warm;
+    assert_eq!((host_only.ahead, host_only.idle), (1, 300));
+    let set = parse(
+        "[host.warm]
+ahead = 2
+idle = 60
+",
+    )
+    .expect("parses")
+    .warm;
+    assert_eq!((set.ahead, set.idle), (2, 60));
+    let off = parse(
+        "[host.warm]
+ahead = 0
+",
+    )
+    .expect("parses")
+    .warm;
+    assert_eq!((off.ahead, off.idle), (0, 300));
+    for bad in ["ahead = -1", "idle = \"soon\"", "unknown = 1"] {
+        assert!(
+            parse(&format!(
+                "[host.warm]
+{bad}
+"
+            ))
+            .is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn the_store_tools_are_on_unless_the_file_says_false() {
     let none = parse("[host.store]\nprotected = []\n").expect("parses");
     assert_eq!(none.store.tools, None, "absent is the default, which is on");

@@ -108,6 +108,24 @@ pub(crate) fn harness_settings(
     Settings::new(map)
 }
 
+/// `[host.warm]` as the provider's own keys, `warm_ahead` and `warm_idle_ms`, where it declares them; a key the entry's `settings`
+/// name is the person's own and stays. Anything else is left as it was.
+pub(crate) fn with_warm(
+    registry: &coqui_acp_api::guatiao::library::Registry,
+    harness: &str,
+    warm: crate::config::WarmConfig,
+    settings: Settings,
+) -> Settings {
+    let mut map = settings.as_map().clone();
+    if kind::declares_setting(registry, harness, "warm_ahead") {
+        map.entry("warm_ahead".to_owned())
+            .or_insert_with(|| serde_json::Value::from(warm.ahead));
+        map.entry("warm_idle_ms".to_owned())
+            .or_insert_with(|| serde_json::Value::from(warm.idle.saturating_mul(1000)));
+    }
+    Settings::new(map)
+}
+
 /// Whether an offered account's credential reaches the agent in its environment, for a kind that names the model's address:
 /// the login kinds keep theirs in a file, and every other kind with an address is a key or a token. An account another
 /// provider made, that provides an API standard, is a key whatever its kind says of where it rests.

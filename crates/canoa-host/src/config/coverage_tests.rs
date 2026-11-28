@@ -58,6 +58,7 @@ fn tables() -> Vec<(&'static str, Vec<String>)> {
         ("host.usage", keys_of("RawHostUsage")),
         ("host.usage.limits.NAME", keys_of("RawLimit")),
         ("host.worktrees", keys_of("RawWorktrees")),
+        ("host.warm", keys_of("RawWarm")),
         ("host.history", keys_of("RawHistory")),
         ("network", keys_of("RawNetwork")),
         ("network.routes.NAME", keys_of("RawRoute")),

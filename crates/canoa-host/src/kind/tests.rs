@@ -142,6 +142,37 @@ harness = \"pi\"
 }
 
 #[test]
+fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm_processes_apart() {
+    let warmed = harness(
+        "claude",
+        &settings(json!({"warm_ahead": 1})),
+        &Settings::default(),
+    )
+    .expect("builds");
+    let cache = coqui_acp_api::CacheLifetime::Default;
+    let of = |built: &Harness, environment: Option<&str>| {
+        built
+            .connection_as(None, (&[], false), None, cache, environment)
+            .harness
+    };
+    let here = of(&warmed, None);
+    assert!(
+        Arc::ptr_eq(&here, &warmed.plain),
+        "this computer's is the entry's own"
+    );
+    let far = of(&warmed, Some("far"));
+    assert!(!Arc::ptr_eq(&far, &warmed.plain));
+    assert!(
+        Arc::ptr_eq(&far, &of(&warmed, Some("far"))),
+        "one for each environment, built once"
+    );
+    assert!(!Arc::ptr_eq(&far, &of(&warmed, Some("other"))));
+    // With nothing started ahead there is nothing to keep apart.
+    let cold = harness("claude", &Settings::default(), &Settings::default()).expect("builds");
+    assert!(Arc::ptr_eq(&of(&cold, Some("far")), &cold.plain));
+}
+
+#[test]
 fn only_a_kind_the_account_provider_offers_is_accepted_for_an_account() {
     let pi = harness("pi", &Settings::default(), &Settings::default()).expect("builds");
     let config = |kind: &str| {

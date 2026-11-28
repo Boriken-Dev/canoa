@@ -17,6 +17,7 @@ use indexmap::IndexMap;
 
 use super::accounts::{
     entry_accounts, harness_settings, keeps_key_in_environment, other_accounts, unfit_accounts,
+    with_warm,
 };
 use super::admission::{DelegationHost, page_grants, read_admitted};
 use super::connection::unproven_limits;
@@ -441,7 +442,12 @@ fn bind_harness_entry(
     };
     // Each entry has a registry of its own: an id resolves from that entry's file, never another's.
     let registry = Arc::new(kind::registry(origin).map_err(|error| refused(error.to_string()))?);
-    let configured = harness_settings(&registry, entry, harness, executable, asks, settings);
+    let configured = with_warm(
+        &registry,
+        harness,
+        state.config.warm,
+        harness_settings(&registry, entry, harness, executable, asks, settings),
+    );
     let roots: Vec<String> = entry
         .working_roots
         .iter()

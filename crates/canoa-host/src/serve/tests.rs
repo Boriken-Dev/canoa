@@ -211,6 +211,76 @@ fn a_harness_whose_provider_declares_the_access_keys_is_given_them() {
     }
 }
 
+/// The settings `[host.warm]` makes of the entry `text` defines.
+fn warmed(text: &str, warm: &str) -> serde_json::Map<String, serde_json::Value> {
+    let config = Config::from_str_in(
+        &format!(
+            "{text}
+[host.warm]
+{warm}
+"
+        ),
+        std::path::Path::new("/canoa"),
+    )
+    .expect("parses");
+    let entry = config.entries.first().expect("an entry");
+    let EntryKind::Harness {
+        harness,
+        executable,
+        options,
+        settings,
+        ..
+    } = &entry.kind
+    else {
+        panic!("a harness");
+    };
+    let registry = crate::kind::registry(None).expect("bundled");
+    let map = harness_settings(
+        &registry,
+        entry,
+        harness,
+        executable.as_ref(),
+        options,
+        settings.as_ref(),
+    );
+    super::accounts::with_warm(&registry, harness, config.warm, map)
+        .as_map()
+        .clone()
+}
+
+#[test]
+fn host_warm_reaches_the_providers_that_declare_the_keys_and_the_entrys_own_settings_win() {
+    let map = warmed(
+        "[host.agents.c]
+harness = \"claude\"
+",
+        "ahead = 2
+idle = 60",
+    );
+    assert_eq!(map["warm_ahead"], serde_json::json!(2));
+    assert_eq!(map["warm_idle_ms"], serde_json::json!(60_000));
+    let own = warmed(
+        "[host.agents.c]
+harness = \"codex\"
+settings = { warm_ahead = 0 }
+",
+        "ahead = 2",
+    );
+    assert_eq!(own["warm_ahead"], serde_json::json!(0), "the entry's own");
+    assert_eq!(own["warm_idle_ms"], serde_json::json!(300_000));
+    let stdio = warmed(
+        "[host.agents.o]
+harness = \"opencode\"
+executable = \"opencode\"
+",
+        "ahead = 2",
+    );
+    assert!(
+        !stdio.contains_key("warm_ahead"),
+        "a provider that declares no such key is given none"
+    );
+}
+
 #[test]
 fn a_setting_is_declared_by_the_provider_that_takes_it_and_by_no_other() {
     assert!(crate::vendors::declares(None, "claude", "setting_sources"));

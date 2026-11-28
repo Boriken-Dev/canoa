@@ -71,7 +71,7 @@ pub use types::{
     MAX_TITLE, McpChoice, McpListConfig, NativeConfig, NetworkRoutes, NotificationsConfig,
     NotifierConfig, OpenerConfig, Preset, RemoteAgent, Repeat, ResolvedLoadout, RouteConfig,
     SYSTEM_ROUTE, ScheduleConfig, SdkTable, StoreConfig, UnknownLoadout, UnknownPreset,
-    UsageConfig, WorktreeConfig,
+    UsageConfig, WarmConfig, WorktreeConfig,
 };
 pub use types::{
     DEFAULT_EXEC_SECONDS, DEFAULT_HOOK_HANDLERS, DEFAULT_HOOK_READ_MS, DEFAULT_HOOK_SECONDS,
@@ -109,6 +109,7 @@ struct Subsystems {
     history: HistoryConfig,
     worktrees: WorktreeConfig,
     usage: UsageConfig,
+    warm: WarmConfig,
     web: Option<WebConfig>,
 }
 
@@ -336,6 +337,7 @@ impl Config {
             history: sub.history,
             worktrees: sub.worktrees,
             usage: sub.usage,
+            warm: sub.warm,
             store: sub.store,
             content: sub.content,
             disabled: crate::disabled::Disabled::new(disabled),
@@ -1411,6 +1413,13 @@ fn build_subsystems(
             config
         }
     };
+    let warm = host.warm.take().map_or_else(WarmConfig::default, |raw| {
+        let default = WarmConfig::default();
+        WarmConfig {
+            ahead: raw.ahead.unwrap_or(default.ahead),
+            idle: raw.idle.unwrap_or(default.idle),
+        }
+    });
     let usage = match host.usage.take() {
         None => UsageConfig {
             warn_permille,
@@ -1458,6 +1467,7 @@ fn build_subsystems(
         history,
         worktrees,
         usage,
+        warm,
         web,
     })
 }

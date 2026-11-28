@@ -276,6 +276,13 @@ impl Host {
         command.arg("serve");
         if let Some(config) = config {
             let path = scratch.0.join("canoa.cfg");
+            // Agent processes kept started ahead are on by default; a test that does not ask for them has the processes it counts
+            // and the ends it waits for to itself.
+            let config = if config.contains("[host.warm]") {
+                config.to_owned()
+            } else {
+                format!("{config}\n[host.warm]\nahead = 0\n")
+            };
             std::fs::write(&path, config).expect("canoa.cfg is written");
             command.arg("--config").arg(&path);
         }

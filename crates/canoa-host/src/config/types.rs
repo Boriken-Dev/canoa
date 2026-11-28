@@ -105,6 +105,8 @@ pub struct Config {
     pub worktrees: WorktreeConfig,
     /// `[host.usage]`: how long the host keeps the spend it records.
     pub usage: UsageConfig,
+    /// `[host.warm]`: the agent processes the host keeps started ahead of the sessions that will use them.
+    pub warm: WarmConfig,
     /// `[agents.NAME]` with a `program`: the person's own agent commands, as entries reached over [`crate::Local`] only (each has
     /// [`Entry::local`] set), in the file's order. They are served when the host serves its own sources.
     pub local_agents: Vec<Entry>,
@@ -159,6 +161,7 @@ impl Default for Config {
             history: Default::default(),
             worktrees: Default::default(),
             usage: Default::default(),
+            warm: Default::default(),
             local_agents: Default::default(),
             remote_agents: Default::default(),
             local_profiles: Default::default(),
@@ -699,6 +702,34 @@ impl Default for WorktreeConfig {
         Self {
             max_per_repository: Self::DEFAULT_MAX_PER_REPOSITORY,
             git_seconds: Self::DEFAULT_GIT_SECONDS,
+        }
+    }
+}
+
+/// `[host.warm]`: Claude Code and Codex processes started and initialised before a session asks for one, so that a new session
+/// opens on a process that is already running. A warm process holds no session; it is kept for the entries of those two
+/// agents, replaced when what fixes a process at its start differs, and stopped when it has waited `idle` seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WarmConfig {
+    /// `ahead`: how many processes wait for the next session of each kind of start; `0` keeps none.
+    pub ahead: usize,
+    /// `idle`: seconds a process may wait before it is stopped.
+    pub idle: u64,
+}
+
+impl WarmConfig {
+    /// The default of `ahead`.
+    pub const DEFAULT_AHEAD: usize = 1;
+    /// The default of `idle`.
+    pub const DEFAULT_IDLE: u64 = 300;
+}
+
+impl Default for WarmConfig {
+    fn default() -> Self {
+        Self {
+            ahead: Self::DEFAULT_AHEAD,
+            idle: Self::DEFAULT_IDLE,
         }
     }
 }

@@ -517,12 +517,14 @@ impl Stopper {
         self.stop_agents();
     }
 
-    /// Ends every agent process running, with what each started, and every later connection before its agent starts. It
-    /// returns once they have ended, also when another thread is ending them. The listeners stay bound: end the process to
+    /// Ends every agent process running, with what each started, the processes kept warm ahead of a session among them, and every
+    /// later connection before its agent starts. It returns once they have ended, also when another thread is ending them. The listeners stay bound: end the process to
     /// free them, or use [`Stopper::stop`].
     pub fn stop_agents(&self) {
         let _ending = self.0.ending.lock().unwrap_or_else(PoisonError::into_inner);
         end_all(&self.0.agents);
+        // The processes kept ahead of a session belong to no connection, so ending the connections leaves them.
+        coqui_acp_harness::drop_all();
     }
 }
 

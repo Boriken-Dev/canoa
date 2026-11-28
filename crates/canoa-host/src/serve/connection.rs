@@ -1035,6 +1035,7 @@ fn give_harness<C: Channel>(
         (identity, plugins),
         account.as_ref(),
         lifetime,
+        run.map(|env| env.name()),
     );
     if let Some(spawner) = env_spawner {
         started.spawner = spawner;
