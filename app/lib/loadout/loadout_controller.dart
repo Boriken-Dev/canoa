@@ -80,7 +80,8 @@ const generatedRegistryPrefix = 'store:';
 const officialRegistryLabel = 'official';
 
 String catalogLabelFor(String spec) {
-  final base = spec.split('@').first.split('#').first.split('/').where((part) => part.isNotEmpty).lastOrNull ?? 'catalog';
+  final address = spec.split('?').first.split('!/').first;
+  final base = address.split('@').first.split('#').first.split('/').where((part) => part.isNotEmpty).lastOrNull ?? 'catalog';
   var label = base.replaceAll(RegExp(r'\.git$'), '').replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '-');
   if (label.isEmpty || !RegExp(r'^[A-Za-z]').hasMatch(label)) label = 'catalog-$label';
   return label.length > 64 ? label.substring(0, 64) : label;

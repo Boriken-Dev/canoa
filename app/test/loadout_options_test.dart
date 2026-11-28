@@ -54,7 +54,7 @@ MemoryOverlays world() => MemoryOverlays()
   ..put(catalogRepo, {'catalog.toml': catalog})
   ..put(teamRepo, {'overlay.cfg': optionsCfg});
 
-const withCatalog = '[store.overlays.catalogs]\nboriken = false\nmain = "$catalogRepo@main#catalog.toml"\n';
+const withCatalog = '[store.overlays.catalogs]\nboriken = false\nmain = "git+$catalogRepo!/catalog.toml?ref=main"\n';
 
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/loadout_options_test.dart')));

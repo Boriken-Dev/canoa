@@ -126,7 +126,7 @@ args = ["--serve"]
 
 [store.overlays.catalogs]
 boriken = false
-main = "https://example.invalid/catalog.git@main#catalog.json"
+main = "git+https://example.invalid/catalog.git!/catalog.json?ref=main"
 
 [store]
 catalog_max_bytes = 100000

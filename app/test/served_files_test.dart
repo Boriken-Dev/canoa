@@ -34,6 +34,7 @@ import 'package:canoa/served/host_files.dart';
 import 'package:canoa/served/served_control.dart';
 import 'package:canoa/store/contents_reader.dart';
 import 'package:canoa/store/control_data.dart' show ControlContentsReader;
+import 'package:canoa/store/source_uri.dart' show GitUri;
 import 'package:canoa/store/store.dart';
 import 'package:canoa/store/store_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -325,7 +326,7 @@ peers = [${jsonEncode(browserId)}]
 
   test('a directory of overlays is a catalog through the host, as it is from git directly', () async {
     final overlays = ControlOverlayManager(control());
-    GitOverlay at(String path) => CanoaConfig.parse('[store.overlays.catalogs]\ndirs = "${team.location}@main#$path"\n').catalogs['dirs']!;
+    GitOverlay at(String path) => CanoaConfig.parse('[store.overlays.catalogs]\ndirs = "${GitUri.fromAos(team.location, 'main', path)}"\n').catalogs['dirs']!;
     final source = at('overlays');
     final loaded = await loadCatalog(overlays, 'dirs', source, const StoreSettings());
     expect(loaded.problem, isNull);
@@ -399,7 +400,7 @@ peers = [${jsonEncode(browserId)}]
     var current = await config.load();
     expect(current.overlays, isEmpty);
 
-    final catalogs = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "${team.location}@main#catalog.toml"\n');
+    final catalogs = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "${GitUri.fromAos(team.location, 'main', 'catalog.toml')}"\n');
     final listing = StoreListing([
       for (final MapEntry(key: label, value: source) in catalogs.catalogs.entries)
         await loadCatalog(overlays, label, source, const StoreSettings()),

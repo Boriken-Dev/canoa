@@ -437,7 +437,7 @@ class NoCatalogs extends StatelessWidget {
       const SizedBox(height: 12),
       Text('Or paste a catalog', style: text.titleSmall),
       const SizedBox(height: 4),
-      const Text('A git repository, a branch or tag, and the catalog file in it: https://github.com/ana/overlays.git@main#catalog.toml'),
+      const Text('A git repository, a branch or tag, and the catalog file in it: git+https://github.com/ana/overlays.git!/catalog.toml?ref=main'),
       const SizedBox(height: 8),
       AddCatalogForm(controller: c, type: 'overlays', words: c.typeOf('overlays')?.words ?? CatalogWords.generic),
     ]);

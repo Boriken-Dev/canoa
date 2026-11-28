@@ -54,7 +54,7 @@ MemoryOverlays world() => MemoryOverlays()
   ..put(teamRepo, {'overlay.cfg': reviewCfg})
   ..putSkill('$skillsHost/pdf.git', pdfFiles);
 
-const withCatalog = '[store.overlays.catalogs]\nboriken = false\nmain = "$catalogRepo@main#catalog.toml"\n';
+const withCatalog = '[store.overlays.catalogs]\nboriken = false\nmain = "git+$catalogRepo!/catalog.toml?ref=main"\n';
 
 final registryAnswer = page([
   npmServer(),
@@ -402,7 +402,7 @@ void main() {
 
   testWidgets('a Discover card says which catalog it is from and its repository, whatever store offers it', (tester) async {
     overlays.put('https://example.invalid/other.git', {'catalog.toml': '[overlays.lint]\nsource = "https://example.invalid/lint.git@main"\n'});
-    await open(tester, text: '${withCatalog}other = "https://example.invalid/other.git@main#catalog.toml"\n');
+    await open(tester, text: '${withCatalog}other = "git+https://example.invalid/other.git!/catalog.toml?ref=main"\n');
     await tapKey(tester, 'overlays-discover');
     final card = find.byKey(const Key('store-entry-main-review'));
     expect(tester.widget<Text>(find.descendant(of: card, matching: find.byKey(const Key('provenance')))).data,
@@ -415,11 +415,11 @@ void main() {
     await tapKey(tester, 'overlays-discover');
     expect(find.byKey(const Key('catalogs-empty')), findsOneWidget);
     expect(find.byKey(Key('known-catalog-$defaultCatalogLabel')), findsOneWidget);
-    expect(find.textContaining('https://github.com/ana/overlays.git@main#catalog.toml'), findsWidgets, reason: 'an example to paste');
+    expect(find.textContaining('git+https://github.com/ana/overlays.git!/catalog.toml?ref=main'), findsWidgets, reason: 'an example to paste');
     expect(find.textContaining('<repository>'), findsNothing);
     expect(find.textContaining('add one to [overlays]'), findsNothing);
 
-    await tester.enterText(find.byKey(const Key('store-catalog-source')), 'https://example.invalid/team-things.git@main#catalog.toml');
+    await tester.enterText(find.byKey(const Key('store-catalog-source')), 'git+https://example.invalid/team-things.git!/catalog.toml?ref=main');
     await tapKey(tester, 'store-add-catalog');
     expect(saved.last.catalogs.keys, ['team-things'], reason: 'the label is the repository\'s name when none is given');
   });

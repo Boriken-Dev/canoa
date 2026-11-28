@@ -19,7 +19,7 @@ Map<String, dynamic> _rich() => {
   'usage': {'warn_permille': 800, 'limit_phrases': ['rate limit']},
   'store': {
     'catalog_max_bytes': 4194304,
-    'overlays': {'catalogs': {'team': 'https://example.org/o.git@main#catalog.toml'}},
+    'overlays': {'catalogs': {'team': 'git+https://example.org/o.git!/catalog.toml?ref=main'}},
   },
   'skill_pins': {'review': _digest()},
   'host': {
@@ -55,7 +55,7 @@ final _changes = <String, ({CanoaConfig Function(CanoaConfig) change, bool Funct
     shown: (c) => c.hostEntries.any((entry) => entry.name == 'mine'),
   ),
   'store': (
-    change: (c) => c.withCatalog('mine', 'https://example.org/p.git@main#catalog.toml'),
+    change: (c) => c.withCatalog('mine', 'git+https://example.org/p.git!/catalog.toml?ref=main'),
     shown: (c) => c.catalogSpecs('overlays').containsKey('mine'),
   ),
 };

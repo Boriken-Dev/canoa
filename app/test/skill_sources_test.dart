@@ -6,6 +6,7 @@ library;
 
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/profile/overlays.dart';
+import 'package:canoa/store/source_uri.dart' show fileUri;
 import 'package:canoa/store/skill_sources.dart';
 import 'package:canoa/store/store_section.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,12 +58,12 @@ void main() {
       expect((source.repo, source.ref, source.path), ('https://gitlab.com/o/r', 'v1.0.0', ''));
       source = parse('https://example.test/team/skills.git@v2.0.0');
       expect((source.repo, source.ref), ('https://example.test/team/skills.git', 'v2.0.0'));
-      source = parse('git+https://example.test/team/skills.git#release');
+      source = parse('git+https://example.test/team/skills.git?ref=release');
       expect((source.repo, source.ref), ('https://example.test/team/skills.git', 'release'));
       source = parse('git@github.com:o/r.git');
-      expect((source.repo, source.ref, source.only), ('git@github.com:o/r.git', null, null));
+      expect((source.repo, source.ref, source.only), ('ssh://git@github.com/o/r.git', null, null));
       source = parse('git@github.com:o/r.git@pdf');
-      expect((source.repo, source.only), ('git@github.com:o/r.git', 'pdf'));
+      expect((source.repo, source.only), ('ssh://git@github.com/o/r.git', 'pdf'));
       source = parse('https://example.test:8443/o/r.git');
       expect(source.repo, 'https://example.test:8443/o/r.git');
     });
@@ -70,7 +71,7 @@ void main() {
     test('a folder on this computer', () {
       for (final folder in ['/home/ana/skills', './skills', '../skills', r'C:\skills', 'C:/skills', 'file:///home/ana/skills']) {
         final source = parse(folder);
-        expect((source.repo, source.local, source.ref, source.path), (folder, true, null, ''), reason: folder);
+        expect((source.repo, source.local, source.ref, source.path), (folder.startsWith('file:') ? folder : fileUri(folder), true, null, ''), reason: folder);
       }
     });
 
