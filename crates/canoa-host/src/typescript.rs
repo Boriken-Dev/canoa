@@ -21,12 +21,12 @@ use guatiao_source_js::JsEngine;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Declaration, Decorator, FormalParameter, ImportOrExportKind, Statement, TSEnumDeclaration,
-    TSExportAssignment, TSGlobalDeclaration, TSImportEqualsDeclaration, TSModuleDeclaration,
-    TSModuleDeclarationBody, TSModuleDeclarationName,
+    TSExportAssignment, TSExternalModuleDeclaration, TSGlobalDeclaration,
+    TSImportEqualsDeclaration, TSNamespaceDeclaration, TSNamespaceDeclarationBody,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_codegen::{Codegen, CodegenOptions, CodegenReturn};
-use oxc_diagnostics::OxcDiagnostic;
+use oxc_diagnostics::Diagnostics;
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
 use oxc_span::{GetSpan as _, SourceType, Span};
@@ -35,7 +35,7 @@ use oxc_transformer::{TransformOptions, Transformer};
 pub use oxc_sourcemap::SourceMap;
 
 /// Names the stripper in the digest of a library's files: a copy made by another version of it is not reused.
-const STRIPPER: &str = "oxc-0.128";
+const STRIPPER: &str = "oxc-0.160";
 
 /// The extensions of the files of a library that are copied: its code, and the `package.json` that may name its entry.
 const CODE: [&str; 5] = ["js", "mjs", "json", "ts", "mts"];
@@ -65,7 +65,7 @@ impl core::error::Error for Error {}
 /// A TypeScript file as JavaScript, and the map from the JavaScript's positions back to the TypeScript's.
 pub struct Stripped {
     pub code: String,
-    pub map: SourceMap,
+    pub map: SourceMap<'static>,
 }
 
 /// The line and column (from 1) of the byte `offset` of `source`.
@@ -91,8 +91,8 @@ pub fn strip(source: &str, name: &str) -> Result<Stripped, Error> {
     let allocator = Allocator::default();
     let source_type = SourceType::ts().with_module(true);
     let parsed = Parser::new(&allocator, source, source_type).parse();
-    if !parsed.errors.is_empty() {
-        return Err(Error(render(parsed.errors, source, name)));
+    if parsed.diagnostics.has_errors() {
+        return Err(Error(render(&parsed.diagnostics, source, name)));
     }
     let mut program = parsed.program;
     let mut refusals = Refusals {
@@ -107,8 +107,8 @@ pub fn strip(source: &str, name: &str) -> Result<Stripped, Error> {
     let semantic = SemanticBuilder::new().build(&program);
     let transform = Transformer::new(&allocator, path, &TransformOptions::default())
         .build_with_scoping(semantic.semantic.into_scoping(), &mut program);
-    if !transform.errors.is_empty() {
-        return Err(Error(render(transform.errors, source, name)));
+    if transform.diagnostics.has_errors() {
+        return Err(Error(render(&transform.diagnostics, source, name)));
     }
     let options = CodegenOptions {
         source_map_path: Some(path.to_path_buf()),
@@ -116,18 +116,20 @@ pub fn strip(source: &str, name: &str) -> Result<Stripped, Error> {
     };
     let CodegenReturn { code, map, .. } = Codegen::new().with_options(options).build(&program);
     let map = map.ok_or_else(|| Error(format!("{name}: no source map was produced")))?;
-    Ok(Stripped { code, map })
+    Ok(Stripped {
+        code,
+        map: map.into_owned(),
+    })
 }
 
-fn render(diagnostics: Vec<OxcDiagnostic>, source: &str, name: &str) -> String {
+fn render(diagnostics: &Diagnostics, source: &str, name: &str) -> String {
     diagnostics
-        .into_iter()
+        .errors()
         .map(|each| {
             let (line, column) = each
                 .labels
-                .as_ref()
-                .and_then(|labels| labels.first())
-                .map_or((1, 1), |label| position(source, label.offset()));
+                .first()
+                .map_or((1, 1), |label| position(source, label.offset() as usize));
             format!("{name}:{line}:{column}: {}", each.message)
         })
         .collect::<Vec<_>>()
@@ -155,28 +157,26 @@ impl Refusals<'_> {
 fn only_types(statement: &Statement<'_>) -> bool {
     match statement {
         Statement::TSTypeAliasDeclaration(_) | Statement::TSInterfaceDeclaration(_) => true,
-        Statement::TSModuleDeclaration(nested) => module_only_types(nested),
-        Statement::ExportNamedDeclaration(export) => match &export.declaration {
-            Some(
-                Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_),
-            ) => true,
-            Some(Declaration::TSModuleDeclaration(nested)) => module_only_types(nested),
-            // `export { A }` inside a namespace names values and types alike: not types only.
+        Statement::TSNamespaceDeclaration(nested) => namespace_only_types(nested),
+        Statement::TSExternalModuleDeclaration(_) => true,
+        Statement::ExportDeclaration(export) => match &export.declaration {
+            Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_) => true,
+            Declaration::TSNamespaceDeclaration(nested) => namespace_only_types(nested),
             _ => false,
         },
+        // `export { A }` inside a namespace names values and types alike: not types only.
         _ => false,
     }
 }
 
-/// Whether a `namespace` (or `declare module 'm'`) emits nothing: it is ambient, or holds only types.
-fn module_only_types(module: &TSModuleDeclaration<'_>) -> bool {
-    if module.declare || matches!(module.id, TSModuleDeclarationName::StringLiteral(_)) {
+/// Whether a `namespace` emits nothing: it is ambient, or holds only types.
+fn namespace_only_types(namespace: &TSNamespaceDeclaration<'_>) -> bool {
+    if namespace.declare {
         return true;
     }
-    match &module.body {
-        None => true,
-        Some(TSModuleDeclarationBody::TSModuleDeclaration(nested)) => module_only_types(nested),
-        Some(TSModuleDeclarationBody::TSModuleBlock(block)) => block.body.iter().all(only_types),
+    match &namespace.body {
+        TSNamespaceDeclarationBody::TSNamespaceDeclaration(nested) => namespace_only_types(nested),
+        TSNamespaceDeclarationBody::TSModuleBlock(block) => block.body.iter().all(only_types),
     }
 }
 
@@ -193,8 +193,8 @@ impl<'a> Visit<'a> for Refusals<'_> {
         }
     }
 
-    fn visit_ts_module_declaration(&mut self, it: &TSModuleDeclaration<'a>) {
-        if !module_only_types(it) {
+    fn visit_ts_namespace_declaration(&mut self, it: &TSNamespaceDeclaration<'a>) {
+        if !namespace_only_types(it) {
             self.refuse(
                 it.span,
                 "a `namespace` that holds values",
@@ -203,7 +203,9 @@ impl<'a> Visit<'a> for Refusals<'_> {
         }
     }
 
-    // `declare global { ... }` describes types and holds no code that runs.
+    // `declare module 'm' { ... }` and `declare global { ... }` describe types and hold no code that runs.
+    fn visit_ts_external_module_declaration(&mut self, _: &TSExternalModuleDeclaration<'a>) {}
+
     fn visit_ts_global_declaration(&mut self, _: &TSGlobalDeclaration<'a>) {}
 
     fn visit_formal_parameter(&mut self, it: &FormalParameter<'a>) {
