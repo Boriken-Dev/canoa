@@ -17,7 +17,7 @@ use std::time::Duration;
 use canoa_host::pipe::{PipeName, Stream};
 use coqui_transport_pipe::ReadTimeout as _;
 use serde_json::{Value, json};
-use support::{Host, Scratch, cwd, example, host_command, quoted, with_pipe_link};
+use support::{Host, Scratch, cwd, example, host_binary, host_command, quoted, with_pipe_link};
 
 /// A group this test's user is in, which a host for a portal needs to be told may have one.
 fn my_group() -> String {
