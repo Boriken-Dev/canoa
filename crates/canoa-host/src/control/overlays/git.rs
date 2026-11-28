@@ -475,7 +475,15 @@ impl Overlays {
         }
         #[cfg(test)]
         for (address, repository) in &self.rewrites {
+            // Git is given the address without the `git+` that names the scheme in a source.
+            let address = address.strip_prefix("git+").unwrap_or(address);
             command.args(["-c", &format!("url.{repository}.insteadOf={address}")]);
+        }
+        // A host that redirects an address to a local repository reaches no other: a rewrite that misses fails on a refused
+        // connection instead of reading the real server.
+        #[cfg(test)]
+        if !self.rewrites.is_empty() {
+            command.args(["-c", "http.proxy=http://127.0.0.1:9"]);
         }
         command.args(["-c", "protocol.allow=never"]);
         for scheme in ["https", "http", "ssh", "git", "file"] {
