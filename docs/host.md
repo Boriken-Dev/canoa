@@ -330,6 +330,29 @@ repository's hooks, to commit the files they chose and to push the branch, then 
 names the forge's web page that starts a pull request. Git's and `gh`'s own words come back when one refuses (no upstream, a
 rejected push, a failed sign-in). See the control methods in `crates/canoa-host/src/control/AGENTS.md`.
 
+## Warm agents
+
+A new session of Claude Code or Codex used to wait for its program to start and to say hello before it could open. The host
+now keeps one process of each kind started and initialised ahead of the session that will use it, so the second session an entry
+opens takes the process that is already running, and another is started behind it. A warm process holds no session and no
+conversation, and it is started with what fixes a process when it starts (the program, its arguments, the account's home and
+variables, and for Claude Code the folder, model, plugins and MCP servers), so a session that asks for something else starts its
+own as before. The first session after the host starts is cold: there is nothing to take yet.
+
+```toml
+[host.warm]
+ahead = 1      # processes waiting for the next session; 0 keeps none
+idle = 300     # seconds a process may wait before it is stopped
+```
+
+- **A process is stopped** after `idle` seconds of waiting, when it exits on its own, and when the host stops. The host has no
+  signal of memory running low, so it stops none for that reason; set `ahead = 0` to keep none.
+- **Where it runs.** On this computer, a process started for one entry is also taken by another entry that would start the same
+  program the same way. A session that runs in an [environment](#environments) is served by processes started through that
+  environment's spawner only, kept apart from this computer's and from every other environment's.
+- **An entry's own `settings`** may name `warm_ahead`, `warm_idle_ms` and `warm_scope`, the provider's own keys, which win over
+  `[host.warm]` for that entry. Only `claude` and `codex` (and a provider that declares those keys) keep warm processes.
+
 ## Accounts
 
 A harness entry (`harness = "claude"`, `"codex"`, or an outside provider's id) can offer several logins of the same

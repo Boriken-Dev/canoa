@@ -343,6 +343,12 @@ git_seconds = 120                   # how long one git command may run before it
 ```
 
 ```toml
+[host.warm]                         # Claude Code and Codex processes kept started and initialised ahead of a session
+ahead = 1                           # processes waiting for the next session of one kind of start; 0 keeps none
+idle = 300                          # seconds a process waits before it is stopped
+```
+
+```toml
 [host.history]
 record = true                       # false records nothing
 max_session_bytes = 16777216        # one session's history; no ceiling (a history is read whole to be moved, so a large one costs memory then)
