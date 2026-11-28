@@ -52,6 +52,7 @@ mod kept;
 mod limit;
 mod options;
 mod sessions;
+mod warm;
 mod watch;
 
 #[cfg(test)]
@@ -692,6 +693,7 @@ impl Serving {
     /// thread of its own, so a slow peer holds up nobody. It returns with every listener closed and every agent ended.
     pub fn run(self) {
         let stopper = self.stopper();
+        self.start_warm();
         let nothing = self.listeners.is_empty();
         let door = self.door.map(|door| {
             let shared = Arc::clone(&self.shared);

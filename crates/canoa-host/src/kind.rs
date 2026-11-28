@@ -812,6 +812,42 @@ impl Harness {
         built
     }
 
+    /// The folder a session of this entry opens in when nothing names one: its first working root, else the person's home
+    /// folder on this computer. None for an entry that runs elsewhere and names no root, whose folders this host cannot know.
+    pub(crate) fn default_folder(&self, elsewhere: bool) -> Option<String> {
+        match self.roots.first() {
+            Some(root) => Some(root.clone()),
+            None if elsewhere => None,
+            None => std::env::home_dir().map(|home| home.to_string_lossy().into_owned()),
+        }
+    }
+
+    /// Starts the processes a connection of this entry that runs on no account and no profile takes, so that its first session
+    /// finds one ready: through `spawner` where the entry runs in an environment (named `environment`), else on this computer.
+    /// `identity` is what a connection gives the program to say who the session is. Does nothing for an entry that keeps none
+    /// ahead (`warm_ahead` 0).
+    pub(crate) fn prewarm(
+        &self,
+        cwd: &str,
+        identity: &[(String, String)],
+        placed: Option<(&str, Object<dyn ProcessSpawner>)>,
+    ) -> Result<(), coqui_acp_api::guatiao::library::ProviderError> {
+        if !self.warms() {
+            return Ok(());
+        }
+        let started = self.connection_as(
+            None,
+            (identity, false),
+            None,
+            CacheLifetime::Default,
+            placed.as_ref().map(|(name, _)| *name),
+        );
+        let spawner = placed.map_or(started.spawner, |(_, spawner)| spawner);
+        started
+            .harness
+            .prewarm(cwd, started.request.environment, spawner)
+    }
+
     /// Whether a connection can be started to take a plugin of the host's (a provider that takes client plugins, built so).
     pub(crate) fn takes_plugins(&self) -> bool {
         self.profiled.is_some()
