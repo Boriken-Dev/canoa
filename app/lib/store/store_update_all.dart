@@ -3,15 +3,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../desktop/control_client.dart' show hostWords;
-import 'programs.dart';
+import 'store_jobs.dart';
 
-// "Update all" without the screen: what one update is, planned and run one after another through the same per-item paths the Store's
-// single Update buttons take. The host has no batch method, and none is needed: each item is planned (nothing written), the person
-// confirms all the plans at once, and the items then run in order, one at a time, so the host's own locks are never contended.
+// "Update all" without the screen: what one update is, planned and run through the same per-item paths the Store's single Update
+// buttons take. The host has no batch method, and none is needed: each item is planned (nothing written), the person confirms all the
+// plans at once, and the items then go on. A program's update is queued with the host, which keeps one job for each and runs them one
+// after another whether or not this dialog stays; any other item runs here, in order.
 
 /// What one planned update does, in the words the plan dialog shows: nothing here has been applied.
 final class UpdateItem {
-  const UpdateItem({required this.run, this.from, this.to, this.changes = const [], this.details = const [], this.attention = const []});
+  const UpdateItem({this.run, this.queue, this.from, this.to, this.changes = const [], this.details = const [], this.attention = const []});
 
   /// The version or commit it leaves and the one it goes to, as the item's own page words them.
   final String? from, to;
@@ -25,8 +26,12 @@ final class UpdateItem {
   /// What needs the person's eye before they say yes: a download nothing checks, a notice of the publisher, a manifest that changes.
   final List<String> attention;
 
-  /// Carries it out. It reports through [UpdateAllRun.say] and [UpdateAllRun.attach], and throws what the single update would show.
-  final Future<void> Function(UpdateAllRun run) run;
+  /// Carries it out here. It reports through [UpdateAllRun.say], and throws what the single update would show.
+  final Future<void> Function(UpdateAllRun run)? run;
+
+  /// Puts it on the host's queue as a job of its own and answers the job's id: the host runs the ones queued one after another, and
+  /// asks the person at its own question. An item that has it is not run here.
+  final Future<String> Function()? queue;
 }
 
 /// Something that holds an update: its name, and how to plan it. Planning writes nothing.
@@ -65,9 +70,10 @@ final class UpdateEntry {
   /// Whether it is being planned.
   bool planning = false;
 
-  /// What it said while it ran, and the install running it when it is a program.
+  /// What it said while it ran, and the host's job when it is one.
   List<String> lines = [];
-  ProgramRun? program;
+  String? jobId;
+  StoreJob? job;
 
   String? get from => item?.from ?? candidate.from;
   String? get to => item?.to ?? candidate.to;
@@ -79,9 +85,13 @@ enum UpdatePhase { planning, review, running, ended }
 /// A run of updates: planned together, confirmed once, then applied one at a time. One failing item does not stop the others, it is
 /// recorded with its reason; [stop] ends the run after the item being applied; [retry] runs only the failed ones again.
 class UpdateAllRun extends ChangeNotifier {
-  UpdateAllRun(Iterable<UpdateCandidate> candidates) : entries = [for (final each in candidates) UpdateEntry(each)];
+  UpdateAllRun(Iterable<UpdateCandidate> candidates, {this.jobs}) : entries = [for (final each in candidates) UpdateEntry(each)];
 
   final List<UpdateEntry> entries;
+
+  /// The host's jobs, which the items it queues are followed in.
+  final StoreJobs? jobs;
+  final _ending = <String, Completer<void>>{};
 
   UpdatePhase _phase = UpdatePhase.planning;
   UpdatePhase get phase => _phase;
@@ -132,14 +142,24 @@ class UpdateAllRun extends ChangeNotifier {
       entry.status = UpdateStatus.pending;
       entry.reason = null;
       entry.lines = [];
+      // The host took the plan of a queued item when it queued it: asked again, it makes a new one.
+      if (entry.item?.queue != null) {
+        entry.item = null;
+        entry.jobId = null;
+        entry.job = null;
+      }
     }
     return _pass(again);
   }
 
-  /// Stops after the item being applied: the ones not yet started are left as they were.
+  /// Stops after the item being applied: the ones not yet started are left as they were, and the ones queued with the host are
+  /// taken off its queue.
   void stop() {
     if (_phase != UpdatePhase.running || _stop) return;
     _stop = true;
+    for (final entry in entries) {
+      if (entry != current && entry.status == UpdateStatus.pending && entry.jobId != null) unawaited(_stopJob(entry));
+    }
     notifyListeners();
   }
 
@@ -149,9 +169,30 @@ class UpdateAllRun extends ChangeNotifier {
     _passDone = 0;
     _phase = UpdatePhase.running;
     notifyListeners();
+    // What the host queues is handed over now, in order, so that it has every one and runs them one after another on its own.
+    jobs?.addListener(_jobsChanged);
     for (final entry in list) {
+      if (_stop) break;
+      try {
+        entry.item ??= await entry.candidate.plan();
+        if (entry.item!.queue case final queue?) {
+          if (jobs == null) throw StateError('the host\'s jobs cannot be followed');
+          entry.jobId = await queue();
+          _ending[entry.jobId!] = Completer<void>();
+        }
+      } on Object catch (error) {
+        entry.status = UpdateStatus.failed;
+        entry.reason = hostWords(error);
+        _passDone++;
+        notifyListeners();
+      }
+    }
+    _jobsChanged();
+    for (final entry in list) {
+      if (entry.status == UpdateStatus.failed) continue;
       if (_stop) {
         entry.status = UpdateStatus.notRun;
+        await _stopJob(entry);
         continue;
       }
       current = entry;
@@ -159,21 +200,60 @@ class UpdateAllRun extends ChangeNotifier {
       notifyListeners();
       try {
         entry.item ??= await entry.candidate.plan();
-        await entry.item!.run(this);
-        entry.status = UpdateStatus.done;
+        if (entry.jobId case final id?) {
+          await _ending[id]!.future;
+          final job = entry.job;
+          if (job?.state == 'failed') throw StateError(job?.error ?? 'it failed');
+          entry.status = job?.state == 'cancelled' ? UpdateStatus.notRun : UpdateStatus.done;
+        } else {
+          await entry.item!.run!(this);
+          entry.status = UpdateStatus.done;
+        }
       } on Object catch (error) {
         entry.status = UpdateStatus.failed;
         entry.reason = hostWords(error);
       } finally {
-        entry.program?.removeListener(notifyListeners);
-        entry.program = null;
         current = null;
         _passDone++;
         notifyListeners();
       }
     }
+    jobs?.removeListener(_jobsChanged);
     _phase = UpdatePhase.ended;
     notifyListeners();
+  }
+
+  /// Takes the host's rows into the entries: what each says, how far it is, and whether it has ended.
+  void _jobsChanged() {
+    final held = jobs;
+    if (held == null || _disposed) return;
+    for (final entry in entries) {
+      final id = entry.jobId;
+      if (id == null) continue;
+      final job = held.job(id);
+      if (job == null) continue;
+      entry.job = job;
+      entry.lines = job.lines;
+      if (!job.active && _ending[id]?.isCompleted == false) _ending[id]!.complete();
+    }
+    notifyListeners();
+  }
+
+  /// Asks the host to drop or stop the job of [entry], if it has one that has not ended.
+  Future<void> _stopJob(UpdateEntry entry) async {
+    final id = entry.jobId;
+    if (id == null || jobs == null) return;
+    try {
+      await jobs!.cancel(id);
+    } on Object {
+      // It ended first.
+    }
+  }
+
+  /// Answers the question the job of [entry] waits at.
+  Future<void> answer(UpdateEntry entry, Map<String, Object?> answer) async {
+    final id = entry.jobId;
+    if (id != null) await jobs?.answer(id, answer);
   }
 
   /// Said by the item being applied: one line of what it is doing.
@@ -182,19 +262,10 @@ class UpdateAllRun extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Follows [run], the install a program's update is: its lines, its bar and its questions show under the item.
-  void attach(ProgramRun run) {
-    final entry = current;
-    if (entry == null) return;
-    entry.program = run;
-    entry.lines = run.lines;
-    run.addListener(notifyListeners);
-    notifyListeners();
-  }
-
   @override
   void dispose() {
     _disposed = true;
+    jobs?.removeListener(_jobsChanged);
     super.dispose();
   }
 }

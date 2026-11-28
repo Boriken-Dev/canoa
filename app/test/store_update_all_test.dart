@@ -15,6 +15,7 @@ import 'package:canoa/profile/overlays.dart' show OverlayAvailability;
 import 'package:canoa/shell/layout_state.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
+import 'package:canoa/store/store_extension.dart' show ExtensionStoreType;
 import 'package:canoa/store/store_index_view.dart';
 import 'package:canoa/store/store_section.dart';
 import 'package:canoa/store/store_selection.dart';
@@ -276,23 +277,64 @@ void main() {
       ),
     ]);
 
-    Future<void> openAgents(WidgetTester tester, FakeStoreHost with_, {Size size = const Size(1280, 900)}) async {
+    Future<void> openAgents(WidgetTester tester, FakeStoreHost with_, {Size size = const Size(1280, 900), List<ExtensionStoreType> extensionTypes = const []}) async {
       host = with_;
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
         theme: themeFor(LookId.canoa, Brightness.dark),
-        home: StoreSection(config: const CanoaConfig(), home: MemoryHome(MemoryOverlays()), onSave: (changed) async => changed, programs: host.programs()),
+        home: StoreSection(
+          config: const CanoaConfig(),
+          home: MemoryHome(MemoryOverlays()),
+          onSave: (changed) async => changed,
+          programs: host.programs(jobs: true),
+          extensionTypes: extensionTypes,
+        ),
       ));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-tab-agents')));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the button appears only where an update the Store can apply is: none when every program is current', (tester) async {
+    testWidgets('a page with nothing to update has the button, disabled, and says why', (tester) async {
       await openAgents(tester, fakeHost(updates: false));
-      expect(find.byKey(const Key('store-update-all')), findsNothing);
+      final button = tester.widget<FilledButton>(find.byKey(const Key('store-update-all')));
+      expect(button.onPressed, isNull);
+      expect(find.descendant(of: find.byKey(const Key('store-update-all')), matching: find.text('Update all')), findsOneWidget);
+      expect(tester.widget<Tooltip>(find.byKey(const Key('store-update-all-reason'))).message, 'Nothing here has an update.');
+      expect(host.calls.where((call) => call.startsWith('store/plan')), isEmpty);
+    });
+
+    testWidgets('the types an extension adds have it too: disabled with the reason, and one that updates says none has an update', (tester) async {
+      await openAgents(tester, fakeHost(), extensionTypes: [
+        ExtensionStoreType(id: 'voices', label: 'Voices', items: () => const []),
+        ExtensionStoreType(id: 'tools', label: 'Tools', items: () => const [], updates: (text) => const []),
+      ]);
+      await tester.tap(find.byKey(const Key('store-tab-voices')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(find.byKey(const Key('store-update-all'))).onPressed, isNull);
+      expect(tester.widget<Tooltip>(find.byKey(const Key('store-update-all-reason'))).message, 'The Store does not update Voices: install a newer one to replace it.');
+      await tester.tap(find.byKey(const Key('store-tab-tools')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Tooltip>(find.byKey(const Key('store-update-all-reason'))).message, 'Nothing here has an update.');
+    });
+
+    testWidgets('every page has it: Skills and MCP servers say the Store does not update them, Overlays that none has an update', (tester) async {
+      await openAgents(tester, fakeHost());
+      for (final (tab, why) in [
+        ('skills', 'The Store does not update Skills: install a newer one to replace it.'),
+        ('mcps', 'The Store does not update MCP servers: install a newer one to replace it.'),
+        ('overlays', 'Nothing here has an update.'),
+      ]) {
+        await tester.tap(find.byKey(Key('store-tab-$tab')));
+        await tester.pumpAndSettle();
+        expect(tester.widget<FilledButton>(find.byKey(const Key('store-update-all'))).onPressed, isNull, reason: tab);
+        expect(tester.widget<Tooltip>(find.byKey(const Key('store-update-all-reason'))).message, why, reason: tab);
+      }
+      await tester.tap(find.byKey(const Key('store-tab-agents')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(find.byKey(const Key('store-update-all'))).onPressed, isNotNull);
     });
 
     testWidgets('a program found elsewhere, which the Store cannot update, is not counted, and the button names the two it can', (tester) async {
@@ -311,10 +353,32 @@ void main() {
       expect(find.text('path: PATH'), findsOneWidget);
       expect(find.byKey(const Key('update-all-attention-two_store-0')), findsOneWidget, reason: 'the download nothing checks');
       expect(find.text('Program Two is running: it restarts when the update is applied.'), findsOneWidget);
-      expect(host.calls.where((call) => call.startsWith('store/apply')), isEmpty);
+      expect(host.calls.where((call) => call.startsWith('store/queue')), isEmpty);
       expect(host.calls.where((call) => call.startsWith('store/plan')), ['store/plan one_store', 'store/plan two_store']);
       await _tap(tester, 'update-all-confirm');
-      expect(host.calls.where((call) => call.startsWith('store/apply')), ['store/apply one_store', 'store/apply two_store']);
+      expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store', 'store/queue two_store']);
+      expect(find.text('All 2 are updated.'), findsOneWidget);
+    });
+
+    testWidgets('it queues one job for each updatable program, all at once, and the host runs them one after another', (tester) async {
+      await openAgents(tester, fakeHost());
+      final gate = Completer<void>();
+      host.onApply = (apply) async {
+        apply.say('Fetching ${apply.params['provider']}');
+        await gate.future;
+        return {'applied': true, 'version': (apply.params['plan'] as Map)['version'], 'dir': '/programs/x'};
+      };
+      await _tap(tester, 'store-update-all');
+      await tester.tap(find.byKey(const Key('update-all-confirm')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(host.jobs.map((job) => (job.provider, job.action, job.state)), [('one_store', 'update', 'running'), ('two_store', 'update', 'queued')],
+          reason: 'both are with the host now, the second behind the first; the program found elsewhere has none');
+      expect(find.text('Updating 1 of 2'), findsOneWidget);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(host.jobs.map((job) => job.state), ['done', 'done']);
       expect(find.text('All 2 are updated.'), findsOneWidget);
     });
 
@@ -327,13 +391,13 @@ void main() {
       };
       await _tap(tester, 'store-update-all');
       await _tap(tester, 'update-all-confirm');
-      expect(host.calls.where((call) => call.startsWith('store/apply')), ['store/apply one_store', 'store/apply two_store']);
+      expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store', 'store/queue two_store']);
       expect(find.text('1 updated, 1 failed, 0 not run.'), findsOneWidget);
       expect(_text(tester, 'update-all-reason-one_store'), 'another install of this program is running');
       broken = false;
       await _tap(tester, 'update-all-retry');
-      expect(host.calls.where((call) => call.startsWith('store/apply')), ['store/apply one_store', 'store/apply two_store', 'store/apply one_store']);
-      expect(host.calls.where((call) => call.startsWith('store/plan')).length, 2, reason: 'the confirmed plan was applied again, not made again');
+      expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store', 'store/queue two_store', 'store/queue one_store']);
+      expect(host.calls.where((call) => call.startsWith('store/plan')).length, 3, reason: 'the host used the first plan up: the failed one is planned again');
       expect(find.text('All 2 are updated.'), findsOneWidget);
     });
 
@@ -356,7 +420,7 @@ void main() {
       await tester.pump();
       gate.complete();
       await tester.pumpAndSettle();
-      expect(host.calls.where((call) => call.startsWith('store/apply')), ['store/apply one_store']);
+      expect(host.jobs.map((job) => (job.provider, job.state)), [('one_store', 'done'), ('two_store', 'cancelled')], reason: 'the queued one is taken off the host\'s queue');
       expect(find.text('1 updated, 0 failed, 1 not run.'), findsOneWidget);
     });
 
@@ -414,7 +478,7 @@ void main() {
         selection: selection,
         config: config,
         home: MemoryHome(overlays),
-        programs: host.programs(),
+        programs: host.programs(jobs: true),
         index: standInIndex(overlays, () => saved.isEmpty ? config : saved.last),
         catalogTypes: standInCatalogTypes,
         agents: const ['Claude'],
@@ -511,7 +575,7 @@ void main() {
         expect(find.text('All 2 are updated.'), findsOneWidget);
         expect(overlays.records['review']!.commit, isNot(before), reason: 'the newer overlay was installed');
         expect(saved.last.overlays['review'], isNotNull);
-        expect(host.calls.where((call) => call.startsWith('store/apply')), ['store/apply one_store']);
+        expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store']);
         await tester.tap(find.byKey(const Key('update-all-close')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('store-index-overlays-updates')), findsNothing, reason: 'the host no longer lists an update');
@@ -539,7 +603,7 @@ void main() {
       expect(find.byKey(const Key('update-all-reason-Overlays/review')), findsOneWidget, reason: 'its source cannot be fetched now');
       await tester.tap(find.byKey(const Key('update-all-confirm')));
       await tester.pumpAndSettle();
-      expect(host.calls.where((call) => call.startsWith('store/apply')), ['store/apply one_store']);
+      expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store']);
       expect(find.text('1 updated, 1 failed, 0 not run.'), findsOneWidget);
     });
   });

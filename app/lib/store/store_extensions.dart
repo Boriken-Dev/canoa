@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart';
 import 'programs.dart';
+import 'store_jobs.dart';
 import 'programs_view.dart';
 import 'runtime_mark.dart';
 import 'runtime_page.dart';
@@ -104,9 +105,10 @@ class StoreExtensions extends ChangeNotifier {
     Future<bool> Function()? restart,
     Future<void> Function()? saved,
     this.afterInstall,
+    StoreJobs? jobs,
   }) : _control = control,
        _open = open {
-    _programs = ProgramStores(control: control, open: open, kind: 'programs');
+    _programs = ProgramStores(control: control, open: open, kind: 'programs', jobs: jobs);
     _catalogs = ExtensionCatalogs(control: control, mayInstall: mayInstall, restart: restart, saved: saved);
     _types = _built(const []);
   }

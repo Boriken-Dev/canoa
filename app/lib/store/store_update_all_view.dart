@@ -1,22 +1,51 @@
 import 'dart:async';
 
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 import '../selectable.dart';
+import 'job_question.dart';
+import 'store_jobs.dart';
 import 'store_update_all.dart';
 
 /// Plans [candidates] together and shows every plan at once; on the person's yes the items are applied one after another, with
 /// the count and each item's progress, and a summary that names each failure and offers to run only those again. Closes when the
 /// person does; nothing is applied before they confirm.
-Future<void> showUpdateAll(BuildContext context, List<UpdateCandidate> candidates) async {
-  final run = UpdateAllRun(candidates);
+Future<void> showUpdateAll(BuildContext context, List<UpdateCandidate> candidates, {StoreJobs? jobs}) async {
+  jobs?.start();
+  final run = UpdateAllRun(candidates, jobs: jobs);
   unawaited(run.plan());
   try {
     await showSelectableDialog<void>(context: context, barrierDismissible: false, builder: (_) => UpdateAllDialog(run: run));
   } finally {
     run.dispose();
+  }
+}
+
+/// The Update all button of a Store page, the same on every page: enabled with how many items hold an update, and otherwise
+/// disabled with the reason in its tooltip and for a screen reader ([reason] says why, [count] zero). [busy] holds it while the
+/// page is still reading.
+class UpdateAllButton extends StatelessWidget {
+  const UpdateAllButton({super.key, required this.count, required this.onPressed, this.reason});
+
+  final int count;
+  final VoidCallback onPressed;
+
+  /// Why nothing can be updated now; null when the button works.
+  final String? reason;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = reason == null && count > 0;
+    final button = FilledButton.tonalIcon(
+      key: const Key('store-update-all'),
+      onPressed: enabled ? onPressed : null,
+      icon: const Icon(Icons.arrow_circle_up, size: 18),
+      label: Text(context.t(count > 0 ? 'store.update_all_count' : 'store.update_all', {'count': count})),
+    );
+    if (enabled) return button;
+    final why = reason ?? context.t('store.update_all_none');
+    return Tooltip(key: const Key('store-update-all-reason'), message: why, child: Semantics(hint: why, child: button));
   }
 }
 
@@ -220,7 +249,7 @@ class _Mark extends StatelessWidget {
   }
 }
 
-/// What the item being applied says, its bar when a program gives a fraction, and the question it asks, sealed to this app's key.
+/// What the item being applied says, its bar when its job gives a fraction, and the question it waits at.
 class _CurrentProgress extends StatelessWidget {
   const _CurrentProgress({required this.run});
 
@@ -230,14 +259,14 @@ class _CurrentProgress extends StatelessWidget {
   Widget build(BuildContext context) {
     final entry = run.current;
     if (entry == null) return const SizedBox.shrink();
-    final text = AppText.of(context);
     final small = Theme.of(context).textTheme.bodySmall;
-    final program = entry.program;
-    final asking = program?.asking;
+    final job = entry.job;
+    final question = job?.question;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (program?.fraction case final fraction?) LinearProgressIndicator(key: const Key('update-all-item-bar'), value: fraction),
+        if (job?.fraction case final fraction?) LinearProgressIndicator(key: const Key('update-all-item-bar'), value: fraction),
+        if (job?.progress case final progress?) Padding(padding: const EdgeInsets.only(top: 4), child: Text(progress, key: const Key('update-all-item-progress'), style: small)),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 120),
           child: ListView(
@@ -247,19 +276,11 @@ class _CurrentProgress extends StatelessWidget {
             children: [for (final line in entry.lines.reversed) Text(line, style: small?.copyWith(fontFamily: 'monospace'))],
           ),
         ),
-        if (asking != null && program != null) ...[
+        if (question != null)
           Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 4),
-            child: Text(text('store.update_all_sealed', {'program': program.askedBy}), key: const Key('update-all-ask-note'), style: small),
+            padding: const EdgeInsets.only(top: 8),
+            child: JobQuestion(key: ValueKey('update-all-ask ${entry.jobId}'), question: question, onAnswer: (answer) => run.answer(entry, answer), secrets: run.jobs!.secrets, agent: entry.candidate.title),
           ),
-          SecretRequestCard(
-            key: ValueKey('update-all-ask ${asking.request.context.requestId}'),
-            request: asking.request,
-            environment: asking.environment,
-            agent: program.askedBy,
-            onReply: program.answer,
-          ),
-        ],
       ]),
     );
   }

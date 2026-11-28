@@ -368,8 +368,24 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
         ? [for (final each in types) ..._candidates(each, text).map((candidate) => candidate.inGroup(_labelOf(each)))]
         : _candidates(id, text);
     if (candidates.isEmpty) return;
-    await showUpdateAll(context, candidates);
+    await showUpdateAll(context, candidates, jobs: widget.programs?.jobs);
     if (mounted) await controller.readUpdates();
+  }
+
+  /// Whether the Store can update what the type [id] holds: the programs and the overlays, and the types whose library gives updates. The
+  /// rest (skills, MCP servers, models, extensions) are installed again to replace them.
+  bool _canUpdate(String id) => switch (_builtin(id)) {
+    StoreType.agents || StoreType.overlays => true,
+    StoreType.skills || StoreType.mcps => false,
+    null => _extension(id)?.updates != null,
+  };
+
+  /// Why Update all does nothing on the page of [id], or null when it does something.
+  String? _updateAllReason(BuildContext context, String id) {
+    if (!_canUpdate(id)) return context.t('store.update_all_unsupported', {'type': _labelOf(id)});
+    if (controller.busy != null) return context.t('store.update_all_busy');
+    if (_candidates(id, AppText.base).isEmpty) return context.t('store.update_all_none');
+    return null;
   }
 
   int get _updates => widget.programs?.statuses.where((status) => status.updateAvailable).length ?? 0;
@@ -602,13 +618,11 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
               },
             ),
           ),
-          if (_candidates(current, AppText.base).isNotEmpty)
-            FilledButton.tonalIcon(
-              key: const Key('store-update-all'),
-              onPressed: controller.busy != null ? null : () => unawaited(_updateAll(current)),
-              icon: const Icon(Icons.arrow_circle_up, size: 18),
-              label: Text(context.t('store.update_all_count', {'count': _candidates(current, AppText.base).length})),
-            ),
+          UpdateAllButton(
+            count: _candidates(current, AppText.base).length,
+            reason: _updateAllReason(context, current),
+            onPressed: () => unawaited(_updateAll(current)),
+          ),
           IconButton(
             key: const Key('store-refresh'),
             tooltip: switch (builtin) {
