@@ -57,7 +57,7 @@ pub enum Grant {
     OverlayWrite,
     /// `host/restart`: ends this host so that its supervisor starts it again with the canoa.cfg then.
     HostRestart,
-    /// `store/apply`, `store/rollback` and `store/remove`, and the probing `store/report`: install, update, roll back and remove an
+    /// `store/apply`, `store/queue`, `store/jobs`, `store/job_cancel`, `store/rollback` and `store/remove`, and the probing `store/report`: install, update, roll back and remove an
     /// agent program on the host's programs shelf, which downloads and runs code as this user. Also `store/models`, `store/model`
     /// and `store/model_setting`: list, move and set up the models a Store type's library lists, which runs the type's program as
     /// this user.

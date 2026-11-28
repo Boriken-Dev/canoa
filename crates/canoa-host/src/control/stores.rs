@@ -6,23 +6,20 @@
     reason = "threads, channels and the clock are std's"
 )]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use canoa::store::extension::{ExtensionType, StoreExtension};
 use canoa::store::{Action, InstallPlan, ProgramStore, StoreSettings};
 use coqui_acp_api::guatiao::{Alloc, FromValue, ToValue};
-use coqui_acp_api::{LoginAnswer, LoginForm};
 use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
-use super::accounts::{open_answer, put_form};
+use super::store_jobs::{Jobs, Run, Spec, Tell};
 use super::{BAD_PARAMS, NO_METHOD, POLL, REFUSED, error_line};
-use crate::secrets::ask::{Asked, Asker};
-use crate::store::programs::{Event, Programs, Sink, StoreError};
+use crate::store::programs::{Event, Programs, StoreError};
 use crate::store::registry::agent_stores;
 use crate::store::runtimes::runtimes_in;
 use crate::store::shelf::Shelf;
@@ -49,6 +46,8 @@ pub(crate) struct Stores {
     caches: Arc<crate::store::caches::StoreCaches>,
     /// canoa.cfg's `[store]` as the last Store call saw it, which what reads a program's catalogs reads its entries from.
     section: Arc<std::sync::RwLock<Value>>,
+    /// The installs, updates and removals the host carries out, queued and followed by any link.
+    jobs: Arc<Jobs>,
 }
 
 /// Checks the bytes of an extension the Store installed against the digest it recorded, before any of it is loaded, so a file that
@@ -138,6 +137,7 @@ impl Stores {
             home: std::env::home_dir(),
             caches: Arc::new(crate::store::caches::StoreCaches::in_memory()),
             section: Arc::new(std::sync::RwLock::new(Value::Null)),
+            jobs: Arc::new(Jobs::default()),
         }
         .arm()
     }
@@ -996,56 +996,12 @@ impl Stores {
     }
 }
 
-/// Where the person's answer to a question goes.
-type Reply = mpsc::Sender<Result<LoginAnswer, String>>;
-
-/// The question put to the person, waiting for its answer.
-struct Pending {
-    asked: Asked,
-    reply: Reply,
-    since: Instant,
-}
-
-/// What a running apply hands the link that carries it.
-enum Out {
-    Event(Event),
-    Ask(LoginForm, Reply),
-    Done(Box<Result<Option<crate::store::programs::Applied>, StoreError>>),
-}
-
-struct LinkSink {
-    out: Mutex<mpsc::Sender<Out>>,
-}
-
-impl Sink for LinkSink {
-    fn event(&self, event: Event) {
-        if let Ok(out) = self.out.lock() {
-            let _ = out.send(Out::Event(event));
-        }
-    }
-
-    fn ask(&self, form: LoginForm) -> Result<LoginAnswer, String> {
-        let (reply, answer) = mpsc::channel();
-        self.out
-            .lock()
-            .map_err(|_| "the link is gone".to_owned())?
-            .send(Out::Ask(form, reply))
-            .map_err(|_| "the link is gone".to_owned())?;
-        // The link's loop answers every question, and does so once its wait is over.
-        match answer.recv() {
-            Ok(Ok(answer)) => Ok(answer),
-            Ok(Err(why)) => Err(why),
-            Err(_) => Err("the person gave no answer".to_owned()),
-        }
-    }
-}
-
-fn notification(request: &Value, event: &Event) -> Vec<u8> {
+fn notification(request: &Value, job: &str, event: &Event) -> Vec<u8> {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let params = match event {
-        Event::Say(line) => json!({"id": id, "text": line}),
+        Event::Say(line) => json!({"id": id, "job": job, "text": line}),
         Event::Progress(progress) => {
-            let mut params = json!({"id": id, "text": progress.label});
+            let mut params = json!({"id": id, "job": job, "text": progress.label});
             if let Some(total) = progress.total.filter(|total| *total > 0) {
                 #[allow(clippy::cast_precision_loss, reason = "a fraction for a bar")]
                 let fraction = (progress.done as f64 / total as f64).clamp(0.0, 1.0);
@@ -1075,148 +1031,161 @@ fn applied(
 }
 
 impl Stores {
-    /// `store/apply`: carries out a plan the host made and handed back, on `channel`, which carries `store/progress` and
-    /// the form's request until the answer. A question goes to the person as the sign-in's does, sealed to the key that asked
-    /// (`asker`), so a typed value never crosses the link in the clear; with no `asker` it is not asked. The link closing, or
-    /// the person giving no answer within `wait`, a declined form or an answer bound to anything else cancels the install. Other
+    /// A job that carries out the plan `params` names, put at the end of the queue; its row. The host takes its own copy of the
+    /// plan now, so a plan does not expire while the jobs ahead of it run. `attach` is the link that follows the job.
+    pub(crate) fn enqueue(
+        &self,
+        owner: &str,
+        params: &Value,
+        attach: Option<mpsc::Sender<Tell>>,
+    ) -> Result<Value, Failed> {
+        let (provider, store) = self.store(params)?;
+        let plan: InstallPlan = from_json(
+            params
+                .get("plan")
+                .ok_or((BAD_PARAMS, "plan is missing".to_owned()))?,
+            "plan",
+        )?;
+        let held = self
+            .programs
+            .hold_plan(owner, &provider, &plan)
+            .map_err(|error| refusal(&error))?;
+        let info = store
+            .describe()
+            .map_err(|error| refusal(&StoreError::from(error)))?;
+        let spec = Spec {
+            owner: owner.to_owned(),
+            provider: provider.clone(),
+            program: info.program,
+            title: info.title,
+            action: json_of(&plan.action)?
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            version: plan.version.clone(),
+        };
+        let programs = Arc::clone(&self.programs);
+        let caches = Arc::clone(&self.caches);
+        let run: Run = Box::new(move |sink, cancel| {
+            let done = match held {
+                Some(made) => programs.apply_held(store, &provider, &made, sink, cancel),
+                None => Ok(None),
+            };
+            // An install, update or removal changes what a Store type's models say.
+            caches.models.clear();
+            applied(&done)
+        });
+        Ok(self.jobs.submit(spec, run, attach))
+    }
+
+    /// `store/queue`, `store/jobs` and `store/job_cancel`.
+    pub(crate) fn job_call(
+        &self,
+        owner: &str,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, Failed> {
+        match method {
+            "store/queue" => Ok(json!({"job": self.enqueue(owner, params, None)?})),
+            "store/job_cancel" => Ok(json!({"job": self.jobs.cancel(text(params, "id")?)?})),
+            "store/job_answer" => Ok(json!({
+                "job": self.jobs.answer(text(params, "id")?, params.get("answer").unwrap_or(&Value::Null))?
+            })),
+            "store/jobs" => {
+                if params
+                    .get("watch")
+                    .is_some_and(|watch| watch != &Value::Bool(false))
+                {
+                    return Err((
+                        REFUSED,
+                        "watching the jobs needs a link that can carry what they say".to_owned(),
+                    ));
+                }
+                Ok(json!({"jobs": self.jobs.rows()}))
+            }
+            _ => Err((NO_METHOD, "this host has no such method".to_owned())),
+        }
+    }
+
+    /// The jobs, for a link that also watches them.
+    pub(crate) fn jobs(&self) -> &Arc<Jobs> {
+        &self.jobs
+    }
+
+    /// `store/apply`: starts a job for the plan the host made and handed back, and follows it on `channel`, which carries
+    /// `store/progress` and `store/job` (its row, as its state or its question changes) until the answer. A question the install
+    /// asks waits in the job for `store/job_answer`, on this link or any other. The link ending leaves the job to run. Other
     /// requests on the link are answered as they come by `others`.
     pub(crate) fn apply<C: Channel>(
         &self,
         owner: &str,
         request: &Value,
-        (channel, asker): (&C, Option<&Asker>),
-        wait: Duration,
+        channel: &C,
         others: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
     ) -> Vec<u8> {
         let id = request.get("id").cloned().unwrap_or(Value::Null);
         let params = request.get("params").cloned().unwrap_or(Value::Null);
-        let started = (|| {
-            let (provider, store) = self.store(&params)?;
-            let plan: InstallPlan = from_json(
-                params
-                    .get("plan")
-                    .ok_or((BAD_PARAMS, "plan is missing".to_owned()))?,
-                "plan",
-            )?;
-            Ok::<_, Failed>((provider, store, plan))
-        })();
-        let (provider, store, plan) = match started {
-            Ok(started) => started,
+        let (out, events) = mpsc::channel();
+        let row = match self.enqueue(owner, &params, Some(out)) {
+            Ok(row) => row,
             Err((code, message)) => return error_line(&id, code, &message),
         };
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (out, events) = mpsc::channel();
-        let sink = Arc::new(LinkSink {
-            out: Mutex::new(out.clone()),
-        });
-        let programs = Arc::clone(&self.programs);
-        let caches = Arc::clone(&self.caches);
-        let stop = Arc::clone(&cancel);
-        let owner = owner.to_owned();
-        let session = format!("store:{provider}");
-        let worker = thread::spawn(move || {
-            let done = programs.apply_store_for(&owner, store, &provider, &plan, sink, stop);
-            // An install, update or removal changes what a Store type's models say.
-            caches.models.clear();
-            let _ = out.send(Out::Done(Box::new(done)));
-        });
-        let mut asking: Option<Pending> = None;
-        let answer = loop {
+        let job = row["id"].as_str().unwrap_or_default().to_owned();
+        let gone = || {
+            self.jobs.detach(&job);
+            error_line(&id, REFUSED, "the link ended; the job goes on without it")
+        };
+        let row_line = |row: &Value| {
+            serde_json::to_vec(
+                &json!({"jsonrpc": "2.0", "method": "store/job", "params": {"id": id, "job": row}}),
+            )
+            .unwrap_or_default()
+        };
+        // The link is told which job its request became before anything else, so it can stop the job at once.
+        if channel.send(&row_line(&row)).is_err() {
+            return gone();
+        }
+        loop {
             match events.recv_timeout(POLL) {
-                Ok(Out::Event(event)) => {
-                    if channel.send(&notification(request, &event)).is_err() {
-                        cancel.store(true, Ordering::SeqCst);
+                Ok(Tell::Event(event)) => {
+                    if channel.send(&notification(request, &job, &event)).is_err() {
+                        return gone();
                     }
                 }
-                Ok(Out::Ask(form, reply)) => {
-                    let put = match asker {
-                        _ if asking.is_some() => Err("a question is already open".to_owned()),
-                        Some(asker) => put_form(asker, &form, &session, wait),
-                        None => Err(
-                            "this host has no secret to seal a typed answer with, so it cannot ask"
-                                .to_owned(),
-                        ),
-                    };
-                    match put {
-                        Ok((line, asked)) => {
-                            if channel.send(&line).is_ok() {
-                                asking = Some(Pending {
-                                    asked,
-                                    reply,
-                                    since: Instant::now(),
-                                });
-                            } else {
-                                cancel.store(true, Ordering::SeqCst);
-                                let _ = reply.send(Err("the link ended".to_owned()));
-                            }
-                        }
-                        Err(why) => {
-                            let _ = reply.send(Err(why));
-                        }
+                Ok(Tell::Row(row)) => {
+                    if channel.send(&row_line(&row)).is_err() {
+                        return gone();
                     }
                 }
-                Ok(Out::Done(done)) => {
-                    break match applied(&done) {
-                        Ok(result) => serde_json::to_vec(
-                            &json!({"jsonrpc": "2.0", "id": id, "result": result}),
-                        )
-                        .unwrap_or_default(),
+                Ok(Tell::Done(done)) => {
+                    return match done {
+                        Ok(mut result) => {
+                            result["job"] = json!(job);
+                            serde_json::to_vec(
+                                &json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                            )
+                            .unwrap_or_default()
+                        }
                         Err((code, message)) => error_line(&id, code, &message),
                     };
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    break error_line(&id, REFUSED, "the install ended without an answer");
+                    return error_line(&id, REFUSED, "the install ended without an answer");
                 }
-            }
-            if asking
-                .as_ref()
-                .is_some_and(|pending| pending.since.elapsed() > wait)
-                && let Some(pending) = asking.take()
-            {
-                cancel.store(true, Ordering::SeqCst);
-                let _ = pending
-                    .reply
-                    .send(Err("the person gave no answer".to_owned()));
             }
             match channel.receive(Some(Duration::from_millis(1))) {
                 Ok(Some(line)) => {
-                    let message: Value = serde_json::from_slice(&line).unwrap_or(Value::Null);
-                    let is_answer = message.get("method").is_none();
-                    if is_answer {
-                        let waiting = asking.take_if(|pending| {
-                            message.get("id").and_then(Value::as_str)
-                                == Some(pending.asked.request_id())
-                        });
-                        if let (Some(Pending { asked, reply, .. }), Some(asker)) = (waiting, asker)
-                        {
-                            let answer = match message.get("result") {
-                                Some(result) => open_answer(asker, asked, result),
-                                None => Err("the person gave no answer".to_owned()),
-                            };
-                            // A form declined, cancelled or answered under another binding ends the install, as the link closing does.
-                            if answer.is_err() {
-                                cancel.store(true, Ordering::SeqCst);
-                            }
-                            let _ = reply.send(answer);
-                        }
-                    } else if let Some(reply) = others(&line)
+                    if let Some(reply) = others(&line)
                         && channel.send(&reply).is_err()
                     {
-                        cancel.store(true, Ordering::SeqCst);
+                        return gone();
                     }
                 }
                 Err(Failure::Timeout) => {}
-                Ok(None) | Err(_) => {
-                    cancel.store(true, Ordering::SeqCst);
-                    if let Some(Pending { reply, .. }) = asking.take() {
-                        let _ = reply.send(Err("the link ended".to_owned()));
-                    }
-                }
+                Ok(None) | Err(_) => return gone(),
             }
-        };
-        let _ = worker.join();
-        answer
+        }
     }
 }
 

@@ -52,7 +52,7 @@ fn now() -> u64 {
 }
 
 impl Asker {
-    pub(super) fn new(key: &LinkKey) -> Option<Self> {
+    pub(crate) fn new(key: &LinkKey) -> Option<Self> {
         let host = key.identity(LinkRole::Host);
         let verifier = Verifier::builder(host)
             .link(key, LinkRole::Host)

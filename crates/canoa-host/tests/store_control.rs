@@ -66,8 +66,8 @@ fn programs(root: PathBuf, home: PathBuf) -> Programs {
         .options(options)
 }
 
-#[test]
-fn a_program_is_planned_installed_reported_rolled_back_and_removed_over_the_link() {
+/// A host serving the echo program's store from a new home, until the test ends.
+fn hosted(test: impl FnOnce(&canoa_host::Local)) {
     let scratch = Scratch::new();
     let home = Home::at(scratch.0.join("home"));
     let _lock = home.lock("a test").expect("a free home");
@@ -98,97 +98,181 @@ fn a_program_is_planned_installed_reported_rolled_back_and_removed_over_the_link
     let local = serving.local();
     let stopper = serving.stopper();
     let run = std::thread::spawn(move || serving.run());
-    let link = local.open("@control").expect("a link");
-
-    let (listed, _) = ask(&link, 1, "store/list", json!({})).expect("listed");
-    assert_eq!(listed["stores"][0]["provider"], "echo_store", "{listed}");
-    assert_eq!(listed["stores"][0]["program"], "echo", "{listed}");
-
-    let (plan, _) = ask(
-        &link,
-        2,
-        "store/plan",
-        json!({"provider": "echo_store", "action": "install", "version": "1.0.0"}),
-    )
-    .expect("a plan");
-    assert_eq!(plan["version"], "1.0.0", "{plan}");
-    assert!(
-        plan["token"]
-            .as_str()
-            .is_some_and(|token| !token.is_empty()),
-        "{plan}"
-    );
-
-    // A plan the host did not make is refused; the one it made is carried out.
-    let mut forged = plan.clone();
-    forged["token"] = json!("not-a-token");
-    let refused = ask(
-        &link,
-        3,
-        "store/apply",
-        json!({"provider": "echo_store", "plan": forged}),
-    )
-    .expect_err("refused");
-    assert!(refused.contains("-32002"), "{refused}");
-    let (applied, _) = ask(
-        &link,
-        4,
-        "store/apply",
-        json!({"provider": "echo_store", "plan": plan}),
-    )
-    .expect("applied");
-    assert_eq!(applied["applied"], true, "{applied}");
-    assert_eq!(applied["version"], "1.0.0", "{applied}");
-
-    let (report, _) = ask(
-        &link,
-        5,
-        "store/report",
-        json!({"provider": "echo_store", "probe": true}),
-    )
-    .expect("a report");
-    assert_eq!(report["copies"][0]["version"], "1.0.0", "{report}");
-    assert_eq!(report["copies"][0]["managed"], true, "{report}");
-
-    let (latest, _) =
-        ask(&link, 6, "store/latest", json!({"provider": "echo_store"})).expect("the newest");
-    assert_eq!(latest["version"], "2.0.0", "{latest}");
-
-    let (update, _) = ask(
-        &link,
-        7,
-        "store/plan",
-        json!({"provider": "echo_store", "action": "update"}),
-    )
-    .expect("an update plan");
-    ask(
-        &link,
-        8,
-        "store/apply",
-        json!({"provider": "echo_store", "plan": update}),
-    )
-    .expect("updated");
-    let (back, _) = ask(
-        &link,
-        9,
-        "store/rollback",
-        json!({"provider": "echo_store"}),
-    )
-    .expect("rolled back");
-    assert_eq!(back["version"], "1.0.0", "{back}");
-    let (removed, _) =
-        ask(&link, 10, "store/remove", json!({"provider": "echo_store"})).expect("removed");
-    assert_eq!(removed["removed"], true, "{removed}");
-
-    let unknown = ask(
-        &link,
-        11,
-        "store/report",
-        json!({"provider": "no_such_store"}),
-    )
-    .expect_err("no such store");
-    assert!(unknown.contains("-32003"), "{unknown}");
-
+    test(&local);
     stopper.stop();
     run.join().expect("run returned");
+}
+
+#[test]
+fn a_program_is_planned_installed_reported_rolled_back_and_removed_over_the_link() {
+    hosted(|local| {
+        let link = local.open("@control").expect("a link");
+
+        let (listed, _) = ask(&link, 1, "store/list", json!({})).expect("listed");
+        assert_eq!(listed["stores"][0]["provider"], "echo_store", "{listed}");
+        assert_eq!(listed["stores"][0]["program"], "echo", "{listed}");
+
+        let (plan, _) = ask(
+            &link,
+            2,
+            "store/plan",
+            json!({"provider": "echo_store", "action": "install", "version": "1.0.0"}),
+        )
+        .expect("a plan");
+        assert_eq!(plan["version"], "1.0.0", "{plan}");
+        assert!(
+            plan["token"]
+                .as_str()
+                .is_some_and(|token| !token.is_empty()),
+            "{plan}"
+        );
+
+        // A plan the host did not make is refused; the one it made is carried out.
+        let mut forged = plan.clone();
+        forged["token"] = json!("not-a-token");
+        let refused = ask(
+            &link,
+            3,
+            "store/apply",
+            json!({"provider": "echo_store", "plan": forged}),
+        )
+        .expect_err("refused");
+        assert!(refused.contains("-32002"), "{refused}");
+        let (applied, _) = ask(
+            &link,
+            4,
+            "store/apply",
+            json!({"provider": "echo_store", "plan": plan}),
+        )
+        .expect("applied");
+        assert_eq!(applied["applied"], true, "{applied}");
+        assert_eq!(applied["version"], "1.0.0", "{applied}");
+
+        let (report, _) = ask(
+            &link,
+            5,
+            "store/report",
+            json!({"provider": "echo_store", "probe": true}),
+        )
+        .expect("a report");
+        assert_eq!(report["copies"][0]["version"], "1.0.0", "{report}");
+        assert_eq!(report["copies"][0]["managed"], true, "{report}");
+
+        let (latest, _) =
+            ask(&link, 6, "store/latest", json!({"provider": "echo_store"})).expect("the newest");
+        assert_eq!(latest["version"], "2.0.0", "{latest}");
+
+        let (update, _) = ask(
+            &link,
+            7,
+            "store/plan",
+            json!({"provider": "echo_store", "action": "update"}),
+        )
+        .expect("an update plan");
+        ask(
+            &link,
+            8,
+            "store/apply",
+            json!({"provider": "echo_store", "plan": update}),
+        )
+        .expect("updated");
+        let (back, _) = ask(
+            &link,
+            9,
+            "store/rollback",
+            json!({"provider": "echo_store"}),
+        )
+        .expect("rolled back");
+        assert_eq!(back["version"], "1.0.0", "{back}");
+        let (removed, _) =
+            ask(&link, 10, "store/remove", json!({"provider": "echo_store"})).expect("removed");
+        assert_eq!(removed["removed"], true, "{removed}");
+
+        let unknown = ask(
+            &link,
+            11,
+            "store/report",
+            json!({"provider": "no_such_store"}),
+        )
+        .expect_err("no such store");
+        assert!(unknown.contains("-32003"), "{unknown}");
+    });
+}
+
+#[test]
+fn a_queued_install_is_a_job_the_host_keeps_for_any_link_and_a_watching_link_hears_it_change() {
+    hosted(|local| {
+        let link = local.open("@control").expect("a link");
+        let watcher = local.open("@control").expect("a second link");
+        let (listed, _) = ask(&watcher, 1, "store/jobs", json!({"watch": true})).expect("watching");
+        assert_eq!(listed["jobs"], json!([]), "{listed}");
+
+        let (plan, _) = ask(
+            &link,
+            1,
+            "store/plan",
+            json!({"provider": "echo_store", "action": "install", "version": "1.0.0"}),
+        )
+        .expect("a plan");
+        let (queued, _) = ask(
+            &link,
+            2,
+            "store/queue",
+            json!({"provider": "echo_store", "plan": plan}),
+        )
+        .expect("queued");
+        let id = queued["job"]["id"].as_str().expect("a job id").to_owned();
+        assert_eq!(queued["job"]["program"], "echo", "{queued}");
+        assert_eq!(queued["job"]["action"], "install", "{queued}");
+
+        // The link that queued it is not needed for it to finish.
+        link.close();
+        let other = local.open("@control").expect("a new link");
+        let mut n = 10;
+        let job = loop {
+            n += 1;
+            let (jobs, _) = ask(&other, n, "store/jobs", json!({})).expect("the jobs");
+            let job = jobs["jobs"][0].clone();
+            assert_eq!(job["id"], id, "{jobs}");
+            if job["state"] == "done" {
+                break job;
+            }
+            assert!(
+                ["queued", "running"].contains(&job["state"].as_str().unwrap_or_default()),
+                "{job}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!(job["result"]["version"], "1.0.0", "{job}");
+        assert_eq!(job["result"]["applied"], true, "{job}");
+
+        // The watching link was sent each change, ending with the job done.
+        let mut heard = Vec::new();
+        while !heard
+            .iter()
+            .any(|each: &serde_json::Value| each["params"]["job"]["state"] == "done")
+        {
+            heard.push(linked::next(&watcher).expect("a notification"));
+        }
+        assert!(
+            heard
+                .iter()
+                .all(|each| each["method"] == "store/job" && each["params"]["job"]["id"] == id),
+            "{heard:?}"
+        );
+
+        let (report, _) = ask(
+            &other,
+            90,
+            "store/report",
+            json!({"provider": "echo_store", "probe": true}),
+        )
+        .expect("a report");
+        assert_eq!(report["copies"][0]["version"], "1.0.0", "{report}");
+        let ended = ask(&other, 91, "store/job_cancel", json!({"id": id})).expect_err("ended");
+        assert!(ended.contains("-32002"), "{ended}");
+        let unknown =
+            ask(&other, 92, "store/job_cancel", json!({"id": "job-404"})).expect_err("unknown");
+        assert!(unknown.contains("-32003"), "{unknown}");
+    });
 }

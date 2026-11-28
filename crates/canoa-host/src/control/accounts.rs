@@ -600,6 +600,20 @@ impl Accounts {
     }
 }
 
+/// The params of the request that puts `form` to the person, sealed to the key `asker` asks, and what opens the answer.
+pub(super) fn form_params(
+    asker: &Asker,
+    form: &LoginForm,
+    session: &str,
+    wait: Duration,
+) -> Result<(Value, Asked), String> {
+    let schema = inline_refs(&form.schema)
+        .ok()
+        .and_then(|schema| serde_json::to_string(&guatiao_serde::Serializable::from(&schema)).ok())
+        .unwrap_or_default();
+    asker.ask(session, &form.title, &schema, wait)
+}
+
 /// The request that puts `form` to the person, sealed to the key `asker` asks, as a line for the link, and what opens the answer.
 /// A control request that carries a typed value uses this and no other way to ask for it.
 pub(super) fn put_form(
@@ -608,11 +622,7 @@ pub(super) fn put_form(
     session: &str,
     wait: Duration,
 ) -> Result<(Vec<u8>, Asked), String> {
-    let schema = inline_refs(&form.schema)
-        .ok()
-        .and_then(|schema| serde_json::to_string(&guatiao_serde::Serializable::from(&schema)).ok())
-        .unwrap_or_default();
-    let (params, asked) = asker.ask(session, &form.title, &schema, wait)?;
+    let (params, asked) = form_params(asker, form, session, wait)?;
     let line = serde_json::to_vec(&json!({
         "jsonrpc": "2.0", "id": asked.request_id(), "method": METHOD, "params": params,
     }))

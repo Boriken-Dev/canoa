@@ -1019,20 +1019,52 @@ impl Programs {
         sink: Arc<dyn Sink>,
         cancel: Arc<AtomicBool>,
     ) -> Result<Option<Applied>, StoreError> {
-        let info = store.describe()?;
         // The plan applied is the host's own copy, found by its provider and token, and used once.
+        let Some(made) = self.hold_plan(owner, provider, plan)? else {
+            return Ok(None);
+        };
+        self.apply_held(store, provider, &made, sink, cancel)
+    }
+
+    /// Takes the host's own copy of `plan` out of the plans it keeps, so that it is applied once and does not expire while it
+    /// waits its turn; `None` when there is nothing to apply (an update to the version already current).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Contract`] when this host made no such plan for `owner`, or it has expired.
+    pub fn hold_plan(
+        &self,
+        owner: &str,
+        provider: &str,
+        plan: &InstallPlan,
+    ) -> Result<Option<InstallPlan>, StoreError> {
         if plan.token.is_empty() && plan.action != Action::Uninstall {
             // An update to the version already current: nothing to do and nothing to switch.
             return Ok(None);
         }
-        let made = self
-            .take_plan(owner, provider, &plan.token)
+        self.take_plan(owner, provider, &plan.token)
+            .map(Some)
             .ok_or_else(|| {
                 StoreError::Contract(
                     "this host made no such plan, or it has expired: plan again".to_owned(),
                 )
-            })?;
-        let plan = &made;
+            })
+    }
+
+    /// [`apply_store_for`](Self::apply_store_for) of a plan [`hold_plan`](Self::hold_plan) took.
+    ///
+    /// # Errors
+    ///
+    /// As [`apply`](Self::apply).
+    pub fn apply_held(
+        &self,
+        store: Arc<dyn ProgramStore>,
+        provider: &str,
+        plan: &InstallPlan,
+        sink: Arc<dyn Sink>,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Option<Applied>, StoreError> {
+        let info = store.describe()?;
         self.check_changes(plan, &info.program)?;
         if (!self.options.allow_elevated)
             && (running_elevated()

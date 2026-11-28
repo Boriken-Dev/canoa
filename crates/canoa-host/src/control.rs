@@ -704,6 +704,23 @@ impl Control {
             })
             .as_ref()
             .map_err(|why| (REFUSED, format!("this host keeps no programs: {why}")))
+            .inspect(|stores| {
+                stores.jobs().seal_with(|| {
+                    let hub = self.sealer.as_ref().map(|sealer| Arc::clone(&sealer.0));
+                    Arc::new(move |owner: &str| {
+                        hub.as_ref()?
+                            .asker_of((owner != Caller::Owner.owner()).then_some(owner))
+                    })
+                });
+                stores.jobs().tell_failures(|| {
+                    let notices = self.notices.clone();
+                    Arc::new(move || {
+                        if let Some(hub) = &notices {
+                            drop(hub.fire("update_failed", crate::notify::Occurrence::default()));
+                        }
+                    })
+                });
+            })
     }
 }
 
@@ -807,6 +824,20 @@ fn is_notify_link(line: &[u8]) -> bool {
         })
 }
 
+/// Whether `line` is `store/jobs` asking to hear of every change on its link.
+fn is_jobs_watch(line: &[u8]) -> bool {
+    line.windows(b"store/jobs".len())
+        .any(|window| window == b"store/jobs")
+        && serde_json::from_slice::<Value>(line).is_ok_and(|request| {
+            request.get("id").is_some()
+                && request.get("method").and_then(Value::as_str) == Some("store/jobs")
+                && request
+                    .get("params")
+                    .and_then(|params| params.get("watch"))
+                    .is_some_and(|watch| watch.as_bool() == Some(true))
+        })
+}
+
 fn is_apply(line: &[u8]) -> bool {
     serde_json::from_slice::<Value>(line).is_ok_and(|request| {
         request.get("id").is_some()
@@ -839,6 +870,26 @@ impl Control {
             let method = request.get("method").and_then(Value::as_str).unwrap_or("");
             notices.call(method, request.get("params").unwrap_or(&Value::Null))
         });
+        match outcome {
+            Ok(result) => {
+                serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
+                    .unwrap_or_default()
+            }
+            Err((code, message)) => error_line(&id, code, &message),
+        }
+    }
+
+    /// `store/jobs` with `watch`: the list now, and from then on `store/job` notifications on this link.
+    fn jobs_watch(&self, caller: &Caller, watch: &store_jobs::Watch, line: &[u8]) -> Vec<u8> {
+        let request: Value = serde_json::from_slice(line).unwrap_or(Value::Null);
+        let id = request.get("id").cloned().unwrap_or(Value::Null);
+        let outcome = allow(caller, Grant::StorePrograms)
+            .and_then(|()| self.stores())
+            .map(|stores| {
+                // Started before the list is read, so a change between the two is heard of twice and never missed.
+                watch.start(stores.jobs());
+                json!({"jobs": stores.jobs().rows(), "watching": true})
+            });
         match outcome {
             Ok(result) => {
                 serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
@@ -944,29 +995,10 @@ impl Control {
         }
         match self.stores() {
             Ok(stores) => {
-                let peer = match caller {
-                    Caller::Owner => None,
-                    Caller::Peer { id, .. } => Some(id.as_str()),
-                };
-                let asker = self
-                    .sealer
-                    .as_ref()
-                    .and_then(|sealer| sealer.0.asker_of(peer));
-                let answer = stores.apply(
-                    caller.owner(),
-                    &request,
-                    (channel, asker.as_ref()),
-                    self.sealer
-                        .as_ref()
-                        .map_or(crate::secrets::ask::ASK_WAIT, |sealer| sealer.1),
-                    &|other| self.handle(caller, other),
-                );
-                if serde_json::from_slice::<Value>(&answer)
-                    .is_ok_and(|answered| answered.get("error").is_some())
-                {
-                    self.update_failed();
-                }
-                answer
+                // A job that fails tells the person itself, whether or not a link follows it.
+                stores.apply(caller.owner(), &request, channel, &|other| {
+                    self.handle(caller, other)
+                })
             }
             Err((code, message)) => error_line(&id, code, &message),
         }
@@ -1070,12 +1102,13 @@ pub(crate) fn serve<C: Channel>(control: &Control, caller: &Caller, channel: &C)
     std::thread::scope(|scope| {
         let terminals = terminal::Link::new(scope, channel, &control.terminals);
         let notices = notify::Link::new(control.notices.clone());
+        let jobs = store_jobs::Watch::default();
         serve_requests(
             scope,
             control,
             caller,
             channel,
-            (&terminals, &notices, roles.as_ref()),
+            (&terminals, &notices, roles.as_ref(), &jobs),
         );
         // A reader waiting to hand output to a link that nobody reads is let go by closing it.
         terminals.close_all();
@@ -1092,10 +1125,11 @@ fn serve_requests<'scope, 'env, C: Channel>(
     control: &'env Control,
     caller: &'env Caller,
     channel: &'env C,
-    (terminals, notices, roles): (
+    (terminals, notices, roles, jobs): (
         &terminal::Link<'_, '_, C>,
         &notify::Link,
         Option<&std::sync::mpsc::Receiver<Value>>,
+        &store_jobs::Watch,
     ),
 ) {
     let mut last = std::time::Instant::now();
@@ -1108,7 +1142,7 @@ fn serve_requests<'scope, 'env, C: Channel>(
             }
         }
         // What the notifications of this link have to say goes out whether or not the person is asking anything.
-        for notice in notices.pending() {
+        for notice in notices.pending().into_iter().chain(jobs.pending()) {
             if channel.send(&notice).is_err() {
                 return;
             }
@@ -1125,6 +1159,8 @@ fn serve_requests<'scope, 'env, C: Channel>(
                     Some(control.terminal(caller, terminals, &line))
                 } else if is_notify_link(&line) {
                     Some(control.notify_link(caller, notices, &line))
+                } else if is_jobs_watch(&line) {
+                    Some(control.jobs_watch(caller, jobs, &line))
                 } else if running.load(Ordering::SeqCst) < IN_FLIGHT {
                     running.fetch_add(1, Ordering::SeqCst);
                     let running = Arc::clone(&running);
@@ -1318,6 +1354,9 @@ mod skill_scan_tests;
 mod skill_search;
 #[cfg(test)]
 mod skills_tests;
+mod store_jobs;
+#[cfg(test)]
+mod store_jobs_tests;
 mod stores;
 #[cfg(test)]
 mod telemetry_tests;

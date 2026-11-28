@@ -688,6 +688,26 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_stores_programs,
     ),
     rpc(
+        "store/queue",
+        Access::Require(Grant::StorePrograms),
+        Control::r_stores_jobs,
+    ),
+    rpc(
+        "store/jobs",
+        Access::Require(Grant::StorePrograms),
+        Control::r_stores_jobs,
+    ),
+    rpc(
+        "store/job_answer",
+        Access::Require(Grant::StorePrograms),
+        Control::r_stores_jobs,
+    ),
+    rpc(
+        "store/job_cancel",
+        Access::Require(Grant::StorePrograms),
+        Control::r_stores_jobs,
+    ),
+    rpc(
         "store/index",
         Access::Dynamic(&[
             Grant::OverlayRead,

@@ -672,6 +672,17 @@ impl Control {
         }
     }
 
+    pub(super) fn r_stores_jobs(
+        &self,
+        caller: &Caller,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        let stores = self.stores()?;
+        stores.trust_from(&self.store_section());
+        stores.job_call(caller.owner(), method, params)
+    }
+
     pub(super) fn r_store_index(
         &self,
         caller: &Caller,
