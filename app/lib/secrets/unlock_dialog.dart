@@ -1,6 +1,7 @@
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
 import 'package:material_ui/material_ui.dart';
 
+import '../brand.dart';
 import '../l10n/app_text.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
@@ -55,7 +56,7 @@ class _UnlockDialogState extends State<UnlockDialog> {
                 key: ValueKey('secret-unlock-ask ${asking.request.context.requestId}'),
                 request: asking.request,
                 environment: asking.environment,
-                agent: 'Canoa',
+                agent: Brand.name,
                 onReply: run.answer,
               ),
             if (run.running && asking == null)
