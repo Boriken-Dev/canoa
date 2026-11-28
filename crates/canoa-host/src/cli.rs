@@ -349,11 +349,12 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
             .map_err(Failed::run),
         Command::HookForward {
             channel, kind, id, ..
-        } if kind == crate::environments::intercept::KIND_TOOL
-            || kind == crate::environments::intercept::KIND_EXEC
-            || kind == crate::environments::intercept::KIND_START =>
+        } if kind == coqui_acp_env::intercept::KIND_TOOL
+            || kind == coqui_acp_env::intercept::KIND_EXEC
+            || kind == coqui_acp_env::intercept::KIND_START =>
         {
-            let status = crate::environments::intercept::forward(
+            let status = coqui_acp_env::intercept::forward(
+                canoa::brand::PROGRAM,
                 &kind,
                 &channel,
                 id.as_deref(),

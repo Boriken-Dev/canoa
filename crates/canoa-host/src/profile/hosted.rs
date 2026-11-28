@@ -42,7 +42,6 @@ mod tests;
 pub(crate) use channel::Hosted;
 pub use channel::{APPROVE_META, APPROVE_METHOD};
 pub(crate) use hooks::forward as forward_hook;
-pub(crate) use hooks::{FORWARD_COMMAND, quotable, random_hex, read_line, same};
 pub(crate) use offer::{
     Choices, Offer, choose, choose_client, choose_loadout, choose_overlays, choose_preset, offer,
 };
@@ -62,7 +61,6 @@ pub(crate) use parts::{Written, merge_json, plugin_meta};
     allow(unused_imports, reason = "re-exported for hosted submodules and tests")
 )]
 use parts::{access_table, program_of, runnable};
-pub(crate) use private::Private;
 
 #[allow(unused_imports, reason = "used by hosted/hooks submodules and tests")]
 use channel::SESSION_METHODS;

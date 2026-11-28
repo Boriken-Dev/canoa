@@ -83,6 +83,7 @@ mod tests {
             library,
             access: None,
             preset: SourcePreset::new("Echo", "echo"),
+            hooks: None,
         });
         let ids = agent_stores(&all);
         assert_eq!(ids.last().map(String::as_str), Some("echo_store"));

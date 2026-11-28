@@ -270,6 +270,7 @@ fn zed() -> Bundle {
         library: standin::library,
         access: None,
         preset: SourcePreset::new("Zed", "zed").agent("zed"),
+        hooks: None,
     }
 }
 

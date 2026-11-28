@@ -227,7 +227,7 @@ struct Shared {
     /// The host's own model work: knowledge search and the jobs that need a model ask it, and its harness sessions end with the host.
     assist: Arc<crate::assist::Assist>,
     /// What gives a connection's sessions the environments they use as tools, and the environments themselves.
-    env_tools: Arc<environments::mcp::Hub>,
+    env_tools: Arc<environments::hub::Hub>,
     /// What gives a connection's sessions the tools programs offer (a browser extension's), and takes their offers.
     client_tools: Arc<client_tools::Hub>,
     /// What `[host.control]` grants each key, and what every key holds beside it.
@@ -306,7 +306,7 @@ impl Shared {
     /// Starts an agent in the environment `env`, with `identity` in its environment, and records it as [`Shared::start`] does.
     fn start_in(
         &self,
-        env: &Arc<environments::Env>,
+        env: &Arc<coqui_acp_env::Env>,
         program: &OsString,
         args: &[OsString],
         identity: &[(String, String)],

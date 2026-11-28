@@ -4,9 +4,12 @@
 //!
 //! A new agent is a crate and one line here.
 
+use alloc::sync::Arc;
+
 use canoa::preset::SourcePreset;
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::guatiao::library::kind::LibraryParts;
+use coqui_acp_env::hook::HookVendor;
 use coqui_acp_harness::Target;
 
 /// A crate's `library`, as `Registry::register_local` takes it.
@@ -23,6 +26,8 @@ pub(crate) struct Bundle {
     pub(crate) access: Option<Target>,
     /// How the host starts the agent on its own, when canoa.cfg names no entry for it.
     pub(crate) preset: SourcePreset,
+    /// How the agent's own file and shell tools are taken over to act in an environment, when its crate says so.
+    pub(crate) hooks: Option<fn() -> Arc<dyn HookVendor>>,
 }
 
 /// Every agent this build carries, in the order they are offered.
@@ -32,36 +37,42 @@ pub(crate) const ALL: &[Bundle] = &[
         library: canoa_claude::library,
         preset: canoa_claude::PRESET,
         access: Some(canoa_claude::ACCESS),
+        hooks: Some(canoa_claude::environment_hooks),
     },
     Bundle {
         name: "canoa-codex",
         library: canoa_codex::library,
         preset: canoa_codex::PRESET,
         access: Some(canoa_codex::ACCESS),
+        hooks: None,
     },
     Bundle {
         name: "canoa-antigravity",
         library: canoa_antigravity::library,
         preset: canoa_antigravity::PRESET,
         access: Some(canoa_antigravity::ACCESS),
+        hooks: None,
     },
     Bundle {
         name: "canoa-grok",
         library: canoa_grok::library,
         preset: canoa_grok::PRESET,
         access: Some(canoa_grok::ACCESS),
+        hooks: None,
     },
     Bundle {
         name: "canoa-opencode",
         library: canoa_opencode::library,
         preset: canoa_opencode::PRESET,
         access: Some(canoa_opencode::ACCESS),
+        hooks: None,
     },
     Bundle {
         name: "canoa-pi",
         library: canoa_pi::library,
         preset: canoa_pi::PRESET,
         access: Some(canoa_pi::ACCESS),
+        hooks: None,
     },
 ];
 
@@ -117,6 +128,14 @@ pub(crate) fn harnesses() -> impl Iterator<Item = &'static str> {
 pub(crate) fn does_own_tool_work(id: &str) -> bool {
     ALL.iter()
         .any(|bundle| bundle.preset.harness == Some(id) && bundle.preset.own_tools)
+}
+
+/// How the tools of the bundled harness `id` are taken over to act in an environment; `None` when its crate gives no way.
+pub(crate) fn hook_vendor(id: &str) -> Option<Arc<dyn HookVendor>> {
+    ALL.iter()
+        .find(|bundle| bundle.preset.harness == Some(id))
+        .and_then(|bundle| bundle.hooks)
+        .map(|hooks| hooks())
 }
 
 /// Whether the host itself carries a harness provider called `id`.

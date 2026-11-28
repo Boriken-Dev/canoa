@@ -1355,7 +1355,7 @@ impl Serving {
                     Arc::clone(&assist),
                 ),
                 assist,
-                env_tools: crate::environments::mcp::Hub::new(
+                env_tools: crate::environments::hub::Hub::new(
                     Arc::clone(&environments),
                     delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
                     config.protected_paths.as_deref(),

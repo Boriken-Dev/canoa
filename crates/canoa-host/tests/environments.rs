@@ -214,11 +214,11 @@ fn an_agents_file_and_terminal_calls_are_answered_from_the_environment_that_offe
 
     let asked = log(&path, "alpha");
     assert!(
-        asked.contains(&"standin_a read /src/a.txt".to_owned()),
+        asked.contains(&"standin_a open_dir /src".to_owned()),
         "{asked:?}"
     );
     assert!(
-        asked.contains(&"standin_a write /out/b.txt".to_owned()),
+        asked.contains(&"standin_a open_dir /out".to_owned()),
         "{asked:?}"
     );
     assert!(
@@ -259,7 +259,7 @@ fn a_capability_the_environment_lacks_is_not_advertised_and_a_call_for_it_is_ref
     assert!(
         !log(&path, "beta")
             .iter()
-            .any(|line| line.contains("read") || line.contains("write")),
+            .any(|line| line.contains("open_dir")),
         "{:?}",
         log(&path, "beta")
     );
@@ -328,7 +328,7 @@ fn environments_offered_as_tools_are_one_server_each_with_a_tool_for_each_capabi
         &session,
         r#"CallOn env_alpha fs_list {"path":"/t"}"#,
     );
-    assert!(listed.starts_with("x.txt "), "{listed}");
+    assert!(listed.starts_with("x.txt"), "{listed}");
     assert_eq!(
         say(
             &link,
@@ -363,7 +363,11 @@ fn environments_offered_as_tools_are_one_server_each_with_a_tool_for_each_capabi
     );
     assert!(refused.starts_with("error: "), "{refused}");
     assert!(refused.contains("no capability fs.read"), "{refused}");
-    assert!(!log(&path, "beta").iter().any(|line| line.contains("read")));
+    assert!(
+        !log(&path, "beta")
+            .iter()
+            .any(|line| line.contains("open_dir"))
+    );
     host.stop();
 }
 

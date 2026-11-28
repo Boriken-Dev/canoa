@@ -6,8 +6,9 @@
 //! A session uses an environment in three ways, which can be combined and which a client asks for in `initialize`'s `_meta`
 //! ([`META`]): the agent **runs** in it (its program is started through the environment's spawner), its standard file and terminal
 //! tools are **served** from it (the host answers the ACP client methods `fs/*` and `terminal/*` itself), or it is **offered as
-//! tools** (one MCP server per environment). What an environment may do is what it declares ([`Env::needs`] refuses a capability it
-//! does not, naming it) and what it grants; the host adds no limit of its own.
+//! tools** (one MCP server per environment). What an environment may do is what it declares and what it grants; the host adds no
+//! limit of its own. The ways themselves, and the take-over of an agent's own tools, are `coqui-acp-env`'s: what is here is the
+//! catalog the configuration names, the policy that decides each call, and how the tool servers are reached.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -17,32 +18,28 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use canoa::environment::{
-    Call, CallAnswer, DirEntry, Environment, EnvironmentInfo, ListDir, Listing, ReadFile, State,
-    WriteFile, capability,
-};
-use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
-use coqui_acp_api::guatiao::{Alloc, Provider};
-use coqui_acp_api::{ProcessSpawner, SpawnSpec};
+use coqui_acp_api::guatiao::Alloc;
+use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_env::{Env, Limits};
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
 use crate::config::{Config, EnvironmentConfig};
 
 pub(crate) mod agent;
-pub(crate) mod intercept;
-pub(crate) mod layer;
-pub(crate) mod mcp;
-mod patch;
+pub(crate) mod hub;
+pub(crate) mod observe;
 mod person;
 mod places;
-pub(crate) mod remote;
-pub(crate) mod served;
-#[cfg(test)]
-mod tests;
+pub(crate) mod policy;
+
+pub(crate) use hub::{Envs, attach};
 
 /// The name of the automatic environment: this computer, where the host runs.
 pub(crate) const HERE: &str = "here";
+
+/// The id of the provider of this computer: `agentic-host-bohio`'s `local`, which the host carries.
+const LOCAL_KIND: &str = "local";
 
 /// The `_meta` key of `initialize` that says how the connection's sessions use environments:
 /// `{"run": NAME, "serve": NAME, "tools": [NAME, ...]}`, each part optional.
@@ -51,97 +48,6 @@ pub(crate) const META: &str = "dev.boriken.canoa/environments";
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
-
-/// This computer: programs through the host's own spawner, files through the operating system.
-#[derive(Default, Provider)]
-#[provider(Environment, id = "here", crate = ::coqui_acp_api::guatiao)]
-pub(crate) struct Here;
-
-impl Environment for Here {
-    fn describe(&self) -> Result<EnvironmentInfo, ProviderError> {
-        let mut info = EnvironmentInfo::new(
-            "This computer",
-            std::env::consts::OS,
-            std::env::consts::ARCH,
-        );
-        info.local = true;
-        info = info
-            .offering(canoa::environment::Capability::new(capability::EXEC))
-            .offering(canoa::environment::Capability::new(capability::TERMINAL))
-            .offering(canoa::environment::Capability::new(capability::FS_READ))
-            .offering(canoa::environment::Capability::new(capability::FS_WRITE))
-            .offering(canoa::environment::Capability::new(capability::FS_LIST));
-        Ok(info)
-    }
-
-    fn spawner(&self) -> Result<Object<dyn ProcessSpawner>, ProviderError> {
-        Ok(coqui_acp_harness::LocalSpawner::new().into_object())
-    }
-
-    fn read_file(
-        &self,
-        request: ReadFile,
-    ) -> Result<canoa::environment::FileContent, ProviderError> {
-        let path = std::path::Path::new(&request.path);
-        let meta = std::fs::metadata(path)
-            .map_err(|error| canoa::environment::not_found(error.to_string()))?;
-        if !meta.is_file() {
-            return Err(canoa::environment::not_found("not a file"));
-        }
-        if meta.len() > request.max_bytes {
-            return Err(canoa::environment::bad_value(format!(
-                "the file is {} bytes, more than the {} asked for",
-                meta.len(),
-                request.max_bytes
-            )));
-        }
-        std::fs::read(path)
-            .map(canoa::environment::FileContent::new)
-            .map_err(|error| canoa::environment::not_found(error.to_string()))
-    }
-
-    fn write_file(&self, request: WriteFile) -> Result<(), ProviderError> {
-        let path = std::path::Path::new(&request.path);
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| canoa::environment::internal(error.to_string()))?;
-        }
-        std::fs::write(path, &request.bytes.0)
-            .map_err(|error| canoa::environment::internal(error.to_string()))
-    }
-
-    fn list_dir(&self, request: ListDir) -> Result<Listing, ProviderError> {
-        let read = std::fs::read_dir(&request.path)
-            .map_err(|error| canoa::environment::not_found(error.to_string()))?;
-        let mut entries = Vec::new();
-        for entry in read.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            match entry.metadata() {
-                Ok(meta) if meta.is_dir() => entries.push(DirEntry::folder(name)),
-                Ok(meta) => entries.push(DirEntry::file(name, meta.len())),
-                Err(_) => entries.push(DirEntry::file(name, 0)),
-            }
-        }
-        entries.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Listing::new(entries))
-    }
-
-    fn call(&self, request: Call) -> Result<CallAnswer, ProviderError> {
-        Err(canoa::environment::unsupported(format!(
-            "this computer has no capability {}",
-            request.capability
-        )))
-    }
-}
-
-coqui_acp_api::guatiao::local_providers!(
-    id = "canoa-environments",
-    version = env!("CARGO_PKG_VERSION"),
-    providers = [Here]
-);
 
 /// The origin of the providers the host carries.
 pub(crate) const BUILT_IN: &str = "built-in";
@@ -247,7 +153,10 @@ impl Environments {
         let mut found: Vec<(String, Arc<Registry>)> = Vec::new();
         let mut built_in = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
         let accepted = built_in
-            .register_local("canoa-environments", library)
+            .register_local(
+                "agentic-host-bohio-local",
+                agentic_host_bohio::local::library,
+            )
             .is_ok_and(|loading| loading.loaded().is_some());
         if accepted {
             found.push((BUILT_IN.to_owned(), Arc::new(built_in)));
@@ -258,11 +167,11 @@ impl Environments {
         let mut offered: Vec<Offered> = Vec::new();
         for (origin, registry) in found {
             let keys: Vec<String> = registry
-                .offers::<dyn Environment>()
+                .offers::<dyn agentic_host::Environment>()
                 .filter_map(|offer| offer.key().map(str::to_owned))
                 .collect();
             for key in keys {
-                let Some(Ok(offer)) = registry.offer::<dyn Environment>(&key) else {
+                let Some(Ok(offer)) = registry.offer::<dyn agentic_host::Environment>(&key) else {
                     continue;
                 };
                 let id = offer.id().to_owned();
@@ -306,55 +215,17 @@ impl Environments {
         if let Some(found) = live.get(name) {
             return Ok(Arc::clone(found));
         }
-        let provider: Arc<dyn Environment> = if name == HERE {
-            Arc::new(Here)
+        let table = self.configured.get(name);
+        let provider = if name == HERE {
+            self.make(LOCAL_KIND, &Map::new())
+                .map_err(|why| format!("environment {name}: {why}"))?
         } else {
-            let config = self
-                .configured
-                .get(name)
-                .ok_or_else(|| format!("this host has no environment {name}"))?;
+            let config = table.ok_or_else(|| format!("this host has no environment {name}"))?;
             self.make(&config.kind, config.settings.as_map())
                 .map_err(|why| format!("environment {name}: {why}"))?
         };
-        let exec_seconds = self
-            .configured
-            .get(name)
-            .and_then(|config| config.exec_seconds)
-            .unwrap_or(crate::config::DEFAULT_EXEC_SECONDS);
-        let table = self.configured.get(name);
-        let env = Arc::new(Env {
-            name: name.to_owned(),
-            provider,
-            exec_seconds,
-            message_bytes: self.message_bytes,
-            output_bytes: limit_of(
-                table.and_then(|config| config.output_bytes),
-                crate::config::DEFAULT_OUTPUT_BYTES,
-            ),
-            scrollback_bytes: limit_of(
-                table.and_then(|config| config.scrollback_bytes),
-                crate::config::DEFAULT_SCROLLBACK_BYTES,
-            ),
-            hook_seconds: table
-                .and_then(|config| config.hook_seconds)
-                .unwrap_or(crate::config::DEFAULT_HOOK_SECONDS),
-            hook_handlers: table
-                .and_then(|config| config.hook_handlers)
-                .unwrap_or(crate::config::DEFAULT_HOOK_HANDLERS),
-            hook_read_ms: table
-                .and_then(|config| config.hook_read_ms)
-                .unwrap_or(crate::config::DEFAULT_HOOK_READ_MS),
-            prepared_seconds: table
-                .and_then(|config| config.prepared_seconds)
-                .unwrap_or(crate::config::DEFAULT_PREPARED_SECONDS),
-            max_prepared: table
-                .and_then(|config| config.max_prepared)
-                .unwrap_or(crate::config::DEFAULT_MAX_PREPARED),
-            max_tool_sessions: limit_of(
-                table.and_then(|config| config.max_tool_sessions),
-                crate::config::DEFAULT_MAX_TOOL_SESSIONS,
-            ),
-        });
+        let env =
+            Arc::new(Env::new(name, provider).with_limits(limits_of(table, self.message_bytes)));
         live.insert(name.to_owned(), Arc::clone(&env));
         Ok(env)
     }
@@ -363,7 +234,7 @@ impl Environments {
         &self,
         kind: &str,
         settings: &Map<String, Value>,
-    ) -> Result<Arc<dyn Environment>, String> {
+    ) -> Result<Arc<dyn agentic_host::Environment>, String> {
         self.load();
         let offered = lock(&self.offered);
         let offered = offered
@@ -372,7 +243,7 @@ impl Environments {
             .ok_or_else(|| format!("this host offers no environment kind {kind}"))?;
         let offer = offered
             .registry
-            .offer::<dyn Environment>(&offered.key)
+            .offer::<dyn agentic_host::Environment>(&offered.key)
             .ok_or_else(|| format!("the provider {kind} is gone"))?
             .map_err(|_| format!("{kind} is not an environment"))?;
         if offer.builds_instances() {
@@ -391,30 +262,6 @@ impl Environments {
     }
 }
 
-/// One environment as the host uses it: its provider, behind the checks that refuse what it does not offer.
-pub(crate) struct Env {
-    name: String,
-    provider: Arc<dyn Environment>,
-    /// `exec_seconds` of its table; `0` is no limit.
-    exec_seconds: u64,
-    /// `[host] max_message_bytes`.
-    message_bytes: usize,
-    /// `output_bytes`, `scrollback_bytes` and `max_tool_sessions` of its table; `usize::MAX` is no limit.
-    output_bytes: usize,
-    scrollback_bytes: usize,
-    max_tool_sessions: usize,
-    /// `max_prepared` of its table; `0` for any number.
-    max_prepared: u64,
-    /// `prepared_seconds` of its table; `0` for as long as the session lasts.
-    prepared_seconds: u64,
-    /// `hook_read_ms` of its table; `0` for as long as it takes.
-    hook_read_ms: u64,
-    /// `hook_handlers` of its table; `0` for any number.
-    hook_handlers: u64,
-    /// `hook_seconds` of its table; `0` for as long as the agent's hook can wait.
-    hook_seconds: u64,
-}
-
 /// A limit as a table sets it: `0` is none.
 fn limit_of(set: Option<u64>, default: u64) -> usize {
     match set.unwrap_or(default) {
@@ -423,402 +270,66 @@ fn limit_of(set: Option<u64>, default: u64) -> usize {
     }
 }
 
-impl core::fmt::Debug for Env {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Env").field("name", &self.name).finish()
-    }
-}
-
-impl Env {
-    /// How long the `exec` tool waits for a program, in seconds; `0` waits for ever.
-    pub(crate) fn exec_seconds(&self) -> u64 {
-        self.exec_seconds
-    }
-
-    /// `[host] max_message_bytes`: the longest file read, and the longest a change may make one.
-    pub(crate) fn message_bytes(&self) -> usize {
-        self.message_bytes
-    }
-
-    /// How much output an agent's terminal keeps when it names no limit.
-    pub(crate) fn output_bytes(&self) -> usize {
-        self.output_bytes
-    }
-
-    /// How much an interactive terminal's output the tools keep.
-    pub(crate) fn scrollback_bytes(&self) -> usize {
-        self.scrollback_bytes
-    }
-
-    /// How many sessions of a connection may be given this environment's tools.
-    pub(crate) fn max_tool_sessions(&self) -> usize {
-        self.max_tool_sessions
-    }
-
-    /// How long the hook that takes an agent's own tools over may take to have the host's answer, in all, and a prompt waits for the hook to report that it is in force; `0` for as long as the agent's hook can wait.
-    pub(crate) fn hook_seconds(&self) -> u64 {
-        self.hook_seconds
-    }
-
-    /// How many requests of the hook's channel are handled at once; one past it is dropped, which refuses that call; `0` for any number.
-    pub(crate) fn hook_handlers(&self) -> u64 {
-        self.hook_handlers
-    }
-
-    /// How long a connection to the hook's channel has to send its request, in milliseconds, before its secret is checked; `0` for as long as it takes.
-    pub(crate) fn hook_read_ms(&self) -> u64 {
-        self.hook_read_ms
-    }
-
-    /// How long a command the hook rewrote may wait for its env-exec, which covers the agent asking the person first; `0` for as long as the session lasts.
-    pub(crate) fn prepared_seconds(&self) -> u64 {
-        self.prepared_seconds
-    }
-
-    /// How many commands the hook rewrote may wait at once; past it the oldest is dropped; `0` for any number.
-    pub(crate) fn max_prepared(&self) -> u64 {
-        self.max_prepared
-    }
-
-    /// Its name in canoa.cfg, or `here`.
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// What it says of itself now; one whose provider could not answer is described as down, with why.
-    pub(crate) fn info(&self) -> EnvironmentInfo {
-        match self.provider.describe() {
-            Ok(info) => info,
-            Err(error) => {
-                let mut down = EnvironmentInfo::new(self.name.clone(), "", "");
-                down.state = State::Down;
-                down.detail = Some(error.to_string());
-                down
-            }
-        }
-    }
-
-    /// Its description, when it can be used and offers `name`.
-    ///
-    /// # Errors
-    ///
-    /// In words, naming the capability: the environment is down or waiting, or does not offer it.
-    pub(crate) fn needs(&self, name: &str) -> Result<EnvironmentInfo, String> {
-        offered(&self.name, self.info(), name)
-    }
-
-    /// The spawner programs are started through there.
-    ///
-    /// # Errors
-    ///
-    /// The environment does not offer `exec`, or its provider refused.
-    pub(crate) fn spawner(&self) -> Result<Object<dyn ProcessSpawner>, String> {
-        self.needs(capability::EXEC)?;
-        self.provider
-            .spawner()
-            .map_err(|error| format!("environment {}: {error}", self.name))
-    }
-
-    /// The spawner a shell is started through, when the environment offers `terminal`.
-    ///
-    /// # Errors
-    ///
-    /// The environment does not offer `terminal`, or its provider refused.
-    pub(crate) fn terminal_spawner(&self) -> Result<Object<dyn ProcessSpawner>, String> {
-        self.needs(capability::TERMINAL)?;
-        self.provider
-            .spawner()
-            .map_err(|error| format!("environment {}: {error}", self.name))
-    }
-
-    /// A file's bytes.
-    ///
-    /// # Errors
-    ///
-    /// The environment does not offer `fs.read`, or the file cannot be read there.
-    pub(crate) fn read(&self, path: &str) -> Result<Vec<u8>, String> {
-        self.needs(capability::FS_READ)?;
-        self.provider
-            .read_file(ReadFile::new(path, self.message_bytes as u64))
-            .map(|content| content.bytes.0)
-            .map_err(|error| {
-                format!(
-                    "environment {}: {error} (a file is read into one message, at most [host] max_message_bytes = {})",
-                    self.name, self.message_bytes
-                )
-            })
-    }
-
-    /// Writes a file there.
-    ///
-    /// # Errors
-    ///
-    /// The environment does not offer `fs.write`, or the file cannot be written there.
-    pub(crate) fn write(&self, path: &str, bytes: Vec<u8>) -> Result<(), String> {
-        self.needs(capability::FS_WRITE)?;
-        self.provider
-            .write_file(WriteFile::new(path, bytes))
-            .map_err(|error| format!("environment {}: {error}", self.name))
-    }
-
-    /// A folder's entries.
-    ///
-    /// # Errors
-    ///
-    /// The environment does not offer `fs.list`, or the folder cannot be listed there.
-    pub(crate) fn list(&self, path: &str) -> Result<Vec<DirEntry>, String> {
-        self.needs(capability::FS_LIST)?;
-        self.provider
-            .list_dir(ListDir::new(path))
-            .map(|listing| listing.entries)
-            .map_err(|error| format!("environment {}: {error}", self.name))
-    }
-
-    /// A capability of the environment's own, by its name.
-    ///
-    /// # Errors
-    ///
-    /// The environment does not offer `name`, or its provider refused.
-    pub(crate) fn call(&self, name: &str, arguments: &str) -> Result<String, String> {
-        self.needs(name)?;
-        self.provider
-            .call(Call::new(name, arguments))
-            .map(|answer| answer.text)
-            .map_err(|error| format!("environment {}: {error}", self.name))
-    }
-
-    /// Starts `spec` there and hands over the process.
-    ///
-    /// # Errors
-    ///
-    /// The environment does not offer `exec`, or the spawner refused.
-    pub(crate) fn start(
-        &self,
-        spec: SpawnSpec,
-    ) -> Result<Object<dyn coqui_acp_api::SpawnedProcess>, String> {
-        let spawner = self.spawner()?;
-        spawner
-            .spawn(spec)
-            .map_err(|error| format!("environment {}: {error}", self.name))
-    }
-}
-
-/// `info`, when the environment `env` it describes can be used and offers `name`.
-///
-/// # Errors
-///
-/// In words, naming the capability: the environment is down or waiting, or does not offer it.
-pub(crate) fn offered(
-    env: &str,
-    info: EnvironmentInfo,
-    name: &str,
-) -> Result<EnvironmentInfo, String> {
-    match info.state {
-        State::Ready => {}
-        State::Waiting => {
-            return Err(format!(
-                "environment {} is waiting: {}",
-                env,
-                info.detail
-                    .as_deref()
-                    .unwrap_or("it has not approved this host")
-            ));
-        }
-        _ => {
-            return Err(format!(
-                "environment {} is down: {}",
-                env,
-                info.detail.as_deref().unwrap_or("it cannot be reached")
-            ));
-        }
-    }
-    if info.offers(name) {
-        Ok(info)
-    } else {
-        let has: Vec<&str> = info
-            .capabilities
-            .iter()
-            .map(|each| each.name.as_str())
-            .collect();
-        Err(format!(
-            "environment {} has no capability {name} (it offers {})",
-            env,
-            if has.is_empty() {
-                "nothing".to_owned()
-            } else {
-                has.join(", ")
-            }
-        ))
-    }
-}
-
-/// How the connection's sessions use environments: what `initialize`'s `_meta` said ([`META`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Placement {
-    /// The environment the agent runs in; `None` runs it where the entry says, which is `here` unless it names another.
-    pub(crate) run: Option<String>,
-    /// The environment the agent's file and terminal tools are served from.
-    pub(crate) serve: Option<String>,
-    /// The environments offered to the agent as tools, one MCP server each.
-    pub(crate) tools: Vec<String>,
-}
-
-impl Placement {
-    /// What `first`, the client's first message, asks.
-    ///
-    /// # Errors
-    ///
-    /// In words for the client: the key is there and is not what it should be.
-    pub(crate) fn in_message(first: &[u8]) -> Result<Self, String> {
-        if !first
-            .windows(META.len())
-            .any(|window| window == META.as_bytes())
-        {
-            return Ok(Self::default());
-        }
-        let Ok(message) = serde_json::from_slice::<Value>(first) else {
-            return Ok(Self::default());
-        };
-        let Some(asked) = message
-            .pointer("/params/_meta")
-            .and_then(|meta| meta.get(META))
-        else {
-            return Ok(Self::default());
-        };
-        let name = |key: &str| -> Result<Option<String>, String> {
-            match asked.get(key) {
-                None | Some(Value::Null) => Ok(None),
-                Some(Value::String(name)) if !name.is_empty() => Ok(Some(name.clone())),
-                Some(_) => Err(format!("{META}: {key} is the name of an environment")),
-            }
-        };
-        let tools = match asked.get("tools") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(names)) => names
-                .iter()
-                .map(|each| {
-                    each.as_str()
-                        .filter(|name| !name.is_empty())
-                        .map(str::to_owned)
-                        .ok_or_else(|| format!("{META}: tools names environments"))
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-            Some(_) => return Err(format!("{META}: tools is a list of environment names")),
-        };
-        Ok(Self {
-            run: name("run")?,
-            serve: name("serve")?,
-            tools,
-        })
-    }
-
-    /// Whether the connection uses no environment but where it runs.
-    pub(crate) fn is_plain(&self) -> bool {
-        self.serve.is_none() && self.tools.is_empty()
-    }
-}
-
-/// The text a session's agent is given about the environments it has, so that it does not try what is not possible: for each, how
-/// it is attached, what it offers and what it lacks of what an agent usually wants.
-pub(crate) fn briefing(attached: &[(Arc<Env>, Vec<String>)]) -> String {
-    let mut text = String::from("Environments available in this session:\n");
-    for (env, ways) in attached {
-        let info = env.info();
-        text.push_str(&format!(
-            "- {} ({}, {}/{}): {}.\n",
-            env.name(),
-            info.title,
-            info.os,
-            info.arch,
-            ways.join("; ")
-        ));
-        match info.state {
-            State::Ready => {}
-            State::Waiting => text.push_str(&format!(
-                "  Not usable yet: waiting. {}\n",
-                info.detail.as_deref().unwrap_or("")
-            )),
-            _ => text.push_str(&format!(
-                "  Not usable now: down. {}\n",
-                info.detail.as_deref().unwrap_or("")
-            )),
-        }
-        let offers: Vec<String> = info
-            .capabilities
-            .iter()
-            .map(|each| {
-                if each.facts.is_empty() {
-                    each.name.clone()
-                } else {
-                    let facts: Vec<String> =
-                        each.facts.iter().map(|(k, v)| format!("{k}={v}")).collect();
-                    format!("{} ({})", each.name, facts.join(", "))
-                }
-            })
-            .collect();
-        text.push_str(&format!(
-            "  Offers: {}.\n",
-            if offers.is_empty() {
-                "nothing".to_owned()
-            } else {
-                offers.join(", ")
-            }
-        ));
-        let mut lacks: Vec<String> = Vec::new();
-        if !info.offers(capability::EXEC) {
-            lacks.push("no way to run a program here".to_owned());
-        }
-        if !info.offers(capability::TERMINAL) {
-            lacks.push("no interactive shell here".to_owned());
-        }
-        match (
-            info.offers(capability::FS_READ),
-            info.offers(capability::FS_WRITE),
-        ) {
-            (false, false) => lacks.push("no files here".to_owned()),
-            (true, false) => lacks.push("read-only files here".to_owned()),
-            (false, true) => lacks.push("files can be written here and not read".to_owned()),
-            (true, true) => {}
-        }
-        if !info.offers(capability::FS_LIST) && info.offers(capability::FS_READ) {
-            lacks.push("folders cannot be listed here".to_owned());
-        }
-        if !lacks.is_empty() {
-            text.push_str(&format!("  Lacks: {}.\n", lacks.join("; ")));
-        }
-    }
-    text.push_str(
-        "Do not try what an environment lacks: the call is refused and names the missing capability.\n",
-    );
-    text
-}
-
-/// What a connection runs in and the link that gives its sessions the environments they use.
-#[derive(Debug, Default)]
-pub(crate) struct Attached {
-    /// Where the agent runs, when that is not this computer.
-    pub(crate) run: Option<Arc<Env>>,
-    /// The link of what its sessions use besides, or of how they are told where the agent runs.
-    pub(crate) link: Option<Arc<mcp::Link>>,
-}
-
-/// What the connection whose first message is `first` runs in and uses. `default_run` is the environment the entry runs its agent in;
-/// the client's `_meta` may name another. `here` is no placement: the host runs the agent as it always has.
-///
-/// # Errors
-///
-/// In words for the client: `_meta` is not of the shape, or names an environment this host does not have.
-pub(crate) fn attach(
-    hub: &Arc<mcp::Hub>,
-    default_run: Option<&str>,
-    harness: Option<&str>,
-    first: &[u8],
-) -> Result<Attached, String> {
-    let placement = Placement::in_message(first)?;
-    let run = match placement.run.as_deref().or(default_run) {
-        Some(name) if name != HERE => Some(hub.environments().get(name)?),
-        _ => None,
+/// What an environment's tools are held to, from its table (or the defaults for one canoa.cfg does not name).
+fn limits_of(table: Option<&EnvironmentConfig>, message_bytes: usize) -> Limits {
+    let set = |pick: fn(&EnvironmentConfig) -> Option<u64>, default: u64| {
+        table.and_then(pick).unwrap_or(default)
     };
-    let link = hub.for_connection(run.clone(), &placement, harness)?;
-    Ok(Attached { run, link })
+    Limits::default()
+        .exec_seconds(set(|c| c.exec_seconds, crate::config::DEFAULT_EXEC_SECONDS))
+        .message_bytes(message_bytes)
+        .output_bytes(limit_of(
+            table.and_then(|config| config.output_bytes),
+            crate::config::DEFAULT_OUTPUT_BYTES,
+        ))
+        .scrollback_bytes(limit_of(
+            table.and_then(|config| config.scrollback_bytes),
+            crate::config::DEFAULT_SCROLLBACK_BYTES,
+        ))
+        .max_tool_sessions(limit_of(
+            table.and_then(|config| config.max_tool_sessions),
+            crate::config::DEFAULT_MAX_TOOL_SESSIONS,
+        ))
+        .hook_seconds(set(|c| c.hook_seconds, crate::config::DEFAULT_HOOK_SECONDS))
+        .hook_handlers(set(
+            |c| c.hook_handlers,
+            crate::config::DEFAULT_HOOK_HANDLERS,
+        ))
+        .hook_read_ms(set(|c| c.hook_read_ms, crate::config::DEFAULT_HOOK_READ_MS))
+        .prepared_seconds(set(
+            |c| c.prepared_seconds,
+            crate::config::DEFAULT_PREPARED_SECONDS,
+        ))
+        .max_prepared(set(|c| c.max_prepared, crate::config::DEFAULT_MAX_PREPARED))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn here_is_this_computer_as_the_built_in_local_provider_and_a_name_nobody_gave_is_refused() {
+        let environments = Environments::from_registries(IndexMap::new(), Vec::new(), 1 << 20);
+        assert_eq!(environments.names(), [HERE]);
+        let here = environments.get(HERE).expect("this computer");
+        let info = here.info();
+        assert!(info.local);
+        assert_eq!(info.os, std::env::consts::OS);
+        assert_eq!(here.limits().message_bytes, 1 << 20);
+        assert!(Arc::ptr_eq(&here, &environments.get(HERE).expect("kept")));
+        let refused = environments
+            .get("nowhere")
+            .expect_err("no such environment");
+        assert!(refused.contains("no environment nowhere"), "{refused}");
+    }
+
+    #[test]
+    fn a_table_sets_the_limits_and_zero_is_none_where_the_limit_says_so() {
+        let limits = limits_of(None, 4096);
+        assert_eq!(limits.exec_seconds, crate::config::DEFAULT_EXEC_SECONDS);
+        assert_eq!(limits.message_bytes, 4096);
+        assert_eq!(limit_of(Some(0), 7), usize::MAX);
+        assert_eq!(limit_of(Some(9), 7), 9);
+        assert_eq!(limit_of(None, 7), 7);
+    }
 }

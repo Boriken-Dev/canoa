@@ -51,7 +51,7 @@ const EXIT_WAIT: Duration = Duration::from_secs(10);
 /// What ends, waits on and resizes a shell, on this computer or in an environment.
 enum Shell {
     Local(pty::Process),
-    Remote(crate::environments::remote::Remote),
+    Remote(coqui_acp_env::remote::Remote),
 }
 
 impl Shell {
@@ -82,7 +82,7 @@ impl Shell {
 /// What the shell reads.
 enum Feed {
     Local(pty::Input),
-    Remote(crate::environments::remote::Input),
+    Remote(coqui_acp_env::remote::Input),
 }
 
 impl Feed {
@@ -98,7 +98,7 @@ impl Feed {
 /// What the shell wrote.
 enum Drain {
     Local(pty::Output),
-    Remote(crate::environments::remote::Output),
+    Remote(coqui_acp_env::remote::Output),
 }
 
 impl Drain {
@@ -530,22 +530,19 @@ impl<'scope, 'env: 'scope, C: Channel> Link<'scope, 'env, C> {
             .ok_or_else(|| Fail::Refused("this host has no environments".to_owned()))?;
         let env = environments.get(name).map_err(Fail::Refused)?;
         let info = env
-            .needs(canoa::environment::capability::TERMINAL)
+            .needs(coqui_acp_env::Part::Terminal)
             .map_err(Fail::Refused)?;
         let spawner = env.terminal_spawner().map_err(Fail::Refused)?;
         let program = match text(params, "shell")? {
             Some(shell) => shell.to_owned(),
-            None => info
-                .capability(canoa::environment::capability::TERMINAL)
-                .and_then(|each| each.facts.get("shell").cloned())
-                .unwrap_or_else(|| {
-                    if info.os == "windows" {
-                        "cmd.exe"
-                    } else {
-                        "/bin/sh"
-                    }
-                    .to_owned()
-                }),
+            None => info.shells.first().cloned().unwrap_or_else(|| {
+                if info.os == "windows" {
+                    "cmd.exe"
+                } else {
+                    "/bin/sh"
+                }
+                .to_owned()
+            }),
         };
         let mut spec = coqui_acp_api::SpawnSpec::new(program.clone())
             .terminal(coqui_acp_api::TerminalSize::new(size.rows, size.cols));
@@ -573,7 +570,7 @@ impl<'scope, 'env: 'scope, C: Channel> Link<'scope, 'env, C> {
                 "the shell {program} could not be started in {name}: {error}"
             ))
         })?;
-        let process = crate::environments::remote::Remote::new(started);
+        let process = coqui_acp_env::remote::Remote::new(started);
         let terminal = Arc::new(Terminal {
             process: Arc::new(Shell::Remote(process.clone())),
             scroll: Mutex::new(Scroll::default()),

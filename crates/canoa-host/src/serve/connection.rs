@@ -29,7 +29,7 @@ use crate::child;
 use crate::client_tools::{self, ToolsLayer, ToolsPeek};
 use crate::control;
 use crate::delegate::{self, Delegating, Peek, Principal};
-use crate::environments::{self, layer::EnvLayer};
+use crate::environments::{self, observe::Observing};
 use crate::history::Recording;
 use crate::inproc::{self, InProcess};
 use crate::kb_mcp::{self, KbLayer};
@@ -503,7 +503,7 @@ struct ConnectionLinks<'a> {
     store: Option<&'a Arc<store_mcp::Link>>,
     kb: Option<&'a Arc<kb_mcp::Link>>,
     tools: Option<&'a Arc<client_tools::Link>>,
-    envs: Option<&'a Arc<environments::mcp::Link>>,
+    envs: Option<&'a Arc<environments::Envs>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -517,7 +517,7 @@ fn launch_agent_program<C: Channel>(
     offer: Option<&Offer>,
     connection: Option<&Connection>,
     identity: &[(String, String)],
-    (run_env, links): (Option<&Arc<environments::Env>>, ConnectionLinks<'_>),
+    (run_env, links): (Option<&Arc<coqui_acp_env::Env>>, ConnectionLinks<'_>),
     pid: Option<&AtomicU32>,
 ) {
     let ConnectionLinks {
@@ -579,18 +579,21 @@ fn launch_agent_program<C: Channel>(
             let end = coqui_acp_bridge::relay::relay(
                 &McpListLayer::new(
                     &crate::awake::AwakeChannel::new(
-                        &EnvLayer::new(
-                            &ToolsLayer::new(
-                                &KbLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(&Delegating::new(&hosted, conn), link),
-                                        store,
+                        &coqui_acp_env::EnvLayer::new(
+                            &Observing::new(
+                                &ToolsLayer::new(
+                                    &KbLayer::new(
+                                        &StoreLayer::new(
+                                            &Layer::new(&Delegating::new(&hosted, conn), link),
+                                            store,
+                                        ),
+                                        kb,
                                     ),
-                                    kb,
+                                    tools,
                                 ),
-                                tools,
+                                envs,
                             ),
-                            envs,
+                            envs.map(|each| &each.link),
                         ),
                         Arc::clone(&shared.keep_awake),
                     )
@@ -614,18 +617,21 @@ fn launch_agent_program<C: Channel>(
             coqui_acp_bridge::relay::relay(
                 &McpListLayer::new(
                     &crate::awake::AwakeChannel::new(
-                        &EnvLayer::new(
-                            &ToolsLayer::new(
-                                &KbLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(&Delegating::new(&scoped, conn), link),
-                                        store,
+                        &coqui_acp_env::EnvLayer::new(
+                            &Observing::new(
+                                &ToolsLayer::new(
+                                    &KbLayer::new(
+                                        &StoreLayer::new(
+                                            &Layer::new(&Delegating::new(&scoped, conn), link),
+                                            store,
+                                        ),
+                                        kb,
                                     ),
-                                    kb,
+                                    tools,
                                 ),
-                                tools,
+                                envs,
                             ),
-                            envs,
+                            envs.map(|each| &each.link),
                         ),
                         Arc::clone(&shared.keep_awake),
                     )
@@ -691,7 +697,7 @@ pub(super) fn give_agent_flow<C: Channel>(
         Ok(attached) => attached,
         Err(why) => return turn_away(channel, first, (&served.name, peer), why),
     };
-    let (run_env, envs) = (attached.run, attached.link);
+    let (run_env, envs) = (attached.run, attached.envs);
     let settled;
     let (first, pool) = match agent {
         Agent::Harness(harness) => match harness.settle(first, any_account) {
@@ -963,8 +969,8 @@ type Joined<'a> = (
     Option<&'a Arc<client_tools::Link>>,
     &'a [(String, String)],
     (
-        Option<&'a Arc<environments::Env>>,
-        Option<&'a Arc<environments::mcp::Link>>,
+        Option<&'a Arc<coqui_acp_env::Env>>,
+        Option<&'a Arc<environments::Envs>>,
     ),
 );
 
@@ -1011,7 +1017,7 @@ fn give_harness<C: Channel>(
     };
     // A session whose agent's own tools are turned to an environment takes the host's plugin; an agent started so that it takes
     // none would do its work on this computer.
-    let plugins = envs.is_some_and(|link| link.gives_plugins());
+    let plugins = envs.is_some_and(|envs| envs.link.gives_plugins());
     if plugins && !harness.takes_plugins() {
         return turn_away(format!(
             "{} does its own file and shell work, and the hook that turns it to an environment is a plugin its provider does not take",
@@ -1020,9 +1026,9 @@ fn give_harness<C: Channel>(
     }
     if plugins
         && connection.is_none()
-        && let Some(link) = envs
+        && let Some(envs) = envs
     {
-        link.plugins_are_hosts();
+        envs.link.plugins_are_hosts();
     }
     let control = InProcess::new();
     let key = match shared.record(|| Ok((Process::Translator(Arc::clone(&control)), ()))) {
@@ -1080,31 +1086,34 @@ fn give_harness<C: Channel>(
         Some(connection) => inproc::serve_kind(
             &McpListLayer::new(
                 &crate::awake::AwakeChannel::new(
-                    &EnvLayer::new(
-                        &ToolsLayer::new(
-                            &KbLayer::new(
-                                &StoreLayer::new(
-                                    &Layer::new(
-                                        &Delegating::new(
-                                            &Recording::new(
-                                                &Hosted::in_process(&gated, scope, connection)
-                                                    .given(given.clone())
-                                                    .notices(Arc::clone(&shared.notices)),
-                                                &shared.history,
-                                                &served.name,
-                                                harness.id(),
+                    &coqui_acp_env::EnvLayer::new(
+                        &Observing::new(
+                            &ToolsLayer::new(
+                                &KbLayer::new(
+                                    &StoreLayer::new(
+                                        &Layer::new(
+                                            &Delegating::new(
+                                                &Recording::new(
+                                                    &Hosted::in_process(&gated, scope, connection)
+                                                        .given(given.clone())
+                                                        .notices(Arc::clone(&shared.notices)),
+                                                    &shared.history,
+                                                    &served.name,
+                                                    harness.id(),
+                                                ),
+                                                conn,
                                             ),
-                                            conn,
+                                            link,
                                         ),
-                                        link,
+                                        store,
                                     ),
-                                    store,
+                                    kb,
                                 ),
-                                kb,
+                                tools,
                             ),
-                            tools,
+                            envs,
                         ),
-                        envs,
+                        envs.map(|each| &each.link),
                     ),
                     Arc::clone(&shared.keep_awake),
                 ),
@@ -1120,29 +1129,32 @@ fn give_harness<C: Channel>(
         None => inproc::serve_kind(
             &McpListLayer::new(
                 &crate::awake::AwakeChannel::new(
-                    &EnvLayer::new(
-                        &ToolsLayer::new(
-                            &KbLayer::new(
-                                &StoreLayer::new(
-                                    &Layer::new(
-                                        &Delegating::new(
-                                            &Recording::new(
-                                                &Scoped::new(&gated, scope),
-                                                &shared.history,
-                                                &served.name,
-                                                harness.id(),
+                    &coqui_acp_env::EnvLayer::new(
+                        &Observing::new(
+                            &ToolsLayer::new(
+                                &KbLayer::new(
+                                    &StoreLayer::new(
+                                        &Layer::new(
+                                            &Delegating::new(
+                                                &Recording::new(
+                                                    &Scoped::new(&gated, scope),
+                                                    &shared.history,
+                                                    &served.name,
+                                                    harness.id(),
+                                                ),
+                                                conn,
                                             ),
-                                            conn,
+                                            link,
                                         ),
-                                        link,
+                                        store,
                                     ),
-                                    store,
+                                    kb,
                                 ),
-                                kb,
+                                tools,
                             ),
-                            tools,
+                            envs,
                         ),
-                        envs,
+                        envs.map(|each| &each.link),
                     ),
                     Arc::clone(&shared.keep_awake),
                 ),

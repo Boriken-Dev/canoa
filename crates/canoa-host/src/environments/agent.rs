@@ -13,8 +13,8 @@ use std::sync::Arc;
 use coqui_acp_api::{ErrorOutput, ProcessExit, SpawnSpec};
 use coqui_acp_bridge::agent::{Process, Spawned, Spawner};
 
-use super::Env;
-use super::remote::{Remote, code_of};
+use coqui_acp_env::Env;
+use coqui_acp_env::remote::{Remote, code_of};
 
 /// Starts an agent in `env`, with `variables` added to the program's environment.
 pub(crate) struct InEnvironment {
