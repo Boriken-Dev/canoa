@@ -24,6 +24,7 @@ import 'package:canoa/profile/aos_support.dart' show treeOfFiles;
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/served/served_control.dart';
 import 'package:canoa/store/store_extension.dart' show ExtensionBody;
+import 'package:canoa/store/source_uri.dart' show GitUri;
 import 'package:canoa/store/store_extension_catalog.dart';
 import 'package:canoa/store/store_extensions.dart';
 import 'package:canoa/store/store_view.dart';
@@ -131,7 +132,7 @@ working_roots = [${jsonEncode('$host/home')}]
 peers = [${jsonEncode(browserId)}]
 
 [store.extensions.catalogs]
-team = ${jsonEncode('$catalog@main#extensions.toml')}
+team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
 ''');
     final served = ServedProcess(
       binary: _hostBinary!,

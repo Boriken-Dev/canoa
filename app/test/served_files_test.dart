@@ -34,7 +34,7 @@ import 'package:canoa/served/host_files.dart';
 import 'package:canoa/served/served_control.dart';
 import 'package:canoa/store/contents_reader.dart';
 import 'package:canoa/store/control_data.dart' show ControlContentsReader;
-import 'package:canoa/store/source_uri.dart' show GitUri;
+import 'package:canoa/store/source_uri.dart' show GitUri, fileUri;
 import 'package:canoa/store/store.dart';
 import 'package:canoa/store/store_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -331,7 +331,7 @@ peers = [${jsonEncode(browserId)}]
     final loaded = await loadCatalog(overlays, 'dirs', source, const StoreSettings());
     expect(loaded.problem, isNull);
     expect(loaded.catalog!.entries.keys, ['docs-tools']);
-    expect(displaySource(loaded.catalog!.entries['docs-tools']!.source), '${team.location}@main#overlays/docs-tools');
+    expect(displaySource(loaded.catalog!.entries['docs-tools']!.source), '${fileUri(team.location)}@main#overlays/docs-tools');
     final preview = await previewOverlay(overlays, 'docs-tools', installSource(loaded.catalog!.entries['docs-tools']!),
         os: 'linux');
     expect(preview.update.added, ['overlay.cfg']);
@@ -343,7 +343,7 @@ peers = [${jsonEncode(browserId)}]
 
   test('the host reads what a batch of entries provides, and one it cannot read is noted against it', () async {
     final reader = ControlContentsReader(control(), os: 'linux');
-    final source = team.location;
+    final source = fileUri(team.location);
     final answers = await reader.read([
       ContentsRequest(id: 'a', kind: 'overlay', name: 'docs-tools', repo: source, ref: 'main', path: 'overlays/docs-tools'),
       ContentsRequest(id: 'b', kind: 'overlay', name: 'gone', repo: source, ref: 'nowhere'),
