@@ -106,7 +106,7 @@ Map<String, Object?> _answer(CanoaConfig config) => {
 const _file = '''
 [store.overlays.catalogs]
 boriken = false
-team = "https://example.invalid/team.git@main#catalog.toml"
+team = "git+https://example.invalid/team.git!/catalog.toml?ref=main"
 
 [store.skills.catalogs]
 anthropics = false
@@ -116,7 +116,7 @@ mine = "owner/repo"
 corp = "https://registry.corp.test"
 
 [store.extensions.catalogs]
-plugins = "https://example.invalid/plugins.git@main#extensions.toml"
+plugins = "git+https://example.invalid/plugins.git!/extensions.toml?ref=main"
 ''';
 
 void main() {
@@ -165,15 +165,15 @@ void main() {
       final c = CanoaConfig.parse('''
 [store.overlays.catalogs]
 boriken = false
-plain = "https://example.invalid/a.git@main#c.toml"
+plain = "git+https://example.invalid/a.git!/c.toml?ref=main"
 made = { provider = "command", command = ["gen", "--all"], timeout = 5 }
-named = { provider = "read", source = "https://example.invalid/b.git@main#c.toml" }
+named = { provider = "read", source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
 ''');
       final specs = c.catalogSpecs('overlays');
       expect(specs['plain']!.provider, readProvider);
       expect(specs['made']!.provider, 'command');
       expect(specs['made']!.fields, {'command': ['gen', '--all'], 'timeout': 5});
-      expect(specs['named']!.source, 'https://example.invalid/b.git@main#c.toml');
+      expect(specs['named']!.source, 'git+https://example.invalid/b.git!/c.toml?ref=main');
       expect(c.catalogs.keys, ['plain', 'named'], reason: 'what a program makes is no git source to read');
       expect(c.overlayCatalogs.keys, ['plain', 'made', 'named'], reason: 'but it is a catalog of overlays');
       expect(CanoaConfig.parse(c.encode()).catalogSpecs('overlays')['made']!.fields['command'], ['gen', '--all']);
@@ -181,13 +181,13 @@ named = { provider = "read", source = "https://example.invalid/b.git@main#c.toml
 
     test('the old tables are refused outright, with no key decoded', () {
       // A top-level table nothing reads is kept as found, and no key of it is decoded into a catalog.
-      final old = CanoaConfig.parse('[catalogs]\nteam = "https://example.invalid/a.git@main#c.toml"\n');
-      expect(old.tables['catalogs'], {'team': 'https://example.invalid/a.git@main#c.toml'});
+      final old = CanoaConfig.parse('[catalogs]\nteam = "git+https://example.invalid/a.git!/c.toml?ref=main"\n');
+      expect(old.tables['catalogs'], {'team': 'git+https://example.invalid/a.git!/c.toml?ref=main'});
       expect(old.overlayCatalogs.keys, [defaultCatalogLabel]);
       for (final text in [
         '[store]\nregistries = ["https://x.test"]\n',
         '[store.skill_sources]\nweb = "o/r"\n',
-        '[store.extension_catalogs]\nteam = "https://example.invalid/e.git@main#e.toml"\n',
+        '[store.extension_catalogs]\nteam = "git+https://example.invalid/e.git!/e.toml?ref=main"\n',
       ]) {
         expect(() => CanoaConfig.parse(text), throwsFormatException, reason: text);
       }
@@ -258,7 +258,7 @@ named = { provider = "read", source = "https://example.invalid/b.git@main#c.toml
       await tester.enterText(find.byKey(const Key('store-catalog-source')), 'addyosmani/web-quality-skills');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
-      expect(stored.catalogSpecs('skills').values.map((spec) => spec.source), ['owner/repo', 'addyosmani/web-quality-skills']);
+      expect(stored.catalogSpecs('skills').values.map((spec) => spec.source), ['owner/repo', 'git+https://github.com/addyosmani/web-quality-skills.git']);
       expect(stored.catalogSpecs('overlays').keys, ['team']);
       expect(stored.catalogSpecs('mcps').keys, ['corp']);
       expect(stored.catalogSpecs('extensions').keys, ['plugins']);
@@ -432,13 +432,13 @@ named = { provider = "read", source = "https://example.invalid/b.git@main#c.toml
       await tester.pumpAndSettle();
       expect(stored.catalogSpecs('mcps'), isEmpty);
       expect(stored.catalogSpecs('skills').keys, ['mine']);
-      await open(tester, 'overlays', text: '[store.overlays.catalogs]\nteam = "https://example.invalid/team.git@main#catalog.toml"\n');
+      await open(tester, 'overlays', text: '[store.overlays.catalogs]\nteam = "git+https://example.invalid/team.git!/catalog.toml?ref=main"\n');
       expect(shown(tester), {'boriken', 'team'});
       await tester.tap(find.byKey(const Key('store-remove-catalog-boriken')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm-remove-yes')));
       await tester.pumpAndSettle();
-      expect(stored.catalogTable('overlays'), {'team': 'https://example.invalid/team.git@main#catalog.toml', 'boriken': false});
+      expect(stored.catalogTable('overlays'), {'team': 'git+https://example.invalid/team.git!/catalog.toml?ref=main', 'boriken': false});
     });
   });
 }

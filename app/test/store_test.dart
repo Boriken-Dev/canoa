@@ -197,20 +197,20 @@ void main() {
   });
 
   test('canoa.cfg keeps [store.overlays.catalogs] and [store], and refuses what they may not hold', () {
-    final config = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "https://example.invalid/c.git@main#catalog.toml"\n\n'
+    final config = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "git+https://example.invalid/c.git!/catalog.toml?ref=main"\n\n'
         '[store]\nicon_max_bytes = 1024\n');
     expect(config.catalogs['team']!.path, 'catalog.toml');
     expect(config.store.iconLimits.iconBytes, 1024);
     expect(config.store.iconLimits.iconWidth, 1024, reason: 'a default');
     final again = CanoaConfig.parse(config.encode());
-    expect(again.catalogs['team']!.spec, 'https://example.invalid/c.git@main#catalog.toml');
+    expect(again.catalogs['team']!.spec, 'git+https://example.invalid/c.git!/catalog.toml?ref=main');
     expect(again.store.iconMaxBytes, 1024);
     expect(config.withoutCatalog('team').catalogs.keys, ['boriken'], reason: 'only the default is left');
     expect(const StoreSettings(iconMaxWidth: 4096).nonDefaults, ['icon_max_width = 4096 (default 1024)']);
     for (final bad in [
       '[store.overlays.catalogs]\nteam = "https://example.invalid/c.git@main"\n',
-      '[store.overlays.catalogs]\n"my catalog" = "https://example.invalid/c.git@main#c.toml"\n',
-      '[store.overlays.catalogs]\nteam = "https://example.invalid/c.git@main#c.toml"\nTeam = "https://example.invalid/d.git@main#c.toml"\n',
+      '[store.overlays.catalogs]\n"my catalog" = "git+https://example.invalid/c.git!/c.toml?ref=main"\n',
+      '[store.overlays.catalogs]\nteam = "git+https://example.invalid/c.git!/c.toml?ref=main"\nTeam = "git+https://example.invalid/d.git!/c.toml?ref=main"\n',
       '[store.overlays.catalogs]\nteam = "http://example.invalid/c.git@main#c.toml"\n',
       '[store]\nicon_max_bytes = -1\n',
       '[store]\nicon_max_pixels = 1\n',
@@ -225,19 +225,19 @@ void main() {
     expect(fresh.catalogs[defaultCatalogLabel]!.spec, defaultCatalogSpec);
     expect(fresh.catalogs[defaultCatalogLabel]!.path, 'catalog.toml');
 
-    final beside = CanoaConfig.parse('[store.overlays.catalogs]\nzeta = "https://example.invalid/z.git@main#c.toml"\n');
+    final beside = CanoaConfig.parse('[store.overlays.catalogs]\nzeta = "git+https://example.invalid/z.git!/c.toml?ref=main"\n');
     expect(beside.catalogs.keys, [defaultCatalogLabel, 'zeta'], reason: 'the default stays first, the person\'s own beside it');
 
     final removed = beside.withoutCatalog(defaultCatalogLabel);
     expect(removed.catalogs.keys, ['zeta']);
-    expect(removed.catalogTable('overlays'), {defaultCatalogLabel: false, 'zeta': 'https://example.invalid/z.git@main#c.toml'});
+    expect(removed.catalogTable('overlays'), {defaultCatalogLabel: false, 'zeta': 'git+https://example.invalid/z.git!/c.toml?ref=main'});
     // A restart reads the same file again.
     expect(CanoaConfig.parse(removed.encode()).catalogs.keys, ['zeta']);
     expect(CanoaConfig.parse(const CanoaConfig().withoutCatalog(defaultCatalogLabel).encode()).catalogs, isEmpty);
 
     // Adding the label again brings a catalog back; a source of the person's own under that label replaces the default.
     expect(removed.withCatalog(defaultCatalogLabel, defaultCatalogSpec).catalogs.keys, ['boriken', 'zeta']);
-    final replaced = CanoaConfig.parse('[store.overlays.catalogs]\nboriken = "https://example.invalid/mine.git@dev#c.toml"\n');
+    final replaced = CanoaConfig.parse('[store.overlays.catalogs]\nboriken = "git+https://example.invalid/mine.git!/c.toml?ref=dev"\n');
     expect(replaced.catalogs.keys, ['boriken']);
     expect(replaced.catalogs['boriken']!.reference, 'dev');
     expect(() => CanoaConfig.parse('[store.overlays.catalogs]\nboriken = true\n'), throwsFormatException);
@@ -248,8 +248,8 @@ void main() {
     const publicRepo = 'https://example.invalid/public.git';
     late MemoryOverlays overlays;
     late List<CanoaConfig> saved;
-    final config = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "$teamRepo@main#catalog.toml"\n'
-        'public = "$publicRepo@main#catalog.json"\n');
+    final config = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "git+$teamRepo!/catalog.toml?ref=main"\n'
+        'public = "git+$publicRepo!/catalog.json?ref=main"\n');
 
     setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/store_test.dart')));
 
@@ -432,7 +432,7 @@ path = "s\u202Eh.sh"
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final byHand = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "$teamRepo@main#catalog.toml"\npublic = "$publicRepo@main#catalog.json"\n'
+      final byHand = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "git+$teamRepo!/catalog.toml?ref=main"\npublic = "git+$publicRepo!/catalog.json?ref=main"\n'
           '[overlays]\ndocs-tools = "$teamRepo@main#overlays/docs-tools"\n');
       await tester.pumpWidget(MaterialApp(
         home: StoreSection(readAhead: false, config: byHand, home: MemoryHome(overlays), index: standInIndex(overlays, () => byHand), onSave: (changed) async => changed),

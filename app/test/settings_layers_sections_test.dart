@@ -143,8 +143,8 @@ void main() {
   });
 
   testWidgets('A Store type\'s catalogs and the limits', (tester) async {
-    const mine = 'https://example.org/mine.git@main#catalog.toml';
-    const theirs = 'https://example.org/theirs.git@main#catalog.toml';
+    const mine = 'git+https://example.org/mine.git!/catalog.toml?ref=main';
+    const theirs = 'git+https://example.org/theirs.git!/catalog.toml?ref=main';
     var stored = _layered(
       own: {'store': {'overlays': {'catalogs': {'team': mine}}, 'catalog_max_bytes': 2000}},
       system: {'store': {'overlays': {'catalogs': {'team': theirs, 'more': theirs}}, 'catalog_max_bytes': 1000}},
