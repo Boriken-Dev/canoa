@@ -40,6 +40,8 @@ struct State {
     given: Vec<Option<String>>,
 }
 
+/// Process-wide because a provider is built again for each call and the safe must outlive it; each safe is keyed by its
+/// `tag`, so two hosts in one process (each test names its own tag) never share an unlock.
 static SAFES: Mutex<Option<HashMap<String, State>>> = Mutex::new(None);
 
 fn with<T>(tag: &str, run: impl FnOnce(&mut State) -> T) -> T {
