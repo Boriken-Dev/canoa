@@ -42,14 +42,14 @@ use canoa::environment::{
 };
 use canoa::file_viewer::{FileViewerVtable, Shows as ViewerShows, ViewRequest, ViewerInfo};
 use canoa::gateway::{GatewayInfo, GatewayLeaseVtable, GatewayRequest, ModelGatewayVtable};
-use canoa::network_route::{
-    Checked, HostVariable, LeaseStatus, LeaseVariable, NetworkRouteVtable, OpenRequest, Reach,
-    RouteInfo, RouteLeaseVtable, Trust, Urls
-};
 use canoa::instance_controller::{
     Activity, ControllerInfo, IdMap, InstanceControllerVtable, Limits, Link, LinkSecret, Listed,
     Maps, Person, Reason, RemoveStorage, Start, Started, State as InstanceState,
     Status as InstanceStatus, StatusOf, Stop, StorageState,
+};
+use canoa::network_route::{
+    Checked, HostVariable, LeaseStatus, LeaseVariable, NetworkRouteVtable, OpenRequest, Reach,
+    RouteInfo, RouteLeaseVtable, Trust, Urls,
 };
 use canoa::notifier::{
     Action, Delivery, Notice, NotifierInfo, NotifierVtable, Reply, ReplyRequest, ReplyTo,
