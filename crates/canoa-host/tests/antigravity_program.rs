@@ -1,5 +1,5 @@
 //! Where the host finds Antigravity's program when its folder is not on the `PATH`: the installer's own folder
-//! (`%LOCALAPPDATA%/agy/bin`) is where a session looks, so the models Antigravity lists with nothing started are asked of the
+//! (`%LOCALAPPDATA%/agy/bin` on Windows, `~/.local/bin` elsewhere) is where a session looks, so the models Antigravity lists with nothing started are asked of the
 //! program there, and a host with no such program says it is not installed. The program is a fixture in a folder of the test's own.
 #![allow(
     clippy::std_instead_of_core,
@@ -78,7 +78,12 @@ fn options(scratch: &Scratch, local: &Path) -> Value {
 fn a_program_in_the_installers_folder_is_found_though_the_path_lacks_it() {
     let scratch = Scratch::new();
     let local = scratch.0.join("local");
-    install(&local.join("agy").join("bin"));
+    let folder = if cfg!(windows) {
+        local.join("agy").join("bin")
+    } else {
+        scratch.0.join("user").join(".local").join("bin")
+    };
+    install(&folder);
     let answer = options(&scratch, &local);
     assert_eq!(answer["known"], true, "{answer}");
     assert_eq!(answer["models"][0]["id"], "stand-in-model", "{answer}");
