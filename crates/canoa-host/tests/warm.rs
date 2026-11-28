@@ -337,3 +337,104 @@ fn a_codex_app_server_is_initialised_when_the_host_began() {
         count(&record, "initialize") == starts(&record).len()
     });
 }
+
+/// A chat's `initialize` as the app sends it for a new session: the account it starts on (the entry's `local` login) and the
+/// cache lifetime it asks for when the person chose none.
+fn app_initialize(rpc: &support::Rpc<'_, coqui_transport_web::websocket::Channel>, meta: Value) {
+    rpc.request(
+        "initialize",
+        json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+    )
+    .expect("initialize is answered");
+}
+
+fn app_meta(account: bool, cache: bool) -> Value {
+    let mut meta = serde_json::Map::new();
+    if account {
+        meta.insert("dev.boriken.canoa/account".to_owned(), json!("local"));
+    }
+    if cache {
+        meta.insert(
+            "dev.boriken.canoa/cache_lifetime".to_owned(),
+            json!({"lifetime": "long", "chosen": false}),
+        );
+    }
+    Value::Object(meta)
+}
+
+/// A session opened as the app opens one, on a connection of its own.
+fn open_as_app(host: &Host, client: &cabuya::auth::Identity, dir: &str, meta: Value) -> String {
+    with_link(host.url("Agent"), client, host.peer, |rpc| {
+        app_initialize(rpc, meta);
+        new_session(rpc, dir)
+    })
+    .expect("a paired key is served")
+}
+
+#[test]
+fn a_new_claude_code_chat_as_the_app_asks_for_it_takes_the_process_started_when_the_host_began() {
+    // The entry's own cache lifetime replaces the one the app asks for when the person chose none.
+    let (host, record, dir) = rooted(
+        "claude",
+        "cache_lifetime = \"default\"
+
+[host.warm]
+ahead = 1
+",
+    );
+    until("a process starts with no session asked for", || {
+        !starts(&record).is_empty()
+    });
+    let client = support::key();
+    host.pair(&client);
+    let waiting = starts(&record)[0].clone();
+    let first = open_as_app(&host, &client, &dir, app_meta(true, true));
+    assert_eq!(first, session_id_of(&waiting));
+    until("the one taken is replaced", || starts(&record).len() >= 2);
+}
+
+#[test]
+#[ignore = "the app asks for a long cache lifetime, and the provider starts its processes ahead for the default one: prewarm needs the lifetime"]
+fn a_new_claude_code_chat_with_the_apps_own_cache_lifetime_takes_the_process_started_when_the_host_began()
+ {
+    let (host, record, dir) = rooted(
+        "claude",
+        "
+[host.warm]
+ahead = 1
+",
+    );
+    until("a process starts with no session asked for", || {
+        !starts(&record).is_empty()
+    });
+    let client = support::key();
+    host.pair(&client);
+    let waiting = starts(&record)[0].clone();
+    let first = open_as_app(&host, &client, &dir, app_meta(true, true));
+    assert_eq!(first, session_id_of(&waiting));
+}
+
+#[test]
+fn a_new_codex_chat_as_the_app_asks_for_it_takes_the_app_server_started_when_the_host_began() {
+    let (host, record, dir) = rooted(
+        "codex",
+        "
+[host.warm]
+ahead = 1
+",
+    );
+    until("an app server waits, initialised", || {
+        !starts(&record).is_empty() && count(&record, "initialize") >= 1
+    });
+    let client = support::key();
+    host.pair(&client);
+    open_as_app(&host, &client, &dir, app_meta(true, true));
+    assert_eq!(count(&record, "thread/start"), 1);
+    until("the one taken is replaced", || starts(&record).len() >= 2);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        starts(&record).len(),
+        2,
+        "the chat took the one waiting, and one started behind it"
+    );
+}
