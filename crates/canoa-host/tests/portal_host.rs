@@ -776,10 +776,7 @@ fn the_entry_point_makes_the_persons_files_and_runs_the_host_as_them() {
     ];
     let child = in_namespace(
         &args,
-        &[(
-            "AGENTIC_PEER_HOME",
-            peer_home.to_str().expect("utf-8"),
-        )],
+        &[("AGENTIC_PEER_HOME", peer_home.to_str().expect("utf-8"))],
     );
     // The host passed the namespace rules, so its folder is the one the entry point made and named for the person it set as USER, and
     // it ran as them (it is stopped, as above, by the folders above its sockets, which this namespace does not own).
