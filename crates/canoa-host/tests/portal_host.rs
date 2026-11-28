@@ -555,7 +555,7 @@ fn a_host_in_a_namespace_refuses_a_link_it_cannot_prove_and_a_user_that_is_not_i
             .arg(&dir)
             .args(["--portal-user", &uid, "--portal-namespace"])
             .args(extra)
-            .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .env("USER", "run")
             .stdin(Stdio::null())
             .output()
@@ -607,7 +607,7 @@ fn a_host_in_a_namespace_refuses_a_link_it_cannot_prove_and_a_user_that_is_not_i
         .arg("--portal")
         .arg(scratch.0.join("run"))
         .args(["--portal-user", &uid, "--portal-namespace"])
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .env("USER", "run")
         .stdin(Stdio::null())
         .output()
@@ -704,7 +704,7 @@ fn root_of_a_real_user_namespace_may_run_a_host_for_a_portal_and_root_of_none_ma
             &args,
             &[
                 ("USER", "run"),
-                ("COQUI_AGENTIC_PEER_HOME", home.to_str().expect("utf-8")),
+                ("AGENTIC_PEER_HOME", home.to_str().expect("utf-8")),
             ],
         )
     };
@@ -777,7 +777,7 @@ fn the_entry_point_makes_the_persons_files_and_runs_the_host_as_them() {
     let child = in_namespace(
         &args,
         &[(
-            "COQUI_AGENTIC_PEER_HOME",
+            "AGENTIC_PEER_HOME",
             peer_home.to_str().expect("utf-8"),
         )],
     );

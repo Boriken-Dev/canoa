@@ -47,7 +47,7 @@ fn canoa(scratch: &Scratch, args: &[&str], input: &str) -> Output {
         .args(args)
         .arg("--config")
         .arg(scratch.0.join("canoa.cfg"))
-        .env("COQUI_AGENTIC_PEER_HOME", scratch.0.join("home"))
+        .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
