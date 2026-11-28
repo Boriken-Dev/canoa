@@ -1,0 +1,281 @@
+//! The built `canoa` keeping Claude Code and Codex processes started ahead of a session (`[host.warm]`), against the stand-in
+//! for each command line: what the second session of an entry finds, with none ahead, and when a warm process ends.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "tests name what they use from std"
+)]
+
+mod support;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use support::{Host, Scratch, cwd, example, quoted, with_link};
+
+fn standin(scratch: &Scratch, name: &str) -> PathBuf {
+    let path = scratch
+        .0
+        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(example("harness_standin", false), &path).expect("the stand-in is copied");
+    path
+}
+
+fn records(file: &Path) -> Vec<Value> {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("one JSON line"))
+        .collect()
+}
+
+/// The records that say a process started: Claude Code's one with its arguments, Codex's one with its arguments too.
+fn starts(file: &Path) -> Vec<Value> {
+    records(file)
+        .into_iter()
+        .filter(|entry| entry.get("args").is_some())
+        .collect()
+}
+
+fn count(file: &Path, method: &str) -> usize {
+    records(file)
+        .iter()
+        .filter(|entry| entry["method"] == method)
+        .count()
+}
+
+fn until(what: &str, done: impl Fn() -> bool) {
+    let limit = Instant::now() + support::WAIT;
+    while !done() {
+        assert!(Instant::now() < limit, "{what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn pid_of(start: &Value) -> u32 {
+    u32::try_from(start["pid"].as_u64().expect("a pid")).expect("a pid")
+}
+
+/// The session id Claude Code was started with.
+fn session_id_of(start: &Value) -> String {
+    let args: Vec<&str> = start["args"]
+        .as_array()
+        .expect("arguments")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    args.iter()
+        .position(|arg| *arg == "--session-id")
+        .map(|at| args[at + 1].to_owned())
+        .or_else(|| {
+            args.iter()
+                .find_map(|arg| arg.strip_prefix("--session-id=").map(str::to_owned))
+        })
+        .expect("a session id on the command line")
+}
+
+/// A session opened on `rpc`'s connection, by its id.
+fn new_session(
+    rpc: &support::Rpc<'_, coqui_transport_web::websocket::Channel>,
+    dir: &str,
+) -> String {
+    let opened = rpc
+        .request("session/new", json!({"cwd": dir, "mcpServers": []}))
+        .expect("a session opens");
+    opened["sessionId"].as_str().expect("an id").to_owned()
+}
+
+/// A session opened on a connection of its own, which ends with it.
+fn open(host: &Host, client: &cabuya::auth::Identity, dir: &str) -> String {
+    with_link(host.url("Agent"), client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        new_session(rpc, dir)
+    })
+    .expect("a paired key is served")
+}
+
+fn host_of(harness: &str, warm: &str, scratch: Scratch) -> (Host, PathBuf, PathBuf) {
+    let program = standin(&scratch, harness);
+    let record = scratch.0.join("record.jsonl");
+    let config = format!(
+        "[host.agents.Agent]\nharness = \"{harness}\"\nexecutable = {}\n{warm}",
+        quoted(&program.to_string_lossy())
+    );
+    let env = vec![("STANDIN_RECORD", OsString::from(record.clone()))];
+    let host = Host::start_in_with(scratch, &config, 1, &["--until-stdin-closes"], &env);
+    (host, record, program)
+}
+
+/// Two sessions on one connection, as the app opens them: what the second finds, by the session id Claude Code was started with.
+fn two_claude_sessions(
+    host: &Host,
+    record: &Path,
+    client: &cabuya::auth::Identity,
+    replaced: bool,
+) -> (String, String, Vec<Value>) {
+    let dir = cwd(&host.scratch);
+    with_link(host.url("Agent"), client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        let first = new_session(rpc, &dir);
+        // What waits behind a session that was started cold is started once that session has what it needs.
+        std::thread::sleep(Duration::from_secs(2));
+        let before = starts(record);
+        let second = new_session(rpc, &dir);
+        if replaced {
+            until("the one taken is replaced", || starts(record).len() >= 3);
+        }
+        (first, second, before)
+    })
+    .expect("a paired key is served")
+}
+
+#[test]
+fn a_second_claude_code_session_takes_the_process_started_ahead() {
+    let (mut host, record, _) = host_of(
+        "claude",
+        "
+[host.warm]
+ahead = 1
+",
+        Scratch::new(),
+    );
+    let client = support::key();
+    host.pair(&client);
+    let (first, second, before) = two_claude_sessions(&host, &record, &client, true);
+    assert_eq!(
+        before.len(),
+        2,
+        "the session's own, and one ahead as [host.warm] says"
+    );
+    assert_eq!(
+        second,
+        session_id_of(&before[1]),
+        "the second session is on the process that was already running"
+    );
+    assert_eq!(first, session_id_of(&before[0]));
+    let last = pid_of(&starts(&record)[2]);
+    host.close_input();
+    until("the process waiting ends with the host", || {
+        !support::running(last)
+    });
+}
+
+#[test]
+fn with_none_ahead_the_second_session_starts_its_own_process() {
+    let (host, record, _) = host_of("claude", "\n[host.warm]\nahead = 0\n", Scratch::new());
+    let client = support::key();
+    host.pair(&client);
+    let (first, second, before) = two_claude_sessions(&host, &record, &client, false);
+    assert_eq!(before.len(), 1, "nothing started ahead");
+    let started = starts(&record);
+    assert_eq!(started.len(), 2, "the second started its own");
+    assert_eq!(second, session_id_of(&started[1]));
+    assert_ne!(first, second);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(starts(&record).len(), 2, "and none behind it");
+}
+
+#[test]
+fn a_codex_app_server_waits_initialised_for_the_second_thread() {
+    let (host, record, _) = host_of(
+        "codex",
+        "
+[host.warm]
+ahead = 1
+",
+        Scratch::new(),
+    );
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    // The stand-in answers one thread id, so each thread has a connection of its own.
+    with_link(host.url("Agent"), &client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        new_session(rpc, &dir);
+        until("an app server waits, initialised", || {
+            starts(&record).len() >= 2 && count(&record, "initialize") >= 2
+        });
+        assert_eq!(count(&record, "thread/start"), 1, "it holds no thread");
+    })
+    .expect("a paired key is served");
+    with_link(host.url("Agent"), &client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        new_session(rpc, &dir);
+        assert_eq!(count(&record, "thread/start"), 2);
+        until("the one taken is replaced", || starts(&record).len() >= 3);
+        until("each process is initialised once", || {
+            count(&record, "initialize") == starts(&record).len()
+        });
+    })
+    .expect("a paired key is served");
+}
+
+#[test]
+fn a_codex_second_thread_with_none_ahead_starts_its_own_app_server() {
+    let (host, record, _) = host_of(
+        "codex",
+        "
+[host.warm]
+ahead = 0
+",
+        Scratch::new(),
+    );
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    open(&host, &client, &dir);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(starts(&record).len(), 1, "none ahead");
+    open(&host, &client, &dir);
+    assert_eq!(starts(&record).len(), 2, "it started its own");
+}
+
+#[test]
+fn a_process_waiting_longer_than_idle_seconds_is_stopped() {
+    let (host, record, _) = host_of(
+        "claude",
+        "\n[host.warm]\nahead = 1\nidle = 1\n",
+        Scratch::new(),
+    );
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    with_link(host.url("Agent"), &client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        new_session(rpc, &dir);
+        until("a process waits", || starts(&record).len() >= 2);
+        let waiting = pid_of(&starts(&record)[1]);
+        until("it is stopped after a second of waiting", || {
+            !support::running(waiting)
+        });
+    })
+    .expect("a paired key is served");
+}
+
+#[test]
+fn a_process_started_ahead_outlives_the_connection_that_started_it() {
+    let (host, record, _) = host_of("claude", "\n[host.warm]\nahead = 1\n", Scratch::new());
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    with_link(host.url("Agent"), &client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        new_session(rpc, &dir);
+        until("a process waits", || starts(&record).len() >= 2);
+    })
+    .expect("a paired key is served");
+    let waiting = starts(&record)[1].clone();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(
+        support::running(pid_of(&waiting)),
+        "the connection's end leaves it"
+    );
+    let second = open(&host, &client, &dir);
+    assert_eq!(
+        second,
+        session_id_of(&waiting),
+        "a connection that comes later takes it"
+    );
+}
