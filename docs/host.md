@@ -333,11 +333,14 @@ rejected push, a failed sign-in). See the control methods in `crates/canoa-host/
 ## Warm agents
 
 A new session of Claude Code or Codex used to wait for its program to start and to say hello before it could open. The host
-now keeps one process of each kind started and initialised ahead of the session that will use it, so the second session an entry
-opens takes the process that is already running, and another is started behind it. A warm process holds no session and no
+now keeps one process of each kind started and initialised ahead of the session that will use it, so a new session takes the
+process that is already running, and another is started behind it. A warm process holds no session and no
 conversation, and it is started with what fixes a process when it starts (the program, its arguments, the account's home and
 variables, and for Claude Code the folder, model, plugins and MCP servers), so a session that asks for something else starts its
-own as before. The first session after the host starts is cold: there is nothing to take yet.
+own as before. When the host starts serving it starts the first process of each entry that has no profiles, in the entry's first
+`working_roots` folder, or in your home folder when it names none (an entry that runs in an environment and names no root is left
+to its first session). A process is taken only by a session that opens in that folder on no account of its own, so a session
+that opens elsewhere, or on an account, starts its process as before.
 
 ```toml
 [host.warm]
