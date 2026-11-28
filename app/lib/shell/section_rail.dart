@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
+import '../store/store_jobs.dart';
+import '../store/tasks_area.dart';
 import '../theme/look.dart';
 import 'sections.dart';
 
@@ -15,6 +17,7 @@ class SectionRail extends StatelessWidget {
     required this.onSelect,
     this.account,
     this.onSignOut,
+    this.tasks,
   });
 
   /// The width of the selector.
@@ -26,6 +29,9 @@ class SectionRail extends StatelessWidget {
 
   final String? account;
   final Future<void> Function()? onSignOut;
+
+  /// The host's installs and updates, whose button sits at the foot once there is one to show.
+  final StoreJobs? tasks;
 
   Widget _item(BuildContext context, AppSection section) {
     final scheme = Theme.of(context).colorScheme;
@@ -71,6 +77,7 @@ class SectionRail extends StatelessWidget {
           const SizedBox(height: 10),
           for (final section in top) _item(context, section),
           const Spacer(),
+          if (tasks != null) TasksButton(jobs: tasks!),
           for (final section in foot) _item(context, section),
           if (onSignOut != null)
             Tooltip(

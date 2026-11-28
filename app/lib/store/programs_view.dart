@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -9,6 +8,7 @@ import '../forms/schema_fields.dart';
 import '../l10n/app_text.dart';
 import '../selectable.dart';
 import '../sources/source_icons.dart';
+import 'job_question.dart';
 import 'programs.dart';
 import 'store_update_all.dart';
 import 'store_cards.dart';
@@ -365,8 +365,9 @@ class PlanDialog extends StatelessWidget {
   }
 }
 
-/// A running install: its lines, a bar when the host gives a fraction, a question when it asks one, and Cancel, which closes
-/// the link and so stops it on the host. When it ends, how it ended, in the host's words.
+/// A running install: its lines, a bar when the host gives a fraction, a question when it asks one, Minimize, which closes the
+/// dialog and leaves the install to the host (the tasks area shows it), and Cancel, which asks the host to stop the job. When it ends,
+/// how it ended, in the host's words.
 class ProgressDialog extends StatefulWidget {
   const ProgressDialog({super.key, required this.run, required this.title});
 
@@ -421,7 +422,12 @@ class _ProgressDialogState extends State<ProgressDialog> {
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          if (!ended) LinearProgressIndicator(key: const Key('program-bar'), value: run.fraction),
+          if (!ended && run.queued)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(context.t('store.job_waiting'), key: const Key('program-queued'), style: text.bodyMedium),
+            ),
+          if (!ended) LinearProgressIndicator(key: const Key('program-bar'), value: run.queued ? 0 : run.fraction),
           const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 220),
@@ -432,23 +438,10 @@ class _ProgressDialogState extends State<ProgressDialog> {
               children: [for (final line in run.lines) Text(line, style: text.bodySmall?.copyWith(fontFamily: 'monospace'))],
             ),
           ),
-          // A question the install asks is a form the host sealed to this app's key: what is typed goes to the host and nowhere else.
-          if (run.asking case final asking?) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Text(
-                'What you send is sealed so only ${Brand.name}\'s host can read it, and the host gives it to the install of ${run.askedBy}.',
-                key: const Key('program-ask-note'),
-                style: text.bodySmall,
-              ),
-            ),
-            SecretRequestCard(
-              key: ValueKey('program-ask ${asking.request.context.requestId}'),
-              request: asking.request,
-              environment: asking.environment,
-              agent: run.askedBy,
-              onReply: run.answer,
-            ),
+          // A question the install asks is held by its job: it waits here, or in the tasks area, until it is answered.
+          if (run.question case final question? when !ended) ...[
+            const SizedBox(height: 8),
+            JobQuestion(key: ValueKey('program-ask ${question.title}'), question: question, onAnswer: run.answer, secrets: run.secrets, agent: widget.title),
           ],
           if (_result case final result?) ...[
             const SizedBox(height: 8),
@@ -472,9 +465,14 @@ class _ProgressDialogState extends State<ProgressDialog> {
         ])),
       ),
       actions: [
-        if (!ended)
-          TextButton(key: const Key('program-cancel'), onPressed: () => unawaited(run.cancel()), child: const Text('Cancel'))
-        else
+        if (!ended) ...[
+          TextButton(key: const Key('program-minimize'), onPressed: () => Navigator.pop(context), child: Text(context.t('store.job_minimize'))),
+          TextButton(
+            key: const Key('program-cancel'),
+            onPressed: () => unawaited(run.cancel()),
+            child: Text(context.t(run.queued ? 'store.job_cancel' : 'store.job_stop')),
+          ),
+        ] else
           FilledButton(key: const Key('program-close'), onPressed: () => Navigator.pop(context), child: const Text('Close')),
       ],
     );
@@ -635,11 +633,7 @@ List<UpdateCandidate> programUpdates(ProgramStores programs, AppText text) => [
                 if (!each.verified) text('store.update_all_unverified', {'uri': each.uri}),
               ...plan.notices,
             ],
-            run: (run) async {
-              final install = programs.apply(plan);
-              run.attach(install);
-              await install.done;
-            },
+            queue: () => programs.queue(plan),
           );
         },
       ),

@@ -19,6 +19,7 @@ import '../rail/session_groups.dart';
 import '../rail/session_rail.dart';
 import '../selectable.dart';
 import '../session_store.dart';
+import '../store/store_jobs.dart';
 import '../theme/look.dart';
 import '../usage/spend_model.dart' show SpendRow;
 import 'app_palette.dart';
@@ -76,7 +77,11 @@ class CanoaHome extends StatelessWidget {
     this.onOpenFullApp,
     this.startOptions,
     this.shortcutOverrides = const {},
+    this.tasks,
   });
+
+  /// The host's installs, updates and removals, shown at the foot of the section rail.
+  final StoreJobs? tasks;
 
   final LocalHostBridge? localHost;
   final ValueNotifier<SessionGrouping> grouping;
@@ -194,6 +199,7 @@ class CanoaHome extends StatelessWidget {
             indexWidth: context.look.railWidth,
             banner: localHost == null ? null : LocalHostBanner(bridge: localHost!),
             selector: !chatOnly,
+            tasks: tasks,
             sections: [
               AppSection(
                 id: ShellLayout.conversations,

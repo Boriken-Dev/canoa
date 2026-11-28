@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:coqui_acp/secret.dart' show AcpSecretCancelled, AcpSecretRequestReply, acpSecretRequestMethod;
 import 'package:flutter/foundation.dart';
 
-import '../accounts/accounts_host.dart' show SignInAsk, openSealedAsk;
 import '../acp/link_secret.dart' show LinkSecretIdentity;
 import '../desktop/control_client.dart';
+import 'store_jobs.dart';
 
 // The program Store as the host's control channel carries it: what each store's extension reports of its program (found, which
 // version, whether a newer one exists) and what it would do to install or update it. The app holds no program name, command
@@ -378,10 +377,19 @@ final class ProgramPlan {
 
 /// A form's title and its JSON schema, for the fields of a question that carries no secret.
 final class ProgramAsk {
-  const ProgramAsk(this.title, this.schema);
+  const ProgramAsk(this.title, this.schema, {this.sealing});
 
   final String title;
   final Map<String, Object?> schema;
+
+  /// The request that carries the key made for this question, when the host sealed it: what the answer is sealed to.
+  final Map<String, Object?>? sealing;
+
+  static ProgramAsk? parse(Object? json) {
+    final map = _map(json);
+    if (json is! Map) return null;
+    return ProgramAsk(_text(map['title']) ?? '', _map(map['schema']), sealing: map['sealing'] is Map ? _map(map['sealing']) : null);
+  }
 
   /// The fields, in the schema's order.
   Map<String, Map<String, Object?>> get fields => {
@@ -399,16 +407,14 @@ final class ProgramCancelled implements Exception {
   String toString() => 'cancelled';
 }
 
-/// An install or update running on a link of its own: what it says, what it asks, and how it ended. Closing the link is how
-/// the host is told to stop, so [cancel] does only that.
+/// An install or update running as a job of the host, followed on a link of its own: what it says, what it asks, and how it ended.
+/// The job is the host's and goes on whatever this app does: [cancel] asks the host to stop it, and closing the dialog that shows
+/// it stops nothing.
 final class ProgramRun extends ChangeNotifier {
-  ProgramRun._(this.provider, this.plan, this.askedBy);
+  ProgramRun._(this.provider, this.plan);
 
   final String provider;
   final ProgramPlan plan;
-
-  /// The store whose install runs here: the one a question it asks is named after, since the value typed goes to its install code.
-  final String askedBy;
 
   /// What the install said, line by line (progress with a fraction replaces the last line that had one).
   final lines = <String>[];
@@ -416,12 +422,35 @@ final class ProgramRun extends ChangeNotifier {
   /// The latest progress, as a fraction of 0 to 1 when the host gave one.
   double? fraction;
 
-  /// The question waiting for the person, if any: a form the host sealed to this link's key, as a sign-in's is.
-  SignInAsk? asking;
-  Completer<AcpSecretRequestReply>? _answer;
+  /// The question the install waits at, if any: the job holds it, and [answer] gives it its answer.
+  ProgramAsk? question;
   ControlClient? _client;
   bool _cancelled = false;
   bool _finished = false;
+
+  /// The host's name for the job this install is, which it says before anything else.
+  String? jobId;
+
+  /// Where the job stands: `queued` while others are ahead of it, then `running`, then how it ended.
+  String? state;
+  final _jobKnown = Completer<String>();
+  Future<void> Function(String id)? _stopJob;
+  Future<void> Function(String id, Map<String, Object?> answer)? _answerJob;
+  Future<LinkSecretIdentity?>? _secretsHeld;
+  void Function(ProgramRun run, String id)? _known;
+
+  /// Whether the job waits for others ahead of it.
+  bool get queued => state == 'queued';
+
+  /// Completes once the host has said which job this is, or the install ended without it.
+  Future<void> get named => _jobKnown.future.then<void>((_) {});
+
+  /// Takes the state the host's list says, so a dialog that is open follows it.
+  void setState(String next) {
+    if (state == next) return;
+    state = next;
+    notifyListeners();
+  }
 
   /// Whether it has ended, however.
   bool get finished => _finished;
@@ -429,37 +458,64 @@ final class ProgramRun extends ChangeNotifier {
   /// How it ended: the version and folder it applied, or a [ControlFailed], a [ProgramCancelled] or another error.
   late final Future<Map<String, Object?>> done;
 
-  /// Answers the question waiting with [reply], which the form sealed: the host is told once.
-  void answer(AcpSecretRequestReply reply) {
-    final waiting = _answer;
-    if (waiting == null || waiting.isCompleted) return;
-    _answer = null;
-    asking = null;
-    waiting.complete(reply);
-    notifyListeners();
+  /// Answers the question the job waits at (`{values}`, or `{sealed}` for a question the host sealed); the install goes on. Throws
+  /// [ControlFailed].
+  Future<void> answer(Map<String, Object?> answer) async {
+    final id = jobId;
+    if (id == null) return;
+    await _answerJob?.call(id, answer);
   }
 
-  /// Ends the install: the link to the host closes, which cancels it there.
+  /// What binds a sealed question to this app: the secret of this install's link, read once.
+  Future<LinkSecretIdentity?> secrets() => _secretsHeld ??= _client?.linkSecrets() ?? Future.value();
+
+  /// Asks the host to stop the job: a queued one is dropped, a running one is stopped where it is. The install ends as cancelled.
   Future<void> cancel() async {
     if (_finished) return;
     _cancelled = true;
-    if (_answer case final waiting? when !waiting.isCompleted) waiting.complete(const AcpSecretCancelled());
-    await _client?.close();
+    final id = jobId ?? await _jobKnown.future.timeout(const Duration(seconds: 5), onTimeout: () => '');
+    if (id.isEmpty) {
+      // The host never said which job it made: ending the link is all that is left, and the host drops what had no one to start it.
+      await _client?.close();
+      return;
+    }
+    try {
+      await _stopJob?.call(id);
+    } on Object {
+      // It ended on its own first.
+    }
   }
 
-  /// Takes a question back once the install is over, so the card does not outlive it.
+  void _named(String id, String? now) {
+    if (jobId == null) {
+      jobId = id;
+      if (!_jobKnown.isCompleted) _jobKnown.complete(id);
+      _known?.call(this, id);
+    }
+    if (now != null) state = now;
+  }
+
+  /// Takes a question back once the install is over, so the form does not outlive it.
   void _endQuestion() {
-    final waiting = _answer;
-    _answer = null;
-    if (waiting != null && !waiting.isCompleted) waiting.complete(const AcpSecretCancelled());
-    if (asking != null) {
-      asking = null;
+    if (question != null) {
+      question = null;
       notifyListeners();
     }
   }
 
   void _heard(String method, Map<String, Object?> params) {
+    if (method == 'store/job') {
+      final row = _map(params['job']);
+      if (_text(row['id']) case final id?) {
+        _named(id, _text(row['state']));
+        question = ProgramAsk.parse(row['question']);
+        notifyListeners();
+      }
+      return;
+    }
     if (method != 'store/progress') return;
+    if (_text(params['job']) case final id?) _named(id, null);
+    if (state == 'queued') state = 'running';
     final said = _text(params['text']);
     if (said != null && said.isNotEmpty) {
       if (params['fraction'] is num && lines.isNotEmpty && _lastWasProgress) {
@@ -474,21 +530,10 @@ final class ProgramRun extends ChangeNotifier {
   }
 
   bool _lastWasProgress = false;
-
-  Future<Object?> _asked(LinkSecretIdentity? secrets, String method, Map<String, Object?> params) async {
-    if (method != acpSecretRequestMethod) throw StateError('the caller answers no $method');
-    final asked = await openSealedAsk(secrets, params, () => DateTime.now().millisecondsSinceEpoch ~/ 1000);
-    if (asked == null || _cancelled) return const AcpSecretCancelled().toJson();
-    final waiting = Completer<AcpSecretRequestReply>();
-    _answer = waiting;
-    asking = asked;
-    notifyListeners();
-    return (await waiting.future).toJson();
-  }
 }
 
-/// How long an install may run before the app gives up on its answer: the host ends one that nobody answers after four minutes
-/// of a question, and downloads take as long as they take.
+/// How long an install may run before the app gives up on its answer: downloads take as long as they take, and a question waits for
+/// the person.
 const Duration applyWait = Duration(minutes: 30);
 
 /// The programs the host's stores keep, and what the app asks of them. Constructing this asks nothing: the host is asked when a
@@ -501,7 +546,26 @@ class ProgramStores extends ChangeNotifier {
     this.latestLife = const Duration(hours: 1),
     this.afterChange,
     this.kind,
-  }) : _now = now ?? DateTime.now;
+    this.jobs,
+  }) : _now = now ?? DateTime.now {
+    jobs?.onEnded(_jobEnded);
+  }
+
+  /// The host's jobs, which an install this makes is one of and which this reads again when a job it did not follow ends.
+  final StoreJobs? jobs;
+
+  void _jobEnded(StoreJob job) {
+    // A job nobody here followed ended: what it changed is read again, for the programs this holds.
+    if (!_status.containsKey(job.provider)) return;
+    unawaited(_afterChange(job.provider));
+    if (job.state == 'done' && job.result?['applied'] != false) unawaited(afterChange?.call());
+  }
+
+  @override
+  void dispose() {
+    jobs?.removeOnEnded(_jobEnded);
+    super.dispose();
+  }
 
   final Future<ControlClient> Function() _control;
   final Future<ControlClient> Function() _open;
@@ -648,8 +712,15 @@ class ProgramStores extends ChangeNotifier {
   /// Carries [plan] out on a link of its own. The run reports as it goes; [ProgramRun.done] ends it. The statuses are read
   /// again once it ends, whatever way.
   ProgramRun apply(ProgramPlan plan) {
-    final run = ProgramRun._(plan.provider, plan, _status[plan.provider]?.info.title ?? plan.provider);
+    final run = ProgramRun._(plan.provider, plan);
     var changed = false;
+    run._stopJob = (id) async {
+      await (await _control()).call('store/job_cancel', {'id': id});
+    };
+    run._answerJob = (id, answer) async {
+      await (await _control()).call('store/job_answer', {'id': id, 'answer': answer});
+    };
+    run._known = (each, id) => jobs?.follow(each, id);
     run.done = (() async {
       try {
         final client = run._client = await _open();
@@ -657,11 +728,10 @@ class ProgramStores extends ChangeNotifier {
           await client.close();
           throw const ProgramCancelled();
         }
-        final secrets = await client.linkSecrets();
         final result = await client.call(
           'store/apply',
           {'provider': plan.provider, 'plan': plan.raw},
-          ControlListener(onNotification: run._heard, onRequest: (method, params) => run._asked(secrets, method, params)),
+          ControlListener(onNotification: run._heard),
           applyWait,
         );
         changed = _map(result)['applied'] != false;
@@ -671,6 +741,7 @@ class ProgramStores extends ChangeNotifier {
         rethrow;
       } finally {
         run._finished = true;
+        if (!run._jobKnown.isCompleted) run._jobKnown.complete('');
         run._endQuestion();
         unawaited(run._client?.close());
         // Readiness is read again before the run is over, so whoever awaits it sees the program as it now is.
@@ -682,6 +753,13 @@ class ProgramStores extends ChangeNotifier {
     // The run's owner reads the failure from done; an unread one is not an error of the app.
     run.done.ignore();
     return run;
+  }
+
+  /// Puts [plan] at the end of the host's queue and answers with the id of the job it became, without following it: the host carries
+  /// it out whether or not this app stays, and [jobs] lists it. Throws [ControlFailed].
+  Future<String> queue(ProgramPlan plan) async {
+    final answer = _map(await (await _control()).call('store/queue', {'provider': plan.provider, 'plan': plan.raw}));
+    return _text(_map(answer['job'])['id']) ?? '';
   }
 
   /// Puts the host's copy back to the version before. Throws [ControlFailed].

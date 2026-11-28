@@ -3,6 +3,7 @@
 // of the host before a page needs it. The host is scripted (test/fixtures/store_link.dart); the real one is in
 // program_store_host_test.dart.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/sources/readiness.dart';
@@ -403,7 +404,7 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const Key('program-done'))).data, contains('Nothing to do'));
     });
 
-    testWidgets('a question the install asks is a form sealed to the host, and the secret is in no line the app sent', (tester) async {
+    testWidgets('a question the install asks waits in its job as a form, and the answer goes back through the job', (tester) async {
       final host = installable();
       Map<String, Object?>? answered;
       host.onApply = (apply) async {
@@ -424,10 +425,7 @@ void main() {
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const ValueKey('secret-token')));
       expect(find.text('Sign in to continue'), findsOneWidget);
-      // The form says whose install it goes to, not that Canoa asks: the host hands the value to that install.
-      expect(find.textContaining('Program One asks'), findsOneWidget);
-      expect(find.textContaining('Canoa asks'), findsNothing);
-      expect(tester.widget<Text>(find.byKey(const Key('program-ask-note'))).data, contains('install of Program One'));
+      expect(host.jobs.single.state, 'waiting');
       expect(tester.widget<TextField>(find.byKey(const ValueKey('secret-token'))).obscureText, isTrue);
 
       await tester.enterText(find.byKey(const ValueKey('question-user')), 'ada');
@@ -435,23 +433,24 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Send sealed'));
       await _until(tester, find.byKey(const Key('program-done')));
-      // The host opened the answer: the plain field as plain, the secret as it was typed.
+      // The host read the answer: the plain field as plain, the secret as it was typed.
       expect(answered, {
         'values': {'user': 'ada'},
         'secrets': {'token': 's3cret-CANARY'},
       });
       expect(find.text('Thank you'), findsOneWidget);
+      expect(host.params['store/job_answer']!.single['id'], host.jobs.single.id);
       // What the app put on the link holds the secret only sealed.
       expect(host.wire.where((line) => line.contains('s3cret-CANARY')), isEmpty);
-      expect(host.wire.where((line) => line.contains('"action":"accept"')), hasLength(1));
+      expect(jsonEncode(host.params['store/job_answer']!.single['answer']), isNot(contains('"secrets"')));
     });
 
-    testWidgets('Cancel closes the install\'s link, which is how the host is told to stop', (tester) async {
+    testWidgets('Cancel asks the host to stop the job, which is how the install ends', (tester) async {
       final host = installable();
       final stopped = Completer<void>();
       host.onApply = (apply) async {
         apply.say('Fetching');
-        await apply.closed;
+        await apply.cancelled;
         stopped.complete();
         throw const ControlFailed(-32002, 'cancelled');
       };
@@ -461,11 +460,11 @@ void main() {
       await _until(tester, find.byKey(const Key('program-cancel')));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Fetching'), findsOneWidget);
-      final before = host.closedLinks;
       await tester.tap(find.byKey(const Key('program-cancel')));
       await tester.pump();
       await _until(tester, find.byKey(const Key('program-cancelled')));
-      expect(host.closedLinks, before + 1);
+      expect(host.params['store/job_cancel']!.single['id'], host.jobs.single.id);
+      expect(host.jobs.single.state, 'cancelled');
       await tester.runAsync(() => stopped.future.timeout(const Duration(seconds: 5)));
       expect(find.byKey(const Key('program-error')), findsNothing, reason: 'a cancel is not an error');
       await tester.tap(find.byKey(const Key('program-close')));
@@ -473,7 +472,7 @@ void main() {
       expect(find.byKey(const Key('program-install-one_store')), findsOneWidget, reason: 'nothing was installed');
     });
 
-    testWidgets('a question still open when the install ends is taken back, so the card does not outlive it', (tester) async {
+    testWidgets('a question still open when the install ends is taken back, so the form does not outlive it', (tester) async {
       final host = installable();
       final end = Completer<void>();
       host.onApply = (apply) async {
@@ -482,7 +481,7 @@ void main() {
           'properties': {'user': {'type': 'string'}},
         }).then<void>((_) {}, onError: (Object _) {}));
         await end.future;
-        throw const ControlFailed(-32002, 'the person gave no answer');
+        throw const ControlFailed(-32002, 'the install stopped');
       };
       await _page(tester, host.programs());
       await _tap(tester, 'program-install-one_store');
@@ -491,26 +490,25 @@ void main() {
       end.complete();
       await _until(tester, find.byKey(const Key('program-error')));
       expect(find.byKey(const ValueKey('question-user')), findsNothing, reason: 'the install is over, so is its question');
-      expect(find.byKey(const Key('program-ask-note')), findsNothing);
     });
 
     testWidgets('Cancel at a question stops the install too', (tester) async {
       final host = installable();
       host.onApply = (apply) async {
-        await apply.ask('Sign in', {
+        final answer = await apply.ask('Sign in', {
           'type': 'object',
           'properties': {'user': {'type': 'string'}},
         });
+        if (answer['cancelled'] == true) throw const ControlFailed(-32002, 'cancelled');
         return {'applied': true, 'version': '1.0.0'};
       };
       await _page(tester, host.programs());
       await _tap(tester, 'program-install-one_store');
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const ValueKey('question-user')));
-      final before = host.closedLinks;
       await tester.tap(find.byKey(const Key('program-cancel')));
       await _until(tester, find.byKey(const Key('program-cancelled')));
-      expect(host.closedLinks, before + 1);
+      expect(host.params['store/job_cancel'], hasLength(1));
     });
   });
 

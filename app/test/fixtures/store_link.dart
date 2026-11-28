@@ -7,53 +7,124 @@ import 'package:canoa/acp/link_secret.dart' show LinkSecretIdentity, linkSecretI
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/store/programs.dart';
+import 'package:canoa/store/store_jobs.dart';
 import 'package:coqui_acp/secret.dart';
 
 import 'fake_accounts.dart' show linkEnds, linkSecret;
 
-/// What an apply in progress can do: tell the person, ask them, and notice the link closing.
-final class FakeApply {
-  FakeApply._(this._link, this.id, this.params);
+int _revisions = 0;
 
-  final _FakeLink _link;
+/// A job of the fake host: what `store/jobs` lists.
+final class FakeJob {
+  FakeJob(this.id, this.provider, this.title, this.action, this.version);
+
+  final String id, provider, title, action;
+  final String? version;
+
+  /// `queued`, `running`, `done`, `failed` or `cancelled`.
+  String state = 'queued';
+  String? progressText;
+  double? fraction;
+  final lines = <String>[];
+  Map<String, Object?>? result;
+  String? error;
+  final int created = DateTime.now().microsecondsSinceEpoch;
+  int? ended;
+
+  /// Completes when `store/job_cancel` stops the job.
+  final cancelRequested = Completer<void>();
+
+  /// What it waits at, and where the answer goes.
+  Map<String, Object?>? question;
+  Completer<Map<String, Object?>>? answering;
+
+  /// Opens a sealed answer with the key the question was made with.
+  Future<Map<String, Object?>> Function(Object? sealed)? opening;
+
+  /// The link that follows it and the request's id there, when it was started by `store/apply`.
+  void Function(Map<String, Object?> message)? follower;
+  int? followedAs;
+
+  Map<String, Object?> get row => {
+    'id': id,
+    'revision': ++_revisions,
+    'provider': provider,
+    'program': provider.replaceAll('_store', ''),
+    'title': title,
+    'action': action,
+    'version': version,
+    'state': state,
+    'progress': progressText == null ? null : {'text': progressText, 'fraction': ?fraction},
+    'lines': List.of(lines),
+    'result': result,
+    'question': question,
+    'error': error == null ? null : {'code': -32002, 'message': error},
+    'created': created,
+    'ended': ended,
+  };
+}
+
+/// What an apply in progress can do: tell the person, ask them, and notice the job being cancelled. It runs as a job of the host:
+/// the link that started it closing stops nothing.
+final class FakeApply {
+  FakeApply._(this._link, this.id, this.params, this.job, this._host);
+
+  final _FakeLink? _link;
+  final FakeStoreHost _host;
   final int id;
   final Map<String, Object?> params;
-  int _asked = 0;
+  final FakeJob job;
 
-  /// Completes when the caller closes the link, which is how the real host is told to stop.
-  Future<void> get closed => _link.closed.future;
+  /// Completes when the job is cancelled (`store/job_cancel`), which is how the real host stops an install.
+  Future<void> get cancelled => job.cancelRequested.future;
 
-  void say(String text) => _link._notify({'id': id, 'text': text});
+  void say(String text) {
+    job.lines.add(text);
+    _link?._notify({'id': id, 'job': job.id, 'text': text});
+    _host._changed(job);
+  }
 
-  void progress(String text, double fraction) => _link._notify({'id': id, 'text': text, 'fraction': fraction});
+  void progress(String text, double fraction) {
+    job.progressText = text;
+    job.fraction = fraction;
+    _link?._notify({'id': id, 'job': job.id, 'text': text, 'fraction': fraction});
+    _host._changed(job);
+  }
 
-  /// Puts a question to the person the way the real host does: sealed to the key the link was proved by, as a sign-in's is. Gives
-  /// what the host reads once it opens the answer (`{values, secrets}`), or `{cancelled: true}` when the person did not answer.
+  /// Puts a question to the person the way the real host does: the job waits with the question and the key made for it in its row,
+  /// and the answer comes sealed to that key through `store/job_answer`. Gives what the host reads once it opens the answer
+  /// (`{values, secrets}`), or `{cancelled: true}` when the job was cancelled while it waited.
   Future<Map<String, Object?>> ask(String title, Map<String, Object?> schema) async {
-    final ask = 'canoa-secret-${++_asked}';
     final ends = await linkEnds();
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final text = jsonEncode(schema);
-    final context = AcpSecretContext(sessionId: 'accounts', requestId: ask, message: title, schema: text);
+    final context = AcpSecretContext(sessionId: 'store:${job.provider}', requestId: 'canoa-secret-${job.id}', message: title, schema: jsonEncode(schema));
     final receiver = await AcpSecretReceiver.create(AcpSecretMethod.request, context, ends.host, ends.app.identity.prover.id, now);
     final properties = schema['properties'] is Map ? (schema['properties'] as Map).cast<String, Object?>() : const <String, Object?>{};
-    bool secret(String name) => properties[name] is Map && (properties[name] as Map)['writeOnly'] == true;
-    final answer = Completer<Object?>();
-    _link._questions[ask] = answer;
-    _link._emit({
-      'jsonrpc': '2.0',
-      'id': ask,
-      'method': acpSecretRequestMethod,
-      'params': AcpSecretRequestParams(context: context, recipient: receiver.recipient).toJson(),
-    });
-    final given = await answer.future;
-    final reply = AcpSecretRequestReply.fromJson(given, secret);
-    if (reply is! AcpSecretAccepted) return {'cancelled': true};
-    final opened = await receiver.openValues(ends.hostVerifier, ends.app.identity.prover.id, reply.plain, reply.sealed, reply.auth, now);
-    return {
-      'values': opened.plain,
-      'secrets': {for (final MapEntry(:key, :value) in opened.secrets.entries) key: value.text},
+    final answered = Completer<Map<String, Object?>>();
+    job.state = 'waiting';
+    job.question = {
+      'title': title,
+      'schema': schema,
+      'sealing': AcpSecretRequestParams(context: context, recipient: receiver.recipient).toJson(),
     };
+    job.answering = answered;
+    job.opening = (sealed) async {
+      final reply = AcpSecretRequestReply.fromJson(sealed, (name) => properties[name] is Map && (properties[name] as Map)['writeOnly'] == true);
+      if (reply is! AcpSecretAccepted) return {'cancelled': true};
+      final opened = await receiver.openValues(ends.hostVerifier, ends.app.identity.prover.id, reply.plain, reply.sealed, reply.auth, now);
+      return {
+        'values': opened.plain,
+        'secrets': {for (final MapEntry(:key, :value) in opened.secrets.entries) key: value.text},
+      };
+    };
+    _host._changed(job);
+    final given = await answered.future;
+    job.state = 'running';
+    job.question = null;
+    job.answering = null;
+    job.opening = null;
+    _host._changed(job);
+    return given;
   }
 }
 
@@ -170,6 +241,85 @@ final class FakeStoreHost {
   /// Answers [method] with an error instead, by the provider it names (or any).
   final failures = <String, ControlFailed>{};
 
+  /// The jobs the host keeps, in the order they were made.
+  final jobs = <FakeJob>[];
+  final _watchers = <_FakeLink>[];
+  int _jobCount = 0;
+  Future<void>? _turn;
+
+  /// `store/job_answer`: the host refuses a secret sent as text, and opens a sealed answer with the question's key.
+  Future<Object?> _jobAnswer(Map<String, Object?> given) async {
+    calls.add('store/job_answer');
+    params.putIfAbsent('store/job_answer', () => []).add(given);
+    final job = jobs.where((each) => each.id == given['id']).firstOrNull;
+    if (job == null) throw ControlFailed(-32003, 'there is no job ${given['id']}');
+    final waiting = job.answering;
+    if (waiting == null || waiting.isCompleted) throw ControlFailed(-32002, '${job.id} asks nothing now');
+    final answer = (given['answer'] as Map).cast<String, Object?>();
+    if (answer.containsKey('secrets')) throw const ControlFailed(-32602, 'a secret is not sent as text: seal it to the key of the question and send `sealed`');
+    if (answer['sealed'] == null || job.opening == null) throw const ControlFailed(-32602, 'this question is sealed: answer with `sealed` alone');
+    waiting.complete(await job.opening!(answer['sealed']));
+    return {'job': job.row};
+  }
+
+  /// Ends the links that watch the jobs, as a host that restarts does: whoever watched reads again when it can.
+  Future<void> dropWatchers() async {
+    for (final watcher in List.of(_watchers)) {
+      await watcher.close();
+    }
+  }
+
+  /// How many links watch the jobs now.
+  int get watching => _watchers.length;
+
+  void _changed(FakeJob job) {
+    job.follower?.call({'jsonrpc': '2.0', 'method': 'store/job', 'params': {'id': job.followedAs, 'job': job.row}});
+    for (final watcher in List.of(_watchers)) {
+      watcher._emit({'jsonrpc': '2.0', 'method': 'store/job', 'params': {'job': job.row}});
+    }
+  }
+
+  FakeJob _makeJob(String provider, Map<String, Object?> plan) {
+    final job = FakeJob('job-${++_jobCount}', provider, store(provider).title, '${plan['action'] ?? 'install'}', plan['version'] as String?);
+    jobs.add(job);
+    _changed(job);
+    return job;
+  }
+
+  /// Carries the job out after the ones ahead of it, one at a time, as the host does; its answer is the one `store/apply` gives.
+  Future<Object?> _run(FakeJob job, FakeStore store, Map<String, Object?> plan, FakeApply apply) async {
+    final before = _turn ?? Future<void>.value();
+    final ended = Completer<void>();
+    _turn = ended.future;
+    try {
+      await Future.any([before, job.cancelRequested.future]);
+      if (job.cancelRequested.isCompleted) throw const ControlFailed(-32002, 'cancelled before it started');
+      job.state = 'running';
+      _changed(job);
+      final result = onApply == null
+          ? () async {
+              apply.say('Installing ${store.title}');
+              return {'applied': true, 'version': plan['version'], 'dir': '/programs/${store.provider}'};
+            }()
+          : onApply!(apply);
+      final done = await result;
+      if (job.cancelRequested.isCompleted) throw const ControlFailed(-32002, 'cancelled');
+      afterApply?.call(store, plan);
+      job.state = 'done';
+      job.result = {...(done as Map<String, Object?>), 'job': job.id};
+      return job.result;
+    } on ControlFailed catch (failure) {
+      job.state = job.cancelRequested.isCompleted ? 'cancelled' : 'failed';
+      job.error = failure.message;
+      rethrow;
+    } finally {
+      job.ended = DateTime.now().millisecondsSinceEpoch;
+      job.progressText = null;
+      ended.complete();
+      _changed(job);
+    }
+  }
+
   /// What `store/apply` does. By default it says one line and succeeds with the plan's version.
   Future<Object?> Function(FakeApply apply)? onApply;
 
@@ -186,9 +336,10 @@ final class FakeStoreHost {
 
   /// A [ProgramStores] over this host, as the app makes one: the shared link for questions, a link of its own for each apply.
   /// [timeout] is how long the shared link waits for an answer.
-  ProgramStores programs({String? kind, Duration? timeout}) {
+  ProgramStores programs({String? kind, Duration? timeout, bool jobs = false}) {
     final shared = client(timeout: timeout);
-    return ProgramStores(control: () async => shared, open: () async => client(), kind: kind);
+    final held = jobs ? (StoreJobs(open: () async => client(), control: () async => shared, retryAfter: const Duration(milliseconds: 50))..start()) : null;
+    return ProgramStores(control: () async => shared, open: () async => client(), kind: kind, jobs: held);
   }
 
   FakeStore store(String provider) => stores.firstWhere((each) => each.provider == provider);
@@ -313,8 +464,30 @@ final class FakeStoreHost {
       };
     }
     final store = stores.where((each) => each.provider == provider).firstOrNull;
+    if (method == 'store/jobs') return {'jobs': [for (final job in jobs) job.row]};
+    if (method == 'store/job_cancel') {
+      final job = jobs.where((each) => each.id == given['id']).firstOrNull;
+      if (job == null) throw ControlFailed(-32003, 'there is no job ${given['id']}');
+      if (!{'queued', 'running', 'waiting'}.contains(job.state)) throw ControlFailed(-32002, '${job.id} has ended already');
+      if (!job.cancelRequested.isCompleted) job.cancelRequested.complete();
+      if (job.answering case final waiting? when !waiting.isCompleted) waiting.complete({'cancelled': true});
+      if (job.state == 'queued') {
+        // A job that never started is dropped at once; a running one ends when its install does.
+        job.state = 'cancelled';
+        job.error = 'cancelled before it started';
+        job.ended = DateTime.now().millisecondsSinceEpoch;
+        _changed(job);
+      }
+      return {'job': job.row};
+    }
     if (store == null) throw ControlFailed(-32003, 'this host has no store $provider');
     switch (method) {
+      case 'store/queue':
+        final plan = {for (final MapEntry(:key, :value) in (given['plan'] as Map).entries) '$key': value};
+        final job = _makeJob(store.provider, plan);
+        final apply = FakeApply._(null, 0, given, job, this);
+        unawaited(_run(job, store, plan, apply).then<void>((_) {}, onError: (Object _) {}));
+        return {'job': job.row};
       case 'store/report':
         return {'copies': store.copies};
       case 'store/latest':
@@ -378,6 +551,13 @@ final class _FakeLink implements HostLink, HostLinkBinding {
         final Object? result;
         if (method == 'store/apply') {
           result = await _apply(id as int, given);
+        } else if (method == 'store/job_answer') {
+          result = await _host._jobAnswer(given);
+        } else if (method == 'store/jobs' && given['watch'] == true) {
+          _host.params.putIfAbsent('store/jobs', () => []).add(given);
+          if (_host.failures['store/jobs'] case final failure?) throw failure;
+          _host._watchers.add(this);
+          result = {'jobs': [for (final job in _host.jobs) job.row], 'watching': true};
         } else {
           if (method == 'store/latest') await _host.stores.where((each) => each.provider == given['provider']).firstOrNull?.latestHolds?.future;
           result = _host._answer(method as String, given);
@@ -398,21 +578,20 @@ final class _FakeLink implements HostLink, HostLinkBinding {
     if (_host.failures['store/apply'] case final failure?) throw failure;
     final store = _host.store(provider!);
     final plan = {for (final MapEntry(:key, :value) in (given['plan'] as Map).entries) '$key': value};
-    final apply = FakeApply._(this, id, given);
-    final result = _host.onApply == null
-        ? () async {
-            apply.say('Installing ${store.title}');
-            return {'applied': true, 'version': plan['version'], 'dir': '/programs/${store.provider}'};
-          }()
-        : _host.onApply!(apply);
-    final done = await result;
-    _host.afterApply?.call(store, plan);
-    return done;
+    final job = _host._makeJob(provider, plan);
+    job.follower = _emit;
+    job.followedAs = id;
+    _notifyJob(id, job);
+    final apply = FakeApply._(this, id, given, job, _host);
+    return _host._run(job, store, plan, apply);
   }
+
+  void _notifyJob(int id, FakeJob job) => _emit({'jsonrpc': '2.0', 'method': 'store/job', 'params': {'id': id, 'job': job.row}});
 
   @override
   Future<void> close() async {
     if (closed.isCompleted) return;
+    _host._watchers.remove(this);
     _host.closedLinks++;
     closed.complete();
     for (final waiting in _questions.values) {

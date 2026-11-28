@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../chat/palette.dart' show chord;
 
 import '../l10n/app_text.dart';
+import '../store/store_jobs.dart';
 import '../theme/look.dart';
 import 'layout_controls.dart';
 import 'layout_state.dart';
@@ -53,7 +54,11 @@ class AppShell extends StatefulWidget {
     this.indexWidth = 260,
     this.banner,
     this.selector = true,
+    this.tasks,
   });
+
+  /// The host's installs, updates and removals, for the button at the foot of the selector.
+  final StoreJobs? tasks;
 
   /// Whether the section selector shows. The chat-only app has one section, so it has none.
   final bool selector;
@@ -102,6 +107,7 @@ class _AppShellState extends State<AppShell> {
     onSelect: _select,
     account: widget.account,
     onSignOut: widget.onSignOut,
+    tasks: widget.tasks,
   );
 
   Widget _stack(AppSection current) {

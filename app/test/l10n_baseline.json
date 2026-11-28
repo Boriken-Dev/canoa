@@ -82,7 +82,7 @@
   "lib/store/catalog_types.dart": 3,
   "lib/store/entry_details.dart": 22,
   "lib/store/overlay_page.dart": 23,
-  "lib/store/programs_view.dart": 26,
+  "lib/store/programs_view.dart": 24,
   "lib/store/runtime_page.dart": 20,
   "lib/store/store_banner.dart": 4,
   "lib/store/store_catalogs.dart": 19,

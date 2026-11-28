@@ -3777,6 +3777,7 @@ class _CanoaAppState extends State<CanoaApp> {
           onOpenFullApp: _openFullApp,
           startOptions: _startOptions(),
           shortcutOverrides: config.shortcuts,
+          tasks: _services.jobsHeld,
           grouping: _grouping,
           kit: _kit,
           renderers: widget.renderers,

@@ -25,6 +25,7 @@ import '../files/viewers/extension_viewers.dart' show ExtensionViewers;
 import '../settings/telemetry_settings.dart';
 import '../shell/panel_tabs.dart';
 import '../store/programs.dart';
+import '../store/store_jobs.dart';
 import '../store/store_extensions.dart';
 import '../surfaces/terminal_controller.dart' show ControlTerminals;
 import '../theme/vendor_looks.dart';
@@ -65,15 +66,17 @@ final class HostServices {
             if (answer is! Map || answer['sessions'] is! List) return const [];
             return [for (final each in answer['sessions'] as List) ?RunningSession.parse(each)];
           });
+    jobsHeld = c == null ? null : StoreJobs(open: c.open, control: () => c.ready(wait: false));
     programsHeld = c == null
         ? null
-        : (ProgramStores(control: () => c.ready(wait: false), open: c.open, afterChange: afterProgramChange)
+        : (ProgramStores(control: () => c.ready(wait: false), open: c.open, afterChange: afterProgramChange, jobs: jobsHeld)
             ..addListener(onProgramsChanged ?? () {}));
     extensionsHeld = c == null
         ? null
         : (StoreExtensions(
             control: () => c.ready(wait: false),
             open: c.open,
+            jobs: jobsHeld,
             mayInstall: () => grants?.may(HostGrants.hosting) ?? false,
             restart: onRestartForExtensions,
             saved: onExtensionsSaved,
@@ -85,7 +88,7 @@ final class HostServices {
             c,
             capture: speechCapture ?? const RecordCapture(),
             grants: grants,
-            programs: ProgramStores(control: () => c.ready(wait: false), open: c.open, kind: 'programs'),
+            programs: ProgramStores(control: () => c.ready(wait: false), open: c.open, kind: 'programs', jobs: jobsHeld),
           );
     hostVoices = hostSpeech == null ? null : HostVoiceCatalog(hostSpeech!.call);
     terminals = c == null ? null : ControlTerminals(c);
@@ -161,6 +164,9 @@ final class HostServices {
   late final AgentMoves? moves;
   late final PortableAgents? portable;
   late final ProgramStores? programsHeld;
+
+  /// The host's installs, updates and removals, queued and followed from any client; the tasks area shows them.
+  late final StoreJobs? jobsHeld;
   late final StoreExtensions? extensionsHeld;
   late final ExtensionSettings? extensionSettingsHeld;
   late final ShellSettings? shellSettingsHeld;
