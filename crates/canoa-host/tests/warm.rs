@@ -279,3 +279,61 @@ fn a_process_started_ahead_outlives_the_connection_that_started_it() {
         "a connection that comes later takes it"
     );
 }
+
+/// An entry whose working root is the folder sessions open in, which is the folder the host starts its processes ahead in.
+fn rooted(harness: &str, warm: &str) -> (Host, PathBuf, String) {
+    let scratch = Scratch::new();
+    let dir = cwd(&scratch);
+    let warm = format!("working_roots = [{}]\n{warm}", quoted(&dir));
+    let (host, record, _) = host_of(harness, &warm, scratch);
+    (host, record, dir)
+}
+
+#[test]
+fn the_first_claude_code_session_takes_the_process_started_when_the_host_began() {
+    let (host, record, dir) = rooted("claude", "\n[host.warm]\nahead = 1\n");
+    until("a process starts with no session asked for", || {
+        !starts(&record).is_empty()
+    });
+    let client = support::key();
+    host.pair(&client);
+    let waiting = starts(&record)[0].clone();
+    let first = open(&host, &client, &dir);
+    assert_eq!(
+        first,
+        session_id_of(&waiting),
+        "the first session is on the process that was already running"
+    );
+    until("the one taken is replaced", || starts(&record).len() >= 2);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(starts(&record).len(), 2, "the pool refills itself once");
+}
+
+#[test]
+fn with_none_ahead_nothing_starts_before_the_first_session() {
+    let (host, record, dir) = rooted("claude", "\n[host.warm]\nahead = 0\n");
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(starts(&record).is_empty(), "nothing started ahead");
+    let client = support::key();
+    host.pair(&client);
+    let first = open(&host, &client, &dir);
+    let started = starts(&record);
+    assert_eq!(started.len(), 1, "the session started its own");
+    assert_eq!(first, session_id_of(&started[0]));
+}
+
+#[test]
+fn a_codex_app_server_is_initialised_when_the_host_began() {
+    let (host, record, dir) = rooted("codex", "\n[host.warm]\nahead = 1\n");
+    until("an app server waits, initialised", || {
+        !starts(&record).is_empty() && count(&record, "initialize") >= 1
+    });
+    assert_eq!(count(&record, "thread/start"), 0, "it holds no thread");
+    let client = support::key();
+    host.pair(&client);
+    open(&host, &client, &dir);
+    assert_eq!(count(&record, "thread/start"), 1);
+    until("each process is initialised once", || {
+        count(&record, "initialize") == starts(&record).len()
+    });
+}
