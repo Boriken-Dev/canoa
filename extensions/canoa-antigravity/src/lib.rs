@@ -17,6 +17,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 
 use canoa::preset::{ContextDelivery, SourcePreset};
+use canoa::search::InstallDirs;
 use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::{Recipe, Release, UnpackStep};
@@ -34,12 +35,18 @@ const MANIFESTS: &str =
 /// How an access setting is said in Antigravity's own words, under the AOS harness id `antigravity`.
 pub const ACCESS: Target = coqui_acp_harness::vendors::antigravity::TARGET;
 
+/// Where its own installer leaves it beyond `PATH` on each platform, which the Store's copy and the source preset both look in.
+const INSTALL: InstallDirs = InstallDirs {
+    windows: &["%LOCALAPPDATA%/agy/bin"],
+    linux: &["~/.local/bin"],
+    macos: &["~/.local/bin"],
+};
 /// How the host starts Antigravity when `canoa.cfg` does not name it.
 pub const PRESET: SourcePreset = SourcePreset::new("Antigravity", "agy")
     .agent("antigravity")
     .harness("antigravity")
     .args(&["acp"])
-    .search(&["%LOCALAPPDATA%/agy/bin"])
+    .search(INSTALL)
     .usage("antigravity")
     .context(
         ContextDelivery::STANDARD
@@ -188,7 +195,7 @@ impl Recipe for AgyRecipe {
     }
 
     fn dirs(&self) -> &'static [&'static str] {
-        &["%LOCALAPPDATA%/agy/bin", "~/.local/bin"]
+        INSTALL.here()
     }
 
     fn version_args(&self) -> &'static [&'static str] {

@@ -11,6 +11,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 
 use canoa::preset::SourcePreset;
+use canoa::search::InstallDirs;
 use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::{Recipe, Release, UnpackStep};
@@ -34,11 +35,17 @@ const ASSET_HOSTS: [&str; 2] = [
 /// How an access setting is said in OpenCode's own words, under the AOS harness id `opencode`.
 pub const ACCESS: Target = coqui_acp_harness::vendors::opencode::TARGET;
 
+/// Where its own installer leaves it beyond `PATH` on each platform, which the Store's copy and the source preset both look in.
+const INSTALL: InstallDirs = InstallDirs {
+    windows: &["~/.opencode/bin"],
+    linux: &["~/.opencode/bin", "~/.local/bin"],
+    macos: &["~/.opencode/bin", "~/.local/bin"],
+};
 /// How the host starts OpenCode when `canoa.cfg` does not name it.
 pub const PRESET: SourcePreset = SourcePreset::new("OpenCode", "opencode")
     .agent("opencode")
     .harness("opencode")
-    .search(&["~/.opencode/bin"]);
+    .search(INSTALL);
 
 /// OpenCode's mark: Canoa's own drawing of a pair of angle brackets around a dot, in the text's colour.
 pub const MARK: &str = include_str!("../mark.svg");
@@ -136,7 +143,7 @@ impl Recipe for OpenCodeRecipe {
     }
 
     fn dirs(&self) -> &'static [&'static str] {
-        &["~/.opencode/bin", "~/.local/bin"]
+        INSTALL.here()
     }
 
     fn version_args(&self) -> &'static [&'static str] {

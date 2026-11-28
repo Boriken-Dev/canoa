@@ -257,7 +257,7 @@ pub(crate) fn search_path() -> std::ffi::OsString {
 fn preset_folders() -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = Vec::new();
     for dir in presets()
-        .flat_map(|preset| preset.search.iter())
+        .flat_map(|preset| preset.search.here().iter())
         .filter_map(|dir| expand(dir))
         .map(PathBuf::from)
     {
@@ -369,7 +369,7 @@ fn sources_in(
             let found = if copy.is_some() {
                 None
             } else {
-                find(preset.program, preset.search)
+                find(preset.program, preset.search.here())
             };
             let mut missing: Vec<String> = Vec::new();
             if found.is_none() && copy.is_none() {
@@ -481,12 +481,17 @@ fn entry_settings(
 
 /// `directory` with `~` and `%NAME%` filled in; `None` when a variable is not set.
 fn expand(directory: &str) -> Option<String> {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok();
+    expand_in(directory, home.as_deref())
+}
+
+/// [`expand`] with `~` standing for `home`.
+fn expand_in(directory: &str, home: Option<&str>) -> Option<String> {
     let mut out = directory.to_owned();
     if out == "~" || out.starts_with("~/") {
-        let home = std::env::var("USERPROFILE")
-            .or_else(|_| std::env::var("HOME"))
-            .ok()?;
-        out = format!("{home}{}", &out[1..]);
+        out = format!("{}{}", home?, &out[1..]);
     }
     while let Some(start) = out.find('%') {
         let end = out[start + 1..].find('%')? + start + 1;
@@ -499,16 +504,34 @@ fn expand(directory: &str) -> Option<String> {
 /// The file that runs `program`: on `PATH`, else in `search`. On Windows only a program the system starts counts, as `where`
 /// lists `npm` the shell script before `npm.cmd`.
 pub(crate) fn find(program: &str, search: &[&str]) -> Option<PathBuf> {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok();
+    find_in(
+        program,
+        search,
+        std::env::var_os("PATH").as_deref(),
+        home.as_deref(),
+    )
+}
+
+/// [`find`] over the given `PATH` and home folder.
+fn find_in(
+    program: &str,
+    search: &[&str],
+    path: Option<&std::ffi::OsStr>,
+    home: Option<&str>,
+) -> Option<PathBuf> {
     let direct = Path::new(program);
     if direct.is_absolute() && is_program(direct) {
         return Some(direct.to_path_buf());
     }
-    let from_path = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+    let from_path = path
+        .map(|path| std::env::split_paths(path).collect::<Vec<_>>())
         .unwrap_or_default();
     let others = search
         .iter()
-        .filter_map(|dir| expand(dir))
+        .filter_map(|dir| expand_in(dir, home))
         .map(PathBuf::from);
     for directory in from_path.into_iter().chain(others) {
         for name in names_of(program) {
@@ -1107,5 +1130,57 @@ mod tests {
         assert_eq!(expand("/plain"), Some("/plain".to_owned()));
         assert_eq!(expand("%CANOA_NO_SUCH_VARIABLE_FOR_THE_TEST%/x"), None);
         assert!(expand("~/x").is_some_and(|path| path.ends_with("/x")));
+    }
+
+    #[test]
+    fn an_agent_its_own_installer_put_in_the_local_bin_is_found_when_path_lacks_it() {
+        let home = scratch("installer-home");
+        let home_text = home.to_string_lossy().into_owned();
+        let bin = home.join(".local").join("bin");
+        std::fs::create_dir_all(&bin).expect("made");
+        let nowhere = std::ffi::OsString::new();
+        for name in ["Antigravity", "Grok", "OpenCode", "Pi", "Claude", "Codex"] {
+            let preset = presets().find(|preset| preset.name == name).expect(name);
+            let dirs = preset.search.for_os("linux");
+            assert!(dirs.contains(&"~/.local/bin"), "{name}");
+            let search = || find_in(preset.program, dirs, Some(&nowhere), Some(&home_text));
+            // The control: the file is absent, so the program is not installed.
+            assert_eq!(search(), None, "{name}");
+            let file = bin.join(names_of(preset.program).remove(0));
+            std::fs::write(
+                &file,
+                b"#!/bin/sh
+",
+            )
+            .expect("written");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))
+                    .expect("executable");
+            }
+            assert_eq!(search(), Some(file.clone()), "{name}");
+            std::fs::remove_file(&file).expect("removed");
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn no_agents_folder_for_one_platform_is_written_in_another_platforms_syntax() {
+        for preset in presets() {
+            for (os, dirs) in [
+                ("windows", preset.search.for_os("windows")),
+                ("linux", preset.search.for_os("linux")),
+                ("macos", preset.search.for_os("macos")),
+            ] {
+                for dir in dirs {
+                    assert!(
+                        dir.starts_with("~/") || dir.starts_with('%') == (os == "windows"),
+                        "{} on {os}: {dir}",
+                        preset.name
+                    );
+                }
+            }
+        }
     }
 }

@@ -1,5 +1,7 @@
 //! [`SourcePreset`]: how the host starts one coding agent it knows about when `canoa.cfg` does not name it.
 
+use crate::search::InstallDirs;
+
 /// How an agent receives composed overlay context when starting or opening a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -62,9 +64,8 @@ pub struct SourcePreset {
     pub args: &'static [&'static str],
     /// Other programs it needs, offered only when found.
     pub requires: &'static [&'static str],
-    /// Where the program's own installer leaves it, tried when `PATH` has none: `~` is the home directory and `%NAME%` an
-    /// environment variable.
-    pub search: &'static [&'static str],
+    /// Where the program's own installer leaves it on each platform, tried when `PATH` has none.
+    pub search: InstallDirs,
     /// The usage reader that reports this program's quota, when the host has one.
     pub usage: Option<&'static str>,
     /// The program store whose managed copy runs in place of a program found on the computer, when it has one.
@@ -97,7 +98,7 @@ impl SourcePreset {
             program,
             args: &[],
             requires: &[],
-            search: &[],
+            search: InstallDirs::NONE,
             usage: None,
             managed: None,
             context: ContextDelivery::STANDARD,
@@ -133,9 +134,9 @@ impl SourcePreset {
         self
     }
 
-    /// Looked for in `search` when `PATH` has no copy.
+    /// Looked for in the folders `search` lists for the platform it runs on when `PATH` has no copy.
     #[must_use]
-    pub const fn search(mut self, search: &'static [&'static str]) -> Self {
+    pub const fn search(mut self, search: InstallDirs) -> Self {
         self.search = search;
         self
     }

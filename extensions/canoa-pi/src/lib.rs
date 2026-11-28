@@ -15,6 +15,7 @@ use alloc::string::String;
 pub use coqui_acp_pi as acp;
 
 use canoa::preset::SourcePreset;
+use canoa::search::InstallDirs;
 use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::{Finish, Recipe, Release};
@@ -38,8 +39,12 @@ mod source;
 
 pub use source::{PiReleases, PiSettings, SOURCE, catalog_of};
 
-/// Where Pi's own installer leaves it beyond `PATH`, which the Store's copy and the source preset both look in.
-const DIRS: &[&str] = &["~/.pi/agent/bin", "~/.local/bin"];
+/// Where Pi's own installer leaves it beyond `PATH` on each platform, which the Store's copy and the source preset both look in.
+const INSTALL: InstallDirs = InstallDirs {
+    windows: &["~/.pi/agent/bin"],
+    linux: &["~/.pi/agent/bin", "~/.local/bin"],
+    macos: &["~/.pi/agent/bin", "~/.local/bin"],
+};
 /// How an access setting is said in Pi's own words, under the AOS harness id `pi`.
 pub const ACCESS: Target = acp::access::TARGET;
 
@@ -47,7 +52,7 @@ pub const ACCESS: Target = acp::access::TARGET;
 pub const PRESET: SourcePreset = SourcePreset::new("Pi", "pi")
     .agent("pi")
     .harness("pi")
-    .search(DIRS)
+    .search(INSTALL)
     .managed("pi")
     .own_tools();
 
@@ -193,7 +198,7 @@ impl Recipe for PiRecipe {
     }
 
     fn dirs(&self) -> &'static [&'static str] {
-        DIRS
+        INSTALL.here()
     }
 
     fn version_args(&self) -> &'static [&'static str] {
@@ -387,6 +392,6 @@ mod tests {
 
     #[test]
     fn pis_search_places_are_the_stores() {
-        assert_eq!(PRESET.search, PiRecipe.dirs());
+        assert_eq!(PRESET.search.here(), PiRecipe.dirs());
     }
 }

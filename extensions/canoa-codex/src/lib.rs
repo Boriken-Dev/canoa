@@ -16,6 +16,7 @@ use alloc::string::String;
 pub use coqui_acp_codex as acp;
 
 use canoa::preset::SourcePreset;
+use canoa::search::InstallDirs;
 use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::{
@@ -42,10 +43,20 @@ pub const LOOK: &str = include_str!("../looks/chatgpt.json");
 /// How an access setting is said in Codex's own words, under the AOS harness id `codex`.
 pub const ACCESS: Target = acp::access::TARGET;
 
+/// Where its own installer leaves it beyond `PATH` on each platform, which the Store's copy and the source preset both look in.
+const INSTALL: InstallDirs = InstallDirs {
+    windows: &[
+        "%LOCALAPPDATA%/Programs/OpenAI/Codex/bin",
+        "~/.codex/packages/standalone/current/bin",
+    ],
+    linux: &["~/.local/bin", "~/.codex/packages/standalone/current/bin"],
+    macos: &["~/.local/bin", "~/.codex/packages/standalone/current/bin"],
+};
 /// How the host starts Codex when `canoa.cfg` does not name it.
 pub const PRESET: SourcePreset = SourcePreset::new("Codex", "codex")
     .agent("codex")
     .harness("codex")
+    .search(INSTALL)
     .own_tools();
 
 /// Codex's mark: SVG paths in the vendor's own colours, or in the text's where it has none of its own.
@@ -201,11 +212,7 @@ impl Recipe for CodexRecipe {
     }
 
     fn dirs(&self) -> &'static [&'static str] {
-        &[
-            "%LOCALAPPDATA%/Programs/OpenAI/Codex/bin",
-            "~/.local/bin",
-            "~/.codex/packages/standalone/current/bin",
-        ]
+        INSTALL.here()
     }
 
     fn version_args(&self) -> &'static [&'static str] {

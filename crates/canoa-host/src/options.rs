@@ -878,7 +878,7 @@ fn usage_via_reader(
         })
         .or_else(|| {
             preset
-                .and_then(|preset| crate::sources::find(preset.program, preset.search))
+                .and_then(|preset| crate::sources::find(preset.program, preset.search.here()))
                 .map(std::path::PathBuf::into_os_string)
         })?;
     let args: Vec<OsString> = preset

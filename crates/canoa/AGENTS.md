@@ -32,7 +32,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 
-The registry types are imported from the crate root, `SourcePreset` from `canoa::preset`, and the `program_store` kind and its recipe contract from `canoa::store` and `canoa::store::recipe` (feature `store`); the `speech_provider` kind from `canoa::speech` (feature `speech`), the `account_speech` kind from `canoa::speech::account`, and its built-in providers from `canoa::speech::builtin` (feature `speech-builtin`). `canoa::search` (always on) holds `SETTING` (`"search_path"`, an optional string setting a provider or usage reader declares to be given the host's search path: the person's `PATH`, then the folders of the programs the Store installed, then the install folders the built-in sources look their program up in, such as `%LOCALAPPDATA%/agy/bin`, where they exist) and `find_in(search_path: &OsStr, pathext: &str, name: &str) -> Option<PathBuf>`, the first runnable file of that name in an absolute folder of the path.
+The registry types are imported from the crate root, `SourcePreset` from `canoa::preset`, and the `program_store` kind and its recipe contract from `canoa::store` and `canoa::store::recipe` (feature `store`); the `speech_provider` kind from `canoa::speech` (feature `speech`), the `account_speech` kind from `canoa::speech::account`, and its built-in providers from `canoa::speech::builtin` (feature `speech-builtin`). `canoa::search` (always on) holds `InstallDirs { windows, linux, macos }` (each a `&'static [&'static str]` of folders written as `~/…` or `%NAME%/…`, only in the list of the platform that has them; `NONE`, `same(dirs)`, `for_os(os)` with `std::env::consts::OS`'s spelling, `here()`: one value an extension shares between `SourcePreset::search` and its recipe's `dirs()`, which returns `INSTALL.here()`), `SETTING` (`"search_path"`, an optional string setting a provider or usage reader declares to be given the host's search path: the person's `PATH`, then the folders of the programs the Store installed, then the install folders the built-in sources look their program up in, such as `%LOCALAPPDATA%/agy/bin`, where they exist) and `find_in(search_path: &OsStr, pathext: &str, name: &str) -> Option<PathBuf>`, the first runnable file of that name in an absolute folder of the path.
 
 No `unsafe` code (`#![forbid(unsafe_code)]`).
 
@@ -949,7 +949,7 @@ A recipe fetches only through the `InstallTools` it is handed and starts no proc
 
 ```rust
 pub struct SourcePreset { pub name: &'static str, pub agent: &'static str, pub harness: Option<&'static str>, pub program: &'static str,
-    pub args: &'static [&'static str], pub requires: &'static [&'static str], pub search: &'static [&'static str],
+    pub args: &'static [&'static str], pub requires: &'static [&'static str], pub search: InstallDirs,
     pub usage: Option<&'static str>, pub managed: Option<&'static str>, pub context: ContextDelivery }
 impl SourcePreset {
     pub const fn new(name: &'static str, program: &'static str) -> Self;   // no harness, no arguments, nothing else
@@ -958,7 +958,7 @@ impl SourcePreset {
     pub fn agent_id(&self) -> String;                                      // `agent`, else the name in lower case
     pub const fn args(self, args: &'static [&'static str]) -> Self;
     pub const fn requires(self, requires: &'static [&'static str]) -> Self; // other programs it needs, offered only when found
-    pub const fn search(self, search: &'static [&'static str]) -> Self;     // `~` is the home directory, `%NAME%` an environment variable
+    pub const fn search(self, search: InstallDirs) -> Self;               // the install folders per platform; the host looks in `search.here()` when `PATH` has none
     pub const fn usage(self, usage: &'static str) -> Self;
     pub const fn managed(self, store: &'static str) -> Self;               // the program store whose managed copy runs in place of one found
     pub const fn context(self, context: ContextDelivery) -> Self;          // how the agent receives composed overlay context

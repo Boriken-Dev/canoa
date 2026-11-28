@@ -16,6 +16,7 @@ use alloc::string::String;
 pub use coqui_acp_claude as acp;
 
 use canoa::preset::SourcePreset;
+use canoa::search::InstallDirs;
 use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::{
@@ -43,10 +44,17 @@ pub const LOOK: &str = include_str!("../looks/claude.json");
 /// How an access setting is said in Claude Code's own words, under the AOS harness id `claude-code`.
 pub const ACCESS: Target = acp::access::TARGET;
 
+/// Where its own installer leaves it beyond `PATH` on each platform, which the Store's copy and the source preset both look in.
+const INSTALL: InstallDirs = InstallDirs {
+    windows: &["~/.local/bin", "~/.claude/local"],
+    linux: &["~/.local/bin", "~/.claude/local"],
+    macos: &["~/.local/bin", "~/.claude/local"],
+};
 /// How the host starts Claude Code when `canoa.cfg` does not name it.
 pub const PRESET: SourcePreset = SourcePreset::new("Claude", "claude")
     .agent("claude")
     .harness("claude")
+    .search(INSTALL)
     .own_tools();
 
 /// Claude Code's mark: SVG paths in the vendor's own colours, or in the text's where it has none of its own.
@@ -205,7 +213,7 @@ impl Recipe for ClaudeRecipe {
     }
 
     fn dirs(&self) -> &'static [&'static str] {
-        &["~/.local/bin", "~/.claude/local"]
+        INSTALL.here()
     }
 
     fn version_args(&self) -> &'static [&'static str] {

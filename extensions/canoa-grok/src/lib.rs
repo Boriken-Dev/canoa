@@ -9,6 +9,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 
 use canoa::preset::SourcePreset;
+use canoa::search::InstallDirs;
 use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::Recipe;
@@ -22,12 +23,18 @@ use canoa::store::recipe::{dotted, measured_platforms, path_has, serves_when};
 /// How an access setting is said in Grok's own words, under the AOS harness id `grok`.
 pub const ACCESS: Target = coqui_acp_harness::vendors::grok::TARGET;
 
+/// Where its own installer leaves it beyond `PATH` on each platform, which the Store's copy and the source preset both look in.
+const INSTALL: InstallDirs = InstallDirs {
+    windows: &["~/.grok/bin"],
+    linux: &["~/.grok/bin", "~/.local/bin"],
+    macos: &["~/.grok/bin", "~/.local/bin"],
+};
 /// How the host starts Grok when `canoa.cfg` does not name it.
 pub const PRESET: SourcePreset = SourcePreset::new("Grok", "grok")
     .agent("grok")
     .harness("grok")
     .args(&["agent", "stdio"])
-    .search(&["~/.grok/bin"]);
+    .search(INSTALL);
 
 /// Grok's mark: SVG paths in the vendor's own colours, or in the text's where it has none of its own.
 pub const MARK: &str = include_str!("../mark.svg");
@@ -111,7 +118,7 @@ impl Recipe for GrokRecipe {
     }
 
     fn dirs(&self) -> &'static [&'static str] {
-        &["~/.grok/bin", "~/.local/bin"]
+        INSTALL.here()
     }
 
     fn version_args(&self) -> &'static [&'static str] {
