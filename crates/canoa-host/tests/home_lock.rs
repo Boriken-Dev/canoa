@@ -82,9 +82,15 @@ fn a_dead_holders_lock_is_taken_over() {
     BufReader::new(out).read_line(&mut line).expect("a line");
     let value: Value = serde_json::from_str(&line).expect("an entry, so it started");
     assert_eq!(value["name"], "fixture");
-    let holder = Home::at(first.scratch.0.join("home"))
-        .holder()
-        .expect("it says who holds the home");
+    let home = Home::at(first.scratch.0.join("home"));
+    let until = Instant::now() + WAIT;
+    let holder = loop {
+        if let Some(holder) = home.holder() {
+            break holder;
+        }
+        assert!(Instant::now() < until, "it says who holds the home");
+        std::thread::sleep(Duration::from_millis(50));
+    };
     assert_eq!(holder.pid, next.id());
     assert_eq!(holder.name, "canoa");
     let _ = next.kill();
