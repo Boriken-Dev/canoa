@@ -1340,6 +1340,7 @@ dependencies = [
  "canoa-mail",
  "canoa-microsoft-mail",
  "canoa-node",
+ "canoa-ntfy",
  "canoa-openai",
  "canoa-opencode",
  "canoa-pi",
@@ -1511,6 +1512,20 @@ dependencies = [
  "guatiao",
  "guatiao-intake",
  "serde_json",
+]
+
+[[package]]
+name = "canoa-ntfy"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "guatiao",
+ "guatiao-intake",
+ "httparse",
+ "serde_json",
+ "ureq",
+ "url",
 ]
 
 [[package]]

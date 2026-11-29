@@ -63,6 +63,7 @@ canoa-mail.workspace = true
 canoa-microsoft-mail.workspace = true
 canoa-grok.workspace = true
 canoa-node.workspace = true
+canoa-ntfy.workspace = true
 canoa-openai.workspace = true
 canoa-opencode.workspace = true
 canoa-pi.workspace = true
@@ -176,6 +177,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_
 
 [dev-dependencies]
 canoa-microsoft-mail = { path = "../../extensions/canoa-microsoft-mail", features = ["standin"] }
+canoa-ntfy = { path = "../../extensions/canoa-ntfy", features = ["standin"] }
 # The keystore stand-in of the network tests names its identity source.
 coqui-syshttp.workspace = true
 # The peers the web_peer example plays the page of; already in the graph through coqui-acp-bridge.

@@ -1,0 +1,32 @@
+[package]
+name = "canoa-ntfy"
+description = "ntfy for Canoa: a phone push notifier that posts each notice to a ntfy-style server and takes the person's answer back"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["canoa", "ntfy", "notifications"]
+categories = ["development-tools"]
+exclude = [".*", "*.local.*"]
+# Canoa itself is not published yet.
+publish = false
+
+[features]
+# Exports `standin`, a ntfy-style server on loopback, for tests in this crate and in `canoa-host`.
+standin = ["dep:httparse"]
+
+[dependencies]
+canoa = { workspace = true, features = ["notifier", "network"] }
+coqui-acp-api.workspace = true
+guatiao.workspace = true
+guatiao-intake.workspace = true
+httparse = { workspace = true, optional = true }
+serde_json.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+
+[lints]
+workspace = true
