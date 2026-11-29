@@ -110,15 +110,18 @@ final class StoreJob {
 /// The host's jobs, kept in the order the host made them. It starts reading when [start] is called, hears every change after that,
 /// and reads again when its link to the host ends and comes back, so what it shows is the host's, whichever client started a job.
 class StoreJobs extends ChangeNotifier {
-  StoreJobs({required Future<ControlClient> Function() open, Future<ControlClient> Function()? control, this.retryAfter = const Duration(seconds: 3)})
-    : _open = open,
-      _control = control ?? open;
+  StoreJobs({Future<ControlClient> Function()? open, required Future<ControlClient> Function() control, this.retryAfter = const Duration(seconds: 3)})
+    : _open = open ?? control,
+      _control = control,
+      _ownsLink = open != null;
 
-  /// A link of its own, kept for what the host says about the jobs.
+  /// The link kept for what the host says about the jobs, opened anew when [open] is given and otherwise shared via [control].
   final Future<ControlClient> Function() _open;
 
   /// The shared link, for asking the host to stop one.
   final Future<ControlClient> Function() _control;
+
+  final bool _ownsLink;
 
   /// How long to wait before the link is made again after it ends.
   final Duration retryAfter;
@@ -221,7 +224,7 @@ class StoreJobs extends ChangeNotifier {
     try {
       final client = await _open();
       if (_disposed) {
-        unawaited(client.close());
+        if (_ownsLink) unawaited(client.close());
         return;
       }
       _client = client;
@@ -306,7 +309,7 @@ class StoreJobs extends ChangeNotifier {
     _disposed = true;
     _retry?.cancel();
     unawaited(_pushes?.cancel());
-    unawaited(_client?.close());
+    if (_ownsLink) unawaited(_client?.close());
     super.dispose();
   }
 }

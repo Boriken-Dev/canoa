@@ -31,6 +31,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("control/say.rs", "static CARRIED:"),
     // The addresses the loaded libraries say their programs reach, gathered process-wide as libraries load
     ("network.rs", "static PROGRAM_ENDPOINTS:"),
+    // Monotonic counter ordering the Store job rows; one sequence across homes keeps any client's later-wins rule valid
+    ("control/store_jobs.rs", "static REVISIONS:"),
     // Single-flight mDNS socket coordinator
     ("control/discover.rs", "static SLOT:"),
     ("control/discover.rs", "static DONE:"),

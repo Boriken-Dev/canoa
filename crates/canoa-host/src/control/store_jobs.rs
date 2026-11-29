@@ -26,6 +26,8 @@ use crate::store::programs::{Event, Sink};
 type Failed = (i32, String);
 
 /// Counts the rows made, so that a client that hears one twice, or out of order, keeps the later.
+/// Process-wide on purpose: a sequence shared by every home in the process still only grows, so the later-wins rule holds
+/// for a client of any one home.
 static REVISIONS: AtomicU64 = AtomicU64::new(0);
 
 /// How many ended jobs the list keeps, the oldest going first.

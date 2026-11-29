@@ -66,7 +66,7 @@ final class HostServices {
             if (answer is! Map || answer['sessions'] is! List) return const [];
             return [for (final each in answer['sessions'] as List) ?RunningSession.parse(each)];
           });
-    jobsHeld = c == null ? null : StoreJobs(open: c.open, control: () => c.ready(wait: false));
+    jobsHeld = c == null ? null : StoreJobs(control: () => c.ready(wait: false));
     programsHeld = c == null
         ? null
         : (ProgramStores(control: () => c.ready(wait: false), open: c.open, afterChange: afterProgramChange, jobs: jobsHeld)
@@ -229,6 +229,7 @@ final class HostServices {
 
   void dispose() {
     running?.dispose();
+    jobsHeld?.dispose();
     hostFolders?.dispose();
     unawaited(control?.close());
   }

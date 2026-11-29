@@ -96,16 +96,19 @@ final class HostControl {
       }
     }
     final host = _host!;
+    if (_closed) throw StateError('the host is closed');
     if (!wait && host.phase != HostPhase.running && host.phase != HostPhase.idle) {
       throw StateError(host.problem ?? 'the host is not running');
     }
     final deadline = DateTime.now().add(this.wait);
     while (host.phase != HostPhase.running && host.phase != HostPhase.idle) {
+      if (_closed) throw StateError('the host is closed');
       if (DateTime.now().isAfter(deadline) || host.phase == HostPhase.failed || host.phase == HostPhase.held) {
         throw StateError(host.problem ?? 'the host is not running');
       }
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
+    if (_closed) throw StateError('the host is closed');
     return ControlClient(host.openLink('@control'));
   }
 

@@ -97,9 +97,13 @@ final class ControlClient {
   /// Completes when the link ends, whoever ended it.
   Future<void> get ended => _done.future;
 
+  Future<LinkSecretIdentity?>? _secrets;
+
   /// What binds this app's sealed answers to the host's questions on this link, derived from the secret the host shares with this
   /// process (which the link hands over once and the bytes are then zeroed). Null where the link has none, so the host asks nothing.
-  Future<LinkSecretIdentity?> linkSecrets() async {
+  Future<LinkSecretIdentity?> linkSecrets() => _secrets ??= _readLinkSecrets();
+
+  Future<LinkSecretIdentity?> _readLinkSecrets() async {
     final link = _link;
     if (link is HostLinkBinding) return (link as HostLinkBinding).secretBinding();
     final secret = link is HostLinkSecret ? (link as HostLinkSecret).takeLinkSecret() : null;
