@@ -74,10 +74,7 @@ impl AgentRun {
     ) -> Result<Settings, String> {
         let mut map = self.settings.clone();
         let takes = |key: &str| crate::kind::declares_setting(registry, &self.id, key);
-        let executable = self
-            .executable
-            .clone()
-            .or_else(|| std::env::var_os(executable_variable(&self.id)).filter(|v| !v.is_empty()));
+        let executable = self.executable.clone();
         if let Some(access) = &self.access {
             if takes("access") {
                 map.entry("access".to_owned()).or_insert(access.clone());

@@ -611,6 +611,8 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             let harness = std::path::Path::new(program)
                 .file_stem()
                 .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+            let program = &crate::sources::resolve_agent_program(None, None, Some(program))
+                .unwrap_or_else(|| program.clone());
             let scope = Scope::new(entry.working_roots.clone())
                 .account(entry.name.clone())
                 .entry(entry.name.clone())

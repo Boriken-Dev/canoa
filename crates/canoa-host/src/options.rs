@@ -246,13 +246,10 @@ fn model_json(model: &ModelInfo) -> Value {
 }
 
 /// What a built-in harness offers, run as the `canoa agent` command would run it: `executable` when given, else the
-/// variable that command reads, else the harness's own name.
+/// variable that command reads, else the Store's copy, else the program on `PATH` or in its install folders, else the harness's own name.
 #[must_use]
 pub fn preset(harness: &str, executable: Option<&OsStr>) -> Choices {
-    let variable = crate::harness::executable_variable(harness);
-    let executable = executable
-        .map(OsStr::to_os_string)
-        .or_else(|| std::env::var_os(variable).filter(|value| !value.is_empty()));
+    let executable = crate::sources::resolve_agent_program(Some(harness), executable, None);
     let mut map = serde_json::Map::new();
     if let Some(executable) = executable {
         map.insert(
@@ -328,7 +325,11 @@ pub fn entry_with(config: &Config, name: &str, asking: &Asking) -> Option<Choice
                 .map(|lifetime| cache_lifetime_name(lifetime).to_owned());
             choices
         }
-        EntryKind::Agent { program, args, .. } => probed(name, program, args, asking.wait),
+        EntryKind::Agent { program, args, .. } => {
+            probe_agent(name, (program, args), asking.wait, &|program| {
+                crate::sources::resolve_agent_program(None, None, Some(program))
+            })
+        }
         EntryKind::Provider { .. } | EntryKind::Tool { .. } => Choices::unknown(
             "this source lists its models in its session, and is not asked before it starts",
         ),
@@ -531,6 +532,18 @@ pub(crate) fn pool_choices(
     merged.models = models;
     merged.model_accounts = of;
     merged
+}
+
+/// What the program of an entry that runs one lists, asked of the file `resolve` makes of the program as canoa.cfg names it (the
+/// program as written when it makes none).
+pub(crate) fn probe_agent(
+    name: &str,
+    (program, args): (&OsString, &[OsString]),
+    wait: Duration,
+    resolve: &dyn Fn(&OsStr) -> Option<OsString>,
+) -> Choices {
+    let resolved = resolve(program).unwrap_or_else(|| program.clone());
+    probed(name, &resolved, args, wait)
 }
 
 /// What a program speaking ACP lists in a session of its own, asked once per version of the program.
@@ -860,27 +873,13 @@ fn usage_via_reader(
     if reader.info().stored {
         return Some(usage_stored(&reader, configured, own, account));
     }
-    let program = configured
+    let executable = configured
         .as_map()
         .get("executable")
         .and_then(Value::as_str)
-        .filter(|path| !path.is_empty())
-        .map(OsString::from)
-        .or_else(|| {
-            std::env::var_os(crate::harness::executable_variable(harness))
-                .filter(|value| !value.is_empty())
-        })
-        .or_else(|| {
-            preset
-                .and_then(|preset| crate::bundled::managed_program_name(preset.harness?))
-                .and_then(crate::sources::managed_program)
-                .map(|(path, _)| path.into_os_string())
-        })
-        .or_else(|| {
-            preset
-                .and_then(|preset| crate::sources::find(preset.program, preset.search.here()))
-                .map(std::path::PathBuf::into_os_string)
-        })?;
+        .map(OsString::from);
+    let program =
+        crate::sources::resolve_agent_program(Some(harness), executable.as_deref(), None)?;
     let args: Vec<OsString> = preset
         .map(|preset| preset.args.iter().map(OsString::from).collect())
         .unwrap_or_default();

@@ -23,15 +23,17 @@ pub(crate) fn builtin_provider_settings(
     own: Option<&Settings>,
 ) -> Settings {
     let mut map = own.map(|own| own.as_map().clone()).unwrap_or_default();
-    if let Some(executable) = executable {
-        map.insert(
-            "executable".to_owned(),
-            serde_json::Value::String(executable.to_string_lossy().into_owned()),
-        );
-    } else if !map.contains_key("executable")
-        && let Some((path, _)) = sources::managed_program_of_harness(harness)
-    {
-        // Nothing names the program: the one the Store installed runs, found as it is now.
+    let own_executable = map
+        .get("executable")
+        .and_then(serde_json::Value::as_str)
+        .map(OsString::from);
+    if let Some(path) = sources::resolve_agent_program(
+        Some(harness),
+        executable
+            .map(OsString::as_os_str)
+            .or(own_executable.as_deref()),
+        None,
+    ) {
         map.insert(
             "executable".to_owned(),
             serde_json::Value::String(path.to_string_lossy().into_owned()),

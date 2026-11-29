@@ -7,6 +7,7 @@
 )]
 
 use canoa::brand::CONFIG_FILE;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use canoa::preset::SourcePreset as Preset;
@@ -309,6 +310,78 @@ pub(crate) fn managed_program_of_harness(id: &str) -> Option<(PathBuf, Vec<(Stri
     Shelf::default_root().and_then(|root| {
         managed_program_of_harness_in(&Shelf::unchecked(root), id, copies_verified())
     })
+}
+
+/// The file that runs an agent, by one rule for every use of it (a session, the usage reader, the models asked before a session):
+/// 1. `executable`, the entry's own setting, and `program` when it names a folder, as written;
+/// 2. the harness's executable variable;
+/// 3. the copy the Store installed, whatever its file is called;
+/// 4. `PATH`, then the agent's install folders for this operating system.
+///
+/// `harness` names the agent's harness; `program` is the command of an entry that runs a program, which names the agent by its
+/// own name. `None` when nothing is named and nothing is found.
+pub(crate) fn resolve_agent_program(
+    harness: Option<&str>,
+    executable: Option<&OsStr>,
+    program: Option<&OsStr>,
+) -> Option<OsString> {
+    resolve_agent_program_with(
+        harness,
+        executable,
+        program,
+        &|key| std::env::var_os(key),
+        &|name, search| find(name, search),
+        &|harness, name| match harness {
+            Some(id) => managed_program_of_harness(id).map(|(path, _)| path),
+            None => managed_program(name).map(|(path, _)| path),
+        },
+    )
+}
+
+/// [`resolve_agent_program`] over the given lookups of environment variables, a program on the computer and the Store's copy.
+pub(crate) fn resolve_agent_program_with(
+    harness: Option<&str>,
+    executable: Option<&OsStr>,
+    program: Option<&OsStr>,
+    var: &dyn Fn(&str) -> Option<OsString>,
+    find: &dyn Fn(&str, &[&str]) -> Option<PathBuf>,
+    managed: &dyn Fn(Option<&str>, &str) -> Option<PathBuf>,
+) -> Option<OsString> {
+    if let Some(executable) = executable.filter(|value| !value.is_empty()) {
+        return Some(executable.to_owned());
+    }
+    let named = program.map(|program| program.to_string_lossy().into_owned());
+    if let Some(program) = program
+        && named
+            .as_deref()
+            .is_some_and(|text| text.contains(['/', '\\']))
+    {
+        return Some(program.to_owned());
+    }
+    if let Some(harness) = harness
+        && let Some(value) =
+            var(&crate::harness::executable_variable(harness)).filter(|v| !v.is_empty())
+    {
+        return Some(value);
+    }
+    let preset = match (harness, named.as_deref()) {
+        (Some(id), _) => presets().find(|preset| preset.harness == Some(id)),
+        (None, Some(name)) => {
+            let stem = name.strip_suffix(".exe").unwrap_or(name);
+            presets().find(|preset| preset.program.eq_ignore_ascii_case(stem))
+        }
+        (None, None) => None,
+    };
+    let name = match (preset, named.as_deref()) {
+        (Some(preset), _) => preset.program,
+        (None, Some(name)) => name,
+        (None, None) => return None,
+    };
+    let stem = name.strip_suffix(".exe").unwrap_or(name);
+    if let Some(path) = managed(harness, stem) {
+        return Some(path.into_os_string());
+    }
+    find(name, preset.map_or(&[][..], |preset| preset.search.here())).map(PathBuf::into_os_string)
 }
 
 /// [`managed_program_in`] over this user's programs folder.
@@ -1181,6 +1254,138 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+    /// The Store's copy of `agy` under `root`, whose launch file is `bin/antigravity`, as an older install left it.
+    fn managed_lookup(root: &Path) -> impl Fn(Option<&str>, &str) -> Option<PathBuf> + use<> {
+        let shelf = Shelf::unchecked(root);
+        move |harness, name| match harness {
+            Some(id) => managed_program_of_harness_in(&shelf, id, true).map(|(path, _)| path),
+            None => managed_program_in(&shelf, name, true).map(|(path, _)| path),
+        }
+    }
+
+    #[test]
+    fn an_agents_program_is_resolved_explicit_first_then_the_store_then_the_computer() {
+        let root = scratch("resolve-order");
+        let (_, copy) = shelf_with_launch(&root, "agy", "bin/antigravity");
+        let managed = managed_lookup(&root);
+        let on_path = |_: &str, _: &[&str]| Some(PathBuf::from("/usr/bin/agy"));
+        let nowhere = |_: &str, _: &[&str]| None;
+        let no_var = |_: &str| None;
+        let with_var = |key: &str| {
+            (key == crate::harness::executable_variable("antigravity"))
+                .then(|| OsString::from("/env/agy"))
+        };
+        let resolve = |harness,
+                       executable: Option<&str>,
+                       program: Option<&str>,
+                       var: &dyn Fn(&str) -> Option<OsString>,
+                       found: &dyn Fn(&str, &[&str]) -> Option<PathBuf>| {
+            resolve_agent_program_with(
+                harness,
+                executable.map(OsStr::new),
+                program.map(OsStr::new),
+                var,
+                found,
+                &managed,
+            )
+        };
+        // The setting, and a program written with a folder, are run as written, ahead of any env var or Store copy.
+        assert_eq!(
+            resolve(
+                Some("antigravity"),
+                Some("/opt/agy"),
+                None,
+                &with_var,
+                &on_path
+            ),
+            Some(OsString::from("/opt/agy"))
+        );
+        assert_eq!(
+            resolve(None, None, Some("/opt/bin/agy"), &with_var, &on_path),
+            Some(OsString::from("/opt/bin/agy"))
+        );
+        // The harness's executable variable comes ahead of the Store's copy and PATH.
+        assert_eq!(
+            resolve(Some("antigravity"), None, None, &with_var, &on_path),
+            Some(OsString::from("/env/agy"))
+        );
+        // The Store's copy is found whatever its file is called, for the harness and for the entry that names the program.
+        let copy = copy.into_os_string();
+        assert_eq!(
+            resolve(Some("antigravity"), None, None, &no_var, &on_path),
+            Some(copy.clone())
+        );
+        assert_eq!(
+            resolve(None, None, Some("agy"), &no_var, &on_path),
+            Some(copy)
+        );
+        // With no copy, the computer's own.
+        let empty = scratch("resolve-empty");
+        let none = managed_lookup(&empty);
+        let from_path = resolve_agent_program_with(
+            None,
+            None,
+            Some(OsStr::new("agy")),
+            &no_var,
+            &on_path,
+            &none,
+        );
+        assert_eq!(from_path, Some(OsString::from("/usr/bin/agy")));
+        assert_eq!(
+            resolve_agent_program_with(
+                None,
+                None,
+                Some(OsStr::new("agy")),
+                &no_var,
+                &nowhere,
+                &none,
+            ),
+            None
+        );
+        for dir in [root, empty] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_source_with_only_the_stores_copy_is_found_by_the_chats_check_and_a_control_is_not() {
+        let root = scratch("resolve-probe");
+        let (_, copy) = shelf_with_launch(&root, "agy", "bin/antigravity");
+        let managed = managed_lookup(&root);
+        let nowhere = |_: &str, _: &[&str]| None;
+        let no_var = |_: &str| None;
+        let program = OsString::from("agy");
+        let resolve = |program: &OsStr| {
+            resolve_agent_program_with(None, None, Some(program), &no_var, &nowhere, &managed)
+        };
+        let found = crate::options::probe_agent(
+            "Antigravity",
+            (&program, &[]),
+            std::time::Duration::from_secs(5),
+            &resolve,
+        );
+        // The stand-in is no ACP program, so it fails when run: it was found and started, which is not "not installed".
+        assert_eq!(
+            found.program.as_deref(),
+            Some(copy.to_string_lossy().as_ref())
+        );
+        assert_ne!(found.unknown_kind, Some("not_installed"), "{found:?}");
+        let empty = scratch("resolve-probe-none");
+        let none = managed_lookup(&empty);
+        let missing = OsString::from("canoa-no-such-agent-program");
+        let control = crate::options::probe_agent(
+            "Antigravity",
+            (&missing, &[]),
+            std::time::Duration::from_secs(5),
+            &|program| {
+                resolve_agent_program_with(None, None, Some(program), &no_var, &nowhere, &none)
+            },
+        );
+        assert_eq!(control.unknown_kind, Some("not_installed"), "{control:?}");
+        for dir in [root, empty] {
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 }
