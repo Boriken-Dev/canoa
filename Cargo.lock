@@ -1199,6 +1199,9 @@ version = "0.0.0-alpha.0"
 dependencies = [
  "agentic-host",
  "agentic-host-bohio",
+ "guatiao",
+ "guatiao-serde",
+ "serde_json",
 ]
 
 [[package]]
