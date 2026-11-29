@@ -173,6 +173,8 @@ struct Request {
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Request> {
+    // A socket accepted from a non-blocking listener is non-blocking too on Windows: a read before the request arrives would fail.
+    stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 4096];
