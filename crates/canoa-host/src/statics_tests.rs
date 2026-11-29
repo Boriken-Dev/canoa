@@ -49,6 +49,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("gateways.rs", "static OFFERED:"),
     ("gateways.rs", "static EXTRA_OFFERS:"),
     ("makers.rs", "static OFFERED:"),
+    // The copies of TypeScript libraries made so far, which map a position in their JavaScript back to the TypeScript
+    ("typescript.rs", "static COPIES:"),
     // Counter that gives each file made beside another a name of its own
     ("replace.rs", "static NEXT:"),
     // Process tracing stderr ring buffer for control diagnostics

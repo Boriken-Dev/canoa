@@ -249,6 +249,7 @@ struct Copy {
     origin: PathBuf,
 }
 
+/// Every copy of a library the process has made, kept so a position in a copy's JavaScript is reported in the TypeScript it came from.
 static COPIES: Mutex<Vec<Copy>> = Mutex::new(Vec::new());
 
 fn copies() -> std::sync::MutexGuard<'static, Vec<Copy>> {
