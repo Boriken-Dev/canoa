@@ -899,6 +899,51 @@ fn store_caches(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// What a page may do with this computer's files, shared by the control channel and the layers that write canoa.cfg.
+fn make_files(config: &Config, options: &ServeOptions) -> Arc<control::Files> {
+    Arc::new(
+        control::Files::new(
+            options.home_dir.clone().or_else(home_from_environment),
+            config
+                .entries
+                .iter()
+                .filter(|entry| !entry.working_roots.is_empty())
+                .map(|entry| control::EntryRoots {
+                    peers: entry
+                        .peers
+                        .as_ref()
+                        .map(|peers| peers.iter().map(ToString::to_string).collect()),
+                    roots: entry.working_roots.clone(),
+                })
+                .collect(),
+            options.config_file.clone(),
+            options
+                .state_dir
+                .as_ref()
+                .map(|dir| dir.join("control").join("uploads")),
+            control::UploadLimits {
+                file_bytes: config
+                    .control
+                    .as_ref()
+                    .map_or(control::DEFAULT_MAX_UPLOAD_BYTES, |c| c.max_upload_bytes),
+                total_bytes: config
+                    .control
+                    .as_ref()
+                    .map_or(control::DEFAULT_MAX_UPLOAD_TOTAL, |c| {
+                        c.max_upload_total_bytes
+                    }),
+                files: config
+                    .control
+                    .as_ref()
+                    .map_or(control::DEFAULT_MAX_UPLOADS, |c| c.max_uploads),
+            },
+        )
+        .with_openers(config.openers.clone())
+        .with_protected(config.protected_paths.clone()),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_control_hub(
     config: &Config,
     options: &ServeOptions,
@@ -909,6 +954,7 @@ fn build_control_hub(
     usage_log: Option<&Arc<crate::usage_log::UsageLog>>,
     telemetry: &Arc<crate::telemetry::Telemetry>,
     secrets: Arc<secrets::Hub>,
+    (files, layers): (&Arc<control::Files>, &Arc<crate::layers::Layers>),
     recorded: Arc<history::Store>,
     movers: BTreeMap<String, Arc<kind::Harness>>,
     services: Arc<crate::services::Services>,
@@ -1015,46 +1061,7 @@ fn build_control_hub(
                 })
                 .collect(),
         ))
-        .with_files(
-            control::Files::new(
-                options.home_dir.clone().or_else(home_from_environment),
-                config
-                    .entries
-                    .iter()
-                    .filter(|entry| !entry.working_roots.is_empty())
-                    .map(|entry| control::EntryRoots {
-                        peers: entry
-                            .peers
-                            .as_ref()
-                            .map(|peers| peers.iter().map(ToString::to_string).collect()),
-                        roots: entry.working_roots.clone(),
-                    })
-                    .collect(),
-                options.config_file.clone(),
-                options
-                    .state_dir
-                    .as_ref()
-                    .map(|dir| dir.join("control").join("uploads")),
-                control::UploadLimits {
-                    file_bytes: config
-                        .control
-                        .as_ref()
-                        .map_or(control::DEFAULT_MAX_UPLOAD_BYTES, |c| c.max_upload_bytes),
-                    total_bytes: config
-                        .control
-                        .as_ref()
-                        .map_or(control::DEFAULT_MAX_UPLOAD_TOTAL, |c| {
-                            c.max_upload_total_bytes
-                        }),
-                    files: config
-                        .control
-                        .as_ref()
-                        .map_or(control::DEFAULT_MAX_UPLOADS, |c| c.max_uploads),
-                },
-            )
-            .with_openers(config.openers.clone())
-            .with_protected(config.protected_paths.clone()),
-        );
+        .with_files(Arc::clone(files));
     let kept = kept
         .with_worktree_limits(config.worktrees)
         .with_trust(Arc::clone(trust))
@@ -1107,7 +1114,7 @@ fn build_control_hub(
         )),
         None => kept,
     };
-    let kept = kept.with_services(services);
+    let kept = kept.with_services(services).with_layers(Arc::clone(layers));
     Ok(match &options.programs {
         Some((programs, providers)) => kept.with_stores(
             control::Stores::new(Arc::clone(programs), providers.clone())
@@ -1183,11 +1190,7 @@ impl Serving {
         let store = Arc::new(store);
         let dialer = identity.clone();
         let pairing_identity = Arc::new(identity.clone());
-        let secrets = secrets::Hub::new(
-            &identity,
-            &store,
-            delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
-        );
+        let secrets = secrets::Hub::new(&identity, &store);
         secrets.vault().configure(
             secrets::catalog::Catalog::of(config, options.state_dir.as_deref()),
             secrets::settings::source_of(options.config_file.clone()),
@@ -1195,6 +1198,13 @@ impl Serving {
         if let Some(home) = &options.state_dir {
             secrets.vault().set_home(home);
         }
+        let files = make_files(config, options);
+        let layers = Arc::new(crate::layers::Layers::new(crate::layers::HostLayers::new(
+            Arc::clone(&secrets),
+            secrets::seam::Seam::new(Arc::clone(secrets.vault()), Arc::clone(&files)),
+            delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
+            crate::control::providers::registries_of(Some(config)),
+        )));
         let method = bind_proof(identity, &store, options)?;
         let accounts = bind_accounts_and_boxes(config, options)?;
         let services = Arc::new(crate::services::Services::new(Arc::new(
@@ -1318,6 +1328,7 @@ impl Serving {
             usage_log.as_ref(),
             &telemetry,
             Arc::clone(&secrets),
+            (&files, &layers),
             recorded.clone(),
             state.movers,
             Arc::clone(&services),
@@ -1332,6 +1343,7 @@ impl Serving {
                 telemetry,
                 history: recorded,
                 secrets,
+                layers,
                 store_tools: store_mcp::Hub::new(
                     config.store.tools.unwrap_or(true),
                     delegate::BridgeCommand::new(&options.provider_program, &options.program_args),

@@ -50,7 +50,7 @@ qrcode = { workspace = true, optional = true }
 # The WebSocket handshake of the portal's relay, which checks the session before it upgrades; already in the graph through
 # coqui-transport-web.
 tungstenite = { workspace = true, optional = true, features = ["handshake"] }
-canoa = { workspace = true, features = ["content", "store", "speech-builtin", "network", "network-route", "profile-item", "secret", "settings-section", "panel-tab", "usage", "gateway", "loopback", "api-gateway", "session-service", "environment", "config-store", "history-store", "notifier", "file-viewer", "approver", "telemetry", "instance-controller"] }
+canoa = { workspace = true, features = ["content", "store", "speech-builtin", "network", "network-route", "profile-item", "secret", "settings-section", "panel-tab", "usage", "gateway", "loopback", "api-gateway", "session-service", "environment", "config-store", "history-store", "notifier", "file-viewer", "approver", "telemetry", "instance-controller", "connection-layer"] }
 canoa-agentic-host = { workspace = true, features = ["node", "ssh"] }
 canoa-antigravity.workspace = true
 canoa-bitwarden.workspace = true
@@ -70,6 +70,7 @@ canoa-opencode.workspace = true
 canoa-pi.workspace = true
 canoa-piper.workspace = true
 canoa-powershell.workspace = true
+canoa-secrets.workspace = true
 canoa-python.workspace = true
 canoa-sqlite.workspace = true
 canoa-whispercpp.workspace = true
@@ -79,7 +80,6 @@ clap.workspace = true
 coqui-acp = { workspace = true, features = ["secret"] }
 coqui-acp-api.workspace = true
 coqui-acp-bridge.workspace = true
-coqui-acp-secrets.workspace = true
 coqui-acp-harness.workspace = true
 coqui-acp-history.workspace = true
 coqui-acp-pool.workspace = true

@@ -1027,31 +1027,6 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_needs_output_link,
     ),
     rpc(
-        "secrets/providers",
-        Access::Require(Grant::Secrets),
-        Control::r_secrets,
-    ),
-    rpc(
-        "secrets/list",
-        Access::Require(Grant::Secrets),
-        Control::r_secrets,
-    ),
-    rpc(
-        "secrets/reveal",
-        Access::Require(Grant::Secrets),
-        Control::r_secrets,
-    ),
-    rpc(
-        "secrets/forget",
-        Access::Require(Grant::Secrets),
-        Control::r_secrets,
-    ),
-    rpc(
-        "secrets/configure",
-        Access::Require(Grant::Secrets),
-        Control::r_secrets,
-    ),
-    rpc(
         "notify/subscribe",
         Access::Require(Grant::Notify),
         Control::r_needs_output_link,
@@ -1101,16 +1076,6 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Hosting),
         Control::r_needs_progress_link,
     ),
-    rpc(
-        "secrets/set",
-        Access::Require(Grant::Secrets),
-        Control::r_needs_progress_link,
-    ),
-    rpc(
-        "secrets/unlock",
-        Access::Require(Grant::Secrets),
-        Control::r_needs_progress_link,
-    ),
 ];
 
 impl Control {
@@ -1146,6 +1111,13 @@ impl Control {
                 {
                     allow(caller, Grant::ServicesSetup)
                         .and_then(|()| self.services_call(method, &params))
+                }
+                None if self
+                    .layers
+                    .as_ref()
+                    .is_some_and(|layers| layers.has_namespace(method)) =>
+                {
+                    self.layers_call(caller, method, &params)
                 }
                 None => Err((NO_METHOD, "this host has no such method".to_owned())),
             },

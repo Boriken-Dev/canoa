@@ -217,8 +217,10 @@ struct Shared {
     delegation: Option<Delegation>,
     /// The sessions the host serves, recorded in its home.
     history: Arc<history::Store>,
-    /// What gives a connection's sessions the secret tools.
+    /// What the host keeps for secrets: its identity as the binding of a connection, and the vault.
     secrets: Arc<secrets::Hub>,
+    /// What stands between a client and its agent on each connection: the layers the loaded libraries offer.
+    layers: Arc<crate::layers::Layers>,
     /// What gives a connection's sessions the store tools (search and inspect).
     store_tools: Arc<store_mcp::Hub>,
     kb_tools: Arc<kb_mcp::Hub>,

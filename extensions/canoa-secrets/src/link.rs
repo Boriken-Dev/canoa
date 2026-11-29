@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use canoa::connection_layer::{Modes, is_bypass, modes_of};
 use coqui_acp::secret::{
     CAPABILITY, Capability, Form, IdentityId, Limits, REQUEST_METHOD, RequestParams, RequestReply,
     SHOW_DELIVER_METHOD, SHOW_OPEN_METHOD, ShowDeliver, ShowDone, ShowOpen, ShowOpened,
@@ -23,13 +24,12 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use sha2::{Digest as _, Sha256};
 
-use super::{Grant, Hub, lock};
-use crate::delegate::privilege::{Modes, modes_of};
+use crate::tools::{Grant, Shared, lock};
 
 /// The name of the MCP server the host adds to a session.
 pub(crate) const SERVER_NAME: &str = canoa::brand::SECRETS_SERVER;
-/// The prefix of the id of every request the host makes of the app, which tells an answer to one from any other message.
-const ID_PREFIX: &str = "canoa-secret-";
+/// The prefix of the id of every request the layer makes of the app, which tells an answer to one from any other message.
+pub(crate) const ID_PREFIX: &str = "canoa-secret-";
 /// What the host tells the app when it gives up on a question, so the card of a question nobody can answer any more goes away.
 pub(crate) const WITHDRAW_METHOD: &str = "_coqui_acp/secret_withdraw";
 /// How long the host waits for the person, past the longest a binding lasts.
@@ -38,23 +38,8 @@ const WAIT: Duration = Duration::from_secs(300);
 const MAX_PENDING: usize = 64;
 /// Sessions of one connection that hold a bearer.
 const MAX_SESSIONS: usize = 256;
-/// The mode ids that ask for nothing, as the person's app names them.
-const BYPASS: [&str; 6] = [
-    "bypass",
-    "bypasspermissions",
-    "full_access",
-    "full-access",
-    "fullaccess",
-    "yolo",
-];
-
-/// Whether a session in the mode `id` asks for nothing, which is what a secret's use then does too.
-pub(crate) fn is_bypass(id: &str) -> bool {
-    BYPASS.contains(&id.to_ascii_lowercase().as_str())
-}
-
 /// What the host's audit log hears: names, never a value.
-pub(super) fn observe(event: &Event) {
+pub(crate) fn observe(event: &Event) {
     match event {
         Event::Stored {
             session_id,
@@ -166,7 +151,7 @@ struct State {
 
 /// One client connection's secrets.
 pub(crate) struct Link {
-    hub: Arc<Hub>,
+    shared: Arc<Shared>,
     secrets: Secrets,
     owner: IdentityId,
     binding: &'static str,
@@ -189,14 +174,14 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 impl Link {
-    pub(super) fn new(
-        hub: Arc<Hub>,
+    pub(crate) fn new(
+        shared: Arc<Shared>,
         secrets: Secrets,
         owner: IdentityId,
         binding: &'static str,
     ) -> Arc<Self> {
         Arc::new(Self {
-            hub,
+            shared,
             secrets,
             owner,
             binding,
@@ -211,18 +196,18 @@ impl Link {
         })
     }
 
-    pub(super) fn is_closed(&self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
     }
 
     /// What the host added to the stream to the client.
-    pub(super) fn drain(&self) -> Vec<Vec<u8>> {
+    pub(crate) fn drain(&self) -> Vec<Vec<u8>> {
         lock(&self.outbox).drain(..).collect()
     }
 
     /// A message of the client's as it came off the wire, before the scope removes its `_meta`: its offer in `initialize`, or an
     /// answer to a request of the host's. Whether it was the host's answer, which then goes no further.
-    pub(super) fn taken_from_client(&self, message: &[u8]) -> bool {
+    pub(crate) fn taken_from_client(&self, message: &[u8]) -> bool {
         // JSON may escape any character, so a message with a backslash is read whatever its bytes say.
         let hinted = contains(message, ID_PREFIX.as_bytes())
             || (contains(message, b"initialize") && contains(message, CAPABILITY.as_bytes()))
@@ -356,11 +341,11 @@ impl Link {
             .map(PathBuf::from);
         let offered = self.offering() && lock(&self.state).sessions.len() < MAX_SESSIONS;
         let (Some(cwd), true, Some(url)) =
-            (cwd, offered, offered.then(|| self.hub.url()).flatten())
+            (cwd, offered, offered.then(|| self.shared.url()).flatten())
         else {
             return false;
         };
-        let Some((token, digest)) = crate::loopback::mint_bearer() else {
+        let Some((token, digest)) = crate::tools::mint_bearer() else {
             return false;
         };
         let Some(servers) = value
@@ -373,15 +358,14 @@ impl Link {
         };
         servers.retain(|server| server.get("name").and_then(Value::as_str) != Some(SERVER_NAME));
         let version = self.stdio.load(Ordering::SeqCst);
-        let bridge = (!self.http.load(Ordering::SeqCst)).then_some(&self.hub.bridge);
-        servers.push(crate::loopback::server_entry(
+        servers.push(self.shared.host.mcp_entry(
             SERVER_NAME,
             &url,
             &token,
-            bridge,
+            self.http.load(Ordering::SeqCst),
             version,
         ));
-        self.hub.tokens.add(digest);
+        self.shared.tokens.add(digest);
         self.remember(
             id,
             Pending::Open {
@@ -449,7 +433,7 @@ impl Link {
                 });
                 match named {
                     Some(named) => self.bind(digest, &named, cwd, modes_of(result)),
-                    None => self.hub.tokens.remove(&digest),
+                    None => self.shared.tokens.remove(&digest),
                 }
             }
             (
@@ -458,7 +442,7 @@ impl Link {
                     ..
                 }),
                 None,
-            ) => self.hub.tokens.remove(&digest),
+            ) => self.shared.tokens.remove(&digest),
             (Some(Pending::Mode { session, mode }), Some(_)) => {
                 if let Some(held) = self.held(&session) {
                     held.bypass
@@ -531,7 +515,7 @@ impl Link {
             offer,
         });
         let config = SessionConfig::new(front, vec![cwd]);
-        let Some(grant) = self.hub.tokens.find(&digest) else {
+        let Some(grant) = self.shared.tokens.find(&digest) else {
             return;
         };
         match self.secrets.open_session(session, config) {
@@ -549,7 +533,7 @@ impl Link {
             }
             Err(error) => {
                 tracing::info!("a session was given no secret tools: {error}");
-                self.hub.tokens.remove(&digest);
+                self.shared.tokens.remove(&digest);
             }
         }
     }
@@ -558,9 +542,9 @@ impl Link {
     fn end(&self, session: &str) {
         let held = lock(&self.state).sessions.remove(session);
         if let Some(held) = held {
-            self.hub.tokens.remove(&held.digest);
+            self.shared.tokens.remove(&held.digest);
             self.secrets.end_session(session);
-            self.hub.vault.end_session(session);
+            self.shared.vault.end_session(session);
         }
     }
 
@@ -572,9 +556,9 @@ impl Link {
         let sessions: Vec<(String, Arc<Held>)> = lock(&self.state).sessions.drain().collect();
         for (session, held) in sessions {
             // The agent may go on without the person: its bearer answers that no one is there rather than failing.
-            self.hub.tokens.detach(&held.digest);
+            self.shared.tokens.detach(&held.digest);
             self.secrets.end_session(&session);
-            self.hub.vault.end_session(&session);
+            self.shared.vault.end_session(&session);
         }
         let pending: Vec<[u8; 32]> = lock(&self.state)
             .pending
@@ -585,7 +569,7 @@ impl Link {
             })
             .collect();
         for digest in pending {
-            self.hub.tokens.remove(&digest);
+            self.shared.tokens.remove(&digest);
         }
         for waiting in lock(&self.waiting).values() {
             waiting.ready.notify_all();
@@ -593,7 +577,7 @@ impl Link {
     }
 
     /// Asks the app and waits for the person: the `result` of its answer.
-    pub(super) fn ask(&self, method: &str, params: Value) -> Result<Value, Error> {
+    pub(crate) fn ask(&self, method: &str, params: Value) -> Result<Value, Error> {
         self.ask_within(method, params, WAIT)?
             .ok_or(Error::Frontend("the person's app did not answer"))
     }
@@ -610,7 +594,7 @@ impl Link {
 
     /// As [`Link::ask`], giving up after `wait`: `None` when the person had not answered by then. A link that ends first is an
     /// error, as for `ask`.
-    pub(super) fn ask_within(
+    pub(crate) fn ask_within(
         &self,
         method: &str,
         params: Value,
@@ -666,21 +650,21 @@ impl Link {
 
     /// Whether `token` still opens a session's tools.
     #[cfg(test)]
-    pub(super) fn bearer_open(&self, token: &str) -> bool {
+    pub(crate) fn bearer_open(&self, token: &str) -> bool {
         let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-        self.hub
+        self.shared
             .tokens
             .find(&digest)
             .is_some_and(|grant| !grant.detached.load(Ordering::SeqCst))
     }
 
     #[cfg(test)]
-    pub(super) fn offered_for_test(&self) -> bool {
+    pub(crate) fn offered_for_test(&self) -> bool {
         lock(&self.offered).is_some()
     }
 
     /// Whether the session asks for nothing now.
-    pub(super) fn bypass(&self, session: &str) -> bool {
+    pub(crate) fn bypass(&self, session: &str) -> bool {
         self.held(session)
             .is_some_and(|held| held.bypass.load(Ordering::SeqCst))
     }
@@ -738,7 +722,7 @@ impl Frontend for Front {
     fn longest_wait(&self) -> Option<Duration> {
         // Never longer than the sealed question lasts: an answer after that is refused.
         self.link.upgrade().map(|link| {
-            link.hub
+            link.shared
                 .vault
                 .max_wait()
                 .min(link.secrets.settings().answer_lifetime)
@@ -790,16 +774,20 @@ impl Frontend for Front {
     }
 
     fn recall(&self, field: &str) -> Option<zeroize::Zeroizing<Vec<u8>>> {
-        self.link.upgrade()?.hub.vault.recall(&self.session, field)
+        self.link
+            .upgrade()?
+            .shared
+            .vault
+            .recall(&self.session, field)
     }
 
     fn keeps(&self) -> Vec<coqui_acp_secrets::Keep> {
         self.link.upgrade().map_or_else(Vec::new, |link| {
-            link.hub
+            link.shared
                 .vault
                 .keeps()
                 .into_iter()
-                .map(|keep| coqui_acp_secrets::Keep::new(keep.id(), keep.label()))
+                .map(|keep| coqui_acp_secrets::Keep::new(keep.id, keep.label))
                 .collect()
         })
     }
@@ -809,7 +797,7 @@ impl Frontend for Front {
             return;
         };
         if let Err(why) = link
-            .hub
+            .shared
             .vault
             .remember(Some(&self.session), field, value, keep)
         {
@@ -927,6 +915,6 @@ fn permission(approval: &Approval) -> Value {
 }
 
 /// A grant, once the agent has named its session.
-pub(super) fn tools_of(grant: &Grant) -> Option<coqui_acp_secrets::SessionTools> {
+pub(crate) fn tools_of(grant: &Grant) -> Option<coqui_acp_secrets::SessionTools> {
     lock(&grant.tools).clone()
 }

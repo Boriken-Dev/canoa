@@ -14,8 +14,7 @@ use crate::worktree::Worktrees;
 use super::{
     BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, choices,
     discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify, panel_tabs,
-    profile_items, providers, registry, secrets, settings_sections, speech_offers, text_param,
-    usage_read,
+    profile_items, providers, registry, settings_sections, speech_offers, text_param, usage_read,
 };
 
 impl Control {
@@ -781,6 +780,32 @@ impl Control {
         })
     }
 
+    /// A control method of a layer's namespace, once the key's grant is checked.
+    pub(super) fn layers_call(
+        &self,
+        caller: &Caller,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        use crate::services::Failure;
+        let layers = self
+            .layers
+            .as_ref()
+            .ok_or((super::NO_METHOD, "this host has no such method".to_owned()))?;
+        self.allow_layer(caller, layers, method)?;
+        layers.control(method, params).map_err(|(why, message)| {
+            (
+                match why {
+                    Failure::NoMethod => super::NO_METHOD,
+                    Failure::BadParams => super::BAD_PARAMS,
+                    Failure::NotFound => super::NOT_FOUND,
+                    Failure::Refused => super::REFUSED,
+                },
+                message,
+            )
+        })
+    }
+
     pub(super) fn r_usage(
         &self,
         _: &Caller,
@@ -919,15 +944,6 @@ impl Control {
             .map(|config| providers::agents(&config))
             .unwrap_or_default();
         Ok(self.shells.report(&crate::shells::Lookup::here(), &agents))
-    }
-
-    pub(super) fn r_secrets(
-        &self,
-        _: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        secrets::call(&self.vault()?, &self.files, method, params)
     }
 
     pub(super) fn r_notify(

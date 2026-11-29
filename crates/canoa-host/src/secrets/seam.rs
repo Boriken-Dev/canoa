@@ -1,0 +1,263 @@
+//! The vault as a connection layer reaches it: the narrow `canoa::connection_layer::Vault` over the host's own, which accounts keep
+//! their credentials in whether or not any layer is carried. What the person's page lists, reads, forgets, sets up and unlocks is
+//! answered here; what the layer decides (which parameters, which form to put) is the layer's.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "the clock and locks are std's"
+)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use canoa::connection_layer::{Keep, Unlocking, Vault as VaultSeam, VaultError};
+use serde_json::{Map, Value, json};
+use zeroize::Zeroizing;
+
+use super::builtin::{FILE, SYSTEM};
+use super::vault::{Opened, Row, Vault};
+use crate::control::Files;
+
+/// The host's vault, and the files whose `[secrets]` section its entries are written to.
+pub(crate) struct Seam {
+    vault: Arc<Vault>,
+    files: Arc<Files>,
+}
+
+impl Seam {
+    pub(crate) fn new(vault: Arc<Vault>, files: Arc<Files>) -> Arc<Self> {
+        Arc::new(Self { vault, files })
+    }
+
+    /// The keeps a value may be given when the person types it: every one but the provider's own store, which is the entry's.
+    fn typed_keeps(&self) -> Vec<Value> {
+        self.vault
+            .keeps()
+            .into_iter()
+            .filter(|keep| keep.id() != "store")
+            .map(|keep| json!({"const": keep.id(), "title": keep.label()}))
+            .collect()
+    }
+}
+
+/// The section of canoa.cfg the person's page writes.
+const SECTION: &str = "secrets";
+
+impl VaultSeam for Seam {
+    fn max_wait(&self) -> Duration {
+        self.vault.max_wait()
+    }
+
+    fn keeps(&self) -> Vec<Keep> {
+        self.vault
+            .keeps()
+            .into_iter()
+            .map(|keep| Keep {
+                id: keep.id().to_owned(),
+                label: keep.label().to_owned(),
+            })
+            .collect()
+    }
+
+    fn recall(&self, session: &str, name: &str) -> Option<Zeroizing<Vec<u8>>> {
+        self.vault.recall(session, name)
+    }
+
+    fn remember(
+        &self,
+        session: Option<&str>,
+        field: &str,
+        value: &[u8],
+        keep: &str,
+    ) -> Result<(), String> {
+        self.vault.remember(session, field, value, keep)
+    }
+
+    fn end_session(&self, session: &str) {
+        self.vault.end_session(session);
+    }
+
+    fn list(&self) -> Value {
+        json!({
+            "secrets": self.vault.rows().iter().map(Row::json).collect::<Vec<_>>(),
+            "keeps": self.vault.keeps().into_iter().map(|keep| json!({"id": keep.id(), "label": keep.label()})).collect::<Vec<_>>(),
+        })
+    }
+
+    /// The providers this host offers and the entries the settings hold. The operating system's store is left out where it does not
+    /// answer, with why, and the sealed files say they are what `auto` keeps in its place.
+    fn providers(&self) -> Value {
+        let vault = &self.vault;
+        let system = crate::accounts::store::os_store();
+        let off = |provider: &str| provider == SYSTEM && system.is_err();
+        let listed = vault.providers().into_iter().filter(|each| !off(&each.id));
+        json!({
+            "providers": listed.map(|each| {
+                let mut shown = each.json();
+                if each.id == FILE && let Err(why) = &system {
+                    let note = format!(
+                        "On this host `auto` keeps accounts and remembered secrets here, because {why}."
+                    );
+                    shown["description"] = json!(match &each.info.description {
+                        Some(text) => format!("{text} {note}"),
+                        None => note,
+                    });
+                }
+                shown
+            }).collect::<Vec<_>>(),
+            "entries": vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
+                "name": name, "provider": entry.provider, "keep": entry.keep.id(),
+                "settings": entry.config,
+                "lock": vault.lock_of(&name).map(|lock| lock.json()),
+                "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
+                "from": entry.from.iter().map(|(setting, taken)| (
+                    setting.clone(), json!({"entry": taken.entry, "name": taken.name}),
+                )).collect::<Map<String, Value>>(),
+            })).collect::<Vec<_>>(),
+            "system_store": match &system {
+                Ok(()) => json!({"available": true}),
+                Err(why) => json!({"available": false, "why": why}),
+            },
+        })
+    }
+
+    fn configure(&self, name: &str, table: Option<Map<String, Value>>) -> Result<(), String> {
+        let vault = &self.vault;
+        self.files
+            .hidden_update(SECTION, |current| {
+                let mut section = current.as_object().cloned().unwrap_or_default();
+                let mut providers = section
+                    .get("providers")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                match table {
+                    Some(table) => {
+                        providers.insert(name.to_owned(), Value::Object(table));
+                    }
+                    None => {
+                        if providers.remove(name).is_none() {
+                            return Err(format!("there is no provider entry {name} to remove"));
+                        }
+                    }
+                }
+                if providers.is_empty() {
+                    section.remove("providers");
+                } else {
+                    section.insert("providers".to_owned(), Value::Object(providers));
+                }
+                let next = Value::Object(section);
+                vault
+                    .check_section(&next)
+                    .map_err(|why| format!("those settings cannot be used: {why}"))?;
+                Ok(if next.as_object().is_some_and(Map::is_empty) {
+                    Value::Null
+                } else {
+                    next
+                })
+            })
+            .map_err(|(_, why)| why)
+    }
+
+    fn reveal(&self, provider: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+        self.vault.reveal(provider, name)
+    }
+
+    fn forget(&self, provider: &str, name: &str) -> Result<bool, String> {
+        self.vault.forget(provider, name)
+    }
+
+    /// The form that asks for a value: the value, and how long to keep it when the provider does not keep it itself.
+    fn set_form(&self, provider: &str) -> Result<String, VaultError> {
+        let keeps_itself = self
+            .vault
+            .entries()
+            .into_iter()
+            .find(|(entry, _)| entry == provider)
+            .and_then(|(_, entry)| {
+                self.vault
+                    .providers()
+                    .into_iter()
+                    .find(|each| each.id == entry.provider)
+            })
+            .ok_or_else(|| VaultError::NotFound(format!("there is no provider entry {provider}")))?
+            .info
+            .can_store;
+        let mut properties = Map::new();
+        properties.insert(
+            "value".to_owned(),
+            json!({"type": "string", "writeOnly": true, "title": "Value"}),
+        );
+        if !keeps_itself {
+            let keeps = self.typed_keeps();
+            let first = keeps
+                .first()
+                .and_then(|keep| keep["const"].as_str())
+                .unwrap_or("session")
+                .to_owned();
+            properties.insert(
+                "keep".to_owned(),
+                json!({"type": "string", "title": "Keep it", "oneOf": keeps, "default": first}),
+            );
+        }
+        Ok(json!({"type": "object", "properties": properties, "required": ["value"]}).to_string())
+    }
+
+    fn set(&self, provider: &str, name: &str, value: &[u8], keep: &str) -> Result<(), String> {
+        self.vault.set(provider, name, value, keep)
+    }
+
+    fn unlock(&self, provider: &str) -> Result<Unlocking, VaultError> {
+        let Some(lock) = self.vault.lock_of(provider) else {
+            let why = format!("{provider} is not a provider entry that can be locked");
+            return Err(
+                if self
+                    .vault
+                    .entries()
+                    .iter()
+                    .any(|(name, _)| name == provider)
+                {
+                    VaultError::Refused(why)
+                } else {
+                    VaultError::NotFound(why)
+                },
+            );
+        };
+        match self.vault.open_quietly(provider) {
+            Ok(Opened::Yes) => return Ok(Unlocking::Done),
+            Err(why) => return Err(VaultError::Refused(why)),
+            Ok(Opened::NeedsSecret) => {}
+        }
+        if !lock.takes_secret {
+            return self
+                .vault
+                .unlock_by_prompt(provider)
+                .map(|()| Unlocking::Done)
+                .map_err(VaultError::Refused);
+        }
+        // The password, and how long to keep it so that the entry is opened again without asking if it locks again. Keeping it
+        // "once" keeps nothing, which is all a store that stays unlocked needs.
+        let keeps = self.typed_keeps();
+        let first = keeps
+            .first()
+            .and_then(|keep| keep["const"].as_str())
+            .unwrap_or("session")
+            .to_owned();
+        Ok(Unlocking::Password(
+            json!({
+                "type": "object",
+                "properties": {
+                    "secret": {"type": "string", "writeOnly": true, "title": "Password"},
+                    "keep": {"type": "string", "title": "Keep it", "oneOf": keeps, "default": first},
+                },
+                "required": ["secret"],
+            })
+            .to_string(),
+        ))
+    }
+
+    fn unlock_typed(&self, provider: &str, secret: &str, keep: &str) -> Result<(), String> {
+        let secret = Zeroizing::new(secret.to_owned());
+        self.vault.unlock_typed(provider, &secret, keep)
+    }
+}

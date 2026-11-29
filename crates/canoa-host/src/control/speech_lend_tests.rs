@@ -1171,11 +1171,7 @@ fn say_control(home: &Home) -> super::Control {
 
     let store = Arc::new(super::TrustStore::open(&home.root).expect("a trust store"));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
-    let hub = crate::secrets::Hub::new(
-        &host,
-        &store,
-        crate::delegate::BridgeCommand::new(std::path::Path::new("canoa"), &[]),
-    );
+    let hub = crate::secrets::Hub::new(&host, &store);
     super::Control::open(
         None,
         super::DEFAULT_MAX_RECORDS,

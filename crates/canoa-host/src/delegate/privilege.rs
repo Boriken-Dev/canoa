@@ -157,88 +157,7 @@ pub(crate) fn option_of(result: &Value, category: &str) -> Option<(String, Vec<S
     Some((id, option_values(option)))
 }
 
-/// The modes an agent's session lists, read from a `session/new` or `session/set_config_option` answer.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Modes {
-    /// The mode now.
-    pub(crate) current: Option<String>,
-    /// The modes it lists.
-    pub(crate) available: Vec<String>,
-    /// The configuration option that carries the mode, when the agent lists one (category `mode`).
-    pub(crate) option: Option<String>,
-    /// Whether the agent has ACP's `modes`, set with `session/set_mode`, rather than only the option.
-    pub(crate) set_mode: bool,
-}
-
-/// What `result` says of the session's modes, from `modes` and from a configuration option of category `mode`.
-pub(crate) fn modes_of(result: &Value) -> Modes {
-    let mut modes = Modes::default();
-    if let Some(listed) = result
-        .pointer("/modes/availableModes")
-        .and_then(Value::as_array)
-    {
-        modes.available = listed
-            .iter()
-            .filter_map(|mode| mode.get("id").and_then(Value::as_str))
-            .map(str::to_owned)
-            .collect();
-        modes.current = result
-            .pointer("/modes/currentModeId")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        modes.set_mode = true;
-    }
-    let option = result
-        .get("configOptions")
-        .and_then(Value::as_array)
-        .and_then(|options| {
-            options
-                .iter()
-                .find(|option| option.get("category").and_then(Value::as_str) == Some("mode"))
-        });
-    if let Some(option) = option {
-        // Version 1 names an option `id`, version 2 `configId`.
-        modes.option = option
-            .get("id")
-            .or_else(|| option.get("configId"))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        if !modes.set_mode {
-            modes.available = option_values(option);
-            modes.current = option
-                .get("currentValue")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-        }
-    }
-    modes
-}
-
-/// The values a select option lists, flat or in groups.
-fn option_values(option: &Value) -> Vec<String> {
-    let mut values = Vec::new();
-    for item in option
-        .get("options")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if let Some(value) = item.get("value").and_then(Value::as_str) {
-            values.push(value.to_owned());
-        }
-        for grouped in item
-            .get("options")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(value) = grouped.get("value").and_then(Value::as_str) {
-                values.push(value.to_owned());
-            }
-        }
-    }
-    values
-}
+pub(crate) use canoa::connection_layer::{Modes, modes_of, option_values};
 
 /// The mode a task's session is set to: the delegating session's own when the task's agent lists it, else the nearest mode that
 /// asks for everything, else none.
@@ -266,7 +185,6 @@ pub(crate) fn choose_mode(parent: Option<&str>, available: &[String]) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
 
     use super::*;
 
@@ -384,35 +302,6 @@ mod tests {
         assert!(choose_mode(Some("plan"), &listed).is_err());
         assert!(choose_mode(None, &listed).is_err());
         assert!(choose_mode(Some("plan"), &[]).is_err());
-    }
-
-    #[test]
-    fn modes_are_read_from_acps_modes_and_from_a_configuration_option() {
-        let legacy = json!({"modes": {"currentModeId": "default",
-            "availableModes": [{"id": "default", "name": "Default"}, {"id": "plan", "name": "Plan"}]}});
-        assert_eq!(
-            modes_of(&legacy),
-            Modes {
-                current: Some("default".into()),
-                available: strings(&["default", "plan"]),
-                option: None,
-                set_mode: true,
-            }
-        );
-        let option = json!({"configOptions": [
-            {"id": "model", "category": "model", "currentValue": "a", "options": [{"value": "a"}]},
-            {"id": "mode", "category": "mode", "currentValue": "manual",
-             "options": [{"value": "manual", "name": "M"}, {"group": "g", "options": [{"value": "bypass"}]}]}]});
-        assert_eq!(
-            modes_of(&option),
-            Modes {
-                current: Some("manual".into()),
-                available: strings(&["manual", "bypass"]),
-                option: Some("mode".into()),
-                set_mode: false,
-            }
-        );
-        assert_eq!(modes_of(&json!({})), Modes::default());
     }
 
     fn scratch(name: &str) -> PathBuf {

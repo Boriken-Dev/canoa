@@ -1,14 +1,13 @@
-//! Secret prompts: an agent asks the person for a password or a key, or shows them one, and neither the model, its transcript
-//! nor a log ever holds the value. The host serves its agent three tools (`secret_request`, `secret_use`, `secret_show`, from
-//! `coqui-acp-secrets`) over a loopback HTTP server behind a bearer minted for one session, and asks the person's app, on the
-//! connection the session belongs to, through the `_coqui_acp/secret_*` extension. A value travels sealed to a key only its
-//! receiver holds, bound to the identities this connection proved; the agent holds a handle.
+//! What the host keeps for secrets: its identity as the binding of a connection to its person, the vault accounts keep their credentials
+//! in, and the asking of a form of the host's own (an account's sign-in, a Store install) sealed to the person's key.
 //!
 //! The person's app is the connection's own peer, whose key the host already knows from pairing. The application that hosts the
 //! library shares the host's process and identity, so neither's key proves anything to the other: that one link is bound by a secret
 //! the host mints when it starts, which no wire carries and the agent never sees (`link-hmac-sha256`). A task's connection, whose
-//! peer is also the host's own, has no person at its other end and is given no secret tools. Every message of the extension is the
-//! host's to send: an agent's is dropped by the scope.
+//! peer is also the host's own, has no person at its other end and is given no binding.
+//!
+//! What an agent may ask the person for, and the person's list of what the host holds, are the `canoa-secrets` extension's: it
+//! stands on a connection as a `connection_layer` and reaches the bindings and the vault here through `canoa::connection_layer`.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -20,102 +19,28 @@ pub(crate) mod builtin;
 mod bundled;
 pub(crate) mod catalog;
 pub(crate) mod handle;
-mod http;
-mod layers;
-mod link;
 #[cfg(test)]
 pub(crate) mod safe;
 #[cfg(test)]
 mod script_tests;
+pub(crate) mod seam;
 pub(crate) mod settings;
 pub(crate) mod spawner;
 pub(crate) mod vault;
-pub(crate) use link::is_bypass;
+pub(crate) use canoa::connection_layer::is_bypass;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use cabuya::auth::Identity;
+use canoa::connection_layer::Sealing;
 use coqui_acp::secret::{
     BINDING_DH, BINDING_ECDSA, BINDING_LINK, IdentityId, LinkKey, LinkRole, Prover, Verifier,
     unprotected,
 };
-use coqui_acp_secrets::{Secrets, SessionTools};
 use coqui_peer_webcrypto::{PeerId, TrustStore};
 use zeroize::Zeroizing;
-
-use crate::delegate::BridgeCommand;
-
-pub(crate) use layers::{Layer, Raw};
-pub(crate) use link::Link;
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// What a bearer opens: one session's tools, once the agent has named the session.
-pub(crate) struct Grant {
-    tools: Mutex<Option<SessionTools>>,
-    /// Calls this bearer has under way.
-    calls: AtomicUsize,
-    /// The connection of the person's app ended while the agent's session went on: the agent is answered that no one is there.
-    detached: AtomicBool,
-}
-
-/// How many detached bearers are kept to answer an agent whose person has gone, and for how long.
-const MAX_DETACHED: usize = 256;
-const DETACHED_FOR: Duration = Duration::from_secs(60 * 60);
-
-/// The bearers the tool server accepts, by their digest: a token is never kept.
-#[derive(Default)]
-pub(crate) struct Tokens {
-    grants: Mutex<HashMap<[u8; 32], Arc<Grant>>>,
-    /// The bearers whose connection ended, oldest first.
-    detached: Mutex<VecDeque<([u8; 32], Instant)>>,
-}
-
-impl Tokens {
-    fn find(&self, digest: &[u8; 32]) -> Option<Arc<Grant>> {
-        lock(&self.grants).get(digest).cloned()
-    }
-
-    fn add(&self, digest: [u8; 32]) -> Arc<Grant> {
-        let grant = Arc::new(Grant {
-            tools: Mutex::new(None),
-            calls: AtomicUsize::new(0),
-            detached: AtomicBool::new(false),
-        });
-        lock(&self.grants).insert(digest, Arc::clone(&grant));
-        grant
-    }
-
-    fn remove(&self, digest: &[u8; 32]) {
-        lock(&self.grants).remove(digest);
-    }
-
-    /// Ends what the bearer opens but keeps it long enough to tell an agent that goes on calling that no one is there.
-    fn detach(&self, digest: &[u8; 32]) {
-        let Some(grant) = self.find(digest) else {
-            return;
-        };
-        *lock(&grant.tools) = None;
-        grant.detached.store(true, Ordering::SeqCst);
-        let mut kept = lock(&self.detached);
-        kept.push_back((*digest, Instant::now()));
-        while kept
-            .front()
-            .is_some_and(|(_, since)| since.elapsed() > DETACHED_FOR || kept.len() > MAX_DETACHED)
-        {
-            if let Some((old, _)) = kept.pop_front() {
-                self.remove(&old);
-            }
-        }
-    }
-}
 
 /// The secret the host shares with the application in its own process, and what both ends derive from it.
 struct ProcessLink {
@@ -123,16 +48,12 @@ struct ProcessLink {
     key: LinkKey,
 }
 
-/// What the host holds for every connection: its identity, the keys it has paired, and the tool server.
+/// What the host holds for every connection: its identity and the keys it has paired, and the vault of its secrets.
 pub(crate) struct Hub {
     identity: Identity,
     /// Absent when the system had no randomness to mint the secret from: the application in this process then gets no tools.
     local: Option<ProcessLink>,
     store: Arc<TrustStore>,
-    /// What runs the stdio bridge, for an agent that takes no HTTP MCP server.
-    bridge: BridgeCommand,
-    tokens: Arc<Tokens>,
-    server: Mutex<Option<http::Listener>>,
     /// The secrets the person has given and the providers that hold more: what an agent's request is answered from.
     vault: Arc<vault::Vault>,
 }
@@ -145,11 +66,7 @@ struct Keys {
 }
 
 impl Hub {
-    pub(crate) fn new(
-        identity: &Identity,
-        store: &Arc<TrustStore>,
-        bridge: BridgeCommand,
-    ) -> Arc<Self> {
+    pub(crate) fn new(identity: &Identity, store: &Arc<TrustStore>) -> Arc<Self> {
         let mut secret = Zeroizing::new([0_u8; 32]);
         let local = getrandom::fill(&mut *secret)
             .ok()
@@ -159,9 +76,6 @@ impl Hub {
             identity: identity.clone(),
             local,
             store: Arc::clone(store),
-            bridge,
-            tokens: Arc::new(Tokens::default()),
-            server: Mutex::new(None),
             vault: vault::Vault::new(),
         })
     }
@@ -171,39 +85,35 @@ impl Hub {
         &self.vault
     }
 
-    /// The secrets of one connection whose peer proved itself as `peer`, or `None` when it has no identity of its own to be
-    /// bound to: the host's own, or a key the trust store does not hold.
-    pub(crate) fn link(self: &Arc<Self>, peer: &PeerId) -> Option<Arc<Link>> {
+    /// What binds one connection whose peer proved itself as `peer` to its person, or `None` when it has no identity of its own to
+    /// be bound to: the host's own, or a key the trust store does not hold.
+    pub(crate) fn sealing_for_peer(&self, peer: &PeerId) -> Option<Sealing> {
         if *peer == self.identity.peer_id() {
             return None;
         }
         let material = self.store.accepted_key(peer)?;
         let owner = IdentityId::of(&material.bytes);
-        let keys = match self.keys(&material.bytes, owner) {
-            Ok(keys) => keys,
+        match self.keys(&material.bytes, owner) {
+            Ok(keys) => Some(Sealing {
+                prover: keys.prover,
+                verifier: keys.verifier,
+                owner,
+                binding: keys.binding,
+            }),
             Err(why) => {
                 tracing::info!(%peer, "no secret tools for this connection: {why}");
-                return None;
+                None
             }
-        };
-        let secrets = Secrets::builder(keys.prover, keys.verifier)
-            .observer(link::observe)
-            .build();
-        Some(Link::new(Arc::clone(self), secrets, owner, keys.binding))
+        }
     }
 
-    /// The secrets of a connection: the application's in-process link is bound by the link's secret, a task's connection (which has no
-    /// person at its other end) gets none, and any other by its proven peer's key.
-    pub(crate) fn for_connection(
-        self: &Arc<Self>,
-        peer: &PeerId,
-        in_process: bool,
-        task: bool,
-    ) -> Option<Arc<Link>> {
+    /// What binds a connection to its person: the application's in-process link is bound by the link's secret, a task's connection
+    /// (which has no person at its other end) gets none, and any other by its proven peer's key.
+    pub(crate) fn sealing(&self, peer: &PeerId, in_process: bool, task: bool) -> Option<Sealing> {
         match (in_process, task) {
-            (true, false) => self.local_link(),
+            (true, false) => self.local_sealing(),
             (true, true) => None,
-            (false, _) => self.link(peer),
+            (false, _) => self.sealing_for_peer(peer),
         }
     }
 
@@ -241,24 +151,21 @@ impl Hub {
         Some(ask::Asker::bound(keys.prover, keys.verifier, owner))
     }
 
-    /// The secrets of the connection the application in this process holds, bound by the link's own secret. Only
+    /// What binds the connection the application in this process holds, by the link's own secret. Only
     /// [`crate::serve::Local::open`] asks, so a connection with a relay never gets this binding.
-    pub(crate) fn local_link(self: &Arc<Self>) -> Option<Arc<Link>> {
+    pub(crate) fn local_sealing(&self) -> Option<Sealing> {
         let local = self.local.as_ref()?;
         let host = local.key.identity(LinkRole::Host);
         let verifier = Verifier::builder(host)
             .link(&local.key, LinkRole::Host)
             .ok()?
             .build();
-        let secrets = Secrets::builder(Prover::linked(&local.key, LinkRole::Host), verifier)
-            .observer(link::observe)
-            .build();
-        Some(Link::new(
-            Arc::clone(self),
-            secrets,
-            local.key.identity(LinkRole::App),
-            BINDING_LINK,
-        ))
+        Some(Sealing {
+            prover: Prover::linked(&local.key, LinkRole::Host),
+            verifier,
+            owner: local.key.identity(LinkRole::App),
+            binding: BINDING_LINK,
+        })
     }
 
     /// The host's key as the prover and the verifier of a binding with `owner`, whose `SubjectPublicKeyInfo` is `owner_spki`.
@@ -306,22 +213,5 @@ impl Hub {
                 })
             }
         }
-    }
-
-    /// The address of the tool server, started on first use.
-    fn url(&self) -> Option<String> {
-        let mut server = lock(&self.server);
-        if server.is_none() {
-            match http::Listener::start(&self.tokens) {
-                Ok(started) => *server = Some(started),
-                Err(error) => {
-                    tracing::warn!("the secret tools' server could not start: {error}");
-                    return None;
-                }
-            }
-        }
-        server
-            .as_ref()
-            .map(|server| format!("http://127.0.0.1:{}/mcp", server.addr().port()))
     }
 }

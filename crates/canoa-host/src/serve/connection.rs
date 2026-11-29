@@ -34,13 +34,13 @@ use crate::history::Recording;
 use crate::inproc::{self, InProcess};
 use crate::kb_mcp::{self, KbLayer};
 use crate::kind;
+use crate::layers::{self, Layer, Raw};
 use crate::mcp_list::{Given, Layer as McpListLayer};
 use crate::pipe;
 use crate::profile::hosted::{self, Connection, Hosted, Offer, Starting};
 use crate::profile::{Session, Who, account_words, plain_launch_line};
 use crate::provider::HostLine;
 use crate::scope::{Scope, Scoped};
-use crate::secrets::{self, Layer, Raw};
 use crate::store::mcp::{self as store_mcp, StoreLayer, StorePeek};
 use crate::transport;
 use crate::worktree::Worktrees;
@@ -499,7 +499,7 @@ fn attach_connection_tools(
 
 struct ConnectionLinks<'a> {
     conn: Option<&'a Arc<delegate::Conn>>,
-    link: Option<&'a Arc<secrets::Link>>,
+    link: Option<&'a Arc<layers::Open>>,
     store: Option<&'a Arc<store_mcp::Link>>,
     kb: Option<&'a Arc<kb_mcp::Link>>,
     tools: Option<&'a Arc<client_tools::Link>>,
@@ -738,7 +738,7 @@ pub(super) fn give_agent_flow<C: Channel>(
             })
         });
     let link = shared
-        .secrets
+        .layers
         .for_connection(peer, reach.in_process(), context.is_some());
     let store = shared
         .store_tools
@@ -957,7 +957,7 @@ fn prepare<C: Channel>(
 type Joined<'a> = (
     Option<&'a Connection>,
     Option<&'a Arc<delegate::Conn>>,
-    Option<&'a Arc<secrets::Link>>,
+    Option<&'a Arc<layers::Open>>,
     Option<&'a Arc<store_mcp::Link>>,
     Option<&'a Arc<kb_mcp::Link>>,
     Option<&'a Arc<client_tools::Link>>,

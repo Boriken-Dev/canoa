@@ -13,6 +13,9 @@ use std::os::unix::process::ExitStatusExt as _;
 use std::process::ExitStatus;
 use std::sync::{Mutex, PoisonError};
 
+use canoa::connection_layer::{
+    Launch as LayerLaunch, Running as LayerRunning, Started as LayerStarted,
+};
 use coqui_acp_harness::{ErrorStream, Exit, Launch, Process, Spawned, Starter};
 
 use super::{Child, Command, Stdio};
@@ -20,7 +23,6 @@ use super::{Child, Command, Stdio};
 /// Has `coqui-acp-harness` start what it starts through the process starter [`super::install`] names.
 pub(super) fn use_starter() {
     coqui_acp_harness::set_starter(Arc::new(Harness));
-    coqui_acp_secrets::set_starter(Arc::new(Secrets));
 }
 
 struct Harness;
@@ -149,40 +151,36 @@ impl Drop for Held {
     }
 }
 
-/// `coqui-acp-secrets`' commands, which hold a secret in their environment: started by the process starter too, in a group of
-/// their own, so that ending one never signals a group whose leader someone else collected.
-struct Secrets;
-
-impl coqui_acp_secrets::Starter for Secrets {
-    fn start(&self, launch: &coqui_acp_secrets::Launch) -> io::Result<coqui_acp_secrets::Started> {
-        let mut command = Command::new(&launch.program);
-        command
-            .args(&launch.args)
-            .current_dir(&launch.cwd)
-            .env_clear()
-            .envs(launch.env.iter().map(|(name, value)| (name, value)))
-            .stdin(Stdio::Null)
-            .stdout(Stdio::Piped)
-            .stderr(Stdio::Piped)
-            .own_group();
-        let mut child = command.spawn()?;
-        // Its environment held the secret: nothing of it stays here.
-        drop(command);
-        let missing = || io::Error::other("the command's pipes were not opened");
-        let stdout = child.stdout.take().ok_or_else(missing)?;
-        let stderr = child.stderr.take().ok_or_else(missing)?;
-        Ok(coqui_acp_secrets::Started {
-            process: Box::new(Running(child)),
-            stdout: Box::new(stdout),
-            stderr: Box::new(stderr),
-        })
-    }
+/// A command of a connection layer's tools (the secret tools' `secret_use`), which holds a secret in its environment: started by the
+/// process starter too, in a group of its own, so that ending one never signals a group whose leader someone else collected.
+pub(super) fn start_for_layer(launch: &LayerLaunch) -> io::Result<LayerStarted> {
+    let mut command = Command::new(&launch.program);
+    command
+        .args(&launch.args)
+        .current_dir(&launch.cwd)
+        .env_clear()
+        .envs(launch.env.iter().map(|(name, value)| (name, value)))
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Piped)
+        .stderr(Stdio::Piped)
+        .own_group();
+    let mut child = command.spawn()?;
+    // Its environment held the secret: nothing of it stays here.
+    drop(command);
+    let missing = || io::Error::other("the command's pipes were not opened");
+    let stdout = child.stdout.take().ok_or_else(missing)?;
+    let stderr = child.stderr.take().ok_or_else(missing)?;
+    Ok(LayerStarted {
+        process: Box::new(Running(child)),
+        stdout: Box::new(stdout),
+        stderr: Box::new(stderr),
+    })
 }
 
 /// A command the starter holds: uncollected until it is ended.
 struct Running(Child);
 
-impl coqui_acp_secrets::Process for Running {
+impl LayerRunning for Running {
     fn try_wait(&mut self) -> io::Result<Option<Option<i32>>> {
         Ok(self.0.peek()?.map(|status| status.code()))
     }

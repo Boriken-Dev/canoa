@@ -74,7 +74,7 @@ const POLL: Duration = Duration::from_millis(50);
 const IN_FLIGHT: usize = 64;
 
 const NOT_JSON: i32 = -32700;
-const NO_METHOD: i32 = -32601;
+pub(crate) const NO_METHOD: i32 = -32601;
 pub(crate) const BAD_PARAMS: i32 = -32602;
 pub(crate) const DENIED: i32 = -32001;
 pub(crate) const REFUSED: i32 = -32002;
@@ -147,6 +147,8 @@ pub(crate) struct Control {
     assist: Option<Arc<crate::assist::Assist>>,
     /// The session services the loaded libraries offer, which answer the control methods of their own namespaces.
     services: Option<Arc<crate::services::Services>>,
+    /// The layers the loaded libraries put on connections, and the control methods of their namespaces.
+    layers: Option<Arc<crate::layers::Layers>>,
     /// What the agents spent, once the host has a home to keep it in.
     usage: Option<Arc<crate::usage_log::UsageLog>>,
     /// The sessions roles serve.
@@ -161,7 +163,7 @@ pub(crate) struct Control {
     sealer: Option<Sealer>,
     entries: Vec<EntryRoots>,
     /// What a page may do with this computer's files.
-    files: Files,
+    files: Arc<Files>,
     /// The shells this host runs for the person.
     terminals: Terminals,
     /// What canoa.cfg says of which shell the host, a terminal and each agent use.
@@ -254,6 +256,7 @@ impl Control {
             schedules: None,
             assist: None,
             services: None,
+            layers: None,
             usage: None,
             roles: None,
             telemetry: Arc::new(crate::telemetry::Telemetry::default()),
@@ -261,7 +264,7 @@ impl Control {
             trust: None,
             sealer: None,
             entries,
-            files: Files::default(),
+            files: Arc::new(Files::default()),
             terminals: Terminals::default(),
             shells: crate::shells::Plan::default(),
             speech: speech::Speech::default(),
@@ -304,8 +307,8 @@ impl Control {
 
     /// Offers `fs/*`, `config/*` and `upload/*` over these files.
     #[must_use]
-    pub(crate) fn with_files(mut self, files: Files) -> Self {
-        self.files = files;
+    pub(crate) fn with_files(mut self, files: impl Into<Arc<Files>>) -> Self {
+        self.files = files.into();
         self
     }
 
@@ -533,6 +536,12 @@ impl Control {
         self
     }
 
+    /// Answers the control methods of the namespaces of `layers`.
+    pub(crate) fn with_layers(mut self, layers: Arc<crate::layers::Layers>) -> Self {
+        self.layers = Some(layers);
+        self
+    }
+
     /// Tells the person of events through `hub`, and answers `notify/*`.
     #[must_use]
     pub(crate) fn with_notices(mut self, hub: Arc<crate::notify::Hub>) -> Self {
@@ -686,12 +695,18 @@ impl Control {
             .ok_or((REFUSED, "this host does not manage accounts".to_owned()))
     }
 
-    /// The vault of the secrets this host holds, when it has the means to seal a typed answer, which is what makes it keep any.
-    fn vault(&self) -> Result<Arc<crate::secrets::vault::Vault>, (i32, String)> {
-        self.sealer
-            .as_ref()
-            .map(|sealer| Arc::clone(sealer.0.vault()))
-            .ok_or((REFUSED, "this host keeps no secrets".to_owned()))
+    /// Whether `caller` may call the control method `method` of a layer: it holds the grant the layer names, or `services.setup`.
+    fn allow_layer(
+        &self,
+        caller: &Caller,
+        layers: &crate::layers::Layers,
+        method: &str,
+    ) -> Result<(), (i32, String)> {
+        let grant = layers
+            .grant_of(method)
+            .and_then(|name| Grant::named(&name))
+            .unwrap_or(Grant::ServicesSetup);
+        allow(caller, grant)
     }
 
     fn stores(&self) -> Result<&Stores, (i32, String)> {
@@ -838,19 +853,25 @@ fn is_jobs_watch(line: &[u8]) -> bool {
         })
 }
 
-fn is_apply(line: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(line).is_ok_and(|request| {
-        request.get("id").is_some()
-            && request
-                .get("method")
-                .and_then(Value::as_str)
-                .is_some_and(|method| {
-                    method == "store/apply"
-                        || method == "host/pair"
-                        || secrets::is_link_method(method)
-                        || accounts::Long::of(method).is_some()
-                })
-    })
+impl Control {
+    /// Whether `line` is a request that talks on the link while it runs.
+    fn is_apply(&self, line: &[u8]) -> bool {
+        serde_json::from_slice::<Value>(line).is_ok_and(|request| {
+            request.get("id").is_some()
+                && request
+                    .get("method")
+                    .and_then(Value::as_str)
+                    .is_some_and(|method| {
+                        method == "store/apply"
+                            || method == "host/pair"
+                            || self
+                                .layers
+                                .as_ref()
+                                .is_some_and(|layers| layers.is_asking(method))
+                            || accounts::Long::of(method).is_some()
+                    })
+        })
+    }
 }
 
 impl Control {
@@ -941,12 +962,14 @@ impl Control {
                 &|other| self.handle(caller, other),
             );
         }
-        if request
-            .get("method")
-            .and_then(Value::as_str)
-            .is_some_and(secrets::is_link_method)
-        {
-            if let Err((code, message)) = allow(caller, Grant::Secrets) {
+        if let Some(layers) = self.layers.as_ref().filter(|layers| {
+            request
+                .get("method")
+                .and_then(Value::as_str)
+                .is_some_and(|method| layers.is_asking(method))
+        }) {
+            let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+            if let Err((code, message)) = self.allow_layer(caller, layers, method) {
                 return error_line(&id, code, &message);
             }
             let peer = match caller {
@@ -957,19 +980,15 @@ impl Control {
                 .sealer
                 .as_ref()
                 .and_then(|sealer| sealer.0.asker_of(peer));
-            return match self.vault() {
-                Ok(vault) => secrets::on_link(
-                    &vault,
-                    asker.as_ref(),
-                    self.sealer
-                        .as_ref()
-                        .map_or(crate::secrets::ask::ASK_WAIT, |sealer| sealer.1),
-                    &request,
-                    channel,
-                    &|other| self.handle(caller, other),
-                ),
-                Err((code, message)) => error_line(&id, code, &message),
-            };
+            return layers.control_asking(
+                &request,
+                asker.as_ref(),
+                self.sealer
+                    .as_ref()
+                    .map_or(crate::secrets::ask::ASK_WAIT, |sealer| sealer.1),
+                channel,
+                &|other| self.handle(caller, other),
+            );
         }
         if let Some(long) = request
             .get("method")
@@ -1153,7 +1172,7 @@ fn serve_requests<'scope, 'env, C: Channel>(
                 if line.len() > MAX_REQUEST {
                     return;
                 }
-                let answer = if is_apply(&line) {
+                let answer = if control.is_apply(&line) {
                     Some(control.apply(caller, &line, channel))
                 } else if is_terminal(&line) {
                     Some(control.terminal(caller, terminals, &line))
@@ -1299,7 +1318,6 @@ mod routes;
 mod say;
 #[cfg(test)]
 mod say_tests;
-mod secrets;
 #[cfg(test)]
 mod secrets_tests;
 #[cfg(test)]

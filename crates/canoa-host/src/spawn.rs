@@ -744,6 +744,18 @@ pub fn install(program: Program) {
     let _ = program;
 }
 
+/// Starts a command of a connection layer's tools through the host's own starter, in a group of its own.
+///
+/// # Errors
+///
+/// The process could not be started.
+#[cfg(unix)]
+pub(crate) fn start_for_layer(
+    launch: &canoa::connection_layer::Launch,
+) -> io::Result<canoa::connection_layer::Started> {
+    harness::start_for_layer(launch)
+}
+
 /// Has `prepare` change the command that starts the process starter, before it runs. For an application that has to do to it what
 /// std cannot, such as putting a signal's disposition back to the default (an ignored one outlives `exec`). Nothing on Windows.
 pub fn prepare_starter(prepare: fn(&mut std::process::Command)) {
