@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use canoa::gateway::{GatewayInfo, GatewayLease, GatewayRequest, ModelGateway};
-use canoa::store::extension::{ExtensionInfo, ExtensionType, StoreExtension};
+use canoa::store::catalog::MODELS_FORMAT;
+use canoa::store::extension::{CatalogWords, ExtensionInfo, ExtensionType, StoreExtension};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Provider, Status};
 use coqui_acp_api::{
@@ -28,6 +29,7 @@ use crate::child::Launch;
 use crate::engines::{Engines, default_engine};
 use crate::gateway::{Running, Ticket};
 use crate::model_store::FoundryModels;
+use crate::source::FoundryCatalog;
 
 /// The vendor of what runs the model, as a session's identity variables name an account's provider.
 const VENDOR: &str = "microsoft-foundry";
@@ -356,6 +358,8 @@ impl StoreExtension for FoundryExtension {
         let mut local = ExtensionType::new(STORE_TYPE, "Foundry Local", ["foundry_store"]);
         local.icon = Some("memory".to_owned());
         local.models = Some("foundry_models".to_owned());
+        local.catalogs =
+            Some(CatalogWords::new("catalog", "catalogs", "models").in_format(MODELS_FORMAT));
         Ok(ExtensionInfo::new(
             "Foundry Local",
             "Boriken Dev",
@@ -374,7 +378,8 @@ coqui_acp_api::guatiao::local_providers!(
         FoundryGateway,
         FoundryStore,
         FoundryExtension,
-        FoundryModels
+        FoundryModels,
+        FoundryCatalog
     ]
 );
 

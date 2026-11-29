@@ -29,6 +29,7 @@ mod providers;
 pub mod responses;
 #[cfg(feature = "sdk")]
 pub mod sdk;
+mod source;
 pub mod store;
 mod translate;
 pub mod window;
@@ -46,6 +47,7 @@ pub use providers::{
     FoundryAccounts, FoundryExtension, FoundryGateway, FoundryStore, GATEWAY_LOG, OWN_MODELS,
     STORE_TYPE, TABLE, WINDOW_COPIES, library,
 };
+pub use source::{FoundryCatalog, FoundryCatalogSettings, SOURCE, catalog_of};
 pub use translate::Translated;
 
 /// The name this crate's library is registered under, and the name its helper command goes by on the host's command line.
