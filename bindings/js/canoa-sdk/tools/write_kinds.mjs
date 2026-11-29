@@ -24,8 +24,12 @@ const canonical = (value) =>
       : each,
   );
 
+// Guatiao's Node binding cannot load a kind that refers to itself through its slots (`host_directory` opens `host_directory`s), so the
+// environment kind, which is built on it, is not offered to a JavaScript library.
+const notLoadable = new Set(['canoa.environment.kinds.json']);
+
 const kinds = new Map();
-for (const file of readdirSync(include).filter((f) => /^canoa\..*\.kinds\.json$/.test(f)).sort()) {
+for (const file of readdirSync(include).filter((f) => /^canoa\..*\.kinds\.json$/.test(f) && !notLoadable.has(f)).sort()) {
   for (const kind of JSON.parse(readFileSync(path.join(include, file), 'utf8')).kinds) {
     const known = kinds.get(kind.name);
     if (known && canonical(known) !== canonical(kind)) {

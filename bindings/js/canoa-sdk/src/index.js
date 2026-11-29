@@ -22,7 +22,6 @@ export {
   usageUnsupported,
 } from './account.js';
 export { ConfigStore } from './config.js';
-export { Environment } from './environment.js';
 export { Sdk, SdkProvider } from './sdk.js';
 export {
   CatalogGenerator,
