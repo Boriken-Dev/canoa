@@ -233,7 +233,7 @@ fn the_models_of_a_pool_show_each_model_once_with_every_account_that_lists_it() 
 }
 
 /// An account another harness's provider made is listed by that provider, which knows what its kind is: Pi's own account
-/// provider keeps no account of an Anthropic API key.
+/// provider keeps no account of an OpenAI API key.
 #[test]
 fn an_account_another_harness_made_is_listed_by_the_account_provider_that_made_it() {
     let dir = Dir::new();
@@ -244,15 +244,15 @@ fn an_account_another_harness_made_is_listed_by_the_account_provider_that_made_i
     store
         .store_login("id-shared", &key, None)
         .expect("the account is made");
-    // Claude Code is a program that is not there: only an account provider that starts it can say so.
+    // Codex is a program that is not there: only an account provider that starts it can say so.
     let missing = dir
         .0
-        .join(format!("no-such-claude{}", std::env::consts::EXE_SUFFIX));
+        .join(format!("no-such-codex{}", std::env::consts::EXE_SUFFIX));
     let config = Config::from_str_in(
         &format!(
             "[host.agents.Pi]\nharness = \"pi\"\naccounts = [\"shared\"]\n\
-             [host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\n\
-             [host.accounts.shared]\nkind = \"anthropic-api-key\"\nid = \"id-shared\"\n",
+             [host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n\
+             [host.accounts.shared]\nkind = \"codex-api-key\"\nid = \"id-shared\"\n",
             toml_string(&missing.to_string_lossy())
         ),
         std::path::Path::new(""),
@@ -265,12 +265,12 @@ fn an_account_another_harness_made_is_listed_by_the_account_provider_that_made_i
     };
     let choices = entry_with(&config, "Pi", &asking).expect("an entry");
     assert!(!choices.known, "{choices:?}");
-    assert_eq!(choices.unknown_kind, Some("not_installed"), "{choices:?}");
+    assert_eq!(choices.unknown_kind, Some("failed"), "{choices:?}");
     assert!(
         choices
             .unknown_because
             .as_deref()
-            .is_some_and(|why| why.contains("Claude Code")),
+            .is_some_and(|why| why.contains("Codex")),
         "{choices:?}"
     );
 }

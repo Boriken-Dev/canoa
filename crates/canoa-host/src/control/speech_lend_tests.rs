@@ -963,18 +963,35 @@ const STAND_IN_ACCOUNTS: [(&str, &str, &str, &str); 4] = [
     ("other", "codex", "codex-api-key", ""),
 ];
 
+/// The accounts of one provider that makes both a key and a login (Codex's), and one of a provider that makes neither: a key at its
+/// own address, one moved to a gateway, a login, and an Anthropic key.
+const LOGIN_BESIDE_KEY_ACCOUNTS: [(&str, &str, &str, &str); 4] = [
+    ("plain", "codex", "codex-api-key", ""),
+    (
+        "moved",
+        "codex",
+        "codex-api-key",
+        "settings = { openai_base_url = \"https://gw.example/v1\" }\n",
+    ),
+    ("login", "codex", "codex-chatgpt", ""),
+    ("other", "claude", "anthropic-api-key", ""),
+];
+
 /// A service no library of this build describes, for the accounts whose kind provides the standard `claude`'s keys do at its address.
 fn stand_in_services(url: &str) -> Services {
-    use canoa::speech::account::{AccountSpeechModel, AccountSpeechService};
-
-    let mut service = AccountSpeechService::new(
-        "standin",
-        "Stand-in",
+    stand_in_services_of(
         coqui_acp_api::standard::ANTHROPIC_API,
         "https://api.anthropic.com",
         url,
-        "token",
-    );
+    )
+}
+
+/// The same service for the accounts whose kind provides `standard` at `address`.
+fn stand_in_services_of(standard: &str, address: &str, url: &str) -> Services {
+    use canoa::speech::account::{AccountSpeechModel, AccountSpeechService};
+
+    let mut service =
+        AccountSpeechService::new("standin", "Stand-in", standard, address, url, "token");
     service.summary = "Speech to text by the stand-in.".to_owned();
     service.location = "The audio goes to the stand-in.".to_owned();
     service.models = vec![
@@ -986,9 +1003,11 @@ fn stand_in_services(url: &str) -> Services {
 
 #[test]
 fn an_account_whose_kind_a_description_names_is_offered_and_one_whose_kind_it_does_not_is_not() {
-    let home = home("described", &STAND_IN_ACCOUNTS, None, "");
+    let home = home("described", &LOGIN_BESIDE_KEY_ACCOUNTS, None, "");
     let files = files(&home);
-    let lend = Lend::from(&home.layers, &home.root, None).with_services(stand_in_services(
+    let lend = Lend::from(&home.layers, &home.root, None).with_services(stand_in_services_of(
+        coqui_acp_api::standard::OPENAI_API,
+        "https://api.openai.com/v1",
         "http://127.0.0.1:9/v1/audio/transcriptions",
     ));
     let rows = offers(&files, &lend);
@@ -1302,15 +1321,15 @@ fn a_voice_offer_for_an_account_speaks_through_a_loopback_endpoint_with_its_stor
 fn an_account_that_cannot_speak_through_a_service_is_told_so_in_words_of_speaking() {
     use canoa::speech::output::account::AccountSpeechOutputService;
 
-    let home = home("say-account-words", &STAND_IN_ACCOUNTS, None, "");
+    let home = home("say-account-words", &LOGIN_BESIDE_KEY_ACCOUNTS, None, "");
     let lend = Lend::from(&home.layers, &home.root, None);
     lend.with_output_services(OutputServices::from_services(vec![
         AccountSpeechOutputService::new(
             "standin",
             "Stand-in",
-            coqui_acp_api::standard::ANTHROPIC_API,
-            "https://api.anthropic.com",
-            "https://api.anthropic.com/v1/audio/speech",
+            coqui_acp_api::standard::OPENAI_API,
+            "https://api.openai.com/v1",
+            "https://api.openai.com/v1/audio/speech",
             "token",
             "speech_say_endpoint",
         ),

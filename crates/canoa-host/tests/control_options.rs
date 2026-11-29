@@ -50,6 +50,41 @@ fn call(link: &Link, id: u64, method: &str, params: &Value) -> Result<Value, Val
     }
 }
 
+/// A loopback address that answers every request with `body`, which an account's `base_url` names so no test asks Anthropic.
+fn answering(body: &'static str) -> std::net::SocketAddr {
+    let provider = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = provider.local_addr().expect("its address");
+    std::thread::spawn(move || {
+        for stream in provider.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut head = [0_u8; 2048];
+            let _ = std::io::Read::read(&mut stream, &mut head);
+            let _ = std::io::Write::write_all(
+                &mut stream,
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    address
+}
+
+/// Gives the account `work` of the host's canoa.cfg the address `address` as its `base_url`.
+fn point_work_at(host: &Hosted, address: std::net::SocketAddr) {
+    let file = host.scratch.0.join("canoa.cfg");
+    let mut text = std::fs::read_to_string(&file).expect("canoa.cfg");
+    let at = text.find("[host.accounts.work]").expect("the account");
+    let end = at + text[at..].find('\n').expect("a line") + 1;
+    text.insert_str(
+        end,
+        &format!("settings = {{ base_url = \"http://{address}\" }}\n"),
+    );
+    std::fs::write(&file, text).expect("written");
+}
+
 fn model_ids(answer: &Value) -> Vec<&str> {
     answer["models"]
         .as_array()
@@ -86,7 +121,7 @@ fn an_entry_is_asked_as_an_account_it_offers_and_not_as_one_it_does_not_have() {
     let link = host.local.open("@control").expect("a link");
     let secret = host.local.link_secret().expect("the host minted a secret");
     let app = App::new(&secret[..]);
-    let params = json!({"name": "work", "provider": "claude_accounts", "method": "api-key"});
+    let params = json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"});
     let line = json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add", "params": params});
     send(&link, &line);
     let typed = Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]);
@@ -103,6 +138,10 @@ fn an_entry_is_asked_as_an_account_it_offers_and_not_as_one_it_does_not_have() {
             break;
         }
     }
+    point_work_at(
+        &host,
+        answering(r#"{"data":[{"id":"standin-small","display_name":"Small"}]}"#),
+    );
     call(
         &link,
         2,
@@ -140,7 +179,7 @@ fn an_account_with_no_session_is_read_on_demand_and_a_name_the_host_lacks_is_ref
     send(
         &link,
         &json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add",
-            "params": {"name": "work", "provider": "claude_accounts", "method": "api-key"}}),
+            "params": {"name": "work", "provider": "anthropic_accounts", "method": "api-key"}}),
     );
     let typed = Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]);
     loop {
@@ -158,29 +197,7 @@ fn an_account_with_no_session_is_read_on_demand_and_a_name_the_host_lacks_is_ref
     let listed = call(&link, 2, "accounts/list", &json!({})).expect("listed");
     let id = listed["accounts"][0]["id"].clone();
     // The key is read from the address its account names, so a loopback stand-in answers in place of the provider.
-    let provider = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    let address = provider.local_addr().expect("its address");
-    std::thread::spawn(move || {
-        for stream in provider.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut head = [0_u8; 2048];
-            let _ = std::io::Read::read(&mut stream, &mut head);
-            let _ = std::io::Write::write_all(
-                &mut stream,
-                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
-            );
-        }
-    });
-    let file = host.scratch.0.join("canoa.cfg");
-    let text = std::fs::read_to_string(&file).expect("canoa.cfg");
-    let at = text.find("[host.accounts.work]").expect("the account");
-    let end = at + text[at..].find('\n').expect("a line") + 1;
-    let mut text = text;
-    text.insert_str(
-        end,
-        &format!("settings = {{ base_url = \"http://{address}\" }}\n"),
-    );
-    std::fs::write(&file, text).expect("written");
+    point_work_at(&host, answering("{}"));
     let read = call(&link, 3, "usage/read", &json!({"account": "work"})).expect("read");
     assert_eq!(read["account"]["account"], id, "{read}");
     assert!(read["account"]["supported"].is_boolean(), "{read}");
