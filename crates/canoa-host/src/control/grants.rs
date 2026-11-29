@@ -122,7 +122,8 @@ pub enum Grant {
     /// `secrets/providers`, `secrets/list`, `secrets/reveal`, `secrets/forget`, `secrets/set` and `secrets/unlock`: the list of the secrets this
     /// host holds (where each is kept, its name, how long it has left), showing the value of one on request, forgetting one, setting one
     /// by a form sealed to the key that asked and unlocking a vault that is locked, by a password typed into such a form. A secret is whatever an agent may be given a handle to use, so this is as much as access to
-    /// them. A key never holds it unless canoa.cfg gives it; the application in this process does.
+    /// them. The `canoa-secrets` library answers them as a `connection_layer`, which asks for this grant, so no route of the dispatch table
+    /// names it. A key never holds it unless canoa.cfg gives it; the application in this process does.
     Secrets,
     /// `notify/subscribe`, `notify/attended`, `notify/notifiers`, `notify/events`, `notify/test` and `notify/keep`: the window of this
     /// host asks to be shown the notices of the `desktop` notifier and says which session the person is looking at, and reads, tests
@@ -290,7 +291,7 @@ pub(super) const GRANT_SPECS: [GrantSpec; 31] = [
     GrantSpec {
         grant: Grant::Secrets,
         name: "secrets",
-        control: true,
+        control: false,
     },
     GrantSpec {
         grant: Grant::Notify,

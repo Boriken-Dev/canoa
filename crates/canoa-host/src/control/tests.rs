@@ -1047,8 +1047,6 @@ fn conditional_and_link_only_routes_check_their_grants() {
         "accounts/add",
         "accounts/login",
         "host/pair",
-        "secrets/set",
-        "secrets/unlock",
         "terminal/open",
     ] {
         assert_eq!(
