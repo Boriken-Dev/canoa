@@ -39,7 +39,7 @@ impl<'a, C: Channel + ?Sized> Observing<'a, C> {
         };
         let answer = contains(b"outcome");
         let servers = envs.serves && contains(b"mcpServers");
-        if !(answer || servers) && !message.contains(&b'\\') {
+        if !(answer || servers || message.contains(&b'\\')) {
             return;
         }
         let Ok(value) = serde_json::from_slice::<Value>(message) else {
