@@ -1,0 +1,26 @@
+[package]
+name = "canoa-anthropic"
+description = "Anthropic for Canoa: the account kind of an Anthropic API key, which provides the Anthropic Messages API to every program that takes it, lists the key's models and reports its rate limits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["agent", "anthropic", "canoa"]
+categories = ["development-tools"]
+exclude = [".*", "*.local.*"]
+# Canoa itself is not published yet.
+publish = false
+
+[dependencies]
+canoa = { workspace = true, features = ["api-gateway"] }
+coqui-acp-api = { workspace = true, features = ["reader"] }
+
+[dev-dependencies]
+coqui-acp-harness.workspace = true
+guatiao-serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

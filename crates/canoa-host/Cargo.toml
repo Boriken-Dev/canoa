@@ -58,6 +58,7 @@ canoa-claude.workspace = true
 canoa-codex.workspace = true
 canoa-foundry.workspace = true
 canoa-git-bash.workspace = true
+canoa-anthropic.workspace = true
 canoa-litellm.workspace = true
 canoa-mail.workspace = true
 canoa-microsoft-mail.workspace = true

@@ -6,6 +6,7 @@
 
 extern crate alloc;
 
+mod accounts;
 mod behaviour;
 mod delivery;
 mod rules;
@@ -174,7 +175,7 @@ coqui_acp_api::guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [
         acp::ClaudeProvider,
-        acp::ClaudeAccounts,
+        accounts::ClaudeAccounts,
         ClaudeVendor,
         ClaudeStore,
         ClaudeReleases

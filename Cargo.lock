@@ -1189,6 +1189,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "canoa-anthropic"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "coqui-acp-harness",
+ "guatiao-serde",
+ "serde_json",
+]
+
+[[package]]
 name = "canoa-antigravity"
 version = "0.0.0-alpha.0"
 dependencies = [
@@ -1328,6 +1339,7 @@ dependencies = [
  "cabuya",
  "canoa",
  "canoa-agentic-host",
+ "canoa-anthropic",
  "canoa-antigravity",
  "canoa-bitwarden",
  "canoa-candle",

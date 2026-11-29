@@ -21,9 +21,10 @@ pub struct ClaudeRecipe;
 pub struct ClaudeStore;   // the `program_store` provider `claude_store` over it (`canoa::store_provider!`), offered by `library`
 impl canoa::store::recipe::Recipe for ClaudeRecipe { /* every required method */ }
 
-pub use coqui_acp_claude as acp;   // the provider crate, whole: `acp::ClaudeProvider` is the `acp_harness` provider and `acp::ClaudeAccounts` the `account_provider`, never redefined here
+pub use coqui_acp_claude as acp;   // the provider crate, whole: `acp::ClaudeProvider` is the `acp_harness` provider and `acp::ClaudeAccounts` is the program's account provider
 ```
 
+- The `account_provider` it offers is `claude_accounts`, `acp::ClaudeAccounts` offering only the program's own logins: `claude-login`, `claude-console` and `claude-oauth-token` (and the automatic `local` account). It does not offer, sign in, renew, watch or read the usage of an Anthropic API key (`anthropic-api-key`, which `canoa-anthropic` makes) or a gateway's bearer token (`anthropic-auth-token`, an `api-gateway` account that speaks `anthropic-api`): the harness still applies both, so an account of either runs on Claude Code.
 - `PRESET`: how the host starts Claude Code when `canoa.cfg` does not name it: run in process as the `claude` harness.
 - `ACCESS`: how an access setting (sandbox, network, approvals) is said in Claude Code's own words, under the AOS harness id `claude-code`; `canoa-host` finds it by that id (`bundled.rs`) to say what became of each setting.
 - `ClaudeRecipe`: Claude Code's Store recipe: one binary per platform from the publisher's release bucket; channels `latest` and `stable`. It holds no URL, version or digest: the releases are the catalog of its scope (`claude`), which `ClaudeReleases` (a `catalog_source`, id `claude_releases`, default label `anthropic`) reads from the publisher's channel files and each version's manifest, after the manifest's detached signature verifies with Anthropic's release key (`KEY`, `keys/claude-code.asc`, fingerprint `FINGERPRINT`); a signature that fails, or is by a key an entry's `keys` do not name, refuses the whole catalog. `catalog_of(origin, channels, manifests)` and `verified(manifest, signature, demanded)` are what the source does, for a test.

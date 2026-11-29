@@ -202,6 +202,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: Some(canoa_foundry::run_helper),
     },
     Included {
+        name: canoa_anthropic::LIBRARY,
+        library: canoa_anthropic::library,
+        helper: None,
+    },
+    Included {
         name: canoa_litellm::LIBRARY,
         library: canoa_litellm::library,
         helper: None,
