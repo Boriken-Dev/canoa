@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../desktop/control_client.dart' show hostWords;
 import '../roles/roles_section.dart';
+import '../l10n/app_text.dart';
+import '../settings/network_routes.dart';
 import '../settings/settings_row.dart';
 import '../shell/confirm_remove.dart';
 import '../sources/source_icons.dart';
@@ -18,9 +21,12 @@ import 'usage_view.dart';
 /// it, and what the sessions on it last heard of its allowances), with Add account, sign in again, which entries offer it, and
 /// Remove. Management is the host's of this computer: a client on the network only picks among what an entry offers.
 class AccountsSection extends StatefulWidget {
-  const AccountsSection({super.key, required this.controller});
+  const AccountsSection({super.key, required this.controller, this.routes});
 
   final AccountsController controller;
+
+  /// The host's network routes, which an account may be given one of for its own requests; null where there is no host to ask.
+  final NetworkRoutes? routes;
 
   @override
   State<AccountsSection> createState() => _AccountsSectionState();
@@ -101,6 +107,25 @@ class _AccountsSectionState extends State<AccountsSection> {
       if (sure != true) return;
     }
     await _accounts.setOffered(account, entry, offered: offering);
+  }
+
+  Future<void> _route(AccountInfo account) async {
+    final routes = widget.routes;
+    if (routes == null) return;
+    if (!routes.loaded) await routes.refresh();
+    if (!mounted) return;
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (_) => AccountRouteDialog(account: account.name, current: account.route, routes: routes),
+    );
+    if (picked == null || !mounted) return;
+    try {
+      await routes.setAccountRoute(account.name, picked.isEmpty ? null : picked);
+      await _accounts.refresh();
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(hostWords(error), key: const Key('account-route-problem'))));
+    }
   }
 
   Future<void> _remove(AccountInfo account) async {
@@ -203,6 +228,7 @@ class _AccountsSectionState extends State<AccountsSection> {
       ?kind?.modelEndpoint,
       account.statusLabel,
       if (held != null) 'held by "$held"',
+      if (account.route != null) AppText.of(context)('network.account_route_note', {'name': account.route!}),
     ].join(' · ');
     final entries = _accounts.entriesFor(account);
     final logins = [
@@ -308,6 +334,7 @@ class _AccountsSectionState extends State<AccountsSection> {
                   tooltip: 'More',
                   onSelected: (value) {
                     if (value == 'remove') unawaited(_remove(account));
+                    if (value == 'route') unawaited(_route(account));
                     if (value.startsWith('login:')) {
                       unawaited(
                         _again(
@@ -352,6 +379,12 @@ class _AccountsSectionState extends State<AccountsSection> {
                         ),
                       const PopupMenuDivider(),
                     ],
+                    if (widget.routes != null)
+                      PopupMenuItem(
+                        key: Key('account-route ${account.name}'),
+                        value: 'route',
+                        child: Text(AppText.of(context)('network.account_route_menu')),
+                      ),
                     PopupMenuItem(
                       key: Key('account-remove ${account.name}'),
                       value: 'remove',

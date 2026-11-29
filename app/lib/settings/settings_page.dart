@@ -255,7 +255,7 @@ class SettingsPageState extends State<SettingsPage> {
     ),
     'mcp': (ready: true, build: () => McpSection(controller: controller, agents: widget.profileAgents, onLoadout: widget.onLoadout)),
     'permissions': (ready: true, build: () => PermissionsSection(controller: controller, rules: widget.rules, sources: widget.profileAgents)),
-    'accounts': (ready: widget.accounts != null, build: () => AccountsSection(controller: widget.accounts!)),
+    'accounts': (ready: widget.accounts != null, build: () => AccountsSection(controller: widget.accounts!, routes: widget.networkRoutes)),
     'shells': (ready: widget.shells != null, build: () => ShellsSection(key: const Key('settings-shells'), settings: widget.shells!)),
     'schedules': (ready: widget.schedules != null, build: () => SchedulesSection(key: const Key('settings-schedules'), tasks: widget.schedules!, folders: widget.scheduleFolders)),
     'usage': (ready: !widget.usageSection, build: () => UsageWarning(controller: controller)),

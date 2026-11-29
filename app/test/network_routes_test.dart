@@ -4,11 +4,16 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'package:canoa/accounts/accounts_controller.dart';
+import 'package:canoa/accounts/accounts_section.dart';
+import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
+import 'package:canoa/profile/profile_items.dart';
 import 'package:canoa/settings/network_routes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/fake_accounts.dart';
 import 'fixtures/settings_fixture.dart';
 
 /// A host with the two routes every host has, one the person made, and the manual provider to make more.
@@ -18,6 +23,7 @@ final class ScriptedRoutes {
   String? refuse;
   final calls = <(String, Map<String, Object?>)>[];
   String defaultRoute = 'system';
+  final accountRoutes = <String, String>{};
   final made = <String, Map<String, Object?>>{
     'corp': {'https_proxy': 'proxy.corp:8080'},
   };
@@ -68,6 +74,14 @@ final class ScriptedRoutes {
       case 'routes/remove':
         made.remove('${params['name']}');
         return {'removed': true, 'restart': true};
+      case 'accounts/set_route':
+        final route = params['route'];
+        if (route == null) {
+          accountRoutes.remove(params['account']);
+        } else {
+          accountRoutes['${params['account']}'] = '$route';
+        }
+        return {'account': params['account'], 'route': route, 'restart': true};
       case 'routes/test':
         return {'ok': true, 'url': 'https://tools.example/', 'via': ['http://proxy.corp:8080'], 'direct': false, 'millis': 12};
     }
@@ -148,5 +162,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.called('routes/remove').single, {'name': 'corp'});
     expect(find.byKey(const Key('route corp')), findsNothing);
+  });
+
+  testWidgets('an account is given a route from its menu, and taken back to the host\'s', (tester) async {
+    final host = ScriptedRoutes();
+    final routes = NetworkRoutes(host.call);
+    await routes.refresh();
+    final accountsHost = FakeAccountsHost(accounts: [account('work')]);
+    final controller = AccountsController(host: accountsHost, config: () => const CanoaConfig(), change: (edit) async {});
+    tester.view.physicalSize = const Size(900, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: AccountsSection(controller: controller, routes: routes)))));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('account-menu work')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-route work')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('account-route-dialog')), findsOneWidget);
+    expect(find.text('Use the default (system)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('account-route-pick corp')));
+    await tester.pumpAndSettle();
+    expect(host.called('accounts/set_route').single, {'account': 'work', 'route': 'corp'});
+    expect(host.accountRoutes, {'work': 'corp'});
+
+    // Taken back: the empty pick says the host's own.
+    await tester.tap(find.byKey(const Key('account-menu work')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-route work')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-route-pick default')));
+    await tester.pumpAndSettle();
+    expect(host.called('accounts/set_route').last, {'account': 'work', 'route': null});
+    expect(host.accountRoutes, isEmpty);
+  });
+
+  test('a profile\'s route pick offers the host\'s routes by name, the host\'s own marked', () {
+    final choices = NetworkRouteChoices();
+    expect(choices.choices, isEmpty, reason: 'nothing asked yet');
+    choices.adopt({
+      'routes': [
+        {'name': 'system', 'title': 'System', 'default': true},
+        {'name': 'corp', 'title': 'Manual proxy', 'default': false},
+      ],
+    });
+    expect([for (final each in choices.choices) each.value], ['system', 'corp']);
+    expect(choices.choices.first.detail, 'System · the host\'s route');
+    choices.failed();
+    expect(choices.choices, isEmpty);
   });
 }

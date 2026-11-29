@@ -390,6 +390,7 @@ AccountInfo account(
   String? via,
   String? note,
   List<String> warnings = const [],
+  String? route,
 }) {
   final maker = provider != null;
   return AccountInfo.parse({
@@ -404,6 +405,7 @@ AccountInfo account(
     if (automatic) 'automatic': true,
     'via': ?via,
     'note': ?note,
+    'route': ?route,
     if (warnings.isNotEmpty) 'warnings': warnings,
   })!;
 }

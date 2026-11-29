@@ -138,6 +138,20 @@ class NetworkRoutes extends ChangeNotifier {
     await refresh();
   }
 
+  /// Makes the requests of the account [account] leave by [route], or by the host's own when it is null.
+  Future<void> setAccountRoute(String account, String? route) async {
+    await _call('accounts/set_route', {'account': account, 'route': route});
+    await refresh();
+  }
+
+  /// The route the host leaves by, which an account with none follows; null before the host has answered.
+  String? get defaultRoute {
+    for (final route in routes) {
+      if (route.isDefault) return route.name;
+    }
+    return null;
+  }
+
   /// How the route reaches [url]: the host's answer.
   Future<Map<String, Object?>> test(String name, String? url) async =>
       _map(await _call('routes/test', {'name': name, if (url != null && url.isNotEmpty) 'url': url}));
@@ -427,6 +441,43 @@ class _RouteDialogState extends State<RouteDialog> {
         TextButton(key: const Key('route-cancel'), onPressed: () => Navigator.pop(context), child: Text(text('common.cancel'))),
         FilledButton(key: const Key('route-save'), onPressed: _saving ? null : () => unawaited(_save()), child: Text(text('common.save'))),
       ],
+    );
+  }
+}
+
+/// Picks the route an account's own requests leave by: the host's, or one of its routes. Pops the name, the empty text for the host's,
+/// and null when the person leaves it as it is.
+class AccountRouteDialog extends StatelessWidget {
+  const AccountRouteDialog({super.key, required this.account, required this.current, required this.routes});
+
+  final String account;
+  final String? current;
+  final NetworkRoutes routes;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = AppText.of(context);
+    Widget row(String keyName, String title, String? detail, bool chosen, String value) => ListTile(
+      key: Key('account-route-pick $keyName'),
+      title: Text(title),
+      subtitle: detail == null ? null : Text(detail),
+      trailing: chosen ? const Icon(Icons.check, size: 20) : null,
+      onTap: () => Navigator.of(context).pop(value),
+    );
+    return AlertDialog(
+      key: const Key('account-route-dialog'),
+      title: Text(text('network.account_route_title', {'name': account})),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(text('network.account_route_help'))),
+            row('default', text('network.account_route_default', {'name': routes.defaultRoute ?? 'system'}), null, current == null, ''),
+            for (final route in routes.routes) row(route.name, route.name, route.title, current == route.name, route.name),
+          ]),
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(text('common.cancel')))],
     );
   }
 }

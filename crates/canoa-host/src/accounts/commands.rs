@@ -232,6 +232,8 @@ pub(crate) struct Row {
     /// Why the provider could not say whether the login of the automatic `local` account is there, which is listed all the same;
     /// `None` for any other account and for a login that is.
     pub(crate) note: Option<String>,
+    /// The network route the account's own requests leave by; `None` for the host's.
+    pub(crate) route: Option<String>,
 }
 
 impl Row {
@@ -241,6 +243,7 @@ impl Row {
             "id": self.id, "state": self.state, "revision": self.revision, "expires_at": self.expires_at,
             "types": self.types, "fits": self.fits, "automatic": self.automatic,
             "warnings": self.warnings, "disabled": self.disabled, "via": self.via, "note": self.note,
+            "route": self.route,
         })
     }
 }
@@ -324,6 +327,7 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                 disabled: disabled.flatten(),
                 via: None,
                 note: None,
+                route: account.route.clone(),
             }
         })
         .collect();
@@ -350,6 +354,7 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
             note,
             warnings: Vec::new(),
             disabled: None,
+            route: None,
         });
     }
     rows
