@@ -41,6 +41,7 @@ fn every_account_provider_is_listed_once_an_agents_own_with_its_agent_and_a_make
         assert_eq!(row.harness.as_deref(), harness, "{id}");
     }
     for maker in [
+        "anthropic_accounts",
         "litellm_accounts",
         "foundry_accounts",
         "api_gateway_accounts",
@@ -93,6 +94,53 @@ fn an_account_is_found_by_its_kind_in_the_provider_that_makes_it() {
     assert_eq!(made.provider, "litellm_accounts");
     assert_eq!(made.harness, None);
     assert!(catalogs.made("no-such-kind").is_none());
+}
+
+#[test]
+fn an_anthropic_key_is_made_by_canoa_anthropic_and_claude_keeps_only_its_own_logins() {
+    let config = config("");
+    let catalogs = Catalogs::new(&config);
+    let (made, _) = catalogs.made("anthropic-api-key").expect("the key kind");
+    assert_eq!(made.provider, "anthropic_accounts");
+    assert_eq!(made.harness, None, "the maker of a key belongs to no agent");
+    let listed = providers::all(&config);
+    let claude = listed
+        .iter()
+        .find(|each| each.id == "claude_accounts")
+        .expect("claude");
+    let kinds: Vec<&str> = claude
+        .offer
+        .kinds
+        .iter()
+        .map(|kind| kind.id.as_str())
+        .collect();
+    assert!(kinds.contains(&"claude-login"), "{kinds:?}");
+    assert!(
+        kinds
+            .iter()
+            .all(|kind| *kind != "anthropic-api-key" && *kind != "anthropic-auth-token"),
+        "Claude's provider offers no key kind: {kinds:?}"
+    );
+    assert!(
+        claude
+            .offer
+            .logins
+            .iter()
+            .all(|login| login.id != "api-key" && login.id != "auth-token"),
+        "and no way to sign in to one"
+    );
+}
+
+#[test]
+fn an_anthropic_key_account_provides_the_anthropic_api_to_claude_and_not_to_codex() {
+    let config = config("");
+    let catalogs = Catalogs::new(&config);
+    let account = account("anthropic-api-key", None);
+    let info = catalogs.kind(&account).expect("its kind");
+    assert_eq!(info.provides, ["anthropic-api"]);
+    let fits = fitting(&catalogs, &account, &info);
+    assert!(fits.iter().any(|each| each == "claude"), "{fits:?}");
+    assert!(fits.iter().all(|each| each != "codex"), "{fits:?}");
 }
 
 #[test]

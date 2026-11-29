@@ -312,7 +312,7 @@ fn an_account_is_added_by_a_key_asked_sealed_and_the_key_is_kept_nowhere_in_the_
         &link,
         1,
         "accounts/add",
-        &json!({"name": "work", "provider": "claude_accounts", "method": "api-key"}),
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
         &Typed::Fills(&[("api_key", KEY)]),
     );
     let added = added.expect("the account is added");
@@ -416,7 +416,7 @@ fn a_declined_form_and_an_answer_bound_to_another_secret_make_no_account() {
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let mut app = app_of(&host);
-    let params = json!({"name": "work", "provider": "claude_accounts", "method": "api-key"});
+    let params = json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"});
     let (_, declined) = app.drive(&link, 1, "accounts/add", &params, &Typed::Declines);
     let declined = declined.expect_err("declined");
     assert_eq!(declined["code"], -32002, "{declined}");
@@ -483,7 +483,7 @@ fn the_login_each_harness_has_is_listed_as_its_local_account_and_cannot_be_remov
         &link,
         1,
         "accounts/add",
-        &json!({"name": "work", "provider": "claude_accounts", "method": "api-key"}),
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
         &Typed::Fills(&[("api_key", KEY)]),
     );
     added.expect("the account is added");
@@ -599,7 +599,7 @@ fn an_entry_is_offered_the_accounts_the_person_picks_and_the_host_says_it_must_s
         &link,
         1,
         "accounts/add",
-        &json!({"name": "work", "provider": "claude_accounts", "method": "api-key"}),
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
         &Typed::Fills(&[("api_key", KEY)]),
     );
     added.expect("the account is added");
@@ -733,7 +733,7 @@ fn the_hosts_pool_of_a_standard_is_listed_once_two_accounts_hold_it() {
         &link,
         3,
         "accounts/add",
-        &json!({"name": "one", "provider": "claude_accounts", "method": "api-key"}),
+        &json!({"name": "one", "provider": "anthropic_accounts", "method": "api-key"}),
         &Typed::Fills(&[("api_key", KEY)]),
     );
     added.expect("a key account");
@@ -751,7 +751,7 @@ fn the_hosts_pool_of_a_standard_is_listed_once_two_accounts_hold_it() {
         &link,
         6,
         "accounts/add",
-        &json!({"name": "two", "provider": "claude_accounts", "method": "api-key"}),
+        &json!({"name": "two", "provider": "anthropic_accounts", "method": "api-key"}),
         &Typed::Fills(&[("api_key", KEY)]),
     );
     added.expect("a second key account");
@@ -785,7 +785,7 @@ fn a_pool_is_made_edited_and_removed_over_the_link_and_an_entry_offers_it() {
             &link,
             1,
             "accounts/add",
-            &json!({"name": name, "provider": "claude_accounts", "method": "api-key"}),
+            &json!({"name": name, "provider": "anthropic_accounts", "method": "api-key"}),
             &Typed::Fills(&[("api_key", KEY)]),
         );
         added.expect("a key account");
@@ -997,7 +997,7 @@ fn the_next_turn_of_a_pool_session_is_asked_of_the_host_and_a_single_account_is_
             &link,
             1,
             "accounts/add",
-            &json!({"name": name, "provider": "claude_accounts", "method": "api-key"}),
+            &json!({"name": name, "provider": "anthropic_accounts", "method": "api-key"}),
             &Typed::Fills(&[("api_key", KEY)]),
         );
         added.expect("a key account");
@@ -1135,7 +1135,7 @@ fn an_account_says_what_it_provides_an_entry_what_it_accepts_and_an_offer_follow
         &link,
         1,
         "accounts/add",
-        &json!({"name": "work", "provider": "claude_accounts", "method": "api-key"}),
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
         &Typed::Fills(&[("api_key", KEY)]),
     );
     added.expect("the account is added");
@@ -1237,7 +1237,7 @@ fn a_pi_provider_key_is_added_over_the_link_and_lands_in_the_pool_of_the_api_its
         &link,
         2,
         "accounts/add",
-        &json!({"name": "one", "provider": "claude_accounts", "method": "api-key"}),
+        &json!({"name": "one", "provider": "anthropic_accounts", "method": "api-key"}),
         &Typed::Fills(&[("api_key", KEY)]),
     );
     one.expect("an Anthropic key account");

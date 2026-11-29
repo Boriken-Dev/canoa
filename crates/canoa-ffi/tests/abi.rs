@@ -501,7 +501,7 @@ fn accounts_are_listed_and_a_sign_in_that_needs_a_typed_secret_is_refused_as_a_j
     // The application has no way to hand a secret in sealed yet, so a method that asks for one is refused, and no
     // credential is taken from anywhere else.
     let added = to_end(start(&json!({
-        "args": ["accounts", "add", "second", "--provider", "claude_accounts", "--method", "api-key", "--format", "json",
+        "args": ["accounts", "add", "second", "--provider", "anthropic_accounts", "--method", "api-key", "--format", "json",
             "--until-stdin-closes", "--config", config],
         "home": home,
     })));

@@ -1017,7 +1017,7 @@ fn the_method_is_named_from_the_providers_list() {
     assert_eq!(added.status.code(), Some(2));
     let err = text(&added.stderr);
     assert!(
-        err.contains("subscription") && err.contains("api-key"),
+        err.contains("subscription") && !err.contains("api-key"),
         "{err}"
     );
 }

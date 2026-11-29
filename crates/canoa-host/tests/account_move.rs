@@ -49,7 +49,7 @@ fn add(scratch: &Scratch, name: &str, method: &str, input: &str) {
             "add",
             name,
             "--provider",
-            "claude_accounts",
+            "anthropic_accounts",
             "--method",
             method,
         ],
