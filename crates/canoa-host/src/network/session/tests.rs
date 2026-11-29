@@ -269,19 +269,16 @@ fn routes(
     settings: Vec<(&'static str, NetworkSettings)>,
 ) -> impl Fn(Option<&str>) -> Result<Resolved, String> {
     move |name| match name {
-        None => Ok(Resolved {
-            network: Network::current(),
-            settings: NetworkSettings::default(),
-        }),
+        None => Ok(Resolved::of(Network::current(), NetworkSettings::default())),
         Some(name) => {
             let (_, settings) = settings
                 .iter()
                 .find(|(held, _)| *held == name)
                 .ok_or_else(|| format!("route {name}: the host has no such route"))?;
-            Ok(Resolved {
-                network: Arc::new(Network::new(settings).map_err(|error| error.to_string())?),
-                settings: settings.clone(),
-            })
+            Ok(Resolved::of(
+                Arc::new(Network::new(settings).map_err(|error| error.to_string())?),
+                settings.clone(),
+            ))
         }
     }
 }

@@ -72,6 +72,8 @@ pub(crate) struct SessionNetwork {
     /// What the report says it is, with no secret in it.
     pub(crate) description: String,
     _keep: Keep,
+    /// The leases of the routes the session's networks come from, which end after the proxy that uses them.
+    _routes: Vec<super::routes::Hold>,
 }
 
 impl core::fmt::Debug for SessionNetwork {
@@ -93,11 +95,30 @@ enum Keep {
 pub(crate) struct Resolved {
     pub(crate) network: Arc<Network>,
     pub(crate) settings: NetworkSettings,
+    /// Whether the route's lease is this session's own, so a proxy made over it is not shared with another session.
+    pub(crate) per_session: bool,
+    /// What keeps the route's lease open: the session holds it until it ends.
+    pub(crate) hold: Option<super::routes::Hold>,
+}
+
+impl Resolved {
+    /// A network with nothing to hold open and shared by every session.
+    pub(crate) fn of(network: Arc<Network>, settings: NetworkSettings) -> Self {
+        Self {
+            network,
+            settings,
+            per_session: false,
+            hold: None,
+        }
+    }
 }
 
 /// What opens the route a name says; `None` is the host's own. A route the host lacks, or one that does not open, is an error in
 /// words for the report.
 pub(crate) type Resolver<'a> = &'a dyn Fn(Option<&str>) -> Result<Resolved, String>;
+
+/// Numbers the sessions that start a network, so a lease that is a session's own has a scope of its own.
+static SESSIONS: AtomicU64 = AtomicU64::new(1);
 
 /// A rule the session has besides the profile's: the route of the account it runs on, for the addresses of that account's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,7 +181,10 @@ pub(crate) fn start(
     extra: &[Extra],
     services: &Services<'_>,
 ) -> Result<SessionNetwork, String> {
-    start_with(effect, extra, services, &super::routes::resolve)
+    let scope = format!("session:{}", SESSIONS.fetch_add(1, Ordering::Relaxed));
+    start_with(effect, extra, services, &|route| {
+        super::routes::resolve(route, &scope)
+    })
 }
 
 /// [`start`] over `resolve`, which a test makes its own.
@@ -169,6 +193,28 @@ pub(crate) fn start_with(
     extra: &[Extra],
     services: &Services<'_>,
     resolve: Resolver<'_>,
+) -> Result<SessionNetwork, String> {
+    let own = SESSIONS.fetch_add(1, Ordering::Relaxed);
+    let holds = core::cell::RefCell::new(Vec::new());
+    let per_session = core::cell::Cell::new(false);
+    let recorded = |route: Option<&str>| {
+        let mut resolved = resolve(route)?;
+        per_session.set(per_session.get() || resolved.per_session);
+        holds.borrow_mut().extend(resolved.hold.take());
+        Ok(resolved)
+    };
+    let mut made = start_over(effect, extra, services, &recorded, &per_session, own)?;
+    made._routes = holds.into_inner();
+    Ok(made)
+}
+
+fn start_over(
+    effect: &RouteEffect,
+    extra: &[Extra],
+    services: &Services<'_>,
+    resolve: Resolver<'_>,
+    per_session: &core::cell::Cell<bool>,
+    own: u64,
 ) -> Result<SessionNetwork, String> {
     let mut table: Vec<Chosen> = Vec::new();
     let patterned = effect
@@ -215,6 +261,7 @@ pub(crate) fn start_with(
                     network,
                     description: format!("with no proxy ({named})"),
                     _keep: Keep::Nothing,
+                    _routes: Vec::new(),
                 });
             }
             ProxyChoice::Proxy(_) | ProxyChoice::Each { .. } => {
@@ -223,6 +270,7 @@ pub(crate) fn start_with(
                     network,
                     description: format!("through the proxy of {named}"),
                     _keep: Keep::Nothing,
+                    _routes: Vec::new(),
                 });
             }
             _ => {}
@@ -239,6 +287,7 @@ pub(crate) fn start_with(
     middleman(
         registry(),
         (effect, extra, general),
+        per_session.get().then_some(own),
         &how,
         services,
         (network, table),
@@ -258,6 +307,8 @@ struct ProxyKey {
     rules: Vec<(String, String)>,
     /// Which installation of the host's routes the proxy's networks come from.
     installed: u64,
+    /// The session that owns the proxy, when a route it uses is a session's own: such a proxy is not shared.
+    own: Option<u64>,
 }
 
 impl ProxyKey {
@@ -291,6 +342,7 @@ impl ProxyKey {
                 })
                 .collect(),
             installed: super::installed_generation(),
+            own: None,
         }
     }
 }
@@ -451,11 +503,13 @@ pub(crate) fn registry() -> &'static Arc<Registry> {
 fn middleman(
     registry: &Arc<Registry>,
     (effect, extra, general): (&RouteEffect, &[Extra], Option<&str>),
+    own: Option<u64>,
     how: &str,
     services: &Services<'_>,
     (network, table): (Arc<Network>, Vec<Chosen>),
 ) -> Result<SessionNetwork, String> {
-    let key = ProxyKey::of(effect, extra, general);
+    let mut key = ProxyKey::of(effect, extra, general);
+    key.own = own;
     // What its programs are given to trust is written first, so a session that cannot have it is refused before a proxy is made.
     let intercept = if effect.intercept.is_empty() {
         None
@@ -507,6 +561,7 @@ fn middleman(
         network: Arc::clone(&running.network),
         description: format!("through a proxy on {} {how}{ends}", running.proxy.addr),
         _keep: Keep::Proxy(lease),
+        _routes: Vec::new(),
     })
 }
 

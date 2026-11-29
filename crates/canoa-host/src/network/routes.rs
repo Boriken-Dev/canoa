@@ -1,9 +1,11 @@
 //! The routes of the host: how its own traffic, an account's and a session's programs' leave, each a provider of the `network_route`
 //! kind with settings the person wrote in `[network.routes]`.
 //!
-//! The host opens a route's lease once for every user whose route, settings and variables are equal and keeps it while the host runs
-//! (a route's settings changing replaces it; what was started with the old one keeps it). Nothing here names a route but the two every
-//! host has, `system` and `direct`.
+//! The host opens one lease for every user whose route, settings and variables are equal, as the provider's [`Sharing`] allows: a
+//! `Shared` lease serves them all and ends with the last (or `[network] idle_seconds` after it), and a `PerSession` one is a session's
+//! own and ends with it. The host's own route and the routes of accounts are held while the host's routes are installed (a route's
+//! settings changing replaces them; what was started with the old lease keeps it). Nothing here names a route but the two every host
+//! has, `system` and `direct`.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -12,11 +14,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use canoa::network::{Network, NetworkSettings};
-use canoa::network_route::{HostVariable, LeaseStatus, OpenRequest, RouteInfo, RouteLease};
+use canoa::network_route::{
+    HostVariable, LeaseStatus, OpenRequest, RouteInfo, RouteLease, Sharing,
+};
 use coqui_acp_api::guatiao::library::Object;
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -96,6 +100,10 @@ struct State {
     accounts: BTreeMap<String, String>,
     /// The same, by the account's name.
     account_names: BTreeMap<String, String>,
+    /// How long a shared lease no user holds is kept for the next user.
+    idle: Duration,
+    /// The leases of the host's own use and of its accounts: held as long as these routes are the host's.
+    pinned: Mutex<Vec<Arc<Held>>>,
 }
 
 /// An open lease and what is made from it.
@@ -104,6 +112,7 @@ struct Held {
     settings: NetworkSettings,
     status: LeaseStatus,
     provider: String,
+    sharing: Sharing,
     _lease: Object<dyn RouteLease>,
 }
 
@@ -111,8 +120,11 @@ struct Held {
 /// (`Network::install`, the session registry) is.
 static STATE: RwLock<Option<Arc<State>>> = RwLock::new(None);
 /// The open leases by pool key, shared by every caller of the process and cleared by each [`install`]; a lease is a
-/// running program or connection, so two lookups of one route must find one.
-static HELD: Mutex<Option<HashMap<String, Arc<Held>>>> = Mutex::new(None);
+/// running program or connection, so two lookups of one route must find one. A lease ends with its last holder, so the pool only
+/// looks at them.
+static HELD: Mutex<Option<HashMap<String, Weak<Held>>>> = Mutex::new(None);
+/// The shared leases nobody holds, kept for the idle time after the last holder let go.
+static KEPT: Mutex<Vec<Arc<Held>>> = Mutex::new(Vec::new());
 
 fn state() -> Option<Arc<State>> {
     STATE.read().unwrap_or_else(PoisonError::into_inner).clone()
@@ -184,12 +196,18 @@ fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailur
         .describe()
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
     let request = request_of(state, scope, &info, &settings);
-    let key = lease_key(&provider, &settings, &request.variables);
+    let mut key = lease_key(&provider, &settings, &request.variables);
+    // A lease that is a session's own is found only by that session.
+    if info.sharing == Sharing::PerSession {
+        key.push('\n');
+        key.push_str(scope);
+    }
     {
         let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
         let held = held.get_or_insert_with(HashMap::new);
-        if let Some(found) = held.get(&key) {
-            return Ok(Arc::clone(found));
+        held.retain(|_, each| each.strong_count() > 0);
+        if let Some(found) = held.get(&key).and_then(Weak::upgrade) {
+            return Ok(pinned(state, scope, found));
         }
         if state.max_leases.is_some_and(|max| held.len() >= max) {
             return Err(failure(
@@ -232,14 +250,70 @@ fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailur
         settings,
         status,
         provider,
+        sharing: info.sharing,
         _lease: lease,
     });
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-    Ok(Arc::clone(
-        held.get_or_insert_with(HashMap::new)
-            .entry(key)
-            .or_insert(made),
-    ))
+    let found = match held
+        .get_or_insert_with(HashMap::new)
+        .get(&key)
+        .and_then(Weak::upgrade)
+    {
+        // Another caller opened the same lease meanwhile: it is the one to share, and this one ends.
+        Some(found) => found,
+        None => {
+            held.get_or_insert_with(HashMap::new)
+                .insert(key, Arc::downgrade(&made));
+            made
+        }
+    };
+    drop(held);
+    Ok(pinned(state, scope, found))
+}
+
+/// `found`, kept by the installed routes when it is for the host or an account: those uses have no end of their own.
+fn pinned(state: &State, scope: &str, found: Arc<Held>) -> Arc<Held> {
+    if scope == "host" || scope.starts_with("account:") {
+        let mut pinned = state.pinned.lock().unwrap_or_else(PoisonError::into_inner);
+        if !pinned.iter().any(|each| Arc::ptr_eq(each, &found)) {
+            pinned.push(Arc::clone(&found));
+        }
+    }
+    found
+}
+
+/// A session's hold on the lease of a route: the lease ends with the last hold, or, for a shared one, once the host's idle time has
+/// passed after it.
+pub(crate) struct Hold {
+    held: Option<Arc<Held>>,
+    idle: Duration,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let Some(held) = self.held.take() else {
+            return;
+        };
+        if self.idle.is_zero() || held.sharing != Sharing::Shared {
+            return;
+        }
+        KEPT.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::clone(&held));
+        let idle = self.idle;
+        let spawned = std::thread::Builder::new()
+            .name("route-lease-idle".to_owned())
+            .spawn(move || {
+                std::thread::sleep(idle);
+                let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(at) = kept.iter().position(|each| Arc::ptr_eq(each, &held)) {
+                    kept.remove(at);
+                }
+            });
+        if spawned.is_err() {
+            KEPT.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        }
+    }
 }
 
 /// Makes `config`'s routes the host's: opens the default route and installs its network as the process's.
@@ -276,6 +350,8 @@ impl State {
             default: network.default_route().to_owned(),
             catalog: RouteCatalog::of(config),
             base_dir: config.network.base_dir.clone(),
+            idle: Duration::from_secs(network.idle_seconds.unwrap_or(0)),
+            pinned: Mutex::new(Vec::new()),
             open_seconds: network.open_seconds.unwrap_or(OPEN_SECONDS),
             max_leases: network.max_leases,
             accounts: config
@@ -307,25 +383,37 @@ pub(crate) fn network(route: Option<&str>) -> Result<Arc<Network>, RouteFailure>
     }
 }
 
-/// The route `route` opened for a session, or the host's when `None`, as a session's network is made from it.
+/// The route `route` opened for the session `scope` names, or the host's when `None`, as a session's network is made from it. The
+/// lease lasts as long as the [`Resolved`](super::session::Resolved) it is returned in.
 ///
 /// # Errors
 ///
 /// The host has no such route, or it does not open, in words for the session's report.
-pub(crate) fn resolve(route: Option<&str>) -> Result<super::session::Resolved, String> {
-    let host = || super::session::Resolved {
-        network: Network::current(),
-        settings: super::installed_settings(),
-    };
+pub(crate) fn resolve(
+    route: Option<&str>,
+    scope: &str,
+) -> Result<super::session::Resolved, String> {
     let Some(name) = route else {
-        return Ok(host());
+        return Ok(super::session::Resolved::of(
+            Network::current(),
+            super::installed_settings(),
+        ));
     };
     let state = state().ok_or_else(|| format!("route {name}: the host has no routes"))?;
-    let held = held(&state, name, "session").map_err(|error| error.to_string())?;
-    Ok(super::session::Resolved {
-        network: Arc::clone(&held.network),
-        settings: held.settings.clone(),
-    })
+    resolve_in(&state, name, scope)
+}
+
+/// [`resolve`] for the route `name` of `state`.
+fn resolve_in(state: &State, name: &str, scope: &str) -> Result<super::session::Resolved, String> {
+    let held = held(state, name, scope).map_err(|error| error.to_string())?;
+    let mut resolved =
+        super::session::Resolved::of(Arc::clone(&held.network), held.settings.clone());
+    resolved.per_session = held.sharing == Sharing::PerSession;
+    resolved.hold = Some(Hold {
+        held: Some(held),
+        idle: state.idle,
+    });
+    Ok(resolved)
 }
 
 /// The route the account called `name` names, when it names one.
@@ -373,9 +461,10 @@ pub(crate) fn standing(catalog: &RouteCatalog, config: &Config, name: &str) -> S
     };
     let problems = problems_of(catalog, config, &provider, &settings);
     let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-    let open: Vec<&Arc<Held>> = held
+    let open: Vec<Arc<Held>> = held
         .iter()
         .flat_map(HashMap::values)
+        .filter_map(Weak::upgrade)
         .filter(|each| each.provider == provider)
         .collect();
     Standing {

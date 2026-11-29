@@ -335,3 +335,145 @@ fn a_command_route_that_cannot_start_or_names_no_program_says_so() {
     );
     assert!(none.open(OpenRequest::new("host")).is_err());
 }
+
+/// A canoa.cfg with the route `name` made by the `command` provider over [`stand_in_command`], shared by sessions or each its own.
+fn program_route(name: &str, shared: bool) -> String {
+    let words = stand_in_command()["command"].to_string();
+    format!(
+        "[network.routes.{name}]\nprovider = \"command\"\nsettings = {{ command = {words}, shared = {shared} }}\n"
+    )
+}
+
+fn listens(address: &str) -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    use std::time::Duration;
+
+    let target: SocketAddr = address.parse().expect("an address");
+    TcpStream::connect_timeout(&target, Duration::from_millis(300)).is_ok()
+}
+
+/// Waits for the program at `address` to stop listening, or fails.
+fn ends(address: &str) {
+    let started = std::time::Instant::now();
+    while listens(address) {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the program still listens after its lease ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+fn address_of(held: &Held) -> String {
+    held.status.address.clone().expect("where it listens")
+}
+
+#[test]
+fn a_shared_route_is_one_program_for_every_session_and_ends_with_the_last() {
+    let dir = Dir::new("pooled");
+    let state = state(&dir, &program_route("pool", true));
+    let first = resolve_in(&state, "pool", "session:1").expect("opens");
+    let second = resolve_in(&state, "pool", "session:2").expect("opens");
+    assert!(Arc::ptr_eq(&first.network, &second.network));
+    assert!(!first.per_session && !second.per_session);
+    let address = address_of(&held(&state, "pool", "session:3").expect("found"));
+    assert!(listens(&address));
+    drop(first);
+    assert!(listens(&address), "a session still uses it");
+    drop(second);
+    ends(&address);
+}
+
+#[test]
+fn a_per_session_route_starts_a_program_for_each_session_and_ends_it_with_that_session() {
+    let dir = Dir::new("own");
+    let state = state(&dir, &program_route("own", false));
+    let first = resolve_in(&state, "own", "session:1").expect("opens");
+    let second = resolve_in(&state, "own", "session:2").expect("opens");
+    assert!(first.per_session && second.per_session);
+    assert!(!Arc::ptr_eq(&first.network, &second.network));
+    let one = address_of(&held(&state, "own", "session:1").expect("its own"));
+    let two = address_of(&held(&state, "own", "session:2").expect("its own"));
+    assert_ne!(one, two);
+    assert!(listens(&one) && listens(&two));
+    drop(first);
+    ends(&one);
+    assert!(listens(&two), "the other session's program is its own");
+    drop(second);
+    ends(&two);
+}
+
+#[test]
+fn a_shared_lease_is_kept_for_the_idle_time_after_its_last_session() {
+    let dir = Dir::new("idle");
+    let state = state(
+        &dir,
+        &format!(
+            "[network]\nidle_seconds = 2\n{}",
+            program_route("pool", true)
+        ),
+    );
+    let session = resolve_in(&state, "pool", "session:1").expect("opens");
+    let address = address_of(&held(&state, "pool", "session:1").expect("found"));
+    drop(session);
+    assert!(listens(&address), "kept for the next session");
+    let next = resolve_in(&state, "pool", "session:2").expect("the same lease");
+    assert_eq!(
+        address_of(&held(&state, "pool", "session:2").expect("found")),
+        address
+    );
+    drop(next);
+    ends(&address);
+}
+
+#[test]
+fn sessions_whose_profiles_name_the_same_route_share_a_proxy_and_a_per_session_route_is_theirs_alone()
+ {
+    use canoa::profile_item::{RouteEffect, RouteRule};
+
+    use crate::network::session::{Services, start_with};
+
+    let proxy_of = |session: &crate::network::session::SessionNetwork| {
+        session
+            .variables
+            .iter()
+            .find(|(name, _)| name == "HTTPS_PROXY")
+            .map(|(_, value)| value.clone())
+            .expect("a proxy")
+    };
+    let dir = Dir::new("sessions");
+    let state = state(
+        &dir,
+        &format!(
+            "{}{}",
+            program_route("pool", true),
+            program_route("own", false)
+        ),
+    );
+    let ask = |route: &str| {
+        let mut asked = RouteEffect::new();
+        asked.routes = vec![RouteRule::new(route)];
+        asked
+    };
+    let start = |route: &str, scope: &str| {
+        start_with(&ask(route), &[], &Services::default(), &|name| {
+            resolve_in(&state, name.expect("a named route"), scope)
+        })
+        .expect("starts")
+    };
+    let (a, b) = (start("pool", "session:1"), start("pool", "session:2"));
+    assert_eq!(proxy_of(&a), proxy_of(&b), "one program for both sessions");
+    let (c, d) = (start("own", "session:3"), start("own", "session:4"));
+    assert_ne!(proxy_of(&c), proxy_of(&d), "a program for each session");
+    let address = |session: &crate::network::session::SessionNetwork| {
+        proxy_of(session).trim_start_matches("http://").to_owned()
+    };
+    let (shared, third) = (address(&a), address(&c));
+    drop(a);
+    assert!(listens(&shared));
+    drop(b);
+    ends(&shared);
+    drop(c);
+    ends(&third);
+    assert!(listens(&address(&d)));
+}
