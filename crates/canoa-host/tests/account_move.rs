@@ -49,7 +49,11 @@ fn add(scratch: &Scratch, name: &str, method: &str, input: &str) {
             "add",
             name,
             "--provider",
-            "anthropic_accounts",
+            if method == "api-key" {
+                "anthropic_accounts"
+            } else {
+                "claude_accounts"
+            },
             "--method",
             method,
         ],

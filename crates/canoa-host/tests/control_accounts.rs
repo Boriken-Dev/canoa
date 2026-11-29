@@ -179,26 +179,18 @@ fn the_catalog_names_the_kinds_and_the_ways_to_sign_in() {
         &link,
         1,
         "accounts/catalog",
-        json!({"provider": "claude_accounts"}),
+        json!({"provider": "anthropic_accounts"}),
     )
     .expect("catalog");
-    assert_eq!(catalog["provider"], "claude_accounts");
+    assert_eq!(catalog["provider"], "anthropic_accounts");
     let kinds: Vec<&str> = catalog["kinds"]
         .as_array()
         .expect("kinds")
         .iter()
         .filter_map(|kind| kind["id"].as_str())
         .collect();
-    assert!(
-        kinds.contains(&"anthropic-api-key") && kinds.contains(&"claude-login"),
-        "{kinds:?}"
-    );
-    let api_key = catalog["kinds"]
-        .as_array()
-        .expect("kinds")
-        .iter()
-        .find(|kind| kind["id"] == "anthropic-api-key")
-        .expect("the key kind");
+    assert_eq!(kinds, ["anthropic-api-key"]);
+    let api_key = &catalog["kinds"][0];
     for field in [
         "title",
         "description",
@@ -218,9 +210,24 @@ fn the_catalog_names_the_kinds_and_the_ways_to_sign_in() {
         .iter()
         .filter_map(|method| method["id"].as_str())
         .collect();
+    assert_eq!(methods, ["api-key"]);
+    // Claude's own provider keeps its logins and no key.
+    let claude = plain_call(
+        &link,
+        3,
+        "accounts/catalog",
+        json!({"provider": "claude_accounts"}),
+    )
+    .expect("catalog");
+    let own: Vec<&str> = claude["kinds"]
+        .as_array()
+        .expect("kinds")
+        .iter()
+        .filter_map(|kind| kind["id"].as_str())
+        .collect();
     assert!(
-        methods.contains(&"api-key") && methods.contains(&"subscription"),
-        "{methods:?}"
+        own.contains(&"claude-login") && !own.contains(&"anthropic-api-key"),
+        "{own:?}"
     );
     for field in [
         "title",

@@ -64,14 +64,6 @@
           {
             "id": "claude-oauth-token",
             "title": "Claude long-lived token"
-          },
-          {
-            "id": "anthropic-api-key",
-            "title": "Anthropic API key"
-          },
-          {
-            "id": "anthropic-auth-token",
-            "title": "Anthropic gateway token"
           }
         ],
         "logins": [
@@ -84,23 +76,11 @@
             "id": "console",
             "title": "Sign in to the Anthropic Console",
             "produces": "claude-console"
-          },
-          {
-            "id": "api-key",
-            "title": "Use an Anthropic API key",
-            "produces": "anthropic-api-key"
-          },
-          {
-            "id": "auth-token",
-            "title": "Use a gateway token",
-            "produces": "anthropic-auth-token"
           }
         ],
         "usage": [
           "claude-login",
           "claude-oauth-token",
-          "anthropic-api-key",
-          "anthropic-auth-token",
           "harness-login"
         ],
         "local": true
