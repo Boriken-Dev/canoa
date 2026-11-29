@@ -103,7 +103,14 @@ impl Hosted {
         // JavaScript source the program carries, as `canoa` does.
         canoa_host::bundle_js!();
         let config = scratch.0.join("canoa.cfg");
-        std::fs::write(&config, setup(&scratch.0)).expect("written");
+        // As `support`'s host: no agent process is started ahead unless the test asks, so the programs a test counts are its own.
+        let text = setup(&scratch.0);
+        let text = if text.contains("[host.warm]") {
+            text
+        } else {
+            format!("{text}\n[host.warm]\nahead = 0\n")
+        };
+        std::fs::write(&config, text).expect("written");
         let (sender, receiver) = mpsc::channel();
         let then = Arc::new(Mutex::new(None));
         let printed = Arc::new(Mutex::new(Vec::new()));
