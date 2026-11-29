@@ -12,17 +12,31 @@ use std::process::{Command, Output};
 
 /// The library cargo built beside the tests for the one-time code provider; its file name carries a hash.
 fn plugin() -> PathBuf {
-    let deps = PathBuf::from(env!("CARGO_BIN_EXE_canoa"))
+    let profile = PathBuf::from(env!("CARGO_BIN_EXE_canoa"))
         .parent()
         .unwrap()
-        .join("deps");
-    std::fs::read_dir(deps)
-        .unwrap()
-        .filter_map(Result::ok)
-        .filter(|file| {
-            let name = file.file_name().to_string_lossy().into_owned();
-            name.starts_with("libcoqui_access_totp_plugin-") && name.ends_with(".so")
-        })
+        .to_path_buf();
+    // Cargo before 1.100 leaves a dependency's library in deps/; 1.100 keeps it in a folder of its package under build/.
+    let mut found = Vec::new();
+    let mut folders = vec![profile.join("deps"), profile.join("build")];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if name.starts_with("libcoqui_access_totp_plugin") && name.ends_with(".so") {
+                found.push(entry);
+            }
+        }
+    }
+    found
+        .into_iter()
         .max_by_key(|file| file.metadata().and_then(|meta| meta.modified()).ok())
         .map(|file| file.path())
         .expect("the one-time code plugin is built beside the tests")
