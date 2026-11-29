@@ -60,6 +60,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("network/session.rs", "static REGISTRY:"),
     ("network/routes.rs", "static STATE:"),
     ("network/routes.rs", "static HELD:"),
+    ("network/routes.rs", "static KEPT:"),
+    ("network/session.rs", "static SESSIONS:"),
     // Short-lived provider model probe / pool turn caches & cursors
     ("options.rs", "static PROBED:"),
     ("pools/gather.rs", "static LISTED:"),

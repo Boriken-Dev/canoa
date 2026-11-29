@@ -123,7 +123,8 @@ static STATE: RwLock<Option<Arc<State>>> = RwLock::new(None);
 /// running program or connection, so two lookups of one route must find one. A lease ends with its last holder, so the pool only
 /// looks at them.
 static HELD: Mutex<Option<HashMap<String, Weak<Held>>>> = Mutex::new(None);
-/// The shared leases nobody holds, kept for the idle time after the last holder let go.
+/// The shared leases nobody holds, kept for the idle time after the last holder let go: process-wide like `HELD`, whose leases
+/// they are.
 static KEPT: Mutex<Vec<Arc<Held>>> = Mutex::new(Vec::new());
 
 fn state() -> Option<Arc<State>> {

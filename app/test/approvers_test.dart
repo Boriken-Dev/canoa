@@ -148,7 +148,6 @@ void main() {
       await tester.enterText(find.byKey(const Key('approver-notifier')), 'ntfy');
       await tester.tap(find.byKey(const Key('approver-save')));
       await tester.pumpAndSettle();
-      final entry = settings.last.approvers.entries.single;
       expect(find.text('notified · ntfy'), findsOneWidget);
       expect(settings.last.encode(), contains('notifier = "ntfy"'));
     });

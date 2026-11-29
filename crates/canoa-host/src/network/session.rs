@@ -117,7 +117,8 @@ impl Resolved {
 /// words for the report.
 pub(crate) type Resolver<'a> = &'a dyn Fn(Option<&str>) -> Result<Resolved, String>;
 
-/// Numbers the sessions that start a network, so a lease that is a session's own has a scope of its own.
+/// Numbers the sessions that start a network, so a lease that is a session's own has a scope of its own: process-wide because the
+/// leases it scopes are, and a number is only ever compared with another of the same process.
 static SESSIONS: AtomicU64 = AtomicU64::new(1);
 
 /// A rule the session has besides the profile's: the route of the account it runs on, for the addresses of that account's own.
