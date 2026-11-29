@@ -21,6 +21,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `file-viewer` | `canoa::file_viewer` | the `file_viewer` kind: a way to show a file of some type in the Files surface, as an A2UI surface or a sealed page (`coqui-acp-api`, `guatiao`) |
 | `telemetry` | `canoa::telemetry` | the `telemetry_exporter` kind: somewhere the host's traces, metrics and events go, and OTLP's JSON for a batch (`coqui-acp-api`, `guatiao`, `serde_json`) |
 | `history-store` | `canoa::history_store` | the `history_store` kind: where recorded conversations and every turn's properties are kept, as typed tables with structured queries (`coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `data-encoding`, `coqui-acp-history`, `time`) |
+| `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secret tools are one), and what it reaches of its host (`coqui-acp`, `coqui-acp-api`, `guatiao`, `serde_json`, `zeroize`) |
 | `session-service` | `canoa::session_service` | the `session_service` kind: something a library runs for a host's sessions (an MCP server of tools, its control methods) and what it reaches of its host (`coqui-acp-api`, `guatiao`, `serde_json`) |
 | `speech` | `canoa::speech` | the `speech_provider`, `account_speech`, and `speech_output` kinds (`guatiao`, `coqui-acp-api`) |
 | `sdk` | `canoa::sdk` | the `sdk_provider` kind: a vendor's client for an account type over HTTP the host lends (implies `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`) |
@@ -1230,6 +1231,43 @@ pub fn is_id(text: &str) -> bool;   // 1 to 32 lower-case letters, digits and `_
 A tool that must not go on without the person answers `Outcome::asking(Question)` (the title and text the person reads, a digest, and the provider's own `state`); the host puts it to the person on the client the session belongs to, one question per session at a time, and calls `resume` with the same `state` and the person's answer (`Silent` when the session is in a mode that asks for nothing; the outcome's `note` is then said in the session). Everything on the wire is plain data and JSON text.
 
 `ServiceHost` is what a provider in the host's own process reaches of its host through the `Context` it was handed: `config(service)` and `set_config(service, path, table)` (the service's table of canoa.cfg as JSON text in the file's order, and a sub-table replaced or removed in place, the file checked to be read again), `secret`, `put_secret`, `forget_secrets` and `secrets_note` (the secrets the host keeps by id), `registries()` (the providers the host loaded, which a service opens the providers of the kinds it defines through) and `new_id()`. The host `register`s its `ServiceHost` and puts the handle in each `Context`, so one process can run several hosts; `host(&context)` finds it, and it is gone with the `Registration` it returned.
+
+## `connection_layer` (`canoa::connection_layer`, feature `connection-layer`)
+
+The Guatiao extension kind for something a library puts between a client and the agent of each connection a host serves (the secrets an agent may ask the person for are the first): the host owns the way a layer stands on a connection, never a layer. What only a library in the host's own process may reach is behind `LayerHost`, which a call's `Context` names, as `ServiceHost` is for a `session_service`.
+
+```rust
+pub const KIND: &str = "connection_layer";
+#[guatiao::kind(name = "connection_layer")]
+pub trait ConnectionLayer: Send + Sync {
+    fn describe(&self) -> Result<LayerInfo, ProviderError>;
+    fn open(&self, context: Context, connection: Connection) -> Result<bool, ProviderError>;          // stand on this connection?
+    fn client_raw(&self, context: Context, frame: Frame) -> Result<bool, ProviderError>;          // off the wire, `_meta` still there; true: an answer to my own request, goes no further
+    fn client_said(&self, context: Context, frame: Frame) -> Result<String, ProviderError>;            // after the scope; the message to forward (add an MCP server to a `session/new`)
+    fn agent_said(&self, context: Context, frame: Frame) -> Result<(), ProviderError>;                 // read-only
+    fn outbox(&self, context: Context, connection: String) -> Result<Vec<String>, ProviderError>;      // messages of my own for the client
+    fn close(&self, context: Context, connection: String) -> Result<(), ProviderError>;
+    fn control(&self, context: Context, call: ControlCall) -> Result<ControlReply, ProviderError>;     // `ID/METHOD`
+}
+pub struct LayerInfo { pub id: String, pub title: String, pub order: i32, pub request_prefix: String, pub grant: Option<String>, pub asking: Vec<String> }
+pub struct Connection { pub id: String, pub peer: String, pub in_process: bool, pub task: bool }
+pub struct Frame { pub connection: String, pub message: String }          // one JSON-RPC message as text
+pub struct ControlCall { pub method: String, pub params: String, pub person: Option<String> }
+pub struct Sealing { pub prover: Prover, pub verifier: Verifier, pub owner: IdentityId, pub binding: &'static str }
+pub trait LayerHost: Send + Sync { fn sealing(&self, connection: &str) -> Option<Sealing>; fn mcp_entry(&self, name: &str, url: &str, token: &str, http: bool, acp_version: u64) -> Value;
+    fn vault(&self) -> Option<Arc<dyn Vault>>; fn person(&self, token: &str) -> Option<Arc<dyn Person>>; fn starts_processes(&self) -> bool; fn start_process(&self, launch: &Launch) -> io::Result<Started>; }
+pub trait Vault { /* keeps, recall, remember, end_session, list, providers, configure, reveal, forget, set_form, set, unlock, unlock_typed */ }
+pub trait Person { fn ask(&self, title: &str, schema: &str, wait: Duration) -> Result<Answer, String>; fn wait(&self) -> Duration; }
+pub fn register(host: Arc<dyn LayerHost>) -> Registration;   pub fn host(context: &Context) -> Option<Arc<dyn LayerHost>>;
+pub fn is_bypass(mode: &str) -> bool;                          // the mode ids that ask for nothing
+pub fn modes_of(result: &Value) -> Modes;                      // the modes a `session/new` answer lists
+```
+
+`LayerInfo::problem()` says why a layer cannot be offered (an id that is no word, no title, a request prefix shorter than 4). Layers are ordered by `order` (lower is nearer the client) and then id: a client's message passes them in that order, an agent's in reverse. A layer is handed only the messages of the connection it opened, by the id the host minted for it, and a call that fails takes it off that connection with the message unchanged.
+
+What a layer may say to the client is its outbox, and only a request whose id starts with `request_prefix` or a notification whose method starts with `_`; the host drops the rest and never forwards an answer to a request with that prefix to the agent. It never writes to the agent and cannot change or drop what the agent says; the one change it makes to the client's words is what `client_said` returns (an `mcpServers` entry added to a session request). `LayerInfo::grant` names the control grant a key needs for `ID/METHOD` (`services.setup` when none); a method in `asking` gets a `Person` through `ControlCall::person`, a form put to the person sealed to the key that made the call.
+
+`Vault` is the host's vault as a layer reaches it, never more: what accounts keep their credentials in stays the host's. A host with no layer library carries no secret tools, answers none of the `secrets/*` methods and lists no vaults to a page; its accounts work as before.
 
 ## `account_speech_output` (`canoa::speech::output::account`, feature `speech`)
 

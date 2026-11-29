@@ -18,6 +18,14 @@ pub mod brand;
 #[cfg(feature = "config-store")]
 #[cfg_attr(docsrs, doc(cfg(feature = "config-store")))]
 pub mod config_store;
+#[cfg(feature = "connection-layer")]
+#[cfg_attr(docsrs, doc(cfg(feature = "connection-layer")))]
+#[allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "the hosts of a process are kept behind a std lock, and a process is std's"
+)]
+pub mod connection_layer;
 #[cfg(feature = "content")]
 #[cfg_attr(docsrs, doc(cfg(feature = "content")))]
 pub mod content;

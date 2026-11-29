@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/canoa", "crates/canoa-ffi", "crates/canoa-host", "crates/canoa-launch", "extensions/canoa-agentic-host", "extensions/canoa-anthropic", "extensions/canoa-antigravity", "extensions/canoa-bitwarden", "extensions/canoa-candle", "extensions/canoa-claude", "extensions/canoa-codex", "extensions/canoa-foundry", "extensions/canoa-git-bash", "extensions/canoa-grok", "extensions/canoa-litellm", "extensions/canoa-mail", "extensions/canoa-microsoft-mail", "extensions/canoa-node", "extensions/canoa-ntfy", "extensions/canoa-office", "extensions/canoa-openai", "extensions/canoa-opencode", "extensions/canoa-pi", "extensions/canoa-piper", "extensions/canoa-powershell", "extensions/canoa-python", "extensions/canoa-sqlite", "extensions/canoa-whisper", "extensions/canoa-whispercpp"]
+members = ["crates/canoa", "crates/canoa-ffi", "crates/canoa-host", "crates/canoa-launch", "extensions/canoa-agentic-host", "extensions/canoa-anthropic", "extensions/canoa-antigravity", "extensions/canoa-bitwarden", "extensions/canoa-candle", "extensions/canoa-claude", "extensions/canoa-codex", "extensions/canoa-foundry", "extensions/canoa-git-bash", "extensions/canoa-grok", "extensions/canoa-litellm", "extensions/canoa-mail", "extensions/canoa-microsoft-mail", "extensions/canoa-node", "extensions/canoa-ntfy", "extensions/canoa-office", "extensions/canoa-openai", "extensions/canoa-opencode", "extensions/canoa-pi", "extensions/canoa-piper", "extensions/canoa-powershell", "extensions/canoa-python", "extensions/canoa-secrets", "extensions/canoa-sqlite", "extensions/canoa-whisper", "extensions/canoa-whispercpp"]
 
 [workspace.package]
 version = "0.0.0-alpha.0"
@@ -214,6 +214,7 @@ canoa-opencode = { path = "extensions/canoa-opencode" }
 canoa-pi = { path = "extensions/canoa-pi" }
 canoa-powershell = { path = "extensions/canoa-powershell" }
 canoa-python = { path = "extensions/canoa-python" }
+canoa-secrets = { path = "extensions/canoa-secrets" }
 canoa-sqlite = { path = "extensions/canoa-sqlite" }
 canoa-whispercpp = { path = "extensions/canoa-whispercpp" }
 canoa-candle = { path = "extensions/canoa-candle", default-features = false }

@@ -1166,6 +1166,7 @@ dependencies = [
 name = "canoa"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "coqui-acp",
  "coqui-acp-api",
  "coqui-acp-harness",
  "coqui-acp-history",
@@ -1188,6 +1189,7 @@ dependencies = [
  "tracing",
  "ureq",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -1375,6 +1377,7 @@ dependencies = [
  "canoa-piper",
  "canoa-powershell",
  "canoa-python",
+ "canoa-secrets",
  "canoa-sqlite",
  "canoa-whisper",
  "canoa-whispercpp",
@@ -1396,7 +1399,6 @@ dependencies = [
  "coqui-acp-hub",
  "coqui-acp-pool",
  "coqui-acp-provider",
- "coqui-acp-secrets",
  "coqui-aos",
  "coqui-builder",
  "coqui-peer",
@@ -1647,6 +1649,22 @@ dependencies = [
  "guatiao",
  "guatiao-intake",
  "serde_json",
+]
+
+[[package]]
+name = "canoa-secrets"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp",
+ "coqui-acp-api",
+ "coqui-acp-secrets",
+ "data-encoding",
+ "getrandom 0.4.3",
+ "serde_json",
+ "sha2 0.11.1",
+ "tracing",
+ "zeroize",
 ]
 
 [[package]]
