@@ -513,7 +513,11 @@ fn echo_stores(rig: &Rig, protected: Option<Vec<String>>) -> Stores {
     use crate::store::shelf::Shelf;
 
     let exe = std::env::current_exe().expect("test path");
-    let debug = exe.parent().expect("deps").parent().expect("debug");
+    let debug = exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     let name = if cfg!(windows) {
         "version_standin.exe"
     } else {

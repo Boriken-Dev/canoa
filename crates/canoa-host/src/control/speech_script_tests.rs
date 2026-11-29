@@ -18,7 +18,11 @@ use crate::speech_scripts;
 
 fn standin() -> String {
     let exe = std::env::current_exe().expect("test path");
-    let debug = exe.parent().expect("deps").parent().expect("debug");
+    let debug = exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     let path = debug
         .join("examples")
         .join(format!("speech_standin{}", std::env::consts::EXE_SUFFIX));

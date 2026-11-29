@@ -8,16 +8,16 @@
 )]
 
 use std::io::{BufRead as _, BufReader};
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn example(name: &str) -> std::path::PathBuf {
     let tests = std::env::current_exe().expect("the test knows where it is");
     tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps")
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>")
         .join("examples")
         .join(name)
 }

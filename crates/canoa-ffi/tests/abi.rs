@@ -375,9 +375,10 @@ fn hosting_sets_broken_pipes_aside() {
 fn child_entry() -> PathBuf {
     let tests = std::env::current_exe().expect("the test knows where it is");
     let profile = tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps");
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     profile
         .join("examples")
         .join(format!("child_entry{}", std::env::consts::EXE_SUFFIX))
@@ -568,9 +569,10 @@ fn answer_on(link: u64, id: u64) -> Value {
 fn stdio_agent() -> PathBuf {
     let tests = std::env::current_exe().expect("the test knows where it is");
     let profile = tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps");
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     profile
         .join("examples")
         .join(format!("stdio_agent{}", std::env::consts::EXE_SUFFIX))

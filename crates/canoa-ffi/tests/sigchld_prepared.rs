@@ -7,8 +7,6 @@
     reason = "tests name what they use from std"
 )]
 
-use std::path::Path;
-
 use canoa_ffi::exports::{STATUS_OK, canoa_ffi_job_start};
 use canoa_host::spawn::Command;
 use serde_json::json;
@@ -19,9 +17,10 @@ fn the_process_starter_starts_with_sigchld_at_its_default_whatever_the_applicati
     unsafe { libc::signal(libc::SIGCHLD, libc::SIG_IGN) };
     let tests = std::env::current_exe().expect("the test knows where it is");
     let examples = tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps")
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>")
         .join("examples");
     let written = std::env::temp_dir().join(format!("canoa-sigign-{}", std::process::id()));
     let _ = std::fs::remove_file(&written);

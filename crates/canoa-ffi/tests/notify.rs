@@ -7,7 +7,7 @@
 )]
 
 use core::ffi::{c_char, c_void};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -92,9 +92,10 @@ fn next_post(seen: usize) -> i64 {
 fn example(name: &str) -> PathBuf {
     let tests = std::env::current_exe().expect("the test knows where it is");
     let profile = tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps");
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     profile
         .join("examples")
         .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))

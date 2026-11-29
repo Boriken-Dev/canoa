@@ -93,9 +93,10 @@ pub fn host_command() -> Command {
 pub fn example(name: &str, library: bool) -> PathBuf {
     let tests = std::env::current_exe().expect("the test knows where it is");
     let profile = tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps");
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     let file = if library {
         format!(
             "{}{name}{}",

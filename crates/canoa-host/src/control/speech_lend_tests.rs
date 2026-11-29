@@ -761,7 +761,11 @@ mod talk {
 /// The echo program's version stand-in, built beside the tests.
 fn echo_standin() -> PathBuf {
     let exe = std::env::current_exe().expect("test path");
-    let dir = exe.parent().expect("deps").parent().expect("debug");
+    let dir = exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     let path = dir.join("examples").join(if cfg!(windows) {
         "version_standin.exe"
     } else {

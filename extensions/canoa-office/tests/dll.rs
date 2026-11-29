@@ -25,10 +25,10 @@ type Proc = unsafe extern "system" fn() -> isize;
 fn built_dll() -> PathBuf {
     let profile_dir = std::env::current_exe()
         .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join(".fingerprint").is_dir())
+        .expect("a test binary is under target/<profile>")
         .to_owned();
     let mut build = Command::new(env!("CARGO"));
     build.args([

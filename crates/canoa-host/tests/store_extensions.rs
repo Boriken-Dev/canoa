@@ -24,7 +24,11 @@ use sha2::{Digest, Sha256, Sha512};
 
 fn standin() -> PathBuf {
     let exe = std::env::current_exe().expect("test path");
-    let dir = exe.parent().expect("deps").parent().expect("debug");
+    let dir = exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     let name = if cfg!(windows) {
         "version_standin.exe"
     } else {

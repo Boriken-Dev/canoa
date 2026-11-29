@@ -152,7 +152,11 @@ fn a_channel_a_version_or_a_platform_piper_does_not_publish_is_refused() {
 
 fn standin() -> PathBuf {
     let exe = std::env::current_exe().expect("test path");
-    let dir = exe.parent().expect("deps dir").parent().expect("debug dir");
+    let dir = exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     let name = if cfg!(windows) {
         "version_standin.exe"
     } else {

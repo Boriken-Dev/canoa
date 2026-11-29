@@ -322,7 +322,11 @@ fn a_remote_is_never_read_as_an_option() {
 /// A copy of `examples/version_standin` named `gh` in a new folder, printing `line` and ending with `exit`.
 fn standin_gh(fixture: &Fixture, line: &str, exit: u8) -> std::ffi::OsString {
     let exe = std::env::current_exe().expect("test path");
-    let debug = exe.parent().expect("deps").parent().expect("debug");
+    let debug = exe
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
     let name = if cfg!(windows) {
         "version_standin.exe"
     } else {

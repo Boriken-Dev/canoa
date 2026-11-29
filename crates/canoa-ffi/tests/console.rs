@@ -10,7 +10,7 @@
 
 use std::ffi::OsString;
 use std::os::windows::process::CommandExt as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -18,9 +18,10 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 fn probe() -> PathBuf {
     let tests = std::env::current_exe().expect("the test knows where it is");
     tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps")
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>")
         .join("examples")
         .join("console_probe.exe")
 }

@@ -29,7 +29,12 @@ fn scratch(name: &str) -> PathBuf {
 
 fn stand_in() -> PathBuf {
     let test = std::env::current_exe().unwrap();
-    let examples = test.parent().unwrap().parent().unwrap().join("examples");
+    let examples = test
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>")
+        .join("examples");
     let name = if cfg!(windows) {
         "stand_in.exe"
     } else {

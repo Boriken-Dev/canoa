@@ -8,8 +8,6 @@
     reason = "tests name what they use from std"
 )]
 
-use std::path::Path;
-
 use canoa_ffi::exports::{STATUS_OK, canoa_ffi_job_start};
 use canoa_host::spawn::Command;
 use serde_json::json;
@@ -20,9 +18,10 @@ fn a_starter_the_application_started_with_sigchld_ignored_still_reads_every_stat
     unsafe { libc::signal(libc::SIGCHLD, libc::SIG_IGN) };
     let tests = std::env::current_exe().expect("the test knows where it is");
     let entry = tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("a test binary is in target/<profile>/deps")
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>")
         .join("examples")
         .join("child_entry");
     let request = json!({

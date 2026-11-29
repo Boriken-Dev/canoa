@@ -44,9 +44,10 @@ impl Drop for Scratch {
 fn windowed_child() -> PathBuf {
     let tests = std::env::current_exe().expect("test binary path");
     tests
-        .parent()
-        .and_then(Path::parent)
-        .expect("target/<profile> directory")
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>")
         .join("examples")
         .join(format!("windowed_child{}", std::env::consts::EXE_SUFFIX))
 }

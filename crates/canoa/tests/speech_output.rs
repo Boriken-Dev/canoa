@@ -161,11 +161,12 @@ fn a_voice_list_is_narrowed_by_language_and_keeps_voices_with_none() {
 
 fn standin() -> String {
     let mut path = std::env::current_exe().expect("this test's path");
-    path.pop();
-    if path.ends_with("deps") {
-        path.pop();
-    }
-    path.push("examples");
+    path = path
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>")
+        .join("examples");
     path.push(format!("say_standin{}", std::env::consts::EXE_SUFFIX));
     assert!(path.exists(), "build the examples: {}", path.display());
     path.to_string_lossy().into_owned()
