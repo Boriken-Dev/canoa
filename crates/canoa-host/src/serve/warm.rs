@@ -51,7 +51,7 @@ impl Serving {
 }
 
 /// What `served` keeps ahead, started.
-fn warm(hub: &environments::mcp::Hub, served: &Served) {
+fn warm(hub: &environments::hub::Hub, served: &Served) {
     let Run::Agent {
         agent: Agent::Harness(harness),
         ..

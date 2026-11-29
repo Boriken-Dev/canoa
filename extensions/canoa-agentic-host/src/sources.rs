@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 use agentic_host::environment::{Environment, EnvironmentInfo, State};
 use agentic_host::exec::{READ_ENDED, STDOUT};
 use agentic_host::exec_spawner::ExecSpawner;
+use agentic_host::guatiao::library::{Object, ProviderError};
 use agentic_host::model::{ExecStart, TerminalOpen};
 use agentic_host::{
     Directory, ExecSource, FilesSource, Process, ProcessSpawner, Terminal, TerminalSource,
 };
-use coqui_acp_api::guatiao::library::{Object, ProviderError};
 
 /// How long the question of the machine's system waits for its answer.
 const PROBE: Duration = Duration::from_secs(20);
@@ -34,23 +34,7 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
-    /// A provider on this machine.
-    #[cfg(feature = "native")]
-    pub(crate) fn local<P>(provider: &P) -> Self
-    where
-        P: ExecSource + FilesSource + TerminalSource + Clone + 'static,
-    {
-        let system = System {
-            os: std::env::consts::OS.to_owned(),
-            arch: std::env::consts::ARCH.to_owned(),
-        };
-        let mut sources = Self::of(provider, "This machine", true);
-        sources.system = Mutex::new(Some(system));
-        sources
-    }
-
     /// A provider on another machine, whose system is asked of it.
-    #[cfg(feature = "ssh")]
     pub(crate) fn remote<P>(provider: &P) -> Self
     where
         P: ExecSource + FilesSource + TerminalSource + Clone + 'static,
