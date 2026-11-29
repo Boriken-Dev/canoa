@@ -222,6 +222,13 @@ final class HostServices {
           profileCertificates.failed();
         }
       }
+      if (profileItems.asksForNetworkRoute) {
+        try {
+          profileRoutes.adopt(await client.call('routes/list', const {}));
+        } on Object {
+          profileRoutes.failed();
+        }
+      }
     } on Object catch (error) {
       profileItems.failed(error is ControlFailed || error is StateError ? hostWords(error) : 'no link');
     }

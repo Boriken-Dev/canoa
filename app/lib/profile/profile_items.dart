@@ -50,6 +50,9 @@ final class ProfileItemInfo {
   /// Whether a member of its form is one of the host's client certificates, so the list of them is wanted to draw it.
   bool get asksForClientCertificate => formHasWidget(form, clientCertificateWidget);
 
+  /// Whether a member of its form is one of the host's network routes, so the list of them is wanted to draw it.
+  bool get asksForNetworkRoute => formHasWidget(form, networkRouteWidget);
+
   static ProfileItemInfo? read(Object? raw) {
     if (raw is! Map || raw['id'] is! String || raw['title'] is! String) return null;
     return ProfileItemInfo(
@@ -82,6 +85,9 @@ final class ProfileItemCatalog extends ChangeNotifier {
 
   /// Whether any item's form asks for a client certificate.
   bool get asksForClientCertificate => _items.any((each) => each.asksForClientCertificate);
+
+  /// Whether any item's form asks for a network route.
+  bool get asksForNetworkRoute => _items.any((each) => each.asksForNetworkRoute);
 
   ProfileItemInfo? byId(String id) {
     for (final each in _items) {
@@ -181,3 +187,39 @@ final class ClientCertificateChoices extends ChangeNotifier {
 
 /// The certificates this app's host lists.
 final ClientCertificateChoices profileCertificates = ClientCertificateChoices();
+
+/// The widget hint a form gives a member that names one of the host's network routes.
+const networkRouteWidget = 'network_route';
+
+/// What a profile's form offers where it asks for a network route: each route the host has, by name, as `routes/list` says them.
+final class NetworkRouteChoices extends ChangeNotifier {
+  List<SchemaChoice> _routes = const [];
+
+  /// The routes, in the order the host lists them: `system` and `direct`, then the person's.
+  List<SchemaChoice> get choices => _routes;
+
+  /// Takes the host's answer to `routes/list`; one that is not an answer (a refusal) leaves none.
+  void adopt(Object? answer) {
+    final raw = answer is Map ? answer['routes'] : null;
+    _routes = [
+      if (raw is List)
+        for (final each in raw)
+          if (each is Map && each['name'] is String)
+            SchemaChoice(
+              value: each['name']! as String,
+              label: each['name']! as String,
+              detail: [
+                if (each['title'] is String) each['title']! as String,
+                if (each['default'] == true) 'the host\'s route',
+              ].join(' · '),
+            ),
+    ];
+    notifyListeners();
+  }
+
+  /// The host could not be asked or would not answer: no route is offered.
+  void failed() => adopt(null);
+}
+
+/// The routes this app's host lists.
+final NetworkRouteChoices profileRoutes = NetworkRouteChoices();

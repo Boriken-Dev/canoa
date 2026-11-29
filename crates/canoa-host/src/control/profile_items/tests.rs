@@ -124,6 +124,18 @@ fn the_network_item_asks_for_each_pattern_of_hosts_with_the_certificate_to_prese
 }
 
 #[test]
+fn the_network_item_asks_for_a_route_by_name_as_a_pick_from_the_hosts_routes() {
+    let answer = of(&ItemCatalog::built_in());
+    let network = row(&answer, "network");
+    let route = &network["schema"]["properties"]["routes"]["items"]["properties"]["route"];
+    assert_eq!(route["type"], "string", "{network}");
+    assert_eq!(
+        network["form"]["fields"]["routes"]["form"]["fields"]["route"]["widget"], "network_route",
+        "{network}"
+    );
+}
+
+#[test]
 fn the_apps_fixture_is_the_network_item_this_build_lists() {
     let answer = of(&ItemCatalog::built_in());
     let listed = serde_json::json!({ "items": [row(&answer, "network")] });

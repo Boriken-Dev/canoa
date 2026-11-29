@@ -92,6 +92,62 @@ Future<void> _choose(WidgetTester tester, String control, String label) async {
 List<Object?> _hosts(Preset preset) => preset.items['network']!['client_certificate_hosts']! as List<Object?>;
 
 void main() {
+  test('the host\'s own answer names each route by a pick from the host\'s routes, and the catalog knows to fetch the list', () {
+    final catalog = ProfileItemCatalog()..adopt(_networkAnswer());
+    expect(catalog.byId('network')!.asksForNetworkRoute, isTrue);
+    expect(catalog.asksForNetworkRoute, isTrue);
+    expect(ProfileItemCatalog().asksForNetworkRoute, isFalse);
+  });
+
+  testWidgets('a route of the profile is picked from the host\'s routes and kept as its name, with the destinations it is for', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 2600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final catalog = ProfileItemCatalog()..adopt(_networkAnswer());
+    final routes = NetworkRouteChoices()
+      ..adopt({
+        'routes': [
+          {'name': 'system', 'title': 'System', 'default': true},
+          {'name': 'corp', 'title': 'Manual proxy'},
+        ],
+      });
+    final saved = <(String, Preset)>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ProfileEditor(
+              original: 'Work',
+              preset: Preset(items: {
+                'network': {
+                  'routes': [
+                    {'route': 'corp', 'hosts': ['*.internal.example']},
+                  ],
+                },
+              }),
+              taken: const {'default', 'Work'},
+              sources: const ['Claude'],
+              loadouts: const [],
+              catalog: catalog,
+              certificates: ClientCertificateChoices(),
+              routes: routes,
+              onSave: (name, made) async {
+                saved.add((name, made));
+                return null;
+              },
+              onCancel: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await _choose(tester, 'item-network-field-routes-0-field-route', 'system');
+    await _save(tester);
+    expect(saved.single.$2.items['network']!['routes'], [
+      {'route': 'system', 'hosts': ['*.internal.example']},
+    ]);
+  });
+
   test('the host\'s own answer asks for rows whose certificate is a pick, and the catalog knows to fetch the list', () {
     final catalog = ProfileItemCatalog()..adopt(_networkAnswer());
     final proxy = catalog.byId('network')!;

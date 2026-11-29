@@ -51,6 +51,7 @@ class ProfileEditor extends StatefulWidget {
     required this.onCancel,
     this.catalog,
     this.certificates,
+    this.routes,
     this.choicesFor,
   });
 
@@ -62,6 +63,9 @@ class ProfileEditor extends StatefulWidget {
 
   /// The client certificates the host lists, which a form that asks for one offers; [profileCertificates] when none is given.
   final ClientCertificateChoices? certificates;
+
+  /// The network routes the host lists, which a form that names one offers; [profileRoutes] when none is given.
+  final NetworkRouteChoices? routes;
 
   /// The name the profile has in canoa.cfg; null for a new one.
   final String? original;
@@ -158,6 +162,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
 
   ProfileItemCatalog get _catalog => widget.catalog ?? profileItems;
   ClientCertificateChoices get _certificates => widget.certificates ?? profileCertificates;
+  NetworkRouteChoices get _routes => widget.routes ?? profileRoutes;
 
   /// What the form of [item] holds now.
   Map<String, Object?> _valuesOf(ProfileItemInfo item) => item.id == 'access'
@@ -318,7 +323,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
           ),
         ]),
         ListenableBuilder(
-          listenable: Listenable.merge([_catalog, _certificates]),
+          listenable: Listenable.merge([_catalog, _certificates, _routes]),
           builder: (context, _) {
             final listed = [for (final item in _catalog.items) if (!_ownRows.contains(item.id)) item];
             // An item the profile holds values for that no provider offers now (its extension was removed): the values stay, and say so.
@@ -329,7 +334,7 @@ class _ProfileEditorState extends State<ProfileEditor> {
                   key: ValueKey('item-${item.id}'),
                   item: item,
                   values: _valuesOf(item),
-                  choices: {clientCertificateWidget: _certificates.choices},
+                  choices: {clientCertificateWidget: _certificates.choices, networkRouteWidget: _routes.choices},
                   onChanged: (values) => _take(item, values),
                 ),
               for (final id in gone)

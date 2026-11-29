@@ -138,6 +138,15 @@ export class Network extends NetworkProfileItem {
   };
   static form = {
     "fields": {
+      "routes": {
+        "form": {
+          "fields": {
+            "route": {
+              "widget": "network_route"
+            }
+          }
+        }
+      },
       "client_certificate_hosts": {
         "form": {
           "fields": {
