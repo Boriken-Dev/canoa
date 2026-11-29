@@ -588,10 +588,11 @@ pub fn parse_models(source: &str) -> Result<ModelsCatalog, String> {
                 &format!("{what}: a file"),
             )?);
         }
-        if files.is_empty() {
+        let engines = engines_of(item, &what)?;
+        // An item with no file is one an engine's action installs.
+        if files.is_empty() && !engines.iter().any(|engine| engine.make.is_some()) {
             return Err(format!("{what} has no files"));
         }
-        let engines = engines_of(item, &what)?;
         parsed.push(ModelItem {
             engines,
             label: text(item, "label", &what).map_or_else(|_| id.clone(), str::to_owned),

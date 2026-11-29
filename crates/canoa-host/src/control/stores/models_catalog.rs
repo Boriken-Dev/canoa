@@ -88,9 +88,12 @@ fn made_files(item: &ModelItem) -> Vec<String> {
     made
 }
 
-/// What the install of `item` asks for: the download, then each engine's `make` once.
+/// What the install of `item` asks for: the download (an item with no file has none), then each engine's `make` once.
 fn install_steps(item: &ModelItem) -> Vec<String> {
-    let mut steps = vec![STEP_FETCH_FILES.to_owned()];
+    let mut steps = Vec::new();
+    if !item.files.is_empty() {
+        steps.push(STEP_FETCH_FILES.to_owned());
+    }
     for make in item
         .engines
         .iter()
@@ -192,9 +195,13 @@ fn row_of(
             }
             actions
         } else {
-            let mut confirm = match verified {
+            let mut confirm = match verified.filter(|_| !item.files.is_empty()) {
                 Some(algorithm) => format!(
                     "The files are downloaded and checked against the {algorithm} digest {} gives.",
+                    entry.label
+                ),
+                None if item.files.is_empty() => format!(
+                    "{} lists no file for this model: the type's program downloads and keeps it, and Canoa does not check what it fetches.",
                     entry.label
                 ),
                 None => format!(
@@ -297,6 +304,11 @@ impl Stores {
             status["items"] = json!(catalog.items.len());
             made.sources.push(status);
             for item in &catalog.items {
+                // An item with no file is only a pointer to what its engine installs: the row the type's own listing gives that id is the
+                // one that does it.
+                if item.files.is_empty() && taken.contains(&item.id) {
+                    continue;
+                }
                 let id = if used.contains(&item.id) {
                     format!("{}@{}", item.id, entry.label)
                 } else {
@@ -343,3 +355,7 @@ impl Stores {
 #[cfg(test)]
 #[path = "models_catalog_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "models_foundry_tests.rs"]
+mod foundry_tests;
