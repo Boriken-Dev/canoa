@@ -102,6 +102,55 @@ pub(crate) fn notice(event: &str, language: &str, facts: &Facts) -> (String, Str
     (title, body)
 }
 
+/// The title and the body of the notice that puts one permission request to a phone: the session's title, then the agent, the tool's
+/// name and the one-line title (and, only when the entry lets the approver see it, the command) the approver is shown.
+pub(crate) fn approval(
+    language: &str,
+    session: &SessionRef,
+    tool: &canoa::approver::Tool,
+) -> (String, String) {
+    let es = spanish(language);
+    let agent = session
+        .agent
+        .as_deref()
+        .and_then(short_line)
+        .unwrap_or_else(|| if es { "El agente" } else { "The agent" }.to_owned());
+    let name = short_line(&tool.name).unwrap_or_else(|| tool.kind.clone());
+    let mut body = if es {
+        format!("{agent} pide permiso para usar {name}")
+    } else {
+        format!("{agent} asks leave to use {name}")
+    };
+    if let Some(title) = short_line(&tool.title).filter(|title| *title != name) {
+        body = format!("{body}: {title}");
+    }
+    if let Some(command) = tool.command.as_deref().and_then(short_line) {
+        body = format!("{body} ({command})");
+    }
+    let title = session
+        .title
+        .as_deref()
+        .and_then(short_line)
+        .unwrap_or_else(|| {
+            if es {
+                "Una conversación"
+            } else {
+                "A conversation"
+            }
+            .to_owned()
+        });
+    (title, body)
+}
+
+/// What the two buttons of an approval say.
+pub(crate) fn buttons(language: &str) -> (&'static str, &'static str) {
+    if spanish(language) {
+        ("Permitir", "Rechazar")
+    } else {
+        ("Allow", "Refuse")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

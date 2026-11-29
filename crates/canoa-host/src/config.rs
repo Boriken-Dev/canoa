@@ -223,6 +223,7 @@ impl Config {
             raw.assist_pool.as_ref(),
         )?;
         let notifications = notifications::notifications_of(raw.notifications.take(), base)?;
+        approvers_notifiers_exist(raw.permissions.as_ref(), &notifications)?;
         let schedules = schedules_of(&raw.schedules)?;
         let mut config = Self::from_raw_tables(raw, base)?;
         config.assist = assist;
@@ -1470,6 +1471,38 @@ fn build_subsystems(
         warm,
         web,
     })
+}
+
+/// An approver asks through a notifier that exists: `desktop`, or an entry of `[notifications.notifiers]`.
+fn approvers_notifiers_exist(
+    permissions: Option<&raw::RawPermissions>,
+    notifications: &NotificationsConfig,
+) -> Result<(), ConfigError> {
+    for (name, entry) in permissions
+        .and_then(|each| each.approvers.as_ref())
+        .into_iter()
+        .flatten()
+    {
+        let refuse = |what: String| ConfigError::Invalid { entry: None, what };
+        match entry.notifier.as_deref() {
+            Some(notifier)
+                if notifier != crate::notify::events::DESKTOP
+                    && !notifications.notifiers.contains_key(notifier) =>
+            {
+                return Err(refuse(format!(
+                    "[permissions.approvers.{name}] asks through {notifier}, which is no notifier: define it in [notifications.notifiers.{notifier}]"
+                )));
+            }
+            None if entry.provider.as_deref() == Some(crate::approve::notified::ID) => {
+                return Err(refuse(format!(
+                    "[permissions.approvers.{name}] is a {} approver and names no notifier",
+                    crate::approve::notified::ID
+                )));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// `[permissions.approvers.NAME]`, checked.

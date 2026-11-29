@@ -563,13 +563,19 @@ fn launch_agent_program<C: Channel>(
     if let Some(pid) = pid {
         pid.store(agent.pid(), Ordering::Relaxed);
     }
-    let observed = crate::notify::Observed::new(channel, Arc::clone(&shared.notices), &served.name);
+    let observed = crate::notify::Observed::new(channel, Arc::clone(&shared.notices), &served.name)
+        .approvers_through(
+            connection
+                .map(Connection::approver_notifiers)
+                .unwrap_or_default(),
+        );
     let end = match connection {
         Some(connection) => {
             let given = Given::for_connection(Some(connection));
             let hosted = Hosted::new(&observed, scope, connection)
                 .agent(agent.pid())
-                .given(given.clone());
+                .given(given.clone())
+                .notices(Arc::clone(&shared.notices));
             let end = coqui_acp_bridge::relay::relay(
                 &McpListLayer::new(
                     &crate::awake::AwakeChannel::new(
@@ -1040,7 +1046,12 @@ fn give_harness<C: Channel>(
     if let Some(spawner) = env_spawner {
         started.spawner = spawner;
     }
-    let observed = crate::notify::Observed::new(channel, Arc::clone(&shared.notices), &served.name);
+    let observed = crate::notify::Observed::new(channel, Arc::clone(&shared.notices), &served.name)
+        .approvers_through(
+            connection
+                .map(Connection::approver_notifiers)
+                .unwrap_or_default(),
+        );
     let gated = Gated::new(
         &observed,
         account.as_ref().map(|held| {
@@ -1077,7 +1088,8 @@ fn give_harness<C: Channel>(
                                         &Delegating::new(
                                             &Recording::new(
                                                 &Hosted::in_process(&gated, scope, connection)
-                                                    .given(given.clone()),
+                                                    .given(given.clone())
+                                                    .notices(Arc::clone(&shared.notices)),
                                                 &shared.history,
                                                 &served.name,
                                                 harness.id(),

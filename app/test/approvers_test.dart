@@ -136,6 +136,23 @@ void main() {
       expect(entry.settings, {'rules': [{'kind': 'read', 'verdict': 'allow'}]});
     });
 
+    testWidgets('adds a phone approver that asks through a notifier, and refuses one that names none', (tester) async {
+      final settings = await open(tester);
+      await tester.tap(find.byKey(const Key('approver-add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('approver-name')), 'phone');
+      await tester.enterText(find.byKey(const Key('approver-provider')), 'notified');
+      await tester.tap(find.byKey(const Key('approver-save')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('names a notifier that takes answers'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('approver-notifier')), 'ntfy');
+      await tester.tap(find.byKey(const Key('approver-save')));
+      await tester.pumpAndSettle();
+      final entry = settings.last.approvers.entries.single;
+      expect(find.text('notified · ntfy'), findsOneWidget);
+      expect(settings.last.encode(), contains('notifier = "ntfy"'));
+    });
+
     testWidgets('removes an approver only when the person confirms', (tester) async {
       final settings = await open(tester, config: CanoaConfig.parse(_file));
       await tester.tap(find.byKey(const Key('approver-remove-phone')));

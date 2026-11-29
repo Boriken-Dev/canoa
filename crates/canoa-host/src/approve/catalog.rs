@@ -19,6 +19,8 @@ struct Offered {
 #[derive(Default)]
 pub(crate) struct Catalog {
     offered: Vec<Offered>,
+    /// Where `notified` asks through the person's notifiers, when the host has any.
+    notices: Option<Arc<crate::notify::Hub>>,
 }
 
 impl core::fmt::Debug for Catalog {
@@ -57,15 +59,41 @@ impl Catalog {
                 });
             }
         }
-        Self { offered }
+        Self {
+            offered,
+            notices: None,
+        }
     }
 
-    /// An instance of provider `id` with `settings`.
+    /// This catalog's `notified` approver asks through the notifiers `hub` reaches.
+    #[must_use]
+    pub(crate) fn with_notices(mut self, hub: Arc<crate::notify::Hub>) -> Self {
+        self.notices = Some(hub);
+        self
+    }
+
+    /// An instance of provider `id` with `settings`; `notifier` is the entry's, which `notified` asks through.
     pub(crate) fn instance(
         &self,
         id: &str,
         settings: &Map<String, Value>,
+        notifier: Option<&str>,
     ) -> Result<Arc<dyn Approver>, String> {
+        if id == super::notified::ID {
+            let hub = self.notices.as_ref().ok_or_else(|| {
+                "this host tells the person nothing, so it cannot ask a phone".to_owned()
+            })?;
+            let notifier = notifier.ok_or_else(|| {
+                format!("{id} names no notifier: set notifier = \"NAME\" in its entry")
+            })?;
+            if !settings.is_empty() {
+                return Err(format!("{id} takes no settings but its notifier"));
+            }
+            return Ok(Arc::new(super::notified::Notified::new(
+                Arc::clone(hub),
+                notifier.to_owned(),
+            )));
+        }
         let offered = self
             .offered
             .iter()

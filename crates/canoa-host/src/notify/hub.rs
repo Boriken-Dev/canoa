@@ -46,6 +46,8 @@ pub(crate) struct Occurrence {
     pub(crate) request: Option<String>,
     /// A figure the phrase carries.
     pub(crate) figure: Option<String>,
+    /// The notifiers this occurrence is not told to: ones an approver already puts the request to.
+    pub(crate) except: Vec<String>,
 }
 
 /// The host's way of telling the person.
@@ -133,7 +135,8 @@ impl Hub {
         !self.links.all().is_empty()
     }
 
-    fn language(&self) -> String {
+    /// The language the fixed phrases are in: the first window's, else English.
+    pub(crate) fn language(&self) -> String {
         self.links
             .all()
             .first()
@@ -146,7 +149,8 @@ impl Hub {
             .unwrap_or_else(|| "en".to_owned())
     }
 
-    fn attended(&self, session: &str) -> bool {
+    /// Whether a window reports the person is looking at `session` now.
+    pub(crate) fn attended(&self, session: &str) -> bool {
         self.links.all().iter().any(|link| {
             link.attended
                 .lock()
@@ -212,7 +216,23 @@ impl Hub {
         notice.session = facts.session;
         notice.urgency = known.urgency;
         let hub = Arc::clone(self);
-        Some(std::thread::spawn(move || hub.deliver(&notice)))
+        let except = occurrence.except;
+        Some(std::thread::spawn(move || hub.deliver(&notice, &except)))
+    }
+
+    /// `settings` as the text a provider of `offered` is sent: with the handle of this host's session services under
+    /// [`SERVICES_KEY`], as every notice is.
+    pub(crate) fn settings_text(
+        &self,
+        offered: &Offered,
+        mut settings: serde_json::Map<String, Value>,
+    ) -> String {
+        if offered.origin != BUILT_IN
+            && let Some(services) = &self.services
+        {
+            settings.insert(SERVICES_KEY.to_owned(), Value::from(services.as_str()));
+        }
+        Value::Object(settings).to_string()
     }
 
     /// Delivers `notice` through `offered`: the host's own provider (the windows) is told by the host that owns the windows.
@@ -237,7 +257,7 @@ impl Hub {
             .map(|_| ())
     }
 
-    fn deliver(&self, notice: &Notice) -> Vec<Delivered> {
+    fn deliver(&self, notice: &Notice, except: &[String]) -> Vec<Delivered> {
         let directory = match self.directory() {
             Ok(directory) => directory,
             Err(why) => {
@@ -248,6 +268,9 @@ impl Hub {
         let mut sending: Vec<(String, JoinHandle<Result<(), String>>)> = Vec::new();
         let mut done: Vec<Delivered> = Vec::new();
         for name in directory.route(&notice.event) {
+            if except.contains(&name) {
+                continue;
+            }
             let resolved = match directory.resolve(&name) {
                 Ok(resolved) => resolved,
                 Err(why) => {

@@ -69,7 +69,7 @@ class ApproversGroup extends StatelessWidget {
             SettingsRow(
               key: Key('approver-${entry.name}'),
               title: entry.name,
-              description: entry.provider,
+              description: entry.notifier == null ? entry.provider : '${entry.provider} · ${entry.notifier}',
               control: TextButton(
                 key: Key('approver-remove-${entry.name}'),
                 onPressed: () => _remove(context, entry),
@@ -129,6 +129,7 @@ class _AddDialog extends StatefulWidget {
 class _AddDialogState extends State<_AddDialog> {
   final _name = TextEditingController();
   final _provider = TextEditingController(text: 'policy');
+  final _notifier = TextEditingController();
   final _settings = TextEditingController(text: '{"rules": []}');
   String? _problem;
 
@@ -136,6 +137,7 @@ class _AddDialogState extends State<_AddDialog> {
   void dispose() {
     _name.dispose();
     _provider.dispose();
+    _notifier.dispose();
     _settings.dispose();
     super.dispose();
   }
@@ -151,6 +153,13 @@ class _AddDialogState extends State<_AddDialog> {
       setState(() => _problem = context.t('approvers.problem.provider'));
       return;
     }
+    // The phone approver is asked through a notifier and takes no settings of its own.
+    final phone = provider == 'notified';
+    final notifier = _notifier.text.trim();
+    if (phone && notifier.isEmpty) {
+      setState(() => _problem = context.t('approvers.problem.notifier'));
+      return;
+    }
     Map<String, Object?> settings;
     try {
       final decoded = _settings.text.trim().isEmpty ? <String, Object?>{} : jsonDecode(_settings.text);
@@ -160,7 +169,15 @@ class _AddDialogState extends State<_AddDialog> {
       setState(() => _problem = context.t('approvers.problem.settings'));
       return;
     }
-    Navigator.pop(context, ApproverEntry(name: name, provider: provider, settings: settings));
+    Navigator.pop(
+      context,
+      ApproverEntry(
+        name: name,
+        provider: provider,
+        settings: phone ? const {} : settings,
+        notifier: notifier.isEmpty ? null : notifier,
+      ),
+    );
   }
 
   @override
@@ -178,6 +195,11 @@ class _AddDialogState extends State<_AddDialog> {
           key: const Key('approver-provider'),
           controller: _provider,
           decoration: InputDecoration(labelText: context.t('approvers.provider')),
+        ),
+        TextField(
+          key: const Key('approver-notifier'),
+          controller: _notifier,
+          decoration: InputDecoration(labelText: context.t('approvers.notifier')),
         ),
         TextField(
           key: const Key('approver-settings'),

@@ -8,7 +8,7 @@ Reads for a page and every write the host makes (`config/*`, `config/advanced_se
 
 The host reads `[host]`, `[usage] warn_permille` (`Config::usage.warn_permille`, whole thousandths from 0 to 1000, default 800: the warning of a `[host.usage.limits.NAME]` that names none; the app's usage control reads the same key), `[usage] limit_phrases` (`Config::limit_phrases`: `None` when unset, which means coqui-acp-api's `DEFAULT_LIMIT_PHRASES`; a list replaces them, `[]` infers nothing, an empty or blank phrase is refused).
 
-It reads `[permissions.approvers.NAME]` (`approve::Approvers`, on `HostProfile::approvers`: `provider`, `settings`, `notifier`, `detail` `tool` or `command`, `timeout_seconds` of at least 1, `only_when_away`; `window` is reserved and takes only `timeout_seconds`; a name is 1 to 32 lower-case letters, digits, `-` and `_`; absent, the window alone answers; a paired key may not write it, `permissions` being a guarded section).
+It reads `[permissions.approvers.NAME]` (`approve::Approvers`, on `HostProfile::approvers`: `provider`, `settings`, `notifier`, `detail` `tool` or `command`, `timeout_seconds` of at least 1, `only_when_away`; `window` is reserved and takes only `timeout_seconds`; a `notifier` names `desktop` or an entry of `[notifications.notifiers]`, and `provider = "notified"` needs one (`config.rs` `approvers_notifiers_exist`); a name is 1 to 32 lower-case letters, digits, `-` and `_`; absent, the window alone answers; a paired key may not write it, `permissions` being a guarded section).
 
 It reads `[permissions] protected` (`Config::protected_paths`: a string with a pattern a line, or a list of strings; `None` when unset; it is handed to the built-in Pi source and to nothing else).
 

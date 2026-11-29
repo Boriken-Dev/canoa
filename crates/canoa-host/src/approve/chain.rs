@@ -145,7 +145,7 @@ impl Chain {
         let mut members = Vec::new();
         for entry in &approvers.entries {
             let made = catalog
-                .instance(&entry.provider, &entry.settings)
+                .instance(&entry.provider, &entry.settings, entry.notifier.as_deref())
                 .and_then(|instance| Member::new(entry.clone(), instance));
             match made {
                 Ok(member) => {

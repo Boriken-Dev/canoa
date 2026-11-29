@@ -146,6 +146,8 @@ pub(crate) struct Hosted<'a, C: Channel + ?Sized> {
     given: Option<crate::mcp_list::Given>,
     /// An unreadable line has been logged.
     noted: core::sync::atomic::AtomicBool,
+    /// What tells the person of events, which `notified` approvers ask through and which says whether a window attends a session.
+    pub(super) notices: Option<alloc::sync::Arc<crate::notify::Hub>>,
 }
 
 impl<C: Channel + ?Sized> core::fmt::Debug for Hosted<'_, C> {
@@ -159,6 +161,13 @@ impl<'a, C: Channel + ?Sized> Hosted<'a, C> {
     #[must_use]
     pub(crate) fn agent(mut self, pid: u32) -> Self {
         self.splice.set_agent(pid);
+        self
+    }
+
+    /// The approvers ask through the notifiers `notices` reaches.
+    #[must_use]
+    pub(crate) fn notices(mut self, notices: alloc::sync::Arc<crate::notify::Hub>) -> Self {
+        self.notices = Some(notices);
         self
     }
 
@@ -191,6 +200,7 @@ impl<'a, C: Channel + ?Sized> Hosted<'a, C> {
             sites: scope.sites(),
             given: None,
             noted: core::sync::atomic::AtomicBool::new(false),
+            notices: None,
         }
     }
 

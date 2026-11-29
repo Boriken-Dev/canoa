@@ -887,7 +887,10 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
         let chain = {
             let mut hold = self.hold();
             Arc::clone(hold.book.chain.get_or_insert_with(|| {
-                let catalog = Catalog::of(host.items.registries());
+                let mut catalog = Catalog::of(host.items.registries());
+                if let Some(notices) = &self.notices {
+                    catalog = catalog.with_notices(Arc::clone(notices));
+                }
                 Arc::new(Chain::new(&host.approvers, &catalog))
             }))
         };
@@ -948,7 +951,10 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                 .shared
                 .as_ref()
                 .is_none_or(|shared| shared.window()),
-            attended: false,
+            attended: self
+                .notices
+                .as_ref()
+                .is_some_and(|notices| notices.attended(&request.session.id)),
         };
         if let Some(waiting) = chain.asking(&request, can_allow, presence, settle) {
             let mut hold = self.hold();

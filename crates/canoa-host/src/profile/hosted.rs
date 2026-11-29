@@ -903,6 +903,16 @@ impl Connection {
         self
     }
 
+    /// The notifiers the approvers of this connection ask through, which a permission notice is not also sent to.
+    pub(crate) fn approver_notifiers(&self) -> Vec<String> {
+        self.host
+            .approvers
+            .entries
+            .iter()
+            .filter_map(|entry| entry.notifier.clone())
+            .collect()
+    }
+
     /// This connection serves the agent of a shared session whose hub is `shared`, when it is given one.
     pub(crate) fn sharing(
         mut self,

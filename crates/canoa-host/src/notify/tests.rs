@@ -189,6 +189,7 @@ fn about(id: &str, request: Option<&str>) -> Occurrence {
         session: session(id),
         request: request.map(str::to_owned),
         figure: None,
+        except: Vec::new(),
     }
 }
 
@@ -628,4 +629,56 @@ fn an_agent_that_ends_while_a_turn_runs_fires_failed_once() {
         true,
     );
     assert_eq!(events_of(&answered), ["finished"]);
+}
+
+#[test]
+fn a_notifier_an_approver_asks_through_is_left_out_of_the_permission_notice_only() {
+    let topic = "observe-approver";
+    let hub = hub(
+        topic,
+        &[("permission", &["rec", "bad"]), ("finished", &["rec"])],
+    );
+    let done = told(
+        &hub,
+        "permission",
+        Occurrence {
+            except: vec!["rec".to_owned()],
+            ..about("s1", Some("1"))
+        },
+    );
+    assert_eq!(
+        done.iter()
+            .map(|each| each.notifier.as_str())
+            .collect::<Vec<_>>(),
+        ["bad"]
+    );
+    assert!(recorded(topic).is_empty());
+
+    let pipe = Pipe::new();
+    let observed =
+        Observed::new(&pipe, Arc::clone(&hub), "Claude").approvers_through(vec!["rec".to_owned()]);
+    pipe.client_says(&json!({"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": {"sessionId": "s1", "prompt": []}}));
+    observed.receive(None).expect("received");
+    observed
+        .send(json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission", "params": {"sessionId": "s1", "options": []}}).to_string().as_bytes())
+        .expect("sent");
+    observed
+        .send(
+            json!({"jsonrpc": "2.0", "id": 5, "result": {"stopReason": "end_turn"}})
+                .to_string()
+                .as_bytes(),
+        )
+        .expect("sent");
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(10));
+        if !recorded(topic).is_empty() {
+            std::thread::sleep(Duration::from_millis(100));
+            break;
+        }
+    }
+    assert_eq!(
+        events_of(&recorded(topic)),
+        ["finished"],
+        "the request goes to the approver's notifier as the approval, not as a second notice"
+    );
 }

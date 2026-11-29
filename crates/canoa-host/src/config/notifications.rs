@@ -172,6 +172,28 @@ settings = { server = "https://ntfy.example", topic = "t", timeout_seconds = 5 }
     }
 
     #[test]
+    fn an_approver_asks_through_a_notifier_that_exists() {
+        let phone =
+            "[notifications.notifiers.phone]\nprovider = \"ntfy\"\nsettings = { topic = \"t\" }\n";
+        let approver = "[permissions.approvers.p]\nprovider = \"notified\"\n";
+        let config = parse(&format!("{approver}notifier = \"phone\"\n{phone}")).expect("parses");
+        assert_eq!(
+            config.local_profiles.approvers.entries[0]
+                .notifier
+                .as_deref(),
+            Some("phone")
+        );
+        let why =
+            parse(&format!("{approver}notifier = \"ghost\"\n")).expect_err("no such notifier");
+        assert!(
+            why.contains("ghost") && why.contains("no notifier"),
+            "{why}"
+        );
+        let why = parse(&format!("{approver}{phone}")).expect_err("names none");
+        assert!(why.contains("names no notifier"), "{why}");
+    }
+
+    #[test]
     fn an_unknown_event_a_name_that_is_no_notifier_and_a_bad_entry_are_refused() {
         let why = parse("[notifications]\nbogus = []\n").expect_err("unknown event");
         assert!(why.contains("bogus"), "{why}");

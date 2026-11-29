@@ -12,6 +12,7 @@ pub(crate) mod catalog;
 pub(crate) mod chain;
 pub mod config;
 pub(crate) mod notice;
+pub(crate) mod notified;
 pub(crate) mod options;
 pub(crate) mod policy;
 pub(crate) mod shared;

@@ -8,7 +8,10 @@
 
 use std::sync::Arc;
 
-use canoa::notifier::{Delivery, Notice, Notifier, NotifierInfo, SendRequest};
+use canoa::notifier::{
+    Delivery, Notice, Notifier, NotifierError, NotifierInfo, Reply, ReplyRequest, SendRequest,
+    WithdrawRequest,
+};
 use coqui_acp_api::guatiao::library::Registry;
 use serde_json::{Map, Value};
 
@@ -44,7 +47,42 @@ impl Offered {
             .ok_or_else(|| format!("{} needs settings", self.key))?;
         instance
             .send(SendRequest::new(settings, notice))
-            .map_err(|error| canoa::notifier::NotifierError::from(error).to_string())
+            .map_err(|error| NotifierError::from(error).to_string())
+    }
+
+    /// The person's answer to the delivery `delivery`, waiting at most `wait_ms`.
+    pub(crate) fn reply(
+        &self,
+        settings: String,
+        delivery: String,
+        wait_ms: u64,
+    ) -> Result<Option<Reply>, String> {
+        let offer = self
+            .registry
+            .offer::<dyn Notifier>(&self.key)
+            .ok_or_else(|| format!("the provider {} is gone", self.key))?
+            .map_err(|_| format!("{} is not a notifier", self.key))?;
+        let instance = offer
+            .default_instance()
+            .ok_or_else(|| format!("{} needs settings", self.key))?;
+        instance
+            .reply(ReplyRequest::new(settings, delivery, wait_ms))
+            .map_err(|error| NotifierError::from(error).to_string())
+    }
+
+    /// Takes the delivery `delivery` away from where it was shown.
+    pub(crate) fn withdraw(&self, settings: String, delivery: String) -> Result<(), String> {
+        let offer = self
+            .registry
+            .offer::<dyn Notifier>(&self.key)
+            .ok_or_else(|| format!("the provider {} is gone", self.key))?
+            .map_err(|_| format!("{} is not a notifier", self.key))?;
+        let instance = offer
+            .default_instance()
+            .ok_or_else(|| format!("{} needs settings", self.key))?;
+        instance
+            .withdraw(WithdrawRequest::new(settings, delivery))
+            .map_err(|error| NotifierError::from(error).to_string())
     }
 
     /// The schema of its settings as JSON, or null.

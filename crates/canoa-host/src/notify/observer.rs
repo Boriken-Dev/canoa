@@ -33,6 +33,8 @@ pub(crate) struct Observed<'a, C: ?Sized> {
     hub: Arc<Hub>,
     /// The agent's name for people.
     agent: String,
+    /// The notifiers an approver already puts a permission request to, which are not also told of it.
+    approvers: Vec<String>,
     book: Mutex<Book>,
 }
 
@@ -49,8 +51,16 @@ impl<'a, C: ?Sized> Observed<'a, C> {
             inner,
             hub,
             agent: agent.into(),
+            approvers: Vec::new(),
             book: Mutex::new(Book::default()),
         }
+    }
+
+    /// A permission request an approver of these notifiers is asked is not also told to them as a notice.
+    #[must_use]
+    pub(crate) fn approvers_through(mut self, notifiers: Vec<String>) -> Self {
+        self.approvers = notifiers;
+        self
     }
 
     fn book(&self) -> std::sync::MutexGuard<'_, Book> {
@@ -72,6 +82,11 @@ impl<'a, C: ?Sized> Observed<'a, C> {
                 session: Some(self.session(session)),
                 request,
                 figure: None,
+                except: if event == "permission" {
+                    self.approvers.clone()
+                } else {
+                    Vec::new()
+                },
             },
         ));
     }
