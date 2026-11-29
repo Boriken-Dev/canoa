@@ -632,6 +632,8 @@ pub struct UnpackRequest {
     /// Whether to leave out the links an archive holds, rather than refuse the archive for them.
     #[map(default)]
     pub skip_links: bool,
+    /// The name the one file the archive holds is given, in place of its own. An archive with more than one file is refused.
+    pub rename: Option<String>,
 }
 
 /// What an unpack wrote.
@@ -958,6 +960,7 @@ impl UnpackRequest {
             max_files,
             remove_archive: false,
             skip_links: false,
+            rename: None,
         }
     }
 }

@@ -230,11 +230,11 @@ impl Recipe for AgyRecipe {
 
     fn adjust(&self, mut release: Release, platform: &Platform) -> Result<Release, ProviderError> {
         if platform.os != "windows" {
-            // The Linux download is an archive of one file, named `antigravity`.
+            // The download is an archive of one file, named `antigravity`; the program's own installer puts it down as `agy`.
             for part in &mut release.parts {
-                part.unpack = Some(UnpackStep::new("tar.gz", "bin", 0, false));
+                part.unpack = Some(UnpackStep::new("tar.gz", "bin", 0, false).renamed("agy"));
             }
-            release.launch = "bin/antigravity".to_owned();
+            release.launch = "bin/agy".to_owned();
         }
         Ok(release)
     }

@@ -353,6 +353,7 @@ impl<R: Recipe> Engine<R> {
                 unpack.strip = step.strip;
                 unpack.remove_archive = true;
                 unpack.skip_links = step.skip_links;
+                unpack.rename.clone_from(&step.rename);
                 tools.unpack(unpack)?;
             }
         }

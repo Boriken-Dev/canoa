@@ -26,6 +26,9 @@ pub struct UnpackStep {
     pub strip: u32,
     /// Whether to leave links out.
     pub skip_links: bool,
+    /// The name the archive's one file is given in place of its own (a program the publisher ships as `antigravity` that its own
+    /// installer puts down as `agy`); an archive with more than one file is refused.
+    pub rename: Option<String>,
 }
 
 impl UnpackStep {
@@ -42,7 +45,15 @@ impl UnpackStep {
             into: into.into(),
             strip,
             skip_links,
+            rename: None,
         }
+    }
+
+    /// Gives the archive's one file the name `name` in place of its own.
+    #[must_use]
+    pub fn renamed(mut self, name: impl Into<String>) -> Self {
+        self.rename = Some(name.into());
+        self
     }
 }
 

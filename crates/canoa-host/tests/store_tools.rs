@@ -529,3 +529,28 @@ fn a_path_with_an_encoded_dot_segment_or_slash_is_not_inside_the_prefix() {
         );
     }
 }
+
+#[test]
+fn an_archives_one_file_can_be_given_another_name() {
+    let dir = Dir::new("rename");
+    fs::write(
+        dir.0.join("a.tar.gz"),
+        tar_gz(&[("antigravity", b"program", E::Regular, None)]),
+    )
+    .expect("archive");
+    let tools = LocalTools::new(Arc::new(HttpTransport::default()), vec![]).granted(&dir.0);
+    let mut request = UnpackRequest::new("a.tar.gz", "bin", "tar.gz", 1000, 10);
+    request.rename = Some("agy".to_owned());
+    tools.unpack(request).expect("unpacked");
+    assert_eq!(fs::read(dir.0.join("bin/agy")).expect("file"), b"program");
+    assert!(!dir.0.join("bin/antigravity").exists());
+    // A second file would take the same name, and a name with a folder in it is no file name.
+    let two = tar_gz(&[("a", b"1", E::Regular, None), ("b", b"2", E::Regular, None)]);
+    fs::write(dir.0.join("b.tar.gz"), two).expect("archive");
+    let mut request = UnpackRequest::new("b.tar.gz", "two", "tar.gz", 1000, 10);
+    request.rename = Some("agy".to_owned());
+    assert!(tools.unpack(request).is_err());
+    let mut request = UnpackRequest::new("a.tar.gz", "bad", "tar.gz", 1000, 10);
+    request.rename = Some("../agy".to_owned());
+    assert!(tools.unpack(request).is_err());
+}

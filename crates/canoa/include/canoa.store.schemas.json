@@ -1994,6 +1994,13 @@
         "type": "boolean",
         "description": "Whether to leave out the links an archive holds, rather than refuse the archive for them.",
         "default": false
+      },
+      "rename": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The name the one file the archive holds is given, in place of its own. An archive with more than one file is refused."
       }
     },
     "additionalProperties": false,

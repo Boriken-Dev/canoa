@@ -84,6 +84,23 @@ fn a_manifest_with_no_digest_or_a_file_that_is_not_https_is_left_out() {
 }
 
 #[test]
+fn the_installed_file_is_named_after_the_command() {
+    let tools = FixedReleases(catalog().to_json()).object();
+    for (os, arch) in [
+        ("windows", "x86_64"),
+        ("linux", "x86_64"),
+        ("linux", "aarch64"),
+    ] {
+        let release = AgyRecipe
+            .release(None, None, &Platform::new(os, arch), &tools)
+            .expect("a release");
+        let file = release.launch.rsplit('/').next().expect("a file name");
+        let stem = file.strip_suffix(".exe").unwrap_or(file);
+        assert_eq!([stem], AgyRecipe.names(), "{os}");
+    }
+}
+
+#[test]
 fn the_recipe_plans_the_windows_program_alone_and_the_linux_archive_unpacked() {
     let tools = FixedReleases(catalog().to_json()).object();
     let windows = AgyRecipe
@@ -98,13 +115,20 @@ fn the_recipe_plans_the_windows_program_alone_and_the_linux_archive_unpacked() {
     let linux = AgyRecipe
         .release(None, None, &Platform::new("linux", "aarch64"), &tools)
         .expect("a release");
-    assert_eq!(linux.launch, "bin/antigravity");
+    assert_eq!(linux.launch, "bin/agy");
     assert_eq!(
         linux.parts[0]
             .unpack
             .as_ref()
             .map(|step| (step.format, step.into.as_str())),
         Some(("tar.gz", "bin"))
+    );
+    assert_eq!(
+        linux.parts[0]
+            .unpack
+            .as_ref()
+            .and_then(|step| step.rename.as_deref()),
+        Some("agy")
     );
     assert!(
         AgyRecipe

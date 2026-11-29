@@ -1426,7 +1426,17 @@ impl InstallTools for LocalTools {
             used_bytes: 0,
             strip: request.strip as usize,
             skip_links: request.skip_links,
+            rename: request.rename.clone(),
+            renamed: false,
         };
+        if let Some(name) = &request.rename
+            && !safe_part(name)
+        {
+            return Err(refused(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                "a rename that is not one plain file name",
+            ));
+        }
         fs::create_dir_all(&into).map_err(|e| io_error(&e))?;
         match request.format.as_str() {
             "zip" => unpack_zip(&archive, &into, &mut limits, &self.cancel)?,
@@ -1479,6 +1489,24 @@ struct Limits {
     used_bytes: u64,
     strip: usize,
     skip_links: bool,
+    rename: Option<String>,
+    /// Whether the file `rename` names was written.
+    renamed: bool,
+}
+
+/// `target`, a file of the archive, under the name the unpack was asked to give its one file; a second file is refused.
+fn named(target: PathBuf, limits: &mut Limits) -> Result<PathBuf, ProviderError> {
+    let Some(name) = &limits.rename else {
+        return Ok(target);
+    };
+    if limits.renamed {
+        return Err(refused(
+            Status::GUATIAO_ERR_BAD_VALUE,
+            "an archive of more than one file cannot be renamed",
+        ));
+    }
+    limits.renamed = true;
+    Ok(target.with_file_name(name))
 }
 
 /// Where the entry `name` goes under `into`, or `None` when stripping leaves nothing.
@@ -1586,6 +1614,7 @@ fn unpack_tar<R: Read>(
             continue;
         }
         count_file(limits)?;
+        let target = named(target, limits)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| io_error(&e))?;
         }
@@ -1654,6 +1683,7 @@ fn unpack_zip(
             continue;
         }
         count_file(limits)?;
+        let target = named(target, limits)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| io_error(&e))?;
         }
