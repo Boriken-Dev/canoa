@@ -231,6 +231,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: canoa_containers::LIBRARY,
+        library: canoa_containers::library,
+        helper: None,
+    },
+    Included {
         name: canoa_ntfy::LIBRARY,
         library: canoa_ntfy::library,
         helper: None,

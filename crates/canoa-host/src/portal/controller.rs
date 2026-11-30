@@ -12,7 +12,6 @@ use coqui_acp_api::guatiao::Alloc;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 
 use super::access::{check_library, open_library};
-use super::instance::SYSTEM;
 use super::settings::Settings;
 
 /// A controller, and the registry whose code it runs, which is dropped after it.
@@ -64,15 +63,11 @@ pub fn build(settings: &Settings) -> Result<Arc<dyn InstanceController>, String>
     let instances = &settings.instances;
     let mut registry = Registry::new("canoa-portal", env!("CARGO_PKG_VERSION"));
     super::instance::register(&mut registry).map_err(|error| format!("instances: {error}"))?;
-    match &instances.library {
-        Some(library) => open(&mut registry, library, settings)?,
-        None if instances.controller != SYSTEM => {
-            return Err(format!(
-                "instances: {} is not built in; name the `library` that provides it",
-                instances.controller
-            ));
-        }
-        None => {}
+    // The libraries this build carries come first, so that a controller of one of them is named by its id alone.
+    crate::bundled::register_included(&mut registry)
+        .map_err(|error| format!("instances: {error}"))?;
+    if let Some(library) = &instances.library {
+        open(&mut registry, library, settings)?;
     }
     let offer = registry
         .offer::<dyn InstanceController>(&instances.controller)
@@ -125,4 +120,64 @@ fn open(registry: &mut Registry, library: &Path, settings: &Settings) -> Result<
         check_library(library).map_err(|why| format!("instances: library: {why}"))?;
     }
     open_library(registry, library).map_err(|why| format!("instances: library: {why}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use canoa::instance_controller::{LinkKind, Storage};
+    use canoa_containers::standin::Standin;
+
+    use super::*;
+
+    fn settings(toml: &str) -> Settings {
+        Settings::from_toml(toml).expect("settings")
+    }
+
+    #[test]
+    fn the_system_controller_needs_no_library_and_takes_no_settings_it_does_not_have() {
+        let controller = build(&settings("")).expect("the system controller");
+        assert_eq!(controller.describe().expect("describe").title, "systemd");
+        assert!(
+            build(&settings("[instances.settings]\nimage = \"x\""))
+                .expect_err("the system controller has no image")
+                .contains("instances.settings")
+        );
+    }
+
+    #[test]
+    fn a_container_controller_is_named_by_its_id_alone_and_built_with_its_settings() {
+        let engine = Standin::podman();
+        let toml = format!(
+            "[instances]\ncontroller = \"docker\"\n[instances.settings]\naddress = \"{}\"\nimage = \"registry.example/canoa@sha256:00\"\nengine = \"podman\"\nnetwork = \"canoa\"",
+            engine.url()
+        );
+        let controller = build(&settings(&toml)).expect("the docker controller");
+        let info = controller.describe().expect("describe");
+        assert_eq!(info.title, "Podman");
+        assert_eq!(info.links, [LinkKind::Tcp]);
+        assert_eq!(info.storage, [Storage::Persistent, Storage::Instance]);
+        assert!(info.maps.per_person && info.maps.root);
+        // The engine is not asked to describe it: a controller is built with nothing running.
+        assert!(engine.requests().is_empty());
+    }
+
+    #[test]
+    fn a_container_controller_with_settings_it_refuses_stops_the_portal_before_it_binds() {
+        let why = build(&settings(
+            "[instances]\ncontroller = \"docker\"\n[instances.settings]\nimage = \"registry.example/canoa\"\npull = \"sometimes\"",
+        ))
+        .expect_err("a pull nobody knows");
+        assert!(why.contains("pull"), "{why}");
+        let why = build(&settings("[instances]\ncontroller = \"docker\"")).expect_err("no image");
+        assert!(
+            why.contains("image") || why.contains("instances.settings"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_controller_nothing_provides_is_said_so() {
+        let why = build(&settings("[instances]\ncontroller = \"nonesuch\"")).expect_err("none");
+        assert!(why.contains("no provider nonesuch"), "{why}");
+    }
 }

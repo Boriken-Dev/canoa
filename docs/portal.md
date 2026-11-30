@@ -661,7 +661,7 @@ max_passkey_ceremonies = 1024          # passkey challenges waiting for their an
 
 # The two tables below are `[portal.instances]` and `[portal.instances.settings]` in the file.
 [instances]                            # what starts and stops each person's host, see "The instance controller"
-controller = "system"                  # the provider's id: `system` is built in; any other names the `library` that provides it
+controller = "system"                  # the provider's id: `system` and `docker` (Docker and Podman) are built in; any other names the `library` that provides it
 # library = "/usr/lib/{{ program }}/other_controller.so"   # owned by root and written by no one else, as an authenticator's is
 # The keys below matter to a controller that runs hosts in containers; the system controller reads none of them.
 # map = "required"                     # `required`, `when_possible` or `never`: whether each person is given ids of their own outside
@@ -702,6 +702,21 @@ line a person, written only by the portal and by `{{ program }} portal people`; 
 and is never begun again from nothing. `portal people list` shows it, and `portal people check` prints the accounts and sub-id
 ranges of the machine that lie inside the range, which the portal also logs when it starts. The system controller, which runs
 a person as their own account, keeps no ledger unless `ledger` is set.
+
+`docker` runs each host in a container of a Docker or Podman engine, reached over the engine's own HTTP API (the engine's Unix
+socket, a Windows named pipe, or an address) and never its command line. Its settings, under `[portal.instances.settings]`:
+`image` (required; a digest is what a portal should name), `pull` (`never`, `missing` or `always`; default `missing`), `socket` or
+`address` (`unix:///path`, `npipe:////./pipe/NAME`, `tcp://HOST:PORT`, `https://HOST:PORT`; the engine's own local address when
+neither is given), `engine` (`docker` or `podman`; the engine says which it is when this is left out), `network` (the network the
+portal and the instances share, each instance reached by its name on it; empty publishes the host's port on `127.0.0.1` only),
+`parent` (a cgroup the instances sit under), `runtime`, `labels` (`KEY=VALUE`), `portal_id` (what marks this portal's
+containers and volumes; two portals on one engine never touch each other's), `link_port` (default 7870), `instance_memory`
+(an instance store in a tmpfs), `timeout_seconds` and `pull_timeout_seconds`. Everything a person has is in the engine, found by
+name and label, so a portal that starts again loses nothing: the container `canoa-p<slot>` and, with persistent storage, the volume
+`canoa-home-<slot>`. A container is made again at each start, so an image or setting change applies at the next one, and the
+host's own exit when it has been idle leaves the volume. An engine that cannot keep a person's root from being the machine's is
+refused before anything is made: Podman maps each person's root to the person's own range of ids; Docker has one map for its
+whole daemon (`userns-remap`, or its rootless mode), which every person then shares.
 
 A controller that reaches the host over the network does not use its sockets as a user. The host runs with `serve --portal-namespace
 --portal-link tcp:7870`: it accepts user id 0 because the container's user namespace maps it to an id that is not root outside (and
