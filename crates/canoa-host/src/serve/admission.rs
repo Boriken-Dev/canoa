@@ -330,6 +330,17 @@ pub(super) struct DelegationHost {
     pub(super) usage: Option<Arc<crate::usage_log::UsageLog>>,
 }
 
+impl DelegationHost {
+    /// Why a role's member is left out for `who`: its agent is not one this host serves, or `who` may not use it.
+    fn barred(&self, who: &Principal, member: &crate::config::RoleMember) -> Option<String> {
+        if !self.served.iter().any(|served| served.name == member.agent) {
+            return Some(format!("no agent called {}", member.agent));
+        }
+        (!delegate::Host::may_use(self, who, &member.agent))
+            .then(|| format!("this connection may not use {}", member.agent))
+    }
+}
+
 impl delegate::Host for DelegationHost {
     fn sources(&self) -> Vec<delegate::Source> {
         self.agents.clone()
@@ -417,6 +428,27 @@ impl delegate::Host for DelegationHost {
             },
         };
         shared.control.delegation_choices(&caller, source, account)
+    }
+
+    fn roles(&self, who: &Principal) -> Vec<delegate::role::Offer> {
+        let Some(shared) = self.shared.upgrade() else {
+            return Vec::new();
+        };
+        shared
+            .control
+            .delegation_roles(&|member| self.barred(who, member))
+    }
+
+    fn pick_role(
+        &self,
+        role: &str,
+        who: &Principal,
+        tried: &[String],
+    ) -> Result<delegate::role::Pick, String> {
+        let shared = self.shared.upgrade().ok_or("the host is stopping")?;
+        shared
+            .control
+            .delegation_pick(role, &|member| self.barred(who, member), tried)
     }
 
     fn open(&self, source: &str, context: delegate::ChildContext) -> Result<Link, LocalError> {

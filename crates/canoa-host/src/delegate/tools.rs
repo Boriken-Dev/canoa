@@ -26,10 +26,19 @@ use super::{Engine, Session, Who, person};
 
 /// The tools and their input, as `tools/list` answers.
 pub(crate) fn list(engine: &Engine, session: &Session) -> Value {
-    let sources: Vec<String> = DelegationAgent::skills(engine, session)
+    let sources: Vec<String> = DelegationAgent::allowed(engine, session)
         .into_iter()
-        .map(|skill| skill.id)
+        .map(|source| source.name)
         .collect();
+    let roles: Vec<String> = super::role::allowed(engine, session)
+        .into_iter()
+        .map(|offer| offer.name)
+        .collect();
+    let by_role = if roles.is_empty() {
+        "No role is available to this session.".to_owned()
+    } else {
+        format!("One of: {}.", roles.join(", "))
+    };
     let named = if sources.is_empty() {
         "No source is available to this session.".to_owned()
     } else {
@@ -40,7 +49,9 @@ pub(crate) fn list(engine: &Engine, session: &Session) -> Value {
             "name": "delegate_targets",
             "description": "List what you may hand a task to: each source, where it runs (this host or another machine), the \
                             accounts it offers you, whether it is ready, and what a workspace is for it. Name a source to see \
-                            its models and their efforts as well. Never lists a credential.",
+                            its models and their efforts as well. The roles you may ask for instead of a source are listed too, each with \
+                            its members in order, the one that serves now and why each of the others cannot. Never lists a \
+                            credential.",
             "inputSchema": {"type": "object", "properties": {
                 "source": {"type": "string", "description": "A source to list the models of."},
                 "account": {"type": "string", "description": "With a source: the account whose models to list, one the source offers. Default: the source's first."},
@@ -55,6 +66,7 @@ pub(crate) fn list(engine: &Engine, session: &Session) -> Value {
                             result with task_status.",
             "inputSchema": {"type": "object", "properties": {
                 "source": {"type": "string", "description": named},
+                "role": {"type": "string", "description": by_role + " Instead of a source: the role names what the work is, and the host gives the task to the first of its members with usage left, which delegate_targets and task_status say. Give a source or a role, not both; a role takes no model, effort, account or profile, since it chooses them."},
                 "task": {"type": "string", "description": "Everything the other agent needs, as one self-contained instruction."},
                 "folder": {"type": "string", "description": "Where it works: this session's folder or one below it. Default: this session's folder."},
                 "workspace": {"type": "string", "description": "For an agent on another machine: the folder to work in there. Required for one; this session's folder is never sent."},
@@ -149,10 +161,7 @@ pub(super) fn task_of(
     id: &str,
 ) -> Result<Value, String> {
     let who = who(session)?;
-    Ok(describe(
-        &get(engine, &who, id)?,
-        engine.config.result_bytes,
-    ))
+    Ok(described(engine, session, &get(engine, &who, id)?))
 }
 
 /// `delegate_task`: the tool's, and the person's own start, which come to the one request.
@@ -161,17 +170,25 @@ pub(super) fn delegate(
     session: &Arc<Session>,
     args: &Value,
 ) -> Result<Value, String> {
-    let default = person::default_source(engine, session);
-    let source = text_arg(args, "source")?
-        .map(str::to_owned)
-        .or(default)
-        .ok_or("source is required")?;
+    let role = text_arg(args, "role")?;
+    let named = text_arg(args, "source")?;
+    if named.is_some() && role.is_some() {
+        return Err("give a source or a role, not both".to_owned());
+    }
+    let source = match role {
+        Some(role) => format!("{}{role}", super::role::SKILL_PREFIX),
+        None => named
+            .map(str::to_owned)
+            .or_else(|| person::default_source(engine, session))
+            .ok_or("source is required (or a role in its place)")?,
+    };
     let source = source.as_str();
     let task = text_arg(args, "task")?.ok_or("task is required")?;
     let who = who(session)?;
     let mut metadata = Map::new();
     for key in [
         "folder",
+        "role",
         "title",
         "workspace",
         "model",
@@ -225,7 +242,7 @@ fn status(engine: &Arc<Engine>, session: &Arc<Session>, args: &Value) -> Result<
         wait_for_change(engine, &who, id, &task.status.state, limit);
         task = get(engine, &who, id)?;
     }
-    Ok(describe(&task, engine.config.result_bytes))
+    Ok(described(engine, session, &task))
 }
 
 fn get(engine: &Engine, who: &Who, id: &str) -> Result<Task, String> {
@@ -273,7 +290,7 @@ fn cancel(engine: &Arc<Engine>, session: &Arc<Session>, args: &Value) -> Result<
     let id = task_id(args)?;
     let who = who(session)?;
     match a2a(engine, &who, Method::CancelTask, json!({"id": id}))? {
-        Reply::Task(task) => Ok(describe(&task, engine.config.result_bytes)),
+        Reply::Task(task) => Ok(described(engine, session, &task)),
         _ => Err("the host answered no task".to_owned()),
     }
 }
@@ -286,13 +303,26 @@ fn state_name(state: &TaskState) -> String {
         .to_ascii_lowercase()
 }
 
+/// A task as `task_status` answers it, with the member and attempt a role gave it as they stand now.
+fn described(engine: &Engine, session: &Session, task: &Task) -> Value {
+    let mut out = describe(task, engine.config.result_bytes);
+    if let Some(served) = session.served_of(&task.id) {
+        // The source is the agent that has the task now, which a retry changes.
+        if let Some(agent) = served.get("agent") {
+            out["source"] = agent.clone();
+        }
+        out["served"] = served;
+    }
+    out
+}
+
 /// A task as `task_status` answers it: its state, what the host settled about it, and once it has completed its reply, cut at
 /// `result_bytes` and saying so.
 fn describe(task: &Task, result_bytes: usize) -> Value {
     let mut out = Map::new();
     out.insert("taskId".to_owned(), json!(task.id));
     out.insert("state".to_owned(), json!(state_name(&task.status.state)));
-    for key in ["title", "source"] {
+    for key in ["title", "source", "role", "served"] {
         if let Some(value) = task
             .metadata
             .as_ref()

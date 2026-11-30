@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
+use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LimitKind, infer_limit};
 use serde_json::{Value, json};
 
 use super::choice::Choice;
@@ -69,7 +70,10 @@ impl History {
 pub(crate) struct Child {
     pub(crate) task: String,
     pub(crate) title: String,
-    pub(crate) source: String,
+    /// The entry that runs it now: a task a role gave starts again on the next member, so this can change.
+    source: Mutex<String>,
+    /// What a role chose for the task, as `served` in its metadata, for the attempt it is on.
+    served: Mutex<Option<Value>>,
     cancelling: AtomicBool,
     link: Mutex<Option<Arc<Link>>>,
     /// Ends the task's work when it runs on another machine, where there is no process of ours to end.
@@ -87,7 +91,8 @@ impl Child {
         Arc::new(Self {
             task,
             title,
-            source,
+            source: Mutex::new(source),
+            served: Mutex::new(None),
             cancelling: AtomicBool::new(false),
             link: Mutex::new(None),
             closer: Mutex::new(None),
@@ -97,6 +102,21 @@ impl Child {
             ended: Condvar::new(),
             history: Mutex::new(History::default()),
         })
+    }
+
+    /// The entry that runs the task now.
+    pub(crate) fn source(&self) -> String {
+        lock(&self.source).clone()
+    }
+
+    /// What a role chose for the task and the attempt it is on; `None` for a task that named its source.
+    pub(crate) fn served(&self) -> Option<Value> {
+        lock(&self.served).clone()
+    }
+
+    /// Records what a role chose for the task, for the attempt it is on.
+    pub(crate) fn serve(&self, served: Value) {
+        *lock(&self.served) = Some(served);
     }
 
     pub(super) fn cancelled(&self) -> bool {
@@ -207,6 +227,8 @@ pub(crate) struct Job {
     pub(crate) reservation: Reservation,
     /// What the task was asked to run as.
     pub(crate) choice: Choice,
+    /// The role that gave the task its agent, when one did.
+    pub(crate) role: Option<super::role::Run>,
 }
 
 /// Starts the task's thread.
@@ -236,14 +258,30 @@ fn run(job: Job) {
         folder,
         text,
         reservation,
-        choice,
+        mut choice,
+        role,
     } = job;
-    let outcome = drive(&engine, &session, &child, (&folder, &text), &choice);
+    if let Some(run) = &role {
+        child.serve(run.served());
+    }
+    let mut outcome = drive(&engine, &session, &child, (&folder, &text), &choice);
+    if let Some(mut run) = role {
+        outcome = again(
+            (&engine, &session, &child),
+            &mut run,
+            (&folder, &text),
+            &mut choice,
+            outcome,
+        );
+    }
     // The agent ends before the task is called done, so a task that reads as ended has no process.
     if let Some(link) = lock(&child.link).as_ref() {
         link.close();
     }
     settle(&session, &child, outcome);
+    if child.served().is_some() {
+        tell_served(&session, &child);
+    }
     tell_usage(&engine, &session, &child);
     if let Some(key) = session.peer().filter(|_| session.is_remote()) {
         let state = session
@@ -252,7 +290,7 @@ fn run(job: Job) {
             .map(|task| task.status.state.to_string());
         tracing::info!(
             key,
-            source = child.source,
+            source = child.source(),
             task = child.task,
             state = state.as_deref().unwrap_or("unknown"),
             "a task from another machine ended"
@@ -268,6 +306,131 @@ fn run(job: Job) {
     }
     drop(reservation);
     child.finish();
+}
+
+/// The longest part of an agent's last words a task that starts again is told, in characters.
+const LAST_WORDS: usize = 1500;
+
+/// The words that ended `outcome` when they name a limit that another member helps with: the agent's error, or the reply of a turn
+/// it refused. A limit that follows the work (the conversation does not fit a context window) is not one.
+fn limit_of(outcome: &Outcome, own: Option<&[String]>) -> Option<String> {
+    let said = match outcome {
+        Outcome::Failed(why) => why,
+        Outcome::Reply { text, stop, .. } if stop == "refusal" => text,
+        _ => return None,
+    };
+    let own: Vec<&str> = own
+        .map(|phrases| phrases.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    let phrases: &[&str] = if own.is_empty() {
+        DEFAULT_LIMIT_PHRASES
+    } else {
+        &own
+    };
+    let hit = infer_limit(said, phrases)?;
+    (hit.continuable != Some(false) && hit.kind != Some(LimitKind::ContextWindow))
+        .then(|| said.clone())
+}
+
+/// What the next member is told: the task as it was given, and that a previous agent stopped, what it last said, and that its work may
+/// already be on disk.
+fn started_over(text: &str, from: &str, said: &str) -> String {
+    let last: String = said.chars().take(LAST_WORDS).collect();
+    let cut = if said.chars().count() > LAST_WORDS {
+        "..."
+    } else {
+        ""
+    };
+    format!(
+        "{text}\n\n[An agent ({from}) began this task and stopped when its usage ran out. Its last message was: {last}{cut}\n\
+         Files in the working folder may already be changed by it: look at what is there before you start over.]"
+    )
+}
+
+/// A task a role gave that ended because its agent ran out of usage starts again on the next member of the role, once for each member:
+/// the same task with a note of where the first agent stopped. It keeps its id; its `served` says the member and the attempt. With no
+/// member left, or with `retry_task` off, the task ends as the first attempt did.
+fn again(
+    (engine, session, child): (&Arc<Engine>, &Arc<Session>, &Arc<Child>),
+    run: &mut super::role::Run,
+    (folder, text): (&Path, &str),
+    choice: &mut Choice,
+    mut outcome: Outcome,
+) -> Outcome {
+    while run.retry && !child.cancelled() {
+        let Some(said) = limit_of(&outcome, run.phrases.as_deref()) else {
+            break;
+        };
+        // The agent that stopped is gone before the next starts.
+        if let Some(link) = lock(&child.link).take() {
+            link.close();
+        }
+        *lock(&child.session) = None;
+        let pick = match super::role::next(engine, session, run) {
+            Ok(pick) => pick,
+            Err(why) => {
+                outcome = Outcome::Failed(format!(
+                    "{} ran out of usage and no other member of the role {} can take the task: {why}",
+                    run.seat.id, run.role
+                ));
+                break;
+            }
+        };
+        let from = core::mem::replace(&mut run.seat, pick.seat).id;
+        run.tried.push(run.seat.id.clone());
+        run.attempt += 1;
+        run.phrases = pick.phrases;
+        choice.model.clone_from(&run.seat.model);
+        choice.effort.clone_from(&run.seat.effort);
+        choice.account.clone_from(&run.seat.account);
+        choice.profile.clone_from(&run.seat.profile);
+        *lock(&child.source) = run.seat.agent.clone();
+        child.serve(run.served());
+        let _ = session.store.update_status(
+            &child.task,
+            TaskState::Working,
+            Some(note(&format!(
+                "attempt {}: {from} ran out of usage; the role {} gave the task to {}",
+                run.attempt, run.role, run.seat.id
+            ))),
+        );
+        tell_served(session, child);
+        outcome = drive(
+            engine,
+            session,
+            child,
+            (folder, &started_over(text, &from, &said)),
+            choice,
+        );
+    }
+    outcome
+}
+
+/// Tells the client which member has the task now, in the task's metadata as `task_status` has it.
+fn tell_served(session: &Session, child: &Child) {
+    let (Some(conn), Some(parent)) = (session.conn(), session.session_id()) else {
+        return;
+    };
+    let Some(task) = patched(session, child) else {
+        return;
+    };
+    conn.notify(
+        json!({"sessionId": parent, "taskId": child.task, "event": {"task": task}}),
+        false,
+    );
+}
+
+/// The task as the store holds it, with the member and attempt a role gave it.
+fn patched(session: &Session, child: &Child) -> Option<Value> {
+    let mut task = serde_json::to_value(session.store.snapshot(&child.task)?).ok()?;
+    if let Some(served) = child.served() {
+        if !task["metadata"].is_object() {
+            task["metadata"] = json!({});
+        }
+        task["metadata"]["source"] = json!(child.source());
+        task["metadata"]["served"] = served;
+    }
+    Some(task)
 }
 
 /// The options a key may choose among: the one-time allow and the refusals of `options`.
@@ -316,14 +479,10 @@ fn tell_usage(engine: &Engine, session: &Session, child: &Child) {
     ) else {
         return;
     };
-    let Some(spent) = host.usage_of(&child.source, &own) else {
+    let Some(spent) = host.usage_of(&child.source(), &own) else {
         return;
     };
-    let Some(mut task) = session
-        .store
-        .snapshot(&child.task)
-        .and_then(|task| serde_json::to_value(task).ok())
-    else {
+    let Some(mut task) = patched(session, child) else {
         return;
     };
     let mut usage = serde_json::Map::new();
@@ -403,7 +562,7 @@ fn drive(
         return Outcome::Failed("the delegating connection has ended".to_owned());
     };
     if engine
-        .source(&child.source)
+        .source(&child.source())
         .is_some_and(|source| source.remote.is_some())
     {
         return super::remote::drive(engine, session, child, text, choice.workspace.as_deref());
@@ -414,10 +573,10 @@ fn drive(
         depth: conn.depth() + 1,
         parent_session: session.session_id(),
     };
-    let link = match host.open(&child.source, context) {
+    let link = match host.open(&child.source(), context) {
         Ok(link) => Arc::new(link),
         Err(error) => {
-            return Outcome::Failed(format!("{} could not be opened: {error}", child.source));
+            return Outcome::Failed(format!("{} could not be opened: {error}", child.source()));
         }
     };
     *lock(&child.link) = Some(Arc::clone(&link));
@@ -498,7 +657,7 @@ impl Work<'_> {
         // A mode id means something only to the kind of agent that named it: `auto` of one provider is not another's.
         let same_kind = match (self.session.conn(), self.engine.host()) {
             (Some(conn), Some(host)) => {
-                let (parent, child) = (host.kind(conn.entry()), host.kind(&self.child.source));
+                let (parent, child) = (host.kind(conn.entry()), host.kind(&self.child.source()));
                 parent.is_some() && parent == child
             }
             _ => false,
@@ -551,13 +710,13 @@ impl Work<'_> {
         let Some((option, values)) = privilege::option_of(opened, category) else {
             return Err(Outcome::Rejected(format!(
                 "{} lists no {what} to choose, so {what} {wanted:?} was not set",
-                self.child.source
+                self.child.source()
             )));
         };
         if !values.iter().any(|value| value == wanted) {
             return Err(Outcome::Rejected(format!(
                 "{what} {wanted:?} is not one {} offers (it offers: {})",
-                self.child.source,
+                self.child.source(),
                 values.join(", ")
             )));
         }
@@ -747,7 +906,7 @@ impl Work<'_> {
         if self.session.is_remote() {
             return self.key_permission(id, params);
         }
-        let mut task = json!({"taskId": self.child.task, "title": self.child.title, "source": self.child.source});
+        let mut task = json!({"taskId": self.child.task, "title": self.child.title, "source": self.child.source()});
         // A question that came up from an agent on another machine, through a task of this host's own, stays one: the card's
         // task is this one, so it is marked too.
         if params["_meta"][META]["remote"] == json!(true) {

@@ -16,6 +16,8 @@ pub(crate) struct Choice {
     pub(crate) account: Option<String>,
     pub(crate) profile: Option<String>,
     pub(crate) loadout: Option<String>,
+    /// The role the task asks for instead of a source: the host picks its member, whose choices become the ones above.
+    pub(crate) role: Option<String>,
     /// Where an agent on another machine works, as that machine names it.
     pub(crate) workspace: Option<String>,
     /// What the task is handed besides its text.
@@ -58,6 +60,7 @@ impl Choice {
             account: text("account")?,
             profile: text("profile")?,
             loadout: text("loadout")?,
+            role: text("role")?,
             workspace: text("workspace")?,
             context,
             context_id: text("contextId")?,
@@ -85,6 +88,7 @@ impl Choice {
             ("account", &self.account),
             ("profile", &self.profile),
             ("loadout", &self.loadout),
+            ("role", &self.role),
         ] {
             if let Some(value) = value {
                 into.insert(key.to_owned(), Value::String(value.clone()));

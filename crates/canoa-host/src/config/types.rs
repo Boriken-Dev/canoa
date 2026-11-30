@@ -1314,6 +1314,9 @@ pub struct DelegateConfig {
     /// `sources`: the entries a task may name. `None` is every entry the delegating connection may use; a list narrows that, an
     /// empty one allows none.
     pub sources: Option<Vec<String>>,
+    /// `roles`: the roles a task may name. `None` offers every role whose members' agents are all offered by `sources` (or by the
+    /// connection); a list offers those roles by name, whatever `sources` says of their agents, and an empty one allows none.
+    pub roles: Option<Vec<String>>,
     /// `max_children`: tasks one session has running at once.
     pub max_children: usize,
     /// `max_running`: tasks the whole host has running at once.
@@ -1363,6 +1366,7 @@ impl Default for DelegateConfig {
         Self {
             enabled: true,
             sources: None,
+            roles: None,
             max_children: Self::DEFAULT_MAX_CHILDREN,
             max_running: Self::DEFAULT_MAX_RUNNING,
             max_depth: Self::DEFAULT_MAX_DEPTH,

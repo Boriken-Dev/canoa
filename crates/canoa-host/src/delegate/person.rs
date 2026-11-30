@@ -307,6 +307,9 @@ pub(crate) fn listing(
     let setup = lock(&session.setup).clone();
     let mut out = Map::new();
     out.insert("targets".to_owned(), Value::Array(targets));
+    if only.is_none() {
+        out.insert("roles".to_owned(), super::role::listing(engine, session));
+    }
     // Where each value in effect comes from: `session` for the person's own setting, else the profile layer that suggested it.
     let mut from = Map::new();
     if let Some(default) = default_source(engine, session) {

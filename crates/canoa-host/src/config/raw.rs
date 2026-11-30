@@ -19,6 +19,7 @@ use super::{
 pub(super) struct RawDelegate {
     pub(super) enabled: Option<bool>,
     pub(super) sources: Option<Vec<String>>,
+    pub(super) roles: Option<Vec<String>>,
     pub(super) max_children: Option<usize>,
     pub(super) max_running: Option<usize>,
     pub(super) max_depth: Option<usize>,
@@ -42,6 +43,14 @@ impl RawDelegate {
                 what: "host.delegate: sources holds an empty name".to_owned(),
             });
         }
+        if let Some(roles) = &self.roles
+            && roles.iter().any(|name| name.trim().is_empty())
+        {
+            return Err(ConfigError::Invalid {
+                entry: None,
+                what: "host.delegate: roles holds an empty name".to_owned(),
+            });
+        }
         let a2a = self
             .a2a
             .unwrap_or_default()
@@ -55,6 +64,7 @@ impl RawDelegate {
         Ok(DelegateConfig {
             enabled: self.enabled.unwrap_or(defaults.enabled),
             sources: self.sources,
+            roles: self.roles,
             max_children: self.max_children.unwrap_or(defaults.max_children),
             max_running: self.max_running.unwrap_or(defaults.max_running),
             max_depth: self.max_depth.unwrap_or(defaults.max_depth),

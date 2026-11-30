@@ -22,6 +22,7 @@ mod context;
 mod person;
 pub(crate) mod privilege;
 mod remote;
+pub(crate) mod role;
 mod server;
 mod tools;
 
@@ -147,6 +148,27 @@ pub(crate) trait Host: Send + Sync {
     /// `account`, in the shape of `options/choices`. `None` when it cannot be asked.
     fn choices(&self, _source: &str, _who: &Principal, _account: Option<&str>) -> Option<Value> {
         None
+    }
+
+    /// The roles of this host as `who` may use them: each with its members in order, the one that serves now and why each of the others
+    /// cannot. A member whose agent `who` may not use is left out of what serves, with that as its reason.
+    fn roles(&self, _who: &Principal) -> Vec<role::Offer> {
+        Vec::new()
+    }
+
+    /// The member of `role` that takes a task now, leaving out the members in `tried` and those `who` may not use, and taking the
+    /// member's turn as a new session would.
+    ///
+    /// # Errors
+    ///
+    /// Why no member can take it.
+    fn pick_role(
+        &self,
+        _role: &str,
+        _who: &Principal,
+        _tried: &[String],
+    ) -> Result<role::Pick, String> {
+        Err("this host has no roles".to_owned())
     }
 
     /// A connection to `source` for a task.
@@ -606,6 +628,17 @@ impl Session {
                 .filter_map(|update| serde_json::from_str(update).ok())
                 .collect(),
         )
+    }
+
+    /// The member and attempt a role gave the task, as they stand now; `None` for a task that named its source or is not this session's.
+    fn served_of(&self, task: &str) -> Option<Value> {
+        let child = lock(&self.children).get(task).cloned().or_else(|| {
+            lock(&self.ended)
+                .iter()
+                .find(|child| child.task == task)
+                .cloned()
+        })?;
+        child.served()
     }
 
     /// Ends every task of the session now, with no grace.

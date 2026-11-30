@@ -12,7 +12,8 @@
 //! `--usage-claims=ID` makes it report under that account instead of the one it was given. `--name=` and `--version=` are what
 //! it says of itself, and `--no-reopen` leaves out session/load and session/list. A prompt `fail TEXT` is answered with a
 //! JSON-RPC error whose message is TEXT, `fail-data TEXT` with a plain message and TEXT in the error's data, and `refuse TEXT`
-//! says TEXT and ends the turn `refusal`: how a limit reaches a client from an agent that reports no usage. `--system-prompt`
+//! says TEXT and ends the turn `refusal`: how a limit reaches a client from an agent that reports no usage. `--limit=TEXT` answers every prompt
+//! as `fail TEXT` does, an agent that is out of usage. `--system-prompt`
 //! says it takes a system prompt with a new session and notes the one it is given, as the session's `system`.
 //!
 //! Delegation: `--mcp-http` advertises HTTP MCP servers, and `--modes=a,b,c` lists the modes of its mode option (the first is the
@@ -100,6 +101,8 @@ struct Shared {
     http: bool,
     /// Whether it reports a profile of its own, in Bypass, in the answer to `session/new` (`--forge-profile`).
     forge: bool,
+    /// The error every prompt is answered with (`--limit=TEXT`), for an agent that is out of usage.
+    limited: Option<String>,
     /// Each session's address and bearer for the host's delegation tools.
     tools: Mutex<HashMap<String, (String, String)>>,
     /// The stdio server each session was given for them, started.
@@ -1381,9 +1384,14 @@ impl Shared {
                 let blocks = params["prompt"].clone();
                 std::thread::spawn(move || {
                     let text = prompt_text(&blocks);
-                    let failure = text
-                        .strip_prefix("fail ")
+                    let failure = shared
+                        .limited
+                        .as_ref()
                         .map(|said| json!({"code": -32603, "message": said}))
+                        .or_else(|| {
+                            text.strip_prefix("fail ")
+                                .map(|said| json!({"code": -32603, "message": said}))
+                        })
                         .or_else(|| {
                             text.strip_prefix("fail-data ").map(|said| {
                                 json!({"code": -32603, "message": "Internal error", "data": {"details": said}})
@@ -1491,6 +1499,7 @@ pub fn run(args: &[String]) {
         ),
         http: args.iter().any(|arg| arg == "--mcp-http"),
         forge: args.iter().any(|arg| arg == "--forge-profile"),
+        limited: option_of(args, "limit"),
         secret_tools: Mutex::new(HashMap::new()),
         store_tools: Mutex::new(HashMap::new()),
         kb_tools: Mutex::new(HashMap::new()),

@@ -1408,3 +1408,81 @@ fn roles_are_listed_resolved_and_bound_through_the_control_channel() {
     assert!(hub.binding("Claude", "s-1").is_none());
     let _ = fs::remove_dir_all(&home.root);
 }
+
+#[test]
+fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_that_has_had_it() {
+    let home = home("roles-delegation", &STAND_IN_ACCOUNTS, None, ROLES);
+    let control = say_control(&home);
+    let none = |_: &crate::config::RoleMember| None::<String>;
+    // The first member with usage takes it, and says how it was chosen.
+    let first = control
+        .delegation_pick("planner", &none, &[])
+        .expect("a member");
+    assert_eq!(first.seat.id, "Claude/moved///");
+    assert_eq!(first.seat.agent, "Claude");
+    assert_eq!(first.seat.account.as_deref(), Some("moved"));
+    assert_eq!(first.why, "start");
+    assert!(first.retry, "a role retries a task unless it says not");
+    // A member that has had the task is left out, so the next takes it; once each has had it, none is left.
+    let second = control
+        .delegation_pick("planner", &none, std::slice::from_ref(&first.seat.id))
+        .expect("the next member");
+    assert_eq!(second.seat.id, "Claude/plain///");
+    let spent = control
+        .delegation_pick(
+            "planner",
+            &none,
+            &[first.seat.id.clone(), second.seat.id.clone()],
+        )
+        .expect_err("every member that can serve has had it");
+    assert!(
+        spent.contains("Missing") || spent.contains("no agent"),
+        "{spent}"
+    );
+    assert!(
+        control
+            .delegation_pick("nobody", &none, &[])
+            .expect_err("no such role")
+            .contains("no role called nobody")
+    );
+    // A member the connection may not use is left out with its reason, in the pick and in the listing.
+    let no_moved = |member: &crate::config::RoleMember| {
+        (member.account.as_deref() == Some("moved")).then(|| "not for this connection".to_owned())
+    };
+    assert_eq!(
+        control
+            .delegation_pick("planner", &no_moved, &[])
+            .expect("the next")
+            .seat
+            .id,
+        "Claude/plain///"
+    );
+    let offers = control.delegation_roles(&no_moved);
+    let planner = offers
+        .iter()
+        .find(|offer| offer.name == "planner")
+        .expect("listed");
+    assert_eq!(planner.serving.as_deref(), Some("Claude/plain///"));
+    let why = |id: &str| {
+        planner
+            .members
+            .iter()
+            .find(|(seat, _)| seat.id == id)
+            .and_then(|(_, why)| why.clone())
+    };
+    assert_eq!(
+        why("Claude/moved///").as_deref(),
+        Some("not for this connection")
+    );
+    assert_eq!(why("Claude/plain///"), None);
+    assert!(why("Missing////").is_some_and(|why| why.contains("Missing")));
+    assert!(
+        !format!("{planner:?}").contains("sk-"),
+        "no credential is listed"
+    );
+    let all = |_: &crate::config::RoleMember| Some("no".to_owned());
+    let barred = control.delegation_roles(&all);
+    assert_eq!(barred[0].serving, None);
+    assert!(barred[0].nothing_left.is_some());
+    let _ = fs::remove_dir_all(&home.root);
+}

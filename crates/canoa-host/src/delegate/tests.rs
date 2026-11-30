@@ -34,7 +34,11 @@ impl Host for Fake {
         Some("fake".to_owned())
     }
 
-    fn open(&self, _source: &str, _context: super::ChildContext) -> Result<Link, LocalError> {
+    fn open(
+        &self,
+        _source: &str,
+        _context: crate::delegate::ChildContext,
+    ) -> Result<Link, LocalError> {
         Err(LocalError::NoEntry)
     }
 
@@ -487,7 +491,7 @@ fn a_tasks_updates_are_kept_newest_last_within_history_bytes() {
 fn the_settings_default_to_the_documented_values_and_refuse_what_they_do_not_know() {
     let none = Config::from_str_in("", std::path::Path::new(".")).expect("parses");
     assert_eq!(none.delegate, DelegateConfig::default());
-    let text = "[host.delegate]\nenabled = false\nsources = [\"a\", \"b\"]\nmax_children = 2\nmax_running = 3\nmax_depth = 0\n\
+    let text = "[host.delegate]\nenabled = false\nsources = [\"a\", \"b\"]\nroles = [\"planner\"]\nmax_children = 2\nmax_running = 3\nmax_depth = 0\n\
                 task_bytes = 10\nresult_bytes = 20\nhistory_bytes = 30\ncontext_bytes = 40\nwait_seconds = 900\ndial_seconds = 45\n";
     let set = Config::from_str_in(text, std::path::Path::new("."))
         .expect("parses")
@@ -497,6 +501,7 @@ fn the_settings_default_to_the_documented_values_and_refuse_what_they_do_not_kno
         DelegateConfig {
             enabled: false,
             sources: Some(vec!["a".to_owned(), "b".to_owned()]),
+            roles: Some(vec!["planner".to_owned()]),
             max_children: 2,
             max_running: 3,
             max_depth: 0,
@@ -533,6 +538,13 @@ fn the_settings_default_to_the_documented_values_and_refuse_what_they_do_not_kno
         )
         .is_err()
     );
+    assert!(
+        Config::from_str_in(
+            "[host.delegate]\nroles = [\"\"]\n",
+            std::path::Path::new(".")
+        )
+        .is_err()
+    );
     let narrowed =
         Config::from_str_in("[host.delegate]\nsources = []\n", std::path::Path::new("."))
             .expect("parses")
@@ -545,3 +557,258 @@ fn the_settings_default_to_the_documented_values_and_refuse_what_they_do_not_kno
 }
 
 mod bridge;
+
+mod roles {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::delegate::role::{self, Offer, Pick, Seat};
+
+    /// A host with two sources and two roles: `planner` over both, and `hidden` over one the host does not serve.
+    struct Roled {
+        picked: Mutex<Vec<Vec<String>>>,
+    }
+
+    fn seat(agent: &str, model: &str) -> Seat {
+        Seat {
+            id: format!("{agent}//{model}//"),
+            agent: agent.to_owned(),
+            model: Some(model.to_owned()),
+            ..Seat::default()
+        }
+    }
+
+    impl Host for Roled {
+        fn sources(&self) -> Vec<Source> {
+            ["a", "b"]
+                .iter()
+                .map(|name| Source {
+                    name: (*name).to_owned(),
+                    title: None,
+                    harness: None,
+                    roots: Vec::new(),
+                    accounts: Vec::new(),
+                    profiles: Vec::new(),
+                    missing: Vec::new(),
+                    remote: None,
+                })
+                .collect()
+        }
+
+        fn may_use(&self, _who: &Principal, _source: &str) -> bool {
+            true
+        }
+
+        fn kind(&self, _source: &str) -> Option<String> {
+            None
+        }
+
+        fn roles(&self, _who: &Principal) -> Vec<Offer> {
+            let planner = vec![
+                (seat("a", "big"), Some("out until 15:04".to_owned())),
+                (seat("b", "small"), None),
+            ];
+            vec![
+                Offer {
+                    name: "hidden".to_owned(),
+                    members: vec![(seat("x", "m"), None)],
+                    serving: Some("x//m//".to_owned()),
+                    ..Offer::default()
+                },
+                Offer {
+                    name: "planner".to_owned(),
+                    title: Some("Planner".to_owned()),
+                    retry_task: true,
+                    serving: Some("b//small//".to_owned()),
+                    members: planner,
+                    nothing_left: None,
+                },
+            ]
+        }
+
+        fn pick_role(
+            &self,
+            role: &str,
+            _who: &Principal,
+            tried: &[String],
+        ) -> Result<Pick, String> {
+            self.picked.lock().expect("picked").push(tried.to_vec());
+            let seat = [seat("a", "big"), seat("b", "small")]
+                .into_iter()
+                .find(|seat| !tried.contains(&seat.id))
+                .ok_or_else(|| "every member has had the task".to_owned())?;
+            Ok(Pick {
+                role: role.to_owned(),
+                seat,
+                why: "start".to_owned(),
+                retry: true,
+                ..Pick::default()
+            })
+        }
+
+        fn open(
+            &self,
+            _source: &str,
+            _context: crate::delegate::ChildContext,
+        ) -> Result<Link, LocalError> {
+            Err(LocalError::NoEntry)
+        }
+
+        fn prover(
+            &self,
+            _peer: &coqui_peer_webcrypto::PeerId,
+        ) -> Result<cabuya::auth::Proof, String> {
+            Err("a test host dials no one".to_owned())
+        }
+    }
+
+    fn roled(config: DelegateConfig) -> (Arc<Engine>, Arc<Roled>) {
+        let host = Arc::new(Roled {
+            picked: Mutex::new(Vec::new()),
+        });
+        let engine = Engine::new(config);
+        let _ = engine.host.set(Arc::clone(&host) as Arc<dyn Host>);
+        (engine, host)
+    }
+
+    fn names(engine: &Arc<Engine>, digest: u8) -> Vec<String> {
+        let conn = engine.connect(info(false, 0));
+        let session = engine.new_session(&conn, std::path::PathBuf::new(), [digest; 32]);
+        role::allowed(engine, &session)
+            .into_iter()
+            .map(|offer| offer.name)
+            .collect()
+    }
+
+    #[test]
+    fn a_role_is_offered_when_every_agent_of_its_members_is_a_source_or_the_config_lists_it() {
+        let (engine, _) = roled(DelegateConfig::default());
+        assert_eq!(
+            names(&engine, 3),
+            ["planner"],
+            "a role over an agent the host does not serve is not offered"
+        );
+        let conn = engine.connect(info(false, 0));
+        let session = engine.new_session(&conn, std::path::PathBuf::new(), [9; 32]);
+        let skills: Vec<String> = super::super::agent::DelegationAgent::skills(&engine, &session)
+            .into_iter()
+            .map(|skill| skill.id)
+            .collect();
+        assert_eq!(skills, ["a", "b", "role:planner"]);
+        // A list in the settings names the roles, whatever their agents are.
+        let (listed, _) = roled(DelegateConfig {
+            roles: Some(vec!["hidden".to_owned()]),
+            ..DelegateConfig::default()
+        });
+        assert_eq!(names(&listed, 4), ["hidden"]);
+        let (none, _) = roled(DelegateConfig {
+            roles: Some(Vec::new()),
+            ..DelegateConfig::default()
+        });
+        assert!(names(&none, 5).is_empty(), "an empty list allows none");
+    }
+
+    #[test]
+    fn delegate_targets_lists_each_role_with_the_member_that_serves_and_why_the_others_cannot() {
+        let (engine, _) = roled(DelegateConfig::default());
+        let conn = engine.connect(info(false, 0));
+        let session = engine.new_session(&conn, std::path::PathBuf::new(), [6; 32]);
+        let listed =
+            super::super::person::listing(&engine, &session, (None, None)).expect("listed");
+        let roles = listed["roles"].as_array().expect("roles");
+        assert_eq!(roles.len(), 1, "{listed}");
+        assert_eq!(roles[0]["role"], "planner");
+        assert_eq!(roles[0]["serving"], "b//small//");
+        assert_eq!(roles[0]["members"][0]["why_not"], "out until 15:04");
+        assert_eq!(roles[0]["members"][0]["serving"], false);
+        assert_eq!(roles[0]["members"][1]["serving"], true);
+        assert!(roles[0]["members"][1].get("why_not").is_none());
+        // A named source lists its models, not the roles.
+        let one =
+            super::super::person::listing(&engine, &session, (Some("a"), None)).expect("listed");
+        assert!(one.get("roles").is_none());
+        // The tool's input says what a role is for, and the roles it may name.
+        let tools = super::super::tools::list(&engine, &session);
+        let task = tools["tools"]
+            .as_array()
+            .and_then(|tools| tools.iter().find(|tool| tool["name"] == "delegate_task"))
+            .expect("delegate_task");
+        assert!(
+            task["inputSchema"]["properties"]["role"]["description"]
+                .as_str()
+                .is_some_and(|text| text.contains("planner")),
+            "{task}"
+        );
+        assert!(
+            task["inputSchema"]["properties"]["source"]["description"]
+                .as_str()
+                .is_some_and(|text| !text.contains("role:")),
+            "{task}"
+        );
+    }
+
+    #[test]
+    fn a_task_names_a_source_or_a_role_and_a_role_that_is_not_offered_is_refused_by_name() {
+        let (engine, host) = roled(DelegateConfig::default());
+        let conn = engine.connect(info(false, 0));
+        let session = engine.new_session(&conn, std::path::PathBuf::new(), [7; 32]);
+        let both = super::super::tools::delegate(
+            &engine,
+            &session,
+            &json!({"source": "a", "role": "planner", "task": "go"}),
+        )
+        .expect_err("both");
+        assert!(both.contains("not both"), "{both}");
+        let unknown = role::pick(&engine, &session, "hidden", &[]).expect_err("not offered");
+        assert!(
+            unknown.message.contains("\"hidden\""),
+            "{}",
+            unknown.message
+        );
+        assert!(unknown.message.contains("planner"), "{}", unknown.message);
+        assert!(
+            host.picked.lock().expect("picked").is_empty(),
+            "no member was taken for it"
+        );
+        let picked = role::pick(&engine, &session, "planner", &[]).expect("a member");
+        assert_eq!(picked.seat.agent, "a");
+        // The next member after the one that had it; at the end the host's own reason.
+        let mut run = role::Run::new(picked);
+        let next = role::next(&engine, &session, &run).expect("the second");
+        assert_eq!(next.seat.agent, "b");
+        run.tried.push(next.seat.id);
+        assert_eq!(
+            role::next(&engine, &session, &run).expect_err("none left"),
+            "every member has had the task"
+        );
+        assert_eq!(
+            host.picked.lock().expect("picked").last().map(Vec::len),
+            Some(2),
+            "the members that had the task are passed on"
+        );
+    }
+
+    #[test]
+    fn a_task_a_role_gave_says_its_member_and_attempt_in_task_status() {
+        let (engine, _) = roled(DelegateConfig::default());
+        let conn = engine.connect(info(false, 0));
+        let session = engine.new_session(&conn, std::path::PathBuf::new(), [8; 32]);
+        let child = child::Child::new("task-1".to_owned(), "t".to_owned(), "a".to_owned());
+        assert!(
+            child.served().is_none(),
+            "a task that named its source has no member"
+        );
+        let run = role::Run::new(Pick {
+            role: "planner".to_owned(),
+            seat: seat("a", "big"),
+            ..Pick::default()
+        });
+        child.serve(run.served());
+        super::super::lock(&session.ended).push_back(child);
+        let served = session.served_of("task-1").expect("served");
+        assert_eq!(served["role"], "planner");
+        assert_eq!(served["agent"], "a");
+        assert_eq!(served["attempt"], 1);
+        assert!(session.served_of("other").is_none());
+    }
+}

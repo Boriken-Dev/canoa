@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 use super::child::{self, Child, Job};
 use super::choice::Choice;
 use super::context;
+use super::role;
 use super::{Engine, Session, Who, lock, privilege};
 
 /// The longest title a task is shown by, in characters.
@@ -82,7 +83,7 @@ impl DelegationAgent {
 
     /// The sources `session` may name, as the card lists them.
     pub(super) fn skills(engine: &Engine, session: &Session) -> Vec<AgentSkill> {
-        Self::allowed(engine, session)
+        let mut skills: Vec<AgentSkill> = Self::allowed(engine, session)
             .into_iter()
             .map(|source| AgentSkill {
                 name: source.title.clone().unwrap_or_else(|| source.name.clone()),
@@ -97,7 +98,9 @@ impl DelegationAgent {
                 id: source.name,
                 ..AgentSkill::default()
             })
-            .collect()
+            .collect();
+        skills.extend(super::role::skills(engine, session));
+        skills
     }
 
     /// A key's answer to what one of its own tasks asked of it (`INPUT_REQUIRED`): the data of its message goes to the task's
@@ -171,11 +174,32 @@ impl DelegationAgent {
             )
             .with_metadata("limit", "task_bytes"));
         }
-        let source = self
-            .agent_card(caller)
-            .select_skill(request.tenant.as_deref())?
-            .id
-            .clone();
+        let mut choice = Choice::read(request.metadata.as_ref())?;
+        // A role stands where a source does: its card skill is `role:NAME`, or the request's metadata names it.
+        let role = role::asked(request.tenant.as_deref(), choice.role.as_deref())?;
+        let (source, run) = if let Some(role) = role {
+            if session.is_remote() {
+                return Err(A2aError::new(
+                    ErrorKind::InvalidParams,
+                    "a task from another machine names a source, not a role: the host that runs it chooses",
+                ));
+            }
+            role::refuse_what_the_role_chooses(&choice)?;
+            let pick = role::pick(&engine, &session, &role, &[])?;
+            choice.role = Some(role);
+            choice.model.clone_from(&pick.seat.model);
+            choice.effort.clone_from(&pick.seat.effort);
+            choice.account.clone_from(&pick.seat.account);
+            choice.profile.clone_from(&pick.seat.profile);
+            (pick.seat.agent.clone(), Some(role::Run::new(pick)))
+        } else {
+            let source = self
+                .agent_card(caller)
+                .select_skill(request.tenant.as_deref())?
+                .id
+                .clone();
+            (source, None)
+        };
         let asked = request
             .metadata
             .as_ref()
@@ -190,7 +214,6 @@ impl DelegationAgent {
         let to_remote = listed
             .as_ref()
             .is_some_and(|listed| listed.remote.is_some());
-        let choice = Choice::read(request.metadata.as_ref())?;
         let workspace = choice.workspace.clone();
         if (to_remote || session.is_remote()) && choice.names_a_run() {
             // What an agent runs as is that machine's to settle: its models, accounts and profiles are not this host's to name.
@@ -218,7 +241,16 @@ impl DelegationAgent {
             && let (Some(listed), Some(host), Some(conn)) =
                 (listed.as_ref(), engine.host(), session.conn())
         {
-            choice.check_local(host.as_ref(), conn.principal(), listed)?;
+            // A role's member may name an account pool, which the entry's list of accounts does not carry; the role has checked that
+            // the account serves, and the task's session refuses a model it does not list.
+            let pooled = run.is_some()
+                && choice
+                    .account
+                    .as_ref()
+                    .is_some_and(|account| !listed.accounts.contains(account));
+            if !pooled {
+                choice.check_local(host.as_ref(), conn.principal(), listed)?;
+            }
         }
         // Neither a caller from another machine nor a task for one has a folder to name: the first is run where this host
         // puts it, and nothing of the second's leaves the machine.
@@ -279,6 +311,9 @@ impl DelegationAgent {
             metadata.insert("remote".to_owned(), json!(true));
         }
         choice.record(&mut metadata);
+        if let Some(run) = &run {
+            metadata.insert("served".to_owned(), run.served());
+        }
         if let Some(handed) = &handed {
             metadata.insert("context".to_owned(), handed.describe(false));
         }
@@ -305,6 +340,7 @@ impl DelegationAgent {
         relay_events(&session, &task.id);
         let child = Child::new(task.id.clone(), title, source);
         let job = Job {
+            role: run,
             engine: Arc::clone(&engine),
             session: Arc::clone(&session),
             child,

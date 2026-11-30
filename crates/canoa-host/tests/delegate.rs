@@ -2411,3 +2411,169 @@ fn a_profile_the_entry_offers_is_taken_and_one_it_does_not_is_refused_by_name() 
     drop(link);
     host.stop();
 }
+
+/// A parent, an agent that is out of usage, one that is not, and roles over the two: `work` starts a task again on the next member,
+/// `once` does not, and `nothing` has no member to go on to.
+fn roled() -> String {
+    format!(
+        "{}{}{}\
+         [host.roles.work]\nretry_task = true\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n\
+         [host.roles.once]\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n\
+         [host.roles.nothing]\nretry_task = true\nmembers = [{{ agent = \"spent\" }}]\n",
+        agent("parent", "default,manual,bypass", ""),
+        agent(
+            "spent",
+            "default,manual,bypass",
+            ", \"--limit=rate limit reached, try again in 5 hours\""
+        ),
+        agent("fresh", "default,manual,bypass", ""),
+    )
+}
+
+#[test]
+fn a_task_asked_for_by_role_runs_on_the_first_member_and_a_limit_starts_it_again_on_the_next() {
+    let dir = Scratch::new();
+    let work = directory(&dir.0, "work");
+    let host = Hosted::start(&roled());
+    let link = host.local.open("parent").expect("a link");
+    let mut convo = Convo::new(&link);
+    let session = convo.open(true, &work);
+
+    // The roles are listed with the member that serves and the order of the others, and no credential.
+    let listed = called(&mut convo, &session, "delegate_targets", &json!({})).expect("targets");
+    let roles = listed["roles"].as_array().expect("roles");
+    let names: Vec<&str> = roles
+        .iter()
+        .filter_map(|role| role["role"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["work", "once", "nothing"],
+        "in the order of the file: {listed}"
+    );
+    let work_role = roles
+        .iter()
+        .find(|role| role["role"] == "work")
+        .expect("work");
+    assert_eq!(work_role["serving"], "spent////", "{listed}");
+    assert_eq!(work_role["retry_task"], true);
+    assert_eq!(work_role["members"][0]["agent"], "spent");
+    assert_eq!(work_role["members"][1]["agent"], "fresh");
+    assert_eq!(work_role["members"][0]["serving"], true);
+
+    // The first member is out of usage: the task starts again on the second, keeps its id, and says which member and attempt it is.
+    let handed = called(
+        &mut convo,
+        &session,
+        "delegate_task",
+        &json!({"role": "work", "task": "Say hello"}),
+    )
+    .expect("a task");
+    let task = handed["taskId"].as_str().expect("an id").to_owned();
+    let status = convo.status(&session, &task, 20_000);
+    assert_eq!(status["state"], "completed", "{status}");
+    assert_eq!(status["role"], "work", "{status}");
+    assert_eq!(status["served"]["member"], "fresh////", "{status}");
+    assert_eq!(status["served"]["agent"], "fresh");
+    assert_eq!(status["served"]["attempt"], 2);
+    assert_eq!(status["source"], "fresh");
+    let result = status["result"].as_str().expect("a result");
+    assert!(result.starts_with("hello"), "{result}");
+    assert!(
+        result.contains("spent////")
+            && result.contains("usage ran out")
+            && result.contains("rate limit reached"),
+        "the next member is told where the first stopped: {result}"
+    );
+    assert!(result.contains("may already be changed"), "{result}");
+
+    // The same task asked for as a source runs on that source and carries no member.
+    let direct = called(
+        &mut convo,
+        &session,
+        "delegate_task",
+        &json!({"source": "fresh", "task": "Say plain"}),
+    )
+    .expect("a task");
+    let status = convo.status(&session, direct["taskId"].as_str().expect("an id"), 20_000);
+    assert_eq!(status["result"], "plain", "{status}");
+    assert!(status.get("served").is_none(), "{status}");
+    drop(link);
+    host.stop();
+}
+
+#[test]
+fn a_role_without_retry_fails_the_task_with_the_limit_and_one_with_no_member_left_says_so() {
+    let dir = Scratch::new();
+    let work = directory(&dir.0, "work");
+    let host = Hosted::start(&roled());
+    let link = host.local.open("parent").expect("a link");
+    let mut convo = Convo::new(&link);
+    let session = convo.open(true, &work);
+    for (role, says) in [
+        ("once", "rate limit reached"),
+        ("nothing", "no other member of the role nothing"),
+    ] {
+        let handed = called(
+            &mut convo,
+            &session,
+            "delegate_task",
+            &json!({"role": role, "task": "Say hello"}),
+        )
+        .expect("a task");
+        let task = handed["taskId"].as_str().expect("an id").to_owned();
+        let status = convo.status(&session, &task, 20_000);
+        assert_eq!(status["state"], "failed", "{status}");
+        assert!(
+            status["message"].as_str().unwrap_or("").contains(says),
+            "{role}: {status}"
+        );
+        assert_eq!(status["served"]["attempt"], 1);
+        assert_eq!(status["served"]["agent"], "spent");
+    }
+    drop(link);
+    host.stop();
+}
+
+#[test]
+fn a_role_is_refused_by_name_beside_a_source_or_what_it_chooses_and_when_it_is_not_there() {
+    let dir = Scratch::new();
+    let work = directory(&dir.0, "work");
+    let host = Hosted::start(&roled());
+    let link = host.local.open("parent").expect("a link");
+    let mut convo = Convo::new(&link);
+    let session = convo.open(true, &work);
+    for (arguments, says) in [
+        (
+            json!({"role": "work", "source": "fresh", "task": "t"}),
+            "not both",
+        ),
+        (
+            json!({"role": "work", "model": "m", "task": "t"}),
+            "no model",
+        ),
+        (
+            json!({"role": "work", "effort": "high", "task": "t"}),
+            "no effort",
+        ),
+        (
+            json!({"role": "work", "account": "a", "task": "t"}),
+            "no account",
+        ),
+        (
+            json!({"role": "work", "profile": "p", "task": "t"}),
+            "no profile",
+        ),
+        (json!({"role": "nobody", "task": "t"}), "\"nobody\""),
+        (
+            json!({"task": "t"}),
+            "source is required (or a role in its place)",
+        ),
+    ] {
+        let refused = called(&mut convo, &session, "delegate_task", &arguments)
+            .expect_err(&format!("{arguments} is refused"));
+        assert!(refused.contains(says), "{arguments}: {refused}");
+    }
+    drop(link);
+    host.stop();
+}

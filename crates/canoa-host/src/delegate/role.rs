@@ -1,0 +1,394 @@
+//! A task asked for by role: the role names what the work is (`planner`, `reviewer`), and the host picks the member with usage left,
+//! as a new session of the role is. The member's agent, account, model, effort and profile become the task's own choices, checked and
+//! recorded like any a task names; a task that ends out of usage starts again on the next member when the role says so.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "the roles are listed from threads"
+)]
+
+use coqui_a2a::error::{A2aError, ErrorKind};
+use coqui_a2a::model::AgentSkill;
+use serde_json::{Map, Value, json};
+
+use super::agent::DelegationAgent;
+use super::{Engine, Principal, Session};
+use crate::config::RoleMember;
+
+/// What a skill's id starts with when it names a role, and a request's `tenant` starts with to ask for one.
+pub(crate) const SKILL_PREFIX: &str = "role:";
+
+/// A member of a role, as a task is told it: the choices it runs as, and nothing that is a credential.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Seat {
+    /// The role's name for the member.
+    pub(crate) id: String,
+    /// The entry that runs it.
+    pub(crate) agent: String,
+    pub(crate) account: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) effort: Option<String>,
+    pub(crate) profile: Option<String>,
+}
+
+impl Seat {
+    pub(crate) fn of(member: &RoleMember) -> Self {
+        Self {
+            id: member.id(),
+            agent: member.agent.clone(),
+            account: member.account.clone(),
+            model: member.model.clone(),
+            effort: member.effort.clone(),
+            profile: member.profile.clone(),
+        }
+    }
+
+    /// The seat as the task's metadata and `delegate_targets` say it.
+    pub(crate) fn json(&self) -> Value {
+        let mut seat = Map::new();
+        seat.insert("member".to_owned(), json!(self.id));
+        seat.insert("agent".to_owned(), json!(self.agent));
+        for (key, value) in [
+            ("account", &self.account),
+            ("model", &self.model),
+            ("effort", &self.effort),
+            ("profile", &self.profile),
+        ] {
+            if let Some(value) = value {
+                seat.insert(key.to_owned(), json!(value));
+            }
+        }
+        Value::Object(seat)
+    }
+}
+
+/// A role as `delegate_targets` shows it to a connection.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Offer {
+    pub(crate) name: String,
+    pub(crate) title: Option<String>,
+    pub(crate) retry_task: bool,
+    /// The member a task would run on now.
+    pub(crate) serving: Option<String>,
+    /// Every member in order with the reason it cannot serve now, when it cannot.
+    pub(crate) members: Vec<(Seat, Option<String>)>,
+    /// Why no member can serve, when none can.
+    pub(crate) nothing_left: Option<String>,
+}
+
+/// The member a role gives a task.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Pick {
+    pub(crate) role: String,
+    pub(crate) seat: Seat,
+    /// How it was chosen, as `roles/resolve` says (`start`, `in_turn`).
+    pub(crate) why: String,
+    /// Whether its usage was reported.
+    pub(crate) usage_known: bool,
+    /// Whether the task starts again on the next member when it ends out of usage.
+    pub(crate) retry: bool,
+    /// The words that name a limit when the person set them; the library's own when `None`.
+    pub(crate) phrases: Option<Vec<String>>,
+}
+
+/// What a task that a role gave its agent carries through its attempts.
+#[derive(Clone, Debug)]
+pub(crate) struct Run {
+    pub(crate) role: String,
+    pub(crate) seat: Seat,
+    /// The members that have had the task, this one last, so no member has it twice.
+    pub(crate) tried: Vec<String>,
+    pub(crate) retry: bool,
+    pub(crate) phrases: Option<Vec<String>>,
+    pub(crate) attempt: u32,
+}
+
+impl Run {
+    pub(crate) fn new(pick: Pick) -> Self {
+        Self {
+            role: pick.role,
+            tried: vec![pick.seat.id.clone()],
+            seat: pick.seat,
+            retry: pick.retry,
+            phrases: pick.phrases,
+            attempt: 1,
+        }
+    }
+
+    /// The task's `served` record: where it runs and which attempt it is.
+    pub(crate) fn served(&self) -> Value {
+        let mut served = self.seat.json();
+        served["role"] = json!(self.role);
+        served["attempt"] = json!(self.attempt);
+        served
+    }
+}
+
+fn invalid(what: impl Into<String>) -> A2aError {
+    A2aError::new(ErrorKind::InvalidParams, what)
+}
+
+/// The principal of `session`'s connection.
+fn principal(session: &Session) -> Result<Principal, A2aError> {
+    session
+        .conn()
+        .map(|conn| conn.principal().clone())
+        .ok_or_else(|| A2aError::new(ErrorKind::Unauthenticated, "the session is not open yet"))
+}
+
+/// The roles `session` may name: a role is offered when every one of its members' agents is a source the session may name, or when
+/// `[host.delegate] roles` lists it. A task from another machine names none.
+pub(super) fn allowed(engine: &Engine, session: &Session) -> Vec<Offer> {
+    let (Some(host), Ok(who)) = (engine.host(), principal(session)) else {
+        return Vec::new();
+    };
+    if session.is_remote() {
+        return Vec::new();
+    }
+    let sources: Vec<String> = DelegationAgent::allowed(engine, session)
+        .into_iter()
+        .map(|source| source.name)
+        .collect();
+    host.roles(&who)
+        .into_iter()
+        .filter(|offer| match &engine.config.roles {
+            Some(listed) => listed.contains(&offer.name),
+            None => {
+                !offer.members.is_empty()
+                    && offer
+                        .members
+                        .iter()
+                        .all(|(seat, _)| sources.contains(&seat.agent))
+            }
+        })
+        .collect()
+}
+
+/// The roles as the card lists them: one skill each, with id `role:NAME`.
+pub(super) fn skills(engine: &Engine, session: &Session) -> Vec<AgentSkill> {
+    allowed(engine, session)
+        .into_iter()
+        .map(|offer| AgentSkill {
+            name: offer.title.clone().unwrap_or_else(|| offer.name.clone()),
+            description: format!(
+                "Whichever of {} agents of the role {} has usage left",
+                offer.members.len(),
+                offer.name
+            ),
+            id: format!("{SKILL_PREFIX}{}", offer.name),
+            ..AgentSkill::default()
+        })
+        .collect()
+}
+
+/// The roles as `delegate_targets` answers them: each member with whether it serves now and why not, never a credential.
+pub(super) fn listing(engine: &Engine, session: &Session) -> Value {
+    Value::Array(
+        allowed(engine, session)
+            .into_iter()
+            .map(|offer| {
+                let members: Vec<Value> = offer
+                    .members
+                    .iter()
+                    .map(|(seat, why_not)| {
+                        let mut member = seat.json();
+                        member["serving"] = json!(offer.serving.as_deref() == Some(&seat.id));
+                        if let Some(why) = why_not {
+                            member["why_not"] = json!(why);
+                        }
+                        member
+                    })
+                    .collect();
+                let mut role = json!({
+                    "role": offer.name,
+                    "title": offer.title.as_ref().unwrap_or(&offer.name),
+                    "retry_task": offer.retry_task,
+                    "serving": offer.serving,
+                    "members": members,
+                });
+                if let Some(none) = &offer.nothing_left {
+                    role["nothing_left"] = json!(none);
+                }
+                role
+            })
+            .collect(),
+    )
+}
+
+/// The role a request asks for: `role:NAME` as its tenant, or `role` in its metadata, and never both with a source named.
+///
+/// # Errors
+///
+/// A tenant and a role that differ, or a role named beside a source.
+pub(super) fn asked(tenant: Option<&str>, role: Option<&str>) -> Result<Option<String>, A2aError> {
+    let tenant = tenant.filter(|tenant| !tenant.is_empty());
+    let from_tenant = tenant.and_then(|tenant| tenant.strip_prefix(SKILL_PREFIX));
+    match (tenant, from_tenant, role) {
+        (_, Some(name), Some(role)) if name != role => Err(invalid(format!(
+            "the request names the role {name:?} as its tenant and {role:?} as its role: name one"
+        ))),
+        (_, Some(name), _) => Ok(Some(name.to_owned())),
+        (Some(source), None, Some(_)) => Err(invalid(format!(
+            "a task names a source or a role, not both: {source:?} is a source"
+        ))),
+        (_, None, role) => Ok(role.map(str::to_owned)),
+    }
+}
+
+/// Refuses what a role chooses for the task, by name.
+///
+/// # Errors
+///
+/// The first of model, effort, account and profile that the request also names.
+pub(super) fn refuse_what_the_role_chooses(choice: &super::choice::Choice) -> Result<(), A2aError> {
+    for (key, value) in [
+        ("model", &choice.model),
+        ("effort", &choice.effort),
+        ("account", &choice.account),
+        ("profile", &choice.profile),
+    ] {
+        if value.is_some() {
+            return Err(invalid(format!(
+                "a task for a role names no {key}: the role chooses it"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Picks the member of `role` that takes the task, and says what the person may not name beside it.
+///
+/// # Errors
+///
+/// The role is not one the session may name, or no member can serve, with each member's reason.
+pub(super) fn pick(
+    engine: &Engine,
+    session: &Session,
+    role: &str,
+    tried: &[String],
+) -> Result<Pick, A2aError> {
+    let offered = allowed(engine, session);
+    if !offered.iter().any(|offer| offer.name == role) {
+        let names: Vec<&str> = offered.iter().map(|offer| offer.name.as_str()).collect();
+        return Err(invalid(format!(
+            "role {role:?} is not one this session may use{}",
+            if names.is_empty() {
+                String::new()
+            } else {
+                format!(" (it may use: {})", names.join(", "))
+            }
+        )));
+    }
+    let (host, who) = (
+        engine
+            .host()
+            .ok_or_else(|| A2aError::new(ErrorKind::Internal, "the host is stopping"))?,
+        principal(session)?,
+    );
+    host.pick_role(role, &who, tried).map_err(invalid)
+}
+
+/// The same for a task that goes on: the next member after those that had it.
+///
+/// # Errors
+///
+/// Why no member is left.
+pub(super) fn next(engine: &Engine, session: &Session, run: &Run) -> Result<Pick, String> {
+    let (Some(host), Ok(who)) = (engine.host(), principal(session)) else {
+        return Err("the delegating connection has ended".to_owned());
+    };
+    host.pick_role(&run.role, &who, &run.tried)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_role_is_asked_for_by_tenant_or_by_metadata_and_never_beside_a_source() {
+        assert_eq!(
+            asked(Some("role:planner"), None).expect("ok").as_deref(),
+            Some("planner")
+        );
+        assert_eq!(
+            asked(None, Some("planner")).expect("ok").as_deref(),
+            Some("planner")
+        );
+        assert_eq!(
+            asked(Some("role:planner"), Some("planner"))
+                .expect("ok")
+                .as_deref(),
+            Some("planner")
+        );
+        assert_eq!(asked(Some("agent"), None).expect("a source"), None);
+        assert_eq!(asked(None, None).expect("neither"), None);
+        let both = asked(Some("agent"), Some("planner")).expect_err("a source and a role");
+        assert!(both.message.contains("not both"), "{}", both.message);
+        let two = asked(Some("role:a"), Some("b")).expect_err("two roles");
+        assert!(two.message.contains("name one"), "{}", two.message);
+    }
+
+    #[test]
+    fn what_a_role_chooses_is_refused_by_name() {
+        for (key, choice) in [
+            (
+                "model",
+                super::super::choice::Choice {
+                    model: Some("m".to_owned()),
+                    ..Default::default()
+                },
+            ),
+            (
+                "effort",
+                super::super::choice::Choice {
+                    effort: Some("e".to_owned()),
+                    ..Default::default()
+                },
+            ),
+            (
+                "account",
+                super::super::choice::Choice {
+                    account: Some("a".to_owned()),
+                    ..Default::default()
+                },
+            ),
+            (
+                "profile",
+                super::super::choice::Choice {
+                    profile: Some("p".to_owned()),
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let refused = refuse_what_the_role_chooses(&choice).expect_err(key);
+            assert!(
+                refused.message.contains(&format!("no {key}")),
+                "{}",
+                refused.message
+            );
+        }
+        assert!(refuse_what_the_role_chooses(&super::super::choice::Choice::default()).is_ok());
+    }
+
+    #[test]
+    fn a_run_says_where_the_task_runs_and_which_attempt_it_is() {
+        let seat = Seat {
+            id: "a//m//".to_owned(),
+            agent: "a".to_owned(),
+            model: Some("m".to_owned()),
+            ..Seat::default()
+        };
+        let run = Run::new(Pick {
+            role: "planner".to_owned(),
+            seat,
+            retry: true,
+            ..Pick::default()
+        });
+        let served = run.served();
+        assert_eq!(served["role"], "planner");
+        assert_eq!(served["attempt"], 1);
+        assert_eq!(served["model"], "m");
+        assert!(served.get("account").is_none());
+        assert_eq!(run.tried, ["a//m//"]);
+    }
+}

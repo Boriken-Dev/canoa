@@ -220,6 +220,7 @@ pub(crate) const TABLES: &[Table] = &[
         fields: &[
             ("enabled", Bool),
             ("sources", Lines),
+            ("roles", Lines),
             ("max_children", Int),
             ("max_running", Int),
             ("max_depth", Int),

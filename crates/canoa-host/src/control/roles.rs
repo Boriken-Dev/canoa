@@ -4,12 +4,12 @@
 
 use std::time::{Duration, Instant};
 
-use coqui_acp_pool::{Ask, NoneLeft, Reason, Skipped, Switchboard};
+use coqui_acp_pool::{Ask, Carry, NoneLeft, Reason, Skipped, Started, Starter, Switchboard};
 use serde_json::{Value, json};
 
 use super::params::text;
 use super::{BAD_PARAMS, Control, NOT_FOUND, REFUSED, bad, text_param};
-use crate::config::{Config, RoleConfig};
+use crate::config::{Config, RoleConfig, RoleMember};
 use crate::options::limits::Endpoints;
 use crate::roles::switch::{Idle, Mover};
 use crate::roles::{self, Gather, MEMORY, member_json};
@@ -256,5 +256,150 @@ impl Control {
         let entry = text(params, "entry")?;
         let session = text(params, "session")?;
         Ok(json!({"unbound": self.hub()?.unbind(entry, session)}))
+    }
+}
+
+/// The host's [`Starter`] for a task: the task's own thread opens the agent, so starting only takes the member's turn.
+struct Lend;
+
+impl Starter<RoleMember> for Lend {
+    fn start(
+        &self,
+        _member: &coqui_acp_pool::Member<RoleMember>,
+        _ask: &Ask<'_>,
+    ) -> Result<Started, String> {
+        Ok(Started::new("task"))
+    }
+
+    fn carry(
+        &self,
+        _session: &str,
+        _from: &coqui_acp_pool::Member<RoleMember>,
+        _to: &coqui_acp_pool::Member<RoleMember>,
+        _report: Option<&coqui_acp_api::LimitHit>,
+    ) -> Carry {
+        Carry::Refused(
+            "a delegated task starts again on the next member, it is not carried".to_owned(),
+        )
+    }
+
+    fn resume(
+        &self,
+        _session: &str,
+        _to: &coqui_acp_pool::Member<RoleMember>,
+        _resume: &coqui_acp_pool::Resume,
+    ) -> Result<(), String> {
+        Err("a delegated task starts again on the next member, it is not carried".to_owned())
+    }
+}
+
+/// What a connection may not use of a role: the reason a member is left out, `None` for one that stays.
+pub(crate) type Barred<'a> = &'a dyn Fn(&RoleMember) -> Option<String>;
+
+impl Control {
+    /// The roles as delegation shows them to a connection: each with its members in order, the one that serves now, and the reason each
+    /// of the others cannot (the members `barred` leave out, then what `roles/list` says). A host that manages no accounts has none.
+    pub(crate) fn delegation_roles(&self, barred: Barred<'_>) -> Vec<crate::delegate::role::Offer> {
+        use crate::delegate::role::{Offer, Seat};
+        let Ok(config) = self.accounts().and_then(|accounts| accounts.config()) else {
+            return Vec::new();
+        };
+        let endpoints = Endpoints::default();
+        let mut offers = Vec::new();
+        for (name, role) in &config.roles {
+            let mut usable = role.clone();
+            usable.members.retain(|member| barred(member).is_none());
+            let answer = if usable.members.is_empty() {
+                None
+            } else {
+                self.resolved(&config, (name, &usable), (None, None), &endpoints)
+                    .ok()
+            };
+            let (serving, skipped, nothing_left) = match &answer {
+                Some(Ok((chosen, _))) => {
+                    (Some(chosen.member.clone()), chosen.skipped.clone(), None)
+                }
+                Some(Err(none)) => (None, none.reasons.clone(), Some(none.message("member"))),
+                None => (
+                    None,
+                    Vec::new(),
+                    Some("no member of the role may be used by this connection".to_owned()),
+                ),
+            };
+            let members = role
+                .members
+                .iter()
+                .map(|member| {
+                    let why = barred(member).or_else(|| {
+                        skipped
+                            .iter()
+                            .find(|skip| skip.member == member.id())
+                            .map(|skip| skip.reason.text())
+                    });
+                    (Seat::of(member), why)
+                })
+                .collect();
+            offers.push(Offer {
+                name: name.clone(),
+                title: role.title.clone(),
+                retry_task: role.retry_task,
+                serving,
+                members,
+                nothing_left,
+            });
+        }
+        offers
+    }
+
+    /// The member of the role `name` that takes a task now, the members `barred` and those in `tried` left out, and its turn taken as a
+    /// new session of the role would take it.
+    ///
+    /// # Errors
+    ///
+    /// The role is not there, or no member can serve, with each member's reason and when the soonest allowance refills.
+    pub(crate) fn delegation_pick(
+        &self,
+        name: &str,
+        barred: Barred<'_>,
+        tried: &[String],
+    ) -> Result<crate::delegate::role::Pick, String> {
+        use crate::delegate::role::{Pick, Seat};
+        let accounts = self.accounts().map_err(|(_, why)| why)?;
+        let config = accounts.config().map_err(|(_, why)| why)?;
+        let role = config
+            .roles
+            .get(name)
+            .ok_or_else(|| format!("no role called {name}"))?;
+        let mut usable = role.clone();
+        usable
+            .members
+            .retain(|member| barred(member).is_none() && !tried.contains(&member.id()));
+        if usable.members.is_empty() {
+            return Err(if tried.is_empty() {
+                "no member of the role may be used by this connection".to_owned()
+            } else {
+                "every member the connection may use has had the task".to_owned()
+            });
+        }
+        let store = crate::accounts::Accounts::open(&config, accounts.home_dir())
+            .map_err(|error| error.to_string())?;
+        let endpoints = Endpoints::default();
+        let pool = roles::pool_of(&config, name, &usable);
+        let gather = Gather::new(&config, &store, &endpoints, &usable);
+        let board = Switchboard::new(&pool, &*MEMORY, &gather, &Lend).usage(&gather);
+        let now = crate::usage_splice::unix_now();
+        let ask = Ask::new(now).stick(role.stick);
+        let assigned = board
+            .assign(&ask, coqui_acp_history::TurnRecord::new(now))
+            .map_err(|none| none.0.message("member"))?;
+        let member = &usable.members[assigned.chosen.index];
+        Ok(Pick {
+            role: name.to_owned(),
+            seat: Seat::of(member),
+            why: assigned.chosen.why.name().to_owned(),
+            usage_known: assigned.chosen.usage_known,
+            retry: role.retry_task,
+            phrases: config.limit_phrases.clone(),
+        })
     }
 }

@@ -67,7 +67,7 @@ pub(super) fn drive(
     text: &str,
     workspace: Option<&str>,
 ) -> Outcome {
-    let name = &child.source;
+    let name = &child.source();
     let Some((host, target)) = engine
         .host()
         .zip(engine.source(name).and_then(|source| source.remote))
@@ -123,7 +123,7 @@ fn linked(
     (dial_limit, max_message): (Duration, usize),
 ) -> Outcome {
     let (child, text, workspace) = sent;
-    let name = &child.source;
+    let name = &child.source();
     let established = match auth::prove_out(
         proof,
         &**channel,
@@ -202,7 +202,7 @@ fn failed(child: &Child, error: &ClientError) -> Outcome {
     if child.cancelled() {
         return Outcome::Cancelled;
     }
-    let name = &child.source;
+    let name = &child.source();
     Outcome::Failed(match error {
         ClientError::NotGranted(_) => {
             format!("{name} does not serve tasks to this host's key")
@@ -282,7 +282,7 @@ impl<C: Channel> Mirrored<'_, '_, '_, C> {
 
     /// Adds what the other host's task made to this one's; `Some` when that cannot be done and the task ends.
     fn artifact(&mut self, mut artifact: Artifact, append: bool, last: bool) -> Option<Outcome> {
-        let name = &self.child.source;
+        let name = &self.child.source();
         // The tools read the result as the artifact `result`, whatever the other agent called its first.
         let first = self
             .result_id
@@ -304,7 +304,7 @@ impl<C: Channel> Mirrored<'_, '_, '_, C> {
 
     /// Follows the other host's task into `status`; `Some` when the task has ended.
     fn state(&mut self, status: TaskStatus) -> Option<Outcome> {
-        let name = &self.child.source;
+        let name = &self.child.source();
         let said = status
             .message
             .as_ref()
@@ -363,7 +363,7 @@ impl<C: Channel> Mirrored<'_, '_, '_, C> {
             (Some(params), Some(conn), Some(session)) => {
                 // Marked, so that nothing of this host's person's remembering answers for another machine's agent, however
                 // many tasks of this host's own the question passes up through.
-                let task = json!({"taskId": child.task, "title": child.title, "source": child.source, "remote": true});
+                let task = json!({"taskId": child.task, "title": child.title, "source": child.source(), "remote": true});
                 let (engine, child) = (self.engine, self.child);
                 conn.ask(&session, &task, params, &|| {
                     child.cancelled() || engine.stopped()
