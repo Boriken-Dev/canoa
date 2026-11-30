@@ -12,12 +12,13 @@ use indexmap::IndexMap;
 
 use super::profiles::settings_of;
 use super::raw::{
-    RawAccount, RawControl, RawFile, RawHistory, RawNative, RawPool, RawRole, RawWeb,
+    RawAccount, RawControl, RawFile, RawHistory, RawHistoryStore, RawNative, RawPool, RawRole,
+    RawWeb,
 };
 use super::{
-    AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HostProfile, Listen,
-    MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig, RoleMember, WebConfig,
-    WebMode, WebTls,
+    AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HistoryStoreEntry,
+    HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
+    RoleMember, WebConfig, WebMode, WebTls,
 };
 use crate::format::formats;
 
@@ -34,11 +35,7 @@ pub(super) fn history_of(raw: RawHistory) -> Result<HistoryConfig, ConfigError> 
         max_sessions: raw.max_sessions.unwrap_or(default.max_sessions),
         max_total_bytes: raw.max_total_bytes.unwrap_or(default.max_total_bytes),
         store: raw.store.filter(|id| !id.is_empty()),
-        store_settings: match &raw.store_settings {
-            None => default.store_settings,
-            Some(table) => serde_json::to_string(table)
-                .map_err(|_| refused("store_settings is a table of the store's settings"))?,
-        },
+        stores: stores_of(raw.stores, &refused)?,
     };
     if config.max_session_bytes == 0 || config.max_sessions == 0 || config.max_total_bytes == 0 {
         return Err(refused(
@@ -46,6 +43,33 @@ pub(super) fn history_of(raw: RawHistory) -> Result<HistoryConfig, ConfigError> 
         ));
     }
     Ok(config)
+}
+
+/// `[host.history.stores.NAME]`: a name is as long as any entry's, and `settings` is the provider's own table.
+fn stores_of(
+    raw: indexmap::IndexMap<String, RawHistoryStore>,
+    refused: &dyn Fn(&str) -> ConfigError,
+) -> Result<alloc::collections::BTreeMap<String, HistoryStoreEntry>, ConfigError> {
+    let mut stores = alloc::collections::BTreeMap::new();
+    for (name, store) in raw {
+        if name.is_empty() || name.len() > MAX_NAME {
+            return Err(refused("a store's name is 1 to 64 characters"));
+        }
+        let settings = match &store.settings {
+            None => "{}".to_owned(),
+            Some(table) => serde_json::to_string(table)
+                .map_err(|_| refused("a store's settings is a table of the provider's settings"))?,
+        };
+        stores.insert(
+            name,
+            HistoryStoreEntry {
+                provider: store.provider.filter(|id| !id.is_empty()),
+                settings,
+                enabled: store.enabled.unwrap_or(true),
+            },
+        );
+    }
+    Ok(stores)
 }
 
 /// `[host.native]`. Errors name a key, never a value.

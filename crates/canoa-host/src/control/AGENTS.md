@@ -328,8 +328,8 @@ Below a stop, near a warning, the first prompt of a session in a window is prece
 (23.00 of 25.00 USD), resets in 2 days`. No limit set changes nothing.
 
 **Session history.** The host records each session it serves in the session-history format (`coqui-acp-history`) in a
-`history_store`: the provider `[host.history] store` names, else the one that says it is the default (SQLite, `sessions.sqlite3` in
-the home, `0600` on Unix; `store_settings` is that provider's settings). A session is a row, its turns and lines rows beside it, each
+`history_store`: the provider `[host.history] store` names (an entry of `[host.history.stores.NAME]`, else a provider's id), else the one that
+says it is the default (SQLite, `sessions.sqlite3` in the home, `0600` on Unix; an entry's `settings` are that provider's). A session is a row, its turns and lines rows beside it, each
 turn with who served it and what it cost, as `canoa::history_store::schema` says. A store a newer version made is opened read-only,
 logged at `warn`, and nothing is recorded into it. The first start moves an earlier version's `history/*.jsonl` into the store once, under the entry
 the old ledger names for each, and leaves the files as they are. A turn is written when it ends, and a connection that ends inside one writes it as ended with an error, so a stop
@@ -354,8 +354,11 @@ record = true                       # false records nothing
 max_session_bytes = 16777216        # one session's history; no ceiling (a history is read whole to be moved, so a large one costs memory then)
 max_sessions = 1000                 # sessions with a history; a new one past it is not recorded
 max_total_bytes = 1073741824        # every history together
-# store = "sqlite"                  # the history_store provider; the default one when absent
-# [host.history.store_settings]     # its settings (SQLite: path, busy_timeout_ms, journal, synchronous, read_only)
+# store = "local"                   # an entry of stores below, or a history_store provider's id; the default provider when absent
+# [host.history.stores.local]       # one place sessions are kept
+# provider = "sqlite"               # the provider's id; the entry's own name when absent
+# enabled = true                    # false: the entry is not used, and naming it as `store` records nothing, saying why
+# [host.history.stores.local.settings]   # the provider's settings (SQLite: path, busy_timeout_ms, journal, synchronous, read_only)
 ```
 
 | Method | Params | Result |

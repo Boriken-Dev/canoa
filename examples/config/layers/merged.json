@@ -1,7 +1,7 @@
 {
   "desktop": {"start_hidden": false, "close_to_tray": true},
   "appearance": {"look": "canoa", "brightness": "light"},
-  "sessions": {"keep": 50, "keep_text": true},
+  "sessions": {"keep": 50, "while_working": "steer"},
   "usage": {"limit_phrases": ["rate limit"]},
   "host": {"agents": {
     "alpha": {"program": "other"},

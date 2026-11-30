@@ -67,11 +67,11 @@ pub use types::{
     AgentProfile, AssistChoice, AssistConfig, AssistPool, Config, ContentConfig, ControlConfig,
     DEFAULT_CHOICE, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_MAX_PEERS, DEFAULT_MAX_SESSIONS,
     DEFAULT_PRESET, DIRECT_ROUTE, DelegateConfig, Extension, ExtensionCheck, HarnessTable,
-    HistoryConfig, KbConfig, KbEmbedder, KbRanker, KbSearch, Loadout, LocalProfiles, MAX_NAME,
-    MAX_TITLE, McpChoice, McpListConfig, NativeConfig, NetworkRoutes, NotificationsConfig,
-    NotifierConfig, OpenerConfig, Preset, RemoteAgent, Repeat, ResolvedLoadout, RouteConfig,
-    SYSTEM_ROUTE, ScheduleConfig, SdkTable, StoreConfig, UnknownLoadout, UnknownPreset,
-    UsageConfig, WarmConfig, WorktreeConfig,
+    HistoryConfig, HistoryStoreEntry, KbConfig, KbEmbedder, KbRanker, KbSearch, Loadout,
+    LocalProfiles, MAX_NAME, MAX_TITLE, McpChoice, McpListConfig, NativeConfig, NetworkRoutes,
+    NotificationsConfig, NotifierConfig, OpenerConfig, Preset, RemoteAgent, Repeat,
+    ResolvedLoadout, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable, StoreConfig,
+    UnknownLoadout, UnknownPreset, UsageConfig, WarmConfig, WorktreeConfig,
 };
 pub use types::{
     DEFAULT_EXEC_SECONDS, DEFAULT_HOOK_HANDLERS, DEFAULT_HOOK_READ_MS, DEFAULT_HOOK_SECONDS,

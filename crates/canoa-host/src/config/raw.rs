@@ -945,7 +945,17 @@ pub(super) struct RawHistory {
     pub(super) max_sessions: Option<usize>,
     pub(super) max_total_bytes: Option<u64>,
     pub(super) store: Option<String>,
-    pub(super) store_settings: Option<toml::Table>,
+    #[serde(default)]
+    pub(super) stores: IndexMap<String, RawHistoryStore>,
+}
+
+/// `[host.history.stores.NAME]`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawHistoryStore {
+    pub(super) provider: Option<String>,
+    pub(super) settings: Option<toml::Table>,
+    pub(super) enabled: Option<bool>,
 }
 
 /// `[host.control]`.

@@ -747,10 +747,32 @@ pub struct HistoryConfig {
     pub max_sessions: usize,
     /// `max_total_bytes`: what every history together may take; a turn that would pass it is not kept.
     pub max_total_bytes: u64,
-    /// `store`: the id of the `history_store` provider that keeps them; none: the provider that says it is the default.
+    /// `store`: the entry of `stores` that keeps them, else the id of a `history_store` provider with its own settings; none: the
+    /// provider that says it is the default.
     pub store: Option<String>,
-    /// `store_settings`: that provider's settings, as the JSON of an object.
-    pub store_settings: String,
+    /// `stores`: the places sessions are kept, by name.
+    pub stores: BTreeMap<String, HistoryStoreEntry>,
+}
+
+impl HistoryConfig {
+    /// The entry of `stores` that `store` names, with its name; none when `store` is absent or names a provider's id.
+    #[must_use]
+    pub fn primary(&self) -> Option<(&str, &HistoryStoreEntry)> {
+        let name = self.store.as_deref()?;
+        self.stores.get(name).map(|entry| (name, entry))
+    }
+}
+
+/// `[host.history.stores.NAME]`: one place sessions are kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HistoryStoreEntry {
+    /// `provider`: the id of the `history_store` provider; the entry's own name when absent.
+    pub provider: Option<String>,
+    /// `settings`: that provider's settings, as the JSON of an object.
+    pub settings: String,
+    /// `enabled`: false keeps the entry from being used (on by default).
+    pub enabled: bool,
 }
 
 impl Default for HistoryConfig {
@@ -761,7 +783,7 @@ impl Default for HistoryConfig {
             max_sessions: crate::history::DEFAULT_MAX_SESSIONS,
             max_total_bytes: crate::history::DEFAULT_MAX_TOTAL_BYTES,
             store: None,
-            store_settings: "{}".to_owned(),
+            stores: BTreeMap::new(),
         }
     }
 }

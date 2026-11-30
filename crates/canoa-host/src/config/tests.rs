@@ -1418,6 +1418,51 @@ max_session_bytes = 999999999999
 }
 
 #[test]
+fn host_history_stores_are_named_entries_and_store_picks_one() {
+    let config = Config::from_str_in(
+        "[host.history]
+store = \"local\"
+         [host.history.stores.local]
+provider = \"sqlite\"
+         [host.history.stores.local.settings]
+path = \"D:/s.sqlite3\"
+journal = \"wal\"
+         [host.history.stores.backup]
+enabled = false
+",
+        &base(),
+    )
+    .expect("parses");
+    let (name, entry) = config.history.primary().expect("store names an entry");
+    assert_eq!(name, "local");
+    assert_eq!(entry.provider.as_deref(), Some("sqlite"));
+    assert!(entry.enabled);
+    let settings: serde_json::Value = serde_json::from_str(&entry.settings).expect("json");
+    assert_eq!(settings["path"], "D:/s.sqlite3");
+    assert!(!config.history.stores["backup"].enabled);
+    assert_eq!(config.history.stores["backup"].settings, "{}");
+    // A name that is no entry is a provider id, opened with its defaults.
+    let bare = Config::from_str_in(
+        "[host.history]
+store = \"sqlite\"
+",
+        &base(),
+    )
+    .expect("parses");
+    assert!(bare.history.primary().is_none());
+    for bad in [
+        "[host.history.stores.x]
+unknown = 1
+",
+        "[host.history]
+store_settings = {}
+",
+    ] {
+        assert!(Config::from_str_in(bad, &base()).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn host_delegate_waits_and_dials_for_as_long_as_it_is_told() {
     let none = Config::from_str_in("", &base()).expect("parses");
     assert_eq!(

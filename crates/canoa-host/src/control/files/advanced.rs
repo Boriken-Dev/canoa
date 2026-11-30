@@ -317,8 +317,12 @@ pub(crate) const TABLES: &[Table] = &[
             ("max_sessions", Int),
             ("max_total_bytes", Int),
             ("store", Text),
-            ("store_settings", Json),
         ],
+    },
+    Table {
+        path: &["host", "history", "stores"],
+        shape: Shape::Entries,
+        fields: &[("provider", Text), ("settings", Json), ("enabled", Bool)],
     },
     Table {
         path: &["host", "tools"],

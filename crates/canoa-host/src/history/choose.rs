@@ -158,17 +158,28 @@ pub(crate) fn open(
     config: &HistoryConfig,
     registries: &[Arc<Registry>],
 ) -> Result<Chosen, String> {
-    let (registry, key, info) = find(registries, config.store.as_deref()).ok_or_else(|| {
-        config.store.as_deref().map_or_else(
+    // `store` names an entry of `stores`; a name that is no entry is the id of a provider, opened with its own defaults.
+    let (wanted, settings) = match (config.store.as_deref(), config.primary()) {
+        (_, Some((name, entry))) => {
+            if !entry.enabled {
+                return Err(format!(
+                    "the history store {name} is switched off (enabled = false)"
+                ));
+            }
+            (
+                Some(entry.provider.as_deref().unwrap_or(name)),
+                entry.settings.trim(),
+            )
+        }
+        (named, None) => (named, "{}"),
+    };
+    let settings = if settings.is_empty() { "{}" } else { settings };
+    let (registry, key, info) = find(registries, wanted).ok_or_else(|| {
+        wanted.map_or_else(
             || "no history store is offered".to_owned(),
             |id| format!("the history store {id} is not offered"),
         )
     })?;
-    let settings = if config.store_settings.trim().is_empty() {
-        "{}"
-    } else {
-        &config.store_settings
-    };
     let db = open_one(&registry, &key, settings, home, true)?;
     let version = db
         .schema()

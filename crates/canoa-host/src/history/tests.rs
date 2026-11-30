@@ -291,6 +291,37 @@ fn a_store_a_newer_version_made_is_read_and_never_written_and_the_person_is_told
 }
 
 #[test]
+fn the_store_entry_that_store_names_says_where_sessions_are_kept_and_a_switched_off_one_keeps_none()
+{
+    use crate::config::HistoryStoreEntry;
+    let home = dir("entry");
+    fs::create_dir_all(&home).expect("home");
+    let elsewhere = home.join("elsewhere.sqlite3");
+    let entry = |enabled| HistoryStoreEntry {
+        provider: Some("sqlite".to_owned()),
+        settings: json!({"path": elsewhere.to_string_lossy()}).to_string(),
+        enabled,
+    };
+    let mut config = limits();
+    config.store = Some("local".to_owned());
+    config.stores.insert("local".to_owned(), entry(true));
+    let store = Arc::new(Store::open(Some(home.clone()), config.clone()));
+    session(&store, "Claude", "kept in the named file");
+    assert!(store.load("Claude", ID).is_ok());
+    assert!(elsewhere.exists(), "the entry's path holds the sessions");
+    assert!(
+        !home.join("sessions.sqlite3").exists(),
+        "the default file is not made"
+    );
+    drop(store);
+    config.stores.insert("local".to_owned(), entry(false));
+    let off = Store::open(Some(home.clone()), config);
+    assert!(!off.recording());
+    assert!(off.notice().is_some_and(|say| say.contains("switched off")));
+    let _ = fs::remove_dir_all(home);
+}
+
+#[test]
 fn a_session_is_named_by_its_uuid_or_by_one_made_from_it() {
     assert_eq!(
         uuid_of("Claude", "0F8FAD5B-D9CB-469F-A165-70867728950E"),
