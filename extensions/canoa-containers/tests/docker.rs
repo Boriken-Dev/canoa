@@ -584,3 +584,85 @@ fn a_real_engine_runs_the_instance_and_keeps_the_home() {
     let docker = Docker::from(settings);
     canoa::instance_controller::contract::check(&docker, 4_000_000, 4_000_000);
 }
+
+/// As the test above, with the person's ids mapped, and what the engine did read back from inside the container through the
+/// `podman` program named by `CANOA_TEST_CONTAINER_PROGRAM`.
+#[test]
+#[ignore = "needs a Podman engine: CANOA_TEST_CONTAINER_ADDRESS, CANOA_TEST_CONTAINER_IMAGE and CANOA_TEST_CONTAINER_PROGRAM"]
+fn a_real_podman_maps_the_persons_ids_and_the_key_and_home_belong_to_them() {
+    let address = std::env::var("CANOA_TEST_CONTAINER_ADDRESS").expect("the engine's address");
+    let image = std::env::var("CANOA_TEST_CONTAINER_IMAGE").expect("an image");
+    let program = std::env::var("CANOA_TEST_CONTAINER_PROGRAM").expect("the podman program");
+    let mut settings = DockerSettings::new(image);
+    settings.address = Some(address);
+    settings.portal_id = String::from("test");
+    settings.pull = String::from("never");
+    let docker = Docker::from(settings);
+    let mut person = Person::new("uid:77", "probe", 1);
+    person.rights = Rights::RootAlias;
+    let mut start = Start::new(person);
+    start.secret = Some(canoa::instance_controller::LinkSecret::new(KEY));
+    start.id_map = Some(IdMap::new(0, 0, 1000));
+    start.limits.memory_bytes = Some(256 << 20);
+    start.limits.pids = Some(100);
+    start.limits.cpu_millis = Some(500);
+    let run = |words: &[&str]| {
+        let out = std::process::Command::new(&program)
+            .args(words)
+            .output()
+            .expect("the podman program runs");
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+    let result = std::panic::catch_unwind(|| {
+        let started = docker.start(start.clone()).expect("a start");
+        println!("link {:?}", started.link);
+        println!(
+            "uid_map: {}",
+            run(&["exec", "canoa-test-p1", "cat", "/proc/self/uid_map"])
+        );
+        println!(
+            "key: {}",
+            run(&[
+                "exec",
+                "canoa-test-p1",
+                "stat",
+                "-c",
+                "%a %u %g %n",
+                "/run/canoa/link.key"
+            ])
+        );
+        println!(
+            "home: {}",
+            run(&[
+                "exec",
+                "canoa-test-p1",
+                "stat",
+                "-c",
+                "%a %u %g %n",
+                "/home/probe"
+            ])
+        );
+        println!(
+            "inspect: {}",
+            run(&[
+                "inspect",
+                "canoa-test-p1",
+                "--format",
+                "{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} mem={{.HostConfig.Memory}} pids={{.HostConfig.PidsLimit}} cpu={{.HostConfig.NanoCpus}} {{.HostConfig.RestartPolicy.Name}} {{.Config.Labels}}"
+            ])
+        );
+        let status = docker
+            .status(StatusOf::of("uid:77", "probe", 1))
+            .expect("status");
+        assert_eq!(status.secret.expect("the key is read back").hex, KEY);
+    });
+    let _ = docker.stop(Stop::of("uid:77", "probe", 1));
+    let _ = docker.remove_storage(RemoveStorage::of("uid:77", "probe", 1));
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}

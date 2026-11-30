@@ -87,7 +87,7 @@ pub mod standin {
 
 ## Gotchas
 
-- Nothing here was run against a real Docker or Podman engine. The `libpod` create field names, the key's delivery with the archive endpoint into a tmpfs of a created container, and the volume's ownership under a mapped namespace are from the engines' documentation; `a_real_engine_runs_the_instance_and_keeps_the_home` (ignored without `CANOA_TEST_CONTAINER_ADDRESS` and `CANOA_TEST_CONTAINER_IMAGE`) is what confirms them.
+- Run against a real rootless Podman 5.8.9 (a throwaway image whose entry point sleeps): the libpod create body is honoured (`idmappings` gave `0 1001 1000`, limits, labels, read-only root, `no-new-privileges`, capabilities dropped), the key's archive PUT into the created container works under a read-only root with `/run/canoa` a tmpfs (file mode 0400, owner the person's root), and a new volume is owned by the person's root (`0:0`, mode 755). Docker itself and rootful Podman have not been run; the two ignored tests (`a_real_engine_runs_the_instance_and_keeps_the_home`, `a_real_podman_maps_the_persons_ids_and_the_key_and_home_belong_to_them`) are how to run them (`CANOA_TEST_CONTAINER_ADDRESS`, `CANOA_TEST_CONTAINER_IMAGE`, and for the second `CANOA_TEST_CONTAINER_PROGRAM`, the `podman` program).
 - `storage_bytes` is a limit only for an instance store in memory; a volume of the engine has no size.
 - A named pipe has no read timeout in the standard library: a hung engine on Windows is not cut off. Unix sockets and TCP are.
 - `https` goes through the host's `Network`, which takes the system's trust and client certificate; its settings have no CA file or client certificate of their own.
