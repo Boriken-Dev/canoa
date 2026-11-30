@@ -237,12 +237,35 @@ extension SessionHistory on SessionStore {
       if (attach) _attached(session, client);
       _takeHostReport(session, opened);
       await applyHostProfile(session, expected: expected, keptMode: keptMode);
+      if (!attach) await _showRecorded(session, entry);
       _record(session, client);
       _notify();
       return session;
     } catch (_) {
       forget(session);
       rethrow;
+    }
+  }
+
+  /// Shows what the host recorded of [entry] above the live conversation, marked as recorded, when the agent replayed nothing of it
+  /// (it has no `loadSession`, or its replay came to no messages).
+  /// The recorded text is read-only history: it is not sent to the agent again.
+  Future<void> _showRecorded(ChatSession session, LedgerEntry entry) async {
+    final read = recordedText;
+    if (read == null || session.messages.any((m) => m.role == MessageRole.user || m.role == MessageRole.agent)) return;
+    final List<({MessageRole role, String text})> said;
+    try {
+      said = await read(entry.entry, entry.sessionId);
+    } on Object {
+      // The host may hold nothing of it (recording was off); the session opens as the agent left it.
+      return;
+    }
+    if (said.isEmpty) return;
+    session.chat.note(
+      'What the host recorded of it follows, not what ${entry.harness} sent. It is shown as it was said.',
+    );
+    for (final each in said) {
+      session.chat.addMessage(each.role, each.text);
     }
   }
 

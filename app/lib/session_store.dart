@@ -124,6 +124,10 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   /// Starts a draft's agent on its first message; set by the app. Without it a draft cannot start.
   DraftStarter? starter;
 
+  /// What the host recorded of a session, as the messages of it, for a session whose agent replays nothing when it is opened
+  /// again; set by the app. Without it, or when it throws, such a session opens with what its agent sent and no more.
+  Future<List<({MessageRole role, String text})>> Function(String entry, String session)? recordedText;
+
   /// The default profile as canoa.cfg has it now: what a new draft that was given no profile wants, as if it had been given it.
   /// A draft keeps what it starts with, so a later edit of the profile reaches new drafts only.
   Preset? Function()? defaultPresetOf;

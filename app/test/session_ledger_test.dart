@@ -25,6 +25,8 @@ final class _Agent {
   final toClient = StreamController<String>();
   final methods = <String>[];
   final listed = <Map<String, Object?>>[];
+  /// Whether `session/load` and `session/resume` send the conversation back; an agent that does not is one the host's record stands in for.
+  var replays = true;
   var _next = 0;
 
   void _update(String session, Map<String, Object?> update) => toClient.add(jsonEncode({
@@ -48,7 +50,7 @@ final class _Agent {
       case 'session/list':
         answer({'sessions': listed});
       case 'session/load' || 'session/resume':
-        _update(params['sessionId'] as String, {'sessionUpdate': 'user_message_chunk', 'content': {'type': 'text', 'text': 'asked before'}});
+        if (replays) _update(params['sessionId'] as String, {'sessionUpdate': 'user_message_chunk', 'content': {'type': 'text', 'text': 'asked before'}});
         answer(<String, Object?>{});
       case 'session/prompt':
         final session = params['sessionId'] as String;
@@ -301,6 +303,42 @@ void main() {
       final other = ledger.record(peerId: 'local:Claude', sessionId: 'older', entry: 'Claude', place: SessionPlace.local, reopenBy: 'session/load', cwd: '/w')!;
       await expectLater(store.reopen(other, plain), throwsA(isA<AcpFailure>().having((error) => error.message, 'message', contains('neither session/load nor session/resume'))));
       expect(store.sessions, hasLength(1));
+    });
+
+    test('a session whose agent replays nothing shows what the host recorded, marked, above the live chat; one that replays does not ask', () async {
+      final ledger = SessionLedger(MemoryLedgerBackend(), clock: _ticking());
+      final entry = ledger.record(
+        peerId: 'local:Claude', sessionId: 'old', entry: 'Claude', place: SessionPlace.local,
+        reportedName: '@agentclientprotocol/claude-agent-acp', reopenBy: 'session/resume', cwd: '/w', title: 'Noted',
+      )!;
+      final asked = <(String, String)>[];
+      final store = SessionStore(ledger: ledger)
+        ..recordedText = (entry, session) async {
+          asked.add((entry, session));
+          return [(role: MessageRole.user, text: 'what I asked'), (role: MessageRole.agent, text: 'what it said')];
+        };
+      final agent = _Agent(_v1(info: _claude, capabilities: {'sessionCapabilities': {'resume': <String, Object?>{}}}))..replays = false;
+      final client = agent.client('Claude');
+      await client.initialize();
+      final session = await store.reopen(entry, client);
+      expect(asked, [('Claude', 'old')]);
+      final shown = session.messages.map((message) => message.text).toList();
+      expect(shown, containsAllInOrder([contains('recorded'), 'what I asked', 'what it said']));
+
+      final replaying = _Agent(_v1(info: _claude));
+      final again = replaying.client('Claude');
+      await again.initialize();
+      asked.clear();
+      final second = await store.reopen(ledger.record(peerId: 'local:Claude', sessionId: 'two', entry: 'Claude', place: SessionPlace.local, reopenBy: 'session/load', cwd: '/w')!, again);
+      expect(asked, isEmpty, reason: 'the agent sent the conversation, so the host is not asked');
+      expect(second.messages.map((message) => message.text), contains('asked before'));
+
+      final failing = SessionStore(ledger: ledger)..recordedText = (_, _) async => throw StateError('no record');
+      final silent = _Agent(_v1(info: _claude))..replays = false;
+      final third = silent.client('Claude');
+      await third.initialize();
+      final opened = await failing.reopen(entry, third);
+      expect(opened.messages.where((message) => message.role == MessageRole.user), isEmpty, reason: 'a host with no record leaves the session as the agent had it');
     });
 
     test('a session on canoa is noted with the host as its peer, over plain WebSocket on loopback', () {

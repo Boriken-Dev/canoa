@@ -1817,6 +1817,10 @@ class _CanoaAppState extends State<CanoaApp> {
 
   Future<List<AcpSessionInfo>> _importedFor(ChatSession session) async => importedSessions(await _control!.ready(), session.agent);
 
+  /// What the host recorded of a session, for one whose agent replays nothing when it is opened again.
+  Future<List<({MessageRole role, String text})>> _recordedText(String entry, String session) async =>
+      historyMessages(await sessionHistory(await _control!.ready(), entry: entry, session: session));
+
   /// Shows what an imported session says, read back from the host's copy.
   Future<void> _showImported(ChatSession from, AcpSessionInfo info) async {
     final said = historyMessages(await sessionHistory(await _control!.ready(), entry: from.agent, session: info.id));
@@ -3314,6 +3318,7 @@ class _CanoaAppState extends State<CanoaApp> {
     store.queueDelivery = config.sessions.queueDelivery;
     scheduleMicrotask(() => unawaited(_decideStartAtLogin()));
     store.starter = _startDraft;
+    if (_control != null) store.recordedText = _recordedText;
     store.limits = LimitsOf(() => (_grants?.may(HostGrants.usage) ?? false) ? _services.limitsHeld : null);
     store.onOpenLimits = () => _showSection('usage');
     // A view an agent draws, or one the Store opens, appears where it asks: the side panel, a tab of the bottom panel or a window.
@@ -3456,6 +3461,7 @@ class _CanoaAppState extends State<CanoaApp> {
     store.removeListener(_showWaiting);
     store.removeListener(_noteLast);
     if (identical(store.starter, _startDraft)) store.starter = null;
+    if (identical(store.recordedText, _recordedText)) store.recordedText = null;
     if (identical(store.choicesLoader, _askChoices)) store.choicesLoader = null;
     if (identical(store.accountChoicesLoader, _askChoicesAs)) store.accountChoicesLoader = null;
     if (identical(store.runsOnPool, _runsOnPool)) store.runsOnPool = null;
