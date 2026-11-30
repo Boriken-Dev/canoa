@@ -1409,6 +1409,10 @@ fn roles_are_listed_resolved_and_bound_through_the_control_channel() {
     let _ = fs::remove_dir_all(&home.root);
 }
 
+fn home_with_roles(name: &str, roles: &str) -> Home {
+    home(name, &STAND_IN_ACCOUNTS, None, roles)
+}
+
 #[test]
 fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_that_has_had_it() {
     let home = home("roles-delegation", &STAND_IN_ACCOUNTS, None, ROLES);
@@ -1422,7 +1426,7 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
     assert_eq!(first.seat.agent, "Claude");
     assert_eq!(first.seat.account.as_deref(), Some("moved"));
     assert_eq!(first.why, "start");
-    assert!(first.retry, "a role retries a task unless it says not");
+    assert!(!first.retry, "a role retries a task only when it says so");
     // A member that has had the task is left out, so the next takes it; once each has had it, none is left.
     let second = control
         .delegation_pick("planner", &none, std::slice::from_ref(&first.seat.id))
@@ -1485,4 +1489,17 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
     assert_eq!(barred[0].serving, None);
     assert!(barred[0].nothing_left.is_some());
     let _ = fs::remove_dir_all(&home.root);
+    let retrying = ROLES.replace(
+        "strategy = \"priority\"
+",
+        "strategy = \"priority\"
+retry_task = true
+",
+    );
+    let retry_home = home_with_roles("roles-delegation-retry", &retrying);
+    let pick = say_control(&retry_home)
+        .delegation_pick("planner", &none, &[])
+        .expect("a member");
+    assert!(pick.retry, "a role with retry_task on retries a task");
+    let _ = fs::remove_dir_all(&retry_home.root);
 }
