@@ -2,7 +2,6 @@ import 'package:canoa/served/portal_session.dart';
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/attention/notifications_host.dart';
 import 'package:canoa/config/canoa_config.dart';
-import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/permissions/permission_rules.dart';
 import 'package:canoa/profile/profile_home.dart';
 import 'package:canoa/settings/advanced_config.dart';
@@ -41,7 +40,6 @@ Future<SettingsHarness> openSettings(
   String? section,
   Size size = const Size(1100, 1800),
   PermissionRules? rules,
-  SessionLedger? ledger,
   List<String> agents = const [],
   List<AgentSource> presets = const [],
   List<String> hosted = const [],
@@ -82,7 +80,6 @@ Future<SettingsHarness> openSettings(
       },
       section: section,
       rules: rules,
-      ledger: ledger,
       profileAgents: agents,
       presets: presets,
       hosted: hosted,

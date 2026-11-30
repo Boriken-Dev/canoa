@@ -171,32 +171,19 @@ void main() {
       expect(ledger.record(peerId: 'p', sessionId: 'e', entry: 'e', place: SessionPlace.peer), isNull);
     });
 
-    test('keeps no text unless turned on, then the latest, each bounded, and clears it', () async {
+    test('holds the note of a session and never what was said in it', () async {
       final backend = MemoryLedgerBackend();
       final ledger = SessionLedger(backend);
-      ledger.record(peerId: 'p', sessionId: 's', entry: 'e', place: SessionPlace.peer);
-      final said = [for (var n = 0; n < 5; n++) KeptMessage('user', 'secret $n', DateTime.utc(2026))];
-      ledger.keepText('p', 's', said);
+      ledger.record(peerId: 'p', sessionId: 's', entry: 'e', place: SessionPlace.peer, title: 'Fix it');
       await ledger.flush();
-      expect(ledger.entries.single.messages, isEmpty);
-      expect(backend.document, isNot(contains('secret')));
-
-      ledger.configure(const LedgerSettings(keepText: true, textMessages: 3));
-      ledger.keepText('p', 's', [...said, KeptMessage('agent', 'x' * (SessionLedger.maxKeptMessage + 10), DateTime.utc(2026))]);
-      expect([for (final kept in ledger.entries.single.messages) kept.text.length > 20 ? 'long' : kept.text], ['secret 3', 'secret 4', 'long']);
-      expect(ledger.entries.single.messages.last.text.length, SessionLedger.maxKeptMessage);
-      await ledger.flush();
-      expect(backend.document, contains('secret 4'));
-
-      ledger.clearText();
-      await ledger.flush();
-      expect(ledger.holdsText, isFalse);
-      expect(backend.document, isNot(contains('secret')));
-
-      ledger.keepText('p', 's', said);
-      ledger.configure(const LedgerSettings());
-      await ledger.flush();
-      expect(backend.document, isNot(contains('secret')), reason: 'turning it off clears what was kept');
+      expect(backend.document, contains('Fix it'));
+      expect(backend.document, isNot(contains('messages')));
+      final older = LedgerEntry.fromJson({
+        'peerId': 'p', 'sessionId': 's', 'entry': 'e', 'where': 'peer', 'harness': 'e',
+        'created': '2026-01-01T00:00:00Z', 'lastUsed': '2026-01-01T00:00:00Z',
+        'messages': [{'role': 'user', 'text': 'secret', 'at': '2026-01-01T00:00:00Z'}],
+      })!;
+      expect(jsonEncode(older.toJson()), isNot(contains('secret')), reason: 'text an earlier version kept is dropped on the next write');
     });
 
     test('removing an entry takes only the note', () {
@@ -260,23 +247,22 @@ void main() {
 
   group('canoa.cfg', () {
     test('[sessions] and [harnesses] are read, checked and written back', () {
-      final config = CanoaConfig.parse('[sessions]\nkeep = 20\nkeep_text = true\ntext_messages = 5\n\n'
+      final config = CanoaConfig.parse('[sessions]\nkeep = 20\n\n'
           '[harnesses]\n"my-acp" = "My Harness"\n');
-      expect((config.sessions.keep, config.sessions.keepText, config.sessions.textMessages), (20, true, 5));
+      expect(config.sessions.keep, 20);
       expect(config.sessions.harnesses, {'my-acp': 'My Harness'});
       final again = CanoaConfig.parse(config.encode());
-      expect((again.sessions.keep, again.sessions.keepText), (20, true));
+      expect(again.sessions.keep, 20);
       expect(again.sessions.harnesses, {'my-acp': 'My Harness'});
-      expect(const CanoaConfig().sessions.keepText, isFalse);
       expect(const CanoaConfig().sessions.keep, LedgerSettings.defaultKeep);
-      for (final bad in ['[sessions]\nkeep = -1\n', '[sessions]\nkeep_text = "yes"\n', '[harnesses]\nx = 3\n']) {
+      for (final bad in ['[sessions]\nkeep = -1\n', '[harnesses]\nx = 3\n']) {
         expect(() => CanoaConfig.parse(bad), throwsFormatException, reason: bad);
       }
     });
   });
 
   group('the store notes sessions', () {
-    test('a session opened here is noted with what its agent said, its text only when turned on', () async {
+    test('a session opened here is noted with what its agent said, and none of the text', () async {
       final ledger = SessionLedger(MemoryLedgerBackend());
       final store = SessionStore(ledger: ledger);
       final agent = _Agent(_v1(info: _claude));
@@ -290,11 +276,7 @@ void main() {
           ('Claude Code', '0.99.1', SessionPlace.local, '/w', 'session/load', 'Fix it'));
       await store.sendText('hello');
       await pumpEventQueue();
-      expect(entry.messages, isEmpty);
-      ledger.configure(const LedgerSettings(keepText: true));
-      await store.sendText('again');
-      await pumpEventQueue();
-      expect([for (final kept in entry.messages) kept.text], containsAllInOrder(['hello', 'the answer', 'again']));
+      expect(jsonEncode(entry.toJson()), isNot(contains('the answer')));
     });
 
     test('a session from the list opens again on a new agent, by session/load, and one that cannot says so', () async {

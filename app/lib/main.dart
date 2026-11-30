@@ -856,7 +856,6 @@ class _CanoaAppState extends State<CanoaApp> {
       config: config,
       apply: _applySettings,
       section: _settingsFirst,
-      ledger: store.ledger,
       rules: store.rules,
       hostWorkspacePreview: _viaHost
           ? (template) => _hostFolders!.preview(template, source: _lastSource?.label ?? '', handler: _lastSource == null ? '' : handlerOf(_lastSource!))

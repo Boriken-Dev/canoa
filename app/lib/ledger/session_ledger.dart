@@ -42,22 +42,6 @@ final class HarnessNames {
   }
 }
 
-/// A message's role and text, kept only when the person turned that on.
-final class KeptMessage {
-  const KeptMessage(this.role, this.text, this.at);
-  final String role;
-  final String text;
-  final DateTime at;
-
-  Map<String, Object?> toJson() => {'role': role, 'text': text, 'at': at.toUtc().toIso8601String()};
-
-  static KeptMessage? fromJson(Object? json) {
-    if (json is! Map || json['role'] is! String || json['text'] is! String) return null;
-    return KeptMessage(json['role'] as String, json['text'] as String,
-        DateTime.tryParse('${json['at']}') ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true));
-  }
-}
-
 /// What a session is for: a chat has no project and works in a folder Canoa made for it; a workspace session works in a folder the
 /// person chose.
 enum SessionKind {
@@ -100,7 +84,6 @@ final class LedgerEntry {
     this.pinned = false,
     this.archived = false,
     this.cursor,
-    this.messages = const [],
   });
 
   /// Where in the host's log of a session it keeps for several clients this app last was: the cursor of the last message it saw,
@@ -153,7 +136,6 @@ final class LedgerEntry {
 
   /// `session/load` or `session/resume`, whichever the agent offered when last opened, or null for neither.
   String? reopenBy;
-  List<KeptMessage> messages;
 
   /// The git worktree the session works in, on its own branch, when it was started in one.
   SessionWorktree? worktree;
@@ -225,7 +207,6 @@ final class LedgerEntry {
     if (pinned) 'pinned': true,
     if (archived) 'archived': true,
     'cursor': ?cursor,
-    if (messages.isNotEmpty) 'messages': [for (final message in messages) message.toJson()],
   };
 
   static LedgerEntry? fromJson(Object? json) {
@@ -268,10 +249,6 @@ final class LedgerEntry {
       pinned: json['pinned'] == true,
       archived: json['archived'] == true,
       cursor: text('cursor'),
-      messages: [
-        if (json['messages'] case final List<dynamic> kept)
-          for (final message in kept) ?KeptMessage.fromJson(message),
-      ],
     );
   }
 }
@@ -327,8 +304,6 @@ enum WhileWorking { queue, steer }
 final class LedgerSettings {
   const LedgerSettings({
     this.keep = defaultKeep,
-    this.keepText = false,
-    this.textMessages = defaultTextMessages,
     this.workspace = defaultWorkspace,
     this.harnesses = const {},
     this.whileWorking = WhileWorking.queue,
@@ -336,16 +311,9 @@ final class LedgerSettings {
   });
 
   static const defaultKeep = 200;
-  static const defaultTextMessages = 200;
 
   /// How many sessions are kept, the least recently used going first; 0 keeps none.
   final int keep;
-
-  /// Whether what was said is kept with each session. Off by default.
-  final bool keepText;
-
-  /// How many of a session's latest messages are kept when [keepText] is on.
-  final int textMessages;
 
   /// `[sessions] workspace`: the folder template of a session started with no folder chosen.
   final String workspace;
@@ -385,15 +353,12 @@ final class MemoryLedgerBackend implements LedgerBackend {
 }
 
 /// Every session the app opened or resumed, by harness, bounded by [LedgerSettings.keep]. It never deletes an agent's own
-/// session, and it holds what was said only when [LedgerSettings.keepText] is on.
+/// session, and it holds none of what was said: the host records that.
 class SessionLedger extends ChangeNotifier {
   SessionLedger(this.backend, {LedgerSettings settings = const LedgerSettings(), DateTime Function()? clock})
     : _settings = settings,
       _names = HarnessNames(settings.harnesses),
       _clock = clock ?? DateTime.now;
-
-  /// The most of one message kept, since an agent can send any amount.
-  static const maxKeptMessage = 64 * 1024;
 
   /// How long changes gather before they are written.
   static const saveDelay = Duration(milliseconds: 300);
@@ -485,11 +450,6 @@ class SessionLedger extends ChangeNotifier {
   void _apply() {
     for (final entry in _entries) {
       entry.harness = _names.label(reportedName: entry.reportedName, markers: entry.markers, entry: entry.entry);
-      if (!_settings.keepText) {
-        entry.messages = const [];
-      } else if (entry.messages.length > _settings.textMessages) {
-        entry.messages = entry.messages.sublist(entry.messages.length - _settings.textMessages);
-      }
     }
     _entries.sort((a, b) => b.lastUsed.compareTo(a.lastUsed));
     if (_entries.length > _settings.keep) _entries.removeRange(_settings.keep < 0 ? 0 : _settings.keep, _entries.length);
@@ -601,37 +561,11 @@ class SessionLedger extends ChangeNotifier {
     _changed();
   }
 
-  /// Keeps the latest of [messages] with the session, only when the person turned that on.
-  void keepText(String peerId, String sessionId, List<KeptMessage> messages) {
-    final found = find(peerId, sessionId);
-    if (found == null || !_settings.keepText) return;
-    final latest = messages.length > _settings.textMessages
-        ? messages.sublist(messages.length - _settings.textMessages)
-        : messages;
-    found.messages = [
-      for (final message in latest)
-        message.text.length > maxKeptMessage
-            ? KeptMessage(message.role, message.text.substring(0, maxKeptMessage), message.at)
-            : message,
-    ];
-    _changed();
-  }
-
   /// Removes Canoa's note of a session. The agent's own session stays where it is.
   void remove(LedgerEntry entry) {
     _entries.removeWhere((each) => each.key == entry.key);
     _changed();
   }
-
-  /// Removes every kept message, leaving the sessions listed.
-  void clearText() {
-    for (final entry in _entries) {
-      entry.messages = const [];
-    }
-    _changed();
-  }
-
-  bool get holdsText => _entries.any((entry) => entry.messages.isNotEmpty);
 
   /// What the source [label] reported when it last ran, and the person's last choices for it; null for one never run.
   SourceMemory? source(String label) => _sources[label];

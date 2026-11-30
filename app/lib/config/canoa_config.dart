@@ -1425,7 +1425,7 @@ final class CanoaConfig {
     'desktop': {'start_hidden', 'close_to_tray', 'minimize_to_tray', 'local_host', 'start_at_login'},
     'network': {'prefer_webtransport', 'connect_timeout'},
     'appearance': {'look', 'follow_provider', 'brightness', 'density', 'open_in', 'language', 'viewers', 'zoom'},
-    'sessions': {'keep', 'keep_text', 'text_messages', 'workspace', 'while_working', 'queue_delivery'},
+    'sessions': {'keep', 'workspace', 'while_working', 'queue_delivery'},
     'permissions': {'default_mode', 'full_access', 'allow_once_only', 'protected', 'approvers'},
     'sources': {'hidden'},
     'attachments': {'paste_as_file', 'embed_limit'},
@@ -1777,8 +1777,6 @@ final class CanoaConfig {
       ),
       sessions: LedgerSettings(
         keep: count('keep', LedgerSettings.defaultKeep),
-        keepText: flag(sessions, 'keep_text', false),
-        textMessages: count('text_messages', LedgerSettings.defaultTextMessages),
         workspace: workspace,
         harnesses: {for (final MapEntry(:key, :value) in harnesses.entries) '$key': value as String},
         whileWorking: whileWorking,
@@ -1834,8 +1832,6 @@ density = "${density.name}"
 ${openIn == OpenIn.thisWindow ? '' : 'open_in = "${openIn.key}"\n'}${language.isEmpty ? '' : 'language = ${jsonEncode(language)}\n'}${zoom == 1 ? '' : 'zoom = $zoom\n'}${viewers.isEmpty ? '' : '\n[appearance.viewers]\n${viewers.entries.map((e) => '${jsonEncode(e.key)} = ${jsonEncode(e.value)}\n').join()}'}
 [sessions]
 keep = ${sessions.keep}
-keep_text = ${sessions.keepText}
-text_messages = ${sessions.textMessages}
 ${sessions.workspace == defaultWorkspace ? '' : 'workspace = ${jsonEncode(sessions.workspace)}\n'}${sessions.whileWorking == WhileWorking.queue ? '' : 'while_working = "${sessions.whileWorking.name}"\n'}${sessions.queueDelivery == QueueDelivery.merge ? '' : 'queue_delivery = "${sessions.queueDelivery.name}"\n'}
 [attachments]
 paste_as_file = $pasteAsFile

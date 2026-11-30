@@ -36,8 +36,6 @@ const _untouched = ['store', 'skill_pins'];
 CanoaConfig _sessions(CanoaConfig c, int keep) => c.copyWith(
   sessions: LedgerSettings(
     keep: keep,
-    keepText: c.sessions.keepText,
-    textMessages: c.sessions.textMessages,
     workspace: c.sessions.workspace,
     harnesses: c.sessions.harnesses,
   ),
@@ -187,7 +185,7 @@ void main() {
       expect((own['appearance'] as Map)['brightness'], 'light');
       expect((own['appearance'] as Map).containsKey('look'), isFalse, reason: 'an installed value is not copied');
       expect((own['sessions'] as Map)['keep'], 50);
-      expect((own['sessions'] as Map).containsKey('keep_text'), isFalse);
+      expect((own['sessions'] as Map).containsKey('while_working'), isFalse);
       expect(own.containsKey('usage'), isFalse);
       expect(own.containsKey('agents'), isFalse);
       expect(((own['host'] as Map)['agents'] as Map).keys, ['beta'], reason: 'entries the person did not touch stay below');

@@ -11,7 +11,6 @@ import 'dart:typed_data';
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/config/connection.dart';
-import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/shell/hosts/host_status.dart';
 import 'package:canoa/shell/hosts/hosts_controller.dart';
@@ -98,7 +97,6 @@ void main() {
             size: size,
             section: 'appearance',
             theme: theme,
-            ledger: SessionLedger(MemoryLedgerBackend()),
             version: '0.0.1',
           );
           await golden(tester, 'settings');

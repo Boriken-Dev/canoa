@@ -19,10 +19,9 @@ import 'settings_row.dart';
 
 /// Tray and window, the network, and what the session list keeps.
 class GeneralSection extends StatefulWidget {
-  const GeneralSection({super.key, required this.controller, this.ledger, this.hostWorkspacePreview});
+  const GeneralSection({super.key, required this.controller, this.hostWorkspacePreview});
 
   final SettingsController controller;
-  final SessionLedger? ledger;
 
   /// What the host would make of a template; null where there is no host to ask.
   final Future<String?> Function(String template)? hostWorkspacePreview;
@@ -57,14 +56,11 @@ class _GeneralSectionState extends State<GeneralSection> {
   LedgerSettings _sessions(
     CanoaConfig config, {
     int? keep,
-    bool? keepText,
     String? workspace,
     WhileWorking? whileWorking,
     QueueDelivery? queueDelivery,
   }) => LedgerSettings(
     keep: keep ?? config.sessions.keep,
-    keepText: keepText ?? config.sessions.keepText,
-    textMessages: config.sessions.textMessages,
     workspace: workspace ?? config.sessions.workspace,
     harnesses: config.sessions.harnesses,
     whileWorking: whileWorking ?? config.sessions.whileWorking,
@@ -151,32 +147,6 @@ class _GeneralSectionState extends State<GeneralSection> {
             choices: [for (final n in {0, 50, 200, 1000, config.sessions.keep}.toList()..sort()) (n, n == 0 ? 'None' : '$n')],
             onChanged: (v) => c.change((x) => x.copyWith(sessions: _sessions(x, keep: v))),
           ),
-          SwitchRow(
-            key: const Key('settings-keep-text'),
-            title: 'Keep what was said with each session',
-            configKey: const ['sessions', 'keep_text'],
-            description: 'Off: only the session\'s name and place are kept. Turning it off clears what was kept',
-            child: true,
-            machine: true,
-            enabled: config.sessions.keep > 0,
-            value: config.sessions.keepText,
-            onChanged: (v) => c.change((x) => x.copyWith(sessions: _sessions(x, keepText: v))),
-          ),
-          if (widget.ledger case final ledger?)
-            ListenableBuilder(
-              listenable: ledger,
-              builder: (context, _) => SettingsRow(
-                title: 'What was said, kept with sessions',
-                description: ledger.holdsText ? 'Some is kept' : 'None is kept',
-                child: true,
-                enabled: config.sessions.keep > 0,
-                control: TextButton(
-                  key: const Key('settings-clear-text'),
-                  onPressed: ledger.holdsText ? ledger.clearText : null,
-                  child: const Text('Clear what was said'),
-                ),
-              ),
-            ),
           ChoiceRow<WhileWorking>(
             title: 'Enter while the agent works',
             configKey: const ['sessions', 'while_working'],

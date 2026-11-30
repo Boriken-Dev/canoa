@@ -5,7 +5,6 @@ import '../accounts/accounts_controller.dart';
 import '../attention/notifications_host.dart' show NotificationsController;
 import '../accounts/accounts_section.dart';
 import '../config/canoa_config.dart';
-import '../ledger/session_ledger.dart';
 import '../providers/provider_catalog.dart';
 import '../permissions/permission_rules.dart';
 import '../profile/profile_editor.dart' show ProfileChoices;
@@ -73,7 +72,6 @@ class SettingsPage extends StatefulWidget {
     required this.config,
     required this.apply,
     this.section,
-    this.ledger,
     this.rules,
     this.presets = const [],
     this.hosted = const [],
@@ -113,9 +111,6 @@ class SettingsPage extends StatefulWidget {
 
   /// The section the page opens at; the first when null or unknown.
   final String? section;
-
-  /// The session list, whose kept text Settings can clear.
-  final SessionLedger? ledger;
 
   /// What the person told Canoa to allow without asking, which Settings lists and revokes at once.
   final PermissionRules? rules;
@@ -227,7 +222,7 @@ class SettingsPageState extends State<SettingsPage> {
   /// is listed by the host like any other and the widget is only chosen here, by its id; an id with no entry is drawn from the form
   /// its provider describes.
   Map<String, ({bool ready, Widget Function() build})> get _own => {
-    'general': (ready: true, build: () => GeneralSection(controller: controller, ledger: widget.ledger, hostWorkspacePreview: widget.hostWorkspacePreview)),
+    'general': (ready: true, build: () => GeneralSection(controller: controller, hostWorkspacePreview: widget.hostWorkspacePreview)),
     'appearance': (ready: true, build: () => AppearanceSection(controller: controller)),
     'notifications': (ready: true, build: () => NotificationsSection(key: const Key('settings-notifications'), controller: widget.notifications, onAllowNotifications: widget.onAllowNotifications)),
     'voice': (

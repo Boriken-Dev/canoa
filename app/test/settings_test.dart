@@ -61,8 +61,6 @@ open_in = "new_windows"
 
 [sessions]
 keep = 200
-keep_text = true
-text_messages = 7
 workspace = "\${documents}/mine/\${session}"
 
 [harnesses]
@@ -269,7 +267,7 @@ void main() {
       expect(asked.length, 2, reason: 'asked once for each text, not on every build');
     });
 
-    testWidgets('round-trips through canoa.cfg, marks what stays on this computer, and disables a sub-option with its parent', (tester) async {
+    testWidgets('round-trips through canoa.cfg, marks what stays on this computer', (tester) async {
       final h = await openSettings(tester, config: every, section: 'general');
       expect(find.byKey(const Key('machine-badge')), findsWidgets);
       await tester.tap(find.descendant(of: find.widgetWithText(SwitchRow, 'Close the window to the tray'), matching: find.byType(Switch)));
@@ -278,10 +276,8 @@ void main() {
       expect(changedTables(every, h.last), {'desktop'});
       expect(CanoaConfig.parse(h.last.encode()).closeToTray, isFalse);
 
-      expect(tester.widget<SwitchRow>(find.byKey(const Key('settings-keep-text'))).enabled, isTrue);
       await choose(tester, 'settings-keep', 'None');
       expect(h.last.sessions.keep, 0);
-      expect(tester.widget<SwitchRow>(find.byKey(const Key('settings-keep-text'))).enabled, isFalse, reason: 'a sub-option goes with its parent');
       expect(changedTables(every, h.last), {'desktop', 'sessions'});
       expect(h.last.sessions.harnesses, every.sessions.harnesses);
 
@@ -313,12 +309,6 @@ void main() {
       expect(changedTables(every, h.last), {'sessions'});
     });
 
-    testWidgets('clears what was said with the session list', (tester) async {
-      final ledger = SessionLedger(MemoryLedgerBackend(), settings: const LedgerSettings(keepText: true));
-      await openSettings(tester, ledger: ledger, config: const CanoaConfig(sessions: LedgerSettings(keepText: true)));
-      expect(find.text('None is kept'), findsOneWidget);
-      expect(tester.widget<TextButton>(find.byKey(const Key('settings-clear-text'))).onPressed, isNull);
-    });
   });
 
   group('Appearance', () {

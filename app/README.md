@@ -75,7 +75,7 @@ Every session the app opens or resumes is noted in a ledger (`lib/ledger/`): its
 
 The harness comes from what `initialize` reports. Claude's, Codex's and Pi's translators (`coqui-acp-claude`, `coqui-acp-codex`, `coqui-acp-pi`) and the Claude, Codex and Pi adapters report their own names and Grok reports none, so a map gives each its harness: Claude Code, Codex, Gemini, Pi, OpenCode and Grok are built in, `[harnesses]` in canoa.cfg adds or overrides names, and an agent the map does not know is labelled by its entry or preset name. The version shown is the reporter's, named after it when that is an adapter (`coqui-acp-claude 0.0.0-alpha.0`).
 
-On a desktop the ledger is `sessions.json` beside canoa.cfg; on the web, in the PWA and in the extension it is this origin's IndexedDB (`canoa-sessions`). `[sessions] keep` bounds it (200 by default; the least recently used go first). What was said is not kept unless **Keep what was said with each session** is turned on in Settings (`keep_text`, at most `text_messages` per session, each message cut at 64 KiB); turning it off, or **Clear what was said**, removes what was kept. Kept text is shown when a reopened agent does not send the conversation again, or, for a session that cannot be reopened, from **Show what was kept**.
+On a desktop the ledger is `sessions.json` beside canoa.cfg; on the web, in the PWA and in the extension it is this origin's IndexedDB (`canoa-sessions`). `[sessions] keep` bounds it (200 by default; the least recently used go first). It holds each session's note and none of what was said in it: the host records that in its history store.
 
 `integration_test/session_ledger_test.dart` proves it across a real restart, in two runs of the app sharing a directory:
 

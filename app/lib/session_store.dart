@@ -809,9 +809,6 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   }
 
 
-  static MessageRole _keptRole(String role) =>
-      role == 'user' ? MessageRole.user : MessageRole.agent;
-
 
   /// Shows the thread of [session]'s task [taskId] in place of the conversation's own, which [closeChild] brings back. When the app heard
   /// nothing of the task, the host is asked for what it kept.

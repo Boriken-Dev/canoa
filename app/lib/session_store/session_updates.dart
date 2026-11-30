@@ -10,7 +10,6 @@ extension SessionUpdates on SessionStore {
       ..lastTurnEnded = clock()
       ..lastTurnFailed = outcome == TurnOutcome.failed;
     _watchExhaustion(session);
-    _keepText(session);
     _keepCursor(session);
     unawaited(refreshGit(session));
   }
@@ -268,24 +267,6 @@ extension SessionUpdates on SessionStore {
       account: session.account,
       overlays: session.overlays?.toList(),
     );
-  }
-
-  /// Keeps what was said in [session] with its ledger entry, which the ledger does only when the person turned that on.
-  void _keepText(ChatSession session) {
-    final remote = session.remoteSessionId;
-    final peerId = session.peerId;
-    if (ledger == null ||
-        remote == null ||
-        peerId == null ||
-        !ledger!.settings.keepText) {
-      return;
-    }
-    ledger!.keepText(peerId, remote, [
-      for (final message in session.messages)
-        if (message.role == MessageRole.user ||
-            message.role == MessageRole.agent)
-          KeptMessage(message.role.name, message.text, message.at),
-    ]);
   }
 
   /// What the agent said when it opened [session].

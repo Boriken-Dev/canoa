@@ -223,10 +223,7 @@ extension SessionHistory on SessionStore {
       // host made for it, which the host checks is that site's own.
       final opened = await session.chat.reopen(
         () => attach
-            ? _attachOpen(session, entry, client, cwd, [
-                for (final kept in entry.messages)
-                  (SessionStore._keptRole(kept.role), kept.text, kept.at),
-              ])
+            ? _attachOpen(session, entry, client, cwd, const [])
             : client.reopenSession(
                 entry.sessionId,
                 cwd: cwd,
@@ -240,14 +237,6 @@ extension SessionHistory on SessionStore {
       if (attach) _attached(session, client);
       _takeHostReport(session, opened);
       await applyHostProfile(session, expected: expected, keptMode: keptMode);
-      if (!opened.replayed && entry.messages.isNotEmpty) {
-        session.chat.note(
-          'What ${Brand.name} kept of it follows, from its own list, not from the agent.',
-        );
-        for (final kept in entry.messages) {
-          session.chat.addMessage(SessionStore._keptRole(kept.role), kept.text, at: kept.at);
-        }
-      }
       _record(session, client);
       _notify();
       return session;
@@ -326,21 +315,6 @@ extension SessionHistory on SessionStore {
     return session;
   }
 
-  /// Shows what Canoa kept of a session it cannot open again, as an offline preview that sends nothing.
-  ChatSession showKept(LedgerEntry entry) {
-    final session = createPreviewSession(
-      title: entry.title ?? 'Earlier conversation',
-      agent: entry.harness,
-    );
-    session.chat.note(
-      'What ${Brand.name} kept of this session. ${entry.whyNotReopened ?? ''} Nothing typed here reaches an agent.',
-    );
-    for (final kept in entry.messages) {
-      session.chat.addMessage(SessionStore._keptRole(kept.role), kept.text, at: kept.at);
-    }
-    return session;
-  }
-
   /// Shows a session the host brought in from another program's own folder, as what was said in it and nothing more. It is a
   /// preview: nothing typed here reaches an agent, and the harness's own files are not touched.
   ChatSession showImported({
@@ -360,7 +334,6 @@ extension SessionHistory on SessionStore {
 
   /// Takes a conversation out of the list. The agent still has it, and its connection stays with whoever else uses it.
   void forget(ChatSession session) {
-    _keepText(session);
     // A draft closed leaves nothing kept of it.
     if (session.draftId case final id?) {
       session.draftId = null;

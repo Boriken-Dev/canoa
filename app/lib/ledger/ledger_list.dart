@@ -92,8 +92,7 @@ class _LedgerListState extends State<LedgerList> {
     if (await confirmRemoval(
       context,
       title: 'Remove from ${Brand.name}\'s list?',
-      body: '"$title" leaves this list only. This does not delete the session itself: ${entry.harness} still has it.'
-          '${entry.messages.isEmpty ? '' : ' What ${Brand.name} kept of what was said goes with it.'}',
+      body: '"$title" leaves this list only. This does not delete the session itself: ${entry.harness} still has it.',
       cancelLabel: 'Cancel',
       dialogKey: null,
       cancelKey: null,
@@ -259,12 +258,6 @@ class _LedgerListState extends State<LedgerList> {
             tooltip: 'Reopen',
             icon: const Icon(Icons.replay, size: 20),
             onPressed: _opening.contains(entry.key) ? null : () => unawaited(_reopen(entry)),
-          )
-        else if (entry.messages.isNotEmpty)
-          IconButton(
-            tooltip: 'Show what was kept',
-            icon: const Icon(Icons.notes, size: 20),
-            onPressed: () => widget.store.showKept(entry),
           ),
         IconButton(
           tooltip: 'Remove from this list',

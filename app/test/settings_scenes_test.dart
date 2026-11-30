@@ -28,7 +28,6 @@ brightness = "dark"
 
 [sessions]
 keep = 200
-keep_text = true
 
 [agents.Mine]
 program = "my-agent"
@@ -61,7 +60,6 @@ void main() {
           presets: [claude, codex, pi],
           checkSource: check,
           rules: rules,
-          ledger: SessionLedger(MemoryLedgerBackend()),
           agents: const ['Claude', 'Codex', 'Mine'],
           version: '0.0.1',
         );
