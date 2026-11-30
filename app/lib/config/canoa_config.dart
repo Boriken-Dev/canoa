@@ -1499,6 +1499,11 @@ final class CanoaConfig {
     final network = table('network');
     final appearance = table('appearance');
     final sessions = table('sessions');
+    for (final gone in const ['keep_text', 'text_messages']) {
+      if (sessions.containsKey(gone)) {
+        throw FormatException('${Brand.configFile}: sessions.$gone is not a setting: the host records what was said, and the list holds none of it');
+      }
+    }
     final permissions = table('permissions');
     final sources = table('sources');
     final attachments = table('attachments');

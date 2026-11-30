@@ -255,7 +255,7 @@ void main() {
       expect(again.sessions.keep, 20);
       expect(again.sessions.harnesses, {'my-acp': 'My Harness'});
       expect(const CanoaConfig().sessions.keep, LedgerSettings.defaultKeep);
-      for (final bad in ['[sessions]\nkeep = -1\n', '[harnesses]\nx = 3\n']) {
+      for (final bad in ['[sessions]\nkeep_text = true\n', '[sessions]\ntext_messages = 5\n', '[sessions]\nkeep = -1\n', '[harnesses]\nx = 3\n']) {
         expect(() => CanoaConfig.parse(bad), throwsFormatException, reason: bad);
       }
     });
