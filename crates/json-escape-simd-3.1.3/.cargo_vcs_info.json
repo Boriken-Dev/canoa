@@ -1,0 +1,6 @@
+{
+  "git": {
+    "sha1": "d61523a2a4f62e83e6e52632dd2cdfce58e3f6b9"
+  },
+  "path_in_vcs": "crates/json-escape-simd"
+}

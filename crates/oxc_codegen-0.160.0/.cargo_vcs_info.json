@@ -1,0 +1,6 @@
+{
+  "git": {
+    "sha1": "87e38f3270b00341695e02e8aaf681e9e985e4a3"
+  },
+  "path_in_vcs": "crates/oxc_codegen"
+}
