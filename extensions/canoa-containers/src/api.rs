@@ -3,7 +3,7 @@
 //! restarted is simply reached again.
 //!
 //! The plain transports speak HTTP/1.1 themselves (`Content-Length` and chunked bodies, no upgrade); an `https` address goes through
-//! the host's own [`Network`](canoa::network::Network), which verifies the engine with the system's trust and sends the system's
+//! the host's own [`Network`], which verifies the engine with the system's trust and sends the system's
 //! client certificate.
 
 use alloc::sync::Arc;
