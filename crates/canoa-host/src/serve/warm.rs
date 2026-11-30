@@ -55,11 +55,10 @@ impl Serving {
 
 /// What `served` keeps ahead, started again once a connection of it has ended, on a thread of its own.
 ///
-/// A process a session's `session/new` starts behind the one it took goes through that connection's spawner, which the
-/// provider lets go as the connection ends: a client that closes at once after `session/new` can end it before the start
-/// runs, which then fails and leaves nothing behind. The host's own spawner starts what is missing; with every process
-/// ready or starting this starts nothing. It looks twice, since a start still waiting to run when the first look counts it
-/// as starting is the one that fails afterwards.
+/// The pool starts a taken process's replacement through the spawner that started that process; this covers a pool that was
+/// never prewarmed, which has no such spawner. The host's own spawner starts what is missing; with every process ready or
+/// starting this starts nothing. It looks twice, since a start still waiting to run when the first look counts it as starting
+/// is the one that fails afterwards.
 pub(super) fn top_up(shared: &Shared, served: &Served) {
     let Run::Agent {
         agent: Agent::Harness(harness),
