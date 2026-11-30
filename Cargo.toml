@@ -209,7 +209,6 @@ canoa-litellm = { path = "extensions/canoa-litellm" }
 canoa-node = { path = "extensions/canoa-node" }
 canoa-mail = { path = "extensions/canoa-mail" }
 canoa-microsoft-mail = { path = "extensions/canoa-microsoft-mail" }
-canoa-office = { path = "extensions/canoa-office" }
 canoa-ntfy = { path = "extensions/canoa-ntfy" }
 canoa-openai = { path = "extensions/canoa-openai" }
 canoa-opencode = { path = "extensions/canoa-opencode" }
