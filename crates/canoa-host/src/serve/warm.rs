@@ -111,7 +111,7 @@ fn warm(hub: &environments::hub::Hub, served: &Served) {
 
 /// What the entry `entry` keeps ahead, started: `environment` is the one it runs in, when it names one.
 fn warm_entry(
-    hub: &environments::mcp::Hub,
+    hub: &environments::hub::Hub,
     entry: &str,
     environment: Option<&str>,
     harness: &Harness,
