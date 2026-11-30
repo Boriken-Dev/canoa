@@ -1,0 +1,13 @@
+# `canoa-huggingface` API header
+
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, unpublished. The crate forbids unsafe code.
+
+```rust
+pub const LIBRARY: &str = "canoa-huggingface";
+pub struct HuggingFace;
+pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;
+```
+
+`library` registers `HuggingFace` as content source `huggingface`. It serves `hf://[datasets/|spaces/]owner/name[/path][?ref=REV]`. A URI without a repository kind names a model repository. The optional ref follows a branch or tag, or fixes a full Git commit id. An omitted ref follows the Hub's default.
+
+Listings use the Hub tree API and keep the resolved commit across pages. Files report the published SHA-256 from `lfs.oid` or the Git blob id for a regular file. `open` returns a commit-specific HTTPS locator so the host can download through its network settings.

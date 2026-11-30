@@ -1390,6 +1390,7 @@ dependencies = [
  "canoa-foundry",
  "canoa-git-bash",
  "canoa-grok",
+ "canoa-huggingface",
  "canoa-litellm",
  "canoa-mail",
  "canoa-microsoft-mail",
@@ -1498,6 +1499,17 @@ dependencies = [
  "zbus-secret-service-keyring-store",
  "zeroize",
  "zip",
+]
+
+[[package]]
+name = "canoa-huggingface"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "guatiao",
+ "serde",
+ "url",
 ]
 
 [[package]]

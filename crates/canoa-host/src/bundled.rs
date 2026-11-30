@@ -181,6 +181,11 @@ pub(crate) struct Included {
 /// Every library this build carries that is no agent.
 pub(crate) const INCLUDED: &[Included] = &[
     Included {
+        name: canoa_huggingface::LIBRARY,
+        library: canoa_huggingface::library,
+        helper: None,
+    },
+    Included {
         name: canoa_forge::LIBRARY,
         library: canoa_forge::library,
         helper: None,
