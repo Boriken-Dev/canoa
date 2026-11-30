@@ -50,6 +50,7 @@ const Map<String, IconData> extensionIcons = {
   'mail': Icons.mail_outline,
   'speed': Icons.speed,
   'schedule': Icons.schedule,
+  'history': Icons.history,
   'info': Icons.info_outline,
 };
 
