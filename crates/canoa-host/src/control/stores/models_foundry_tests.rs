@@ -48,9 +48,10 @@ fn listing() -> String {
 fn standin() -> PathBuf {
     let exe = std::env::current_exe().expect("test path");
     let path = exe
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("target folder")
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a folder with examples/ above the test binary")
         .join("examples")
         .join(if cfg!(windows) {
             "foundry_cli_standin.exe"
