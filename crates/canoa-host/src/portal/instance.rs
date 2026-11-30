@@ -44,9 +44,6 @@ const CALL_TIME: Duration = Duration::from_secs(5);
 /// How long a connection to a host's address may take to be made and proved.
 const LINK_TIME: Duration = Duration::from_secs(5);
 
-/// The provider id of the controller that runs a host as the person's own account through systemd.
-pub const SYSTEM: &str = "system";
-
 fn default_socket_dir() -> String {
     "/run/canoa".to_owned()
 }
