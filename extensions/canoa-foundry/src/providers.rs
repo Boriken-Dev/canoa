@@ -345,7 +345,9 @@ impl GatewayLease for Lease {
 
 canoa::store_provider!(
     /// The Foundry Local store: its command line, service and libraries, installed from the publisher's release.
-    FoundryStore, crate::store::FoundryRecipe, "foundry_store"
+    FoundryStore,
+    crate::store::FoundryRecipe,
+    "foundry_store"
 );
 
 /// Adds the Foundry Local type to the Store: the program that runs its models, installed like any other.

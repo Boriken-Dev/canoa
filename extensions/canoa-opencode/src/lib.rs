@@ -97,7 +97,9 @@ pub use source::{OpenCodeReleases, SOURCE, catalog_of};
 
 canoa::store_provider!(
     /// The OpenCode store: the program the recipe installs, offered with the agent's other providers.
-    OpenCodeStore, OpenCodeRecipe, "opencode_store"
+    OpenCodeStore,
+    OpenCodeRecipe,
+    "opencode_store"
 );
 
 // What this crate offers as a library the host links: handed to `Registry::register_local`, the same way a loaded library is

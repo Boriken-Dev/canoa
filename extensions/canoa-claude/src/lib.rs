@@ -168,7 +168,9 @@ impl AgentVendor for ClaudeVendor {
 
 canoa::store_provider!(
     /// The Claude Code store: the program the recipe installs, offered with the agent's other providers.
-    ClaudeStore, ClaudeRecipe, "claude_store"
+    ClaudeStore,
+    ClaudeRecipe,
+    "claude_store"
 );
 
 // What this crate offers as a library the host links: handed to `Registry::register_local`, the same way a loaded library is

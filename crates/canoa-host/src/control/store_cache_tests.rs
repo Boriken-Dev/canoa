@@ -111,7 +111,9 @@ impl Recipe for Counts {
 
 canoa::store_provider!(
     /// A program whose publisher counts the requests it gets.
-    CountsStore, Counts, "counts_store"
+    CountsStore,
+    Counts,
+    "counts_store"
 );
 
 coqui_acp_api::guatiao::local_providers!(

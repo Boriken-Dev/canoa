@@ -180,7 +180,9 @@ delegate_recipe!(BarePiper);
 
 canoa::store_provider!(
     /// Piper's program as a test has it.
-    TestPiperStore, BarePiper, "test_piper_store"
+    TestPiperStore,
+    BarePiper,
+    "test_piper_store"
 );
 
 #[derive(Default, Debug, Clone, Copy, Provider)]

@@ -51,31 +51,38 @@ macro_rules! server {
 
 server!(
     /// The tool server of the knowledge base, and the skill that says when to use it.
-    KB_SERVER, "kb"
+    KB_SERVER,
+    "kb"
 );
 server!(
     /// The tool server of the Store, and the skill that says when to use it.
-    STORE_SERVER, "store"
+    STORE_SERVER,
+    "store"
 );
 server!(
     /// The tool server of delegation to other agents.
-    DELEGATE_SERVER, "delegate"
+    DELEGATE_SERVER,
+    "delegate"
 );
 server!(
     /// The tool server of the person's mail, and the skill that says when to use it.
-    MAIL_SERVER, "mail"
+    MAIL_SERVER,
+    "mail"
 );
 server!(
     /// The tool server of secrets.
-    SECRETS_SERVER, "secrets"
+    SECRETS_SERVER,
+    "secrets"
 );
 server!(
     /// The tool server of the environments an agent can run commands in.
-    ENVIRONMENTS_SERVER, "environments"
+    ENVIRONMENTS_SERVER,
+    "environments"
 );
 server!(
     /// The tool server of the client's own tools.
-    TOOLS_SERVER, "tools"
+    TOOLS_SERVER,
+    "tools"
 );
 /// The start of the name of a tool server a program on this computer offers: the program's name and a hyphen.
 pub const SERVER_PREFIX: &str = concat!(env!("CANOA_BRAND_PROGRAM"), "-");
@@ -85,55 +92,68 @@ pub const ENV_PREFIX: &str = env!("CANOA_RESOLVED_ENV_PREFIX");
 
 variable!(
     /// The list of configuration files, below `--config` and above the platform's default.
-    CONFIG, "CONFIG"
+    CONFIG,
+    "CONFIG"
 );
 variable!(
     /// The folder that counts as beside the program, when it is not the executable's own.
-    INSTALLED_DIR, "INSTALLED_DIR"
+    INSTALLED_DIR,
+    "INSTALLED_DIR"
 );
 variable!(
     /// The tracing filter for what is logged on standard error.
-    LOG, "LOG"
+    LOG,
+    "LOG"
 );
 variable!(
     /// The file the host's log also goes to while it runs inside an application.
-    HOST_LOG, "HOST_LOG"
+    HOST_LOG,
+    "HOST_LOG"
 );
 variable!(
     /// `memory` keeps every credential in the process's memory, out of the operating system's store.
-    CREDENTIAL_STORE, "CREDENTIAL_STORE"
+    CREDENTIAL_STORE,
+    "CREDENTIAL_STORE"
 );
 variable!(
     /// The voice the command or system speech provider is asked for.
-    SAY_VOICE, "SAY_VOICE"
+    SAY_VOICE,
+    "SAY_VOICE"
 );
 variable!(
     /// The model the command speech provider is asked for.
-    SAY_MODEL, "SAY_MODEL"
+    SAY_MODEL,
+    "SAY_MODEL"
 );
 variable!(
     /// The style the command speech provider is asked for.
-    SAY_STYLE, "SAY_STYLE"
+    SAY_STYLE,
+    "SAY_STYLE"
 );
 variable!(
     /// The speed the command speech provider is asked for.
-    SAY_SPEED, "SAY_SPEED"
+    SAY_SPEED,
+    "SAY_SPEED"
 );
 variable!(
     /// The language the command speech provider is asked for.
-    SAY_LANGUAGE, "SAY_LANGUAGE"
+    SAY_LANGUAGE,
+    "SAY_LANGUAGE"
 );
 variable!(
     /// The rate the system speech provider gives the operating system's synthesizer.
-    SAY_RATE, "SAY_RATE"
+    SAY_RATE,
+    "SAY_RATE"
 );
 variable!(
     /// The tool server's address for an agent the host starts.
-    DELEGATE_URL, "DELEGATE_URL"
+    DELEGATE_URL,
+    "DELEGATE_URL"
 );
 variable!(
     /// The bearer of the session an agent the host starts belongs to.
-    DELEGATE_TOKEN, "DELEGATE_TOKEN"
+    DELEGATE_TOKEN,
+    "DELEGATE_TOKEN"
 );
 
 #[cfg(test)]

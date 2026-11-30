@@ -39,7 +39,9 @@ pub use source::{PowerShellReleases, SOURCE, catalog_of};
 
 store_provider!(
     /// The PowerShell store.
-    PowerShellStore, PowerShellRecipe, "powershell_store"
+    PowerShellStore,
+    PowerShellRecipe,
+    "powershell_store"
 );
 
 // What this crate offers as a library the host links: handed to `Registry::register_local`, the same way a loaded library is read.

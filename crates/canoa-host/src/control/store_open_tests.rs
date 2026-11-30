@@ -88,7 +88,9 @@ impl Recipe for Reads {
 
 canoa::store_provider!(
     /// A program whose newest version is read from a publisher's release list.
-    ReadsStore, Reads, "reads_store"
+    ReadsStore,
+    Reads,
+    "reads_store"
 );
 
 coqui_acp_api::guatiao::local_providers!(

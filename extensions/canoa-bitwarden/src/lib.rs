@@ -81,7 +81,9 @@ pub const SCRIPT_FILES: &[(&str, &str)] = &[
 
 store_provider!(
     /// The Bitwarden command line's store.
-    BitwardenStore, BitwardenRecipe, "bitwarden_store"
+    BitwardenStore,
+    BitwardenRecipe,
+    "bitwarden_store"
 );
 
 /// Adds the Secret providers type to the Store: the command line a secret provider needs on the computer.

@@ -100,7 +100,9 @@ impl Recipe for Feed {
 
 canoa::store_provider!(
     /// The program as a test has it.
-    FeedStore, Feed, "feed_store"
+    FeedStore,
+    Feed,
+    "feed_store"
 );
 
 coqui_acp_api::guatiao::local_providers!(

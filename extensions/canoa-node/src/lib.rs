@@ -29,7 +29,9 @@ pub const NODE_ORIGIN: &str = "https://nodejs.org/dist/";
 
 store_provider!(
     /// The Node.js store.
-    NodeStore, NodeRecipe, "node_store"
+    NodeStore,
+    NodeRecipe,
+    "node_store"
 );
 
 // What this crate offers as a library the host links: handed to `Registry::register_local`, the same way a loaded library is read.

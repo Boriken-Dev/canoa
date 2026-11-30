@@ -13,7 +13,9 @@ use crate::speech::PiperSpeech;
 
 canoa::store_provider!(
     /// The Piper store: its program and the voices of a language, installed from the publishers' releases.
-    PiperStore, crate::store::PiperRecipe, "piper_store"
+    PiperStore,
+    crate::store::PiperRecipe,
+    "piper_store"
 );
 
 /// Adds the Piper type to the Store: the program that reads text aloud, and the voices it speaks with.

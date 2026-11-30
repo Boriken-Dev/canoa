@@ -167,7 +167,9 @@ impl AgentVendor for CodexVendor {
 
 canoa::store_provider!(
     /// The Codex store: the program the recipe installs, offered with the agent's other providers.
-    CodexStore, CodexRecipe, "codex_store"
+    CodexStore,
+    CodexRecipe,
+    "codex_store"
 );
 
 // What this crate offers as a library the host links: handed to `Registry::register_local`, the same way a loaded library is

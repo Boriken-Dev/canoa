@@ -150,7 +150,9 @@ impl AgentVendor for PiVendor {
 
 canoa::store_provider!(
     /// The Pi store: the program the recipe installs, offered with the agent's other providers.
-    PiStore, PiRecipe, "pi_store"
+    PiStore,
+    PiRecipe,
+    "pi_store"
 );
 
 // What this crate offers as a library the host links: handed to `Registry::register_local`, the same way a loaded library is

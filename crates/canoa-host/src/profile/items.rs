@@ -98,18 +98,39 @@ macro_rules! scalar_item {
 
 scalar_item!(
     /// The model a session starts with.
-    ModelItem, ModelValues, model, "model_item", "model", "Model",
-    "The model the agent starts with; the agent's own when empty.", "Model", "sets the model the agent starts with"
+    ModelItem,
+    ModelValues,
+    model,
+    "model_item",
+    "model",
+    "Model",
+    "The model the agent starts with; the agent's own when empty.",
+    "Model",
+    "sets the model the agent starts with"
 );
 scalar_item!(
     /// The effort a session starts with.
-    EffortItem, EffortValues, effort, "effort_item", "effort", "Effort",
-    "The effort, or thought level, the agent starts with.", "Effort", "sets the effort the agent starts with"
+    EffortItem,
+    EffortValues,
+    effort,
+    "effort_item",
+    "effort",
+    "Effort",
+    "The effort, or thought level, the agent starts with.",
+    "Effort",
+    "sets the effort the agent starts with"
 );
 scalar_item!(
     /// The mode a session starts in.
-    ModeItem, ModeValues, mode, "mode_item", "mode", "Mode",
-    "The mode the agent starts in.", "Mode", "sets the mode the agent starts in"
+    ModeItem,
+    ModeValues,
+    mode,
+    "mode_item",
+    "mode",
+    "Mode",
+    "The mode the agent starts in.",
+    "Mode",
+    "sets the mode the agent starts in"
 );
 
 /// What the starting instructions item holds.

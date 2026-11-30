@@ -105,7 +105,9 @@ impl Recipe for Bare {
 
 canoa::store_provider!(
     /// The program as a test has it.
-    StandStore, Bare, "stand_store"
+    StandStore,
+    Bare,
+    "stand_store"
 );
 
 #[derive(Default, Debug, Clone, Copy, Provider)]

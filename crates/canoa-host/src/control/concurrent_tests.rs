@@ -93,7 +93,9 @@ impl Recipe for Hangs {
 
 canoa::store_provider!(
     /// A program whose publisher does not answer until the test says.
-    HangsStore, Hangs, "hangs_store"
+    HangsStore,
+    Hangs,
+    "hangs_store"
 );
 
 coqui_acp_api::guatiao::local_providers!(
