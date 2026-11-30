@@ -130,6 +130,7 @@ import 'settings/provider_switches.dart';
 import 'settings/host_sections.dart';
 import 'shell/panel_tabs.dart';
 import 'settings/shell_settings.dart';
+import 'settings/history_settings.dart';
 import 'settings/telemetry_settings.dart';
 import 'settings/settings_page.dart';
 import 'rail/session_groups.dart';
@@ -601,6 +602,8 @@ class _CanoaAppState extends State<CanoaApp> {
   ProviderSwitches? get _providerSwitches => _grants?.may(HostGrants.hosting) ?? false ? _services.providerSwitchesHeld : null;
 
   /// Telemetry export, set up in Settings where this key may change the host's own settings.
+  /// Where sessions are kept, set up in Settings where this key may change the host's own settings.
+  HistorySettings? get _history => _grants?.may(HostGrants.hosting) ?? false ? _services.historyHeld : null;
   TelemetrySettings? get _telemetry => _grants?.may(HostGrants.hosting) ?? false ? _services.telemetryHeld : null;
 
   /// The shells the host found and which of them its terminals and agents use, chosen in Settings where this key may change the
@@ -889,6 +892,7 @@ class _CanoaAppState extends State<CanoaApp> {
       extensions: _extensionSettings,
       providers: _providerSwitches,
       telemetry: _telemetry,
+      history: _history,
       catalogSources: _services.catalogSourcesHeld,
       contentSettings: _services.contentSettingsHeld,
       advancedConfig: _services.advancedConfigHeld,

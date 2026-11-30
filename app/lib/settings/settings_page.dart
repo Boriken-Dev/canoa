@@ -25,6 +25,7 @@ import '../served/portal_session.dart';
 import 'notifications_section.dart';
 import 'overlay_sections.dart';
 import 'sign_in_section.dart';
+import 'history_settings.dart';
 import 'telemetry_settings.dart';
 import 'extension_settings.dart';
 import 'provider_switches.dart';
@@ -104,6 +105,7 @@ class SettingsPage extends StatefulWidget {
     this.hostSections,
     this.portal,
     this.telemetry,
+    this.history,
   });
 
   final CanoaConfig config;
@@ -205,6 +207,9 @@ class SettingsPage extends StatefulWidget {
   /// Telemetry export: what the host records, the switch and the exporters; none where the key may not change the host's own settings.
   final TelemetrySettings? telemetry;
 
+  /// Where sessions are kept and how; none where the key may not change the host's own settings.
+  final HistorySettings? history;
+
   @override
   State<SettingsPage> createState() => SettingsPageState();
 }
@@ -261,6 +266,7 @@ class SettingsPageState extends State<SettingsPage> {
     'advanced': (ready: widget.advancedConfig != null, build: () => AdvancedSection(key: const Key('settings-advanced'), config: widget.advancedConfig!)),
     'providers': (ready: widget.providers != null, build: () => ProvidersSection(key: const Key('settings-providers'), switches: widget.providers!)),
     'telemetry': (ready: widget.telemetry != null, build: () => TelemetrySection(key: const Key('settings-telemetry'), settings: widget.telemetry!)),
+    'history': (ready: widget.history != null, build: () => HistorySection(key: const Key('settings-history'), settings: widget.history!)),
     'signin': (ready: widget.portal != null, build: () => SignInSection(key: const Key('settings-signin'), portal: widget.portal!)),
     'about': (ready: true, build: () => AboutSection(version: widget.version, host: widget.hostSpeech)),
   };

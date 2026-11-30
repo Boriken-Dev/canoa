@@ -22,6 +22,7 @@ import '../settings/host_sections.dart';
 import '../settings/schedules_settings.dart';
 import '../settings/shell_settings.dart';
 import '../files/viewers/extension_viewers.dart' show ExtensionViewers;
+import '../settings/history_settings.dart';
 import '../settings/telemetry_settings.dart';
 import '../shell/panel_tabs.dart';
 import '../store/programs.dart';
@@ -127,6 +128,7 @@ final class HostServices {
     providerSwitchesHeld = c == null ? null : ProviderSwitches((method, params) async => (await c.ready(wait: false)).call(method, params), restart: onRestartForExtensions);
     schedulesHeld = c == null ? null : ScheduledTasks((method, params) async => (await c.ready(wait: false)).call(method, params));
     telemetryHeld = c == null ? null : TelemetrySettings((method, params) async => (await c.ready(wait: false)).call(method, params), restart: onRestartForExtensions);
+    historyHeld = c == null ? null : HistorySettings((method, params) async => (await c.ready(wait: false)).call(method, params), restart: onRestartForExtensions);
     catalogSourcesHeld = c == null ? null : CatalogSources((method, params) async => (await c.ready(wait: false)).call(method, params));
     contentSettingsHeld = c == null ? null : ContentSettings((method, params) async => (await c.ready(wait: false)).call(method, params));
     advancedConfigHeld = c == null ? null : AdvancedConfig((method, params) async => (await c.ready(wait: false)).call(method, params));
@@ -173,6 +175,9 @@ final class HostServices {
   late final ProviderSwitches? providerSwitchesHeld;
   late final ScheduledTasks? schedulesHeld;
   late final TelemetrySettings? telemetryHeld;
+
+  /// Where sessions are kept, set up in Settings where this key may change the host's own settings.
+  late final HistorySettings? historyHeld;
   late final CatalogSources? catalogSourcesHeld;
   late final ContentSettings? contentSettingsHeld;
   late final AdvancedConfig? advancedConfigHeld;

@@ -105,6 +105,20 @@ const builtInSectionsListing = r'''
       "collection": null
     },
     {
+      "id": "history",
+      "title": "History",
+      "help": null,
+      "icon": "history",
+      "group": "App",
+      "under": null,
+      "keywords": "sessions history recorded kept store sqlite database folder files copy move backup delete export search limits record",
+      "origin": "built-in",
+      "stored": "config",
+      "schema": null,
+      "form": null,
+      "collection": null
+    },
+    {
       "id": "sources",
       "title": "Sources",
       "help": null,
