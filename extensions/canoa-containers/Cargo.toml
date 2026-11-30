@@ -14,14 +14,18 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [features]
-# Exports `standin`, a Docker and Podman engine on loopback (and, on Unix, on a socket), for tests in this crate and in `canoa-host`.
-standin = []
+# Exports `standin`, a Docker and Podman engine on loopback (and, on Unix, on a socket), and `kube_standin`, a cluster's API (over
+# TLS as well, with certificates made as it starts), for tests in this crate and in `canoa-host`.
+standin = ["dep:rcgen", "dep:rustls"]
 
 [dependencies]
 canoa = { workspace = true, features = ["instance-controller", "network"] }
 coqui-acp-api.workspace = true
+data-encoding.workspace = true
 guatiao.workspace = true
 httparse.workspace = true
+rcgen = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 serde_json.workspace = true
 tar.workspace = true
 tracing.workspace = true

@@ -63,6 +63,14 @@ pub struct DockerSettings {
     pub socket: Option<String>,
     /// Where the engine is, as `unix:///path`, `npipe:////./pipe/NAME`, `tcp://HOST:PORT` or `https://HOST:PORT`.
     pub address: Option<String>,
+    /// For an `https` address: the file whose certificates are the only ones the engine's is trusted by (the system's trust when
+    /// unset).
+    pub ca_file: Option<String>,
+    /// For an `https` address: the client certificate the engine asks for, as a PEM file with its key (or without it when
+    /// `key_file` names the key).
+    pub cert_file: Option<String>,
+    /// For an `https` address: the client certificate's unencrypted private key, when it is in a file of its own.
+    pub key_file: Option<String>,
     /// `docker` or `podman`; unset, the engine says which it is.
     pub engine: Option<String>,
     /// The image of the person's host: a digest (`registry/canoa@sha256:...`) is what a portal should name.
@@ -108,6 +116,9 @@ impl DockerSettings {
         Self {
             socket: None,
             address: None,
+            ca_file: None,
+            cert_file: None,
+            key_file: None,
             engine: None,
             image: image.into(),
             pull: default_pull(),
@@ -178,7 +189,7 @@ pub struct Docker {
     facts: Arc<Mutex<Option<Facts>>>,
 }
 
-fn image_is_a_name(image: &str) -> bool {
+pub(crate) fn image_is_a_name(image: &str) -> bool {
     !image.is_empty()
         && image.len() <= 255
         && image
@@ -249,6 +260,15 @@ fn problem_of(settings: &DockerSettings) -> Result<(Endpoint, Wanted, Pull, u16)
     if settings.network.chars().any(char::is_whitespace) {
         return Err(String::from("network: a network's name, or empty"));
     }
+    if !matches!(endpoint, Endpoint::Https(_))
+        && (settings.ca_file.is_some()
+            || settings.cert_file.is_some()
+            || settings.key_file.is_some())
+    {
+        return Err(String::from(
+            "ca_file, cert_file and key_file: for an https address only",
+        ));
+    }
     Ok((endpoint, wanted, pull, port))
 }
 
@@ -280,7 +300,18 @@ impl From<DockerSettings> for Docker {
             }
         }
         let call = Duration::from_secs(settings.timeout_seconds.max(1));
-        let api = Api::new(endpoint, call);
+        let mut api = Api::new(endpoint, call);
+        if problem.is_none() {
+            match crate::tls::network(
+                settings.ca_file.as_deref(),
+                settings.cert_file.as_deref(),
+                settings.key_file.as_deref(),
+            ) {
+                Ok(Some(network)) => api = api.with_network(network),
+                Ok(None) => {}
+                Err(why) => problem = Some(why),
+            }
+        }
         Self {
             pull_api: api.with_timeout(Duration::from_secs(settings.pull_timeout_seconds.max(1))),
             api,
@@ -312,7 +343,7 @@ fn engine(what: &str, error: &ApiError) -> ProviderError {
 
 /// Seconds since the Unix epoch of an RFC 3339 time as an engine writes it (`2026-11-30T10:20:30.123456789Z`); `None` for the zero
 /// time `0001-01-01T00:00:00Z` or anything else.
-fn parse_time(text: &str) -> Option<i64> {
+pub(crate) fn parse_time(text: &str) -> Option<i64> {
     let (date, time) = text.split_once('T')?;
     let mut date = date.split('-');
     let year: i64 = date.next()?.parse().ok()?;

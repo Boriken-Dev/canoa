@@ -6,12 +6,15 @@
 //! the host's own [`Network`](canoa::network::Network), which verifies the engine with the system's trust and sends the system's
 //! client certificate.
 
+use alloc::sync::Arc;
 use core::fmt;
 use core::time::Duration;
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs as _};
 use std::path::PathBuf;
 use std::time::Instant;
+
+use canoa::network::Network;
 
 use serde_json::Value;
 
@@ -213,11 +216,60 @@ impl Reply {
     }
 }
 
+/// Where the bearer token of a request comes from. A file is read again for every request, since a cluster's projected service
+/// account token is rotated while the program runs.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Bearer {
+    /// This token.
+    Token(String),
+    /// The token in this file.
+    File(PathBuf),
+    /// The token in this environment variable.
+    Env(String),
+}
+
+impl fmt::Debug for Bearer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Token(_) => f.write_str("Bearer::Token(..)"),
+            Self::File(path) => write!(f, "Bearer::File({})", path.display()),
+            Self::Env(name) => write!(f, "Bearer::Env({name})"),
+        }
+    }
+}
+
+impl Bearer {
+    /// The token as it is now.
+    fn read(&self) -> Result<String, ApiError> {
+        let token = match self {
+            Self::Token(token) => token.clone(),
+            Self::File(path) => std::fs::read_to_string(path).map_err(|error| {
+                ApiError::Unreachable(format!("the token file {}: {error}", path.display()))
+            })?,
+            Self::Env(name) => std::env::var(name).map_err(|_| {
+                ApiError::Unreachable(format!("the environment variable {name} holds no token"))
+            })?,
+        };
+        let token = token.trim();
+        if token.is_empty() || token.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(ApiError::Unreachable(String::from(
+                "the token is empty or holds a space or a control character",
+            )));
+        }
+        Ok(token.to_owned())
+    }
+}
+
 /// A client of one engine.
 #[derive(Clone, Debug)]
 pub struct Api {
     endpoint: Endpoint,
     timeout: Duration,
+    /// A path every request is under (an API server that sits behind a proxy path), without a trailing `/`.
+    base: String,
+    bearer: Option<Bearer>,
+    network: Option<Arc<Network>>,
 }
 
 type Wire = Box<dyn ReadWrite>;
@@ -230,16 +282,43 @@ impl Api {
     /// A client of the engine at `endpoint` that gives each call `timeout`.
     #[must_use]
     pub const fn new(endpoint: Endpoint, timeout: Duration) -> Self {
-        Self { endpoint, timeout }
+        Self {
+            endpoint,
+            timeout,
+            base: String::new(),
+            bearer: None,
+            network: None,
+        }
     }
 
     /// This client, with another time allowed for each call: a pull of an image takes minutes.
     #[must_use]
     pub fn with_timeout(&self, timeout: Duration) -> Self {
         Self {
-            endpoint: self.endpoint.clone(),
             timeout,
+            ..self.clone()
         }
+    }
+
+    /// This client, reaching an `https` address through `network` (its trust and its client certificate) rather than the host's own.
+    #[must_use]
+    pub fn with_network(mut self, network: Arc<Network>) -> Self {
+        self.network = Some(network);
+        self
+    }
+
+    /// This client, sending a bearer token with every request. A token is sent only over TLS or to a loopback address.
+    #[must_use]
+    pub fn with_bearer(mut self, bearer: Bearer) -> Self {
+        self.bearer = Some(bearer);
+        self
+    }
+
+    /// This client, with every path under `base` (`/k8s/clusters/c-1`).
+    #[must_use]
+    pub fn with_base(mut self, base: &str) -> Self {
+        self.base = base.trim_end_matches('/').to_owned();
+        self
     }
 
     /// The engine this client reaches.
@@ -305,6 +384,40 @@ impl Api {
         self.call("DELETE", path, query, None)
     }
 
+    /// `DELETE path?query` with `body` as JSON (a cluster's delete options).
+    ///
+    /// # Errors
+    ///
+    /// As [`Api::get`].
+    pub fn delete_json(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        body: &Value,
+    ) -> Result<Reply, ApiError> {
+        let bytes = serde_json::to_vec(body)
+            .map_err(|error| ApiError::Protocol(format!("the request is not JSON: {error}")))?;
+        self.call("DELETE", path, query, Some(("application/json", bytes)))
+    }
+
+    /// The `Authorization` header's value, when a token is set and may be sent where this client goes: a token is never sent in the
+    /// clear beyond this computer.
+    fn authorization(&self) -> Result<Option<String>, ApiError> {
+        let Some(bearer) = &self.bearer else {
+            return Ok(None);
+        };
+        let sealed = match &self.endpoint {
+            Endpoint::Https(_) | Endpoint::Unix(_) | Endpoint::Pipe(_) => true,
+            Endpoint::Http(address) => is_loopback(address),
+        };
+        if !sealed {
+            return Err(ApiError::Unreachable(String::from(
+                "a token is sent only over https or to this computer",
+            )));
+        }
+        bearer.read().map(|token| Some(format!("Bearer {token}")))
+    }
+
     fn call(
         &self,
         method: &str,
@@ -312,7 +425,7 @@ impl Api {
         query: &[(&str, &str)],
         body: Option<(&str, Vec<u8>)>,
     ) -> Result<Reply, ApiError> {
-        let mut target = path.to_owned();
+        let mut target = format!("{}{path}", self.base);
         if !query.is_empty() {
             let mut pairs = url::form_urlencoded::Serializer::new(String::new());
             for (key, value) in query {
@@ -338,12 +451,16 @@ impl Api {
             .http_status_as_error(false)
             .timeout_global(Some(self.timeout))
             .build();
-        let agent = canoa::network::Network::current()
+        let network = self.network.clone().unwrap_or_else(Network::current);
+        let agent = network
             .agent(config)
             .map_err(|error| ApiError::Unreachable(error.to_string()))?;
         let mut request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("https://{address}{target}"));
+        if let Some(authorization) = self.authorization()? {
+            request = request.header("Authorization", authorization);
+        }
         let bytes = match body {
             Some((kind, bytes)) => {
                 request = request.header("Content-Type", kind);
@@ -373,12 +490,16 @@ impl Api {
         target: &str,
         body: Option<(&str, Vec<u8>)>,
     ) -> Result<Reply, ApiError> {
+        let authorization = self.authorization()?;
         let mut wire = self
             .connect()
             .map_err(|error| ApiError::Unreachable(self.describe(&error)))?;
         let mut head = format!(
             "{method} {target} HTTP/1.1\r\nHost: engine\r\nUser-Agent: canoa\r\nAccept: application/json\r\nConnection: close\r\n"
         );
+        if let Some(authorization) = authorization {
+            head.push_str(&format!("Authorization: {authorization}\r\n"));
+        }
         let payload = match body {
             Some((kind, bytes)) => {
                 head.push_str(&format!(
@@ -436,6 +557,18 @@ impl Api {
             Endpoint::Https(_) => Err(io::Error::other("TLS is not a plain transport")),
         }
     }
+}
+
+/// Whether `hostport` is an address on this computer.
+fn is_loopback(hostport: &str) -> bool {
+    let host = hostport
+        .rsplit_once(':')
+        .map_or(hostport, |(host, _)| host)
+        .trim_matches(['[', ']']);
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<core::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
 }
 
 #[cfg(unix)]

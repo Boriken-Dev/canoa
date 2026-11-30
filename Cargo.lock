@@ -1288,8 +1288,11 @@ version = "0.0.0-alpha.0"
 dependencies = [
  "canoa",
  "coqui-acp-api",
+ "data-encoding",
  "guatiao",
  "httparse",
+ "rcgen",
+ "rustls",
  "serde_json",
  "tar",
  "tracing",

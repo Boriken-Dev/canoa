@@ -44,6 +44,75 @@ pub const fn inner_id(rights: Rights) -> u32 {
     }
 }
 
+/// The arguments of the image's `canoa` that make `name`'s host: `container-entry` makes the person and becomes it. `key_file` is
+/// where the host reads the link's key when that is not the default.
+#[must_use]
+pub fn host_command(
+    name: &str,
+    link_port: u16,
+    idle_seconds: u64,
+    key_file: Option<&str>,
+) -> Vec<String> {
+    let mut command: Vec<String> = [
+        "container-entry",
+        "--",
+        "serve",
+        "--portal",
+        &format!("{RUN_DIR}/{name}"),
+        "--portal-user",
+        name,
+        "--portal-namespace",
+        "--portal-link",
+        &format!("tcp:{link_port}"),
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    if let Some(file) = key_file {
+        command.push(String::from("--portal-link-key"));
+        command.push(file.to_owned());
+    }
+    command.extend(
+        [
+            "--portal-idle",
+            &idle_seconds.max(1).to_string(),
+            "--supervised",
+        ]
+        .map(str::to_owned),
+    );
+    command
+}
+
+/// The environment `container-entry` reads. The key of the link is never in it.
+#[must_use]
+pub fn environment_of(person: &Person) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("CANOA_USER".to_owned(), person.name.clone()),
+        (
+            "CANOA_RIGHTS".to_owned(),
+            match person.rights {
+                Rights::Sudo => "sudo",
+                _ => "root-alias",
+            }
+            .to_owned(),
+        ),
+    ])
+}
+
+/// The capabilities an instance keeps: none, but what a person with `sudo` needs.
+#[must_use]
+pub fn capabilities_of(rights: Rights) -> Vec<&'static str> {
+    match rights {
+        Rights::Sudo => SUDO_CAPS.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether an instance may gain privileges (the opposite of `no-new-privileges`): only a person with `sudo`.
+#[must_use]
+pub const fn privileges_gained(rights: Rights) -> bool {
+    matches!(rights, Rights::Sudo)
+}
+
 /// Whether `name` is one a person's container can carry: it goes into a command, an environment variable and a path.
 #[must_use]
 pub fn valid_name(name: &str) -> bool {
@@ -101,6 +170,12 @@ impl Names {
     #[must_use]
     pub fn volume(&self) -> String {
         format!("canoa-{}home-{}", self.infix(), self.slot)
+    }
+
+    /// The cluster's secret that holds the link's key.
+    #[must_use]
+    pub fn secret(&self) -> String {
+        format!("canoa-{}link-{}", self.infix(), self.slot)
     }
 }
 
@@ -178,51 +253,22 @@ impl Spec<'_> {
     /// The command: the image's `canoa` runs `container-entry`, which makes the person and becomes the host.
     #[must_use]
     pub fn command(&self) -> Vec<String> {
-        [
-            "container-entry",
-            "--",
-            "serve",
-            "--portal",
-            &format!("{RUN_DIR}/{}", self.person.name),
-            "--portal-user",
-            &self.person.name,
-            "--portal-namespace",
-            "--portal-link",
-            &format!("tcp:{}", self.link_port),
-            "--portal-idle",
-            &self.idle_seconds.max(1).to_string(),
-            "--supervised",
-        ]
-        .map(str::to_owned)
-        .to_vec()
+        host_command(&self.person.name, self.link_port, self.idle_seconds, None)
     }
 
     /// The environment `container-entry` reads. The key of the link is never in it.
     #[must_use]
     pub fn environment(&self) -> BTreeMap<String, String> {
-        BTreeMap::from([
-            ("CANOA_USER".to_owned(), self.person.name.clone()),
-            (
-                "CANOA_RIGHTS".to_owned(),
-                match self.person.rights {
-                    Rights::Sudo => "sudo",
-                    _ => "root-alias",
-                }
-                .to_owned(),
-            ),
-        ])
+        environment_of(self.person)
     }
 
     fn capabilities(&self) -> Vec<&'static str> {
-        match self.person.rights {
-            Rights::Sudo => SUDO_CAPS.to_vec(),
-            _ => Vec::new(),
-        }
+        capabilities_of(self.person.rights)
     }
 
     /// Whether the instance may gain privileges: only a person with `sudo`.
     fn no_new_privileges(&self) -> bool {
-        !matches!(self.person.rights, Rights::Sudo)
+        !privileges_gained(self.person.rights)
     }
 
     fn nano_cpus(&self) -> Option<i64> {

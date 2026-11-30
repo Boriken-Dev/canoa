@@ -617,7 +617,7 @@ fn a_real_podman_maps_the_persons_ids_and_the_key_and_home_belong_to_them() {
             String::from_utf8_lossy(&out.stderr)
         )
     };
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let started = docker.start(start.clone()).expect("a start");
         println!("link {:?}", started.link);
         println!(
@@ -659,7 +659,7 @@ fn a_real_podman_maps_the_persons_ids_and_the_key_and_home_belong_to_them() {
             .status(StatusOf::of("uid:77", "probe", 1))
             .expect("status");
         assert_eq!(status.secret.expect("the key is read back").hex, KEY);
-    });
+    }));
     let _ = docker.stop(Stop::of("uid:77", "probe", 1));
     let _ = docker.remove_storage(RemoveStorage::of("uid:77", "probe", 1));
     if let Err(panic) = result {

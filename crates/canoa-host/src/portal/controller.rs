@@ -163,6 +163,32 @@ mod tests {
     }
 
     #[test]
+    fn the_kubernetes_controller_is_named_by_its_id_alone_and_a_bad_namespace_stops_the_portal() {
+        let cluster = canoa_containers::kube_standin::KubeStandin::new();
+        let toml = format!(
+            "[instances]
+controller = \"kubernetes\"
+[instances.settings]
+api = \"{}\"
+image = \"registry.example/canoa@sha256:00\"
+namespace = \"people\"",
+            cluster.url()
+        );
+        let controller = build(&settings(&toml)).expect("the kubernetes controller");
+        let info = controller.describe().expect("describe");
+        assert_eq!(info.title, "Kubernetes");
+        assert_eq!(info.links, [LinkKind::Tcp]);
+        assert_eq!(info.storage, [Storage::Persistent, Storage::Instance]);
+        assert!(info.maps.root && !info.maps.per_person);
+        // The cluster is not asked to describe it: a controller is built with nothing running.
+        assert!(cluster.requests().is_empty());
+        let why = build(&settings(&toml.replace("people", "Not_A_Namespace")))
+            .err()
+            .expect("a namespace nobody can have");
+        assert!(why.contains("namespace"), "{why}");
+    }
+
+    #[test]
     fn a_container_controller_with_settings_it_refuses_stops_the_portal_before_it_binds() {
         let why = build(&settings(
             "[instances]\ncontroller = \"docker\"\n[instances.settings]\nimage = \"registry.example/canoa\"\npull = \"sometimes\"",

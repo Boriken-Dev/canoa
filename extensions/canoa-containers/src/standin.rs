@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -357,14 +357,15 @@ fn strip_version(path: &str) -> String {
     }
 }
 
-struct Request {
-    method: String,
-    path: String,
-    query: Vec<(String, String)>,
-    body: Vec<u8>,
+pub(crate) struct Request {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) query: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
+    pub(crate) authorization: Option<String>,
 }
 
-fn read_request<S: Read>(stream: &mut S) -> Option<Request> {
+pub(crate) fn read_request<S: Read>(stream: &mut S) -> Option<Request> {
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 8192];
     loop {
@@ -378,6 +379,12 @@ fn read_request<S: Read>(stream: &mut S) -> Option<Request> {
                 .and_then(|header| core::str::from_utf8(header.value).ok())
                 .and_then(|value| value.trim().parse::<usize>().ok())
                 .unwrap_or(0);
+            let authorization = parsed
+                .headers
+                .iter()
+                .find(|header| header.name.eq_ignore_ascii_case("authorization"))
+                .and_then(|header| core::str::from_utf8(header.value).ok())
+                .map(|value| value.trim().to_owned());
             let target = parsed.path.unwrap_or("/").to_owned();
             let method = parsed.method.unwrap_or("GET").to_owned();
             while buffer.len() < end + length {
@@ -396,6 +403,7 @@ fn read_request<S: Read>(stream: &mut S) -> Option<Request> {
                 path: path.to_owned(),
                 query,
                 body: buffer[end..end + length].to_vec(),
+                authorization,
             });
         }
         let read = stream.read(&mut chunk).ok()?;
@@ -406,12 +414,14 @@ fn read_request<S: Read>(stream: &mut S) -> Option<Request> {
     }
 }
 
-fn respond<S: Write>(stream: &mut S, status: u16, content_type: &str, body: &[u8]) {
+pub(crate) fn respond<S: Write>(stream: &mut S, status: u16, content_type: &str, body: &[u8]) {
     let reason = match status {
         200 => "OK",
         201 => "Created",
         204 => "No Content",
         304 => "Not Modified",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
         _ => "Error",
