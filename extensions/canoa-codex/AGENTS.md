@@ -2,7 +2,9 @@
 
 Header-file-style reference for `canoa-codex`: everything Canoa offers for Codex in one crate, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `store`), `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `coqui-acp-codex`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `store`), `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `coqui-acp-codex`, `coqui-acp-env`.
+
+`environment_hooks()` gives the host `coqui-acp-codex`'s `CodexHooks` (`coqui_acp_env::hook::HookVendor`): Codex's `PreToolUse` hook, with which a session whose tools are served from an environment has `exec_command` run there and `apply_patch` refused with the way to the environment's tool. The provider takes the hook from the session request when its `allow_client_plugins` setting is on, and writes the one trust line for it into `config.toml` of the `CODEX_HOME` in effect.
 
 `CodexVendor` also answers `AgentVendor`'s per-agent methods: `account_variables`, `login_file`, `shell_advice` and `sessions`/`session_history` (the program's own session folder, read for the host's `history/importable` and `history/import`).
 
