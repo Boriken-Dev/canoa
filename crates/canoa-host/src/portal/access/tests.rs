@@ -12,28 +12,7 @@ use sha2::{Digest as _, Sha256};
 use super::super::signin::PinState;
 use super::*;
 
-fn exe_dir() -> PathBuf {
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
-
-/// The library cargo built beside the test binary for the dev-dependency `name`; its file name carries a hash.
-fn plugin(name: &str) -> PathBuf {
-    let prefix = format!("lib{name}_plugin-");
-    std::fs::read_dir(exe_dir())
-        .unwrap()
-        .filter_map(Result::ok)
-        .filter(|file| {
-            let name = file.file_name().to_string_lossy().into_owned();
-            name.starts_with(&prefix) && name.ends_with(".so")
-        })
-        .max_by_key(|file| file.metadata().and_then(|meta| meta.modified()).ok())
-        .map(|file| file.path())
-        .unwrap_or_else(|| panic!("{name}'s plugin is built beside the tests"))
-}
+use crate::portal::test_plugin::plugin;
 
 /// This process's user id: an account every machine has, so the system directory has someone to admit.
 fn mine() -> u32 {

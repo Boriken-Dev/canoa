@@ -27,6 +27,8 @@ mod session;
 mod settings;
 mod signin;
 mod steps;
+#[cfg(test)]
+mod test_plugin;
 
 use alloc::sync::Arc;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};

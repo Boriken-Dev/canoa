@@ -437,28 +437,7 @@ fn a_session_that_a_code_opened_stands_at_resume_and_a_pending_sign_in_is_no_ses
 
 // ---- the real one-time code provider ----
 
-pub(super) fn exe_dir() -> PathBuf {
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
-
-/// The library cargo built beside the test binary for the dev-dependency `name`.
-pub(super) fn plugin(name: &str) -> PathBuf {
-    let prefix = format!("lib{name}_plugin-");
-    std::fs::read_dir(exe_dir())
-        .unwrap()
-        .filter_map(Result::ok)
-        .filter(|file| {
-            let name = file.file_name().to_string_lossy().into_owned();
-            name.starts_with(&prefix) && name.ends_with(".so")
-        })
-        .max_by_key(|file| file.metadata().and_then(|meta| meta.modified()).ok())
-        .map(|file| file.path())
-        .unwrap_or_else(|| panic!("{name}'s plugin is built beside the tests"))
-}
+pub(super) use crate::portal::test_plugin::plugin;
 
 pub(super) fn file_source(path: &Path) -> serde_json::Value {
     serde_json::json!({"source": {"file": {"path": path, "format": "toml"}}})
