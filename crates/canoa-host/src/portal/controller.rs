@@ -139,7 +139,8 @@ mod tests {
         assert_eq!(controller.describe().expect("describe").title, "systemd");
         assert!(
             build(&settings("[instances.settings]\nimage = \"x\""))
-                .expect_err("the system controller has no image")
+                .err()
+                .expect("the system controller has no image")
                 .contains("instances.settings")
         );
     }
@@ -166,9 +167,11 @@ mod tests {
         let why = build(&settings(
             "[instances]\ncontroller = \"docker\"\n[instances.settings]\nimage = \"registry.example/canoa\"\npull = \"sometimes\"",
         ))
-        .expect_err("a pull nobody knows");
+        .err().expect("a pull nobody knows");
         assert!(why.contains("pull"), "{why}");
-        let why = build(&settings("[instances]\ncontroller = \"docker\"")).expect_err("no image");
+        let why = build(&settings("[instances]\ncontroller = \"docker\""))
+            .err()
+            .expect("no image");
         assert!(
             why.contains("image") || why.contains("instances.settings"),
             "{why}"
@@ -177,7 +180,9 @@ mod tests {
 
     #[test]
     fn a_controller_nothing_provides_is_said_so() {
-        let why = build(&settings("[instances]\ncontroller = \"nonesuch\"")).expect_err("none");
+        let why = build(&settings("[instances]\ncontroller = \"nonesuch\""))
+            .err()
+            .expect("none");
         assert!(why.contains("no provider nonesuch"), "{why}");
     }
 }
