@@ -431,6 +431,7 @@ pub struct SecureConnection;                                                    
 impl Network {
     pub fn new(&NetworkSettings) -> Result<Network, NetworkError>;   // a proxy that cannot be read, an unreadable or empty ca_file or client certificate
     pub fn with(Resolver, TlsBuilder) -> Network;                    // the caller's own resolver and TLS, for a test
+    pub fn pinned(ca_pem: Option<&[u8]>, client: Option<(&[u8], &[u8])>) -> Result<Network, NetworkError>;   // the system's proxy, trust exactly `ca_pem` (the system's when None) and present `client` (chain PEM, key PEM): an address with a certificate authority and client certificate held as text
     pub fn system() -> Network;
     pub fn current() -> Arc<Network>;                                // the one installed, else the system's
     pub fn install(Network) -> Arc<Network>;                         // the process's

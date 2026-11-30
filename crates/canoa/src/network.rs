@@ -343,6 +343,49 @@ impl Network {
         Ok(network)
     }
 
+    /// A network that trusts exactly the certificates of `ca_pem` (the system's trust when `None`) and presents `client`, a
+    /// certificate chain and its unencrypted private key, both PEM, to a server that asks for one. For an address reached with a
+    /// certificate authority and a client certificate of its own, such as a cluster's API server, whose material is held as text
+    /// rather than in a file.
+    ///
+    /// # Errors
+    ///
+    /// `ca_pem` holds no certificate, or the client certificate and key are not a usable pair.
+    pub fn pinned(
+        ca_pem: Option<&[u8]>,
+        client: Option<(&[u8], &[u8])>,
+    ) -> Result<Self, NetworkError> {
+        let mut tls = TlsBuilder::default();
+        if let Some(pem) = ca_pem {
+            let roots: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(pem)
+                .filter_map(Result::ok)
+                .collect();
+            if roots.is_empty() {
+                return Err(NetworkError::new(
+                    "the certificate authority holds no certificate",
+                ));
+            }
+            tls = tls.trust(Trust::Roots(roots));
+        }
+        tls = tls.client_certificates(match client {
+            None => ClientCertificates::None,
+            Some((chain, key)) => {
+                ClientCertificates::Identity(Identity::from_pem(chain, key).map_err(|error| {
+                    NetworkError::new(alloc::format!(
+                        "the client certificate and key are not a usable pair: {error}"
+                    ))
+                })?)
+            }
+        });
+        Ok(Self::from_parts(
+            Resolver::system(),
+            tls,
+            false,
+            GitTls::System,
+            Vec::new(),
+        ))
+    }
+
     /// A network from a resolver and TLS settings of the caller's own, for a host or a test that
     /// builds them itself.
     pub fn with(resolver: Resolver, tls: TlsBuilder) -> Self {
