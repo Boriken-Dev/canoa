@@ -855,6 +855,8 @@ pub fn child(base: &str, name: &str) -> Result<String, String>;
 - **A digest in `Stat` is only what the provider knows without reading the file**, as the publisher states it (`provenance` `published`) or as it derived it from the content (`derived`): never another algorithm, never a hash-shaped value.
 - **Two providers never serve one scheme.** The host loads the first and lists the second as refused; there is no replace.
 
+With both `content` and `network` enabled, `content::http::Read::new(network, target)` gives native content providers a bounded HTTP metadata client. `get` takes an explicit byte limit and `json` uses `DOCUMENT_BYTES` (8 MiB). Both return a `Refusal` for status, network or body errors and leave redirects to the caller. `next_query` extracts a continuation value from a same-origin, same-path Link header.
+
 ## `canoa::config_store` (feature `config-store`)
 
 The `config_store` kind: where the host's configuration lives. canoa.cfg's layers are the host's provider; a service, a database or a policy store is another, and an extension adds one like any other kind. The host and the application never open the file: they read what the store holds and ask it to change a path. Models are plain data (`include/canoa.config_store.kinds.json`, `include/canoa.config_store.schemas.json`).

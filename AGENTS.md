@@ -5,6 +5,7 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 | Shipped header | Covers |
 | --- | --- |
 | [`crates/canoa/AGENTS.md`](crates/canoa/AGENTS.md) | the `canoa` crate's public API |
+| [`extensions/canoa-forge/AGENTS.md`](extensions/canoa-forge/AGENTS.md) | `canoa-forge`: GitHub, GitLab and Gitea content and GitHub releases |
 | [`extensions/canoa-foundry/AGENTS.md`](extensions/canoa-foundry/AGENTS.md) | `canoa-foundry`: the OpenAI and Anthropic APIs over a local Foundry Local model, and its account kind |
 | [`extensions/canoa-anthropic/AGENTS.md`](extensions/canoa-anthropic/AGENTS.md) | `canoa-anthropic`: the account kind of an Anthropic API key, which provides `anthropic-api` to Claude Code and every program that takes it, with the key's models and rate limits |
 | [`extensions/canoa-litellm/AGENTS.md`](extensions/canoa-litellm/AGENTS.md) | `canoa-litellm`: the account kind of a LiteLLM proxy, one key for the OpenAI and Anthropic APIs, signed in through the proxy's SSO or set, with the key's budget |
@@ -43,6 +44,7 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 | `app/` | The Flutter chat client: web, desktop and the extension's UI |
 | `app/native/` | The app's own plugin: builds `crates/canoa-ffi` with the desktop runner and declares its C ABI |
 | `crates/canoa/` | Registry, service descriptors and deny-by-default authorization, which the host uses |
+| `extensions/canoa-forge/` | REST content sources for GitHub, GitLab and Gitea repositories and GitHub releases |
 | `crates/canoa-host/` | The host: serves stdio ACP agents and Guatiao providers from canoa.cfg to paired keys, on loopback, and the web app; `examples/` holds the programs the tests run (`stdio_agent`, also scripted with `--scripted`; `web_peer`, the page's peer; `mcp_server`; `harness_standin`; `environment_standin`, two stand-in environments; `store_control`, the control channel over standard streams with a stand-in program as its only Store) |
 | `extensions/canoa-{claude,codex,grok,pi,antigravity}/` | One agent each: its source preset, its Store recipe and, for Claude, Codex and Pi, the coqui-acp provider re-exported; `canoa-host` depends on them and wraps each recipe as a Store provider |
 | `extensions/canoa-foundry/` | Foundry Local: Anthropic Messages, OpenAI Responses and chat completions translated to one chat completion, the engines that run it (the person's Foundry Local service, or its Rust SDK) and the `foundry-local` account kind; the host's `gateway` serves it on loopback |

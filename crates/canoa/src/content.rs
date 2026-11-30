@@ -24,6 +24,9 @@ use guatiao_intake::Screen;
 /// The name of the `content_source` kind.
 pub const SOURCE_KIND: &str = "content_source";
 
+#[cfg(feature = "network")]
+pub mod http;
+
 /// The name of the `catalog_generator` kind.
 pub const GENERATOR_KIND: &str = "catalog_generator";
 

@@ -1,0 +1,21 @@
+[package]
+name = "canoa-forge"
+description = "Read forge repositories and GitHub releases as Canoa content"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = false
+
+[dependencies]
+canoa = { workspace = true, features = ["content", "network"] }
+coqui-acp-api.workspace = true
+guatiao.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
