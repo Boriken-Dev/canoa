@@ -661,7 +661,7 @@ max_passkey_ceremonies = 1024          # passkey challenges waiting for their an
 
 # The two tables below are `[portal.instances]` and `[portal.instances.settings]` in the file.
 [instances]                            # what starts and stops each person's host, see "The instance controller"
-controller = "system"                  # the provider's id: `system` and `docker` (Docker and Podman) are built in; any other names the `library` that provides it
+controller = "system"                  # the provider's id: `system`, `docker` (Docker and Podman) and `kubernetes` are built in; any other names the `library` that provides it
 # library = "/usr/lib/{{ program }}/other_controller.so"   # owned by root and written by no one else, as an authenticator's is
 # The keys below matter to a controller that runs hosts in containers; the system controller reads none of them.
 # map = "required"                     # `required`, `when_possible` or `never`: whether each person is given ids of their own outside
@@ -716,7 +716,28 @@ name and label, so a portal that starts again loses nothing: the container `cano
 `canoa-home-<slot>`. A container is made again at each start, so an image or setting change applies at the next one, and the
 host's own exit when it has been idle leaves the volume. An engine that cannot keep a person's root from being the machine's is
 refused before anything is made: Podman maps each person's root to the person's own range of ids; Docker has one map for its
-whole daemon (`userns-remap`, or its rootless mode), which every person then shares.
+whole daemon (`userns-remap`, or its rootless mode), which every person then shares. For an `https` address, `ca_file` names the
+file whose certificates are the engine's only trust (the system's when it is left out), and `cert_file` (with `key_file` when the key
+is in another file) the client certificate it asks for.
+
+`kubernetes` runs each host in a pod of a cluster, through the cluster's HTTPS API and never `kubectl`. The cluster is named by
+`kubeconfig` (an absolute path; `context` for one other than its current), or by `api` with `ca_file` and a token in the variable
+`token_env` or the file `token_file` (read again for every request, so a rotated token works), or, when neither is set, it is the
+cluster the portal itself runs in: its service account's certificate authority and token. A token is never a setting, and is sent only
+over TLS or to this computer. A kubeconfig whose login runs a program (`exec`), or that skips verification, is refused. The rest:
+`image` (required), `pull` (`never`, `missing` or `always`, as the kubelet's `Never`, `IfNotPresent` and `Always`), `namespace` (default
+`canoa-people`), `pull_secret`, `storage_class`, `runtime_class`, `node_selector` and `tolerations`, `labels`, `portal_id` (lower-case
+letters, digits and `-`), `link_port`, `instance_memory` (an instance store in memory), `timeout_seconds` and `start_seconds` (how long
+a pod may take to run its host, default 180). Each person has a bare pod `canoa-p<slot>`, a secret `canoa-link-<slot>` that holds the
+link's key (mounted as a file the host reads, and in no environment variable, argument or label) and, with persistent storage, a
+claim `canoa-home-<slot>`; all are found again by label, so a portal that starts again loses nothing. The pod runs with
+`hostUsers: false`, so the kubelet maps the person's root to an id of its own outside (a cluster that does not keep the field is
+refused and the pod removed, since root inside would be the node's root), a read-only root, no capabilities, no service account
+token and the limits the portal gives. It needs Kubernetes 1.30 or later, nodes with a user-namespace-capable runtime (containerd 2.0
+or CRI-O 1.25, `runc` 1.2 or `crun` 1.9) and a `kubelet` entry in `/etc/subuid` and `/etc/subgid`. The portal's own account in the
+namespace needs a `Role` that lets it get, list, create and delete pods and claims, and get, create and delete secrets, and nothing
+else (no `pods/exec`, no list of secrets). The host's own exit when it has been idle leaves the claim; `stop` removes the pod and
+the secret, `remove_storage` the claim.
 
 A controller that reaches the host over the network does not use its sockets as a user. The host runs with `serve --portal-namespace
 --portal-link tcp:7870`: it accepts user id 0 because the container's user namespace maps it to an id that is not root outside (and
