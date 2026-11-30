@@ -1276,6 +1276,7 @@ dependencies = [
  "canoa",
  "coqui-acp-api",
  "coqui-acp-codex",
+ "coqui-acp-env",
  "coqui-acp-harness",
  "coqui-acp-history",
  "guatiao",

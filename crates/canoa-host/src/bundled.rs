@@ -44,7 +44,7 @@ pub(crate) const ALL: &[Bundle] = &[
         library: canoa_codex::library,
         preset: canoa_codex::PRESET,
         access: Some(canoa_codex::ACCESS),
-        hooks: None,
+        hooks: Some(canoa_codex::environment_hooks),
     },
     Bundle {
         name: "canoa-antigravity",
@@ -379,5 +379,79 @@ mod managed_name_tests {
                 .any(|bundle| bundle.preset.managed.is_some())
         );
         assert_eq!(managed_program_name("no-such-harness"), None);
+    }
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use alloc::sync::Arc;
+
+    use coqui_acp_env::Env;
+    use coqui_acp_env::intercept::{Scope, Verdict, evaluate, rewritten};
+    use coqui_acp_env::policy::AllowAll;
+    use coqui_acp_env::testing::MemoryEnvironment;
+    use serde_json::{Value, json};
+
+    use super::{ALL, hook_vendor};
+
+    fn verdict(harness: &str, payload: &Value) -> Verdict {
+        let env = Env::new("box", Arc::new(MemoryEnvironment::new()));
+        let vendor = hook_vendor(harness).expect("a way to take the agent's tools over");
+        evaluate(
+            &vendor.tool_hook(),
+            &Scope::new(env.name(), &env.info()).session(Some("s")),
+            &AllowAll,
+            payload,
+            &mut |shell, command| rewritten("\"host\" hook-forward", "ID", shell, command),
+        )
+    }
+
+    fn call(tool: &str, input: &Value) -> Value {
+        json!({"session_id": "s", "cwd": "/w", "permission_mode": "default", "hook_event_name": "PreToolUse",
+            "tool_name": tool, "tool_input": input, "tool_use_id": "call_1"})
+    }
+
+    #[test]
+    fn the_agents_the_host_takes_over_are_claude_and_codex_and_codexs_two_tools_reach_the_environment()
+     {
+        let taken: Vec<&str> = ALL
+            .iter()
+            .filter(|bundle| bundle.hooks.is_some())
+            .filter_map(|bundle| bundle.preset.harness)
+            .collect();
+        assert_eq!(taken, ["claude", "codex"]);
+        // Codex's exec_command reaches its hook as `Bash`, and apply_patch as itself, the patch at `command` in both.
+        let Verdict::Rewrite(input) =
+            verdict("codex", &call("Bash", &json!({"command": "ls -la"})))
+        else {
+            panic!("exec_command is turned to the environment")
+        };
+        assert!(
+            input["command"]
+                .as_str()
+                .is_some_and(|command| command.contains("env-exec") && command.contains("ls -la")),
+            "{input:?}"
+        );
+        let Verdict::Deny(why) = verdict(
+            "codex",
+            &call(
+                "apply_patch",
+                &json!({"command": "*** Begin Patch
+*** Add File: a
++x
+*** End Patch
+"}),
+            ),
+        ) else {
+            panic!("apply_patch is refused with the way to the environment's tool")
+        };
+        assert!(
+            why.contains("env_box") && why.contains("apply_patch"),
+            "{why}"
+        );
+        assert!(matches!(
+            verdict("codex", &call("view_image", &json!({}))),
+            Verdict::Deny(_)
+        ));
     }
 }

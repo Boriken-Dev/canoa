@@ -59,6 +59,13 @@ pub const PRESET: SourcePreset = SourcePreset::new("Codex", "codex")
     .search(INSTALL)
     .own_tools();
 
+/// How Codex's own file and shell tools are taken over to act in an environment: its `PreToolUse` hook, as the provider's crate
+/// describes it. Its session request carries the hook, which the provider needs `allow_client_plugins` to take.
+#[must_use]
+pub fn environment_hooks() -> alloc::sync::Arc<dyn coqui_acp_env::hook::HookVendor> {
+    alloc::sync::Arc::new(acp::take_over::CodexHooks)
+}
+
 /// Codex's mark: SVG paths in the vendor's own colours, or in the text's where it has none of its own.
 pub const MARK: &str = include_str!("../mark.svg");
 
