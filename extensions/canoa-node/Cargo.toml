@@ -13,11 +13,15 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["store"] }
+canoa = { workspace = true, features = ["content", "network", "store"] }
 coqui-acp-api.workspace = true
+data-encoding.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
+semver = "1"
+serde.workspace = true
 serde_json.workspace = true
+url.workspace = true
 
 [lints.rust]
 missing_docs = "warn"

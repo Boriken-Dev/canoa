@@ -4,6 +4,8 @@ Node.js as a Store program: `node_store`, nodejs.org's own builds (channels `lts
 
 Not published; `canoa-host` depends on it and offers its library from `bundled.rs`.
 
+The library also serves `npm:` package URIs. They follow a distribution tag or pin an exact version and expose the tarball and its published integrity.
+
 Every export is listed in [`AGENTS.md`](AGENTS.md).
 
 ## Development

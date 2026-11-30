@@ -38,11 +38,13 @@ store_provider!(
 coqui_acp_api::guatiao::local_providers!(
     id = "canoa-node",
     version = env!("CARGO_PKG_VERSION"),
-    providers = [NodeStore, NodeReleases]
+    providers = [NodeStore, NodeReleases, NpmSource]
 );
 
+mod npm;
 mod source;
 
+pub use npm::NpmSource;
 pub use source::{
     CHANNELS, KEYS, NodeReleases, NodeSettings, SOURCE, catalog_of, heads, read_catalog, signed,
 };
