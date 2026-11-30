@@ -1,0 +1,32 @@
+[package]
+name = "canoa-containers"
+description = "Containers for Canoa's portal: each person's host in a Docker or Podman container, through the engine's HTTP API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["canoa", "docker", "podman", "containers"]
+categories = ["development-tools"]
+exclude = [".*", "*.local.*"]
+# Canoa itself is not published yet.
+publish = false
+
+[features]
+# Exports `standin`, a Docker and Podman engine on loopback (and, on Unix, on a socket), for tests in this crate and in `canoa-host`.
+standin = []
+
+[dependencies]
+canoa = { workspace = true, features = ["instance-controller", "network"] }
+coqui-acp-api.workspace = true
+guatiao.workspace = true
+httparse.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
