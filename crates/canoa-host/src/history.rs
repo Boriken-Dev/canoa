@@ -12,6 +12,7 @@
 
 mod choose;
 mod old;
+mod stores;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -34,6 +35,7 @@ use crate::config::HistoryConfig;
 
 pub(crate) use choose::Db;
 pub(crate) use old::{mark_moved, moved};
+pub(crate) use stores::{Conflict, Copy, Place};
 
 /// The `_meta` key of a `session/new` that asks the host to keep no record of the session and to list it nowhere: `true` for a
 /// session that answers a side question and ends with its window. The host honours it for what it records and lists; it does
@@ -111,6 +113,11 @@ pub(crate) struct ImportedSession {
 /// The histories in a `history_store` and the limits they are held to.
 pub(crate) struct Store {
     db: Option<Db>,
+    /// The name the store goes by in `history/stores`.
+    name: String,
+    /// The host's state folder, and the providers the loaded libraries offer: what opening another store needs.
+    home: Option<PathBuf>,
+    registries: Vec<Arc<Registry>>,
     config: HistoryConfig,
     counts: Mutex<Counts>,
     /// The store was made by a newer version: it is read and never written.
@@ -154,6 +161,32 @@ fn io(error: impl core::fmt::Display) -> StoreError {
     StoreError::Io(error.to_string())
 }
 
+/// How many sessions a store holds and their bytes together.
+fn held_in(db: &Db) -> (usize, u64) {
+    let Ok(rows) = db.aggregate(Aggregate {
+        table: "sessions".to_owned(),
+        filter: Vec::new(),
+        group_by: Vec::new(),
+        figures: vec![
+            Figure::of(AggFn::Count, None, "n"),
+            Figure::of(AggFn::Sum, Some("bytes"), "bytes"),
+        ],
+    }) else {
+        return (0, 0);
+    };
+    let sessions = rows
+        .get(0, "n")
+        .and_then(Cell::as_int)
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(0);
+    let total = rows
+        .get(0, "bytes")
+        .and_then(Cell::as_int)
+        .and_then(|n| u64::try_from(n).ok())
+        .unwrap_or(0);
+    (sessions, total)
+}
+
 /// What a session's row says of what is already kept.
 struct Held {
     id: String,
@@ -177,8 +210,12 @@ impl Store {
         config: HistoryConfig,
         registries: &[Arc<Registry>],
     ) -> Self {
+        let given = home.clone();
         let none = |config: HistoryConfig| Self {
             db: None,
+            name: String::new(),
+            home: given.clone(),
+            registries: registries.to_vec(),
             config,
             counts: Mutex::new(Counts::default()),
             read_only: false,
@@ -202,28 +239,12 @@ impl Store {
             old::move_histories(&chosen.db, &home);
         }
         let mut counts = Counts::default();
-        if let Ok(rows) = chosen.db.aggregate(Aggregate {
-            table: "sessions".to_owned(),
-            filter: Vec::new(),
-            group_by: Vec::new(),
-            figures: vec![
-                Figure::of(AggFn::Count, None, "n"),
-                Figure::of(AggFn::Sum, Some("bytes"), "bytes"),
-            ],
-        }) {
-            counts.sessions = rows
-                .get(0, "n")
-                .and_then(Cell::as_int)
-                .and_then(|n| usize::try_from(n).ok())
-                .unwrap_or(0);
-            counts.total = rows
-                .get(0, "bytes")
-                .and_then(Cell::as_int)
-                .and_then(|n| u64::try_from(n).ok())
-                .unwrap_or(0);
-        }
+        (counts.sessions, counts.total) = held_in(&chosen.db);
         Self {
             db: Some(chosen.db),
+            name: chosen.name,
+            home: Some(home),
+            registries: registries.to_vec(),
             config,
             counts: Mutex::new(counts),
             read_only: chosen.read_only,

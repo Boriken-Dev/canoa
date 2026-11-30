@@ -22,7 +22,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
+use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue};
 use coqui_acp_history::Document;
 use guatiao_intake::Form;
 use serde_json::{Map, Value};
@@ -363,7 +363,8 @@ impl HistoryDb for FilesDb {
 }
 
 /// The provider of [`FilesDb`].
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, Provider)]
+#[provider(HistoryStore, id = "history_files", crate = ::coqui_acp_api::guatiao)]
 pub struct FilesStore;
 
 fn bad(why: &str) -> ProviderError {
@@ -415,3 +416,12 @@ impl HistoryStore for FilesStore {
         Ok(FilesDb::open(dir, read_only, request.create)?.into_object())
     }
 }
+
+/// The name this module's library is registered under.
+pub const LIBRARY: &str = "canoa-history-files";
+
+coqui_acp_api::guatiao::local_providers!(
+    id = "canoa-history-files",
+    version = env!("CARGO_PKG_VERSION"),
+    providers = [FilesStore]
+);

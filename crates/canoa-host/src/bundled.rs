@@ -281,6 +281,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: canoa::history_store::files::LIBRARY,
+        library: canoa::history_store::files::library,
+        helper: None,
+    },
+    Included {
         name: canoa::api_gateway::LIBRARY,
         library: canoa::api_gateway::library,
         helper: None,

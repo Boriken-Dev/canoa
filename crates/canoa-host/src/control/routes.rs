@@ -702,6 +702,8 @@ impl Control {
             "history/portable" => self.history_portable(),
             "history/status" => self.history_status(),
             "history/account" => self.account_move(params),
+            "history/stores" | "history/sessions" | "history/test" | "history/copy"
+            | "history/delete" => self.history_places(method, params),
             _ => self.import_call(method, params),
         }
     }

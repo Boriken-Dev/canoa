@@ -1286,6 +1286,9 @@ mod files_write_tests;
 #[cfg(test)]
 mod folders_tests;
 mod grants;
+mod history_stores;
+#[cfg(test)]
+mod history_stores_tests;
 pub(crate) mod hosting;
 #[cfg(test)]
 mod hosting_tests;

@@ -82,12 +82,63 @@ impl HistoryDb for Opened {
 
 /// What opening the store came to.
 pub(crate) struct Chosen {
+    /// The name the store goes by: the `[host.history] store` entry or provider, else the default provider's id.
+    pub(crate) name: String,
     /// The store.
     pub(crate) db: Db,
     /// This build may not change it: a newer build made its schema.
     pub(crate) read_only: bool,
     /// What the person is told about it, when there is something to say.
     pub(crate) notice: Option<String>,
+}
+
+/// Every `history_store` provider the loaded libraries offer, with the registry and key that make it.
+pub(crate) fn offered(registries: &[Arc<Registry>]) -> Vec<(Arc<Registry>, String, StoreInfo)> {
+    let mut all = Vec::new();
+    for registry in registries {
+        let keys: Vec<String> = registry
+            .offers::<dyn HistoryStore>()
+            .filter_map(|offer| offer.key().map(str::to_owned))
+            .collect();
+        for key in keys {
+            let Some(Ok(offer)) = registry.offer::<dyn HistoryStore>(&key) else {
+                continue;
+            };
+            let Some(info) = offer
+                .default_instance()
+                .and_then(|store| store.describe().ok())
+            else {
+                continue;
+            };
+            if info.problem().is_none() {
+                all.push((Arc::clone(registry), key, info));
+            }
+        }
+    }
+    all
+}
+
+/// Opens the provider with the id `provider` with `settings` (a JSON object), without writing a schema into it.
+///
+/// # Errors
+///
+/// The provider is not offered, or it could not be opened, and why.
+pub(crate) fn open_named(
+    registries: &[Arc<Registry>],
+    provider: &str,
+    settings: &str,
+    home: &Path,
+    create: bool,
+) -> Result<(Db, StoreInfo), String> {
+    let (registry, key, info) = find(registries, Some(provider))
+        .ok_or_else(|| format!("the history store {provider} is not offered"))?;
+    let settings = if settings.trim().is_empty() {
+        "{}"
+    } else {
+        settings.trim()
+    };
+    let db = open_one(&registry, &key, settings, home, create)?;
+    Ok((db, info))
 }
 
 /// The provider `wanted` names, else the one that says it is the default: its registry, key and description.
@@ -180,6 +231,7 @@ pub(crate) fn open(
             |id| format!("the history store {id} is not offered"),
         )
     })?;
+    let name = config.store.clone().unwrap_or_else(|| info.id.clone());
     let db = open_one(&registry, &key, settings, home, true)?;
     let version = db
         .schema()
@@ -192,12 +244,14 @@ pub(crate) fn open(
                     .map_err(|error| error.message.to_string())?;
             }
             Ok(Chosen {
+                name,
                 db,
                 read_only: false,
                 notice: None,
             })
         }
         Fit::Current | Fit::Older(_) => Ok(Chosen {
+            name,
             db,
             read_only: false,
             notice: None,
@@ -221,6 +275,7 @@ pub(crate) fn open(
             );
             tracing::warn!("{notice}");
             Ok(Chosen {
+                name,
                 db,
                 read_only: true,
                 notice: Some(notice),
