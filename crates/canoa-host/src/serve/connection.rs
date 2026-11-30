@@ -1174,6 +1174,9 @@ fn give_harness<C: Channel>(
     }
     tracing::info!(entry = served.name, %peer, "left: {end:?}");
     shared.forget(key);
+    if end != crate::inproc::End::Stopped {
+        super::warm::top_up(shared, served);
+    }
 }
 
 /// Serves one connection with a provider process of its own, which [`super::Stopper::stop_agents`] ends like any agent.
