@@ -44,6 +44,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 pub(crate) fn entries(config: &Config) -> Vec<Source> {
     sources_in(
         config,
+        &|key| std::env::var_os(key),
         &|program, search| find(program, search),
         &|program| {
             Shelf::default_root().and_then(|root| {
@@ -54,6 +55,7 @@ pub(crate) fn entries(config: &Config) -> Vec<Source> {
                 )
             })
         },
+        &store_copy,
     )
 }
 
@@ -331,11 +333,16 @@ pub(crate) fn resolve_agent_program(
         program,
         &|key| std::env::var_os(key),
         &|name, search| find(name, search),
-        &|harness, name| match harness {
-            Some(id) => managed_program_of_harness(id).map(|(path, _)| path),
-            None => managed_program(name).map(|(path, _)| path),
-        },
+        &store_copy,
     )
+}
+
+/// The file of the copy the Store installed for harness `harness`, or for the program `name` when there is no harness.
+fn store_copy(harness: Option<&str>, name: &str) -> Option<PathBuf> {
+    match harness {
+        Some(id) => managed_program_of_harness(id).map(|(path, _)| path),
+        None => managed_program(name).map(|(path, _)| path),
+    }
 }
 
 /// [`resolve_agent_program`] over the given lookups of environment variables, a program on the computer and the Store's copy.
@@ -390,10 +397,14 @@ pub(crate) fn managed_program(program: &str) -> Option<(PathBuf, Vec<(String, St
         .and_then(|root| managed_program_in(&Shelf::unchecked(root), program, copies_verified()))
 }
 
+/// The sources: a preset is found by [`resolve_agent_program_with`], the rule a session starts its program by, so a source is
+/// missing exactly when a chat could not start it. `managed` is only a launch that is not one program's file (Pi's node and script).
 fn sources_in(
     config: &Config,
+    var: &dyn Fn(&str) -> Option<OsString>,
     find: &dyn Fn(&str, &[&str]) -> Option<PathBuf>,
     managed: &dyn Fn(&str) -> Option<ManagedCopy>,
+    store: &dyn Fn(Option<&str>, &str) -> Option<PathBuf>,
 ) -> Vec<Source> {
     // The person's own commands come after the built-in ones, and take a built-in's name from it.
     let mut own: Vec<Source> = config
@@ -442,7 +453,15 @@ fn sources_in(
             let found = if copy.is_some() {
                 None
             } else {
-                find(preset.program, preset.search.here())
+                resolve_agent_program_with(
+                    preset.harness,
+                    None,
+                    Some(OsStr::new(preset.program)),
+                    var,
+                    find,
+                    store,
+                )
+                .map(PathBuf::from)
             };
             let mut missing: Vec<String> = Vec::new();
             if found.is_none() && copy.is_none() {
@@ -648,6 +667,58 @@ mod tests {
 
     fn nothing_found() -> Config {
         Config::from_str_in("", Path::new(".")).expect("empty")
+    }
+
+    /// [`super::sources_in`] with no environment variable and no Store copy of a program's own file.
+    fn sources_in(
+        config: &Config,
+        find: &dyn Fn(&str, &[&str]) -> Option<PathBuf>,
+        managed: &dyn Fn(&str) -> Option<ManagedCopy>,
+    ) -> Vec<Source> {
+        super::sources_in(config, &|_| None, find, managed, &|_, _| None)
+    }
+
+    fn source_named<'a>(sources: &'a [Source], name: &str) -> &'a Source {
+        sources
+            .iter()
+            .find(|source| source.entry.name == name)
+            .expect("a source")
+    }
+
+    #[test]
+    fn a_program_the_store_installed_is_ready_for_every_harness_whatever_its_preset_says() {
+        let root = scratch("sources-store");
+        let (_, copy) = shelf_with_launch(&root, "agy", "bin/antigravity");
+        let shelf = Shelf::unchecked(&root);
+        let store = |harness: Option<&str>, name: &str| match harness {
+            Some(id) => managed_program_of_harness_in(&shelf, id, true).map(|(path, _)| path),
+            None => managed_program_in(&shelf, name, true).map(|(path, _)| path),
+        };
+        let sources =
+            super::sources_in(&nothing_found(), &|_| None, &|_, _| None, &|_| None, &store);
+        let agy = source_named(&sources, "Antigravity");
+        assert!(agy.missing.is_empty(), "{:?}", agy.missing);
+        assert!(matches!(
+            &agy.entry.kind,
+            crate::EntryKind::Harness { executable: Some(exe), .. } if Path::new(exe) == copy
+        ));
+        // Another agent the Store did not install is still missing.
+        assert_eq!(source_named(&sources, "Grok").missing, ["grok"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn with_nothing_installed_antigravity_is_missing() {
+        let root = scratch("sources-store-none");
+        let shelf = Shelf::unchecked(&root);
+        let store = |harness: Option<&str>, name: &str| match harness {
+            Some(id) => managed_program_of_harness_in(&shelf, id, true).map(|(path, _)| path),
+            None => managed_program_in(&shelf, name, true).map(|(path, _)| path),
+        };
+        let sources =
+            super::sources_in(&nothing_found(), &|_| None, &|_, _| None, &|_| None, &store);
+        assert_eq!(source_named(&sources, "Antigravity").missing, ["agy"]);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
