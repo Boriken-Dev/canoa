@@ -41,12 +41,7 @@ sha2.workspace = true
 [dependencies]
 sha1.workspace = true
 md-5.workspace = true
-coqui-access = { workspace = true, optional = true }
-coqui-access-system = { workspace = true, optional = true }
-coqui-access-signin = { workspace = true, optional = true }
-coqui-access-kit = { workspace = true, optional = true }
 coqui-peer-tls = { workspace = true, optional = true }
-qrcode = { workspace = true, optional = true }
 # The WebSocket handshake of the portal's relay, which checks the session before it upgrades; already in the graph through
 # coqui-transport-web.
 tungstenite = { workspace = true, optional = true, features = ["handshake"] }
@@ -165,6 +160,13 @@ tracing-subscriber.workspace = true
 # process starter, over a socket (`spawn`); and the clock tick and page size `/proc` counts a process's CPU time and memory in.
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process", "net", "event", "fs", "system", "pty", "termios", "pipe", "stdio", "param"] }
+# The portal feature's modules are compiled on Unix only (`cfg(all(unix, feature = "portal"))`), so the crates only they name are
+# Unix dependencies; elsewhere Cargo would count them as unused.
+coqui-access = { workspace = true, optional = true }
+coqui-access-system = { workspace = true, optional = true }
+coqui-access-signin = { workspace = true, optional = true }
+coqui-access-kit = { workspace = true, optional = true }
+qrcode = { workspace = true, optional = true }
 
 # The operating system's credential store: Secret Service on a Linux or other Unix desktop.
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
