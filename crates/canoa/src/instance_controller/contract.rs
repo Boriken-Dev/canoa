@@ -41,6 +41,10 @@ pub fn check(controller: &dyn InstanceController, slot: u32, uid: u32) {
     // A start ends well when the instance runs, however many times it is asked, and says where to reach it.
     let mut start = Start::new(Person::new(&key, "contractperson", slot));
     start.storage = mode;
+    // A controller reached over a TCP link only is handed the key that proves it.
+    if !info.links.contains(&super::LinkKind::Socket) {
+        start.secret = Some(super::LinkSecret::new("ab".repeat(32)));
+    }
     let started = controller.start(start.clone()).expect("start");
     assert!(matches!(
         started.link,
