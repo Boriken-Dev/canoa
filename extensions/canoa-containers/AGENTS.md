@@ -47,10 +47,9 @@ pub mod pod {                                   // what the `kubernetes` provide
     pub const PERSON_ANNOTATION: &str;  pub const NAME_ANNOTATION: &str;   // the person's key and name: a label's value cannot hold a `:`
 }
 
-pub mod kubeconfig {                            // a kubeconfig (block-style YAML or JSON; no YAML crate is in the build)
+pub mod kubeconfig {                            // a kubeconfig (YAML or JSON, read with serde-saphyr)
     pub struct Connection { pub server: String, pub ca_pem: Option<Vec<u8>>, pub client: Option<(Vec<u8>, Vec<u8>)>, pub bearer: Option<Bearer> }
     pub fn load(path: &Path, context: Option<&str>) -> Result<Connection, String>;
-    pub fn parse(text: &str) -> Result<Value, String>;
 }
 ```
 
@@ -121,7 +120,7 @@ pub mod kube_standin {
 
 | key | default | meaning |
 | --- | --- | --- |
-| `kubeconfig`, `context` | none | an absolute path to a kubeconfig (block-style YAML or JSON); its current context, or `context`: the cluster's server and certificate authority, a token, a token file or a client certificate. A login that runs a program (`exec`, `auth-provider`), a user name and password, and `insecure-skip-tls-verify` are refused. Not with `api` |
+| `kubeconfig`, `context` | none | an absolute path to a kubeconfig (YAML or JSON); its current context, or `context`: the cluster's server and certificate authority, a token, a token file or a client certificate. A login that runs a program (`exec`, `auth-provider`), a user name and password, and `insecure-skip-tls-verify` are refused. Not with `api` |
 | `api`, `ca_file`, `token_env`, `token_file` | none | the API server (`https://HOST:PORT[/path]`; plain `http` only on this computer), the file whose certificates are its only trust (the system's when unset), the environment variable or file that holds the bearer token (never a setting) |
 | `namespace` | `canoa-people` | where the pods, secrets and claims are |
 | `image`, `pull` | required, `missing` | `never` (`Never`), `missing` (`IfNotPresent`), `always`; the kubelet pulls, so `never` with an absent image is `GONE` naming the image |
@@ -156,5 +155,5 @@ pub mod kube_standin {
 - A named pipe has no read timeout in the standard library: a hung engine on Windows is not cut off. Unix sockets and TCP are.
 - `https` goes through the host's `Network` (system trust and client certificate, and its proxy), unless `ca_file` or a client certificate is named: those make a network of their own that trusts exactly that authority (`Network::pinned`). Only the Kubernetes stand-in speaks TLS; the Docker stand-in does not, so `docker`'s `ca_file`, `cert_file` and `key_file` are checked for their settings only.
 - The Kubernetes provider is checked against a stand-in cluster API, not a real cluster: whether a node keeps `hostUsers: false`, whether a claim's storage class supports ID-mapped mounts, and whether a secret's mode is readable by the person's id (`fsGroup` for `sudo`) are the real-cluster test's to show (`a_real_cluster_runs_the_instance_and_keeps_the_home`, ignored: `CANOA_TEST_KUBECONFIG`, `CANOA_TEST_KUBE_NAMESPACE`, `CANOA_TEST_KUBE_IMAGE`). It needs Kubernetes 1.30 or later with `hostUsers` on, containerd 2.0 or CRI-O 1.25, `runc` 1.2 or `crun` 1.9, and a `kubelet` entry in `/etc/subuid` and `/etc/subgid`.
-- A kubeconfig is read by a small reader of block-style YAML (maps, lists, quoted and plain text, comments) and JSON; flow style other than JSON, block text, anchors and tags are refused with their line.
+- A kubeconfig is read with `serde-saphyr` into the fields the provider uses; the rest of the file is ignored, and a file that cannot be read is refused with its name and the reader's message.
 - A token is sent only over TLS or to a loopback address; a plain `http` API server is accepted only on this computer. `KUBERNETES_SERVICE_HOST` is not read by any test: the in-cluster path is the real-cluster test's.

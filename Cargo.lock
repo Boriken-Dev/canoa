@@ -1293,6 +1293,8 @@ dependencies = [
  "httparse",
  "rcgen",
  "rustls",
+ "serde",
+ "serde-saphyr 2.2.0",
  "serde_json",
  "tar",
  "tracing",

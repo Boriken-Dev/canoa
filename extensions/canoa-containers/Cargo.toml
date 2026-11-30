@@ -26,6 +26,8 @@ guatiao.workspace = true
 httparse.workspace = true
 rcgen = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
+serde.workspace = true
+serde-saphyr.workspace = true
 serde_json.workspace = true
 tar.workspace = true
 tracing.workspace = true

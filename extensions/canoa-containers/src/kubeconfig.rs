@@ -1,12 +1,11 @@
-//! A kubeconfig: which cluster, with what trust and what login. The file is YAML (or JSON, which `kubectl config view -o json`
-//! writes), and no YAML reader is in the build, so the block-style subset a kubeconfig is written in is read here: maps, lists,
-//! quoted and plain text, comments. Anything else (flow style, block text, anchors) is refused naming its line, and nothing is
-//! guessed.
+//! A kubeconfig: which cluster, with what trust and what login. The file is YAML (or JSON, which is YAML's flow style, as
+//! `kubectl config view -o json` writes it), read into the fields below; the rest of the file is ignored.
 
 use std::path::{Path, PathBuf};
 
 use data_encoding::BASE64;
-use serde_json::{Map, Value};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::api::Bearer;
 
@@ -23,224 +22,79 @@ pub struct Connection {
     pub bearer: Option<Bearer>,
 }
 
-#[derive(Clone, Debug)]
-struct Line {
-    number: usize,
-    indent: usize,
-    text: String,
+/// The fields of a kubeconfig this client reads; the rest of the file is ignored.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct Config {
+    current_context: Option<String>,
+    clusters: Vec<Named<ClusterEntry>>,
+    contexts: Vec<Named<ContextEntry>>,
+    users: Vec<Named<UserEntry>>,
 }
 
-fn strip_comment(text: &str) -> &str {
-    let mut quote = None;
-    let mut previous = ' ';
-    for (at, c) in text.char_indices() {
-        match (quote, c) {
-            (None, '\'' | '"') if previous == ' ' || previous == '-' || previous == ':' => {
-                quote = Some(c);
-            }
-            (Some(open), c) if c == open => quote = None,
-            (None, '#') if previous == ' ' || at == 0 => return &text[..at],
-            _ => {}
-        }
-        previous = c;
-    }
-    text
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Named<T> {
+    name: String,
+    #[serde(alias = "cluster", alias = "context", alias = "user")]
+    body: Option<T>,
 }
 
-fn lines_of(text: &str) -> Result<Vec<Line>, String> {
-    let mut lines = Vec::new();
-    for (number, raw) in text.lines().enumerate() {
-        let number = number + 1;
-        let content = strip_comment(raw).trim_end();
-        if content.trim().is_empty() || content.trim() == "---" || content.starts_with('%') {
-            continue;
-        }
-        let indent = content.len() - content.trim_start_matches(' ').len();
-        if content[indent..].starts_with('\t') {
-            return Err(format!("line {number}: a tab indents"));
-        }
-        lines.push(Line {
-            number,
-            indent,
-            text: content[indent..].to_owned(),
-        });
-    }
-    Ok(lines)
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct ClusterEntry {
+    server: Option<String>,
+    certificate_authority: Option<String>,
+    certificate_authority_data: Option<String>,
+    insecure_skip_tls_verify: Option<bool>,
 }
 
-fn scalar(text: &str, number: usize) -> Result<Value, String> {
-    let text = text.trim();
-    let bytes = text.as_bytes();
-    match bytes.first() {
-        Some(b'"') => {
-            if text.len() >= 2 && text.ends_with('"') {
-                serde_json::from_str::<String>(text)
-                    .map(Value::String)
-                    .map_err(|_| format!("line {number}: a quoted text this reader cannot read"))
-            } else {
-                Err(format!("line {number}: a quoted text that does not end"))
-            }
-        }
-        Some(b'\'') => {
-            if text.len() >= 2 && text.ends_with('\'') {
-                Ok(Value::String(text[1..text.len() - 1].replace("''", "'")))
-            } else {
-                Err(format!("line {number}: a quoted text that does not end"))
-            }
-        }
-        Some(b'{' | b'[') => serde_json::from_str(text)
-            .map_err(|_| format!("line {number}: flow style is not read; write it in block style")),
-        Some(b'|' | b'>' | b'&' | b'*' | b'!') => Err(format!(
-            "line {number}: block text, anchors and tags are not read"
-        )),
-        _ => Ok(match text {
-            "" | "~" | "null" => Value::Null,
-            "true" => Value::Bool(true),
-            "false" => Value::Bool(false),
-            other => Value::String(other.to_owned()),
-        }),
-    }
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct ContextEntry {
+    cluster: Option<String>,
+    user: Option<String>,
 }
 
-/// The `key` and what follows `:` of a map entry, or `None` when the text is not one.
-fn entry(text: &str) -> Option<(&str, &str)> {
-    if text.starts_with(['"', '\'']) {
-        let quote = text.chars().next()?;
-        let end = text[1..].find(quote)? + 1;
-        let rest = text[end + 1..].strip_prefix(':')?;
-        return Some((&text[..=end], rest.trim_start()));
-    }
-    let at = text
-        .find(": ")
-        .or_else(|| text.strip_suffix(':').map(str::len))?;
-    Some((text[..at].trim(), text[at + 1..].trim_start()))
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct UserEntry {
+    client_certificate: Option<String>,
+    client_certificate_data: Option<String>,
+    client_key: Option<String>,
+    client_key_data: Option<String>,
+    token: Option<String>,
+    #[serde(rename = "tokenFile")]
+    token_file: Option<String>,
+    exec: Option<IgnoredAny>,
+    auth_provider: Option<IgnoredAny>,
+    username: Option<IgnoredAny>,
 }
 
-fn key_of(text: &str, number: usize) -> Result<String, String> {
-    match scalar(text, number)? {
-        Value::String(text) => Ok(text),
-        other => Ok(other.to_string()),
-    }
-}
-
-fn block(lines: &mut Vec<Line>, at: &mut usize, indent: usize) -> Result<Value, String> {
-    let first = lines[*at].clone();
-    if first.text == "-" || first.text.starts_with("- ") {
-        let mut items = Vec::new();
-        while *at < lines.len() && lines[*at].indent == indent {
-            let line = lines[*at].clone();
-            if line.text != "-" && !line.text.starts_with("- ") {
-                break;
-            }
-            let rest = line.text[1..].trim_start().to_owned();
-            if rest.is_empty() {
-                *at += 1;
-                match lines.get(*at) {
-                    Some(next) if next.indent > indent => {
-                        let inner = next.indent;
-                        items.push(block(lines, at, inner)?);
-                    }
-                    _ => items.push(Value::Null),
-                }
-            } else if entry(&rest).is_some() {
-                // `- key: value`: the item is a map whose first entry sits where the text after the dash does.
-                let shift = line.text.len() - rest.len();
-                lines[*at] = Line {
-                    number: line.number,
-                    indent: indent + shift,
-                    text: rest,
-                };
-                let inner = indent + shift;
-                items.push(block(lines, at, inner)?);
-            } else {
-                items.push(scalar(&rest, line.number)?);
-                *at += 1;
-            }
-        }
-        return Ok(Value::Array(items));
-    }
-    let mut map = Map::new();
-    while *at < lines.len() && lines[*at].indent == indent {
-        let line = lines[*at].clone();
-        if line.text == "-" || line.text.starts_with("- ") {
-            break;
-        }
-        let Some((key, rest)) = entry(&line.text) else {
-            return Err(format!("line {}: not a `key: value` entry", line.number));
-        };
-        let key = key_of(key, line.number)?;
-        *at += 1;
-        let value = if rest.is_empty() {
-            match lines.get(*at) {
-                Some(next) if next.indent > indent => {
-                    let inner = next.indent;
-                    block(lines, at, inner)?
-                }
-                Some(next)
-                    if next.indent == indent
-                        && (next.text == "-" || next.text.starts_with("- ")) =>
-                {
-                    block(lines, at, indent)?
-                }
-                _ => Value::Null,
-            }
-        } else {
-            scalar(rest, line.number)?
-        };
-        if map.insert(key.clone(), value).is_some() {
-            return Err(format!("line {}: `{key}` twice", line.number));
-        }
-    }
-    Ok(Value::Object(map))
-}
-
-/// Reads `text` as the JSON or block-style YAML a kubeconfig is.
-///
-/// # Errors
-///
-/// The line that is not read.
-pub fn parse(text: &str) -> Result<Value, String> {
-    if text.trim_start().starts_with('{') {
-        return serde_json::from_str(text).map_err(|error| format!("not JSON: {error}"));
-    }
-    let mut lines = lines_of(text)?;
-    if lines.is_empty() {
-        return Err(String::from("it is empty"));
-    }
-    let indent = lines[0].indent;
-    let mut at = 0;
-    let value = block(&mut lines, &mut at, indent)?;
-    if at < lines.len() {
-        return Err(format!("line {}: not where it belongs", lines[at].number));
-    }
-    Ok(value)
-}
-
-fn named<'a>(list: &'a Value, key: &str, name: &str, what: &str) -> Result<&'a Value, String> {
-    list.get(key)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .find(|entry| entry.get("name").and_then(Value::as_str) == Some(name))
+fn named<'a, T>(list: &'a [Named<T>], name: &str, what: &str) -> Result<&'a Named<T>, String> {
+    list.iter()
+        .find(|entry| entry.name == name)
         .ok_or_else(|| format!("the kubeconfig has no {what} named `{name}`"))
 }
 
-fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+fn text(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|s| !s.is_empty())
 }
 
 /// A certificate or key given as `NAME-data` (base64) or `NAME` (a file, relative to the kubeconfig's folder).
-fn material(value: &Value, name: &str, folder: &Path) -> Result<Option<Vec<u8>>, String> {
-    if let Some(data) = text(value, &format!("{name}-data")) {
+fn material(
+    data: &Option<String>,
+    file: &Option<String>,
+    name: &str,
+    folder: &Path,
+) -> Result<Option<Vec<u8>>, String> {
+    if let Some(data) = text(data) {
         return BASE64
             .decode(data.as_bytes())
             .map(Some)
             .map_err(|_| format!("{name}-data is not base64"));
     }
-    let Some(file) = text(value, name) else {
+    let Some(file) = text(file) else {
         return Ok(None);
     };
     let path: PathBuf = if Path::new(file).is_absolute() {
@@ -261,42 +115,63 @@ fn material(value: &Value, name: &str, folder: &Path) -> Result<Option<Vec<u8>>,
 pub fn load(path: &Path, context: Option<&str>) -> Result<Connection, String> {
     let shown = path.display();
     let text_of = std::fs::read_to_string(path).map_err(|error| format!("{shown}: {error}"))?;
-    let config = parse(&text_of).map_err(|why| format!("{shown}: {why}"))?;
+    let config: Config = serde_saphyr::from_str(&text_of)
+        .map_err(|why| format!("{shown}: not a kubeconfig: {why}"))?;
     let folder = path.parent().unwrap_or_else(|| Path::new("."));
     let wanted = match context {
         Some(name) if !name.is_empty() => name.to_owned(),
-        _ => text(&config, "current-context")
+        _ => text(&config.current_context)
             .ok_or_else(|| format!("{shown}: no current-context, and `context` names none"))?
             .to_owned(),
     };
     let found =
-        named(&config, "contexts", &wanted, "context").map_err(|why| format!("{shown}: {why}"))?;
-    let context = found.get("context").unwrap_or(&Value::Null);
-    let cluster_name = text(context, "cluster")
+        named(&config.contexts, &wanted, "context").map_err(|why| format!("{shown}: {why}"))?;
+    let empty = ContextEntry::default();
+    let context = found.body.as_ref().unwrap_or(&empty);
+    let cluster_name = text(&context.cluster)
         .ok_or_else(|| format!("{shown}: context `{wanted}` names no cluster"))?;
-    let cluster = named(&config, "clusters", cluster_name, "cluster")
+    let cluster = named(&config.clusters, cluster_name, "cluster")
         .map_err(|why| format!("{shown}: {why}"))?
-        .get("cluster")
-        .unwrap_or(&Value::Null);
-    let server = text(cluster, "server")
+        .body
+        .as_ref()
+        .ok_or_else(|| format!("{shown}: cluster `{cluster_name}` has no server"))?;
+    let server = text(&cluster.server)
         .ok_or_else(|| format!("{shown}: cluster `{cluster_name}` has no server"))?
         .to_owned();
-    if cluster.get("insecure-skip-tls-verify") == Some(&Value::Bool(true)) {
+    if cluster.insecure_skip_tls_verify == Some(true) {
         return Err(format!(
             "{shown}: insecure-skip-tls-verify is not carried out: name the cluster's certificate authority"
         ));
     }
-    let ca_pem = material(cluster, "certificate-authority", folder)
-        .map_err(|why| format!("{shown}: {why}"))?;
-    let user_name = text(context, "user")
-        .ok_or_else(|| format!("{shown}: context `{wanted}` names no user"))?;
-    let user = named(&config, "users", user_name, "user")
+    let ca_pem = material(
+        &cluster.certificate_authority_data,
+        &cluster.certificate_authority,
+        "certificate-authority",
+        folder,
+    )
+    .map_err(|why| format!("{shown}: {why}"))?;
+    let user_name =
+        text(&context.user).ok_or_else(|| format!("{shown}: context `{wanted}` names no user"))?;
+    let empty_user = UserEntry::default();
+    let user = named(&config.users, user_name, "user")
         .map_err(|why| format!("{shown}: {why}"))?
-        .get("user")
-        .unwrap_or(&Value::Null);
-    let certificate =
-        material(user, "client-certificate", folder).map_err(|why| format!("{shown}: {why}"))?;
-    let key = material(user, "client-key", folder).map_err(|why| format!("{shown}: {why}"))?;
+        .body
+        .as_ref()
+        .unwrap_or(&empty_user);
+    let certificate = material(
+        &user.client_certificate_data,
+        &user.client_certificate,
+        "client-certificate",
+        folder,
+    )
+    .map_err(|why| format!("{shown}: {why}"))?;
+    let key = material(
+        &user.client_key_data,
+        &user.client_key,
+        "client-key",
+        folder,
+    )
+    .map_err(|why| format!("{shown}: {why}"))?;
     let client = match (certificate, key) {
         (Some(certificate), Some(key)) => Some((certificate, key)),
         (None, None) => None,
@@ -306,10 +181,10 @@ pub fn load(path: &Path, context: Option<&str>) -> Result<Connection, String> {
             ));
         }
     };
-    let bearer = if let Some(token) = text(user, "token") {
+    let bearer = if let Some(token) = text(&user.token) {
         Some(Bearer::Token(token.to_owned()))
     } else {
-        text(user, "tokenFile").map(|file| {
+        text(&user.token_file).map(|file| {
             Bearer::File(if Path::new(file).is_absolute() {
                 file.into()
             } else {
@@ -318,9 +193,9 @@ pub fn load(path: &Path, context: Option<&str>) -> Result<Connection, String> {
         })
     };
     if bearer.is_none() && client.is_none() {
-        let why = if user.get("exec").is_some() || user.get("auth-provider").is_some() {
+        let why = if user.exec.is_some() || user.auth_provider.is_some() {
             "its login runs a program (exec or auth-provider), which this client does not do: use a service account's token, a client certificate or a token file"
-        } else if user.get("username").is_some() {
+        } else if user.username.is_some() {
             "a user name and password are not carried out"
         } else {
             "it holds no token, token file or client certificate"
@@ -338,7 +213,6 @@ pub fn load(path: &Path, context: Option<&str>) -> Result<Connection, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     const KUBECONFIG: &str = "\
 apiVersion: v1
@@ -368,44 +242,46 @@ users:
     token: \"abc.def\"   # a token
 ";
 
-    #[test]
-    fn a_kubeconfig_in_block_style_is_read() {
-        let value = parse(KUBECONFIG).expect("read");
-        assert_eq!(value["current-context"], "kind");
-        assert_eq!(
-            value["clusters"][0]["cluster"]["server"],
-            "https://127.0.0.1:6443"
-        );
-        assert_eq!(
-            value["clusters"][1]["cluster"]["server"],
-            "https://other.example"
-        );
-        assert_eq!(value["users"][1]["user"]["token"], "abc.def");
-        assert_eq!(value["users"][0]["name"], "admin");
+    fn written(name: &str, text: &str) -> (PathBuf, PathBuf) {
+        let folder =
+            std::env::temp_dir().join(format!("canoa-kubeconfig-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = folder.join("config");
+        std::fs::write(&file, text).expect("write");
+        (folder, file)
     }
 
     #[test]
     fn json_and_yaml_say_the_same() {
-        let value = parse(KUBECONFIG).expect("read");
-        let again = parse(&value.to_string()).expect("json");
-        assert_eq!(value, again);
+        let yaml: Config = serde_saphyr::from_str(KUBECONFIG).expect("yaml");
+        assert_eq!(yaml.current_context.as_deref(), Some("kind"));
+        assert_eq!(yaml.clusters.len(), 2);
+        let json = r#"{"current-context": "kind", "clusters": [{"name": "other", "cluster": {"server": "https://other.example"}}]}"#;
+        let from_json: Config = serde_saphyr::from_str(json).expect("json");
         assert_eq!(
-            parse("a:\n  - b\n  - c: 1\n    d: true\n"),
-            Ok(json!({"a": ["b", {"c": "1", "d": true}]}))
+            from_json.clusters[0]
+                .body
+                .as_ref()
+                .and_then(|c| c.server.as_deref()),
+            Some("https://other.example")
+        );
+        assert_eq!(
+            yaml.users[1].body.as_ref().and_then(|u| u.token.as_deref()),
+            Some("abc.def")
         );
     }
 
     #[test]
-    fn what_is_not_read_is_refused_with_its_line() {
-        for (text, line) in [
-            ("a: |\n  text\n", "line 1"),
-            ("a: &x 1\n", "line 1"),
-            ("a: 1\na: 2\n", "line 2"),
-            ("a:\n\tb: 1\n", "line 2"),
-        ] {
-            let why = parse(text).expect_err(text);
-            assert!(why.contains(line), "{text}: {why}");
+    fn what_is_not_a_kubeconfig_is_refused_naming_the_file() {
+        for text in ["a: [1\n", "clusters: 3\n", "- just\n- a list\n"] {
+            let (folder, file) = written("bad", text);
+            let why = load(&file, None).expect_err(text);
+            assert!(why.contains(&file.display().to_string()), "{text}: {why}");
+            std::fs::remove_file(&file).expect("remove");
+            std::fs::remove_dir(&folder).expect("remove folder");
         }
+        let why = load(Path::new("no-such-kubeconfig"), None).expect_err("missing");
+        assert!(why.contains("no-such-kubeconfig"), "{why}");
     }
 
     #[test]
