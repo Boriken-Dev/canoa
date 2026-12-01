@@ -10,10 +10,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Each module with an `allow(unsafe_code)` of its own, by the path the documentation gives it.
-const MODULES: [&str; 5] = [
+const MODULES: [&str; 6] = [
     "awake.rs",
     "replace.rs",
     "spawn/pty.rs",
+    "test_isolation.rs",
     "terminal/pty_windows.rs",
     "usage_splice/members/win32.rs",
 ];

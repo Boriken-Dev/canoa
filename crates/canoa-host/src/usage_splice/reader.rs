@@ -190,12 +190,17 @@ impl Reader {
                     })
                     .map_err(|error| error.message().to_owned());
             }
+            #[allow(unused_mut, reason = "only a test changes the settings")]
+            let mut settings = config.as_object().cloned().unwrap_or_default();
+            // A test never asks the person's keyring: a reader that can read one is told not to, unless the test says otherwise.
+            #[cfg(test)]
+            if self.declares("keyring") && !settings.contains_key("keyring") {
+                settings.insert("keyring".to_owned(), Value::Bool(false));
+            }
             let instance = offer
                 .instantiate(&GuatiaoValue::from(
-                    crate::provider::map_of(&crate::config::Settings::new(
-                        config.as_object().cloned().unwrap_or_default(),
-                    ))
-                    .map_err(|why| format!("the reader's settings: {why}"))?,
+                    crate::provider::map_of(&crate::config::Settings::new(settings))
+                        .map_err(|why| format!("the reader's settings: {why}"))?,
                 ))
                 .map_err(|error| format!("the reader's settings: {error}"))?;
             let reading = instance

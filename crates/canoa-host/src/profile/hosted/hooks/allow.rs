@@ -30,7 +30,7 @@ impl Refusals {
     pub(super) fn new(lines: Option<&[String]>) -> Self {
         Self {
             list: lines.map_or_else(|| Protected::new(RECOMMENDED.lines()), Protected::new),
-            home: std::env::home_dir(),
+            home: crate::user_home(),
         }
     }
 

@@ -607,6 +607,7 @@ fn entry_settings(
 
 /// `directory` with `~` and `%NAME%` filled in; `None` when a variable is not set.
 fn expand(directory: &str) -> Option<String> {
+    crate::isolated();
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .ok();
@@ -630,6 +631,7 @@ fn expand_in(directory: &str, home: Option<&str>) -> Option<String> {
 /// The file that runs `program`: on `PATH`, else in `search`. On Windows only a program the system starts counts, as `where`
 /// lists `npm` the shell script before `npm.cmd`.
 pub(crate) fn find(program: &str, search: &[&str]) -> Option<PathBuf> {
+    crate::isolated();
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .ok();

@@ -56,6 +56,7 @@ const CLIENT_PLUGINS: &str = "allow_client_plugins";
 ///
 /// [`ProviderError::Load`] or [`ProviderError::Source`] for the built-in providers or an origin that does not load.
 pub(crate) fn registry(origin: Option<&Origin>) -> Result<Registry, ProviderError> {
+    crate::isolated();
     let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
     match origin {
         Some(origin) => {
@@ -818,7 +819,7 @@ impl Harness {
         match self.roots.first() {
             Some(root) => Some(root.clone()),
             None if elsewhere => None,
-            None => std::env::home_dir().map(|home| home.to_string_lossy().into_owned()),
+            None => crate::user_home().map(|home| home.to_string_lossy().into_owned()),
         }
     }
 
@@ -1160,6 +1161,11 @@ pub(crate) fn account_instance_unchecked(
                     crate::sources::search_path().to_string_lossy().into_owned(),
                 ),
             );
+        }
+        // A test never asks the person's keyring: a provider that can read one is told not to, unless the test says otherwise.
+        #[cfg(test)]
+        if declares("keyring") && !map.contains_key("keyring") {
+            map.insert("keyring".to_owned(), serde_json::Value::Bool(false));
         }
         let config = Value::from(
             map_of(&Settings::new(map)).map_err(|why| accounts(ProviderError::Settings(why)))?,

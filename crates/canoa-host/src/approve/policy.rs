@@ -75,7 +75,7 @@ impl From<PolicySettings> for Policy {
                     rule,
                 })
                 .collect(),
-            home: std::env::home_dir(),
+            home: crate::user_home(),
         }
     }
 }

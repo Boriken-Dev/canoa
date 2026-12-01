@@ -134,7 +134,7 @@ pub(crate) fn path_rules(info: &EnvironmentInfo) -> Rules {
         info.os == "windows"
     };
     let home = if info.local {
-        std::env::home_dir().map(|home| home.to_string_lossy().into_owned())
+        crate::user_home().map(|home| home.to_string_lossy().into_owned())
     } else {
         info.home.clone()
     }
@@ -320,7 +320,7 @@ impl Policy {
             .or_else(|| {
                 crate::vendors::by_agent(harness)
                     .and_then(|vendor| {
-                        vendor.folder(std::env::home_dir().as_deref(), &|name| {
+                        vendor.folder(crate::user_home().as_deref(), &|name| {
                             std::env::var_os(name)
                         })
                     })

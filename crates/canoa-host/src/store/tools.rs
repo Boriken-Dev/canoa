@@ -411,6 +411,7 @@ impl Lookup {
     /// This process's own `PATH`, home and variables.
     #[must_use]
     pub fn process() -> Self {
+        crate::isolated();
         Self {
             path: std::env::var_os("PATH").unwrap_or_default(),
             home: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })

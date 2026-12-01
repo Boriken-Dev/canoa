@@ -738,6 +738,7 @@ impl Serving {
 
 /// The user's home as the environment names it.
 fn home_from_environment() -> Option<PathBuf> {
+    crate::isolated();
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(name)
         .filter(|value| !value.is_empty())

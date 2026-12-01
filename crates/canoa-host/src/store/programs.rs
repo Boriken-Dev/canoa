@@ -275,6 +275,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
+        crate::isolated();
         Self {
             allow_elevated: false,
             loopback_http: false,

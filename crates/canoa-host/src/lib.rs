@@ -80,6 +80,10 @@ mod statics_tests;
 pub mod store;
 mod telemetry;
 mod terminal;
+#[cfg(test)]
+mod test_isolation;
+#[cfg(test)]
+mod test_isolation_guard;
 pub mod tool;
 mod transport;
 mod typescript;
@@ -124,3 +128,18 @@ pub use serve::{Listening, Local, LocalError, ServeError, ServeOptions, Serving,
 pub use site::SITE_META;
 pub use tool::ToolSpec;
 pub use web::{WebError, WebServer, WebStopper};
+
+/// The user's home folder. Every read of it goes through here, so a test process has made its own environment before any code
+/// looks for the person's.
+pub(crate) fn user_home() -> Option<std::path::PathBuf> {
+    isolated();
+    std::env::home_dir()
+}
+
+/// Under test, makes the process's environment the test's own, once; nothing otherwise. Called before a read of the environment
+/// that names a place of the person's, where `user_home` does not already.
+#[inline]
+pub(crate) fn isolated() {
+    #[cfg(test)]
+    test_isolation::ensure();
+}

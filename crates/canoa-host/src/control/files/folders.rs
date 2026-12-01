@@ -233,7 +233,7 @@ impl Files {
                 .or_else(crate::site::system_documents)
                 .map(|folder| text_of(&folder))
                 .unwrap_or_default(),
-            home: std::env::home_dir()
+            home: crate::user_home()
                 .map(|folder| text_of(&folder))
                 .unwrap_or_default(),
             session,

@@ -134,7 +134,7 @@ impl Stores {
             types: Vec::new(),
             sources,
             models: models::ModelStores::default(),
-            home: std::env::home_dir(),
+            home: crate::user_home(),
             caches: Arc::new(crate::store::caches::StoreCaches::in_memory()),
             section: Arc::new(std::sync::RwLock::new(Value::Null)),
             jobs: Arc::new(Jobs::default()),

@@ -491,7 +491,7 @@ fn ipv4(text: &str) -> bool {
 
 /// This machine's Documents folder as the system names it.
 pub(crate) fn system_documents() -> Option<PathBuf> {
-    let home = std::env::home_dir();
+    let home = crate::user_home();
     let env = |name: &str| std::env::var(name).ok();
     let from_env = documents_in(env, home.clone(), None);
     if env("XDG_DOCUMENTS_DIR").is_some_and(|named| !named.is_empty()) {

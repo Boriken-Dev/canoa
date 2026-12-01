@@ -135,11 +135,12 @@ impl Home {
     ///
     /// [`Error::Identity`] when no directory can be worked out for this user.
     pub fn of_user() -> Result<Self, Error> {
+        crate::isolated();
         user_dir(
             std::env::var_os(home::HOME_ENV)
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
-            std::env::home_dir(),
+            crate::user_home(),
         )
         .map(Self::at)
         .ok_or_else(|| Error::Identity("no home directory for this user".to_owned()))

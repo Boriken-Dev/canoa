@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 const ALLOWED: &[(&str, &str)] = &[
     // What holds this host up: one ledger for the process, which everything it runs takes holds on
     ("activity.rs", "static LEDGER:"),
+    // Test builds only: the folder a test process's environment is pointed at, made once
+    ("test_isolation.rs", "static STATE:"),
     // What `[host.disabled]` leaves off, set once when the host starts
     ("disabled.rs", "static CURRENT:"),
     // Config serialization lock across file reads/rewrites

@@ -159,7 +159,7 @@ pub(crate) fn protected(list: &Protected, rules: &Rules, path: &str) -> Result<b
         let real = resolved(Path::new(path)).ok_or_else(|| {
             format!("{path} cannot be followed to the place it names, so it is kept as a protected place is")
         })?;
-        let home = std::env::home_dir();
+        let home = crate::user_home();
         if list.protects(&real, home.as_deref()) {
             return Ok(true);
         }
