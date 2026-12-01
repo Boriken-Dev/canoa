@@ -46,6 +46,7 @@ fn turn<'a>(account: &'a str, session: &'a str, profile: Option<&'a str>) -> Tur
         parent: None,
         model: Some("opus"),
         profile,
+        role: None,
     }
 }
 
@@ -425,6 +426,46 @@ stop_permille = 1
     limits.allow("cap", Some("s9")).expect("the limit exists");
     assert!(limits.gate(&work).refused.is_some());
     assert!(limits.allow("nothing", None).is_err());
+}
+
+#[test]
+fn a_stop_is_told_to_a_pool_without_using_the_allowance_or_announcing_it() {
+    let dir = folder("stopped");
+    let now = crate::usage_splice::unix_now();
+    let log = Arc::new(UsageLog::open(dir.clone(), 400, now));
+    let limits = limits_of(
+        &log,
+        &dir,
+        "[host.usage.limits.cap]\naccount = \"work\"\ntokens = 1000\nwindow = \"day\"\nstop_permille = 1000\n",
+    );
+    let ask = (Some("work"), Some("review"), None);
+    assert_eq!(limits.stopped(ask), None);
+    log.record(
+        &turn("id-work", "s1", Some("review")),
+        &spend("s1", 1500, None),
+        now,
+    );
+    let (why, until) = limits.stopped(ask).expect("the account is stopped");
+    assert!(why.contains("Limit cap stopped"), "{why}");
+    assert!(until.is_some_and(|at| at > now), "{until:?}");
+    // Another account is in no limit's scope.
+    assert_eq!(limits.stopped((Some("other"), Some("review"), None)), None);
+    assert_eq!(limits.stopped((None, None, None)), None);
+    // The person's allowance is a turn's, not a pool's: asking leaves it for the turn it was given for.
+    limits.allow("cap", Some("s1")).expect("the limit exists");
+    assert!(limits.stopped(ask).is_some());
+    let work = Asking {
+        session: "s1",
+        context: Context {
+            account: Some("id-work"),
+            profile: Some("review"),
+            model: None,
+        },
+    };
+    assert!(
+        limits.gate(&work).refused.is_none(),
+        "the allowance was kept"
+    );
 }
 
 #[test]

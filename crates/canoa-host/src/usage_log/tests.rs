@@ -34,6 +34,7 @@ fn turn<'a>(account: &'a str, session: &'a str) -> Turn<'a> {
         parent: None,
         model: Some("opus"),
         profile: None,
+        role: None,
     }
 }
 
@@ -234,6 +235,57 @@ fn the_summary_can_be_narrowed_to_one_model_or_one_session() {
     assert_eq!(one["total"]["input"], 5, "{one}");
     assert_eq!(one["total"]["sessions"], 1);
     assert!(log.summary(&json!({"model": 3})).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_turn_a_role_served_is_written_under_the_role_and_summed_by_it() {
+    let dir = folder("roles");
+    let log = UsageLog::open(dir.clone(), 400, NOW);
+    let served = |role: Option<&'static str>, session: &'static str| Turn {
+        role,
+        ..turn("work", session)
+    };
+    log.record(
+        &served(Some("planner"), "s1"),
+        &spend("s1", 100, 10, None),
+        NOW,
+    );
+    log.record(
+        &served(Some("planner"), "s2"),
+        &spend("s2", 50, 5, None),
+        NOW + 1,
+    );
+    log.record(
+        &served(Some("executor"), "s3"),
+        &spend("s3", 7, 1, None),
+        NOW + 2,
+    );
+    log.record(&served(None, "s4"), &spend("s4", 3, 1, None), NOW + 3);
+    // The line names the role for a session one served and nothing for one none did.
+    let rows = lines(&dir, "2026-11.jsonl");
+    assert_eq!(rows[0]["role"], "planner", "{rows:?}");
+    assert!(rows[3].get("role").is_none(), "{rows:?}");
+    let by_role = log.summary(&json!({"group_by": "role"})).expect("answers");
+    let group = |key: Value| {
+        by_role["groups"]
+            .as_array()
+            .expect("groups")
+            .iter()
+            .find(|group| group["key"] == key)
+            .cloned()
+            .unwrap_or_else(|| panic!("no group {key} in {by_role}"))
+    };
+    assert_eq!(group(json!("planner"))["input"], 150);
+    assert_eq!(group(json!("planner"))["sessions"], 2);
+    assert_eq!(group(json!("executor"))["input"], 7);
+    assert_eq!(group(Value::Null)["input"], 3, "a session no role served");
+    // Narrowed to one role, and by profile as well.
+    let only = log
+        .summary(&json!({"group_by": "day", "role": "planner"}))
+        .expect("answers");
+    assert_eq!(only["total"]["input"], 150, "{only}");
+    assert!(log.summary(&json!({"role": 4})).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
 

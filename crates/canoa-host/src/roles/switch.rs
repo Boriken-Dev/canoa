@@ -301,6 +301,10 @@ pub(crate) struct Switch<'a> {
     pub(crate) hold: Option<Hold<'a>>,
     /// What is told where a session landed, before its continuation is sent.
     pub(crate) landed: Option<Landed<'a>>,
+    /// The spending limits that hold a member out while one is at its stop.
+    pub(crate) limits: Option<Arc<crate::limits::Limits>>,
+    /// The sessions and tasks of roles, which know which members just ran out.
+    pub(crate) hub: Option<Arc<super::Hub>>,
 }
 
 impl Switch<'_> {
@@ -313,7 +317,9 @@ impl Switch<'_> {
     ) -> (AtTurn, Option<String>) {
         let (name, config) = role;
         let pool: Pool<RoleMember> = super::pool_of(self.config, name, config);
-        let gather = Gather::new(self.config, self.accounts, self.endpoints, config);
+        let gather = Gather::new(self.config, self.accounts, self.endpoints, config)
+            .limited_by(self.limits.clone())
+            .watched_by(self.hub.clone());
         let phrases: Vec<&str> = self.config.limit_phrases.as_ref().map_or_else(
             || DEFAULT_LIMIT_PHRASES.to_vec(),
             |own| own.iter().map(String::as_str).collect(),
@@ -321,7 +327,9 @@ impl Switch<'_> {
         let mover = Mover::new(self.hands, end.cwd, &phrases)
             .holding(self.hold)
             .landing(self.landed);
-        let board = Switchboard::new(&pool, &*MEMORY, &gather, &mover).usage(&gather);
+        let board = Switchboard::new(&pool, &*MEMORY, &gather, &mover)
+            .usage(&gather)
+            .holds(&gather);
         let mut ended =
             Ended::new(end.session, end.member, end.how, end.now).record(end.record.clone());
         if let Some(model) = end.model {

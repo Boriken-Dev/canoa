@@ -171,6 +171,10 @@ pub(crate) trait Host: Send + Sync {
         Err("this host has no roles".to_owned())
     }
 
+    /// `member` of a role ran out of usage in a task, until `until` when the limit said when: no task or session of a role is given it
+    /// meanwhile.
+    fn note_limit(&self, _member: &str, _until: Option<i64>) {}
+
     /// A connection to `source` for a task.
     fn open(&self, source: &str, context: ChildContext) -> Result<Link, LocalError>;
     /// This host's own identity, set to prove itself to `peer` and to accept no other key from it.

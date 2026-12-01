@@ -397,6 +397,7 @@ fn done() -> Outcome {
         text: String::new(),
         stop: "end_turn".to_owned(),
         cut: false,
+        limit: None,
     }
 }
 

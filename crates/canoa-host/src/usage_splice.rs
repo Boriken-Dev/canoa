@@ -77,6 +77,11 @@ pub(crate) struct TurnEnded {
 pub(crate) trait Ends: Send + Sync + core::fmt::Debug {
     /// The turn of the session described by `ended`, which ran on the entry `entry`, ended.
     fn ended(&self, entry: &str, ended: TurnEnded);
+
+    /// The role that serves the session `session` of `entry`, so what it spends is recorded under it.
+    fn role_of(&self, _entry: &str, _session: &str) -> Option<String> {
+        None
+    }
 }
 
 /// JSON-RPC's code for a message the receiver cannot place.
@@ -102,7 +107,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// When `hit` stops holding, in Unix seconds; `None` when only a good turn ends it.
-fn lapses_at(hit: &LimitHit) -> Option<i64> {
+pub(crate) fn lapses_at(hit: &LimitHit) -> Option<i64> {
     hit.resets_at.or_else(|| {
         let wait = hit.retry_after?;
         let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);

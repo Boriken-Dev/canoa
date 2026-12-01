@@ -451,6 +451,12 @@ impl delegate::Host for DelegationHost {
             .delegation_pick(role, &|member| self.barred(who, member), tried)
     }
 
+    fn note_limit(&self, member: &str, until: Option<i64>) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.control.note_role_limit(member, until);
+        }
+    }
+
     fn open(&self, source: &str, context: delegate::ChildContext) -> Result<Link, LocalError> {
         let shared = self.shared.upgrade().ok_or(LocalError::Stopped)?;
         Local {

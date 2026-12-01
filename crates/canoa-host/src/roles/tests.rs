@@ -93,6 +93,14 @@ impl Hands for Fake {
 
 /// The history of a session whose last turn a limit ended, with a notice of the host's in it.
 fn history(limit: &str) -> Document {
+    history_ended(
+        limit,
+        r#"{"method":"history/turn_end","params":{"error":"limit","stopReason":"error"}}"#,
+    )
+}
+
+/// The same, whose last turn closes with the line `end`.
+fn history_ended(limit: &str, end: &str) -> Document {
     let notice = format!("{{\"example\":true,\"{NOTICE_META}\":true}}");
     let lines = [
         r#"{"format":"coqui-acp-history","version":1,"id":"5f0f6d6e-3f3c-4f1a-8a52-1c1e6f0b9a77","origin":{"harness":"claude"}}"#.to_owned(),
@@ -105,7 +113,7 @@ fn history(limit: &str) -> Document {
         r#"{"method":"session/update","params":{"update":{"kind":"read","sessionUpdate":"tool_call","status":"pending","title":"Read a","toolCallId":"t1"}}}"#.to_owned(),
         r#"{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","status":"completed","toolCallId":"t1"}}}"#.to_owned(),
         format!(r#"{{"method":"session/update","params":{{"update":{{"content":{{"text":"{limit}","type":"text"}},"sessionUpdate":"agent_message_chunk"}}}}}}"#),
-        r#"{"method":"history/turn_end","params":{"error":"limit","stopReason":"error"}}"#.to_owned(),
+        end.to_owned(),
     ];
     format!("{}\n", lines.join("\n"))
         .parse()
@@ -121,6 +129,11 @@ struct World {
 
 /// The two accounts as the stand-in usage endpoint reports them.
 fn world(work: Value, work2: Value) -> World {
+    world_in(FILE, work, work2)
+}
+
+/// The same, over the file `file`.
+fn world_in(file: &str, work: Value, work2: Value) -> World {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
     let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
@@ -136,7 +149,7 @@ fn world(work: Value, work2: Value) -> World {
     let address = standin(vec![("tok-work", work), ("tok-work2", work2)]);
     World {
         _dir: dir,
-        config: Config::from_str_in(FILE, std::path::Path::new("")).expect("parses"),
+        config: Config::from_str_in(file, std::path::Path::new("")).expect("parses"),
         store,
         endpoints: Endpoints::default().with("claude", address),
     }
@@ -185,6 +198,94 @@ fn a_role_serves_its_first_member_with_usage_left_and_says_why_it_left_the_other
 }
 
 #[test]
+fn a_member_whose_account_a_spending_limit_stops_is_held_out_with_the_limit_as_its_reason() {
+    use crate::limits::{Limits, Table};
+    use crate::usage_log::{Turn, UsageLog};
+    crate::pools::gather::forget_reports();
+    let file = format!(
+        "{FILE}[host.usage.limits.cap]\naccount = \"work\"\ntokens = 1000\nwindow = \"day\"\nstop_permille = 1000\n"
+    );
+    let world = world_in(&file, ROOM(), ROOM());
+    let now = crate::usage_splice::unix_now();
+    let dir = world._dir.0.join("usage");
+    let log = Arc::new(UsageLog::open(dir.clone(), 400, now));
+    let limits = Limits::open(&log, Some(dir), Table::of(&world.config), Box::new(|| None));
+    let role = &world.config.roles["planner"];
+    let pool = pool_of(&world.config, "planner", role);
+    let starter = Mover::new(&Idle, "", &[]);
+    let pick = |held: Option<Arc<Limits>>| {
+        crate::pools::gather::forget_reports();
+        let gather =
+            Gather::new(&world.config, &world.store, &world.endpoints, role).limited_by(held);
+        let board = Switchboard::new(&pool, &*MEMORY, &gather, &starter)
+            .usage(&gather)
+            .holds(&gather);
+        board
+            .resolve(&coqui_acp_pool::Ask::new(now))
+            .expect("a member has room")
+    };
+    // Under its stop the first account still serves: nothing was spent.
+    assert_eq!(pick(Some(Arc::clone(&limits))).member, "Claude/work///");
+    let mut spent = coqui_acp_api::Spend::new("s-1");
+    spent.input = 1500;
+    log.record(
+        &Turn {
+            account: "id-work",
+            harness: "claude",
+            session: "s-1",
+            parent: None,
+            model: None,
+            profile: None,
+            role: None,
+        },
+        &spent,
+        now,
+    );
+    let chosen = pick(Some(limits));
+    assert_eq!(chosen.member, "Claude/work2///", "{chosen:?}");
+    let held = &chosen.skipped[0];
+    assert_eq!(held.member, "Claude/work///");
+    assert!(
+        matches!(held.reason, coqui_acp_pool::Reason::Held { .. }),
+        "{held:?}"
+    );
+    assert!(held.reason.text().contains("Limit cap stopped"), "{held:?}");
+    assert!(held.reason.until().is_some_and(|at| at > now), "{held:?}");
+    // A host with no limits holds nothing.
+    assert_eq!(pick(None).member, "Claude/work///");
+}
+
+#[test]
+fn a_member_that_ran_out_where_the_pool_did_not_see_is_left_out_until_its_limit_lifts() {
+    crate::pools::gather::forget_reports();
+    let world = world(ROOM(), ROOM());
+    let role = &world.config.roles["planner"];
+    let pool = pool_of(&world.config, "planner", role);
+    let starter = Mover::new(&Idle, "", &[]);
+    let hub = super::Hub::new();
+    let pick = |at: i64| {
+        crate::pools::gather::forget_reports();
+        let gather = Gather::new(&world.config, &world.store, &world.endpoints, role)
+            .watched_by(Some(Arc::clone(&hub)));
+        let board = Switchboard::new(&pool, &*MEMORY, &gather, &starter).usage(&gather);
+        board
+            .resolve(&coqui_acp_pool::Ask::new(at))
+            .expect("a member has room")
+    };
+    assert_eq!(pick(NOW).member, "Claude/work///");
+    hub.note_limit("Claude/work///", Some(NOW + 100), NOW);
+    let chosen = pick(NOW);
+    assert_eq!(chosen.member, "Claude/work2///");
+    assert_eq!(chosen.skipped[0].reason.until(), Some(NOW + 100));
+    // Once the limit lifted it serves again.
+    assert_eq!(pick(NOW + 200).member, "Claude/work///");
+    // A limit that said no time holds for a quarter of an hour, and no longer.
+    hub.note_limit("Claude/work///", None, NOW);
+    assert_eq!(pick(NOW + 899).member, "Claude/work2///");
+    assert_eq!(pick(NOW + 901).member, "Claude/work///");
+}
+
+#[test]
 fn a_session_whose_turn_a_limit_ended_moves_to_the_next_member_cleaned_and_goes_on_by_itself() {
     crate::pools::gather::forget_reports();
     let world = world(OUT(), ROOM());
@@ -201,6 +302,8 @@ fn a_session_whose_turn_a_limit_ended_moves_to_the_next_member_cleaned_and_goes_
         hands: &hands,
         hold: None,
         landed: None,
+        limits: None,
+        hub: None,
     };
     let (answer, carried) = {
         switch.ended(
@@ -267,6 +370,8 @@ fn a_turn_that_ended_for_another_reason_or_ended_well_with_usage_left_moves_noth
         hands: &hands,
         hold: None,
         landed: None,
+        limits: None,
+        hub: None,
     };
     for how in [HowEnded::Other, HowEnded::Finished] {
         let (answer, carried) = switch.ended(
@@ -416,6 +521,7 @@ mod hub {
         history: Arc<Store>,
         told: Arc<Told>,
         file: &'static str,
+        carried: Document,
     }
 
     impl Backing for Backed {
@@ -433,7 +539,7 @@ mod hub {
             _opener: Arc<dyn crate::delegate::Host>,
         ) -> Arc<dyn super::Hands + Send + Sync> {
             Arc::new(Hands {
-                history: history("You have hit your usage limit."),
+                history: self.carried.clone(),
                 told: Arc::clone(&self.told),
             })
         }
@@ -443,11 +549,70 @@ mod hub {
         }
     }
 
+    #[test]
+    fn a_move_says_when_the_limit_s_words_stayed_in_the_carried_history() {
+        // A turn that closed as any other, with a limit's message the phrases do not name: nothing says which words are the limit's.
+        let quiet = history_ended(
+            "Not today, come back later.",
+            r#"{"method":"history/turn_end","params":{"stopReason":"end_turn"}}"#,
+        );
+        let (hub, _told, _history, _dir) = ready_saying(FILE, quiet);
+        let watching = hub.watch();
+        // The turn's error read as a limit, but the recorded words name none of the phrases, so none could be removed.
+        let turn = ended(true, "You have hit your usage limit.");
+        let answer = hub.run("Claude", &turn).expect("a bound session");
+        assert!(matches!(answer, AtTurn::Moved(_)), "{answer:?}");
+        let moved = told_of(&watching, "roles/moved").expect("the link is told");
+        let losses = moved["params"]["losses"].as_array().expect("losses");
+        assert!(
+            losses.iter().any(|loss| loss["kind"] == "limit_text_left"),
+            "{losses:?}"
+        );
+        // A history the cleaner recognised says nothing of the kind.
+        let (hub, _told, _history, _dir) = ready();
+        let watching = hub.watch();
+        hub.run("Claude", &ended(true, "You have hit your usage limit."))
+            .expect("a bound session");
+        let moved = told_of(&watching, "roles/moved").expect("the link is told");
+        assert!(
+            moved["params"]["losses"]
+                .as_array()
+                .expect("losses")
+                .iter()
+                .all(|loss| loss["kind"] != "limit_text_left"),
+            "{moved}"
+        );
+    }
+
+    #[test]
+    fn the_member_a_session_left_is_out_for_the_next_one_and_the_session_is_known_by_its_role() {
+        use crate::usage_splice::Ends as _;
+        let (hub, _told, _history, _dir) = ready();
+        let now = crate::usage_splice::unix_now();
+        assert_eq!(hub.role_of("Claude", "s-1").as_deref(), Some("planner"));
+        assert_eq!(hub.role_of("Claude", "elsewhere"), None);
+        assert_eq!(hub.limited_until("Claude/one///", now), None);
+        hub.run("Claude", &ended(true, "You have hit your usage limit."))
+            .expect("a bound session");
+        // No time was said: the member stays out for a while, not for good.
+        let until = hub.limited_until("Claude/one///", now).expect("held");
+        assert!(until > now && until <= now + 15 * 60 + 5, "{until}");
+        assert_eq!(hub.limited_until("Claude/two///", now), None);
+    }
+
     fn ready() -> (Arc<Hub>, Arc<Told>, Arc<Store>, Dir) {
         ready_with(FILE)
     }
 
     fn ready_with(file: &'static str) -> (Arc<Hub>, Arc<Told>, Arc<Store>, Dir) {
+        ready_saying(file, self::history("You have hit your usage limit."))
+    }
+
+    /// The same, over the recorded session `carried`.
+    fn ready_saying(
+        file: &'static str,
+        carried: Document,
+    ) -> (Arc<Hub>, Arc<Told>, Arc<Store>, Dir) {
         let dir = Dir::new();
         let root = dir.0.join("accounts");
         let store =
@@ -463,16 +628,11 @@ mod hub {
             history: Arc::clone(&history),
             told: Arc::clone(&told),
             file,
+            carried: carried.clone(),
         }));
         hub.opener(Arc::new(Opener));
         // The session as the host recorded it: two turns, the second one a limit ended.
-        history
-            .seed(
-                "Claude",
-                "s-1",
-                &self::history("You have hit your usage limit."),
-            )
-            .expect("seeded");
+        history.seed("Claude", "s-1", &carried).expect("seeded");
         hub.bind(
             "Claude",
             "s-1",

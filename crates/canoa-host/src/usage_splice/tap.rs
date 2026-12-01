@@ -436,6 +436,10 @@ impl Tap {
             .models
             .get(session)
             .cloned();
+        let role = self
+            .ends
+            .as_ref()
+            .and_then(|ends| ends.role_of(&self.entry, session));
         self.log.record(
             &Turn {
                 account: &self.account,
@@ -444,6 +448,7 @@ impl Tap {
                 parent: self.parent.as_deref(),
                 model: model.as_deref(),
                 profile: self.profile.as_deref(),
+                role: role.as_deref(),
             },
             spend,
             unix_now(),

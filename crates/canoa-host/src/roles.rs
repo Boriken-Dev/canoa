@@ -17,12 +17,14 @@ use std::sync::{Arc, LazyLock};
 
 use coqui_acp_api::LOCAL_ACCOUNT;
 use coqui_acp_pool::{
-    Ask, Availability, Basics, Fit, Member, Pool, SharedMemory, Standing, UsageSource, fits,
+    Ask, Availability, Basics, Fit, Hold, Holds, Member, Pool, SharedMemory, Standing, UsageSource,
+    fits,
 };
 use serde_json::{Value, json};
 
 use crate::accounts::Accounts;
 use crate::config::{Config, EntryKind, RoleConfig, RoleMember};
+use crate::limits::Limits;
 use crate::makers::Makers;
 use crate::options::limits::Endpoints;
 use crate::options::{self, harness_of, offering};
@@ -64,6 +66,10 @@ pub(crate) struct Gather<'a> {
     pub(crate) store: &'a Arc<Accounts>,
     pub(crate) endpoints: &'a Endpoints,
     pub(crate) role: &'a RoleConfig,
+    /// The spending limits that hold a member out while one of them is at its stop.
+    limits: Option<Arc<Limits>>,
+    /// The sessions and tasks of roles, which know which members just ran out.
+    hub: Option<Arc<Hub>>,
     kept: RefCell<BTreeMap<String, Standing>>,
 }
 
@@ -79,8 +85,25 @@ impl<'a> Gather<'a> {
             store,
             endpoints,
             role,
+            limits: None,
+            hub: None,
             kept: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// Holds a member out while `hub` remembers that it ran out, in a turn the pool did not see end (a delegated task, a session that
+    /// just moved away).
+    #[must_use]
+    pub(crate) fn watched_by(mut self, hub: Option<Arc<Hub>>) -> Self {
+        self.hub = hub;
+        self
+    }
+
+    /// Holds a member out while a spending limit that stops turns covers its account, profile or model.
+    #[must_use]
+    pub(crate) fn limited_by(mut self, limits: Option<Arc<Limits>>) -> Self {
+        self.limits = limits;
+        self
     }
 
     /// What is known of `member` for the turn `ask` describes.
@@ -89,7 +112,16 @@ impl<'a> Gather<'a> {
         if let Some(held) = self.kept.borrow().get(&key) {
             return held.clone();
         }
-        let standing = self.read(member, ask);
+        let mut standing = self.read(member, ask);
+        // What ran out where the pool did not see it (a task, a session that moved away) holds whatever the member's agent is.
+        if let Some(until) = self
+            .hub
+            .as_ref()
+            .and_then(|hub| hub.limited_until(&member.id, ask.now))
+        {
+            let until = standing.limited_until.map_or(until, |had| had.max(until));
+            standing = standing.limited_until(until);
+        }
         self.kept.borrow_mut().insert(key, standing.clone());
         standing
     }
@@ -130,8 +162,27 @@ impl<'a> Gather<'a> {
             (&[], self.endpoints),
             true,
         );
-        // Of a pool of accounts, the first that can serve stands for the member; when none can, the first says why.
         let now = ask.now;
+        let harness = member
+            .group
+            .strip_prefix("harness:")
+            .unwrap_or(&member.group);
+        let standings: Vec<Standing> = standings
+            .into_iter()
+            .zip(&names)
+            .map(|(standing, name)| {
+                let mut standing = standing;
+                if let Some((why, until)) = self.stopped(name, harness, seat, model) {
+                    let hold = Hold::new(why);
+                    standing = standing.hold(match until {
+                        Some(until) => hold.until(until),
+                        None => hold,
+                    });
+                }
+                standing
+            })
+            .collect();
+        // Of a pool of accounts, the first that can serve stands for the member; when none can, the first says why.
         let mut standing = standings
             .iter()
             .find(|each| each.unavailable.is_none() && policy::blocker(each, model, now).is_none())
@@ -154,6 +205,27 @@ impl<'a> Gather<'a> {
         }
         standing
     }
+
+    /// The spending limit that stops turns on `account` for this member, as its words and when its window ends.
+    fn stopped(
+        &self,
+        account: &str,
+        harness: &str,
+        seat: &RoleMember,
+        model: Option<&str>,
+    ) -> Option<(String, Option<i64>)> {
+        let limits = self.limits.as_ref()?;
+        let account = if account == LOCAL_ACCOUNT {
+            format!("local:{harness}")
+        } else {
+            account.to_owned()
+        };
+        limits.stopped((
+            Some(&account),
+            Some(seat.profile.as_deref().unwrap_or("default")),
+            model,
+        ))
+    }
 }
 
 impl Availability<RoleMember> for Gather<'_> {
@@ -170,6 +242,16 @@ impl Availability<RoleMember> for Gather<'_> {
             basics = basics.cannot_carry();
         }
         basics
+    }
+}
+
+impl Holds<RoleMember> for Gather<'_> {
+    fn holds(&self, member: &Member<RoleMember>, _now: i64) -> Vec<Hold> {
+        self.kept
+            .borrow()
+            .iter()
+            .find(|(key, _)| key.split('\0').next() == Some(member.id.as_str()))
+            .map_or_else(Vec::new, |(_, standing)| standing.holds.clone())
     }
 }
 

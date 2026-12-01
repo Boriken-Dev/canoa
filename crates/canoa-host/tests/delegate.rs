@@ -2487,6 +2487,27 @@ fn a_task_asked_for_by_role_runs_on_the_first_member_and_a_limit_starts_it_again
     );
     assert!(result.contains("may already be changed"), "{result}");
 
+    // The member that ran out is out for the next task too, for as long as its limit said ("try again in 5 hours"): that task goes
+    // straight to the second member, on its first attempt.
+    let next = called(
+        &mut convo,
+        &session,
+        "delegate_task",
+        &json!({"role": "work", "task": "Say again"}),
+    )
+    .expect("a task");
+    let status = convo.status(&session, next["taskId"].as_str().expect("an id"), 20_000);
+    assert_eq!(status["state"], "completed", "{status}");
+    assert_eq!(status["served"]["agent"], "fresh", "{status}");
+    assert_eq!(status["served"]["attempt"], 1, "{status}");
+    let listed = called(&mut convo, &session, "delegate_targets", &json!({})).expect("targets");
+    let work_role = listed["roles"]
+        .as_array()
+        .and_then(|roles| roles.iter().find(|role| role["role"] == "work"))
+        .expect("work");
+    assert_eq!(work_role["serving"], "fresh////", "{listed}");
+    assert_eq!(work_role["members"][0]["serving"], false, "{listed}");
+
     // The same task asked for as a source runs on that source and carries no member.
     let direct = called(
         &mut convo,

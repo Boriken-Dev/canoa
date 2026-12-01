@@ -1095,6 +1095,7 @@ fn build_control_hub(
             }),
             layers: layers.clone(),
             home: home.clone(),
+            usage: usage_log.cloned(),
         }));
     }
     let kept = match (&options.account_layers, &options.state_dir) {

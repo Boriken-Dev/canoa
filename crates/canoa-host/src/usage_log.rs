@@ -55,6 +55,8 @@ pub(crate) struct Turn<'a> {
     pub(crate) model: Option<&'a str>,
     /// The `[host.profiles]` profile the session runs under, `default` for the host's own sources.
     pub(crate) profile: Option<&'a str>,
+    /// The role whose pool gave the session its member, when one did.
+    pub(crate) role: Option<&'a str>,
 }
 
 /// One line of `YYYY-MM.jsonl`: what a model spent in a turn.
@@ -72,6 +74,9 @@ struct Row {
     /// The profile the session ran under; absent for a line written before lines named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<String>,
+    /// The role that served the session; absent for a line written before lines named one and for a session no role serves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    role: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     input: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -341,6 +346,7 @@ impl UsageLog {
                     session_id: turn.session.to_owned(),
                     parent_session_id: turn.parent.map(str::to_owned),
                     profile: turn.profile.map(str::to_owned),
+                    role: turn.role.map(str::to_owned),
                     input: counter(delta.input, after.input),
                     output: counter(delta.output, after.output),
                     cache_read: counter(delta.cache_read, after.cache_read),
@@ -479,6 +485,7 @@ impl UsageLog {
                 session_id: id.clone(),
                 parent_session_id: None,
                 profile: None,
+                role: None,
                 input: counter(totals.input),
                 output: counter(totals.output),
                 cache_read: counter(totals.cache_read),
@@ -579,8 +586,8 @@ impl UsageLog {
         out
     }
 
-    /// `usage/summary`: the lines with `from <= time < to`, for the account, provider, model, session and profile asked, summed by `group_by`
-    /// (`day` in UTC, `account`, `provider`, `model` or `session`). A group's counters are absent when no line in it has them.
+    /// `usage/summary`: the lines with `from <= time < to`, for the account, provider, model, session, profile and role asked, summed by `group_by`
+    /// (`day` in UTC, `account`, `provider`, `model`, `session`, `profile` or `role`). A group's counters are absent when no line in it has them.
     /// The host the figures came from is the client's to name, so `host` is read and let go.
     pub(crate) fn summary(&self, params: &Value) -> Result<Value, String> {
         let number = |key: &str, default: i64| match params.get(key) {
@@ -597,12 +604,18 @@ impl UsageLog {
         let from = number("from", 0)?;
         let to = number("to", i64::MAX)?;
         let group_by = text("group_by")?.unwrap_or("day");
-        if !["day", "account", "provider", "model", "session"].contains(&group_by) {
-            return Err("group_by is day, account, provider, model or session".to_owned());
+        if ![
+            "day", "account", "provider", "model", "session", "profile", "role",
+        ]
+        .contains(&group_by)
+        {
+            return Err(
+                "group_by is day, account, provider, model, session, profile or role".to_owned(),
+            );
         }
         let (account, provider) = (text("account")?, text("provider")?);
         let (model, session) = (text("model")?, text("session")?);
-        let profile = text("profile")?;
+        let (profile, role) = (text("profile")?, text("role")?);
         text("host")?;
         let mut groups: BTreeMap<Option<String>, Sum> = BTreeMap::new();
         let mut total = Sum::default();
@@ -625,6 +638,7 @@ impl UsageLog {
                     || model.is_some_and(|model| row.model.as_deref() != Some(model))
                     || session.is_some_and(|session| session != row.session_id)
                     || profile.is_some_and(|profile| row.profile.as_deref() != Some(profile))
+                    || role.is_some_and(|role| row.role.as_deref() != Some(role))
                 {
                     continue;
                 }
@@ -634,6 +648,8 @@ impl UsageLog {
                     "account" => Some(row.account.clone()),
                     "provider" => Some(row.harness.clone()),
                     "model" => row.model.clone(),
+                    "profile" => row.profile.clone(),
+                    "role" => row.role.clone(),
                     _ => Some(row.session_id.clone()),
                 };
                 groups.entry(key).or_default().add(&row);

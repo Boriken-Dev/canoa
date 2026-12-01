@@ -1660,6 +1660,7 @@ stop_permille = 1000
                 parent: None,
                 model: None,
                 profile: Some(profile),
+                role: None,
             },
             &spend,
             unix_now(),

@@ -446,6 +446,40 @@ impl Limits {
         gate
     }
 
+    /// The stop that holds turns on `account` (an account's name in `[host.accounts]`, or `local:<harness>`) under `profile` and on
+    /// `model` now, as the words that say so and when its window ends, or `None`. It reads the limits as [`Self::gate`] does but
+    /// announces nothing and uses no allowance, so a role can ask it of every member while it chooses one.
+    pub(crate) fn stopped(
+        &self,
+        (account, profile, model): (Option<&str>, Option<&str>, Option<&str>),
+    ) -> Option<(String, Option<i64>)> {
+        let table = self.table();
+        let log = self.log.upgrade()?;
+        let id = account.and_then(|name| table.account_id(name));
+        let context = Context {
+            account: id.as_deref(),
+            profile,
+            model,
+        };
+        let context = &context;
+        let now = crate::usage_splice::unix_now();
+        let mut worst: Option<(u32, Reading)> = None;
+        for (name, limit) in &table.limits {
+            if !in_scope(&table, &limit.scope, context) {
+                continue;
+            }
+            let reading = evaluate(&log, &table, (name, limit), context, now);
+            if reading.state == State::Stop
+                && worst
+                    .as_ref()
+                    .is_none_or(|(held, _)| reading.permille.unwrap_or(0) > *held)
+            {
+                worst = Some((reading.permille.unwrap_or(0), reading));
+            }
+        }
+        worst.map(|(_, reading)| (refusal_of(&reading, now).text, reading.resets_at()))
+    }
+
     /// Uses the allowance for `reading`'s limit, if the person gave one: the session's own first.
     fn take_allowance(&self, reading: &Reading, session: &str) -> bool {
         let mut held = lock(&self.held);

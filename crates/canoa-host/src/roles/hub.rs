@@ -27,6 +27,9 @@ use crate::usage_splice::{Ends, TurnEnded};
 /// How long a move to another harness waits for the person's yes before the host stops waiting.
 const ASK_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How long a member that ran out stays out when the limit said no time, in seconds.
+const UNTIMED_HIT: i64 = 15 * 60;
+
 /// How often a move that waits looks at whether the session is still the role's.
 const LOOK: Duration = Duration::from_secs(1);
 
@@ -40,6 +43,10 @@ pub(crate) trait Backing: Send + Sync {
     fn hands(&self, opener: Arc<dyn delegate::Host>) -> Arc<dyn Hands + Send + Sync>;
     /// The recorded histories, when the host keeps them.
     fn store(&self) -> Option<Arc<Store>>;
+    /// The spending limits, when the host has any to keep.
+    fn limits(&self) -> Option<Arc<crate::limits::Limits>> {
+        None
+    }
 }
 
 /// A session a role serves.
@@ -79,6 +86,8 @@ pub(crate) struct Hub {
     answered: Condvar,
     /// What is told to every control link that asked to hear of roles.
     watchers: Mutex<Vec<Sender<Value>>>,
+    /// The members that ran out, by member id, and the Unix second each is out until.
+    hits: Mutex<BTreeMap<String, i64>>,
 }
 
 impl core::fmt::Debug for Hub {
@@ -103,7 +112,23 @@ impl Hub {
             asking: Mutex::new(BTreeMap::new()),
             answered: Condvar::new(),
             watchers: Mutex::new(Vec::new()),
+            hits: Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// Remembers that `member` ran out, until `until` when the limit said when (else for a quarter of an hour), so the next session or
+    /// task of a role does not start on it. A member's id names its agent, account, model, effort and profile, so it holds wherever a
+    /// role lists it. The member's own usage report takes over once it shows the allowance used up.
+    pub(crate) fn note_limit(&self, member: &str, until: Option<i64>, now: i64) {
+        let until = until.unwrap_or_else(|| now.saturating_add(UNTIMED_HIT));
+        lock(&self.hits).insert(member.to_owned(), until);
+    }
+
+    /// When `member` is out until, while a limit that ran it out has not lifted at `now`.
+    pub(crate) fn limited_until(&self, member: &str, now: i64) -> Option<i64> {
+        let mut hits = lock(&self.hits);
+        hits.retain(|_, until| *until > now);
+        hits.get(member).copied()
     }
 
     /// What a control link is told as roles move sessions: JSON-RPC notifications (`roles/ask`, `roles/moved`).
@@ -221,16 +246,25 @@ impl Hub {
             .as_ref()
             .and_then(|meta| meta.get(LIMIT_META_KEY))
             .and_then(|hit| serde_json::from_value(hit.clone()).ok());
-        let how = match (&reported, infer_limit(&ended.said, &phrases)) {
+        let inferred = infer_limit(&ended.said, &phrases).map(|mut hit| {
+            // The words carry no clock: a wait they name runs from now.
+            hit.observed_at = now;
+            hit
+        });
+        let how = match (&reported, inferred) {
             (Some(hit), _) if ended.failed || ended.refused => HowEnded::Limit {
-                until: hit.resets_at,
+                until: crate::usage_splice::lapses_at(hit),
             },
             (None, Some(hit)) if ended.failed || ended.refused => HowEnded::Limit {
-                until: hit.resets_at,
+                until: crate::usage_splice::lapses_at(&hit),
             },
             _ if ended.failed || ended.refused => HowEnded::Other,
             _ => HowEnded::Finished,
         };
+        if let HowEnded::Limit { until } = how {
+            // A session of another role, or a task, asking next must not be given a member that just ran out.
+            self.note_limit(&binding.member, until, now);
+        }
         let store = backing.store();
         let mut record = TurnRecord::new(now);
         record.agent = Some(entry.to_owned());
@@ -313,6 +347,8 @@ impl Hub {
             hands: &*hands,
             hold: asks.then_some(&ask),
             landed: Some(&land),
+            limits: backing.limits(),
+            hub: self.me.upgrade(),
         };
         let end = TurnEnd {
             session: &ended.session,
@@ -347,6 +383,8 @@ impl Hub {
                     "replayed": moved.replayed,
                     "losses": moved.loss.losses().iter()
                         .map(|loss| json!({"kind": loss.kind, "count": loss.count, "detail": loss.detail}))
+                        // The limit's own words that the cleaner did not recognise stay in the carried history: say so.
+                        .chain(moved.limit_text_left.then(|| json!({"kind": "limit_text_left", "count": 1, "detail": null})))
                         .collect::<Vec<_>>(),
                 }),
             );
@@ -375,6 +413,10 @@ impl Hub {
 }
 
 impl Ends for Hub {
+    fn role_of(&self, entry: &str, session: &str) -> Option<String> {
+        self.binding(entry, session).map(|binding| binding.role)
+    }
+
     fn ended(&self, entry: &str, ended: TurnEnded) {
         if self.binding(entry, &ended.session).is_none() {
             return;
@@ -404,6 +446,7 @@ pub(crate) struct HostBacking {
     pub(crate) moves: Arc<Moves>,
     pub(crate) layers: Layers,
     pub(crate) home: std::path::PathBuf,
+    pub(crate) usage: Option<Arc<crate::usage_log::UsageLog>>,
 }
 
 impl Backing for HostBacking {
@@ -436,6 +479,10 @@ impl Backing for HostBacking {
 
     fn store(&self) -> Option<Arc<Store>> {
         Some(Arc::clone(&self.moves.store))
+    }
+
+    fn limits(&self) -> Option<Arc<crate::limits::Limits>> {
+        self.usage.as_ref().and_then(|log| log.rules())
     }
 }
 

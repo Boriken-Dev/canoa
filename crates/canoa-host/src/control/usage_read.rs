@@ -177,6 +177,7 @@ mod tests {
                 parent: None,
                 model: Some("opus"),
                 profile: None,
+                role: None,
             },
             &spend,
             now,

@@ -36,6 +36,22 @@ fn none_json(none: &NoneLeft) -> Value {
 }
 
 impl Control {
+    /// The spending limits of this host, which hold a role's member out while one is at its stop.
+    /// A task of a role ran out on `member`: the pool leaves it out for the next session or task.
+    pub(crate) fn note_role_limit(&self, member: &str, until: Option<i64>) {
+        if let Some(hub) = &self.roles {
+            hub.note_limit(member, until, crate::usage_splice::unix_now());
+        }
+    }
+
+    fn watching(&self) -> Option<std::sync::Arc<crate::roles::Hub>> {
+        self.roles.clone()
+    }
+
+    fn spending_limits(&self) -> Option<std::sync::Arc<crate::limits::Limits>> {
+        self.usage.as_ref().and_then(|log| log.rules())
+    }
+
     fn role_of<'a>(
         config: &'a Config,
         params: &Value,
@@ -60,9 +76,13 @@ impl Control {
         let store = crate::accounts::Accounts::open(config, accounts.home_dir())
             .map_err(|error| (REFUSED, error.to_string()))?;
         let pool = roles::pool_of(config, name, role);
-        let gather = Gather::new(config, &store, endpoints, role);
+        let gather = Gather::new(config, &store, endpoints, role)
+            .limited_by(self.spending_limits())
+            .watched_by(self.watching());
         let starter = Mover::new(&Idle, "", &[]);
-        let board = Switchboard::new(&pool, &*MEMORY, &gather, &starter).usage(&gather);
+        let board = Switchboard::new(&pool, &*MEMORY, &gather, &starter)
+            .usage(&gather)
+            .holds(&gather);
         let mut ask = Ask::new(crate::usage_splice::unix_now()).stick(role.stick);
         if let Some(model) = model {
             ask = ask.model(model);
@@ -385,8 +405,12 @@ impl Control {
             .map_err(|error| error.to_string())?;
         let endpoints = Endpoints::default();
         let pool = roles::pool_of(&config, name, &usable);
-        let gather = Gather::new(&config, &store, &endpoints, &usable);
-        let board = Switchboard::new(&pool, &*MEMORY, &gather, &Lend).usage(&gather);
+        let gather = Gather::new(&config, &store, &endpoints, &usable)
+            .limited_by(self.spending_limits())
+            .watched_by(self.watching());
+        let board = Switchboard::new(&pool, &*MEMORY, &gather, &Lend)
+            .usage(&gather)
+            .holds(&gather);
         let now = crate::usage_splice::unix_now();
         let ask = Ask::new(now).stick(role.stick);
         let assigned = board
