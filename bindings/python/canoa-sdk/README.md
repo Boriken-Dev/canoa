@@ -36,6 +36,22 @@ examples in `examples/providers/python` are loaded by `crates/canoa-host/tests/s
 | `usage_reader` | `UsageReader`, `UsageReading` | `canoa_sdk.usage` |
 | coqui-acp's `acp_harness`, `agent_provider` | re-exported | `canoa_sdk.acp` |
 
+A slot can reach files, programs and the network through the host, whichever place it names: `host()` is this computer and `env(name)` an
+environment, each a [hostctl](https://github.com/jose-pr/hostctl) host (`path()` is a [pathapi](https://github.com/jose-pr/pathlib-next)
+path, `run()` and `spawn()` start programs), and `canoa_sdk.http` is an HTTP client that sends through the host's configured network. The
+libraries are extras (`pip install "canoa-sdk[host,http]"`) and load only when a call needs them.
+
+```python
+from canoa_sdk import CatalogSource, env, http
+
+class Listing(CatalogSource):
+    ...
+    def read(self, request, spawner, fetch):               # the host's reach is kept for the call, not an argument you handle
+        text = env().path("/srv/skills.json").read_text()   # a file of the session's environment
+        with http.client() as client:                       # a request through the host's route and proxy
+            client.request("GET", "https://example.org/skills.json")
+```
+
 A provider's settings are the dataclass its `__init__` takes; `canoa_sdk.forms` writes the form that shows them (`ui()` on a field,
 `form=` on the class). See `AGENTS.md` for the API.
 

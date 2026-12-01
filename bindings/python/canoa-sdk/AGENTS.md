@@ -1,7 +1,8 @@
 # canoa-sdk — API header
 
 Python base classes for the providers Canoa loads. Python 3.9 or later; depends on Guatiao's Python binding (`guatiao`), which a
-guatiao source puts on `sys.path`. Not published. Names are `canoa_sdk.<module>.<name>`, all re-exported from `canoa_sdk` except
+guatiao source puts on `sys.path`; the extras `host` (`hostctl>=0.4.1,<0.5`, `pathapi>=0.1.2,<0.2`) and `http` (`syshttp>=0.1.1,<0.2`) are
+what `host()`, `env()` and `canoa_sdk.http` use, imported when a call needs them. Not published. Names are `canoa_sdk.<module>.<name>`, all re-exported from `canoa_sdk` except
 `canoa_sdk.acp` and `canoa_sdk.kinds`.
 
 ## A provider
@@ -102,10 +103,53 @@ metadata for `Annotated[T, ui(...)]`; `section(id, title, description=None)` nam
 `__sections__` tuple); `form_of(dataclass, sections=())` is the guatiao-intake form document, `form_meta(dataclass)` the `meta` entry
 (`{"form": ...}`), and a provider class given `form=` carries it. There is no field type of Canoa's own.
 
+## Files, programs and the network (`canoa_sdk.reach`, `canoa_sdk.http`)
+
+What a slot reaches through the host: the `host_reach` it was lent, as `hostctl` hosts and `pathapi`/`syshttp` clients. Importing these
+imports none of the libraries; a call that needs one raises `ImportError` naming the extra (`pip install "canoa-sdk[host]"`).
+
+```python
+host() -> hostctl.Host                      # this computer: always the place `here`, whatever the session runs on
+env(name: str | None = None) -> hostctl.Host   # the environment `name`; None: the scope's place (the session's environment). UnknownPlaceError (a LookupError) for one the host does not have
+places() -> list[PlaceInfo]                 # `here` first, then [host.environments] in order: name, title, os, arch, paths ("posix" | "windows"), local, state, detail, exec, files, terminal, home, cwd
+scope() -> ReachScope                       # kind ("host" | "account" | "session"), name, place, route (a sentence, no address with a secret)
+current() -> kinds.HostReach                # the lent handle itself; RuntimeError outside a slot call
+bound(reach)                                # context manager that makes `reach` current (a test's way to call code that uses host())
+class UnknownPlaceError(LookupError)
+```
+
+A host is hostctl's: `path(*segments)` (a `pathapi.Path`), `run(command, *args, input=, cwd=, env=, timeout=, check=True, text=, encoding=, capture_output=True)`
+(a `subprocess.CompletedProcess`), `spawn(command, *args, terminal=, encoding=, errors=)` (a `hostctl.process.Process`: `read`, `read_stderr`,
+`write`, `send_eof`, `wait`, `terminate`, `kill`, `resize`, `close`, `returncode`), `info()` (a `HostInfo`: `os_family` is the place's `paths`,
+`os_name` its `os`, `architecture` its `arch`). One host per place is made at its first use and kept; it holds no reach, so it is good in every
+later call, and `forget_hosts()` (`canoa_sdk.reach.system`) drops them. The scheme is hostctl's: `HostConfig("canoa:")` (the scope's place),
+`"canoa://here"`, `"canoa://NAME"` (registered through the `hostctl.configs` entry point and when `canoa_sdk.reach.system` is imported); a URI carries no
+credential and no query.
+
+```python
+canoa_sdk.reach.system:  CanoaConfig, CanoaHost, CanoaWindowsHost, canoa_providers(host) -> (ExecutorProvider | None, PathProvider | None), open_place(name), forget_hosts()
+canoa_sdk.reach.path:    PosixReachPath, WindowsReachPath, path_class(paths), file_stat(data) -> pathapi.FileStat   # a pathapi Path over the reach's file calls
+canoa_sdk.reach.process: ReachExecutor, ReachProcess, start_of(command, args, cwd=, env=, stdin=, script_shell=) -> the reach's ExecStart map
+canoa_sdk.http:         client(**options) -> pathapi.http.HTTPClient;  syshttp_client(**options) -> syshttp.client.HTTPClient;  fetch(url, method="GET", **options) -> syshttp HTTPResponse
+                         PathapiTransport, SyshttpTransport   # send(method, url, *, headers, body=None, timeout, stream=False), close(); built with no arguments
+                         use_as_default() -> dict[str, str]   # the variables it set
+```
+
+A failure of the reach starts with a word; the exception is `not_found` `FileNotFoundError`, `denied` and `outside_root` `PermissionError`, `exists`
+`FileExistsError`, `not_a_directory` `NotADirectoryError`, `is_a_directory` `IsADirectoryError`, `not_empty`, `invalid`, `io` and `crosses_devices`
+`OSError` (`ENOTEMPTY`, `EINVAL`, `EIO`, `EXDEV`), `unsupported` `NotImplementedError`, `timeout` `TimeoutError`, `connect`, `proxy`, `route` and `unavailable`
+`ConnectionError`, `tls` `ssl.SSLError`, `too_large` `OSError(EFBIG)`. A transport raises only the contract's: `TimeoutError`, `ConnectionError`,
+`ssl.SSLError`, `ValueError`, `OSError(EIO|EFBIG)`, with no URL or header value in the text.
+
 ## Gotchas
 
 - A Python library shares one interpreter with every other: two libraries needing different versions of a package need separate hosts.
 - A provider that starts a program does it through the `spawner` its slot is handed, and destroys the spawner it was handed.
-- Every work slot of the kinds Canoa defines (not `describe`, and not the objects a provider hands back) is handed one more argument, last: `reach`, a `host_reach` lent for the call (`kinds.HostReach`, annotated `Lent[kinds.HostReach]`). It is the host's, never to be kept past the call, and the slots of the SDK's base classes take it as a parameter after the ones they took (`read(request, spawner, fetch, reach)`, `apply(request, reach)`, `tail(request, reach)`); a provider written against an earlier SDK must add it. The SDK does not yet read from it: `host()`, `env()` and the HTTP client of a later change will hide it.
+- Every work slot of the kinds Canoa defines (not `describe`, and not the objects a provider hands back) is handed one more argument, last: `reach`, a `host_reach` lent for the call (`kinds.HostReach`, annotated `Lent[kinds.HostReach]`). It is the host's, never to be kept past the call. The SDK's base classes declare it (`read(request, spawner, fetch, reach)`, `apply(request, reach)`, `tail(request, reach)`), but a subclass's slot does not have to: when its method takes one argument fewer the SDK keeps the reach as the current one for the call and calls it without, and a method that names it (or takes `*args`) is handed it too. That is how `host()`, `env()` and `canoa_sdk.http` find it; outside a slot call they raise `RuntimeError`.
+- `host()`/`env()` hosts, their paths, programs and responses belong to the call that made them: a program the call leaves running is killed with its tree when the call returns, an opened file or a streamed response must be closed in the slot, and using any of them where no slot is running is `RuntimeError`. A thread the provider starts has no reach: ContextVars do not cross to it.
+- `host().run(command)` renders a string or a list through the place's shell (`sh` for `paths = "posix"`, PowerShell for `windows`) as hostctl does; a hostctl `Exec(program, *args)` runs a program with no shell. A finalized Windows command line goes to `cmd`.
+- `reach.path`'s `write_bytes` is one atomic whole-file write (no parents); `open("wb")` and the other modes are positioned writes to the place's file and are not atomic. `chmod(follow_symlinks=False)` and hard links are `NotImplementedError`; `rename` within a place only (another place is `OSError(EXDEV)`, which `move()` takes as the cue to copy).
+- The HTTP transports send `max_redirects = 0`, `decode = false`: pathapi's and syshttp's clients own redirects, decoding, cookies and retries. `PathapiTransport.send(stream=False)` with a body in memory is the reach's `fetch` (a reply over `pathapi.http.MAX_REPLY_BYTES` is `OSError(EFBIG)`); the clients always ask the transport for a stream, so a client's requests go through `begin`. A timeout that is `None` leaves the host's default (10 s to connect, 60 s to read). `verify=False` is not offered: the person's `[host.network]` decides trust.
+- `http.use_as_default()` sets `SYSHTTP_DEFAULT_TRANSPORT` (under the prefix `SYSHTTP_PREFIX` names, as syshttp reads it) and `PATHAPI_HTTP_TRANSPORT=canoa` unless the process sets them; pathapi 0.1.2 resolves its value through the `pathapi.http_transports` entry point, which exists once canoa-sdk is installed (not from a source tree on `sys.path`). Nothing sets them at import.
 - `Provider` classes must come before kind protocols in the bases; the SDK's already do, so subclass the SDK's.
 - `kinds.SdkProvider`, `kinds.Sdk` and `kinds.LentHttp` (generated from `canoa.sdk_provider.kinds.json`): a vendor's client for an account type. A provider implements `describe` (id, title, the `standards` it serves, the `credential` and `auth` the host writes, its `capabilities`) and `open(request, http)`, which returns an `Sdk` with `models`, `chat`, `embed` and `rerank`; it names only paths to `http.request` and never sees the key. No hand-written base class yet.

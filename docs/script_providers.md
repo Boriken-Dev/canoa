@@ -41,8 +41,50 @@ A script has no files, network or programs of its own. It is handed what it may 
 - **tools**, for a program store: a checked download and a safe unpack.
 - a **reach**, the last argument of every slot a provider answers after `describe`: the host's own view of what it lets a library reach
   (programs, terminals and files of this computer or of an environment, and HTTP through the route the call's scope selected), lent for
-  the call only. A provider written in Python takes it as a last parameter (`read(self, request, spawner, fetch, reach)`); one written in
-  JavaScript may ignore it, since a function takes no more arguments than it names. The SDKs do not read from it yet.
+  the call only. The Python SDK keeps it for the call, so a slot need not name it (`read(self, request, spawner, fetch)`; one that does
+  name it, `read(self, request, spawner, fetch, reach)`, is handed it too), and `host()`, `env()` and `canoa_sdk.http` use it. A function
+  in JavaScript may ignore it, since it takes no more arguments than it names; the JavaScript SDK does not read from it yet.
+
+### Files, programs and the network from Python
+
+Inside a slot, `canoa_sdk.host()` is this computer and `canoa_sdk.env(name)` an environment ({{ name }}'s `[host.environments]`; with no
+name, the one the session runs in), each a [`hostctl`](https://github.com/jose-pr/hostctl) host: `path()` is a
+[`pathapi`](https://github.com/jose-pr/pathlib-next) path (`read_text`, `write_bytes`, `iterdir`, `open`, `mkdir`, `unlink`, `rename`, ...),
+`run()` is `subprocess.run`'s shape (a list is a program and its arguments, `input`, `cwd`, `env`, `timeout`, `check`), `spawn()` starts a
+program you read from and write to (on a terminal with `terminal=True` where the place has one), and `info()` says what the place is.
+
+```python
+from canoa_sdk import CatalogSource, env, fields_of, http
+
+class Listing(CatalogSource):
+    source = "listing"
+    title = "A listing"
+    types = ["skills"]
+
+    def read(self, request, spawner, fetch):
+        spawner.destroy(); fetch.destroy()
+        file = env().path(fields_of(request)["path"])          # the session's environment
+        if file.is_file():
+            return file.read_text(encoding="utf-8")
+        with http.client() as client:                          # through the host's network
+            return client.request("GET", fields_of(request)["mirror"]).read().decode()
+```
+
+`http.client()` is `pathapi`'s `HTTPClient` and `http.syshttp_client()` and `http.fetch()` are `syshttp`'s, each over a transport that sends
+through the host: the route the call's scope selected (the host's network, an account's route, a session's), the proxy and the client
+certificates the person configured, and never a direct request when that route does not open. `http.use_as_default()` sets the variables
+(`SYSHTTP_DEFAULT_TRANSPORT`, `PATHAPI_HTTP_TRANSPORT`) that make a client built with no transport use it, for code that builds its own;
+nothing sets them unless you call it. Python's own `urllib`, `socket` and `open()` stay as they are: only what you write against these
+reaches through the host.
+
+Everything these hand out belongs to the call: use a path, a program or a response inside the slot that made it, and close what you
+open. Called where no slot is running (at import, or on a thread the provider started), they raise `RuntimeError`.
+
+**Installing the libraries.** They are extras of the SDK and are not bundled: `{{ name }}` runs the person's Python, which must see
+`hostctl` and `pathapi` (`pip install "canoa-sdk[host]"`) and, for the `syshttp` client, `syshttp` (`"canoa-sdk[http]"`). A guatiao source for
+Python puts the folders named in its `paths` on `sys.path`, and under `isolation = "isolated"` sees only the standard library and those
+folders, so install into a folder (`pip install --target DIR "canoa-sdk[host,http]"`) and list `DIR` in `paths`, or let the source inherit the
+installation's packages. A provider that does not use them loads without them; the call that needs one says which extra is missing.
 
 ## A provider in JavaScript
 
