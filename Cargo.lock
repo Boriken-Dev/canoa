@@ -143,6 +143,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fca89247609239eeb6915e6991111866b92d7b31025e69302bbf430cc4d2c38"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -2307,7 +2308,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "agent-client-protocol",
  "base64 0.22.1",
@@ -2326,7 +2327,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-api"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "agentic-host",
  "guatiao",
@@ -2360,7 +2361,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-claude"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2374,7 +2375,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-codex"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2388,7 +2389,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-env"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "agentic-host",
  "coqui-transport",
@@ -2403,7 +2404,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-harness"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
@@ -2431,7 +2432,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-history"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "agent-client-protocol",
  "data-encoding",
@@ -2446,7 +2447,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-hub"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "serde_json",
 ]
@@ -2454,7 +2455,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-pi"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2469,7 +2470,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-pool"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-history",
@@ -2479,7 +2480,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-provider"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "agent-client-protocol",
  "coqui-acp-api",
@@ -2494,7 +2495,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-secrets"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=7701d771033a2c38d79ffe4a7740d00eff399e05#7701d771033a2c38d79ffe4a7740d00eff399e05"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=c13a92ab6c83dbf6392479dd5914e8c8fcb4b919#c13a92ab6c83dbf6392479dd5914e8c8fcb4b919"
 dependencies = [
  "base64 0.22.1",
  "coqui-acp",
@@ -4739,7 +4740,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.61.2",
 ]
 
 [[package]]
@@ -7972,7 +7973,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.21.7",
  "encoding_rs_io",
  "granit-parser 1.3.0",
  "nohash-hasher",
@@ -7989,7 +7990,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.21.7",
  "encoding_rs_io",
  "granit-parser 2.2.0",
  "nohash-hasher",
@@ -8672,7 +8673,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
