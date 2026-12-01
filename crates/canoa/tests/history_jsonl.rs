@@ -148,10 +148,13 @@ fn a_folder_opened_read_only_refuses_every_write_and_the_provider_describes_itse
     assert_eq!(info.problem(), None);
     assert!(info.foreign);
     let db = JsonlStore
-        .open(OpenRequest::new(
-            serde_json::json!({"path": folder.0, "read_only": true}).to_string(),
-            "unused",
-        ))
+        .open(
+            OpenRequest::new(
+                serde_json::json!({"path": folder.0, "read_only": true}).to_string(),
+                "unused",
+            ),
+            &canoa::reach::NoReach,
+        )
         .expect("opened");
     assert_eq!(db.count(Select::new("log", 1)).expect("count"), 1);
     let error = db
@@ -174,7 +177,10 @@ fn a_folder_opened_read_only_refuses_every_write_and_the_provider_describes_itse
         StoreError::Unsupported(_)
     ));
     let bad = JsonlStore
-        .open(OpenRequest::new("{\"sniff_lines\":0}", "unused"))
+        .open(
+            OpenRequest::new("{\"sniff_lines\":0}", "unused"),
+            &canoa::reach::NoReach,
+        )
         .map(|_| ())
         .expect_err("a setting");
     assert!(matches!(StoreError::from(bad), StoreError::Bad(_)));

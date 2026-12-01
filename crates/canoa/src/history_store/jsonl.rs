@@ -34,6 +34,7 @@ use super::{
     HistoryStore, Migration, OpenRequest, Rows, SchemaState, Select, Sql, Stats, Step, StoreError,
     StoreInfo, TableInfo, Write, Written, is_valid_id,
 };
+use crate::reach::HostReach;
 
 /// The id of the provider.
 pub const ID: &str = "jsonl";
@@ -587,7 +588,11 @@ impl HistoryStore for JsonlStore {
         info.taking::<JsonlSettings>()
     }
 
-    fn open(&self, request: OpenRequest) -> Result<Object<dyn HistoryDb>, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn HistoryDb>, ProviderError> {
         let text = if request.settings.trim().is_empty() {
             "{}"
         } else {
