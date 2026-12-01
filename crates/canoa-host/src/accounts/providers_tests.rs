@@ -42,6 +42,7 @@ fn every_account_provider_is_listed_once_an_agents_own_with_its_agent_and_a_make
     }
     for maker in [
         "anthropic_accounts",
+        "openai_accounts",
         "litellm_accounts",
         "foundry_accounts",
         "api_gateway_accounts",
@@ -141,6 +142,25 @@ fn an_anthropic_key_account_provides_the_anthropic_api_to_claude_and_not_to_code
     let fits = fitting(&catalogs, &account, &info);
     assert!(fits.iter().any(|each| each == "claude"), "{fits:?}");
     assert!(fits.iter().all(|each| each != "codex"), "{fits:?}");
+}
+
+#[test]
+fn an_openai_key_is_made_by_openai_and_fits_codex() {
+    let config = config("");
+    let catalogs = Catalogs::new(&config);
+    let (made, _) = catalogs
+        .made("openai-api-key")
+        .expect("the OpenAI key kind");
+    assert_eq!(made.provider, "openai_accounts");
+    assert_eq!(made.harness, None);
+    assert!(catalogs.made(canoa_codex::acp::accounts::API_KEY).is_none());
+
+    let account = account("openai-api-key", None);
+    let info = catalogs.kind(&account).expect("its kind");
+    assert_eq!(info.provides, ["openai-api"]);
+    let fits = fitting(&catalogs, &account, &info);
+    assert!(fits.iter().any(|harness| harness == "codex"), "{fits:?}");
+    assert!(fits.iter().all(|harness| harness != "claude"), "{fits:?}");
 }
 
 #[test]

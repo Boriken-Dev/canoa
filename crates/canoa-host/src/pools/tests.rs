@@ -12,7 +12,7 @@ const ACCOUNTS: &str = "\
 [host.accounts.api-one]\nkind = \"anthropic-api-key\"\nid = \"id-one\"\n\
 [host.accounts.api-two]\nkind = \"anthropic-api-key\"\nid = \"id-two\"\n\
 [host.accounts.login]\nkind = \"claude-login\"\nid = \"id-login\"\n\
-[host.accounts.openai]\nkind = \"codex-api-key\"\nid = \"id-openai\"\n";
+[host.accounts.openai]\nkind = \"openai-api-key\"\nid = \"id-openai\"\n";
 
 fn with(extra: &str) -> Config {
     config(&format!("{ACCOUNTS}{extra}"))

@@ -39,7 +39,7 @@ FakeAccountsHost _host() => FakeAccountsHost(accounts: [
   account('one', provides: ['anthropic-api']),
   account('two', provides: ['anthropic-api']),
   account('login', kind: 'claude-login', provides: ['claude-code']),
-  account('chat', harness: 'codex', kind: 'codex-api-key', provides: ['openai-api']),
+  account('chat', harness: 'codex', kind: 'openai-api-key', provides: ['openai-api']),
 ])
   ..hostPools.addAll(const [
     PoolInfo(name: 'keys', standard: 'anthropic-api', accounts: ['two', 'one']),

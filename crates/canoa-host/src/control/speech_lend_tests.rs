@@ -219,12 +219,12 @@ fn by_id<'a>(offers: &'a [Value], id: &str) -> &'a Value {
 }
 
 const ACCOUNTS: [(&str, &str, &str, &str); 4] = [
-    ("work", "codex", "codex-api-key", ""),
+    ("work", "codex", "openai-api-key", ""),
     (
         "proxied",
         "codex",
-        "codex-api-key",
-        "settings = { openai_base_url = \"https://gateway.example/v1\" }\n",
+        "openai-api-key",
+        "settings = { base_url = \"https://gateway.example/v1\" }\n",
     ),
     ("login", "codex", "codex-chatgpt", ""),
     ("claude", "claude", "anthropic-api-key", ""),
@@ -964,18 +964,18 @@ const STAND_IN_ACCOUNTS: [(&str, &str, &str, &str); 4] = [
         "settings = { base_url = \"https://gw.example/v1\" }\n",
     ),
     ("login", "claude", "claude-oauth-token", ""),
-    ("other", "codex", "codex-api-key", ""),
+    ("other", "codex", "openai-api-key", ""),
 ];
 
 /// The accounts of one provider that makes both a key and a login (Codex's), and one of a provider that makes neither: a key at its
 /// own address, one moved to a gateway, a login, and an Anthropic key.
 const LOGIN_BESIDE_KEY_ACCOUNTS: [(&str, &str, &str, &str); 4] = [
-    ("plain", "codex", "codex-api-key", ""),
+    ("plain", "codex", "openai-api-key", ""),
     (
         "moved",
         "codex",
-        "codex-api-key",
-        "settings = { openai_base_url = \"https://gw.example/v1\" }\n",
+        "openai-api-key",
+        "settings = { base_url = \"https://gw.example/v1\" }\n",
     ),
     ("login", "codex", "codex-chatgpt", ""),
     ("other", "claude", "anthropic-api-key", ""),

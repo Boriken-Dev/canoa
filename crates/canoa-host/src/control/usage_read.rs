@@ -197,6 +197,7 @@ mod tests {
         assert_eq!(recorded(off.clone(), Some(&log), none.as_ref()), off);
         assert_eq!(recorded(off.clone(), None, key.as_ref()), off);
         assert!(is_key("anthropic-api-key") && is_key("anthropic-auth-token"));
+        assert!(is_key("openai-api-key"));
         assert!(!is_key("claude-login"));
         // A key and the login a harness keeps for itself have their recorded tokens shown; a plan login's limits are its own.
         assert!(records_tokens("anthropic-api-key") && records_tokens(HARNESS_LOGIN));

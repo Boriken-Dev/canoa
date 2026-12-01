@@ -252,7 +252,7 @@ fn an_account_another_harness_made_is_listed_by_the_account_provider_that_made_i
         &format!(
             "[host.agents.Pi]\nharness = \"pi\"\naccounts = [\"shared\"]\n\
              [host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n\
-             [host.accounts.shared]\nkind = \"codex-api-key\"\nid = \"id-shared\"\n",
+             [host.accounts.shared]\nkind = \"openai-api-key\"\nid = \"id-shared\"\n",
             toml_string(&missing.to_string_lossy())
         ),
         std::path::Path::new(""),

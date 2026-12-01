@@ -661,7 +661,7 @@ struct Pending {
 mod offer_tests {
     use super::*;
 
-    const ACCOUNTS: &str = "[host.accounts.c]\nkind = \"codex-api-key\"\nid = \"id-c\"\n\n[host.accounts.w]\nkind = \"anthropic-api-key\"\nid = \"id-w\"\n";
+    const ACCOUNTS: &str = "[host.accounts.c]\nkind = \"openai-api-key\"\nid = \"id-c\"\n\n[host.accounts.w]\nkind = \"anthropic-api-key\"\nid = \"id-w\"\n";
 
     fn scratch(name: &str) -> std::path::PathBuf {
         static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);

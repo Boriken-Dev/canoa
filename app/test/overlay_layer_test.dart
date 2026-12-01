@@ -254,7 +254,7 @@ void main() {
       }
       expect(env.values, everyElement(isNotEmpty));
       expect(accountWords('claude-login', const [], null), ('subscription', 'anthropic'));
-      expect(accountWords('codex-api-key', const [], null), ('api-key', 'openai'));
+      expect(accountWords('openai-api-key', const [], null), ('api-key', 'openai'));
       expect(accountWords('foundry-local', const [], null), ('local', 'microsoft-foundry'));
       expect(accountWords('harness-login', const [], 'codex'), ('subscription', 'openai'));
     });

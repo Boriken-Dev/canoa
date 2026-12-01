@@ -501,7 +501,7 @@ mod hub {
     const ASKING: &str = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"one\"]\n\
         [host.accounts.one]\nkind = \"anthropic-api-key\"\nid = \"id-one\"\n\
         [host.agents.Codex]\nharness = \"codex\"\naccounts = [\"keyed\"]\n\
-        [host.accounts.keyed]\nkind = \"codex-api-key\"\nid = \"id-keyed\"\n\
+        [host.accounts.keyed]\nkind = \"openai-api-key\"\nid = \"id-keyed\"\n\
         [host.roles.planner]\nhandover = \"ask\"\nmembers = [\n\
           { agent = \"Claude\", account = \"one\" },\n\
           { agent = \"Codex\", account = \"keyed\" },\n\

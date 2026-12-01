@@ -2519,7 +2519,7 @@ fn a_pool_that_names_what_does_not_exist_or_is_taken_is_refused_by_name() {
     assert!(why.contains("pool local"), "{why}");
     let why = refused("[host.pools.any-openai-api]\nstandard = \"openai-api\"\n");
     assert!(why.contains("taken"), "{why}");
-    let taken = parse("[host.accounts.any-openai-api]\nkind = \"codex-api-key\"\nid = \"id-a\"\n")
+    let taken = parse("[host.accounts.any-openai-api]\nkind = \"openai-api-key\"\nid = \"id-a\"\n")
         .expect_err("an account may not take the host's pool's name");
     assert!(taken.to_string().contains("taken"), "{taken}");
     // The standard is any id the standards vocabulary allows, and the file has to say it.

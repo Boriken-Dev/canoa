@@ -200,7 +200,7 @@ fn the_kind_is_offered_by_this_library_and_provides_the_anthropic_api() {
     assert_eq!(provides, ["anthropic-api"]);
     assert_eq!(
         AnthropicAccounts
-            .provides(AccountRef::new("id-one", "codex-api-key"))
+            .provides(AccountRef::new("id-one", "openai-api-key"))
             .expect_err("not its kind")
             .status,
         Status::GUATIAO_ERR_BAD_VALUE
