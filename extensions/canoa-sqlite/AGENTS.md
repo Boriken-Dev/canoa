@@ -13,6 +13,8 @@ pub const FILE: &str = "sessions.sqlite3";  // the file in the host's home folde
 
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;   // one provider, SqliteStore
 
+pub struct SqliteDialect; // SQLite's words (`?` parameters, `instr`/`substr` text tests, the `events_fts` search) for `canoa::history_store::sql`, which compiles every statement this crate runs
+
 pub struct SqliteStore;   // the `history_store` provider: default, read-write, capabilities `sql` (dialect sqlite), `search`, `blobs`, `compact`
 pub struct SqliteDb;      // an opened store (`HistoryDb`); `SqliteDb::open(&Options)`
 pub fn options(request: &OpenRequest) -> Result<Options, ProviderError>;   // the settings read, defaults applied
