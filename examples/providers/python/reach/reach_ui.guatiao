@@ -1,0 +1,4 @@
+type = "python"
+module = "reach_ui"
+kinds = ["catalog_source", "panel_tab"]
+paths = ["."]

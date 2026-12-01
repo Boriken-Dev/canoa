@@ -20,7 +20,21 @@ classifiers = [
 dependencies = ["guatiao"]
 
 [project.optional-dependencies]
+# host(), env() and the pathapi HTTP client: the reach's paths, programs and requests as hostctl and pathapi shapes.
+host = ["hostctl>=0.4.1,<0.5", "pathapi>=0.1.2,<0.2"]
+# the syshttp client over the host's transport.
+http = ["syshttp>=0.1.1,<0.2"]
 dev = ["build", "mypy", "pytest"]
+
+# The canoa scheme of hostctl, its provider descriptor and the pathapi transport, found without importing canoa_sdk first.
+[project.entry-points."hostctl.configs"]
+canoa = "canoa_sdk.reach.system:CanoaConfig"
+
+[project.entry-points."hostctl.system_providers"]
+canoa = "canoa_sdk.reach.system:canoa_providers"
+
+[project.entry-points."pathapi.http_transports"]
+canoa = "canoa_sdk.reach.http:PathapiTransport"
 
 [project.urls]
 Homepage = "https://github.com/Boriken-Dev/canoa"
