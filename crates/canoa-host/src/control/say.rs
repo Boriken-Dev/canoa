@@ -697,10 +697,16 @@ impl Say {
         let key = format!("{name}\u{0}{}", language.unwrap_or(""));
         let (fetch, kept_for) = match stores {
             Some(stores) => stores.fetch_of(endpoints.to_vec()),
-            None => (
-                crate::store::sources::Sources::default().fetch_of(endpoints.to_vec()),
-                crate::store::catalog_run::DEFAULT_SOURCE_TTL,
-            ),
+            None => {
+                let mut sources = crate::store::sources::Sources::default();
+                if let Some(registry) = carried() {
+                    let _ = sources.add(None, registry);
+                }
+                (
+                    sources.fetch_of(endpoints.to_vec()),
+                    crate::store::catalog_run::DEFAULT_SOURCE_TTL,
+                )
+            }
         };
         let kept_for = if endpoints.is_empty() {
             VOICES_KEPT

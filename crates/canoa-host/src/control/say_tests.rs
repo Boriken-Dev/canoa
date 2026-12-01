@@ -717,9 +717,64 @@ pub(super) fn stores_over(
 
     let registry = crate::store::registry::built_in().expect("the built-in stores");
     let programs = Programs::new(Shelf::unchecked(root), registry).transport(transport);
-    Stores::new(std::sync::Arc::new(programs), Vec::new()).with_caches(std::sync::Arc::new(
-        crate::store::caches::StoreCaches::in_memory(),
-    ))
+    let stores = Stores::new(std::sync::Arc::new(programs), Vec::new()).with_caches(
+        std::sync::Arc::new(crate::store::caches::StoreCaches::in_memory()),
+    );
+    let sources = stores.sources().test_source(OpenApiRepository);
+    stores.with_sources(sources)
+}
+
+struct OpenApiRepository;
+
+impl canoa::content::ContentSourceProvider for OpenApiRepository {
+    fn describe(
+        &self,
+    ) -> Result<canoa::content::ContentInfo, coqui_acp_api::guatiao::library::ProviderError> {
+        let mut info = canoa::content::ContentInfo::new("test_github", "GitHub stand-in").serving(
+            canoa::content::SchemeInfo::new("github", "GitHub", "github://owner/repo/path"),
+        );
+        info.endpoints =
+            vec!["https://raw.githubusercontent.com/openai/openai-openapi/".to_owned()];
+        Ok(info)
+    }
+
+    fn open(
+        &self,
+        request: canoa::content::OpenRequest,
+    ) -> Result<canoa::content::OpenAnswer, coqui_acp_api::guatiao::library::ProviderError> {
+        use canoa::content::{Delivery, OpenAnswer, Opened, Stat};
+        assert_eq!(
+            request.target.uri,
+            "github://openai/openai-openapi/openapi.json?ref=main"
+        );
+        Ok(OpenAnswer::found(Opened::new(
+            Stat::file(),
+            Delivery::at(
+                "https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.json",
+            ),
+        )))
+    }
+
+    fn stat(
+        &self,
+        _: canoa::content::Target,
+    ) -> Result<canoa::content::StatAnswer, coqui_acp_api::guatiao::library::ProviderError> {
+        panic!("unexpected stat")
+    }
+
+    fn list(
+        &self,
+        _: canoa::content::ListRequest,
+    ) -> Result<canoa::content::ListAnswer, coqui_acp_api::guatiao::library::ProviderError> {
+        panic!("unexpected list")
+    }
+
+    fn resolve(
+        &self,
+        _: canoa::content::Target,
+    ) -> Result<canoa::content::ResolveAnswer, coqui_acp_api::guatiao::library::ProviderError> {
+        panic!("unexpected resolve")
+    }
 }
 
 /// What OpenAI's API description answers (trimmed), counting the requests, or what the network says when it cannot.

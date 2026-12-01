@@ -9,11 +9,10 @@ use alloc::collections::BTreeMap;
 use serde_json::Value;
 
 /// Where OpenAI publishes its API description, at the head of its default branch.
-pub const DESCRIPTION: &str =
-    "https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.json";
+pub const DESCRIPTION: &str = "github://openai/openai-openapi/openapi.json?ref=main";
 
 /// The place the fetch is declared to reach: the repository, at any branch or tag.
-pub const REPOSITORY: &str = "https://raw.githubusercontent.com/openai/openai-openapi/";
+pub const REPOSITORY: &str = "github://openai/openai-openapi/";
 
 /// The most the description is read for; it is about 5 MB.
 pub const MOST: u64 = 32 << 20;

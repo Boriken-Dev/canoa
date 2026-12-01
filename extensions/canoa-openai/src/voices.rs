@@ -404,8 +404,14 @@ mod tests {
 
     impl SourceFetch for Live {
         fn get_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
+            assert_eq!(url, description::DESCRIPTION);
             let out = std::process::Command::new("curl")
-                .args(["-sfL", "--retry", "2", url])
+                .args([
+                    "-sfL",
+                    "--retry",
+                    "2",
+                    "https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.json",
+                ])
                 .output()
                 .expect("curl runs");
             assert!(out.status.success(), "{url} could not be fetched");

@@ -335,7 +335,19 @@ impl Sources {
 
     /// A fetch that reaches `endpoints` and nothing else, as one a source's `read` is handed.
     pub(crate) fn fetch_of(&self, endpoints: Vec<String>) -> Object<dyn SourceFetch> {
-        self.fetching.object(endpoints)
+        Fetch {
+            tools: self.fetching.tools(endpoints).through(self.content.clone()),
+        }
+        .into_object()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_source(
+        mut self,
+        provider: impl canoa::content::ContentSourceProvider + 'static,
+    ) -> Self {
+        self.content = self.content.test_source(provider);
+        self
     }
 
     /// These sources reaching the network through `fetching`.

@@ -288,6 +288,22 @@ impl GeneratorHeld {
 }
 
 impl Content {
+    #[cfg(test)]
+    pub(crate) fn test_source(mut self, provider: impl ContentSourceProvider + 'static) -> Self {
+        let source = native_source(provider);
+        self.sources.retain(|existing| {
+            !existing.info.schemes.iter().any(|scheme| {
+                source
+                    .info
+                    .schemes
+                    .iter()
+                    .any(|offered| offered.name == scheme.name)
+            })
+        });
+        self.sources.push(source);
+        self
+    }
+
     /// The providers that ship with the host, reading over `fetching` and keeping fetched repositories in `git_root`.
     pub(crate) fn built_in(fetching: Fetching, git_root: Option<&Path>) -> Self {
         let mut content = Self {
