@@ -234,6 +234,130 @@ mod with_source {
         hosted.stop();
     }
 
+    /// A loopback server that answers every request with `pong` and the header `X-Probe: 7`, and the address of its page.
+    pub fn loopback_server() -> String {
+        use std::io::{Read as _, Write as _};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let address = listener.local_addr().expect("its address");
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut head = Vec::new();
+                let mut byte = [0_u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+                    head.push(byte[0]);
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nX-Probe: 7\r\nContent-Length: 4\r\nConnection: close\r\n\r\npong",
+                );
+            }
+        });
+        format!("http://{address}/ping")
+    }
+
+    /// The pip requirements of the SDK's extras `names` (`host`, `http`), as its `pyproject.toml` writes them.
+    pub fn extras(names: &[&str]) -> Vec<String> {
+        let text =
+            std::fs::read_to_string(repository().join("bindings/python/canoa-sdk/pyproject.toml"))
+                .expect("the SDK's pyproject.toml");
+        let document: toml::Table = text.parse().expect("TOML");
+        let table = document["project"]["optional-dependencies"]
+            .as_table()
+            .expect("the extras");
+        names
+            .iter()
+            .flat_map(|name| table[*name].as_array().expect("an extra").iter())
+            .map(|each| each.as_str().expect("a requirement").to_owned())
+            .collect()
+    }
+
+    /// What the host does when a Python provider reaches through it: a catalog source whose entry names a program, a folder and an
+    /// address, and whose read runs the program, writes and lists a file in the folder, GETs the address and asks for an
+    /// environment that does not exist, whose error says `unknown`.
+    pub fn check_reach(
+        source: &Path,
+        settings: &str,
+        provider: &str,
+        source_id: &str,
+        unknown: &str,
+    ) {
+        let program = std::env::var("CANOA_TEST_PYTHON").unwrap_or_default();
+        let url = loopback_server();
+        let folder = std::cell::RefCell::new(PathBuf::new());
+        let config = |scratch: &Path| {
+            let dir = scratch.join("reach-folder");
+            std::fs::create_dir_all(&dir).expect("the folder");
+            *folder.borrow_mut() = dir.clone();
+            let agent = example("stdio_agent", false);
+            format!(
+                "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
+                 [host.extensions.examples]\nsource = {}\nprovider = {}\n\
+                 [host.extensions.examples.source_settings]\n{settings}\n\
+                 [store.skills.catalogs.probe]\nprovider = {}\nprogram = {}\nfolder = {}\nurl = {}\n",
+                quoted(&agent.to_string_lossy()),
+                quoted(&source.to_string_lossy()),
+                quoted(provider),
+                quoted(source_id),
+                quoted(&program),
+                quoted(&dir.to_string_lossy()),
+                quoted(&url),
+            )
+        };
+        let hosted = Hosted::start_with_setup(config, &[]);
+        let link = hosted.local.open("@control").expect("a link");
+        let (catalog, _) = ask(
+            &link,
+            1,
+            "store/catalog",
+            json!({"type": "skills", "label": "probe"}),
+        )
+        .expect("the catalog");
+        let result = |name: &str| -> Value {
+            let skill = catalog["skills"]
+                .as_array()
+                .and_then(|skills| skills.iter().find(|each| each["name"] == name))
+                .unwrap_or_else(|| panic!("{name} is a skill of {catalog}"));
+            serde_json::from_str(skill["description"].as_str().expect("a description"))
+                .expect("JSON")
+        };
+        // 1. A program on this computer: its output on each stream and its status.
+        assert_eq!(
+            result("run"),
+            json!({"stdout": ["out line"], "stderr": ["err line"], "code": 3}),
+            "{catalog}"
+        );
+        // 2. A file written and read back through the host's paths, which the folder then lists.
+        assert_eq!(
+            result("files"),
+            json!({"text": "kept by the host", "names": ["note.txt"]}),
+            "{catalog}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.borrow().join("note.txt")).expect("the file"),
+            "kept by the host"
+        );
+        // 3. A GET through the host's route to a loopback server.
+        assert_eq!(
+            result("web"),
+            json!({"status": 200, "header": "7", "body": "pong"}),
+            "{catalog}"
+        );
+        // 4. A place the host does not have.
+        let missing = result("unknown");
+        assert!(
+            missing["text"]
+                .as_str()
+                .is_some_and(|text| text.contains(unknown)),
+            "{missing}"
+        );
+        if source_id == "reach_probe" {
+            assert_eq!(missing["lookup"], true, "{missing}");
+        }
+        drop(link);
+        hosted.stop();
+    }
+
     /// What the host says of the examples: the Store types its extension adds, and the agent row its vendor describes.
     pub fn check(config: String) {
         let hosted = Hosted::start_with_setup(|_| config, &[]);
@@ -586,11 +710,87 @@ mod python {
     use std::process::Command;
 
     use super::with_source::{
-        build_source, check, check_account_maker, check_usage, checkout, config, list, repository,
-        usage_config,
+        build_source, check, check_account_maker, check_reach, check_usage, checkout, config,
+        extras, list, repository, usage_config,
     };
 
     const PROBE: &str = "import sys; print(sys.executable); print(sys.base_prefix)";
+
+    /// The interpreter's prefix, and the Guatiao Python source built for it.
+    fn python_source() -> (PathBuf, PathBuf) {
+        let named = env!("CANOA_TEST_PYTHON");
+        let output = Command::new(named)
+            .args(["-I", "-c", PROBE])
+            .output()
+            .unwrap_or_else(|error| panic!("CANOA_TEST_PYTHON={named} does not run: {error}"));
+        assert!(output.status.success(), "CANOA_TEST_PYTHON={named} failed");
+        let text = String::from_utf8(output.stdout).expect("UTF-8");
+        let mut lines = text.lines();
+        let executable = lines.next().expect("an executable").to_owned();
+        let prefix = PathBuf::from(lines.next().expect("a prefix"));
+        let source = build_source(
+            "guatiao-source-py",
+            "guatiao_source_py",
+            &[("PYO3_PYTHON", executable)],
+        );
+        (source, prefix)
+    }
+
+    /// The source's settings for the reach probe, with the folders of `more_paths` on `sys.path` beside the SDK's.
+    fn reach_settings(prefix: PathBuf, more_paths: &[PathBuf]) -> String {
+        let examples = repository().join("examples/providers/python");
+        let mut paths = vec![
+            checkout("guatiao").join("bindings/python/guatiao/src"),
+            repository().join("bindings/python/canoa-sdk/src"),
+        ];
+        paths.extend_from_slice(more_paths);
+        format!(
+            "dirs = {}\npaths = {}\nimport_dirs = {}\n",
+            list(&[examples.join("reach_probe"), examples.join("extension")]),
+            list(&paths),
+            list(&[prefix]),
+        )
+    }
+
+    #[test]
+    fn a_python_provider_reaches_programs_files_and_the_network_through_the_hosts_reach_with_no_extra_package()
+     {
+        let (source, prefix) = python_source();
+        check_reach(
+            &source,
+            &reach_settings(prefix, &[]),
+            "notes_extension_notes",
+            "reach_raw",
+            "no environment no-such-environment",
+        );
+    }
+
+    #[test]
+    #[ignore = "needs hostctl, pathapi and syshttp installed by pip from a package index (network), into a folder the test makes"]
+    fn a_python_provider_reaches_programs_files_and_the_network_through_host_env_and_http() {
+        let (source, prefix) = python_source();
+        let named = env!("CANOA_TEST_PYTHON");
+        let packages = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("reach-packages");
+        let _ = std::fs::remove_dir_all(&packages);
+        let installed = Command::new(named)
+            .args(["-m", "pip", "install", "--quiet", "--target"])
+            .arg(&packages)
+            .args(extras(&["host", "http"]))
+            .output()
+            .expect("pip runs");
+        assert!(
+            installed.status.success(),
+            "the SDK's extras did not install:\n{}",
+            String::from_utf8_lossy(&installed.stderr)
+        );
+        check_reach(
+            &source,
+            &reach_settings(prefix, &[packages]),
+            "notes_extension_notes",
+            "reach_probe",
+            "no environment no-such-environment",
+        );
+    }
 
     #[test]
     fn a_library_of_providers_written_with_the_python_sdk_is_offered_and_its_sources_answer_a_catalog()

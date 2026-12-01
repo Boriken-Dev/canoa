@@ -1,0 +1,4 @@
+type = "python"
+module = "reach_probe"
+kinds = ["catalog_source"]
+paths = ["."]
