@@ -211,7 +211,7 @@ impl Recipe for CodexRecipe {
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("openai", SOURCE)]),
+                .registering([DefaultCatalog::generated("openai", SOURCE, source::ORIGIN)]),
         );
         info
     }

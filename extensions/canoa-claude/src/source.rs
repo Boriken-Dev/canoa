@@ -7,19 +7,19 @@
 
 use alloc::collections::BTreeMap;
 
+use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
-use canoa::store::feed::{platform_key, text_of};
+use canoa::store::feed::platform_key;
 use canoa::store::openpgp::{self, Signer};
 use canoa::store::recipe::{hex_digest, pinned};
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
 use serde_json::Value;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "claude_releases";
 
 /// Where the publisher keeps its releases, without the closing slash.
@@ -175,16 +175,20 @@ pub fn catalog_of(
     Ok(catalog)
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let origin = text_of(&request.values()?, "origin", ORIGIN);
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    let origin = source.trim_end_matches('/');
     let mut channels = Vec::new();
     let mut manifests = BTreeMap::new();
     for channel in CHANNELS {
-        let version = pinned(fetch.get_text(&format!("{origin}/{channel}"), 256)?.trim())?;
+        let version = pinned(host.open_text(&format!("{origin}/{channel}"), 256)?.trim())?;
         if !manifests.contains_key(&version) {
-            let manifest = fetch.get_text(&format!("{origin}/{version}/manifest.json"), 1 << 20)?;
+            let manifest = host.open_text(&format!("{origin}/{version}/manifest.json"), 1 << 20)?;
             let signature =
-                fetch.get_text(&format!("{origin}/{version}/manifest.json.sig"), 16 << 10)?;
+                host.open_text(&format!("{origin}/{version}/manifest.json.sig"), 16 << 10)?;
             manifests.insert(
                 version.clone(),
                 verified(&manifest, &signature, &request.keys)?,
@@ -192,20 +196,20 @@ fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String
         }
         channels.push((channel, version));
     }
-    Ok(catalog_of(&origin, &channels, &manifests)?.to_json())
+    Ok(catalog_of(origin, &channels, &manifests)?.to_json())
 }
 
-canoa::catalog_source!(
+canoa::catalog_generator!(
     /// Claude Code's releases from its publisher's storage, as a catalog of the Claude Code program.
     ClaudeReleases,
     "claude_releases",
     "Claude Code releases from Anthropic",
-    "The version of each channel and the program for each platform, checked against the SHA-256 in the release's manifest, whose signature by the publisher's release key is verified first.",
     "claude",
-    ClaudeSettings,
-    places = ["https://downloads.claude.ai/claude-code-releases/"],
+    "https://host/path/",
+    settings = [],
+    endpoints = [],
     keys = ["31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"],
-    read
+    generate
 );
 
 #[cfg(test)]

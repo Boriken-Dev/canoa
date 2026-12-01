@@ -8,22 +8,24 @@
 
 use alloc::collections::BTreeMap;
 
+use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
-use canoa::store::feed::{json_from, platform_key, text_of};
+use canoa::store::feed::{MOST_DOCUMENT, platform_key};
 use canoa::store::openpgp;
 use canoa::store::recipe::{pinned, sha256_from_sums};
-use canoa::store::source::{ReadRequest, SourceFetch};
+use canoa::store::source::SourceFetch;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
 use serde_json::Value;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "node_releases";
 
 /// Where Node's builds and checksums are served from, without the closing slash.
+#[cfg(test)]
 pub const ORIGIN: &str = "https://nodejs.org/dist";
 
 /// The channels, the default first.
@@ -175,13 +177,36 @@ pub fn read_catalog(
     fetch: &Object<dyn SourceFetch>,
     demanded: &[String],
 ) -> Result<ReleasesCatalog, ProviderError> {
-    let index = json_from(fetch, &format!("{origin}/index.json"))?;
+    signed_catalog(origin, demanded, |uri, max| fetch.get_text(uri, max))
+}
+
+/// Read the signed Node.js index and checksums through the content registry.
+///
+/// # Errors
+/// The content is unavailable or the checksums fail verification.
+pub fn content_catalog(
+    origin: &str,
+    host: &Object<dyn ContentHost>,
+    demanded: &[String],
+) -> Result<ReleasesCatalog, ProviderError> {
+    signed_catalog(origin, demanded, |uri, max| host.open_text(uri, max))
+}
+
+fn signed_catalog(
+    origin: &str,
+    demanded: &[String],
+    read: impl Fn(&str, u64) -> Result<String, ProviderError>,
+) -> Result<ReleasesCatalog, ProviderError> {
+    let origin = origin.trim_end_matches('/');
+    let index = read(&format!("{origin}/index.json"), MOST_DOCUMENT)?;
+    let index = serde_json::from_str(&index)
+        .map_err(|_| canoa::status::bad_value("Node's index.json is not JSON"))?;
     let heads = heads(&index)?;
     let mut sums = BTreeMap::new();
     let mut signer = None;
     for (_, version) in &heads {
         if !sums.contains_key(version) {
-            let message = fetch.get_text(
+            let message = read(
                 &format!("{origin}/v{version}/SHASUMS256.txt.asc"),
                 64 * 1024,
             )?;
@@ -195,20 +220,23 @@ pub fn read_catalog(
     Ok(catalog)
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let origin = text_of(&request.values()?, "origin", ORIGIN);
-    Ok(read_catalog(&origin, fetch, &request.keys)?.to_json())
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    Ok(content_catalog(source, host, &request.keys)?.to_json())
 }
 
-canoa::catalog_source!(
+canoa::catalog_generator!(
     /// Node.js's releases from nodejs.org, as a catalog of the Node.js program.
     NodeReleases,
     "node_releases",
     "Node.js releases from nodejs.org",
-    "The release each channel (lts, current) is at, each archive checked against the SHA-256 in the release's SHASUMS256.txt, whose signature by one of the release team's keys is verified first.",
     "node",
-    NodeSettings,
-    places = ["https://nodejs.org/dist/"],
+    "https://host/distribution/",
+    settings = [],
+    endpoints = [],
     keys = [
         "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
         "DD792F5973C6DE52C432CBDAC77ABFA00DDBF2B7",
@@ -219,7 +247,7 @@ canoa::catalog_source!(
         "655F3B5C1FB3FA8D1A0CA6BDE4A7D232B936D2FD",
         "A363A499291CBBC940DD62E41F10027AF002F8B0"
     ],
-    read
+    generate
 );
 
 #[cfg(test)]

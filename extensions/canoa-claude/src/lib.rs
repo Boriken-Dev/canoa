@@ -209,7 +209,7 @@ impl Recipe for ClaudeRecipe {
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("anthropic", SOURCE)]),
+                .registering([DefaultCatalog::generated("anthropic", SOURCE, BASE)]),
         );
         info
     }

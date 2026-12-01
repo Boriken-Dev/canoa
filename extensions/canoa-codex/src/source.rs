@@ -4,18 +4,18 @@
 
 use alloc::collections::BTreeMap;
 
+use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
-use canoa::store::feed::{MEASURED, json_from, platform_key, text_of};
+use canoa::store::feed::{MEASURED, content_json, platform_key};
 use canoa::store::recipe::{pinned, sha256_from_sums};
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
 use serde_json::Value;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "codex_releases";
 
 /// Where the publisher serves its releases.
@@ -101,31 +101,35 @@ pub fn catalog_of(
     Ok(ReleasesCatalog::new(channels, vec![release]))
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let origin = text_of(&request.values()?, "origin", ORIGIN);
-    let document = json_from(fetch, &format!("{origin}/codex/channels/latest"))?;
+fn generate(
+    source: &str,
+    _request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    let origin = source.trim_end_matches('/');
+    let document = content_json(host, &format!("{origin}/codex/channels/latest"))?;
     let tag = document["tag_name"]
         .as_str()
         .ok_or_else(|| canoa::status::internal("the channel document names no release"))?;
     let version = pinned(tag.strip_prefix("rust-v").unwrap_or(tag))?;
-    let sums = fetch.get_text(
+    let sums = host.open_text(
         &format!("{origin}/codex/releases/{version}/codex-package_SHA256SUMS"),
         64 * 1024,
     )?;
-    Ok(catalog_of(&origin, &document, &sums)?.to_json())
+    Ok(catalog_of(origin, &document, &sums)?.to_json())
 }
 
-canoa::catalog_source!(
+canoa::catalog_generator!(
     /// Codex's newest release from its publisher's release host, as a catalog of the Codex program.
     CodexReleases,
     "codex_releases",
     "Codex releases from OpenAI",
-    "The newest release of the publisher's channel, each file checked against the SHA-256 its checksums give and its channel document repeats.",
     "codex",
-    CodexSettings,
-    places = ["https://releases.openai.com/"],
+    "https://host/path/",
+    settings = [],
+    endpoints = [],
     keys = [],
-    read
+    generate
 );
 
 #[cfg(test)]

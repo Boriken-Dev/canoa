@@ -1,7 +1,7 @@
+use canoa::content::CatalogGeneratorProvider as _;
 use canoa::store::catalog::{FileCheck, parse_releases};
 use canoa::store::feed::FixedReleases;
 use canoa::store::recipe::Recipe;
-use canoa::store::source::CatalogSourceProvider as _;
 use canoa::store::{Check, Platform};
 
 use super::*;

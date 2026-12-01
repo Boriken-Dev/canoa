@@ -46,7 +46,8 @@ mod source;
 
 pub use npm::NpmSource;
 pub use source::{
-    CHANNELS, KEYS, NodeReleases, NodeSettings, SOURCE, catalog_of, heads, read_catalog, signed,
+    CHANNELS, KEYS, NodeReleases, NodeSettings, SOURCE, catalog_of, content_catalog, heads,
+    read_catalog, signed,
 };
 
 /// Node.js.
@@ -72,7 +73,7 @@ impl Recipe for NodeRecipe {
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("nodejs", SOURCE)]),
+                .registering([DefaultCatalog::generated("nodejs", SOURCE, NODE_ORIGIN)]),
         );
         info
     }

@@ -4,18 +4,18 @@
 
 use alloc::collections::BTreeMap;
 
+use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
-use canoa::store::feed::{MEASURED, compare_versions, json_from, platform_key, text_of};
+use canoa::store::feed::{MEASURED, compare_versions, content_json, platform_key};
 use canoa::store::recipe::{exe_suffix, hex_digest, pinned};
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
 use serde_json::Value;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "agy_releases";
 
 /// Where the publisher's updater answers.
@@ -109,15 +109,19 @@ pub fn catalog_of(manifests: &BTreeMap<String, Value>) -> Result<ReleasesCatalog
     Ok(ReleasesCatalog::new(channels, releases))
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let origin = text_of(&request.values()?, "origin", ORIGIN);
+fn generate(
+    source: &str,
+    _request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    let origin = source.trim_end_matches('/');
     let mut manifests = BTreeMap::new();
     let mut last = None;
     for (os, arch) in MEASURED {
         let Some(name) = spelled(os, arch) else {
             continue;
         };
-        match json_from(fetch, &format!("{origin}/{name}.json")) {
+        match content_json(host, &format!("{origin}/{name}.json")) {
             Ok(manifest) => {
                 manifests.insert(name, manifest);
             }
@@ -130,17 +134,17 @@ fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String
     }
 }
 
-canoa::catalog_source!(
+canoa::catalog_generator!(
     /// Antigravity's newest build from its publisher's updater, as a catalog of the Antigravity program.
     AgyReleases,
     "agy_releases",
     "Antigravity builds from Google",
-    "The newest build the publisher's updater serves for each platform, checked against the SHA-512 its manifest gives.",
     "agy",
-    AgyReleasesSettings,
-    places = ["https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"],
+    "https://host/path/",
+    settings = [],
+    endpoints = [],
     keys = [],
-    read
+    generate
 );
 
 #[cfg(test)]

@@ -187,7 +187,7 @@ impl Recipe for AgyRecipe {
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("google", SOURCE)]),
+                .registering([DefaultCatalog::generated("google", SOURCE, source::ORIGIN)]),
         );
         info
     }

@@ -110,7 +110,7 @@ impl Recipe for GrokRecipe {
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("xai", SOURCE)]),
+                .registering([DefaultCatalog::generated("xai", SOURCE, source::ORIGIN)]),
         );
         info
     }

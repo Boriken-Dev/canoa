@@ -4,17 +4,17 @@
 
 use alloc::collections::BTreeMap;
 
+use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
-use canoa::store::feed::{MEASURED, platform_key, text_of};
+use canoa::store::feed::{MEASURED, platform_key};
 use canoa::store::recipe::{exe_suffix, pinned};
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "grok_releases";
 
 /// Where the publisher keeps the channels' files and the programs.
@@ -77,29 +77,33 @@ pub fn catalog_of(
     Ok(ReleasesCatalog::new(channels, releases))
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let origin = text_of(&request.values()?, "origin", ORIGIN);
+fn generate(
+    source: &str,
+    _request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    let origin = source.trim_end_matches('/');
     let mut versions = Vec::new();
     for channel in CHANNELS {
         versions.push((
             channel,
-            fetch.get_text(&format!("{origin}/{channel}"), 256)?,
+            host.open_text(&format!("{origin}/{channel}"), 256)?,
         ));
     }
-    Ok(catalog_of(&origin, &versions)?.to_json())
+    Ok(catalog_of(origin, &versions)?.to_json())
 }
 
-canoa::catalog_source!(
+canoa::catalog_generator!(
     /// Grok's releases from its publisher's storage, as a catalog of the Grok program.
     GrokReleases,
     "grok_releases",
     "Grok releases from xAI",
-    "The version each channel is at and the program for each platform, from the publisher's storage. It gives no checksum, so what it lists is offered as not verified.",
     "grok",
-    GrokSettings,
-    places = ["https://x.ai/cli/"],
+    "https://host/path/",
+    settings = [],
+    endpoints = [],
     keys = [],
-    read
+    generate
 );
 
 #[cfg(test)]
