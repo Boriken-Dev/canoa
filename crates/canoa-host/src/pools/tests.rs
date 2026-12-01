@@ -266,10 +266,22 @@ fn an_entry_is_offered_the_pools_its_harness_accepts_and_names_the_ones_it_lists
             .iter()
             .all(|member| member.listed)
     );
-    // Codex takes the OpenAI key's pool and not the other.
+    // Codex takes the OpenAI key's pool and not the other. The key reaches the agent in its environment, so the pool offers
+    // it only once the entry names it.
     let codex = for_entry(&config, &catalogs, "codex", &[]).expect("pools");
     assert!(
-        by_name(&codex, "any-openai-api").is_some() && by_name(&codex, "keys").is_none(),
+        by_name(&codex, "any-openai-api").is_none() && by_name(&codex, "keys").is_none(),
+        "{codex:?}"
+    );
+    let codex =
+        for_entry(&config, &catalogs, "codex", &["any-openai-api".to_owned()]).expect("pools");
+    assert!(
+        by_name(&codex, "any-openai-api").is_some_and(|pool| pool.listed
+            && pool
+                .usable(false)
+                .map(|member| member.name.as_str())
+                .eq(["openai"]))
+            && by_name(&codex, "keys").is_none(),
         "{codex:?}"
     );
 }

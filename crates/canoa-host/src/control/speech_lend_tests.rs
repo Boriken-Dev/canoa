@@ -231,8 +231,7 @@ const ACCOUNTS: [(&str, &str, &str, &str); 4] = [
 ];
 
 #[test]
-fn each_openai_account_is_an_offer_with_its_name_and_an_account_that_is_not_an_api_key_says_why_not()
- {
+fn each_openai_account_is_an_offer_with_its_name_and_a_login_of_another_provider_is_none() {
     let home = home("offers", &ACCOUNTS, Some("sk-test"), "");
     let files = files(&home);
     let lend = Lend::from(&home.layers, &home.root, None);
@@ -263,16 +262,10 @@ fn each_openai_account_is_an_offer_with_its_name_and_an_account_that_is_not_an_a
             .is_some_and(|why| why.contains("gateway.example")),
         "{proxied}"
     );
-    let login = by_id(&rows, "openai:login");
     assert!(
-        login["unavailable"]
-            .as_str()
-            .is_some_and(|why| why.contains("not an API key for OpenAI")),
-        "{login}"
-    );
-    assert!(
-        rows.iter().all(|row| row["id"] != "openai:claude"),
-        "an account of another provider is no OpenAI key"
+        rows.iter()
+            .all(|row| row["id"] != "openai:login" && row["id"] != "openai:claude"),
+        "an account of a provider that makes no OpenAI key is no offer: {rows:?}"
     );
     let _ = fs::remove_dir_all(&home.root);
 }
@@ -362,7 +355,7 @@ fn an_account_that_is_not_an_api_key_or_holds_none_is_refused_with_the_reason() 
     assert_eq!(err.0, REFUSED);
     assert!(err.1.contains("holds no key"), "{}", err.1);
     let err = enable(&files, &lend, &json!({"offer": "openai:login"})).expect_err("a login");
-    assert!(err.1.contains("not an API key for OpenAI"), "{}", err.1);
+    assert!(err.1.contains("no library describes"), "{}", err.1);
     let err = enable(&files, &lend, &json!({"offer": "openai:proxied"})).expect_err("moved");
     assert!(err.1.contains("gateway.example"), "{}", err.1);
     let err = enable(&files, &lend, &json!({"offer": "openai:nobody"})).expect_err("gone");
@@ -971,20 +964,6 @@ const STAND_IN_ACCOUNTS: [(&str, &str, &str, &str); 4] = [
     ("other", "codex", "openai-api-key", ""),
 ];
 
-/// The accounts of one provider that makes both a key and a login (Codex's), and one of a provider that makes neither: a key at its
-/// own address, one moved to a gateway, a login, and an Anthropic key.
-const LOGIN_BESIDE_KEY_ACCOUNTS: [(&str, &str, &str, &str); 4] = [
-    ("plain", "codex", "openai-api-key", ""),
-    (
-        "moved",
-        "codex",
-        "openai-api-key",
-        "settings = { base_url = \"https://gw.example/v1\" }\n",
-    ),
-    ("login", "codex", "codex-chatgpt", ""),
-    ("other", "claude", "anthropic-api-key", ""),
-];
-
 /// A service no library of this build describes, for the accounts whose kind provides the standard `claude`'s keys do at its address.
 fn stand_in_services(url: &str) -> Services {
     stand_in_services_of(
@@ -1011,11 +990,9 @@ fn stand_in_services_of(standard: &str, address: &str, url: &str) -> Services {
 
 #[test]
 fn an_account_whose_kind_a_description_names_is_offered_and_one_whose_kind_it_does_not_is_not() {
-    let home = home("described", &LOGIN_BESIDE_KEY_ACCOUNTS, None, "");
+    let home = home("described", &STAND_IN_ACCOUNTS, None, "");
     let files = files(&home);
-    let lend = Lend::from(&home.layers, &home.root, None).with_services(stand_in_services_of(
-        coqui_acp_api::standard::OPENAI_API,
-        "https://api.openai.com/v1",
+    let lend = Lend::from(&home.layers, &home.root, None).with_services(stand_in_services(
         "http://127.0.0.1:9/v1/audio/transcriptions",
     ));
     let rows = offers(&files, &lend);
@@ -1044,10 +1021,8 @@ fn an_account_whose_kind_a_description_names_is_offered_and_one_whose_kind_it_do
         "a key moved to another address is listed with the reason"
     );
     assert!(
-        by_id(&rows, "standin:login")["unavailable"]
-            .as_str()
-            .is_some_and(|why| why.contains("not an API key for Stand-in")),
-        "a login is listed with the reason"
+        rows.iter().all(|row| row["id"] != "standin:login"),
+        "a login of a provider that makes no key a description names is not offered: {rows:?}"
     );
     assert!(
         rows.iter()
@@ -1325,15 +1300,15 @@ fn a_voice_offer_for_an_account_speaks_through_a_loopback_endpoint_with_its_stor
 fn an_account_that_cannot_speak_through_a_service_is_told_so_in_words_of_speaking() {
     use canoa::speech::output::account::AccountSpeechOutputService;
 
-    let home = home("say-account-words", &LOGIN_BESIDE_KEY_ACCOUNTS, None, "");
+    let home = home("say-account-words", &STAND_IN_ACCOUNTS, None, "");
     let lend = Lend::from(&home.layers, &home.root, None);
     lend.with_output_services(OutputServices::from_services(vec![
         AccountSpeechOutputService::new(
             "standin",
             "Stand-in",
-            coqui_acp_api::standard::OPENAI_API,
-            "https://api.openai.com/v1",
-            "https://api.openai.com/v1/audio/speech",
+            coqui_acp_api::standard::ANTHROPIC_API,
+            "https://api.anthropic.com",
+            "https://api.anthropic.com/v1/audio/speech",
             "token",
             "speech_say_endpoint",
         ),
@@ -1341,10 +1316,7 @@ fn an_account_that_cannot_speak_through_a_service_is_told_so_in_words_of_speakin
     let why = lend
         .output_key("login", Some("standin"), "token")
         .expect_err("a login is not an API key");
-    assert!(
-        why.contains("speak through") && why.contains("voices"),
-        "{why}"
-    );
+    assert!(why.contains("text-to-speech"), "{why}");
     assert!(
         !why.contains("speech-to-text") && !why.contains("audio to"),
         "{why}"
