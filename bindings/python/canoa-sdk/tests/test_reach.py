@@ -316,6 +316,8 @@ def test_spawn_without_an_encoding_reads_bytes_and_a_running_one_is_killed_on_cl
 def test_a_terminal_is_what_the_place_offers(fake: FakeReach) -> None:
     with pytest.raises(NotImplementedError):
         sdk.host().spawn(exe("-c", "pass"), terminal=True)
+    with pytest.raises(NotImplementedError, match="a program, not a script"):
+        sdk.host().spawn("echo hi", terminal=True)
 
 
 def test_info_names_the_place_it_describes(fake: FakeReach, paths: str) -> None:

@@ -142,6 +142,8 @@ def _launch(place: str, start: Dict[str, Any], terminal: Any) -> _Handle:
     options = terminal_options(terminal)
     if options is None:
         return _Handle(call("spawn", place, start), False)
+    if "script" in start:
+        raise NotImplementedError("a terminal runs a program, not a script: pass the program and its arguments as an `Exec`")
     request: Dict[str, Any] = {"cols": options.columns, "rows": options.rows}
     if "argv" in start:
         request["program"] = {"argv": start["argv"]}
