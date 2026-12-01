@@ -76,7 +76,7 @@ python tools/test.py            # run it
 
 | Group | What runs |
 | --- | --- |
-| `rust` | `cargo fmt --all --check`; `clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features` on the packages that own a changed file **and every workspace package that depends on them** (from `cargo metadata`); the host's examples first when `canoa-host` is among them. A change to `Cargo.toml`, `Cargo.lock` or a toolchain file selects every package; a change under `examples/providers/` or `bindings/` selects the host, whose tests load them |
+| `rust` | `cargo fmt --all --check`; `clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features` and `cargo doc --no-deps --all-features` with `RUSTDOCFLAGS="-D warnings"` on the packages that own a changed file **and every workspace package that depends on them** (from `cargo metadata`); clippy a second time, with the toolchain each package declares as its `rust-version` (`cargo +1.89` for a library, `+1.100` for an application), skipped with a line when `rustup` does not have that toolchain; the host's examples first when `canoa-host` is among them. A change to `Cargo.toml`, `Cargo.lock` or a toolchain file selects every package; a change under `examples/providers/` or `bindings/` selects the host, whose tests load them |
 | `flutter` | `flutter analyze` and the files under `app/test/` that import, directly or through other files, a changed Dart file; a changed fixture or golden selects the tests that name it; `pubspec` and the strings select all |
 | `js` | for `bindings/js/`: `npm test` and `node tools/write_kinds.mjs --check`; for `clients/browser/chromium/` and `clients/office/`: `npm test` |
 | `py` | the Python SDK's `tools/write_kinds.py --check` (also when a `crates/canoa/include/canoa.*.kinds.json` changed) and the unit tests of the scripts in `tools/` and `app/tool/` that changed |
@@ -90,8 +90,9 @@ python tools/test.py            # run it
 | `--only GROUP` | `rust`, `flutter`, `js`, `py` or `docs`; repeat it for several. A group named this way fails when its program is missing |
 | `--list` | print the plan and run nothing |
 | `--jobs N` | `cargo --jobs N` and `flutter test --concurrency N` |
+| `--hang-minutes N` | kill a step whose output did not grow for `N` minutes (default 20, `0` turns it off) and report it as `HUNG`, a failure. A test that waits for ever then costs `N` minutes and not the session; the log keeps what it printed |
 
-Each step's whole output is kept in `target/test-logs/<time>/` and only the failing lines are printed, then a summary of every step (ok, FAIL or skipped, and seconds). The exit status is 1 when any step failed. Without Flutter (`FLUTTER_ROOT` or `PATH`), Node, mkdocs or cargo, those steps are skipped with a line saying why. `CARGO_TARGET_DIR`, `CANOA_DEPS` and `FLUTTER_ROOT` are honoured.
+Each step's whole output is kept in `target/test-logs/<time>/` and only the failing lines are printed, then a summary of every step (ok, FAIL, HUNG or skipped, and seconds). The exit status is 1 when any step failed. Without Flutter (`FLUTTER_ROOT` or `PATH`), Node, mkdocs or cargo, those steps are skipped with a line saying why. `CARGO_TARGET_DIR`, `CANOA_DEPS` and `FLUTTER_ROOT` are honoured.
 
 ### The raw commands
 
