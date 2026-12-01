@@ -13,9 +13,10 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use agentic_host::environment::{Call, CallAnswer, Capability, Environment, EnvironmentInfo};
+use agentic_host::exec::Process;
 use agentic_host::guatiao::library::{Object, ProviderError};
 use agentic_host::guatiao::{self, FromValue, Provider, Schema, Secret};
-use agentic_host::model::TerminalOpen;
+use agentic_host::model::{ExecStart, TerminalOpen};
 use agentic_host::spawner::{
     FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
 };
@@ -182,6 +183,14 @@ impl Environment for StandInA {
         self.0.spawner()
     }
 
+    fn start(&self, request: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
+        self.0.note(&format!(
+            "start {}",
+            request.argv.first().map_or("", String::as_str)
+        ));
+        self.0.inner.start(request)
+    }
+
     fn open_dir(&self, path: &str) -> Result<Object<dyn Directory>, ProviderError> {
         self.0.note(&format!("open_dir {path}"));
         self.0.inner.open_dir(&self.0.resolve(path)?)
@@ -223,6 +232,14 @@ impl Environment for StandInB {
 
     fn spawner(&self) -> Result<Object<dyn ProcessSpawner>, ProviderError> {
         self.0.spawner()
+    }
+
+    fn start(&self, request: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
+        self.0.note(&format!(
+            "start {}",
+            request.argv.first().map_or("", String::as_str)
+        ));
+        self.0.inner.start(request)
     }
 
     fn open_dir(&self, path: &str) -> Result<Object<dyn Directory>, ProviderError> {

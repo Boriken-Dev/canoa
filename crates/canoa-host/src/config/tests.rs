@@ -2318,6 +2318,39 @@ ahead = 0
 }
 
 #[test]
+fn host_reach_holds_256_handles_64_mib_and_a_page_of_4096_unless_told_and_zero_is_none() {
+    let default = ReachConfig::default();
+    assert_eq!(parse("").expect("parses").reach, default);
+    assert_eq!(parse("[host]\n").expect("parses").reach, default);
+    assert_eq!(
+        (
+            default.max_handles,
+            default.max_buffered_bytes,
+            default.max_listing
+        ),
+        (256, 64 * 1024 * 1024, 4096)
+    );
+    let set = parse("[host.reach]\nmax_handles = 3\nmax_buffered_bytes = 10\n")
+        .expect("parses")
+        .reach;
+    assert_eq!((set.max_handles, set.max_buffered_bytes), (3, 10));
+    assert_eq!(
+        set.max_listing, 4096,
+        "a key the file leaves out keeps its default"
+    );
+    let none = parse("[host.reach]\nmax_handles = 0\nmax_buffered_bytes = 0\nmax_listing = 0\n")
+        .expect("parses")
+        .reach;
+    assert_eq!(
+        (none.max_handles, none.max_buffered_bytes, none.max_listing),
+        (0, 0, 0)
+    );
+    for bad in ["max_handles = -1", "max_listing = \"all\"", "unknown = 1"] {
+        assert!(parse(&format!("[host.reach]\n{bad}\n")).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn the_store_tools_are_on_unless_the_file_says_false() {
     let none = parse("[host.store]\nprotected = []\n").expect("parses");
     assert_eq!(none.store.tools, None, "absent is the default, which is on");

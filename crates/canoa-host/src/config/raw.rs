@@ -282,6 +282,7 @@ pub(super) struct RawHost {
     pub(super) worktrees: Option<RawWorktrees>,
     pub(super) usage: Option<RawHostUsage>,
     pub(super) warm: Option<RawWarm>,
+    pub(super) reach: Option<RawReach>,
     pub(super) store: Option<RawStore>,
     pub(super) content: Option<RawContent>,
     /// `[host.disabled]`: provider ids by kind name that are not offered or run.
@@ -1229,6 +1230,15 @@ pub(super) fn openers_of(
         });
     }
     Ok(Some(out))
+}
+
+/// `[host.reach]`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawReach {
+    pub(super) max_handles: Option<usize>,
+    pub(super) max_buffered_bytes: Option<u64>,
+    pub(super) max_listing: Option<u32>,
 }
 
 /// `[host.warm]`.

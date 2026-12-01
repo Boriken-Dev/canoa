@@ -105,6 +105,8 @@ pub struct Config {
     pub worktrees: WorktreeConfig,
     /// `[host.usage]`: how long the host keeps the spend it records.
     pub usage: UsageConfig,
+    /// `[host.reach]`: what one call's `host_reach` may hold.
+    pub reach: ReachConfig,
     /// `[host.warm]`: the agent processes the host keeps started ahead of the sessions that will use them.
     pub warm: WarmConfig,
     /// `[agents.NAME]` with a `program`: the person's own agent commands, as entries reached over [`crate::Local`] only (each has
@@ -162,6 +164,7 @@ impl Default for Config {
             worktrees: Default::default(),
             usage: Default::default(),
             warm: Default::default(),
+            reach: Default::default(),
             local_agents: Default::default(),
             remote_agents: Default::default(),
             local_profiles: Default::default(),
@@ -702,6 +705,38 @@ impl Default for WorktreeConfig {
         Self {
             max_per_repository: Self::DEFAULT_MAX_PER_REPOSITORY,
             git_seconds: Self::DEFAULT_GIT_SECONDS,
+        }
+    }
+}
+
+/// `[host.reach]`: what a provider's `host_reach` may hold for one call. `0` is no limit, and none has a floor: they keep a runaway or
+/// crashed provider from taking the host with it, never the person from their own files or network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ReachConfig {
+    /// `max_handles`: open files, programs, exchanges and terminals one call may hold at once.
+    pub max_handles: usize,
+    /// `max_buffered_bytes`: the most a whole-file read or a buffered reply may be asked to hold, in bytes.
+    pub max_buffered_bytes: u64,
+    /// `max_listing`: the most entries one page of a folder's listing holds.
+    pub max_listing: u32,
+}
+
+impl ReachConfig {
+    /// The default of `max_handles`.
+    pub const DEFAULT_MAX_HANDLES: usize = 256;
+    /// The default of `max_buffered_bytes`: 64 MiB.
+    pub const DEFAULT_MAX_BUFFERED_BYTES: u64 = 64 * 1024 * 1024;
+    /// The default of `max_listing`.
+    pub const DEFAULT_MAX_LISTING: u32 = 4096;
+}
+
+impl Default for ReachConfig {
+    fn default() -> Self {
+        Self {
+            max_handles: Self::DEFAULT_MAX_HANDLES,
+            max_buffered_bytes: Self::DEFAULT_MAX_BUFFERED_BYTES,
+            max_listing: Self::DEFAULT_MAX_LISTING,
         }
     }
 }

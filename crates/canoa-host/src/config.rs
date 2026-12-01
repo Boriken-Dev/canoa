@@ -69,7 +69,7 @@ pub use types::{
     DEFAULT_PRESET, DIRECT_ROUTE, DelegateConfig, Extension, ExtensionCheck, HarnessTable,
     HistoryConfig, HistoryStoreEntry, KbConfig, KbEmbedder, KbRanker, KbSearch, Loadout,
     LocalProfiles, MAX_NAME, MAX_TITLE, McpChoice, McpListConfig, NativeConfig, NetworkRoutes,
-    NotificationsConfig, NotifierConfig, OpenerConfig, Preset, RemoteAgent, Repeat,
+    NotificationsConfig, NotifierConfig, OpenerConfig, Preset, ReachConfig, RemoteAgent, Repeat,
     ResolvedLoadout, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable, StoreConfig,
     UnknownLoadout, UnknownPreset, UsageConfig, WarmConfig, WorktreeConfig,
 };
@@ -110,6 +110,7 @@ struct Subsystems {
     worktrees: WorktreeConfig,
     usage: UsageConfig,
     warm: WarmConfig,
+    reach: ReachConfig,
     web: Option<WebConfig>,
 }
 
@@ -339,6 +340,7 @@ impl Config {
             worktrees: sub.worktrees,
             usage: sub.usage,
             warm: sub.warm,
+            reach: sub.reach,
             store: sub.store,
             content: sub.content,
             disabled: crate::disabled::Disabled::new(disabled),
@@ -1421,6 +1423,14 @@ fn build_subsystems(
             idle: raw.idle.unwrap_or(default.idle),
         }
     });
+    let reach = host.reach.take().map_or_else(ReachConfig::default, |raw| {
+        let default = ReachConfig::default();
+        ReachConfig {
+            max_handles: raw.max_handles.unwrap_or(default.max_handles),
+            max_buffered_bytes: raw.max_buffered_bytes.unwrap_or(default.max_buffered_bytes),
+            max_listing: raw.max_listing.unwrap_or(default.max_listing),
+        }
+    });
     let usage = match host.usage.take() {
         None => UsageConfig {
             warn_permille,
@@ -1469,6 +1479,7 @@ fn build_subsystems(
         worktrees,
         usage,
         warm,
+        reach,
         web,
     })
 }

@@ -310,6 +310,15 @@ pub(crate) const TABLES: &[Table] = &[
         fields: &[("ahead", Int), ("idle", Int)],
     },
     Table {
+        path: &["host", "reach"],
+        shape: Shape::Flat,
+        fields: &[
+            ("max_handles", Int),
+            ("max_buffered_bytes", Int),
+            ("max_listing", Int),
+        ],
+    },
+    Table {
         path: &["host", "history"],
         shape: Shape::Flat,
         fields: &[
