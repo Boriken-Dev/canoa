@@ -239,6 +239,12 @@ class Support(unittest.TestCase):
             slow = runner.parse_slow(path.read_text(encoding="utf-8"))
         self.assertEqual((slow.rust, slow.flutter_files), (["slow_one"], ["big_test.dart"]))
 
+    def test_the_committed_slow_list_parses_and_every_entry_says_why(self):
+        text = (Path(__file__).resolve().parent / "slow_tests.txt").read_text(encoding="utf-8")
+        entries = [l for l in text.splitlines() if l.strip() and not l.startswith("#")]
+        self.assertGreater(len(entries), 40)
+        self.assertTrue(all("  # " in l for l in entries), [l for l in entries if "  # " not in l])
+
     def test_changed_files_are_committed_uncommitted_and_untracked(self):
         answers = {"merge-base": "abc\n", "diff": "a.rs\0b.rs\0", "ls-files": "new.rs\0b.rs\0"}
         seen = []

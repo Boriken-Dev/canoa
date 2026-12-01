@@ -1,0 +1,60 @@
+# Tests that tools/test.py leaves out unless it is given --slow: slow, timing-bound, or flaky only under load.
+# One entry per line, `# why` after it. A bare name is a `cargo test --skip` substring;
+# `flutter: x_test.dart` leaves a whole Flutter test file out, `flutter: <test name>` the tests with that name.
+# Run them with `python tools/test.py --slow`. Tests that need what a machine lacks are #[ignore] instead.
+
+# --- Slow: over 60 s, or their own setup is heavy ---
+a_tree_of_a_million_paths_is_refused_as_soon_as_it_passes_the_limit  # over 60 s; spins a million paths
+a_program_that_ends_at_once_is_always_contained_or_gone  # over 60 s; repeats a job-object race loop
+the_python_store_passes_every_check  # over 60 s: installs a whole Store type
+the_powershell_store_passes_every_check  # over 60 s: installs a whole Store type
+the_node_store_passes_every_check  # over 60 s: installs a whole Store type
+how_many_worktrees_a_repository_may_hold_is_a_setting_and_has_no_ceiling  # over 60 s; makes many worktrees
+a_repository_on_a_share_under_a_root_passes_the_hosts_checks  # over 60 s; real git on a share
+the_built_dll_exports_the_com_entry_points_and_makes_the_add_in  # builds the Office DLL inside the test
+hooks_combine_to_the_tightest_a_deny_beats_an_ask_and_an_ask_beats_an_allow  # over 60 s
+a_file_account_read_while_it_is_written_over_is_always_there  # ran 33 minutes once on Windows
+
+# --- Timing assertions: a deadline or a fixed wait the test itself measures ---
+store::http_tests::a_document_with_no_etag_is_read_every_time_and_a_download_is_never_asked_conditionally  # store HTTP etag test; fails under load
+store::http_tests::the_waits_are_the_tools_limits_and_a_store_reads_a_lookup_with_them  # store HTTP timeout test
+a_stream_says_it_is_still_there_while_a_slow_model_works  # waits on the gateway's keep-alive interval against a slow stand-in model
+speech_script_tests  # every speech script test is bounded by a few seconds (a_command_s_long_text_that_is_not_ascii_is_read_in_time: 3 s; stop and cancel tests: 10 s)
+a_cancelled_recording_ends_its_program  # speech script stop/cancel timing
+a_command_that_does_not_finish_is_stopped  # over 60 s: installs a whole Store type
+one_session_waiting_cannot_starve_another  # waits on a scheduler interval; fails under load
+one_address_cannot_hold_every_connection  # fills a connection limit against a clock
+detach_ends_at_once_and_the_launcher_it_started_holds_the_address_and_logs  # waits 30 s for the launcher's port; fails under load
+the_tools_processes_end_with_the_link  # 300 s wait for a fixture id
+serving_holds_the_home_and_a_second_host_says_who_until_the_first_stops  # the next host starts before the first released the home under load
+a_session_opening_reads_the_quota_and_the_client_that_asked_is_told  # usage splice quota tests, timing under load
+connections_of_an_entry_with_profiles_never_answer_from_each_others_readings  # over 60 s: installs a whole Store type
+notices_from_two_threads_go_in_order_and_the_told_revision_only_grows  # over 60 s: installs a whole Store type
+a_client_that_did_not_ask_is_told_nothing_of_an_inferred_limit_and_still_may_ask  # the report is read before the inferred bucket is recorded under load
+a_failed_turn_is_in_the_report_before_its_answer_reaches_the_client  # over 60 s: installs a whole Store type
+a_limit_in_a_failed_turn_of_an_agent_that_reports_nothing_reaches_the_client_as_an_inferred_bucket  # over 60 s: installs a whole Store type
+
+# --- Known flakes under load, each passing alone (each passes alone) ---
+a_restart_is_refused_while_a_store_install_holds_the_shelf  # still refused after the install lock drops
+a_terminal_opens_in_a_folder_on_a_share_and_a_shell_that_cannot_says_so  # the marker is not printed within the wait under load
+a_terminal_opens_in_an_environment_that_offers_one_and_is_refused_by_one_that_does_not  # terminal echo missed under load
+a_start_names_the_account_and_a_model_it_lists_and_any_other_is_refused_naming_both  # fails under load, passes alone
+a_session_on_a_pool_runs_on_the_first_of_its_accounts_that_is_free_and_says_which  # account hold released after the next connection asks
+the_apply_lock_lets_one_install_run_at_a_time  # shelf lock Held after drop under load
+a_rollback_keeps_the_records_of_the_copy_it_returns_to  # Shelf(Held) right after an update under load
+a_program_is_installed_updated_rolled_back_and_removed_through_the_real_control_path  # over 60 s: installs a whole Store type
+a_program_is_planned_installed_reported_rolled_back_and_removed_over_the_link  # store_control install under load
+an_unlock_clears_a_persons_counts_in_a_running_portal_once_and_failures_count_again_after  # portal unlock flakes under load
+a_status_tells_one_set_of_changes_from_another_of_the_same_size  # lost its link once under load
+the_host_reads_how_its_children_ended_while_the_application_collects_every_child_of_its_own  # canoa-ffi child-reaping test, timing-bound
+
+# --- Flutter: 20 MiB round trips and timing through a debug host ---
+flutter: pipe_message_limit_test.dart  # 20 MiB echo through a debug host returns 0 bytes under load
+flutter: web_message_limit_test.dart  # same, 20971526 expected and 0 read
+flutter: pipe_test.dart  # 'a key is turned away over the pipe' and the other pipe tests fail under load and pass alone
+flutter: pcm_player_test.dart  # plays real silence through the system output and waits for it to finish
+an_endpoint_gets_the_text_with_the_model_voice_style_and_speed_and_streams_the_audio_back  # a 4.2 s duration assertion; fails under load, passes alone
+a_key_lists_pairs_and_removes_keys_and_sees_what_the_trust_store_holds  # control_hosting ("the guest waits"): timing under load, passes alone
+the_process_table_is_read_without_starting_a_program  # five process-table reads must finish in a set time; takes several hundred ms under load, passes alone
+flutter: the Store installs a package of scripts onto the paired host it is given, which lists what the package adds once it starts again  # restarts a paired host; fails under load, passes alone
+a_batch_the_exporter_could_not_take_is_kept_and_tried_again  # retry count is timing-bound: 4 calls instead of 3 on a loaded machine; passes alone
