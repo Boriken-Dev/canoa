@@ -81,6 +81,20 @@ pub(super) fn load(args: &ConfigArgs, front: &dyn Front) -> Result<Config, Faile
     Config::load_layers(&layers_of(args, front, true)?).map_err(Failed::usage)
 }
 
+/// The configuration of a command that runs as well on the defaults: no file at all names nothing, as an empty one does.
+pub(super) fn load_or_default(args: &ConfigArgs, front: &dyn Front) -> Result<Config, Failed> {
+    let layers = layers_of(args, front, false)?;
+    match Config::load_layers(&layers) {
+        Err(crate::ConfigError::Read { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            Config::from_str_in("", layers.own.parent().unwrap_or_else(|| Path::new("")))
+                .map_err(Failed::usage)
+        }
+        loaded => loaded.map_err(Failed::usage),
+    }
+}
+
 /// canoa.cfg for `serve`. With `--allow-empty`, no file at all names nothing, as an empty one does: a person who has
 /// written none yet has a host to run all the same. A host for a portal is always run so: the person's own file is the one
 /// their settings are written to, and it does not exist until the first of them.
@@ -748,7 +762,7 @@ pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> 
 
 pub(super) fn options(args: &OptionsArgs, front: &dyn Front) -> Result<(), Failed> {
     let choices = if args.entry {
-        let config = load(&args.config, front)?;
+        let config = load_or_default(&args.config, front)?;
         let mut asking = crate::options::Asking {
             wait: core::time::Duration::from_secs(args.wait),
             any_account: true,

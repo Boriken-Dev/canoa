@@ -100,7 +100,7 @@ fn request_of(command: HistoryCommand) -> Result<(ConfigArgs, &'static str, Valu
 /// `canoa history ...`.
 pub(super) fn history(command: HistoryCommand, front: &dyn Front) -> Result<(), Failed> {
     let (args, method, params) = request_of(command)?;
-    let config = commands::load(&args, front)?;
+    let config = commands::load_or_default(&args, front)?;
     let home = home_of(front)?;
     // The sessions are the host's to change while it runs; a command line that changed them under it would be racing it.
     let _held = home.lock("canoa history").map_err(|error| {

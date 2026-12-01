@@ -168,3 +168,39 @@ fn a_home_a_host_holds_is_left_to_that_host() {
     assert_eq!(failed.status, 1);
     assert!(failed.why.contains("control channel"), "{}", failed.why);
 }
+
+/// A person who has written no canoa.cfg has the defaults: the command names a file that is not there.
+#[test]
+fn a_home_with_no_canoa_cfg_has_the_default_store_and_no_sessions() {
+    let home = dir("nocfg");
+    let config = home.join("canoa.cfg");
+    assert!(!config.exists());
+    let config = config.to_string_lossy().into_owned();
+
+    let stores = run(&home, &config, &["stores"]).expect("stores");
+    assert_eq!(stores["primary"], "sqlite", "{stores}");
+    let sessions = run(&home, &config, &["sessions"]).expect("sessions");
+    assert_eq!(sessions["sessions"], json!([]), "{sessions}");
+}
+
+/// `options --entry` on the defaults: no canoa.cfg has no entries, which is not a missing file.
+#[test]
+fn options_of_an_entry_with_no_canoa_cfg_says_the_entry_is_not_there() {
+    let home = dir("nocfg-options");
+    let config = home.join("canoa.cfg");
+    let front = Printed {
+        home: home.clone(),
+        lines: Mutex::new(Vec::new()),
+    };
+    let cli = Cli::try_parse_from([
+        "canoa",
+        "options",
+        "Claude",
+        "--entry",
+        "--config",
+        &config.to_string_lossy(),
+    ])
+    .expect("parses");
+    let failed = cli::run(cli, &front).expect_err("no such entry");
+    assert!(failed.why.contains("has no entry"), "{}", failed.why);
+}
