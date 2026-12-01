@@ -1,6 +1,6 @@
 # canoa-python
 
-CPython as a Store program: `python_store`, the standalone builds of the python-build-standalone releases (channels `3.11` to `3.14`), each file checked against the `SHA256SUMS` of the newest release and unpacked as `python`.
+CPython as a Store program: `python_store`, the standalone builds of the python-build-standalone releases (channels `3.11` to `3.14`). The Store checks each archive against its published SHA-256 and unpacks it as `python`.
 
 Not published; `canoa-host` depends on it and offers its library from `bundled.rs`.
 

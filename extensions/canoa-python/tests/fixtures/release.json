@@ -1,0 +1,60 @@
+{
+  "tag_name": "20261124",
+  "assets": [
+    {
+      "name": "cpython-3.11.18+20261124-aarch64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 49504558,
+      "digest": "sha256:27ebaf6273019745f29dbaaa318d9e3686cc89dbfe6405c15b4667db40847819"
+    },
+    {
+      "name": "cpython-3.11.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 49288374,
+      "digest": "sha256:ef0764e884b5e123692281b91bf388f8ebfd0afb41d6a212bb4f2779e51abf0e"
+    },
+    {
+      "name": "cpython-3.12.16+20261124-aarch64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 53286223,
+      "digest": "sha256:2e6b3576f96d5b8861e4c265ea6db3d19eb24027bbd6c22f044544989444b20b"
+    },
+    {
+      "name": "cpython-3.12.16+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 68209387,
+      "digest": "sha256:6774c7f49ee21c1723f7ac91961a5bf9f3ee3ae6e4d82ff58bd358958b546461"
+    },
+    {
+      "name": "cpython-3.13.18+20261124-aarch64-pc-windows-msvc-install_only.tar.gz",
+      "size": 45827063,
+      "digest": "sha256:2ade2f9c1b4fcb68dc0e54768ed94777516d7767fbff74e35bf04aaf40536b7a"
+    },
+    {
+      "name": "cpython-3.13.18+20261124-aarch64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 59068476,
+      "digest": "sha256:5f1318c691661c0d65368c4dbc13cde8cb87757252cbc0c2d6fd828a23b8a522"
+    },
+    {
+      "name": "cpython-3.13.18+20261124-x86_64-pc-windows-msvc-install_only.tar.gz",
+      "size": 48600477,
+      "digest": "sha256:9c22438c8f107dc88505394a87a61aab3504d33d1ce4e22eb177381e5e9b244f"
+    },
+    {
+      "name": "cpython-3.13.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 77182202,
+      "digest": "sha256:86ed5fcc8f99d3d85dad7336af68e914d9ce3559dc760dd6cf1f2d06df6601d5"
+    },
+    {
+      "name": "cpython-3.13.18+20261124-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "size": 35634173,
+      "digest": "sha256:b56ceb4fc1d8f0c49b7bd4dc91cd176bad7b86a88b9fc509bae6b10b3ee36692"
+    },
+    {
+      "name": "cpython-3.14.10+20261124-aarch64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 58939713,
+      "digest": "sha256:4a5d38d83b7cab3b1ee53b9fe398ba5bf43d737acca4f7bc06b9deb6ac0e7405"
+    },
+    {
+      "name": "cpython-3.14.10+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "size": 76700449,
+      "digest": "sha256:bfa2f9fe1691f14a98c37e206641058ad7116db117ac924fdcab744987107ad8"
+    }
+  ]
+}

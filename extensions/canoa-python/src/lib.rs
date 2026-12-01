@@ -1,4 +1,4 @@
-//! Python for Canoa: `python_store`, the standalone CPython build the Astral project publishes, checked against `SHA256SUMS`
+//! Python for Canoa: `python_store`, the standalone CPython build Astral publishes, checked against its published SHA-256
 //! and unpacked into the Store's folder. Nothing checks a publisher's signature.
 #![forbid(unsafe_code)]
 #![allow(
@@ -45,7 +45,9 @@ coqui_acp_api::guatiao::local_providers!(
 
 mod source;
 
-pub use source::{CHANNELS, PythonReleases, PythonSettings, SOURCE, catalog_of};
+pub use source::{
+    CHANNELS, PythonReleases, PythonSettings, SOURCE, catalog_from_release, catalog_of,
+};
 
 /// CPython, the standalone build.
 #[derive(Debug, Default, Clone, Copy)]
@@ -138,7 +140,7 @@ impl Recipe for PythonRecipe {
         };
         release.facts.insert("minor".to_owned(), minor);
         release.notices.push(format!(
-            "Python {} is the standalone build the catalog lists, checked against the SHA256SUMS of its release, whose signature is not checked by this store.",
+            "Python {} is the standalone build the catalog lists. The Store checks its published SHA-256. It does not check a publisher signature.",
             release.version
         ));
         if !windows {

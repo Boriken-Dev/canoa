@@ -204,6 +204,8 @@ impl Fixture for NodeFixture {
 struct PythonFixture;
 
 const TAG: &str = "20250101";
+const PYTHON_RELEASE_API: &str =
+    "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest";
 
 impl PythonFixture {
     fn triple() -> &'static str {
@@ -236,11 +238,14 @@ impl PythonFixture {
 
 impl Fixture for PythonFixture {
     fn releases(&self, variant: Variant) -> Option<String> {
-        let sums = self
-            .world(variant)
-            .text_at(&format!("{PYTHON_RELEASES}latest/download/SHA256SUMS"))?;
+        let listing = self.world(variant).text_at(PYTHON_RELEASE_API)?;
+        let listing = serde_json::from_str(&listing).ok()?;
         let origin = PYTHON_RELEASES.trim_end_matches('/');
-        Some(canoa_python::catalog_of(origin, &sums).ok()?.to_json())
+        Some(
+            canoa_python::catalog_from_release(origin, &listing)
+                .ok()?
+                .to_json(),
+        )
     }
 
     fn older(&self) -> String {
@@ -261,7 +266,7 @@ impl Fixture for PythonFixture {
 
     fn world(&self, variant: Variant) -> World {
         let mut world = World::new();
-        let mut sums = String::new();
+        let mut assets = Vec::new();
         for (version, newer) in [("3.13.1", false), ("3.13.2", true)] {
             let (exit, extra, claim_good) = bytes_for(variant, version, newer);
             let bytes = Self::archive(version, exit, extra);
@@ -271,7 +276,11 @@ impl Fixture for PythonFixture {
                 sha256(&bytes)
             };
             let file = Self::file(version);
-            sums.push_str(&format!("{claimed}  {file}\n"));
+            assets.push(serde_json::json!({
+                "name": file,
+                "size": bytes.len(),
+                "digest": format!("sha256:{claimed}"),
+            }));
             world.put(
                 format!(
                     "{PYTHON_RELEASES}download/{TAG}/{}",
@@ -281,8 +290,10 @@ impl Fixture for PythonFixture {
             );
         }
         world.put(
-            format!("{PYTHON_RELEASES}latest/download/SHA256SUMS"),
-            sums.into_bytes(),
+            PYTHON_RELEASE_API,
+            serde_json::json!({"tag_name": TAG, "assets": assets})
+                .to_string()
+                .into_bytes(),
         );
         if variant == Variant::DownloadFails {
             world.fail_big(1024);

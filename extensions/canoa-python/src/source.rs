@@ -1,25 +1,24 @@
-//! Where Python's releases are listed: the standalone CPython builds the Astral project publishes on GitHub, whose newest release
-//! has a `SHA256SUMS` naming every build (`cpython-<version>+<tag>-<triple>-install_only.tar.gz`) with its SHA-256. The catalog
-//! lists each version of it a final release has, and the newest of each minor series is that series' channel.
+//! The standalone CPython builds Astral publishes on GitHub. Each archive needs a published SHA-256, either in the release
+//! listing or in a checksum asset. The newest final version of each minor series is that series' channel.
 
 use alloc::collections::BTreeMap;
 
-use canoa::content::{ContentHost, GenerateRequest, scheme_of};
+use canoa::content::{ContentHost, GenerateRequest, is_component, scheme_of};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
 use canoa::store::feed::{compare_versions, platform_key};
-use canoa::store::recipe::sha256_from_sums;
+use canoa::store::recipe::{github_assets, hex_digest, sha256_from_sums};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
+use serde_json::Value;
 
 /// The catalog generator id.
 pub const SOURCE: &str = "python_releases";
 
-/// Where the builds are listed and served from, without the closing slash.
-#[cfg(test)]
-pub const ORIGIN: &str = "https://github.com/astral-sh/python-build-standalone/releases";
+const REPO: &str = "github-release://astral-sh/python-build-standalone";
+const SUMS: &str = "SHA256SUMS";
 
 /// The minor releases offered as channels, the first being the default.
 pub const CHANNELS: [&str; 4] = ["3.13", "3.14", "3.12", "3.11"];
@@ -43,37 +42,19 @@ pub struct PythonSettings {
     pub origin: Option<String>,
 }
 
-/// A build a line of the digest list names.
-struct Build {
-    version: String,
-    file: String,
-    tag: String,
-}
-
 fn final_version(version: &str) -> bool {
     let parts: Vec<&str> = version.split('.').collect();
     parts.len() == 3 && parts.iter().all(|part| part.parse::<u64>().is_ok())
 }
 
-/// The builds `sums` names for `triple`, by version.
-fn builds(sums: &str, triple: &str) -> Vec<Build> {
-    let suffix = format!("-{triple}-install_only.tar.gz");
-    sums.lines()
-        .filter_map(|line| line.split_whitespace().last())
-        .map(|name| name.trim_start_matches('*'))
-        .filter_map(|file| {
-            let rest = file
-                .strip_prefix("cpython-")?
-                .strip_suffix(suffix.as_str())?;
-            let (version, tag) = rest.split_once('+')?;
-            (tag.bytes().all(|byte| byte.is_ascii_digit()) && !tag.is_empty()).then(|| Build {
-                version: version.to_owned(),
-                file: file.to_owned(),
-                tag: tag.to_owned(),
-            })
-        })
-        .filter(|build| final_version(&build.version))
-        .collect()
+/// The version and build date of a final install-only archive for this platform.
+fn build<'a>(name: &'a str, suffix: &str) -> Option<(&'a str, &'a str)> {
+    let (version, tag) = name
+        .strip_prefix("cpython-")?
+        .strip_suffix(suffix)?
+        .split_once('+')?;
+    (final_version(version) && !tag.is_empty() && tag.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some((version, tag))
 }
 
 /// The catalog of the builds the digest list `sums` of the release folder `origin` names.
@@ -82,33 +63,101 @@ fn builds(sums: &str, triple: &str) -> Vec<Build> {
 ///
 /// `GUATIAO_ERR_UNSUPPORTED` when the list names no final build.
 pub fn catalog_of(origin: &str, sums: &str) -> Result<ReleasesCatalog, ProviderError> {
-    catalog_with(sums, |tag, file| {
-        Ok(format!(
-            "{origin}/download/{tag}/{}",
-            file.replace('+', "%2B")
-        ))
+    let names: Vec<_> = sums
+        .lines()
+        .filter_map(|line| line.split_whitespace().last())
+        .map(|name| name.trim_start_matches('*'))
+        .collect();
+    catalog_with(
+        &names,
+        |tag, name| Ok(download(origin, tag, name)),
+        |name| sha256_from_sums(sums, name),
+    )
+}
+
+/// The catalog of the archives whose SHA-256 is in a GitHub release document.
+///
+/// # Errors
+///
+/// The document has no valid tag or names no final build with a SHA-256.
+pub fn catalog_from_release(
+    origin: &str,
+    listing: &Value,
+) -> Result<ReleasesCatalog, ProviderError> {
+    let tag = release_tag(listing)?;
+    catalog_release(
+        listing,
+        |_, name| Ok(download(origin, tag, name)),
+        |_, _| None,
+    )
+}
+
+fn download(origin: &str, tag: &str, name: &str) -> String {
+    format!("{origin}/download/{tag}/{}", name.replace('+', "%2B"))
+}
+
+fn release_tag(listing: &Value) -> Result<&str, ProviderError> {
+    listing["tag_name"]
+        .as_str()
+        .filter(|tag| is_component(tag))
+        .ok_or_else(|| canoa::status::bad_value("the Python release has no valid tag"))
+}
+
+fn catalog_release(
+    listing: &Value,
+    uri: impl Fn(&str, &str) -> Result<String, ProviderError>,
+    read_checksum: impl Fn(&str, u64) -> Option<String>,
+) -> Result<ReleasesCatalog, ProviderError> {
+    let names: Vec<_> = listing["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|asset| asset["name"].as_str())
+        .collect();
+    let digests: BTreeMap<_, _> = github_assets(listing).into_iter().collect();
+    let mut sums = None;
+    let sums_file = names.contains(&SUMS).then_some(SUMS);
+    catalog_with(&names, uri, |name| {
+        if let Some(digest) = digests.get(name) {
+            return Some(digest.clone());
+        }
+        let sidecar = format!("{name}.sha256");
+        if names.contains(&sidecar.as_str())
+            && let Some(text) = read_checksum(&sidecar, 4 << 10)
+            && let Some(digest) =
+                hex_digest(text.trim(), 64).or_else(|| sha256_from_sums(&text, name))
+        {
+            return Some(digest);
+        }
+        sums.get_or_insert_with(|| sums_file.and_then(|file| read_checksum(file, 4 << 20)))
+            .as_deref()
+            .and_then(|text| sha256_from_sums(text, name))
     })
 }
 
 fn catalog_with(
-    sums: &str,
+    names: &[&str],
     uri: impl Fn(&str, &str) -> Result<String, ProviderError>,
+    mut digest_of: impl FnMut(&str) -> Option<String>,
 ) -> Result<ReleasesCatalog, ProviderError> {
     let mut releases: BTreeMap<String, Release> = BTreeMap::new();
     for (os, arch, triple) in TRIPLES {
-        for build in builds(sums, triple) {
-            let Some(digest) = sha256_from_sums(sums, &build.file) else {
+        let suffix = format!("-{triple}-install_only.tar.gz");
+        for name in names {
+            let Some((version, tag)) = build(name, &suffix) else {
                 continue;
             };
-            let url = uri(&build.tag, &build.file)?;
-            let file = CatalogFile::new(url, build.file.clone()).checked(FileCheck::Sha256(digest));
+            let Some(digest) = digest_of(name) else {
+                continue;
+            };
+            let file = CatalogFile::new(uri(tag, name)?, *name).checked(FileCheck::Sha256(digest));
             releases
-                .entry(build.version.clone())
-                .or_insert_with(|| Release::new(build.version.clone()))
+                .entry(version.to_owned())
+                .or_insert_with(|| Release::new(version))
                 .platforms
                 .insert(
                     platform_key(os, arch),
-                    ReleasePlatform::new(None, vec![ReleasePart::new(file, build.file)]),
+                    ReleasePlatform::new(None, vec![ReleasePart::new(file, *name)]),
                 );
         }
     }
@@ -116,7 +165,7 @@ fn catalog_with(
     releases.sort_by(|a, b| compare_versions(&b.version, &a.version));
     if releases.is_empty() {
         return Err(canoa::status::unsupported(
-            "the digest list names no final build of Python",
+            "the Python release names no final build with a published SHA-256",
         ));
     }
     let mut channels = BTreeMap::new();
@@ -138,7 +187,7 @@ fn generate(
     host: &Object<dyn ContentHost>,
 ) -> Result<String, ProviderError> {
     let source = source.trim_end_matches('/');
-    let (repo, _) = source
+    let (repo, requested_tag) = source
         .rsplit_once('/')
         .filter(|(repo, _)| {
             scheme_of(repo).as_deref() == Some("github-release")
@@ -153,13 +202,31 @@ fn generate(
         .pin
         .as_deref()
         .filter(|pin| !pin.starts_with("sha256:"));
-    let uri = pin.map(|tag| host.child(repo, tag)).transpose()?;
-    let sums = host.open_text(
-        &host.child(uri.as_deref().unwrap_or(source), "SHA256SUMS")?,
-        4 << 20,
-    )?;
-    catalog_with(&sums, |tag, file| host.child(&host.child(repo, tag)?, file))
-        .map(|catalog| catalog.to_json())
+    let pinned = pin.map(|tag| host.child(repo, tag)).transpose()?;
+    let uri = pinned.as_deref().unwrap_or(source);
+    // The release document includes all assets, while a directory listing only returns the first page.
+    let text = host.open_json(uri, 8 << 20)?;
+    let listing: Value = serde_json::from_str(&text)
+        .map_err(|_| canoa::status::bad_value("the Python release is not JSON"))?;
+    let tag = release_tag(&listing)?;
+    let requested_tag = pin.unwrap_or(requested_tag);
+    if requested_tag != "latest" && tag != requested_tag {
+        return Err(canoa::status::bad_value(
+            "the Python release has a different tag",
+        ));
+    }
+    let fixed = host.child(repo, tag)?;
+    // The default repository is in the generator's endpoints. A custom source may only grant access to its own subtree.
+    let checksum_base = if repo == REPO { &fixed } else { uri };
+    catalog_release(
+        &listing,
+        |_, name| host.child(&fixed, name),
+        |name, limit| {
+            let uri = host.child(checksum_base, name).ok()?;
+            host.open_text(&uri, limit).ok()
+        },
+    )
+    .map(|catalog| catalog.to_json())
 }
 
 canoa::catalog_generator!(
