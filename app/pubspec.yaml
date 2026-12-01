@@ -31,7 +31,7 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-aos.git
       path: dart
-      ref: 7a52139a057713a7f74f0cfb0c02627fa6fc7b17
+      ref: 04ef6798d0021d042a220820ae62342f26433e82
   coqui_transport_web:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
