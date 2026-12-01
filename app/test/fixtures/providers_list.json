@@ -148,10 +148,6 @@
             "title": "ChatGPT login"
           },
           {
-            "id": "codex-api-key",
-            "title": "OpenAI API key"
-          },
-          {
             "id": "codex-access-token",
             "title": "Codex access token"
           }
@@ -168,11 +164,6 @@
             "produces": "codex-chatgpt"
           },
           {
-            "id": "api-key",
-            "title": "Use an OpenAI API key",
-            "produces": "codex-api-key"
-          },
-          {
             "id": "access-token",
             "title": "Use an access token",
             "produces": "codex-access-token"
@@ -181,7 +172,6 @@
         "usage": [
           "codex-chatgpt",
           "codex-access-token",
-          "codex-api-key",
           "harness-login"
         ],
         "local": true
