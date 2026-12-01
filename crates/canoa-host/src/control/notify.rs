@@ -176,7 +176,10 @@ pub(crate) fn notifiers(
             let layer = store
                 .and_then(|store| {
                     store
-                        .get(Key::new(["notifications", "notifiers", name.as_str()]))
+                        .get(
+                            Key::new(["notifications", "notifiers", name.as_str()]),
+                            &crate::reach::host(),
+                        )
                         .ok()
                 })
                 .and_then(|held| held.layer);

@@ -84,7 +84,9 @@ fn waiting(answer: &canoa::approver::Answer) -> &str {
 fn a_request_reaches_the_phone_and_the_button_pressed_answers_it() {
     let server = Standin::start();
     let notified = Notified::new(hub(&server), "phone".to_owned());
-    let asked = notified.ask(request("r1")).expect("asked");
+    let asked = notified
+        .ask(request("r1"), &crate::reach::host())
+        .expect("asked");
     let ticket = waiting(&asked).to_owned();
 
     let [published] = server.published().try_into().expect("one notice");
@@ -104,20 +106,22 @@ fn a_request_reaches_the_phone_and_the_button_pressed_answers_it() {
     assert_eq!(labels, ["Allow", "Refuse"]);
 
     let none = notified
-        .wait(Ticket::new(ticket.clone(), 200))
+        .wait(Ticket::new(ticket.clone(), 200), &crate::reach::host())
         .expect("waited");
     assert_eq!(none.step, Step::Waiting, "nobody has pressed anything");
 
     press(&buttons(&server, 0)[0]);
     let answered = notified
-        .wait(Ticket::new(ticket.clone(), 2000))
+        .wait(Ticket::new(ticket.clone(), 2000), &crate::reach::host())
         .expect("waited");
     assert_eq!(
         (answered.step, answered.choice),
         (Step::Answered, Some(Choice::Allow))
     );
     // It was taken once: the ticket is spent and the notice is cleared from the phone.
-    let again = notified.wait(Ticket::new(ticket, 100)).expect("waited");
+    let again = notified
+        .wait(Ticket::new(ticket, 100), &crate::reach::host())
+        .expect("waited");
     assert_eq!(again.step, Step::Abstain);
     assert_eq!(server.deleted().len(), 1);
 }
@@ -126,7 +130,12 @@ fn a_request_reaches_the_phone_and_the_button_pressed_answers_it() {
 fn the_refuse_button_refuses_and_an_answer_with_another_nonce_is_dropped() {
     let server = Standin::start();
     let notified = Notified::new(hub(&server), "phone".to_owned());
-    let ticket = waiting(&notified.ask(request("r2")).expect("asked")).to_owned();
+    let ticket = waiting(
+        &notified
+            .ask(request("r2"), &crate::reach::host())
+            .expect("asked"),
+    )
+    .to_owned();
     let buttons = buttons(&server, 0);
     let topic = buttons[0].0.rsplit('/').next().expect("topic").to_owned();
 
@@ -134,12 +143,14 @@ fn the_refuse_button_refuses_and_an_answer_with_another_nonce_is_dropped() {
     server.answer(&topic, r#"{"action":"allow","nonce":"guess"}"#);
     server.answer(&topic, "allow");
     let none = notified
-        .wait(Ticket::new(ticket.clone(), 200))
+        .wait(Ticket::new(ticket.clone(), 200), &crate::reach::host())
         .expect("waited");
     assert_eq!(none.step, Step::Waiting);
 
     press(&buttons[1]);
-    let answered = notified.wait(Ticket::new(ticket, 2000)).expect("waited");
+    let answered = notified
+        .wait(Ticket::new(ticket, 2000), &crate::reach::host())
+        .expect("waited");
     assert_eq!(answered.choice, Some(Choice::Reject));
 }
 
@@ -147,12 +158,19 @@ fn the_refuse_button_refuses_and_an_answer_with_another_nonce_is_dropped() {
 fn withdrawing_takes_the_notice_from_the_phone_and_forgets_the_request() {
     let server = Standin::start();
     let notified = Notified::new(hub(&server), "phone".to_owned());
-    let ticket = waiting(&notified.ask(request("r3")).expect("asked")).to_owned();
+    let ticket = waiting(
+        &notified
+            .ask(request("r3"), &crate::reach::host())
+            .expect("asked"),
+    )
+    .to_owned();
     notified
-        .withdraw(Ticket::new(ticket.clone(), 0))
+        .withdraw(Ticket::new(ticket.clone(), 0), &crate::reach::host())
         .expect("withdrawn");
     assert_eq!(server.deleted(), [("boat".to_owned(), "msg1".to_owned())]);
-    let gone = notified.wait(Ticket::new(ticket, 100)).expect("waited");
+    let gone = notified
+        .wait(Ticket::new(ticket, 100), &crate::reach::host())
+        .expect("waited");
     assert_eq!(gone.step, Step::Abstain);
 }
 
@@ -162,7 +180,10 @@ fn a_notifier_that_takes_no_answer_or_does_not_exist_cannot_be_asked_through() {
     let hub = hub(&server);
     for name in ["desktop", "nowhere"] {
         let notified = Notified::new(Arc::clone(&hub), name.to_owned());
-        assert!(notified.ask(request("r4")).is_err(), "{name}");
+        assert!(
+            notified.ask(request("r4"), &crate::reach::host()).is_err(),
+            "{name}"
+        );
     }
     assert!(server.published().is_empty());
 }

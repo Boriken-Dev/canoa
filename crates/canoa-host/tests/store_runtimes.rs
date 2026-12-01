@@ -7,6 +7,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -719,6 +720,7 @@ macro_rules! forwarding {
                 q: ProgramQuery,
                 s: Object<dyn ProcessSpawner>,
                 t: Object<dyn InstallTools>,
+                _reach: &dyn HostReach,
             ) -> Result<ProgramReport, ProviderError> {
                 self.0.program(&q, &s, &t)
             }
@@ -726,6 +728,7 @@ macro_rules! forwarding {
                 &self,
                 q: LatestQuery,
                 t: Object<dyn InstallTools>,
+                _reach: &dyn HostReach,
             ) -> Result<LatestReport, ProviderError> {
                 self.0.latest(&q, &t)
             }
@@ -733,6 +736,7 @@ macro_rules! forwarding {
                 &self,
                 r: PlanRequest,
                 t: Object<dyn InstallTools>,
+                _reach: &dyn HostReach,
             ) -> Result<InstallPlan, ProviderError> {
                 self.0.plan(&r, &t)
             }
@@ -742,6 +746,7 @@ macro_rules! forwarding {
                 s: Object<dyn ProcessSpawner>,
                 t: Object<dyn InstallTools>,
                 p: Object<dyn InstallPrompter>,
+                _reach: &dyn HostReach,
             ) -> Result<ApplyOutcome, ProviderError> {
                 self.0.apply(&r, &s, &t, &p)
             }
@@ -866,7 +871,10 @@ fn the_bitwarden_plan_fetches_the_zip_of_this_system_and_checks_the_digest_githu
     );
     let tools = tools_of(&bw, &BitwardenFixture);
     let freebsd = PlanRequest::new(Action::Install, Platform::new("freebsd", "x86_64"));
-    assert!(bw.plan(freebsd, tools).is_err(), "not published for it");
+    assert!(
+        bw.plan(freebsd, tools, &canoa::reach::NoReach).is_err(),
+        "not published for it"
+    );
 }
 
 fn tools_for(store: &dyn ProgramStore, world: World) -> Object<dyn InstallTools> {
@@ -902,7 +910,9 @@ fn plan_of(store: &dyn ProgramStore, fixture: &dyn Fixture, version: Option<&str
     let tools = tools_of(store, fixture);
     let mut request = PlanRequest::new(Action::Install, fixture.platform());
     request.version = version.map(str::to_owned);
-    store.plan(request, tools).expect("a plan")
+    store
+        .plan(request, tools, &canoa::reach::NoReach)
+        .expect("a plan")
 }
 
 #[test]
@@ -945,6 +955,7 @@ fn a_platform_the_store_was_not_measured_on_is_for_the_publishers_release_to_acc
         .plan(
             PlanRequest::new(Action::Install, Platform::new("macos", "aarch64")),
             tools_with(&node, world, Some(macos_releases)),
+            &canoa::reach::NoReach,
         )
         .expect("the publisher lists a build for macOS");
     let [download] = plan.downloads.as_slice() else {
@@ -958,6 +969,7 @@ fn a_platform_the_store_was_not_measured_on_is_for_the_publishers_release_to_acc
     let refused = node.plan(
         PlanRequest::new(Action::Install, Platform::new("freebsd", "x86_64")),
         tools_of(&node, &NodeFixture),
+        &canoa::reach::NoReach,
     );
     assert!(
         refused
@@ -1052,7 +1064,12 @@ fn the_foundry_plan_fetches_the_one_file_of_this_system_and_checks_the_digest_gi
     let tools = tools_for(&foundry, FoundryFixture.world(Variant::Normal));
     let mut request = PlanRequest::new(Action::Install, here());
     request.version = Some("9.9.9".to_owned());
-    assert!(foundry.plan(request, tools).is_err(), "no such release");
+    assert!(
+        foundry
+            .plan(request, tools, &canoa::reach::NoReach)
+            .is_err(),
+        "no such release"
+    );
 }
 
 #[test]
@@ -1070,7 +1087,11 @@ fn the_git_bash_plan_fetches_the_portable_release_of_windows_and_checks_the_dige
         },
     );
     let plan = git
-        .plan(PlanRequest::new(Action::Install, windows.clone()), tools)
+        .plan(
+            PlanRequest::new(Action::Install, windows.clone()),
+            tools,
+            &canoa::reach::NoReach,
+        )
         .expect("a plan");
     assert_eq!(
         plan.version.as_deref(),
@@ -1110,7 +1131,10 @@ fn the_git_bash_plan_fetches_the_portable_release_of_windows_and_checks_the_dige
     let mut older = PlanRequest::new(Action::Install, windows.clone());
     older.version = Some("2.55.0".to_owned());
     assert_eq!(
-        git.plan(older, tools).expect("a plan").version.as_deref(),
+        git.plan(older, tools, &canoa::reach::NoReach)
+            .expect("a plan")
+            .version
+            .as_deref(),
         Some("2.55.0")
     );
     for refused in [
@@ -1119,15 +1143,22 @@ fn the_git_bash_plan_fetches_the_portable_release_of_windows_and_checks_the_dige
     ] {
         let tools = tools_of(&git, &fixture);
         assert!(
-            git.plan(PlanRequest::new(Action::Install, refused), tools)
-                .is_err(),
+            git.plan(
+                PlanRequest::new(Action::Install, refused),
+                tools,
+                &canoa::reach::NoReach
+            )
+            .is_err(),
             "Git Bash is Git for Windows'"
         );
     }
     let tools = tools_of(&git, &fixture);
     let mut unlisted = PlanRequest::new(Action::Install, windows);
     unlisted.version = Some("9.9.9".to_owned());
-    assert!(git.plan(unlisted, tools).is_err(), "no such release");
+    assert!(
+        git.plan(unlisted, tools, &canoa::reach::NoReach).is_err(),
+        "no such release"
+    );
 }
 
 #[test]
@@ -1167,7 +1198,7 @@ fn the_powershell_plan_fetches_the_zip_or_the_archive_of_this_system_and_checks_
     let mut mac = PlanRequest::new(Action::Install, Platform::new("macos", "aarch64"));
     mac.version = None;
     assert!(
-        pwsh.plan(mac, tools).is_err(),
+        pwsh.plan(mac, tools, &canoa::reach::NoReach).is_err(),
         "published here for Windows and Linux"
     );
 }
@@ -1193,6 +1224,7 @@ fn foundry_local_is_offered_for_apple_silicon_as_the_zip_and_for_no_other_mac() 
         .plan(
             PlanRequest::new(Action::Install, Platform::new("macos", "aarch64")),
             tools,
+            &canoa::reach::NoReach,
         )
         .expect("a plan for Apple silicon");
     let [download] = plan.downloads.as_slice() else {
@@ -1208,7 +1240,8 @@ fn foundry_local_is_offered_for_apple_silicon_as_the_zip_and_for_no_other_mac() 
         foundry
             .plan(
                 PlanRequest::new(Action::Install, Platform::new("macos", "x86_64")),
-                tools
+                tools,
+                &canoa::reach::NoReach
             )
             .is_err(),
         "no Intel Mac build is published"
@@ -1221,13 +1254,16 @@ fn a_version_the_publisher_does_not_list_is_refused_and_a_digest_it_lacks_too() 
     let tools = tools_of(&python, &PythonFixture);
     let mut request = PlanRequest::new(Action::Install, here());
     request.version = Some("3.13.99".to_owned());
-    assert!(python.plan(request, tools).is_err());
+    assert!(python.plan(request, tools, &canoa::reach::NoReach).is_err());
 
     let node = Node(Engine::new(NodeRecipe, StoreSettings::default()));
     let tools = tools_of(&node, &NodeFixture);
     let mut request = PlanRequest::new(Action::Install, here());
     request.version = Some("9.9.9".to_owned());
-    assert!(node.plan(request, tools).is_err(), "no digest list for it");
+    assert!(
+        node.plan(request, tools, &canoa::reach::NoReach).is_err(),
+        "no digest list for it"
+    );
 }
 
 #[test]

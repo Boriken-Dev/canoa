@@ -1,3 +1,4 @@
+use canoa::reach::HostReach;
 use data_encoding::BASE64;
 use std::path::{Path, PathBuf};
 
@@ -741,6 +742,7 @@ impl canoa::content::ContentSourceProvider for OpenApiRepository {
     fn open(
         &self,
         request: canoa::content::OpenRequest,
+        _reach: &dyn HostReach,
     ) -> Result<canoa::content::OpenAnswer, coqui_acp_api::guatiao::library::ProviderError> {
         use canoa::content::{Delivery, OpenAnswer, Opened, Stat};
         assert_eq!(
@@ -758,6 +760,7 @@ impl canoa::content::ContentSourceProvider for OpenApiRepository {
     fn stat(
         &self,
         _: canoa::content::Target,
+        _reach: &dyn HostReach,
     ) -> Result<canoa::content::StatAnswer, coqui_acp_api::guatiao::library::ProviderError> {
         panic!("unexpected stat")
     }
@@ -765,6 +768,7 @@ impl canoa::content::ContentSourceProvider for OpenApiRepository {
     fn list(
         &self,
         _: canoa::content::ListRequest,
+        _reach: &dyn HostReach,
     ) -> Result<canoa::content::ListAnswer, coqui_acp_api::guatiao::library::ProviderError> {
         panic!("unexpected list")
     }
@@ -772,6 +776,7 @@ impl canoa::content::ContentSourceProvider for OpenApiRepository {
     fn resolve(
         &self,
         _: canoa::content::Target,
+        _reach: &dyn HostReach,
     ) -> Result<canoa::content::ResolveAnswer, coqui_acp_api::guatiao::library::ProviderError> {
         panic!("unexpected resolve")
     }

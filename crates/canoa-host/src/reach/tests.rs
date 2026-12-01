@@ -519,6 +519,10 @@ fn a_file_handle_used_after_the_call_ended_is_refused() {
 // ---- HTTP ----
 
 /// What the stand-in server saw of one request.
+#[allow(
+    dead_code,
+    reason = "a test reads the headers; the path and the body are kept for what a failure prints"
+)]
 #[derive(Clone, Debug)]
 struct Seen {
     path: String,

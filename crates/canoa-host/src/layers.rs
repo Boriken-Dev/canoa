@@ -251,7 +251,13 @@ impl Layers {
             .iter()
             .filter(|entry| {
                 entry
-                    .with(|layer| layer.open(entry.context.clone(), connection.clone()))
+                    .with(|layer| {
+                        layer.open(
+                            entry.context.clone(),
+                            connection.clone(),
+                            &crate::reach::host(),
+                        )
+                    })
                     .unwrap_or(false)
             })
             .cloned()
@@ -311,7 +317,7 @@ impl Layers {
         let mut call = ControlCall::new(rest, params.to_string());
         call.person = person;
         let reply = entry
-            .with(|layer| layer.control(entry.context.clone(), call))
+            .with(|layer| layer.control(entry.context.clone(), call, &crate::reach::host()))
             .map_err(|why| (Failure::Refused, why))?;
         match (reply.result, reply.refusal) {
             (Some(result), _) => serde_json::from_str(&result)
@@ -563,7 +569,13 @@ impl Open {
         let mut taken = false;
         self.through(
             false,
-            |layer, context| layer.client_raw(context, Frame::new(self.id.clone(), text)),
+            |layer, context| {
+                layer.client_raw(
+                    context,
+                    Frame::new(self.id.clone(), text),
+                    &crate::reach::host(),
+                )
+            },
             |_, was| {
                 taken = was;
                 !was
@@ -602,7 +614,11 @@ impl Open {
             false,
             |layer, context| {
                 let message = current.borrow().clone();
-                layer.client_said(context, Frame::new(self.id.clone(), message))
+                layer.client_said(
+                    context,
+                    Frame::new(self.id.clone(), message),
+                    &crate::reach::host(),
+                )
             },
             |_, next| {
                 *current.borrow_mut() = next;
@@ -619,7 +635,13 @@ impl Open {
         };
         self.through(
             true,
-            |layer, context| layer.agent_said(context, Frame::new(self.id.clone(), text)),
+            |layer, context| {
+                layer.agent_said(
+                    context,
+                    Frame::new(self.id.clone(), text),
+                    &crate::reach::host(),
+                )
+            },
             |_, ()| true,
         );
     }
@@ -632,9 +654,13 @@ impl Open {
             if lock(&self.broken).contains(&entry.info.id) {
                 continue;
             }
-            let Ok(messages) =
-                entry.with(|layer| layer.outbox(entry.context.clone(), self.id.clone()))
-            else {
+            let Ok(messages) = entry.with(|layer| {
+                layer.outbox(
+                    entry.context.clone(),
+                    self.id.clone(),
+                    &crate::reach::host(),
+                )
+            }) else {
                 lock(&self.broken).insert(entry.info.id.clone());
                 continue;
             };
@@ -661,7 +687,13 @@ impl Open {
             return;
         }
         for entry in &self.layers {
-            let _ = entry.with(|layer| layer.close(entry.context.clone(), self.id.clone()));
+            let _ = entry.with(|layer| {
+                layer.close(
+                    entry.context.clone(),
+                    self.id.clone(),
+                    &crate::reach::host(),
+                )
+            });
         }
     }
 }

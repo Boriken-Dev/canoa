@@ -5,6 +5,7 @@
 //! loopback TCP address (`call`) is what any local user could be, and is believed about nothing.
 
 use alloc::sync::Arc;
+use canoa::reach::HostReach;
 use core::net::SocketAddr;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -335,7 +336,7 @@ impl InstanceController for Hosts {
         ))
     }
 
-    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
         let user = request.person.name.as_str();
         if !valid_user(user) {
             return Err(canoa::instance_controller::bad_value("not a user"));
@@ -347,12 +348,12 @@ impl InstanceController for Hosts {
         }))
     }
 
-    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         self.stop_host(&request.name)
             .map_err(|error| refused(&error))
     }
 
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
         if !self.running_hosts().contains(&request.name) {
             return Ok(Status::of(State::Absent));
         }
@@ -368,7 +369,7 @@ impl InstanceController for Hosts {
         Ok(status)
     }
 
-    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
         Ok(self
             .running_hosts()
             .into_iter()
@@ -384,7 +385,11 @@ impl InstanceController for Hosts {
             .collect())
     }
 
-    fn remove_storage(&self, _request: RemoveStorage) -> Result<(), ProviderError> {
+    fn remove_storage(
+        &self,
+        _request: RemoveStorage,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(canoa::instance_controller::unsupported("no storage"))
     }
 }

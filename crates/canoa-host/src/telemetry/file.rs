@@ -8,6 +8,7 @@
     reason = "files and locks are std's"
 )]
 
+use canoa::reach::HostReach;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -180,7 +181,7 @@ impl TelemetryExporter for FileExporter {
         Ok(info)
     }
 
-    fn export(&self, batch: Batch) -> Result<(), ProviderError> {
+    fn export(&self, batch: Batch, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         let folder = self.folder().ok_or_else(|| {
             ExporterError::Bad("there is no folder to write in: name one in `folder`".to_owned())
                 .into_provider()
@@ -211,7 +212,7 @@ impl TelemetryExporter for FileExporter {
         Ok(())
     }
 
-    fn flush(&self) -> Result<(), ProviderError> {
+    fn flush(&self, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         Ok(())
     }
 }

@@ -256,7 +256,7 @@ pub(crate) fn append_table(
 /// Whether the store holds a table at `at`.
 fn holds(store: &dyn ConfigStore, at: &[&str]) -> Result<bool, Failed> {
     let held = store
-        .get(Key::new(at.iter().copied()))
+        .get(Key::new(at.iter().copied()), &crate::reach::host())
         .map_err(|error| Failed::run(error.to_string()))?;
     Ok(held
         .value
@@ -274,7 +274,7 @@ fn set_op(at: &[&str], table: &toml::Table) -> Op {
 /// Makes `ops` in the store, all or none.
 fn apply(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Failed> {
     store
-        .change(Changes::of(ops))
+        .change(Changes::of(ops), &crate::reach::host())
         .map(|_| ())
         .map_err(|error| Failed::usage(error.to_string()))
 }
@@ -399,7 +399,7 @@ pub(crate) fn remove_table(
 pub(crate) fn remove_entry(store: &dyn ConfigStore, name: &str) -> Result<(), Failed> {
     let at = ["host", "agents", name];
     let held = store
-        .get(Key::new(at))
+        .get(Key::new(at), &crate::reach::host())
         .map_err(|error| Failed::run(error.to_string()))?;
     let json = held.value.as_ref().and_then(canoa::config_store::json_of);
     match json {

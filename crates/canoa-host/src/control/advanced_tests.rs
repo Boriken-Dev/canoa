@@ -374,7 +374,9 @@ fn the_page_methods_and_the_advanced_ones_work_over_a_store_that_is_no_file() {
         json!({"path": ["host", "web"], "value": {"office": true}}),
     );
     assert!(advanced["result"].is_object(), "{advanced}");
-    let held = store.get(Key::new(["host", "web", "office"])).expect("get");
+    let held = store
+        .get(Key::new(["host", "web", "office"]), &crate::reach::host())
+        .expect("get");
     assert_eq!(held.value.as_ref().and_then(json_of), Some(json!(true)));
     let listed = ask(&control, &caller, "config/advanced", json!({}));
     assert_eq!(
@@ -391,7 +393,7 @@ fn the_page_methods_and_the_advanced_ones_work_over_a_store_that_is_no_file() {
     assert!(removed["result"].is_object(), "{removed}");
     assert!(
         store
-            .get(Key::new(["sessions"]))
+            .get(Key::new(["sessions"]), &crate::reach::host())
             .expect("get")
             .value
             .is_none()

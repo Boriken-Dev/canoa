@@ -5,6 +5,7 @@
     reason = "tests name what they use from std"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -51,7 +52,8 @@ impl Notifier for Recorder {
         Ok(NotifierInfo::new("recorder", "Recorder"))
     }
 
-    fn send(&self, request: SendRequest) -> Result<Delivery, ProviderError> {
+    fn send(&self, request: SendRequest, reach: &dyn HostReach) -> Result<Delivery, ProviderError> {
+        crate::reach::seen::note("notifier", reach);
         RECORDS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -82,7 +84,11 @@ impl Notifier for Failing {
         Ok(NotifierInfo::new("failing", "Failing"))
     }
 
-    fn send(&self, _request: SendRequest) -> Result<Delivery, ProviderError> {
+    fn send(
+        &self,
+        _request: SendRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Delivery, ProviderError> {
         Err(NotifierError::Rejected("the service said no".to_owned()).into())
     }
 }
@@ -99,7 +105,11 @@ impl Notifier for Alarm {
         Ok(info)
     }
 
-    fn send(&self, request: SendRequest) -> Result<Delivery, ProviderError> {
+    fn send(
+        &self,
+        request: SendRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Delivery, ProviderError> {
         RECORDS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -269,6 +279,8 @@ fn each_event_goes_to_the_notifiers_its_route_names_and_to_none_when_the_list_is
         first.session.as_ref().map(|each| each.id.as_str()),
         Some("s1")
     );
+    // A notice about a session is still the host's to send: the notifier is lent the host's scope.
+    crate::reach::seen::assert_host("notifier");
 }
 
 #[test]

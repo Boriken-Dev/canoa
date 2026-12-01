@@ -166,6 +166,10 @@ impl ServiceHost for HostServices {
         crate::disabled::is_off(kind, id)
     }
 
+    fn reach(&self) -> Box<dyn canoa::reach::HostReach> {
+        Box::new(crate::reach::host())
+    }
+
     fn new_id(&self) -> Result<String, String> {
         crate::accounts::commands::new_id().map_err(|failed| failed.why)
     }
@@ -226,7 +230,7 @@ impl ServiceEntry {
     }
 
     fn offered(&self) -> bool {
-        self.with(|service| service.offered(self.context.clone()))
+        self.with(|service| service.offered(self.context.clone(), &crate::reach::host()))
             .unwrap_or(false)
     }
 }
@@ -363,6 +367,7 @@ impl Services {
                 service.control(
                     entry.context.clone(),
                     ControlCall::new(rest, params.to_string()),
+                    &crate::reach::host(),
                 )
             })
             .map_err(|why| (Failure::Refused, why))?;
@@ -449,7 +454,9 @@ impl Extra for ServiceExtra {
         let _held =
             crate::activity::ledger().hold_for(crate::activity::kind::SERVICE, &entry.info.id);
         let call = ToolCall::new(name, args.to_string());
-        let outcome = match entry.with(|service| service.call(entry.context.clone(), call)) {
+        let outcome = match entry
+            .with(|service| service.call(entry.context.clone(), call, &crate::reach::host()))
+        {
             Ok(outcome) => outcome,
             Err(why) => return error_result(&why),
         };
@@ -472,7 +479,9 @@ impl Extra for ServiceExtra {
             Err(why) => return error_result(&why),
         };
         let resume = Resume::new(name, question.state, answer);
-        match entry.with(|service| service.resume(entry.context.clone(), resume)) {
+        match entry
+            .with(|service| service.resume(entry.context.clone(), resume, &crate::reach::host()))
+        {
             Ok(outcome) => Self::finished(&outcome, access),
             Err(why) => error_result(&why),
         }

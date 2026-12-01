@@ -702,6 +702,7 @@ mod talk {
             &self,
             _query: ModelQuery,
             _spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ModelList, ProviderError> {
             Ok(ModelList::default())
         }
@@ -710,6 +711,7 @@ mod talk {
             &self,
             _request: ModelAct,
             _spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ModelActed, ProviderError> {
             Err(nothing("no action"))
         }
@@ -718,6 +720,7 @@ mod talk {
             &self,
             _request: ModelKeep,
             _spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ModelKept, ProviderError> {
             Err(nothing("no setting"))
         }
@@ -726,6 +729,7 @@ mod talk {
             &self,
             query: ServiceQuery,
             _spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ServiceReport, ProviderError> {
             let mut report = ServiceReport::default();
             if query.models {

@@ -4,6 +4,7 @@
 //! `reject`, and the first rule a request matches answers it. A request no rule matches is abstained from, so it goes on to the next
 //! approver and the window. Its allow is the person's rule and not the person: the host never applies it to a protected place.
 
+use canoa::reach::HostReach;
 use std::path::Path;
 
 use canoa::approver::Ticket;
@@ -133,7 +134,7 @@ impl Approver for Policy {
         Ok(info)
     }
 
-    fn ask(&self, request: Request) -> Result<Answer, ProviderError> {
+    fn ask(&self, request: Request, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         for each in &self.rules {
             // A rule never allows what the host says is protected: the request goes on to the person.
             if request.protected && each.rule.verdict == Verdict::Allow {
@@ -149,11 +150,11 @@ impl Approver for Policy {
         Ok(Answer::abstain("no rule matches"))
     }
 
-    fn wait(&self, _: Ticket) -> Result<Answer, ProviderError> {
+    fn wait(&self, _: Ticket, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         Ok(Answer::abstain("a rule answers at once"))
     }
 
-    fn withdraw(&self, _: Ticket) -> Result<(), ProviderError> {
+    fn withdraw(&self, _: Ticket, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         Ok(())
     }
 }
@@ -205,7 +206,7 @@ mod tests {
     }
 
     fn step(policy: &Policy, request: Request) -> (Step, Option<canoa::approver::Choice>) {
-        let answer = policy.ask(request).expect("answers");
+        let answer = policy.ask(request, &crate::reach::host()).expect("answers");
         (answer.step, answer.choice)
     }
 

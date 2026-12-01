@@ -2,6 +2,7 @@
 //! their environment. What it prints (or a file it writes, `file`, in its folder `cwd`) is the catalog, in the format the Store
 //! type documents. It reads no source.
 
+use canoa::reach::HostReach;
 use std::time::{Duration, Instant};
 
 use canoa::content::{
@@ -102,6 +103,7 @@ impl CatalogGeneratorProvider for CommandGenerator {
         request: GenerateRequest,
         spawner: Object<dyn ProcessSpawner>,
         _host: Object<dyn ContentHost>,
+        _reach: &dyn HostReach,
     ) -> Result<String, ProviderError> {
         let fields: serde_json::Value = serde_json::from_str(&request.fields)
             .map_err(|_| internal("the entry's fields are not a JSON object"))?;

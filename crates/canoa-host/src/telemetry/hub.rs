@@ -190,7 +190,7 @@ impl Lane {
             };
             self.deliver(&batch, count);
         }
-        if let Err(error) = self.exporter.flush() {
+        if let Err(error) = self.exporter.flush(&crate::reach::host()) {
             self.note_failure(&error, false);
         }
         lock(&self.state).finished = true;
@@ -200,7 +200,7 @@ impl Lane {
         let mut pause = self.options.first_pause;
         let mut failing = false;
         loop {
-            match self.exporter.export(batch.clone()) {
+            match self.exporter.export(batch.clone(), &crate::reach::host()) {
                 Ok(()) => {
                     let mut state = lock(&self.state);
                     state.exported += count as u64;

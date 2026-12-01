@@ -1,3 +1,4 @@
+use canoa::reach::HostReach;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -60,6 +61,7 @@ impl CatalogSourceProvider for Standin {
         request: ReadRequest,
         _spawner: Object<dyn ProcessSpawner>,
         _fetch: Object<dyn SourceFetch>,
+        _reach: &dyn HostReach,
     ) -> Result<String, ProviderError> {
         *ASKED
             .lock()
@@ -97,6 +99,7 @@ impl CatalogSourceProvider for Hub {
         request: ReadRequest,
         _spawner: Object<dyn ProcessSpawner>,
         fetch: Object<dyn SourceFetch>,
+        _reach: &dyn HostReach,
     ) -> Result<String, ProviderError> {
         let fields: Value = serde_json::from_str(&request.fields).unwrap_or(Value::Null);
         let url = if fields["reach"] == "elsewhere" {

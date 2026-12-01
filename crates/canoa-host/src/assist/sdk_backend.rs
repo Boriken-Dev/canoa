@@ -128,7 +128,12 @@ impl SdkBackend {
             timeout,
         );
         let request = OpenRequest::new(&self.address, &self.settings);
-        self.with_provider(|provider| provider.open(request, http.into_object()))?
+        // An account's key is the account's: its calls leave by the route the account names.
+        let reach = match &self.key {
+            KeySource::Account { name, .. } => crate::reach::account(name),
+            _ => crate::reach::host(),
+        };
+        self.with_provider(|provider| provider.open(request, http.into_object(), &reach))?
             .map_err(failure)
     }
 }

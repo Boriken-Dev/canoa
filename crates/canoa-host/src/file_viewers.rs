@@ -165,7 +165,7 @@ impl ViewerCatalog {
             .iter()
             .find(|entry| entry.info.id == id)
             .ok_or_else(|| format!("this host has no file viewer {id}"))?;
-        let answer = entry.with(|viewer| viewer.render(request))?;
+        let answer = entry.with(|viewer| viewer.render(request, &crate::reach::host()))?;
         if answer.len() > MAX_RENDER_BYTES {
             return Err(format!(
                 "the viewer {id} answered {} bytes, more than the {MAX_RENDER_BYTES} a host takes",

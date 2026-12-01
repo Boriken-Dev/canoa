@@ -131,7 +131,7 @@ impl Reader {
             };
             if reader.describe().is_ok_and(|info| info.id == self.info.id) {
                 return reader
-                    .open(Table.into_object())
+                    .open(Table.into_object(), &crate::reach::host())
                     .map_err(|error| error.message().to_owned());
             }
         }
@@ -182,7 +182,7 @@ impl Reader {
             }
             if !offer.builds_instances() {
                 return reader
-                    .open(Table.into_object())
+                    .open(Table.into_object(), &crate::reach::host())
                     .map(|reading| Configured {
                         reading,
                         _instance: None,
@@ -204,7 +204,7 @@ impl Reader {
                 ))
                 .map_err(|error| format!("the reader's settings: {error}"))?;
             let reading = instance
-                .open(Table.into_object())
+                .open(Table.into_object(), &crate::reach::host())
                 .map_err(|error| error.message().to_owned())?;
             return Ok(Configured {
                 reading,

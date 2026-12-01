@@ -454,7 +454,12 @@ impl Sources {
             .map_err(|_| format!("{id} is not a catalog_source"))?
             .default_instance()
             .ok_or_else(|| format!("{id} needs settings"))?
-            .read(request, Reach(LocalSpawner::new()).into_object(), fetch)
+            .read(
+                request,
+                Reach(LocalSpawner::new()).into_object(),
+                fetch,
+                &crate::reach::host(),
+            )
             .map_err(|error| error.to_string())
     }
 }

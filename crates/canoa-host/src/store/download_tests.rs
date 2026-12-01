@@ -8,6 +8,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -78,15 +79,23 @@ impl ContentSourceProvider for Vault {
         Ok(info)
     }
 
-    fn stat(&self, _target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, _target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Ok(StatAnswer::found(Stat::file()))
     }
 
-    fn list(&self, _request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        _request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Err(canoa::status::unsupported("nothing to list"))
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let name = request
             .target
             .uri
@@ -146,7 +155,11 @@ impl ContentSourceProvider for Vault {
         }))
     }
 
-    fn resolve(&self, _target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        _target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Err(canoa::status::unsupported("no revisions"))
     }
 }

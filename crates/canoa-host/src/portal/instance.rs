@@ -9,6 +9,7 @@
 //! user's own start or stop: one user's slow host never delays another's.
 
 use alloc::sync::Arc;
+use canoa::reach::HostReach;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::collections::HashMap;
@@ -284,7 +285,7 @@ impl InstanceController for Systemd {
         Ok(info)
     }
 
-    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
         if request.storage != Storage::Persistent {
             return Err(unsupported(
                 "the system controller has no instance store: a person's files are their account's",
@@ -307,14 +308,14 @@ impl InstanceController for Systemd {
         Ok(Started::at(self.link_of(&request.person.name, uid)))
     }
 
-    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         let unit = self
             .unit_of(&request.name)
             .map_err(|error| failed(&error))?;
         self.run("stop", &unit).map_err(|error| failed(&error))
     }
 
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
         let unit = self
             .unit_of(&request.name)
             .map_err(|error| failed(&error))?;
@@ -341,7 +342,7 @@ impl InstanceController for Systemd {
     }
 
     /// The units running now. A unit says only its user's name: the key is `name:NAME` and the slot 0.
-    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
         let users = self.running().map_err(|error| failed(&error))?;
         Ok(users
             .into_iter()
@@ -357,7 +358,11 @@ impl InstanceController for Systemd {
             .collect())
     }
 
-    fn remove_storage(&self, _request: RemoveStorage) -> Result<(), ProviderError> {
+    fn remove_storage(
+        &self,
+        _request: RemoveStorage,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(unsupported(
             "a person's home is their account's: the system controller removes no storage",
         ))

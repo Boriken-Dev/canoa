@@ -106,12 +106,14 @@ impl Section<'_> {
 
     /// What the provider holds, for a section stored with it.
     pub(crate) fn read(&self) -> Result<coqui_acp_api::guatiao::Value, String> {
-        self.entry.with(|section| section.read())
+        self.entry
+            .with(|section| section.read(&crate::reach::host()))
     }
 
     /// Hands `values` to the provider, for a section stored with it.
     pub(crate) fn write(&self, values: coqui_acp_api::guatiao::Value) -> Result<(), String> {
-        self.entry.with(|section| section.write(values))
+        self.entry
+            .with(|section| section.write(values, &crate::reach::host()))
     }
 }
 

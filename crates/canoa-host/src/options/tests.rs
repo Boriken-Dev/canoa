@@ -5,6 +5,7 @@
     reason = "tests name what they use from std"
 )]
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -73,6 +74,7 @@ impl ModelGateway for Stand {
         &self,
         _request: GatewayRequest,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn GatewayLease>, ProviderError> {
         Ok(Listed.into_object())
     }
@@ -150,6 +152,7 @@ impl ModelGateway for PerAccount {
         &self,
         request: GatewayRequest,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn GatewayLease>, ProviderError> {
         Ok(OfItsOwn(request.account).into_object())
     }

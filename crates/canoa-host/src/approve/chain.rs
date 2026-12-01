@@ -128,6 +128,16 @@ pub(crate) struct Chain {
     window_timeout: Option<Duration>,
     /// How long one `wait` is asked to take: at most [`MAX_WAIT_MS`].
     poll: Duration,
+    /// The network the connection's sessions use for the host's own requests, which a reach lent to an approver leaves by.
+    network: Option<Arc<canoa::network::Network>>,
+}
+
+/// The reach an approver is lent for a request: the scope of the session the request is about.
+fn reach_for(
+    request: &Request,
+    network: &Option<Arc<canoa::network::Network>>,
+) -> crate::reach::Reach {
+    crate::reach::session(&request.session.id, None, network.clone())
 }
 
 impl core::fmt::Debug for Chain {
@@ -166,7 +176,14 @@ impl Chain {
             members,
             window_timeout: approvers.window_timeout,
             poll: Duration::from_millis(1000),
+            network: None,
         }
+    }
+
+    /// The same chain, whose approvers are lent a reach that leaves by `network`, the one the connection's sessions use.
+    pub(crate) fn with_network(mut self, network: Option<Arc<canoa::network::Network>>) -> Self {
+        self.network = network;
+        self
     }
 
     /// Whether anything but the window can answer.
@@ -188,13 +205,17 @@ impl Chain {
                 .collect(),
             window_timeout,
             poll,
+            network: None,
         }
     }
 
     /// The first verdict the approvers that answer on the spot give, in order, with its entry's name.
     pub(crate) fn instant(&self, request: &Request, can_allow: bool) -> Option<(String, Choice)> {
         for member in self.members.iter().filter(|member| member.info.instant) {
-            match member.instance.ask(member.view(request)) {
+            match member
+                .instance
+                .ask(member.view(request), &reach_for(request, &self.network))
+            {
                 Ok(answer) if answer.problem().is_none() && answer.step == Step::Answered => {
                     let Some(choice) = answer.choice else {
                         continue;
@@ -272,6 +293,7 @@ impl Chain {
                 settle: Arc::clone(&settle),
                 poll: self.poll,
                 window: presence.window,
+                network: self.network.clone(),
             };
             let spawned = std::thread::Builder::new()
                 .name(format!("approver-{}", member.name))
@@ -342,6 +364,7 @@ struct Worker {
     settle: Settle,
     poll: Duration,
     window: bool,
+    network: Option<Arc<canoa::network::Network>>,
 }
 
 /// How a worker's wait ended.
@@ -372,7 +395,10 @@ impl Worker {
             }
             Ended::None(ticket) => {
                 if let Some(ticket) = ticket
-                    && let Err(error) = self.member.instance.withdraw(Ticket::new(ticket, 0))
+                    && let Err(error) = self.member.instance.withdraw(
+                        Ticket::new(ticket, 0),
+                        &reach_for(&self.request, &self.network),
+                    )
                 {
                     tracing::warn!(
                         approver = name.as_str(),
@@ -396,7 +422,11 @@ impl Worker {
     fn wait_for_answer(&self) -> Ended {
         let name = self.member.name.as_str();
         let view = self.member.view(&self.request);
-        let answer = match self.member.instance.ask(view) {
+        let answer = match self
+            .member
+            .instance
+            .ask(view, &reach_for(&self.request, &self.network))
+        {
             Ok(answer) => answer,
             Err(error) => {
                 tracing::warn!(approver = name, "this approver could not answer: {error}");
@@ -433,11 +463,10 @@ impl Worker {
             let wait_ms = u64::try_from(slice.as_millis())
                 .unwrap_or(MAX_WAIT_MS)
                 .clamp(1, MAX_WAIT_MS);
-            match self
-                .member
-                .instance
-                .wait(Ticket::new(ticket.clone(), wait_ms))
-            {
+            match self.member.instance.wait(
+                Ticket::new(ticket.clone(), wait_ms),
+                &reach_for(&self.request, &self.network),
+            ) {
                 Ok(Answer {
                     step: Step::Answered,
                     choice: Some(choice),

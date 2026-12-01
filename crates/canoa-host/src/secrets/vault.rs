@@ -306,7 +306,7 @@ impl Vault {
         }
         let provider = self.instance(&catalog, settings, entry, depth)?;
         let read = self.unlocking(settings, entry_name, depth, &*provider, |provider| {
-            provider.get(Named::new(name), self.spawner())
+            provider.get(Named::new(name), self.spawner(), &crate::reach::host())
         });
         match read {
             Ok(held) => {
@@ -482,7 +482,11 @@ impl Vault {
                 .instance(&catalog, &settings, &entry, 0)
                 .ok_or("the provider that keeps secrets cannot be reached")?;
             self.unlocking(&settings, &entry_name, 0, &*provider, |provider| {
-                provider.put(Keeping::new(name, value), self.spawner())
+                provider.put(
+                    Keeping::new(name, value),
+                    self.spawner(),
+                    &crate::reach::host(),
+                )
             })
             .map_err(|error| error.message().to_owned())?;
             // What the store holds is read from it from now on, so no copy of an older value stays in memory.
@@ -629,7 +633,7 @@ impl Vault {
         let (settings, provider) = self.provider_of(entry)?;
         let held = self
             .unlocking(&settings, entry, 0, &*provider, |provider| {
-                provider.get(Named::new(name), self.spawner())
+                provider.get(Named::new(name), self.spawner(), &crate::reach::host())
             })
             .map_err(|error| error.message().to_owned())?;
         Ok(held
@@ -648,7 +652,11 @@ impl Vault {
         }
         let (settings, provider) = self.provider_of(entry)?;
         self.unlocking(&settings, entry, 0, &*provider, |provider| {
-            provider.put(Keeping::new(name, value), self.spawner())
+            provider.put(
+                Keeping::new(name, value),
+                self.spawner(),
+                &crate::reach::host(),
+            )
         })
         .map_err(|error| error.message().to_owned())?;
         // What the cache held of that name is not what the provider holds now.
@@ -667,7 +675,7 @@ impl Vault {
         }
         let (settings, provider) = self.provider_of(entry)?;
         self.unlocking(&settings, entry, 0, &*provider, |provider| {
-            provider.forget(Named::new(name), self.spawner())
+            provider.forget(Named::new(name), self.spawner(), &crate::reach::host())
         })
         .map_err(|error| error.message().to_owned())?;
         lock(&self.cache).remove(name);
@@ -716,7 +724,7 @@ impl Vault {
             let Some(provider) = self.instance(&catalog, &settings, entry, 0) else {
                 continue;
             };
-            let Ok(names) = provider.names(self.spawner()) else {
+            let Ok(names) = provider.names(self.spawner(), &crate::reach::host()) else {
                 continue;
             };
             for name in names.names {
@@ -781,7 +789,7 @@ impl Vault {
         };
         let held = self
             .unlocking(&settings, provider, 0, &*instance, |instance| {
-                instance.get(Named::new(name), self.spawner())
+                instance.get(Named::new(name), self.spawner(), &crate::reach::host())
             })
             .map_err(|error| error.message().to_owned())?;
         Ok(match held.value {
@@ -821,7 +829,11 @@ impl Vault {
                 .instance(&catalog, &settings, entry, 0)
                 .ok_or("that provider cannot be reached")?;
             self.unlocking(&settings, provider, 0, &*instance, |instance| {
-                instance.put(Keeping::new(name, text), self.spawner())
+                instance.put(
+                    Keeping::new(name, text),
+                    self.spawner(),
+                    &crate::reach::host(),
+                )
             })
             .map_err(|error| error.message().to_owned())?;
             lock(&self.cache).remove(name);
@@ -858,7 +870,7 @@ impl Vault {
             && let Some(instance) = self.instance(&catalog, &settings, entry, 0)
         {
             instance
-                .forget(Named::new(name), self.spawner())
+                .forget(Named::new(name), self.spawner(), &crate::reach::host())
                 .map_err(|error| error.message().to_owned())?;
             forgot = true;
         }

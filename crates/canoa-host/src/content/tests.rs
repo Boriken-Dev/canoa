@@ -6,6 +6,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -41,13 +42,17 @@ impl ContentSourceProvider for Demo {
         ))
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Ok(StatAnswer::found(
             Stat::file().sized(target.uri.len() as u64),
         ))
     }
 
-    fn list(&self, _request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        _request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Ok(ListAnswer::found(Listing::of(vec![
             ListEntry::new("a.txt", EntryKind::File),
             ListEntry::new("../escape", EntryKind::File),
@@ -55,7 +60,11 @@ impl ContentSourceProvider for Demo {
         ])))
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let name = request
             .target
             .uri
@@ -82,7 +91,11 @@ impl ContentSourceProvider for Demo {
         )))
     }
 
-    fn resolve(&self, target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Ok(ResolveAnswer::found(Resolved::new(
             format!(
                 "{}?ref=abc",
@@ -106,19 +119,31 @@ impl ContentSourceProvider for Rival {
             .serving(SchemeInfo::new("demo", "Rival of demo", "demo://x")))
     }
 
-    fn stat(&self, _target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, _target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Err(canoa::status::unsupported("nothing"))
     }
 
-    fn list(&self, _request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        _request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Err(canoa::status::unsupported("nothing"))
     }
 
-    fn open(&self, _request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        _request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         Err(canoa::status::unsupported("nothing"))
     }
 
-    fn resolve(&self, _target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        _target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Err(canoa::status::unsupported("nothing"))
     }
 }
@@ -140,6 +165,7 @@ impl CatalogGeneratorProvider for OneModel {
         request: GenerateRequest,
         _spawner: Object<dyn ProcessSpawner>,
         host: Object<dyn ContentHost>,
+        _reach: &dyn HostReach,
     ) -> Result<String, ProviderError> {
         let source = request
             .source
@@ -170,6 +196,7 @@ impl CatalogGeneratorProvider for Wanderer {
         _request: GenerateRequest,
         _spawner: Object<dyn ProcessSpawner>,
         host: Object<dyn ContentHost>,
+        _reach: &dyn HostReach,
     ) -> Result<String, ProviderError> {
         host.open_text("demo://elsewhere/x", 1024)
     }

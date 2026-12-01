@@ -7,6 +7,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
@@ -86,11 +87,20 @@ impl SecretProvider for Safe {
         Ok(info)
     }
 
-    fn names(&self, _: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError> {
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
         Err(unsupported("it lists nothing"))
     }
 
-    fn get(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<Held, ProviderError> {
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
         if !is_open(&self.settings.tag) {
             return Err(unavailable("the safe is locked"));
         }
@@ -105,15 +115,29 @@ impl SecretProvider for Safe {
             .map_or_else(Held::none, |value| Held::of(value.clone())))
     }
 
-    fn put(&self, _: Keeping, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn put(
+        &self,
+        _: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(unsupported("it keeps nothing"))
     }
 
-    fn forget(&self, _: Named, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn forget(
+        &self,
+        _: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(unsupported("it keeps nothing"))
     }
 
-    fn lock(&self, _: Object<dyn ProcessSpawner>) -> Result<Lock, ProviderError> {
+    fn lock(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Lock, ProviderError> {
         Ok(if is_open(&self.settings.tag) {
             Lock::unlocked()
         } else {
@@ -125,6 +149,7 @@ impl SecretProvider for Safe {
         &self,
         request: Unlocking,
         _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<(), ProviderError> {
         let given = request
             .secret

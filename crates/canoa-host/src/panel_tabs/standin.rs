@@ -1,6 +1,7 @@
 //! A stand-in extension: a library of its own that offers kinds of tab, as an extension of canoa.cfg would.
 
 use canoa::panel_tab::{PanelTab, Shows, TabInfo, TailRequest};
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 
@@ -19,7 +20,7 @@ impl PanelTab for DevShell {
         Ok(info)
     }
 
-    fn tail(&self, _request: TailRequest) -> Result<String, ProviderError> {
+    fn tail(&self, _request: TailRequest, _reach: &dyn HostReach) -> Result<String, ProviderError> {
         Ok(String::new())
     }
 }
@@ -34,7 +35,8 @@ impl PanelTab for BuildLog {
         Ok(TabInfo::new("buildlog", "Build log", Shows::Log))
     }
 
-    fn tail(&self, request: TailRequest) -> Result<String, ProviderError> {
+    fn tail(&self, request: TailRequest, reach: &dyn HostReach) -> Result<String, ProviderError> {
+        crate::reach::seen::note("panel_tab", reach);
         let lines: Vec<String> = (1..=3).map(|n| format!("step {n}")).collect();
         let from = lines.len().saturating_sub(request.lines as usize);
         Ok(lines[from..]
@@ -57,7 +59,7 @@ impl PanelTab for DocsPage {
         Ok(info)
     }
 
-    fn tail(&self, _request: TailRequest) -> Result<String, ProviderError> {
+    fn tail(&self, _request: TailRequest, _reach: &dyn HostReach) -> Result<String, ProviderError> {
         Ok(String::new())
     }
 }
@@ -72,7 +74,7 @@ impl PanelTab for OutsidePage {
         Ok(TabInfo::page("outside", "Outside", "https://example.com/"))
     }
 
-    fn tail(&self, _request: TailRequest) -> Result<String, ProviderError> {
+    fn tail(&self, _request: TailRequest, _reach: &dyn HostReach) -> Result<String, ProviderError> {
         Ok(String::new())
     }
 }

@@ -160,7 +160,7 @@ impl Config {
             what: error.to_string(),
         };
         let info = store.describe().map_err(unread)?;
-        let snapshot = store.read().map_err(unread)?;
+        let snapshot = store.read(&crate::reach::host()).map_err(unread)?;
         let mut merged = toml::Value::Table(toml::Table::new());
         for layer in &snapshot.layers {
             let document = canoa::config_store::json_of(&layer.document)

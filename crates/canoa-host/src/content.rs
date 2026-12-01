@@ -629,7 +629,10 @@ impl Content {
     /// Why nothing could be said: no provider for the scheme, or the place refused.
     pub(crate) fn stat(&self, uri: &str, person: bool) -> Result<Stat, Refusal> {
         let held = self.route(uri)?;
-        Self::ask(held, |provider| provider.stat(Self::target(uri, person)))?.into_result()
+        Self::ask(held, |provider| {
+            provider.stat(Self::target(uri, person), &crate::reach::host())
+        })?
+        .into_result()
     }
 
     /// The first page of what is under `uri`, at most `max_entries`.
@@ -679,7 +682,10 @@ impl Content {
         let mut request = ListRequest::of(Self::target(uri, person), max_entries);
         request.cursor = cursor;
         request.recursive = recursive;
-        let mut listing = Self::ask(held, |provider| provider.list(request))?.into_result()?;
+        let mut listing = Self::ask(held, |provider| {
+            provider.list(request, &crate::reach::host())
+        })?
+        .into_result()?;
         // A name that is not one path component is not an entry.
         listing
             .entries
@@ -748,7 +754,10 @@ impl Content {
     ) -> Result<(Vec<u8>, Stat), Refusal> {
         let held = self.route(uri)?;
         let opened = Self::ask(held, |provider| {
-            provider.open(OpenRequest::of(Self::target(uri, person), max_bytes))
+            provider.open(
+                OpenRequest::of(Self::target(uri, person), max_bytes),
+                &crate::reach::host(),
+            )
         })?
         .into_result()?;
         let stat = opened.stat;
@@ -786,7 +795,10 @@ impl Content {
         let held = self.serving(uri)?;
         let mut request = OpenRequest::of(Self::target(uri, person), max_bytes);
         request.max_inline = request.max_inline.min(DOWNLOAD_INLINE);
-        let opened = Self::ask(held, |provider| provider.open(request))?.into_result()?;
+        let opened = Self::ask(held, |provider| {
+            provider.open(request, &crate::reach::host())
+        })?
+        .into_result()?;
         let stat = opened.stat;
         let delivery = opened.delivery;
         let body = if let Some(inline) = delivery.inline {
@@ -822,7 +834,10 @@ impl Content {
         let held = self.serving(uri)?;
         let mut request = OpenRequest::of(Self::target(uri, person), length);
         request.range = Some(canoa::content::ByteRange::of(start, length));
-        let opened = Self::ask(held, |provider| provider.open(request))?.into_result()?;
+        let opened = Self::ask(held, |provider| {
+            provider.open(request, &crate::reach::host())
+        })?
+        .into_result()?;
         match opened.delivery.inline {
             Some(inline) if inline.0.len() as u64 <= length => Ok(inline.0),
             Some(_) => Err(too_large(length, uri)),
@@ -864,7 +879,10 @@ impl Content {
     /// As [`stat`](Self::stat), or the scheme has no revisions.
     pub(crate) fn resolve(&self, uri: &str, person: bool) -> Result<Resolved, Refusal> {
         let held = self.route(uri)?;
-        Self::ask(held, |provider| provider.resolve(Self::target(uri, person)))?.into_result()
+        Self::ask(held, |provider| {
+            provider.resolve(Self::target(uri, person), &crate::reach::host())
+        })?
+        .into_result()
     }
 
     /// The catalog `id` makes from the source and endpoints named by the entry or generator.
@@ -920,7 +938,12 @@ impl Content {
         }
         let host = ContentHost::into_object(reading::HostReach::new(self.clone(), places));
         held.with(|generator| {
-            generator.generate(request, Reach(LocalSpawner::new()).into_object(), host)
+            generator.generate(
+                request,
+                Reach(LocalSpawner::new()).into_object(),
+                host,
+                &crate::reach::host(),
+            )
         })?
         .map_err(|error| error.to_string())
     }

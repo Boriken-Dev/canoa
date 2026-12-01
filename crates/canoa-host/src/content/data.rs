@@ -4,6 +4,7 @@ use canoa::content::{
     ContentInfo, ContentSourceProvider, Digest, ListAnswer, ListRequest, OpenAnswer, OpenRequest,
     Opened, Refusal, RefusalKind, ResolveAnswer, SchemeInfo, Stat, StatAnswer, Target,
 };
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
 use sha2::{Digest as _, Sha256};
@@ -70,21 +71,29 @@ impl ContentSourceProvider for DataSource {
         )))
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Ok(match decode(&target.uri) {
             Ok((media, bytes)) => StatAnswer::found(stat_of(media, &bytes)),
             Err(refusal) => StatAnswer::refused(refusal),
         })
     }
 
-    fn list(&self, _request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        _request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Err(failed(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "a data: URI holds one file",
         ))
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let (media, bytes) = match decode(&request.target.uri) {
             Ok(decoded) => decoded,
             Err(refusal) => return Ok(OpenAnswer::refused(refusal)),
@@ -103,7 +112,11 @@ impl ContentSourceProvider for DataSource {
         Ok(OpenAnswer::found(Opened::inline(stat, bytes)))
     }
 
-    fn resolve(&self, _target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        _target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Err(failed(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "a data: URI is already fixed",

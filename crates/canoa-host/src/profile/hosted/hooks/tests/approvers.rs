@@ -1,5 +1,6 @@
 //! A permission request through the approvers the person added: the built-in `policy`, and a stand-in that waits for someone.
 
+use canoa::reach::HostReach;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
@@ -23,16 +24,16 @@ impl Approver for Soon {
         Ok(ApproverInfo::new("Soon", Authority::Person, false))
     }
 
-    fn ask(&self, _: Request) -> Result<Answer, ProviderError> {
+    fn ask(&self, _: Request, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         Ok(Answer::waiting("soon-1"))
     }
 
-    fn wait(&self, wait: Ticket) -> Result<Answer, ProviderError> {
+    fn wait(&self, wait: Ticket, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         std::thread::sleep(Duration::from_millis(wait.wait_ms.min(30)));
         Ok(Answer::allow())
     }
 
-    fn withdraw(&self, _: Ticket) -> Result<(), ProviderError> {
+    fn withdraw(&self, _: Ticket, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         Ok(())
     }
 }
@@ -51,16 +52,16 @@ impl Approver for Never {
         Ok(ApproverInfo::new("Never", Authority::Person, false))
     }
 
-    fn ask(&self, _: Request) -> Result<Answer, ProviderError> {
+    fn ask(&self, _: Request, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         Ok(Answer::waiting("never-1"))
     }
 
-    fn wait(&self, wait: Ticket) -> Result<Answer, ProviderError> {
+    fn wait(&self, wait: Ticket, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         std::thread::sleep(Duration::from_millis(wait.wait_ms.min(20)));
         Ok(Answer::waiting(wait.ticket))
     }
 
-    fn withdraw(&self, _: Ticket) -> Result<(), ProviderError> {
+    fn withdraw(&self, _: Ticket, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         WITHDRAWN.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }

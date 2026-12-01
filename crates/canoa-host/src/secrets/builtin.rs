@@ -7,6 +7,7 @@
     reason = "locks are std's"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
 
@@ -47,22 +48,41 @@ impl SecretProvider for FormProvider {
         Ok(info)
     }
 
-    fn names(&self, _: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError> {
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
         Err(unsupported("a form holds nothing to list"))
     }
 
-    fn get(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<Held, ProviderError> {
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
         check(&request.name)?;
         Ok(Held::none())
     }
 
-    fn put(&self, _: Keeping, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn put(
+        &self,
+        _: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(unsupported(
             "a form keeps nothing: the host keeps it for as long as you chose",
         ))
     }
 
-    fn forget(&self, _: Named, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn forget(
+        &self,
+        _: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(unsupported("a form keeps nothing"))
     }
 }
@@ -227,7 +247,11 @@ impl SecretProvider for SystemSecrets {
         Ok(info)
     }
 
-    fn lock(&self, _: Object<dyn ProcessSpawner>) -> Result<Lock, ProviderError> {
+    fn lock(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Lock, ProviderError> {
         Ok(self.state())
     }
 
@@ -235,6 +259,7 @@ impl SecretProvider for SystemSecrets {
         &self,
         request: Unlocking,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<(), ProviderError> {
         let lock = self.state();
         match lock.state {
@@ -266,7 +291,11 @@ impl SecretProvider for SystemSecrets {
             })
     }
 
-    fn names(&self, _: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError> {
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
         self.ready()?;
         let _one = self.index.lock().unwrap_or_else(PoisonError::into_inner);
         let own = self.names_held()?;
@@ -286,7 +315,12 @@ impl SecretProvider for SystemSecrets {
         Ok(Names::new(own.into_iter().collect()).with_others(others))
     }
 
-    fn get(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<Held, ProviderError> {
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
         self.ready()?;
         check(&request.name)?;
         let key = format!("s:{}", request.name);
@@ -307,7 +341,12 @@ impl SecretProvider for SystemSecrets {
         held.map_err(|_| internal("the stored value is not text"))
     }
 
-    fn put(&self, request: Keeping, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn put(
+        &self,
+        request: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         self.ready()?;
         check(&request.name)?;
         let value = request.value.expose();
@@ -323,7 +362,12 @@ impl SecretProvider for SystemSecrets {
         Ok(())
     }
 
-    fn forget(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn forget(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         self.ready()?;
         check(&request.name)?;
         let _one = self.index.lock().unwrap_or_else(PoisonError::into_inner);
@@ -390,13 +434,22 @@ impl SecretProvider for FileSecrets {
         Ok(info)
     }
 
-    fn names(&self, _: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError> {
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
         Err(unsupported(
             "a sealed file is named by a digest, so it cannot say what it holds",
         ))
     }
 
-    fn get(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<Held, ProviderError> {
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
         check(&request.name)?;
         let Some(mut bytes) = self
             .store()?
@@ -410,7 +463,12 @@ impl SecretProvider for FileSecrets {
         held.map_err(|_| internal("the stored value is not text"))
     }
 
-    fn put(&self, request: Keeping, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn put(
+        &self,
+        request: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         check(&request.name)?;
         let value = request.value.expose();
         self.store()?
@@ -418,7 +476,12 @@ impl SecretProvider for FileSecrets {
             .map_err(|why| failed(&why))
     }
 
-    fn forget(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn forget(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         check(&request.name)?;
         self.store()?
             .remove(&request.name)
@@ -529,10 +592,18 @@ mod tests {
         let provider =
             SystemSecrets::over_with(Box::new(Memory::default()), Box::new(Others::new()));
         provider
-            .put(Keeping::new("deploy", "mine-1"), spawner())
+            .put(
+                Keeping::new("deploy", "mine-1"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .unwrap();
         provider
-            .put(Keeping::new("token", "mine-2"), spawner())
+            .put(
+                Keeping::new("token", "mine-2"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .unwrap();
         provider
     }
@@ -541,7 +612,7 @@ mod tests {
     fn the_system_provider_lists_the_stores_other_entries_apart_from_its_own_and_reads_one_when_asked()
      {
         let provider = with_others();
-        let names = provider.names(spawner()).unwrap();
+        let names = provider.names(spawner(), &crate::reach::host()).unwrap();
         assert_eq!(names.names, ["deploy", "token"], "what Canoa wrote");
         let others: Vec<(&str, Option<&str>)> = names
             .others
@@ -556,7 +627,7 @@ mod tests {
                 ("Binary", Some("device")),
             ]
         );
-        let read = |name: &str| provider.get(Named::new(name), spawner());
+        let read = |name: &str| provider.get(Named::new(name), spawner(), &crate::reach::host());
         assert_eq!(
             read("git:https://example.test")
                 .unwrap()
@@ -574,7 +645,7 @@ mod tests {
     fn a_value_that_is_no_text_is_said_so_and_is_never_shown_as_bytes() {
         let provider = with_others();
         let why = provider
-            .get(Named::new("Binary"), spawner())
+            .get(Named::new("Binary"), spawner(), &crate::reach::host())
             .expect_err("not text");
         assert!(why.message().contains("not text"), "{}", why.message());
         assert!(!why.message().contains("255"));
@@ -591,19 +662,29 @@ mod tests {
     fn a_secret_set_by_the_person_is_canoas_own_even_under_the_name_of_another_programs_entry() {
         let provider = with_others();
         provider
-            .put(Keeping::new("Wifi", "mine-3"), spawner())
+            .put(
+                Keeping::new("Wifi", "mine-3"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .unwrap();
-        let names = provider.names(spawner()).unwrap();
+        let names = provider.names(spawner(), &crate::reach::host()).unwrap();
         assert_eq!(names.names, ["Wifi", "deploy", "token"]);
         assert!(
             names.others.iter().all(|other| other.name != "Wifi"),
             "listed once, as Canoa's"
         );
-        let read = provider.get(Named::new("Wifi"), spawner()).unwrap();
+        let read = provider
+            .get(Named::new("Wifi"), spawner(), &crate::reach::host())
+            .unwrap();
         assert_eq!(read.value.unwrap().expose(), "mine-3");
         // Forgetting it takes Canoa's and leaves the other program's, which is then what the name reads.
-        provider.forget(Named::new("Wifi"), spawner()).unwrap();
-        let read = provider.get(Named::new("Wifi"), spawner()).unwrap();
+        provider
+            .forget(Named::new("Wifi"), spawner(), &crate::reach::host())
+            .unwrap();
+        let read = provider
+            .get(Named::new("Wifi"), spawner(), &crate::reach::host())
+            .unwrap();
         assert_eq!(read.value.unwrap().expose(), "p\u{e4}ss");
     }
 
@@ -611,8 +692,10 @@ mod tests {
     fn forgetting_another_programs_entry_deletes_it_and_a_failing_listing_hides_nothing_of_canoas()
     {
         let provider = with_others();
-        provider.forget(Named::new("Wifi"), spawner()).unwrap();
-        let names = provider.names(spawner()).unwrap();
+        provider
+            .forget(Named::new("Wifi"), spawner(), &crate::reach::host())
+            .unwrap();
+        let names = provider.names(spawner(), &crate::reach::host()).unwrap();
         assert_eq!(names.others.len(), 2);
         assert_eq!(names.names, ["deploy", "token"]);
 
@@ -630,12 +713,16 @@ mod tests {
             }
         }
         let locked = SystemSecrets::over_with(Box::new(Memory::default()), Box::new(Failing));
-        locked.put(Keeping::new("a", "1"), spawner()).unwrap();
-        let names = locked.names(spawner()).unwrap();
+        locked
+            .put(Keeping::new("a", "1"), spawner(), &crate::reach::host())
+            .unwrap();
+        let names = locked.names(spawner(), &crate::reach::host()).unwrap();
         assert_eq!(names.names, ["a"]);
         assert!(names.others.is_empty());
         assert!(
-            locked.get(Named::new("b"), spawner()).is_err(),
+            locked
+                .get(Named::new("b"), spawner(), &crate::reach::host())
+                .is_err(),
             "asked for a name that is not Canoa's, the failure is said"
         );
     }
@@ -645,44 +732,82 @@ mod tests {
         let provider = system();
         assert!(
             provider
-                .get(Named::new("token"), spawner())
+                .get(Named::new("token"), spawner(), &crate::reach::host())
                 .unwrap()
                 .value
                 .is_none()
         );
         provider
-            .put(Keeping::new("token", "tr0ub4dor-value"), spawner())
+            .put(
+                Keeping::new("token", "tr0ub4dor-value"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .unwrap();
-        provider.put(Keeping::new("other", "x"), spawner()).unwrap();
-        let held = provider.get(Named::new("token"), spawner()).unwrap();
+        provider
+            .put(Keeping::new("other", "x"), spawner(), &crate::reach::host())
+            .unwrap();
+        let held = provider
+            .get(Named::new("token"), spawner(), &crate::reach::host())
+            .unwrap();
         assert_eq!(held.value.unwrap().expose(), "tr0ub4dor-value");
         assert_eq!(held.expires_in, None);
-        assert_eq!(provider.names(spawner()).unwrap().names, ["other", "token"]);
-        provider.forget(Named::new("token"), spawner()).unwrap();
+        assert_eq!(
+            provider
+                .names(spawner(), &crate::reach::host())
+                .unwrap()
+                .names,
+            ["other", "token"]
+        );
+        provider
+            .forget(Named::new("token"), spawner(), &crate::reach::host())
+            .unwrap();
         assert!(
             provider
-                .get(Named::new("token"), spawner())
+                .get(Named::new("token"), spawner(), &crate::reach::host())
                 .unwrap()
                 .value
                 .is_none()
         );
-        assert_eq!(provider.names(spawner()).unwrap().names, ["other"]);
+        assert_eq!(
+            provider
+                .names(spawner(), &crate::reach::host())
+                .unwrap()
+                .names,
+            ["other"]
+        );
         // Forgetting what is not there is no error.
-        provider.forget(Named::new("token"), spawner()).unwrap();
+        provider
+            .forget(Named::new("token"), spawner(), &crate::reach::host())
+            .unwrap();
     }
 
     #[test]
     fn a_replaced_secret_is_listed_once_and_a_secret_called_like_the_index_is_only_a_secret() {
         let provider = system();
-        provider.put(Keeping::new("a", "1"), spawner()).unwrap();
-        provider.put(Keeping::new("a", "2"), spawner()).unwrap();
         provider
-            .put(Keeping::new("i:names", "3"), spawner())
+            .put(Keeping::new("a", "1"), spawner(), &crate::reach::host())
             .unwrap();
-        assert_eq!(provider.names(spawner()).unwrap().names, ["a", "i:names"]);
+        provider
+            .put(Keeping::new("a", "2"), spawner(), &crate::reach::host())
+            .unwrap();
+        provider
+            .put(
+                Keeping::new("i:names", "3"),
+                spawner(),
+                &crate::reach::host(),
+            )
+            .unwrap();
         assert_eq!(
             provider
-                .get(Named::new("a"), spawner())
+                .names(spawner(), &crate::reach::host())
+                .unwrap()
+                .names,
+            ["a", "i:names"]
+        );
+        assert_eq!(
+            provider
+                .get(Named::new("a"), spawner(), &crate::reach::host())
                 .unwrap()
                 .value
                 .unwrap()
@@ -694,9 +819,23 @@ mod tests {
     #[test]
     fn a_name_that_is_no_name_is_refused_before_the_store_is_touched() {
         let provider = system();
-        assert!(provider.put(Keeping::new("", "v"), spawner()).is_err());
-        assert!(provider.get(Named::new("a\nb"), spawner()).is_err());
-        assert!(provider.names(spawner()).unwrap().names.is_empty());
+        assert!(
+            provider
+                .put(Keeping::new("", "v"), spawner(), &crate::reach::host())
+                .is_err()
+        );
+        assert!(
+            provider
+                .get(Named::new("a\nb"), spawner(), &crate::reach::host())
+                .is_err()
+        );
+        assert!(
+            provider
+                .names(spawner(), &crate::reach::host())
+                .unwrap()
+                .names
+                .is_empty()
+        );
     }
 
     #[test]
@@ -704,7 +843,11 @@ mod tests {
         let provider = system();
         for number in 0..1200 {
             provider
-                .put(Keeping::new(format!("n{number:04}"), "v"), spawner())
+                .put(
+                    Keeping::new(format!("n{number:04}"), "v"),
+                    spawner(),
+                    &crate::reach::host(),
+                )
                 .unwrap();
         }
         let long_name = "k".repeat(1000);
@@ -713,11 +856,17 @@ mod tests {
             .put(
                 Keeping::new(long_name.clone(), long_value.clone()),
                 spawner(),
+                &crate::reach::host(),
             )
             .unwrap();
-        let names = provider.names(spawner()).unwrap().names;
+        let names = provider
+            .names(spawner(), &crate::reach::host())
+            .unwrap()
+            .names;
         assert_eq!(names.len(), 1201, "the listing is not cut");
-        let held = provider.get(Named::new(long_name), spawner()).unwrap();
+        let held = provider
+            .get(Named::new(long_name), spawner(), &crate::reach::host())
+            .unwrap();
         assert_eq!(
             held.value.as_ref().map(|v| v.expose().len()),
             Some(long_value.len())
@@ -730,13 +879,16 @@ mod tests {
         let info = form.describe().unwrap();
         assert!(info.needs_person && !info.can_store && !info.can_list);
         assert!(
-            form.get(Named::new("x"), spawner())
+            form.get(Named::new("x"), spawner(), &crate::reach::host())
                 .unwrap()
                 .value
                 .is_none()
         );
-        assert!(form.put(Keeping::new("x", "v"), spawner()).is_err());
-        assert!(form.names(spawner()).is_err());
+        assert!(
+            form.put(Keeping::new("x", "v"), spawner(), &crate::reach::host())
+                .is_err()
+        );
+        assert!(form.names(spawner(), &crate::reach::host()).is_err());
     }
 
     /// A host with no operating system store says so in one sentence, and not in the platform's words about a bus.
@@ -749,7 +901,11 @@ mod tests {
             service: Some("in-memory.absent".to_owned()),
         });
         let error = provider
-            .put(Keeping::new("probe", "a-made-up-value"), spawner())
+            .put(
+                Keeping::new("probe", "a-made-up-value"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .expect_err("nothing to keep it in");
         let said = error.message().to_string();
         assert!(
@@ -757,8 +913,12 @@ mod tests {
             "{said}"
         );
         assert!(said.contains("another entry, such as `file`"), "{said}");
-        assert!(provider.get(Named::new("probe"), spawner()).is_err());
-        assert!(provider.names(spawner()).is_err());
+        assert!(
+            provider
+                .get(Named::new("probe"), spawner(), &crate::reach::host())
+                .is_err()
+        );
+        assert!(provider.names(spawner(), &crate::reach::host()).is_err());
     }
 
     /// The provider the host builds from its settings keeps what it is given under the service they name (in memory, as every test but
@@ -769,11 +929,19 @@ mod tests {
             service: Some("in-memory.settings".to_owned()),
         });
         provider
-            .put(Keeping::new("probe", "a-made-up-value"), spawner())
+            .put(
+                Keeping::new("probe", "a-made-up-value"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .unwrap();
-        let held = provider.get(Named::new("probe"), spawner()).unwrap();
+        let held = provider
+            .get(Named::new("probe"), spawner(), &crate::reach::host())
+            .unwrap();
         assert_eq!(held.value.unwrap().expose(), "a-made-up-value");
-        provider.forget(Named::new("probe"), spawner()).unwrap();
+        provider
+            .forget(Named::new("probe"), spawner(), &crate::reach::host())
+            .unwrap();
     }
 
     /// The operating system's real store, under a service of this run's own, emptied when the test ends however it ends.
@@ -786,20 +954,40 @@ mod tests {
         let real = crate::accounts::store::real_store::RealStore::new();
         let provider = SystemSecrets::over(Box::new(real.store()));
         provider
-            .put(Keeping::new("probe", "a-made-up-value"), spawner())
+            .put(
+                Keeping::new("probe", "a-made-up-value"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .expect("the operating system's store holds a value");
-        let held = provider.get(Named::new("probe"), spawner()).unwrap();
+        let held = provider
+            .get(Named::new("probe"), spawner(), &crate::reach::host())
+            .unwrap();
         assert_eq!(held.value.unwrap().expose(), "a-made-up-value");
-        assert_eq!(provider.names(spawner()).unwrap().names, ["probe"]);
-        provider.forget(Named::new("probe"), spawner()).unwrap();
+        assert_eq!(
+            provider
+                .names(spawner(), &crate::reach::host())
+                .unwrap()
+                .names,
+            ["probe"]
+        );
+        provider
+            .forget(Named::new("probe"), spawner(), &crate::reach::host())
+            .unwrap();
         assert!(
             provider
-                .get(Named::new("probe"), spawner())
+                .get(Named::new("probe"), spawner(), &crate::reach::host())
                 .unwrap()
                 .value
                 .is_none()
         );
-        assert!(provider.names(spawner()).unwrap().names.is_empty());
+        assert!(
+            provider
+                .names(spawner(), &crate::reach::host())
+                .unwrap()
+                .names
+                .is_empty()
+        );
         // The index entry the test made is removed with the rest.
         provider.store.remove(INDEX).unwrap();
     }
@@ -873,16 +1061,22 @@ mod tests {
     fn the_system_provider_says_it_can_be_locked_and_reports_each_state_of_its_store() {
         let provider = SystemSecrets::over(Box::new(Shut::new(true)));
         assert!(provider.describe().unwrap().can_lock);
-        let shut = provider.lock(spawner()).unwrap();
+        let shut = provider.lock(spawner(), &crate::reach::host()).unwrap();
         assert_eq!(shut.state, LockState::Locked);
         assert!(shut.takes_secret);
         // A store that is not locked says unlocked, and a host with none says it cannot answer.
-        assert_eq!(system().lock(spawner()).unwrap().state, LockState::Unlocked);
+        assert_eq!(
+            system()
+                .lock(spawner(), &crate::reach::host())
+                .unwrap()
+                .state,
+            LockState::Unlocked
+        );
         let _no_store = crate::accounts::store::naming_os_store(Err("no session bus".to_owned()));
         let absent = SystemSecrets::from(SystemSettings {
             service: Some("in-memory.locks".to_owned()),
         });
-        let lock = absent.lock(spawner()).unwrap();
+        let lock = absent.lock(spawner(), &crate::reach::host()).unwrap();
         assert_eq!(lock.state, LockState::Unavailable);
         assert!(
             lock.why
@@ -894,10 +1088,12 @@ mod tests {
     fn a_locked_store_is_said_locked_in_place_of_a_failure_and_is_never_called() {
         let provider = SystemSecrets::over(Box::new(Shut::new(true)));
         for said in [
-            provider.names(spawner()).map(|_| ()),
-            provider.get(Named::new("a"), spawner()).map(|_| ()),
-            provider.put(Keeping::new("a", "v"), spawner()),
-            provider.forget(Named::new("a"), spawner()),
+            provider.names(spawner(), &crate::reach::host()).map(|_| ()),
+            provider
+                .get(Named::new("a"), spawner(), &crate::reach::host())
+                .map(|_| ()),
+            provider.put(Keeping::new("a", "v"), spawner(), &crate::reach::host()),
+            provider.forget(Named::new("a"), spawner(), &crate::reach::host()),
         ] {
             let said = said.expect_err("locked").message().to_string();
             assert!(said.contains("is locked"), "{said}");
@@ -913,7 +1109,11 @@ mod tests {
      {
         let provider = SystemSecrets::over(Box::new(Shut::new(true)));
         let wrong = provider
-            .unlock(Unlocking::with("not-it-at-all"), spawner())
+            .unlock(
+                Unlocking::with("not-it-at-all"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .expect_err("refused");
         assert_eq!(
             wrong.status,
@@ -925,15 +1125,33 @@ mod tests {
             "{said}"
         );
         assert!(!said.contains("not-it-at-all"), "{said}");
-        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Locked);
-        provider
-            .unlock(Unlocking::with("kx4-not-a-real-password-91cd"), spawner())
-            .unwrap();
-        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Unlocked);
-        provider.put(Keeping::new("a", "v"), spawner()).unwrap();
         assert_eq!(
             provider
-                .get(Named::new("a"), spawner())
+                .lock(spawner(), &crate::reach::host())
+                .unwrap()
+                .state,
+            LockState::Locked
+        );
+        provider
+            .unlock(
+                Unlocking::with("kx4-not-a-real-password-91cd"),
+                spawner(),
+                &crate::reach::host(),
+            )
+            .unwrap();
+        assert_eq!(
+            provider
+                .lock(spawner(), &crate::reach::host())
+                .unwrap()
+                .state,
+            LockState::Unlocked
+        );
+        provider
+            .put(Keeping::new("a", "v"), spawner(), &crate::reach::host())
+            .unwrap();
+        assert_eq!(
+            provider
+                .get(Named::new("a"), spawner(), &crate::reach::host())
                 .unwrap()
                 .value
                 .unwrap()
@@ -941,32 +1159,57 @@ mod tests {
             "v"
         );
         // Unlocking what is open is no error and asks nothing.
-        provider.unlock(Unlocking::without(), spawner()).unwrap();
+        provider
+            .unlock(Unlocking::without(), spawner(), &crate::reach::host())
+            .unwrap();
     }
 
     #[test]
     fn a_store_that_asks_for_its_password_itself_is_given_none_and_refuses_one() {
         let provider = SystemSecrets::over(Box::new(Shut::new(false)));
-        let lock = provider.lock(spawner()).unwrap();
+        let lock = provider.lock(spawner(), &crate::reach::host()).unwrap();
         assert_eq!(lock.state, LockState::Locked);
         assert!(!lock.takes_secret);
         let refused = provider
-            .unlock(Unlocking::with("a-password"), spawner())
+            .unlock(
+                Unlocking::with("a-password"),
+                spawner(),
+                &crate::reach::host(),
+            )
             .expect_err("it takes none from the host");
         assert!(refused.message().to_string().contains("prompt of its own"));
-        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Locked);
-        provider.unlock(Unlocking::without(), spawner()).unwrap();
-        assert_eq!(provider.lock(spawner()).unwrap().state, LockState::Unlocked);
+        assert_eq!(
+            provider
+                .lock(spawner(), &crate::reach::host())
+                .unwrap()
+                .state,
+            LockState::Locked
+        );
+        provider
+            .unlock(Unlocking::without(), spawner(), &crate::reach::host())
+            .unwrap();
+        assert_eq!(
+            provider
+                .lock(spawner(), &crate::reach::host())
+                .unwrap()
+                .state,
+            LockState::Unlocked
+        );
     }
 
     #[test]
     fn a_store_that_cannot_be_locked_has_nothing_to_unlock() {
         let provider = system();
-        provider.unlock(Unlocking::with("x"), spawner()).unwrap();
+        provider
+            .unlock(Unlocking::with("x"), spawner(), &crate::reach::host())
+            .unwrap();
         let files = FileSecrets::from(FileSettings { directory: None });
-        assert_eq!(files.lock(spawner()).unwrap().state, LockState::Unlocked);
+        assert_eq!(
+            files.lock(spawner(), &crate::reach::host()).unwrap().state,
+            LockState::Unlocked
+        );
         let refused = files
-            .unlock(Unlocking::with("x"), spawner())
+            .unlock(Unlocking::with("x"), spawner(), &crate::reach::host())
             .expect_err("it cannot be locked");
         assert_eq!(
             refused.status,

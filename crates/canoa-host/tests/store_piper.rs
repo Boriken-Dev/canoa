@@ -403,6 +403,7 @@ fn the_real_release_installs_and_speaks() {
             VoiceQuery::default(),
             LocalSpawner::new().into_object(),
             no_fetch(),
+            &canoa::reach::NoReach,
         )
         .expect("listed")
         .voices;
@@ -423,7 +424,11 @@ fn the_real_release_installs_and_speaks() {
         let mut request = SayRequest::new(text);
         request.voice = Some(voice.to_owned());
         let utterance = provider
-            .say(request, LocalSpawner::new().into_object())
+            .say(
+                request,
+                LocalSpawner::new().into_object(),
+                &canoa::reach::NoReach,
+            )
             .expect("it speaks");
         let rate = utterance.format().expect("format").rate;
         let (mut total, mut chunk) = (0_usize, vec![0_u8; 8192]);

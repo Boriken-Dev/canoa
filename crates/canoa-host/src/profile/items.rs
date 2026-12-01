@@ -12,6 +12,7 @@
     reason = "the catalog is the host's"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -89,7 +90,7 @@ macro_rules! scalar_item {
                 info.taking::<$values>()
             }
 
-            fn apply(&self, request: ApplyRequest) -> Result<ItemEffect, ProviderError> {
+            fn apply(&self, request: ApplyRequest, _reach: &dyn HostReach) -> Result<ItemEffect, ProviderError> {
                 settings_of($id, &request, $note)
             }
         }
@@ -157,7 +158,11 @@ impl ProfileItem for ContextItem {
         info.taking::<ContextValues>()
     }
 
-    fn apply(&self, request: ApplyRequest) -> Result<ItemEffect, ProviderError> {
+    fn apply(
+        &self,
+        request: ApplyRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ItemEffect, ProviderError> {
         settings_of(
             "context",
             &request,
@@ -220,7 +225,11 @@ impl ProfileItem for AccessItem {
         info.taking::<AccessValues>()
     }
 
-    fn apply(&self, request: ApplyRequest) -> Result<ItemEffect, ProviderError> {
+    fn apply(
+        &self,
+        request: ApplyRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ItemEffect, ProviderError> {
         let values = values_of(&request)?;
         let mut effect = ItemEffect::none();
         for part in ["sandbox", "network", "approvals"] {
@@ -484,7 +493,7 @@ impl ItemCatalog {
             return Outcome::Not("its values cannot be read".to_owned());
         };
         let request = ApplyRequest::new(harness.unwrap_or(""), value);
-        match entry.with(|item| item.apply(request)) {
+        match entry.with(|item| item.apply(request, &crate::reach::host())) {
             Ok(effect) => match effect.problem() {
                 None => Outcome::Done(effect),
                 Some(problem) => Outcome::Not(format!("its provider answered wrongly: {problem}")),

@@ -196,7 +196,7 @@ fn open_one(
     let mut request = OpenRequest::new(settings, home.to_string_lossy());
     request.create = create;
     let opened = provider
-        .open(request)
+        .open(request, &crate::reach::host())
         .map_err(|error| error.message.to_string())?;
     Ok(Db::new(Opened(opened)))
 }

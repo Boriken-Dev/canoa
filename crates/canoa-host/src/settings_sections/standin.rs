@@ -1,5 +1,6 @@
 //! Stand-in extensions: libraries of their own that offer settings sections, as an extension of canoa.cfg would.
 
+use canoa::reach::HostReach;
 use std::sync::Mutex;
 
 use canoa::settings_section::{SectionInfo, SettingsSection, Stored};
@@ -56,13 +57,18 @@ impl SettingsSection for RegionSection {
         info.taking::<RegionValues>()
     }
 
-    fn read(&self) -> Result<coqui_acp_api::guatiao::Value, ProviderError> {
+    fn read(&self, reach: &dyn HostReach) -> Result<coqui_acp_api::guatiao::Value, ProviderError> {
+        crate::reach::seen::note("settings_section", reach);
         Ok(coqui_acp_api::guatiao::Value::from(
             coqui_acp_api::guatiao::Map::new(),
         ))
     }
 
-    fn write(&self, _values: coqui_acp_api::guatiao::Value) -> Result<(), ProviderError> {
+    fn write(
+        &self,
+        _values: coqui_acp_api::guatiao::Value,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Ok(())
     }
 }
@@ -92,7 +98,7 @@ impl SettingsSection for CacheSection {
         info.taking::<CacheValues>()
     }
 
-    fn read(&self) -> Result<coqui_acp_api::guatiao::Value, ProviderError> {
+    fn read(&self, _reach: &dyn HostReach) -> Result<coqui_acp_api::guatiao::Value, ProviderError> {
         let held = CACHE.lock().expect("held").clone();
         if held.is_empty() {
             Ok(coqui_acp_api::guatiao::Value::from(
@@ -105,7 +111,11 @@ impl SettingsSection for CacheSection {
         }
     }
 
-    fn write(&self, values: coqui_acp_api::guatiao::Value) -> Result<(), ProviderError> {
+    fn write(
+        &self,
+        values: coqui_acp_api::guatiao::Value,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         let json: serde_json::Value = guatiao_serde::adapt::from_value(&values).expect("json");
         *CACHE.lock().expect("held") = json.to_string();
         Ok(())

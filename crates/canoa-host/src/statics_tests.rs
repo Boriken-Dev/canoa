@@ -16,6 +16,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ("activity.rs", "static LEDGER:"),
     // Test builds only: the folder a test process's environment is pointed at, made once
     ("test_isolation.rs", "static STATE:"),
+    // The environments and `[host.reach]` limits every reach lent to a provider is made over, set when the host starts to serve
+    ("reach/lend.rs", "static INSTALLED:"),
+    // Test builds only: what the stand-in providers saw of the reach they were lent
+    ("reach/seen.rs", "static SEEN:"),
     // What `[host.disabled]` leaves off, set once when the host starts
     ("disabled.rs", "static CURRENT:"),
     // Config serialization lock across file reads/rewrites

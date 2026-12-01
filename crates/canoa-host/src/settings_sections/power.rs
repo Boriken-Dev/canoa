@@ -1,6 +1,7 @@
 //! The Power group of General: whether the host keeps this computer awake while an agent turn runs. The application draws it from
 //! the form this provider describes, and its value is `[settings.power] keep_awake` in canoa.cfg, which the host reads when it starts.
 
+use canoa::reach::HostReach;
 use canoa::settings_section::{SectionInfo, SettingsSection};
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 use coqui_acp_api::guatiao::{FromValue, Map, Provider, Schema, ToValue, Value};
@@ -30,11 +31,11 @@ impl SettingsSection for PowerSection {
         info.taking::<PowerValues>()
     }
 
-    fn read(&self) -> Result<Value, ProviderError> {
+    fn read(&self, _reach: &dyn HostReach) -> Result<Value, ProviderError> {
         Ok(Value::from(Map::new()))
     }
 
-    fn write(&self, _values: Value) -> Result<(), ProviderError> {
+    fn write(&self, _values: Value, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         Ok(())
     }
 }

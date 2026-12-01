@@ -758,7 +758,7 @@ impl Files {
     pub(crate) fn config_layers(&self) -> Outcome {
         let store = self.store()?;
         let info = store.describe().map_err(store_failed)?;
-        let snapshot = store.read().map_err(store_failed)?;
+        let snapshot = store.read(&crate::reach::host()).map_err(store_failed)?;
         let layers: Vec<Value> = info
             .layers
             .iter()
@@ -833,17 +833,19 @@ impl Files {
             .get("revision")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let done = store.change(changes).map_err(|error| {
-            let status = error.to_string();
-            (
-                if status.contains("changed since") {
-                    super::CHANGED
-                } else {
-                    super::REFUSED
-                },
-                status,
-            )
-        })?;
+        let done = store
+            .change(changes, &crate::reach::host())
+            .map_err(|error| {
+                let status = error.to_string();
+                (
+                    if status.contains("changed since") {
+                        super::CHANGED
+                    } else {
+                        super::REFUSED
+                    },
+                    status,
+                )
+            })?;
         Ok(json!({"revision": done.revision, "restart": true}))
     }
 
@@ -853,7 +855,7 @@ impl Files {
         let store = self.store()?;
         let info = store.describe().map_err(store_failed)?;
         let own = info.writable().unwrap_or_default().to_owned();
-        let snapshot = store.read().map_err(store_failed)?;
+        let snapshot = store.read(&crate::reach::host()).map_err(store_failed)?;
         let layer_label = |id: &str| {
             info.layers
                 .iter()
@@ -994,17 +996,19 @@ impl Files {
             .get("revision")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let done = store.change(changes).map_err(|error| {
-            let status = error.to_string();
-            (
-                if status.contains("changed since") {
-                    super::CHANGED
-                } else {
-                    super::REFUSED
-                },
-                status,
-            )
-        })?;
+        let done = store
+            .change(changes, &crate::reach::host())
+            .map_err(|error| {
+                let status = error.to_string();
+                (
+                    if status.contains("changed since") {
+                        super::CHANGED
+                    } else {
+                        super::REFUSED
+                    },
+                    status,
+                )
+            })?;
         Ok(json!({"path": path, "revision": done.revision, "restart": true}))
     }
 }

@@ -6,6 +6,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -58,11 +59,21 @@ impl SecretProvider for Manager {
         Ok(info)
     }
 
-    fn names(&self, _: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError> {
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
         Err(unsupported("it lists nothing here"))
     }
 
-    fn get(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<Held, ProviderError> {
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
+        crate::reach::seen::note("secret_provider", reach);
         lock(&CALLS).push(self.settings.tag.clone());
         if self.settings.unlock.is_some() && self.settings.unlock != self.settings.key {
             return Err(unavailable("the manager is locked"));
@@ -85,11 +96,21 @@ impl SecretProvider for Manager {
         })
     }
 
-    fn put(&self, _: Keeping, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn put(
+        &self,
+        _: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(unsupported("it keeps nothing"))
     }
 
-    fn forget(&self, _: Named, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn forget(
+        &self,
+        _: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Err(unsupported("it keeps nothing"))
     }
 }
@@ -122,7 +143,11 @@ impl SecretProvider for Keeper {
         Ok(info)
     }
 
-    fn names(&self, _: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError> {
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
         let mut names: Vec<String> = lock(&KEPT)
             .iter()
             .filter(|(tag, _, _)| *tag == self.tag)
@@ -132,7 +157,12 @@ impl SecretProvider for Keeper {
         Ok(Names::new(names))
     }
 
-    fn get(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<Held, ProviderError> {
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
         lock(&CALLS).push(self.tag.clone());
         Ok(lock(&KEPT)
             .iter()
@@ -140,7 +170,12 @@ impl SecretProvider for Keeper {
             .map_or_else(Held::none, |(_, _, value)| Held::of(value.clone())))
     }
 
-    fn put(&self, request: Keeping, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn put(
+        &self,
+        request: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         let mut kept = lock(&KEPT);
         kept.retain(|(tag, name, _)| !(*tag == self.tag && *name == request.name));
         kept.push((
@@ -151,7 +186,12 @@ impl SecretProvider for Keeper {
         Ok(())
     }
 
-    fn forget(&self, request: Named, _: Object<dyn ProcessSpawner>) -> Result<(), ProviderError> {
+    fn forget(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         lock(&KEPT).retain(|(tag, name, _)| !(*tag == self.tag && *name == request.name));
         Ok(())
     }
@@ -287,6 +327,8 @@ fn a_provider_gives_a_value_and_the_answer_is_kept_as_its_entry_says() {
     let row = &rig.vault.rows()[0];
     assert_eq!(row.provider, "mgr");
     assert_eq!(row.expires_in, None);
+    // A secret is the host's to read: the provider is lent the host's scope.
+    crate::reach::seen::assert_host("secret_provider");
 }
 
 #[test]

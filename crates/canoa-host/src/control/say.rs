@@ -725,7 +725,7 @@ impl Say {
         let mut query = VoiceQuery::default();
         query.language = language.map(str::to_owned);
         let list = provider
-            .voices(query, Self::spawner(), fetch)
+            .voices(query, Self::spawner(), fetch, &crate::reach::host())
             .map_err(|error| error.to_string())?;
         let answer = json_of(&list).map_err(|(_, why)| why)?;
         self.kept
@@ -795,7 +795,7 @@ impl Say {
         };
         end_all(stale);
         let utterance = provider
-            .say(request, Self::spawner())
+            .say(request, Self::spawner(), &crate::reach::host())
             .map_err(|error| (REFUSED, error.to_string()))?;
         let format = utterance
             .format()

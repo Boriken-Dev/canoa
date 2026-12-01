@@ -479,7 +479,11 @@ fn the_grok_store_passes_every_check_and_says_its_download_is_not_verified() {
         .releases_from(fixture.releases(Variant::Normal).map(reader))
         .into_object();
     let plan = store
-        .plan(PlanRequest::new(Action::Install, host()), tools)
+        .plan(
+            PlanRequest::new(Action::Install, host()),
+            tools,
+            &canoa::reach::NoReach,
+        )
         .expect("plan");
     assert!(
         plan.notices.iter().any(|n| n.starts_with("Not verified")),
@@ -578,7 +582,9 @@ fn the_agy_store_passes_every_check_and_refuses_a_version_the_publisher_no_longe
         .into_object();
     let mut request = PlanRequest::new(Action::Install, host());
     request.version = Some("1.0.0".to_owned());
-    let error = store.plan(request, tools).expect_err("pinned");
+    let error = store
+        .plan(request, tools, &canoa::reach::NoReach)
+        .expect_err("pinned");
     assert_eq!(error.status, Status::GUATIAO_ERR_UNSUPPORTED);
     assert!(
         error.message().contains("lists the release 1.0.0"),
@@ -832,7 +838,11 @@ fn the_opencode_store_plans_the_archive_and_digest_the_release_lists_for_each_pl
     for platform in info.platforms.clone() {
         let (name, _) = OpenCodeFixture::asset(&platform);
         let plan = store
-            .plan(PlanRequest::new(Action::Install, platform.clone()), tools())
+            .plan(
+                PlanRequest::new(Action::Install, platform.clone()),
+                tools(),
+                &canoa::reach::NoReach,
+            )
             .unwrap_or_else(|error| panic!("{platform:?}: {}", error.message()));
         assert_eq!(plan.version.as_deref(), Some("2.0.0"), "{platform:?}");
         let [download] = plan.downloads.as_slice() else {
@@ -859,12 +869,16 @@ fn the_opencode_store_plans_the_archive_and_digest_the_release_lists_for_each_pl
     // A version a person names is read from its own tag.
     let mut request = PlanRequest::new(Action::Install, host());
     request.version = Some("1.0.0".to_owned());
-    let plan = store.plan(request, tools()).expect("a named version");
+    let plan = store
+        .plan(request, tools(), &canoa::reach::NoReach)
+        .expect("a named version");
     assert_eq!(plan.version.as_deref(), Some("1.0.0"));
     // A release that lists no archive for the platform is refused with the reason.
     let mut request = PlanRequest::new(Action::Install, Platform::new("freebsd", "x86_64"));
     request.version = None;
-    let error = store.plan(request, tools()).expect_err("unsupported");
+    let error = store
+        .plan(request, tools(), &canoa::reach::NoReach)
+        .expect_err("unsupported");
     assert_eq!(error.status, Status::GUATIAO_ERR_UNSUPPORTED);
 }
 
@@ -909,22 +923,25 @@ impl<S: ProgramStore + DefaultInstance> ProgramStore for Direct<S> {
         q: canoa::store::ProgramQuery,
         s: coqui_acp_api::guatiao::library::Object<dyn coqui_acp_api::ProcessSpawner>,
         t: coqui_acp_api::guatiao::library::Object<dyn canoa::store::InstallTools>,
+        reach: &dyn canoa::reach::HostReach,
     ) -> Result<canoa::store::ProgramReport, coqui_acp_api::guatiao::library::ProviderError> {
-        self.0.program(q, s, t)
+        self.0.program(q, s, t, reach)
     }
     fn latest(
         &self,
         q: canoa::store::LatestQuery,
         t: coqui_acp_api::guatiao::library::Object<dyn canoa::store::InstallTools>,
+        reach: &dyn canoa::reach::HostReach,
     ) -> Result<canoa::store::LatestReport, coqui_acp_api::guatiao::library::ProviderError> {
-        self.0.latest(q, t)
+        self.0.latest(q, t, reach)
     }
     fn plan(
         &self,
         r: PlanRequest,
         t: coqui_acp_api::guatiao::library::Object<dyn canoa::store::InstallTools>,
+        reach: &dyn canoa::reach::HostReach,
     ) -> Result<canoa::store::InstallPlan, coqui_acp_api::guatiao::library::ProviderError> {
-        self.0.plan(r, t)
+        self.0.plan(r, t, reach)
     }
     fn apply(
         &self,
@@ -932,7 +949,8 @@ impl<S: ProgramStore + DefaultInstance> ProgramStore for Direct<S> {
         s: coqui_acp_api::guatiao::library::Object<dyn coqui_acp_api::ProcessSpawner>,
         t: coqui_acp_api::guatiao::library::Object<dyn canoa::store::InstallTools>,
         p: coqui_acp_api::guatiao::library::Object<dyn canoa::store::InstallPrompter>,
+        reach: &dyn canoa::reach::HostReach,
     ) -> Result<canoa::store::ApplyOutcome, coqui_acp_api::guatiao::library::ProviderError> {
-        self.0.apply(r, s, t, p)
+        self.0.apply(r, s, t, p, reach)
     }
 }

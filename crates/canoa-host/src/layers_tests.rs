@@ -8,6 +8,7 @@
     reason = "tests name what they use from std"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -95,16 +96,31 @@ macro_rules! probe {
                 Ok(info)
             }
 
-            fn open(&self, _: Context, _: Connection) -> Result<bool, ProviderError> {
+            fn open(
+                &self,
+                _: Context,
+                _: Connection,
+                _reach: &dyn HostReach,
+            ) -> Result<bool, ProviderError> {
                 Ok(true)
             }
 
-            fn client_raw(&self, _: Context, frame: Frame) -> Result<bool, ProviderError> {
+            fn client_raw(
+                &self,
+                _: Context,
+                frame: Frame,
+                _reach: &dyn HostReach,
+            ) -> Result<bool, ProviderError> {
                 note($id, &frame.connection, format!("raw:{}", frame.message));
                 Ok(frame.message.contains(concat!("\"", $prefix)))
             }
 
-            fn client_said(&self, _: Context, frame: Frame) -> Result<String, ProviderError> {
+            fn client_said(
+                &self,
+                _: Context,
+                frame: Frame,
+                _reach: &dyn HostReach,
+            ) -> Result<String, ProviderError> {
                 if $fails {
                     return Err(canoa::status::internal("a failing layer"));
                 }
@@ -112,12 +128,22 @@ macro_rules! probe {
                 Ok(frame.message.replace("hello", concat!("hello-", $id)))
             }
 
-            fn agent_said(&self, _: Context, frame: Frame) -> Result<(), ProviderError> {
+            fn agent_said(
+                &self,
+                _: Context,
+                frame: Frame,
+                _reach: &dyn HostReach,
+            ) -> Result<(), ProviderError> {
                 note($id, &frame.connection, format!("agent:{}", frame.message));
                 Ok(())
             }
 
-            fn outbox(&self, _: Context, connection: String) -> Result<Vec<String>, ProviderError> {
+            fn outbox(
+                &self,
+                _: Context,
+                connection: String,
+                _reach: &dyn HostReach,
+            ) -> Result<Vec<String>, ProviderError> {
                 Ok(probes(|probes| {
                     probes
                         .out
@@ -126,12 +152,22 @@ macro_rules! probe {
                 }))
             }
 
-            fn close(&self, _: Context, connection: String) -> Result<(), ProviderError> {
+            fn close(
+                &self,
+                _: Context,
+                connection: String,
+                _reach: &dyn HostReach,
+            ) -> Result<(), ProviderError> {
                 note($id, &connection, "close".to_owned());
                 Ok(())
             }
 
-            fn control(&self, _: Context, _: ControlCall) -> Result<ControlReply, ProviderError> {
+            fn control(
+                &self,
+                _: Context,
+                _: ControlCall,
+                _reach: &dyn HostReach,
+            ) -> Result<ControlReply, ProviderError> {
                 Ok(ControlReply::ok("{}"))
             }
         }

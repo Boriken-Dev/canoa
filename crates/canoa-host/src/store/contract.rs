@@ -533,9 +533,12 @@ impl Runner<'_> {
         let log = spawner.log();
         let mut query = ProgramQuery::default();
         query.environment = Secret::new(env.clone());
-        let report = self
-            .store
-            .program(query, spawner.into_object(), tools().into_object());
+        let report = self.store.program(
+            query,
+            spawner.into_object(),
+            tools().into_object(),
+            &crate::reach::host(),
+        );
         match report {
             Ok(report) if report.copies.is_empty() => {}
             Ok(report) => self.fail(
@@ -560,6 +563,7 @@ impl Runner<'_> {
         let result = self.store.latest(
             LatestQuery::default(),
             self.tools(transport.clone(), Variant::Normal).into_object(),
+            &crate::reach::host(),
         );
         match result {
             Ok(report) if report.known && report.version.is_some() => {}
@@ -598,6 +602,7 @@ impl Runner<'_> {
             self.tools(transport, Variant::Normal)
                 .releases_from(unreachable)
                 .into_object(),
+            &crate::reach::host(),
         ) && report.known
         {
             self.fail(
@@ -627,8 +632,11 @@ impl Runner<'_> {
         let mut request = PlanRequest::new(action, self.fixture.platform());
         request.version = version;
         request.managed = managed;
-        self.store
-            .plan(request, self.tools(transport, variant).into_object())
+        self.store.plan(
+            request,
+            self.tools(transport, variant).into_object(),
+            &crate::reach::host(),
+        )
     }
 
     fn plan(&mut self) {
@@ -723,6 +731,7 @@ impl Runner<'_> {
             spawner.into_object(),
             tools.into_object(),
             ArcPrompter(Arc::clone(&prompter)).into_object(),
+            &crate::reach::host(),
         );
         let elapsed = started.elapsed();
         let after = Footprint::take(&watch);
@@ -837,6 +846,7 @@ impl Runner<'_> {
             query,
             LocalSpawner::new().into_object(),
             tools.into_object(),
+            &crate::reach::host(),
         ) {
             Ok(report) => {
                 let first = report.copies.first();
@@ -866,6 +876,7 @@ impl Runner<'_> {
             match self.store.plan(
                 request,
                 self.tools(transport, Variant::Normal).into_object(),
+                &crate::reach::host(),
             ) {
                 Ok(plan) if plan.changes.is_empty() => {}
                 Ok(_) => self.fail(
@@ -1032,6 +1043,7 @@ impl Runner<'_> {
                 spawner.into_object(),
                 tools.into_object(),
                 SuitePrompter::default().into_object(),
+                &crate::reach::host(),
             );
             // A store that writes where it should not does so here too: put it back as the measured applies do.
             let after = Footprint::take(&watch);

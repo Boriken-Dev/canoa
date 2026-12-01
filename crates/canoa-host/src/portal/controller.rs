@@ -2,6 +2,7 @@
 //! portal carries (`system`) and the library `[instances] library` loads, given the settings of `[instances.settings]`.
 
 use alloc::sync::Arc;
+use canoa::reach::HostReach;
 use std::path::Path;
 
 use canoa::instance_controller::{
@@ -31,23 +32,27 @@ impl InstanceController for Loaded {
         self.controller.describe()
     }
 
-    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
         self.controller.start(request)
     }
 
-    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         self.controller.stop(request)
     }
 
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
         self.controller.status(request)
     }
 
-    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
         self.controller.list()
     }
 
-    fn remove_storage(&self, request: RemoveStorage) -> Result<(), ProviderError> {
+    fn remove_storage(
+        &self,
+        request: RemoveStorage,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         self.controller.remove_storage(request)
     }
 }

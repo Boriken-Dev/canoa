@@ -34,7 +34,9 @@ use crate::config::Config;
 pub(crate) fn watching(store: Arc<dyn ConfigStore>, home: Option<PathBuf>) -> hub::Source {
     let cached: Mutex<Option<(String, Arc<Directory>)>> = Mutex::new(None);
     Box::new(move || {
-        let revision = store.revision().map_err(|error| error.to_string())?;
+        let revision = store
+            .revision(&crate::reach::host())
+            .map_err(|error| error.to_string())?;
         let mut held = cached.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((seen, directory)) = held.as_ref()
             && *seen == revision

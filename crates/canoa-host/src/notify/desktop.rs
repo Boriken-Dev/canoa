@@ -6,6 +6,7 @@
     reason = "the links are the host's"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -116,7 +117,11 @@ impl Notifier for Desktop {
     }
 
     /// The host that owns the windows delivers to them itself (see [`push`]); asked by anything else, there is no window to tell.
-    fn send(&self, _request: SendRequest) -> Result<Delivery, ProviderError> {
+    fn send(
+        &self,
+        _request: SendRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Delivery, ProviderError> {
         Err(NotifierError::Unavailable("no window is open".to_owned()).into())
     }
 }

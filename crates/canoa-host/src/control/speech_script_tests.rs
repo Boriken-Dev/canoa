@@ -68,7 +68,7 @@ fn open_with(
     request: OpenRequest,
 ) -> Object<dyn SpeechSession> {
     provider
-        .open(request, spawner())
+        .open(request, spawner(), &crate::reach::host())
         .expect("the recording opens")
 }
 
@@ -200,12 +200,16 @@ fn a_command_that_cannot_start_is_refused_at_open() {
     let request = OpenRequest::new(AudioFormat::pcm(16_000));
     let provider = built(&json!({"program": "a-program-that-is-not-here"})).expect("a provider");
     let error = provider
-        .open(request.clone(), spawner())
+        .open(request.clone(), spawner(), &crate::reach::host())
         .err()
         .expect("refused");
     assert!(error.message.to_string().contains("could not start"));
     let blank = built(&json!({"program": " "})).expect("a provider");
-    assert!(blank.open(request, spawner()).is_err());
+    assert!(
+        blank
+            .open(request, spawner(), &crate::reach::host())
+            .is_err()
+    );
 }
 
 #[test]
@@ -346,7 +350,7 @@ fn a_command_s_text_that_is_not_ascii_is_read_whole() {
 fn a_command_refuses_a_format_it_does_not_read_and_says_which_it_does() {
     let request = OpenRequest::new(AudioFormat::new(OPUS, 48_000));
     let error = command(&["fixed"])
-        .open(request, spawner())
+        .open(request, spawner(), &crate::reach::host())
         .err()
         .expect("refused");
     assert_eq!(error.status, Status::GUATIAO_ERR_UNSUPPORTED);

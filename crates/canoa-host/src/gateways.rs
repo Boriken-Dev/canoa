@@ -283,14 +283,17 @@ impl Gateways {
             .map(|home| home.to_string_lossy().into_owned());
         request.helper = self.helper_line();
         let spawner: Object<dyn ProcessSpawner> = LocalSpawner::new().into_object();
-        let object = offer.gateway.open(request, spawner).map_err(|error| {
-            let why = error.message();
-            if why.is_empty() {
-                "the gateway could not be started".to_owned()
-            } else {
-                why.to_owned()
-            }
-        })?;
+        let object = offer
+            .gateway
+            .open(request, spawner, &crate::reach::account(&grant.id))
+            .map_err(|error| {
+                let why = error.message();
+                if why.is_empty() {
+                    "the gateway could not be started".to_owned()
+                } else {
+                    why.to_owned()
+                }
+            })?;
         let (address, bearer) = object
             .address()
             .and_then(|address| Ok((address, object.bearer()?)))

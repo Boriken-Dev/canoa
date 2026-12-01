@@ -10,6 +10,7 @@
 )]
 
 use canoa::brand::CONFIG_FILE;
+use canoa::reach::HostReach;
 use std::path::{Path, PathBuf};
 
 use canoa::config_store::{
@@ -190,7 +191,7 @@ impl ConfigStore for FileStore {
         Ok(info)
     }
 
-    fn read(&self) -> Result<Snapshot, ProviderError> {
+    fn read(&self, _reach: &dyn HostReach) -> Result<Snapshot, ProviderError> {
         let mut layers = Vec::new();
         for layer in &self.layers {
             layers.push(Layer::new(
@@ -201,7 +202,7 @@ impl ConfigStore for FileStore {
         Ok(Snapshot::new(self.revision_now()?, layers))
     }
 
-    fn get(&self, key: Key) -> Result<Held, ProviderError> {
+    fn get(&self, key: Key, _reach: &dyn HostReach) -> Result<Held, ProviderError> {
         if let Some(problem) = path_problem(&key.path) {
             return Err(bad_value(problem));
         }
@@ -217,7 +218,7 @@ impl ConfigStore for FileStore {
         Ok(Held::none())
     }
 
-    fn change(&self, changes: Changes) -> Result<Changed, ProviderError> {
+    fn change(&self, changes: Changes, _reach: &dyn HostReach) -> Result<Changed, ProviderError> {
         let _one = config_writes();
         let path = &self.own().path;
         if let Some(expected) = &changes.expect_revision
@@ -311,7 +312,7 @@ impl ConfigStore for FileStore {
         Ok(Changed::new(self.revision_now()?, document))
     }
 
-    fn revision(&self) -> Result<String, ProviderError> {
+    fn revision(&self, _reach: &dyn HostReach) -> Result<String, ProviderError> {
         self.revision_now()
     }
 }
@@ -374,10 +375,15 @@ mod tests {
         let store = FileStore::of(&Layers::from_files(vec![low.clone(), own.clone()]));
         let info = store.describe().expect("describe");
         assert_eq!(info.writable(), Some("own"));
-        let held = store.get(Key::new(["host", "agents", "low"])).expect("get");
+        let held = store
+            .get(Key::new(["host", "agents", "low"]), &crate::reach::host())
+            .expect("get");
         assert_eq!(held.layer.as_deref(), Some("layer-0"));
         let refused = store
-            .change(Changes::of(vec![Op::remove(["host", "agents", "low"])]))
+            .change(
+                Changes::of(vec![Op::remove(["host", "agents", "low"])]),
+                &crate::reach::host(),
+            )
             .expect_err("it is the installed copy's");
         assert!(
             refused.to_string().contains("installed.cfg"),
@@ -396,7 +402,11 @@ mod tests {
             ["host", "web"],
             canoa::config_store::value_of(&serde_json::json!({"no_such_key": 1})),
         );
-        assert!(store.change(Changes::of(vec![bad])).is_err());
+        assert!(
+            store
+                .change(Changes::of(vec![bad]), &crate::reach::host())
+                .is_err()
+        );
         assert_eq!(
             std::fs::read_to_string(&file).expect("read"),
             "[desktop]\nstart_hidden = true\n"
@@ -413,10 +423,13 @@ mod tests {
             serde_json::json!({"host": {"agents": {"low": {"program": "low-agent"}}}}),
         );
         store
-            .change(Changes::of(vec![Op::set(
-                ["host", "agents", "mine"],
-                canoa::config_store::value_of(&serde_json::json!({"program": "my-agent"})),
-            )]))
+            .change(
+                Changes::of(vec![Op::set(
+                    ["host", "agents", "mine"],
+                    canoa::config_store::value_of(&serde_json::json!({"program": "my-agent"})),
+                )]),
+                &crate::reach::host(),
+            )
             .expect("an own entry");
         let config = crate::Config::from_store(&store).expect("the host reads it");
         let names: Vec<&str> = config
@@ -440,10 +453,13 @@ mod tests {
 
         // A gateway's table is read from the same store.
         store
-            .change(Changes::of(vec![Op::set(
-                ["stand"],
-                canoa::config_store::value_of(&serde_json::json!({"windows": {"x": 1}})),
-            )]))
+            .change(
+                Changes::of(vec![Op::set(
+                    ["stand"],
+                    canoa::config_store::value_of(&serde_json::json!({"windows": {"x": 1}})),
+                )]),
+                &crate::reach::host(),
+            )
             .expect("a table");
         assert_eq!(
             crate::control::table_in(&store, "stand"),

@@ -1,5 +1,6 @@
 use canoa::gateway::{GatewayInfo, GatewayLease, GatewayRequest, ModelGateway};
 use canoa::preset::SourcePreset;
+use canoa::reach::HostReach;
 use canoa::usage_reader::{ProcessMembers, ReaderInfo, UsageReader, UsageReading};
 use canoa::vendor::{
     AgentVendor, GatewayRoute, ShellAdvice, ShellRequest, StandardTitle, VendorInfo,
@@ -58,6 +59,7 @@ mod standin {
             &self,
             _: GatewayRequest,
             _: Object<dyn ProcessSpawner>,
+            _reach: &dyn HostReach,
         ) -> Result<Object<dyn GatewayLease>, ProviderError> {
             Err(unsupported())
         }
@@ -252,6 +254,7 @@ mod standin {
         fn open(
             &self,
             _: Object<dyn ProcessMembers>,
+            _reach: &dyn HostReach,
         ) -> Result<Object<dyn UsageReading>, ProviderError> {
             Err(unsupported())
         }

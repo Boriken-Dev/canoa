@@ -6,6 +6,7 @@
     reason = "tests name what they use from std"
 )]
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -56,6 +57,8 @@ impl Drop for Dir {
 #[derive(Default)]
 struct Record {
     asked: Mutex<Vec<GatewayRequest>>,
+    /// The scope of the reach each call was lent.
+    scopes: Mutex<Vec<canoa::reach::ReachScope>>,
     live: AtomicUsize,
     numbered: AtomicUsize,
 }
@@ -113,7 +116,13 @@ impl ModelGateway for Stand {
         &self,
         request: GatewayRequest,
         _spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<Object<dyn GatewayLease>, ProviderError> {
+        self.record
+            .scopes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(reach.scope()?);
         self.record
             .asked
             .lock()
@@ -440,6 +449,16 @@ fn a_claude_session_is_given_a_gateway_token_and_its_address() {
         "the account is still the one the library made"
     );
     assert_eq!(record.live.load(Ordering::SeqCst), 1);
+    // The gateway is lent a reach of the scope of the account it serves.
+    let scopes = record
+        .scopes
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(scopes.len(), 1);
+    assert_eq!(scopes[0].kind, "account");
+    assert_eq!(scopes[0].name.as_deref(), Some(grant.id.as_str()));
+    assert_eq!(scopes[0].place, "here");
     drop(held);
     assert_eq!(
         record.live.load(Ordering::SeqCst),

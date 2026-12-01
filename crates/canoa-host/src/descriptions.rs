@@ -94,6 +94,7 @@ pub(crate) fn document() -> String {
         ChannelSinkVtable::description(),
         ProcessSpawnerVtable::description(),
         SpawnedProcessVtable::description(),
+        canoa::reach::descriptions(),
     ];
     format!("{{\"kinds\":[{}]}}", kinds.join(","))
 }
@@ -167,6 +168,8 @@ mod tests {
             "acp_harness",
             "transport",
             "account_speech_output",
+            "host_reach",
+            "reach_exchange",
         ] {
             assert!(names.contains(&needed), "{needed} in {names:?}");
         }

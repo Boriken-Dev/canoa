@@ -1,6 +1,7 @@
 //! A stand-in extension: a library of its own that offers viewers, as an extension of canoa.cfg would.
 
 use canoa::file_viewer::{FileViewer, Shows, ViewRequest, ViewerInfo};
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 use coqui_acp_api::guatiao::{Provider, Status};
 
@@ -20,7 +21,8 @@ impl FileViewer for StampViewer {
         Ok(info)
     }
 
-    fn render(&self, request: ViewRequest) -> Result<String, ProviderError> {
+    fn render(&self, request: ViewRequest, reach: &dyn HostReach) -> Result<String, ProviderError> {
+        crate::reach::seen::note("file_viewer", reach);
         let bytes = data_encoding::BASE64
             .decode(request.data.as_bytes())
             .map_err(|error| {
@@ -55,7 +57,11 @@ impl FileViewer for DumpViewer {
         ))
     }
 
-    fn render(&self, request: ViewRequest) -> Result<String, ProviderError> {
+    fn render(
+        &self,
+        request: ViewRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<String, ProviderError> {
         let bytes = data_encoding::BASE64
             .decode(request.data.as_bytes())
             .map_err(|error| {
@@ -80,7 +86,11 @@ impl FileViewer for BrokenViewer {
         Ok(info)
     }
 
-    fn render(&self, _request: ViewRequest) -> Result<String, ProviderError> {
+    fn render(
+        &self,
+        _request: ViewRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<String, ProviderError> {
         Ok("{\"not\": \"a list\"}".to_owned())
     }
 }
@@ -100,7 +110,11 @@ impl FileViewer for TypelessViewer {
         ))
     }
 
-    fn render(&self, _request: ViewRequest) -> Result<String, ProviderError> {
+    fn render(
+        &self,
+        _request: ViewRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<String, ProviderError> {
         Ok("[]".to_owned())
     }
 }

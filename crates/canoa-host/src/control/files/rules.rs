@@ -81,7 +81,7 @@ impl Files {
             )
         };
         self.store()?
-            .change(Changes::of(vec![op]))
+            .change(Changes::of(vec![op]), &crate::reach::host())
             .map_err(store_failed)?;
         Ok(json!({"rules": rules.len()}))
     }

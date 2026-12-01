@@ -12,6 +12,7 @@ mod linked;
 mod sealed;
 mod support;
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -73,6 +74,7 @@ impl ProgramStore for AskingStore {
         query: ProgramQuery,
         spawner: Object<dyn ProcessSpawner>,
         tools: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<ProgramReport, ProviderError> {
         self.engine.program(&query, &spawner, &tools)
     }
@@ -81,6 +83,7 @@ impl ProgramStore for AskingStore {
         &self,
         query: canoa::store::LatestQuery,
         tools: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<canoa::store::LatestReport, ProviderError> {
         self.engine.latest(&query, &tools)
     }
@@ -89,6 +92,7 @@ impl ProgramStore for AskingStore {
         &self,
         request: canoa::store::PlanRequest,
         tools: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<canoa::store::InstallPlan, ProviderError> {
         self.engine.plan(&request, &tools)
     }
@@ -99,6 +103,7 @@ impl ProgramStore for AskingStore {
         spawner: Object<dyn ProcessSpawner>,
         tools: Object<dyn InstallTools>,
         prompter: Object<dyn InstallPrompter>,
+        _reach: &dyn HostReach,
     ) -> Result<ApplyOutcome, ProviderError> {
         let schema = json!({
             "type": "object",

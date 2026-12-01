@@ -239,7 +239,7 @@ impl Stores {
                 query.program = self.type_program_found(&held.type_id);
                 query.home = self.home_text();
                 query.folder = self.models_folder(&held.type_id);
-                store.list(query, spawner)
+                store.list(query, spawner, &crate::reach::host())
             })
             .map_err(|error| failure(&error))
         })
@@ -387,7 +387,7 @@ impl Stores {
             .filter(|options| options.is_object())
             .map(Value::to_string);
         let acted = held
-            .ask(|store, spawner| store.act(request, spawner))
+            .ask(|store, spawner| store.act(request, spawner, &crate::reach::host()))
             .map_err(|error| failure(&error))?;
         Ok(json!({"ok": true, "model": model, "action": action, "note": acted.note}))
     }
@@ -536,7 +536,7 @@ impl Stores {
         let mut request = ModelKeep::new(model, Value::Object(given).to_string());
         request.home = self.home_text();
         let kept = held
-            .ask(|store, spawner| store.keep(request, spawner))
+            .ask(|store, spawner| store.keep(request, spawner, &crate::reach::host()))
             .map_err(|error| failure(&error))?;
         let values: Map<String, Value> = serde_json::from_str(&kept.values).map_err(|_| {
             (
@@ -583,7 +583,7 @@ impl Stores {
         query.program = self.type_program(type_id);
         query.program.as_ref()?;
         let report = held
-            .ask(|store, spawner| store.service(query, spawner))
+            .ask(|store, spawner| store.service(query, spawner, &crate::reach::host()))
             .ok()?;
         crate::forms::json_of(&report.voice?).ok()
     }
@@ -637,7 +637,7 @@ impl Stores {
                 None => None,
             };
         }
-        held.ask(|store, spawner| store.service(query, spawner))
+        held.ask(|store, spawner| store.service(query, spawner, &crate::reach::host()))
             .map_err(|error| failure(&error).1)
     }
 }

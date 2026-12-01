@@ -1,3 +1,4 @@
+use canoa::reach::HostReach;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::Instant;
@@ -37,7 +38,7 @@ impl Approver for Stub {
         Ok(self.info.clone())
     }
 
-    fn ask(&self, request: Request) -> Result<Answer, ProviderError> {
+    fn ask(&self, request: Request, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         self.log
             .lock()
             .expect("log")
@@ -55,7 +56,7 @@ impl Approver for Stub {
         }
     }
 
-    fn wait(&self, wait: Ticket) -> Result<Answer, ProviderError> {
+    fn wait(&self, wait: Ticket, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         let Plan::Later { after, choice } = &self.plan else {
             return Ok(Answer::abstain("gone"));
         };
@@ -73,7 +74,7 @@ impl Approver for Stub {
         Ok(Answer::waiting(wait.ticket))
     }
 
-    fn withdraw(&self, ticket: Ticket) -> Result<(), ProviderError> {
+    fn withdraw(&self, ticket: Ticket, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         self.log
             .lock()
             .expect("log")
@@ -516,4 +517,56 @@ fn an_instant_approver_is_never_started_as_a_waiting_one() {
             .is_none()
     );
     assert!(lines(&log).is_empty());
+}
+
+/// An approver that notes the scope of the reach it is lent.
+struct Scoped(Arc<Mutex<Vec<canoa::reach::ReachScope>>>);
+
+impl Approver for Scoped {
+    fn describe(&self) -> Result<ApproverInfo, ProviderError> {
+        Ok(ApproverInfo::new("Scoped", Authority::Policy, true))
+    }
+
+    fn ask(&self, _request: Request, reach: &dyn HostReach) -> Result<Answer, ProviderError> {
+        self.0.lock().expect("seen").push(reach.scope()?);
+        Ok(Answer::abstain("only looking"))
+    }
+
+    fn wait(&self, _wait: Ticket, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
+        Ok(Answer::abstain("gone"))
+    }
+
+    fn withdraw(&self, _ticket: Ticket, _reach: &dyn HostReach) -> Result<(), ProviderError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn an_approver_is_lent_a_reach_of_the_session_the_request_is_about() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let members: Vec<(Entry, Arc<dyn Approver>)> =
+        vec![(entry("scoped"), Arc::new(Scoped(Arc::clone(&seen))))];
+    let chain = Chain::of(members, None, Duration::from_millis(10));
+    assert!(chain.instant(&request(), true).is_none());
+    let kept = seen.lock().expect("seen").clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].kind, "session");
+    assert_eq!(kept[0].name.as_deref(), Some("s1"));
+    assert_eq!(kept[0].place, "here");
+    assert_eq!(kept[0].route, "the host's route");
+
+    // A connection whose profile chose a network for its sessions: requests leave by it.
+    let own = canoa::network::Network::current();
+    let chain = Chain::of(
+        vec![(
+            entry("scoped"),
+            Arc::new(Scoped(Arc::clone(&seen))) as Arc<dyn Approver>,
+        )],
+        None,
+        Duration::from_millis(10),
+    )
+    .with_network(Some(own));
+    assert!(chain.instant(&request(), true).is_none());
+    let kept = seen.lock().expect("seen").clone();
+    assert_eq!(kept[1].route, "the session's route");
 }

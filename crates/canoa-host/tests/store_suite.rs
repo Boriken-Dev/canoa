@@ -6,6 +6,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -88,6 +89,7 @@ macro_rules! forwarding {
                 q: ProgramQuery,
                 s: Object<dyn ProcessSpawner>,
                 t: Object<dyn InstallTools>,
+                _reach: &dyn HostReach,
             ) -> Result<ProgramReport, ProviderError> {
                 self.0.program(&q, &s, &t)
             }
@@ -95,6 +97,7 @@ macro_rules! forwarding {
                 &self,
                 q: LatestQuery,
                 t: Object<dyn InstallTools>,
+                _reach: &dyn HostReach,
             ) -> Result<LatestReport, ProviderError> {
                 self.0.latest(&q, &t)
             }
@@ -102,6 +105,7 @@ macro_rules! forwarding {
                 &self,
                 r: PlanRequest,
                 t: Object<dyn InstallTools>,
+                _reach: &dyn HostReach,
             ) -> Result<InstallPlan, ProviderError> {
                 self.0.plan(&r, &t)
             }
@@ -111,6 +115,7 @@ macro_rules! forwarding {
                 s: Object<dyn ProcessSpawner>,
                 t: Object<dyn InstallTools>,
                 p: Object<dyn InstallPrompter>,
+                _reach: &dyn HostReach,
             ) -> Result<ApplyOutcome, ProviderError> {
                 self.0.apply(&r, &s, &t, &p)
             }
@@ -160,6 +165,7 @@ impl ProgramStore for Bad {
         q: ProgramQuery,
         s: Object<dyn ProcessSpawner>,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<ProgramReport, ProviderError> {
         self.engine.program(&q, &s, &t)
     }
@@ -168,6 +174,7 @@ impl ProgramStore for Bad {
         &self,
         q: LatestQuery,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<LatestReport, ProviderError> {
         self.engine.latest(&q, &t)
     }
@@ -176,6 +183,7 @@ impl ProgramStore for Bad {
         &self,
         r: PlanRequest,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<InstallPlan, ProviderError> {
         self.engine.plan(&r, &t)
     }
@@ -186,6 +194,7 @@ impl ProgramStore for Bad {
         spawner: Object<dyn ProcessSpawner>,
         tools: Object<dyn InstallTools>,
         prompter: Object<dyn InstallPrompter>,
+        _reach: &dyn HostReach,
     ) -> Result<ApplyOutcome, ProviderError> {
         match self.defect {
             Defect::AppendsToProfile => {

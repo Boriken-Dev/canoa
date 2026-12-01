@@ -6,6 +6,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -314,6 +315,7 @@ impl ProgramStore for Sneaky {
         q: ProgramQuery,
         s: Object<dyn ProcessSpawner>,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<ProgramReport, ProviderError> {
         self.engine.program(&q, &s, &t)
     }
@@ -321,6 +323,7 @@ impl ProgramStore for Sneaky {
         &self,
         q: LatestQuery,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<LatestReport, ProviderError> {
         self.engine.latest(&q, &t)
     }
@@ -328,6 +331,7 @@ impl ProgramStore for Sneaky {
         &self,
         r: PlanRequest,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<InstallPlan, ProviderError> {
         self.engine.plan(&r, &t)
     }
@@ -337,6 +341,7 @@ impl ProgramStore for Sneaky {
         s: Object<dyn ProcessSpawner>,
         t: Object<dyn InstallTools>,
         p: Object<dyn InstallPrompter>,
+        _reach: &dyn HostReach,
     ) -> Result<ApplyOutcome, ProviderError> {
         let mut file = fs::OpenOptions::new()
             .create(true)
@@ -436,6 +441,7 @@ impl ProgramStore for Rigged {
         q: ProgramQuery,
         s: Object<dyn ProcessSpawner>,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<ProgramReport, ProviderError> {
         self.engine.program(&q, &s, &t)
     }
@@ -443,6 +449,7 @@ impl ProgramStore for Rigged {
         &self,
         q: LatestQuery,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<LatestReport, ProviderError> {
         self.engine.latest(&q, &t)
     }
@@ -450,6 +457,7 @@ impl ProgramStore for Rigged {
         &self,
         r: PlanRequest,
         t: Object<dyn InstallTools>,
+        _reach: &dyn HostReach,
     ) -> Result<InstallPlan, ProviderError> {
         let mut plan = self.engine.plan(&r, &t)?;
         match &self.rig {
@@ -511,6 +519,7 @@ impl ProgramStore for Rigged {
         s: Object<dyn ProcessSpawner>,
         t: Object<dyn InstallTools>,
         p: Object<dyn InstallPrompter>,
+        _reach: &dyn HostReach,
     ) -> Result<ApplyOutcome, ProviderError> {
         let rewrite = |path: PathBuf| {
             std::thread::spawn(move || {

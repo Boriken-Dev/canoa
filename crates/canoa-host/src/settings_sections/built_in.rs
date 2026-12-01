@@ -2,6 +2,7 @@
 //! are: the application learns that General, Voice or Accounts exist from the host's list, and picks the widget for each by its id.
 //! A section here has no form of its own, so nothing is asked of its provider but what it is called and where it sits.
 
+use canoa::reach::HostReach;
 use canoa::settings_section::{SectionInfo, SettingsSection};
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Map, Provider, Value};
@@ -27,11 +28,11 @@ macro_rules! built_in_sections {
                     Ok(info)
                 }
 
-                fn read(&self) -> Result<Value, ProviderError> {
+                fn read(&self, _reach: &dyn HostReach) -> Result<Value, ProviderError> {
                     Ok(Value::from(Map::new()))
                 }
 
-                fn write(&self, _values: Value) -> Result<(), ProviderError> {
+                fn write(&self, _values: Value, _reach: &dyn HostReach) -> Result<(), ProviderError> {
                     Ok(())
                 }
             }

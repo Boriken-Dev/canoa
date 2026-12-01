@@ -46,7 +46,7 @@ impl Offered {
             .default_instance()
             .ok_or_else(|| format!("{} needs settings", self.key))?;
         instance
-            .send(SendRequest::new(settings, notice))
+            .send(SendRequest::new(settings, notice), &crate::reach::host())
             .map_err(|error| NotifierError::from(error).to_string())
     }
 
@@ -66,7 +66,10 @@ impl Offered {
             .default_instance()
             .ok_or_else(|| format!("{} needs settings", self.key))?;
         instance
-            .reply(ReplyRequest::new(settings, delivery, wait_ms))
+            .reply(
+                ReplyRequest::new(settings, delivery, wait_ms),
+                &crate::reach::host(),
+            )
             .map_err(|error| NotifierError::from(error).to_string())
     }
 
@@ -81,7 +84,10 @@ impl Offered {
             .default_instance()
             .ok_or_else(|| format!("{} needs settings", self.key))?;
         instance
-            .withdraw(WithdrawRequest::new(settings, delivery))
+            .withdraw(
+                WithdrawRequest::new(settings, delivery),
+                &crate::reach::host(),
+            )
             .map_err(|error| NotifierError::from(error).to_string())
     }
 

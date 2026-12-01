@@ -2,6 +2,7 @@
 //! snapshot, so nothing is fetched), canoa.cfg's entries that replace it, add another or turn it off, the badge each row carries
 //! and the download of a row the catalog lists. The publisher is a world of documents; nothing touches the network.
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -141,6 +142,7 @@ impl ModelStore for Models {
         &self,
         _query: ModelQuery,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelList, ProviderError> {
         Ok(ModelList::default())
     }
@@ -149,6 +151,7 @@ impl ModelStore for Models {
         &self,
         request: ModelAct,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelActed, ProviderError> {
         if request.action != "make" {
             return Err(ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, "none"));
@@ -166,6 +169,7 @@ impl ModelStore for Models {
         &self,
         _request: ModelKeep,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError> {
         Err(ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, "none"))
     }
@@ -174,6 +178,7 @@ impl ModelStore for Models {
         &self,
         _query: ServiceQuery,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ServiceReport, ProviderError> {
         Err(ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, "none"))
     }

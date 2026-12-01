@@ -5,6 +5,7 @@
 //! It runs the isolated git the overlays use (no credential helper, none of the person's git configuration) for an address a
 //! catalog document named, and as the person for one the person wrote.
 
+use canoa::reach::HostReach;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -132,7 +133,7 @@ impl ContentSourceProvider for GitSource {
         Ok(info)
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         let found = (|| {
             let place = place(&target.uri)?;
             let fetched = self.fetched(&target, &place)?;
@@ -156,7 +157,11 @@ impl ContentSourceProvider for GitSource {
         })
     }
 
-    fn list(&self, request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         let target = &request.target;
         let found = (|| {
             let place = place(&target.uri)?;
@@ -217,7 +222,11 @@ impl ContentSourceProvider for GitSource {
         })
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let target = &request.target;
         let found = (|| {
             let place = place(&target.uri)?;
@@ -257,7 +266,11 @@ impl ContentSourceProvider for GitSource {
         })
     }
 
-    fn resolve(&self, target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         let found = (|| {
             let place = place(&target.uri)?;
             let trust = if target.person {

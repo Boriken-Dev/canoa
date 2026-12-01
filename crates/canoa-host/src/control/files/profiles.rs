@@ -189,7 +189,7 @@ impl Files {
             ));
         }
         self.store()?
-            .change(Changes::of(ops))
+            .change(Changes::of(ops), &crate::reach::host())
             .map(|_| ())
             .map_err(store_failed)
     }

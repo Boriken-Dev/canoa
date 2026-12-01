@@ -254,7 +254,7 @@ fn good() -> Value {
 fn value_of(provider: &Arc<dyn SecretProvider>, name: &str) -> Option<String> {
     let (spawner, _) = standin();
     provider
-        .get(Named::new(name), spawner)
+        .get(Named::new(name), spawner, &crate::reach::host())
         .expect("an answer")
         .value
         .map(|value| value.expose().clone())
@@ -332,7 +332,9 @@ fn an_item_that_is_not_there_or_has_no_such_part_is_no_value_and_no_failure() {
     let totp = provider(&home, &provider_settings("totp"));
     assert_eq!(value_of(&totp, "empty"), None);
     let (spawner, _) = standin();
-    let held = password.get(Named::new("github"), spawner).expect("held");
+    let held = password
+        .get(Named::new("github"), spawner, &crate::reach::host())
+        .expect("held");
     assert_eq!(
         held.expires_in, None,
         "a Bitwarden item has no end of its own"
@@ -344,7 +346,10 @@ fn names_are_listed_once_each_and_nothing_else() {
     let home = Home::new("names");
     let provider = provider(&home, &good());
     let (spawner, _) = standin();
-    let names = provider.names(spawner).expect("names").names;
+    let names = provider
+        .names(spawner, &crate::reach::host())
+        .expect("names")
+        .names;
     assert_eq!(names, ["empty", "github", "two lines"]);
 }
 
@@ -366,7 +371,7 @@ fn a_wrong_or_missing_session_key_is_gone_and_the_message_holds_no_key() {
         let provider = provider(&home, &settings);
         let (spawner, _) = standin();
         let error = provider
-            .get(Named::new("github"), spawner)
+            .get(Named::new("github"), spawner, &crate::reach::host())
             .expect_err("locked");
         assert_eq!(
             error.status,
@@ -386,7 +391,7 @@ fn a_program_that_is_not_there_is_gone_and_says_what_is_needed() {
     );
     let (spawner, _) = standin();
     let error = provider
-        .get(Named::new("github"), spawner)
+        .get(Named::new("github"), spawner, &crate::reach::host())
         .expect_err("gone");
     assert_eq!(
         error.status,
@@ -411,7 +416,7 @@ fn a_command_that_does_not_answer_in_time_is_gone() {
     let (spawner, _) = standin();
     let started = std::time::Instant::now();
     let error = provider
-        .get(Named::new("github"), spawner)
+        .get(Named::new("github"), spawner, &crate::reach::host())
         .expect_err("gone");
     assert!(error.message().contains("in time"), "{}", error.message());
     assert!(started.elapsed() < std::time::Duration::from_secs(20));
@@ -423,7 +428,11 @@ fn the_session_key_goes_in_the_environment_and_never_on_a_command_line() {
     let provider = provider(&home, &good());
     let (standin, calls) = StandIn::new();
     provider
-        .get(Named::new("github"), standin.into_object())
+        .get(
+            Named::new("github"),
+            standin.into_object(),
+            &crate::reach::host(),
+        )
         .expect("held");
     let (standin, _) = (
         StandIn {
@@ -431,7 +440,9 @@ fn the_session_key_goes_in_the_environment_and_never_on_a_command_line() {
         },
         (),
     );
-    provider.names(standin.into_object()).expect("names");
+    provider
+        .names(standin.into_object(), &crate::reach::host())
+        .expect("names");
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 2);
     for call in calls.iter() {
@@ -449,7 +460,11 @@ fn a_request_for_a_name_that_is_no_name_is_refused_before_bw_is_run() {
     for name in ["", "a\nb"] {
         let (standin, calls) = StandIn::new();
         let error = provider
-            .get(Named::new(name), standin.into_object())
+            .get(
+                Named::new(name),
+                standin.into_object(),
+                &crate::reach::host(),
+            )
             .expect_err("refused");
         assert_eq!(
             error.status,
@@ -460,7 +475,11 @@ fn a_request_for_a_name_that_is_no_name_is_refused_before_bw_is_run() {
     // A long name is no refusal of the host's: it is asked of `bw` like any other.
     let (standin, calls) = StandIn::new();
     provider
-        .get(Named::new("x".repeat(300)), standin.into_object())
+        .get(
+            Named::new("x".repeat(300)),
+            standin.into_object(),
+            &crate::reach::host(),
+        )
         .expect("a long name is asked");
     assert!(!calls.lock().unwrap().is_empty());
 }
@@ -471,7 +490,7 @@ fn it_keeps_nothing_and_forgets_nothing() {
     let provider = provider(&home, &good());
     let (spawner, _) = standin();
     let error = provider
-        .put(Keeping::new("a", "v"), spawner)
+        .put(Keeping::new("a", "v"), spawner, &crate::reach::host())
         .expect_err("unsupported");
     assert_eq!(
         error.status,
@@ -479,7 +498,7 @@ fn it_keeps_nothing_and_forgets_nothing() {
     );
     let (spawner, _) = standin();
     let error = provider
-        .forget(Named::new("a"), spawner)
+        .forget(Named::new("a"), spawner, &crate::reach::host())
         .expect_err("unsupported");
     assert_eq!(
         error.status,

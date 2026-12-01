@@ -11,10 +11,6 @@
 //! provider from taking the host with it: how many handles one call may hold, the most a whole-file read or a buffered reply holds,
 //! and the longest page of a listing.
 #![allow(
-    dead_code,
-    reason = "a provider is lent a reach call site by call site, and a reach is made for each"
-)]
-#![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
     reason = "threads, channels and clocks are std's"
@@ -42,12 +38,20 @@ use crate::environments::Environments;
 mod exchange;
 mod fileops;
 mod http;
+mod lend;
 mod scope;
 mod track;
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) mod seen;
+
+#[cfg(test)]
+mod lent_tests;
+
+pub(crate) use lend::{account, host, install, session};
 pub(crate) use scope::Resolver;
 use track::Shared;
 

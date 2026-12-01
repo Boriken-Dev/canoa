@@ -80,7 +80,7 @@ impl Vault {
             });
         };
         let lock = provider
-            .lock(self.spawner())
+            .lock(self.spawner(), &crate::reach::host())
             .unwrap_or_else(|error| Lock::unavailable(words(&error)));
         Some(LockedProvider {
             provider: Some(provider),
@@ -145,8 +145,11 @@ impl Vault {
                 ));
             }
             if let Some(answer) = self.ask_entry(settings, &taken.entry, &taken.name, depth + 1) {
-                return match provider.unlock(Unlocking::with(answer.value.as_str()), self.spawner())
-                {
+                return match provider.unlock(
+                    Unlocking::with(answer.value.as_str()),
+                    self.spawner(),
+                    &crate::reach::host(),
+                ) {
                     Ok(()) => Ok(Opened::Yes),
                     Err(error) if is_wrong(&error) => Err(format!(
                         "the secret {} gives as {} does not unlock {entry_name}: {}",
@@ -164,7 +167,11 @@ impl Vault {
             );
         }
         if let Some(remembered) = self.remembered_unlock(entry_name) {
-            return match provider.unlock(Unlocking::with(remembered.as_str()), self.spawner()) {
+            return match provider.unlock(
+                Unlocking::with(remembered.as_str()),
+                self.spawner(),
+                &crate::reach::host(),
+            ) {
                 Ok(()) => Ok(Opened::Yes),
                 Err(error) if is_wrong(&error) => {
                     // What was kept no longer opens it (the password changed): it is asked for again.
@@ -195,7 +202,11 @@ impl Vault {
             .ok_or("that is not a way to keep a secret")?;
         let provider = self.lockable_provider(entry_name)?;
         provider
-            .unlock(Unlocking::with(secret), self.spawner())
+            .unlock(
+                Unlocking::with(secret),
+                self.spawner(),
+                &crate::reach::host(),
+            )
             .map_err(|error| words(&error))?;
         self.keep_unlock(entry_name, secret, keep);
         Ok(())
@@ -208,7 +219,7 @@ impl Vault {
     /// The provider's words when the prompt was not answered or did not unlock it.
     pub(crate) fn unlock_by_prompt(&self, entry_name: &str) -> Result<(), String> {
         self.lockable_provider(entry_name)?
-            .unlock(Unlocking::without(), self.spawner())
+            .unlock(Unlocking::without(), self.spawner(), &crate::reach::host())
             .map_err(|error| words(&error))
     }
 
@@ -271,7 +282,7 @@ impl Vault {
             return first;
         }
         let locked = provider
-            .lock(self.spawner())
+            .lock(self.spawner(), &crate::reach::host())
             .is_ok_and(|lock| lock.state == LockState::Locked);
         if !locked {
             return first;

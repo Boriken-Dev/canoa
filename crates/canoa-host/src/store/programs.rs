@@ -646,6 +646,7 @@ impl Programs {
             query,
             LocalSpawner::new().into_object(),
             self.tools(&info).into_object(),
+            &crate::reach::host(),
         )?)
     }
 
@@ -662,7 +663,11 @@ impl Programs {
         let info = store.describe()?;
         let mut query = LatestQuery::default();
         query.channel = channel;
-        Ok(store.latest(query, self.tools(&info).into_object())?)
+        Ok(store.latest(
+            query,
+            self.tools(&info).into_object(),
+            &crate::reach::host(),
+        )?)
     }
 
     /// What an install, update or uninstall would do. The host keeps the plan it is given, for `provider` and by its token, and
@@ -735,7 +740,11 @@ impl Programs {
         request.version = version;
         let managed = self.managed(&info)?;
         request.managed.clone_from(&managed);
-        let mut plan = store.plan(request, self.tools(&info).into_object())?;
+        let mut plan = store.plan(
+            request,
+            self.tools(&info).into_object(),
+            &crate::reach::host(),
+        )?;
         plan.from_version = managed.as_ref().map(|m| m.version.clone());
         if plan.token.is_empty() && plan.action == Action::Uninstall {
             let mut nonce = [0u8; 16];
@@ -1205,6 +1214,7 @@ impl Programs {
             spawner.into_object(),
             tools.into_object(),
             prompter.into_object(),
+            &crate::reach::host(),
         );
         // A writer the install left behind gets this long to show itself; one that waits longer is not seen.
         std::thread::sleep(self.options.settle);

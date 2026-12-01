@@ -7,6 +7,7 @@
     reason = "the catalog is the host's"
 )]
 
+use canoa::reach::HostReach;
 use std::sync::Arc;
 
 use canoa::panel_tab::{PanelTab, Shows, TabInfo, TailRequest};
@@ -35,7 +36,7 @@ impl PanelTab for TerminalTab {
         Ok(info)
     }
 
-    fn tail(&self, _request: TailRequest) -> Result<String, ProviderError> {
+    fn tail(&self, _request: TailRequest, _reach: &dyn HostReach) -> Result<String, ProviderError> {
         Ok(String::new())
     }
 }
@@ -53,7 +54,7 @@ impl PanelTab for LogsTab {
         Ok(info)
     }
 
-    fn tail(&self, request: TailRequest) -> Result<String, ProviderError> {
+    fn tail(&self, request: TailRequest, _reach: &dyn HostReach) -> Result<String, ProviderError> {
         let lines = request.lines.min(canoa::panel_tab::MAX_TAIL_LINES) as usize;
         Ok(crate::host_log::tail(lines))
     }
@@ -213,6 +214,6 @@ impl TabCatalog {
             return Err(format!("the panel tab {id} shows no log"));
         }
         let lines = lines.clamp(1, canoa::panel_tab::MAX_TAIL_LINES);
-        entry.with(|tab| tab.tail(TailRequest::new(lines)))
+        entry.with(|tab| tab.tail(TailRequest::new(lines), &crate::reach::host()))
     }
 }

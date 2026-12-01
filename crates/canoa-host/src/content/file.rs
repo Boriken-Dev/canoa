@@ -3,6 +3,7 @@
 //! Only the person names a file: a URI a catalog document names (`person` false) is refused, since a third party's document has
 //! no business pointing the host at this computer's files.
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
@@ -133,7 +134,7 @@ impl ContentSourceProvider for FileSource {
         ))
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         let path = match named_by_the_person(&target) {
             Ok(path) => path,
             Err(refusal) => return Ok(StatAnswer::refused(refusal)),
@@ -144,7 +145,11 @@ impl ContentSourceProvider for FileSource {
         })
     }
 
-    fn list(&self, request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         let path = match named_by_the_person(&request.target) {
             Ok(path) => path,
             Err(refusal) => return Ok(ListAnswer::refused(refusal)),
@@ -195,7 +200,11 @@ impl ContentSourceProvider for FileSource {
         Ok(ListAnswer::found(listing))
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let path = match named_by_the_person(&request.target) {
             Ok(path) => path,
             Err(refusal) => return Ok(OpenAnswer::refused(refusal)),
@@ -249,7 +258,11 @@ impl ContentSourceProvider for FileSource {
         }
     }
 
-    fn resolve(&self, _target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        _target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Err(failed(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "a file on this computer has no revisions",

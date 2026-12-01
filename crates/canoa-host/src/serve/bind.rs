@@ -1315,6 +1315,7 @@ impl Serving {
                 .zip(options.state_dir.as_deref()),
         );
         let environments = crate::environments::Environments::of(config);
+        crate::reach::install(Arc::clone(&environments), config.reach);
         let (notices, run_record) = bind_notices(config, options, services.handle(), &telemetry);
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));

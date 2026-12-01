@@ -726,16 +726,20 @@ pub(crate) fn remove_with(cfg: Cfg<'_>, name: &str) -> Result<(), Failed> {
     let store = crate::config_store::FileStore::at(cfg.config_path);
     let key = canoa::config_store::Key::new(["host", "accounts", name]);
     let before = store
-        .get(key)
+        .get(key, &crate::reach::host())
         .map_err(|error| Failed::run(error.to_string()))?
         .value;
     remove_account(&store, name)?;
     // The stored credential goes with the account; were it to stay, nothing would name it any more.
     if let Err(error) = accounts.forget_credentials(&account.id) {
         if let Some(before) = before {
-            let _ = store.change(canoa::config_store::Changes::of(vec![
-                canoa::config_store::Op::set(["host", "accounts", name], before),
-            ]));
+            let _ = store.change(
+                canoa::config_store::Changes::of(vec![canoa::config_store::Op::set(
+                    ["host", "accounts", name],
+                    before,
+                )]),
+                &crate::reach::host(),
+            );
         }
         return Err(Failed::run(error.to_string()));
     }

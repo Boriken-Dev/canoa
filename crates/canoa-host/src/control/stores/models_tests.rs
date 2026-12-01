@@ -637,6 +637,7 @@ mod stub {
             &self,
             query: ModelQuery,
             spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ModelList, ProviderError> {
             drop(spawner);
             let mut list = ModelList::default();
@@ -650,6 +651,7 @@ mod stub {
             &self,
             request: ModelAct,
             spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ModelActed, ProviderError> {
             drop(spawner);
             let mut acted = ModelActed::default();
@@ -661,6 +663,7 @@ mod stub {
             &self,
             _request: ModelKeep,
             _spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ModelKept, ProviderError> {
             Err(ProviderError::new(
                 Status::GUATIAO_ERR_UNSUPPORTED,
@@ -672,6 +675,7 @@ mod stub {
             &self,
             _query: ServiceQuery,
             _spawner: Object<dyn ProcessSpawner>,
+            _reach: &dyn canoa::reach::HostReach,
         ) -> Result<ServiceReport, ProviderError> {
             Err(ProviderError::new(
                 Status::GUATIAO_ERR_UNSUPPORTED,

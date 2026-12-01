@@ -5,6 +5,7 @@
 //! The program stores here are bare: they say who the program is and where it may download from, and install nothing, since what
 //! is tested is the model's own install beside a program that is there or is not.
 
+use canoa::reach::HostReach;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -217,6 +218,7 @@ impl ModelStore for TestWhisperModels {
         &self,
         query: ModelQuery,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelList, ProviderError> {
         let folder = query.folder.as_deref().map(Path::new);
         let mut list = ModelList::default();
@@ -254,22 +256,25 @@ impl ModelStore for TestWhisperModels {
         &self,
         request: ModelAct,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ModelActed, ProviderError> {
-        WhisperModels.act(request, spawner)
+        WhisperModels.act(request, spawner, reach)
     }
     fn keep(
         &self,
         request: ModelKeep,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError> {
-        WhisperModels.keep(request, spawner)
+        WhisperModels.keep(request, spawner, reach)
     }
     fn service(
         &self,
         query: ServiceQuery,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ServiceReport, ProviderError> {
-        WhisperModels.service(query, spawner)
+        WhisperModels.service(query, spawner, reach)
     }
 }
 
@@ -287,6 +292,7 @@ impl ModelStore for TestPiperVoices {
         &self,
         query: ModelQuery,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelList, ProviderError> {
         let folder = query.folder.as_deref().map(Path::new);
         let on = folder.is_some_and(|folder| folder.join(VOICE_FILES[0].0).is_file());
@@ -324,22 +330,25 @@ impl ModelStore for TestPiperVoices {
         &self,
         request: ModelAct,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ModelActed, ProviderError> {
-        PiperModels.act(request, spawner)
+        PiperModels.act(request, spawner, reach)
     }
     fn keep(
         &self,
         request: ModelKeep,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError> {
-        PiperModels.keep(request, spawner)
+        PiperModels.keep(request, spawner, reach)
     }
     fn service(
         &self,
         query: ServiceQuery,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ServiceReport, ProviderError> {
-        PiperModels.service(query, spawner)
+        PiperModels.service(query, spawner, reach)
     }
 }
 

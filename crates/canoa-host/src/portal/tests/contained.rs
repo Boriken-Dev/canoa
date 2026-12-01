@@ -3,6 +3,7 @@
 //! holds that key, and finds it again after the portal started anew.
 
 use alloc::sync::Arc;
+use canoa::reach::HostReach;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::collections::HashMap;
@@ -129,7 +130,7 @@ impl InstanceController for Contained {
         Ok(info)
     }
 
-    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
         let secret = request.secret.clone().ok_or_else(|| {
             canoa::instance_controller::bad_value("a link over TCP needs its key")
         })?;
@@ -155,14 +156,14 @@ impl InstanceController for Contained {
         }))
     }
 
-    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         if let Some(each) = self.running.lock().expect("lock").remove(&request.name) {
             each.stopped.store(true, Ordering::SeqCst);
         }
         Ok(())
     }
 
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
         let running = self.running.lock().expect("lock");
         let Some(each) = running
             .get(&request.name)
@@ -179,7 +180,7 @@ impl InstanceController for Contained {
         Ok(status)
     }
 
-    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
         let started = self.started.lock().expect("lock");
         Ok(self
             .running
@@ -202,7 +203,11 @@ impl InstanceController for Contained {
             .collect())
     }
 
-    fn remove_storage(&self, _request: RemoveStorage) -> Result<(), ProviderError> {
+    fn remove_storage(
+        &self,
+        _request: RemoveStorage,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         Ok(())
     }
 }

@@ -891,7 +891,9 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                 if let Some(notices) = &self.notices {
                     catalog = catalog.with_notices(Arc::clone(notices));
                 }
-                Arc::new(Chain::new(&host.approvers, &catalog))
+                Arc::new(
+                    Chain::new(&host.approvers, &catalog).with_network(self.connection.network()),
+                )
             }))
         };
         if chain.is_empty() {

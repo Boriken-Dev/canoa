@@ -9,6 +9,7 @@
     reason = "the sent notices are kept behind std's lock"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -114,7 +115,7 @@ impl Approver for Notified {
         Ok(info)
     }
 
-    fn ask(&self, request: Request) -> Result<Answer, ProviderError> {
+    fn ask(&self, request: Request, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         let directory = self.hub.directory().map_err(problem)?;
         let resolved = directory.resolve(&self.notifier).map_err(problem)?;
         let offered = resolved.offered;
@@ -155,7 +156,7 @@ impl Approver for Notified {
         Ok(Answer::waiting(ticket))
     }
 
-    fn wait(&self, wait: Ticket) -> Result<Answer, ProviderError> {
+    fn wait(&self, wait: Ticket, _reach: &dyn HostReach) -> Result<Answer, ProviderError> {
         let held = {
             let sent = self.sent();
             let Some(held) = sent.get(&wait.ticket) else {
@@ -211,7 +212,7 @@ impl Approver for Notified {
         Ok(answer.noted("answered on the phone"))
     }
 
-    fn withdraw(&self, ticket: Ticket) -> Result<(), ProviderError> {
+    fn withdraw(&self, ticket: Ticket, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         let Some(held) = self.sent().remove(&ticket.ticket) else {
             return Ok(());
         };

@@ -372,7 +372,7 @@ impl Speech {
         // The host's own spawner starts any program, as it does for every program it runs for the person.
         let spawner = coqui_acp_harness::LocalSpawner::new().into_object();
         let session = provider
-            .open(request, spawner)
+            .open(request, spawner, &crate::reach::host())
             .map_err(|error| (REFUSED, error.to_string()))?;
         let id = format!("sp-{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         self.held().insert(

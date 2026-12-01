@@ -24,7 +24,7 @@ fn has(config: &Config, name: &str) -> bool {
 
 fn write(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Refusal> {
     store
-        .change(Changes::of(ops))
+        .change(Changes::of(ops), &crate::reach::host())
         .map(|_| ())
         .map_err(|error| (REFUSED, error.to_string()))
 }

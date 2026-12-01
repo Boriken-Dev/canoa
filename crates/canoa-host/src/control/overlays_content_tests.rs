@@ -6,6 +6,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -74,7 +75,7 @@ impl ContentSourceProvider for Trees {
             .serving(SchemeInfo::new("flat", "Flat", "flat://name[/path]").listing()))
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         let (_, name, path) = split(&target.uri);
         let held = tree(&name);
         Ok(match held.iter().find(|(each, _)| *each == path) {
@@ -83,7 +84,11 @@ impl ContentSourceProvider for Trees {
         })
     }
 
-    fn list(&self, request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         let (scheme, name, path) = split(&request.target.uri);
         let prefix = if path.is_empty() {
             String::new()
@@ -117,7 +122,11 @@ impl ContentSourceProvider for Trees {
         Ok(ListAnswer::found(Listing::of(entries)))
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let (_, name, path) = split(&request.target.uri);
         Ok(
             match tree(&name).into_iter().find(|(each, _)| *each == path) {
@@ -132,7 +141,11 @@ impl ContentSourceProvider for Trees {
         )
     }
 
-    fn resolve(&self, _target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        _target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Err(canoa::status::unsupported("these trees have no revisions"))
     }
 }

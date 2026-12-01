@@ -411,7 +411,10 @@ impl Launch {
         let store = FileStore::of(layers);
         let held = |key: &str| {
             store
-                .get(Key::new(LAUNCH_TABLE.iter().copied().chain([key])))
+                .get(
+                    Key::new(LAUNCH_TABLE.iter().copied().chain([key])),
+                    &crate::reach::host(),
+                )
                 .map_err(io::Error::other)
         };
         let program = held("program")?
@@ -430,16 +433,19 @@ impl Launch {
     fn write(&self, layers: &Layers) -> io::Result<()> {
         let program = self.program.to_string_lossy().into_owned();
         FileStore::of(layers)
-            .change(Changes::of(vec![
-                Op::set(
-                    LAUNCH_TABLE.iter().copied().chain(["program"]),
-                    value_of(&json!(program)),
-                ),
-                Op::set(
-                    LAUNCH_TABLE.iter().copied().chain(["args"]),
-                    value_of(&json!(self.args)),
-                ),
-            ]))
+            .change(
+                Changes::of(vec![
+                    Op::set(
+                        LAUNCH_TABLE.iter().copied().chain(["program"]),
+                        value_of(&json!(program)),
+                    ),
+                    Op::set(
+                        LAUNCH_TABLE.iter().copied().chain(["args"]),
+                        value_of(&json!(self.args)),
+                    ),
+                ]),
+                &crate::reach::host(),
+            )
             .map(|_| ())
             .map_err(io::Error::other)
     }
@@ -447,10 +453,13 @@ impl Launch {
     /// Forgets the recorded launch.
     fn forget(layers: &Layers) -> io::Result<()> {
         FileStore::of(layers)
-            .change(Changes::of(vec![
-                Op::remove(LAUNCH_TABLE.iter().copied().chain(["program"])),
-                Op::remove(LAUNCH_TABLE.iter().copied().chain(["args"])),
-            ]))
+            .change(
+                Changes::of(vec![
+                    Op::remove(LAUNCH_TABLE.iter().copied().chain(["program"])),
+                    Op::remove(LAUNCH_TABLE.iter().copied().chain(["args"])),
+                ]),
+                &crate::reach::host(),
+            )
             .map(|_| ())
             .map_err(io::Error::other)
     }

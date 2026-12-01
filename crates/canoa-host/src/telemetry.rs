@@ -418,7 +418,7 @@ pub(crate) fn test_answer(this: &Telemetry, config: &Config, name: &str) -> Valu
             .logs
             .push(LogRecord::new(now_ns(), "host.test", Vec::new()));
         exporter
-            .export(batch)
+            .export(batch, &crate::reach::host())
             .map_err(|error| error.message().to_owned())
     });
     match sent {

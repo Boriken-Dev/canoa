@@ -50,7 +50,7 @@ impl Files {
             .writable()
             .ok_or_else(|| refused("the configuration has no layer to write"))?
             .to_owned();
-        let snapshot = store.read().map_err(store_failed)?;
+        let snapshot = store.read(&crate::reach::host()).map_err(store_failed)?;
         let layer = snapshot
             .layers
             .iter()
@@ -299,7 +299,9 @@ impl Files {
         };
         let mut changes = Changes::of(vec![op]);
         changes.check_only = !write;
-        store.change(changes).map_err(store_failed)?;
+        store
+            .change(changes, &crate::reach::host())
+            .map_err(store_failed)?;
         if !write {
             return Ok(json!({"section": section, "valid": true}));
         }
@@ -394,7 +396,7 @@ fn models_in(section: &Value) -> serde_json::Map<String, Value> {
 /// The table `name` the configuration `store` holds, as JSON; an empty object when the store cannot be read or has no such table.
 pub(crate) fn table_in(store: &dyn ConfigStore, name: &str) -> Value {
     let table = store
-        .get(Key::new([name]))
+        .get(Key::new([name]), &crate::reach::host())
         .ok()
         .and_then(|held| held.value)
         .and_then(|value| json_of(&value))

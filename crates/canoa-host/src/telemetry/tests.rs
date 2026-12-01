@@ -6,6 +6,7 @@
     reason = "tests name what they use from std"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -498,7 +499,9 @@ fn old_files_of_the_exporter_are_removed_and_nothing_else_is() {
     batch
         .logs
         .push(canoa::telemetry::LogRecord::new(1, "host.test", Vec::new()));
-    exporter.export(batch).expect("written");
+    exporter
+        .export(batch, &crate::reach::host())
+        .expect("written");
     let left: BTreeSet<String> = std::fs::read_dir(&home)
         .expect("a folder")
         .map(|entry| {
@@ -545,7 +548,7 @@ impl TelemetryExporter for Standin {
         Ok(ExporterInfo::new("a stand-in"))
     }
 
-    fn export(&self, batch: Batch) -> Result<(), ProviderError> {
+    fn export(&self, batch: Batch, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if let Some(stall) = &self.stall {
             self.entered.store(true, Ordering::SeqCst);
@@ -570,7 +573,7 @@ impl TelemetryExporter for Standin {
         Ok(())
     }
 
-    fn flush(&self) -> Result<(), ProviderError> {
+    fn flush(&self, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         self.flushed.store(true, Ordering::SeqCst);
         Ok(())
     }

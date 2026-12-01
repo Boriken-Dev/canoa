@@ -6,6 +6,7 @@ use canoa::content::{
     ContentInfo, ContentSourceProvider, Delivery, ListAnswer, ListRequest, OpenAnswer, OpenRequest,
     Opened, Refusal, RefusalKind, ResolveAnswer, SchemeInfo, Stat, StatAnswer, Target,
 };
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
 
@@ -83,21 +84,29 @@ impl ContentSourceProvider for HttpsSource {
             )))
     }
 
-    fn stat(&self, _target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, _target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Err(failed(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "an address says what it holds only when it is read",
         ))
     }
 
-    fn list(&self, _request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        _request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Err(failed(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "an address lists nothing: a page of links is not a listing",
         ))
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let url = &request.target.uri;
         if origin_of(url).is_none() {
             return Ok(OpenAnswer::refused(Refusal::new(
@@ -112,7 +121,11 @@ impl ContentSourceProvider for HttpsSource {
         )))
     }
 
-    fn resolve(&self, _target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        _target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Err(failed(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "an address has no revisions",

@@ -1,6 +1,7 @@
 //! A stand-in extension: a library of its own that offers one item, as an extension of canoa.cfg would.
 
 use canoa::profile_item::{ApplyRequest, ItemEffect, ItemInfo, ProfileItem, Setting, Variable};
+use canoa::reach::HostReach;
 use canoa::status::bad_value;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Secret, ToValue};
@@ -61,7 +62,11 @@ impl ProfileItem for RegionItem {
         info.taking::<RegionValues>()
     }
 
-    fn apply(&self, request: ApplyRequest) -> Result<ItemEffect, ProviderError> {
+    fn apply(
+        &self,
+        request: ApplyRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ItemEffect, ProviderError> {
         let values = values_of(&request)?;
         let name = values
             .get("name")
