@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::{REFUSED, bad, text_param};
-use crate::history::{Conflict, Copy, Place, StoreError};
+use crate::history::{Bytes, Conflict, Copy, Place, StoreError};
 
 /// Sessions one `history/copy` or `history/delete` names.
 const MAX_SESSIONS: usize = 1000;
@@ -111,6 +111,27 @@ impl super::Control {
                     )
                     .map_err(|why| (REFUSED, why))
             }
+            "history/sql" => {
+                let place = place_param(params, "store")?
+                    .unwrap_or_else(|| Named::Store(store.primary_name().to_owned()));
+                let text = text_param(params, "text")?.ok_or_else(|| bad("text is needed"))?;
+                let given = match params.get("params") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(Value::Array(list)) => list.clone(),
+                    Some(_) => return Err(bad("params is a list")),
+                };
+                let max_rows = match params.get("max_rows") {
+                    None | Some(Value::Null) => 1000,
+                    Some(value) => value
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| bad("max_rows is at least 1"))?,
+                };
+                store
+                    .sql_answer(place.place(), text, &given, max_rows)
+                    .map_err(|why| (REFUSED, why))
+            }
             "history/test" => {
                 // A store of the configuration by its name, or a draft: a provider and its settings.
                 let (provider, settings) = if let Some(name) = text_param(params, "name")? {
@@ -130,6 +151,11 @@ impl super::Control {
                     Some(name) => Conflict::named(name)
                         .ok_or_else(|| bad("on_conflict is skip, replace or fail"))?,
                 };
+                let attachments = match text_param(params, "attachments")? {
+                    None => Bytes::Embed,
+                    Some(name) => Bytes::named(name)
+                        .ok_or_else(|| bad("attachments is embed, digest or skip"))?,
+                };
                 let dry_run = match params.get("dry_run") {
                     None | Some(Value::Null) => false,
                     Some(Value::Bool(flag)) => *flag,
@@ -140,6 +166,7 @@ impl super::Control {
                     to: to.place(),
                     ids: ids(params, "sessions")?,
                     on_conflict,
+                    attachments,
                     dry_run,
                 };
                 store.copy_answer(&copy).map_err(|why| (REFUSED, why))

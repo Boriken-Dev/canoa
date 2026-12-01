@@ -159,7 +159,7 @@ class HistorySettings extends ChangeNotifier {
   bool _disposed = false, _loading = false, _loaded = false, _restartPending = false, _recording = true, _writable = true;
   String? _problem, _notice;
   String _primary = '';
-  int _maxSessionBytes = 0, _maxSessions = 0, _maxTotalBytes = 0;
+  int _maxSessionBytes = 0, _maxSessions = 0, _maxTotalBytes = 0, _attachmentBytes = 0;
   List<HistoryPlace> _places = const [];
   List<HistoryProvider> _providers = const [];
 
@@ -180,6 +180,9 @@ class HistorySettings extends ChangeNotifier {
   int get maxSessionBytes => _maxSessionBytes;
   int get maxSessions => _maxSessions;
   int get maxTotalBytes => _maxTotalBytes;
+
+  /// How many bytes a block may embed before its bytes are kept once, by digest, beside the lines.
+  int get attachmentBytes => _attachmentBytes;
   List<HistoryPlace> get places => _places;
   List<HistoryProvider> get providers => _providers;
 
@@ -232,6 +235,7 @@ class HistorySettings extends ChangeNotifier {
       _maxSessionBytes = _int(settings['max_session_bytes']);
       _maxSessions = _int(settings['max_sessions']);
       _maxTotalBytes = _int(settings['max_total_bytes']);
+      _attachmentBytes = _int(settings['attachment_bytes']);
       _places = [
         for (final each in answer['stores'] as List<Object?>? ?? const [])
           if (each is Map<Object?, Object?>) HistoryPlace.read(each),
@@ -267,7 +271,7 @@ class HistorySettings extends ChangeNotifier {
     {'path': ['host', 'history', 'record'], 'value': on},
   ]);
 
-  /// Sets one of the limits (`max_session_bytes`, `max_sessions`, `max_total_bytes`).
+  /// Sets one of the limits (`max_session_bytes`, `max_sessions`, `max_total_bytes`, `attachment_bytes`).
   Future<String?> setLimit(String key, int value) => _write([
     {'path': ['host', 'history', key], 'value': value},
   ]);
@@ -353,6 +357,7 @@ class HistorySettings extends ChangeNotifier {
 }
 
 const _mib = 1 << 20;
+const _kib = 1 << 10;
 
 /// A size in bytes as a person reads it.
 String historySize(int bytes) {
@@ -534,6 +539,7 @@ class _HistorySectionState extends State<HistorySection> {
                 ('max_session_bytes', text('history.max_session_bytes'), s.maxSessionBytes ~/ _mib, 'MiB', <num>[1, 16, 64, 256], _mib),
                 ('max_total_bytes', text('history.max_total_bytes'), s.maxTotalBytes ~/ _mib, 'MiB', <num>[256, 1024, 4096, 16384], _mib),
                 ('max_sessions', text('history.max_sessions'), s.maxSessions, '', <num>[100, 1000, 10000], 1),
+                ('attachment_bytes', text('history.attachment_bytes'), s.attachmentBytes ~/ _kib, 'KiB', <num>[16, 64, 256, 1024], _kib),
               ])
                 NumberRow(
                   title: title,

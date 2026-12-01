@@ -298,6 +298,7 @@ fn the_store_entry_that_store_names_says_where_sessions_are_kept_and_a_switched_
     fs::create_dir_all(&home).expect("home");
     let elsewhere = home.join("elsewhere.sqlite3");
     let entry = |enabled| HistoryStoreEntry {
+        origin: None,
         provider: Some("sqlite".to_owned()),
         settings: json!({"path": elsewhere.to_string_lossy()}).to_string(),
         enabled,

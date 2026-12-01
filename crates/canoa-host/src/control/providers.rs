@@ -267,7 +267,13 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
                             .as_ref()
                             .map(|origin| (name.as_str(), origin, true))
                     }),
-            );
+            )
+            .chain(config.history.stores.iter().filter_map(|(name, store)| {
+                store
+                    .origin
+                    .as_ref()
+                    .map(|origin| (name.as_str(), origin, true))
+            }));
         for (name, origin, entry) in origins {
             if seen.contains(origin) {
                 continue;

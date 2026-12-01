@@ -1418,6 +1418,52 @@ max_session_bytes = 999999999999
 }
 
 #[test]
+fn host_history_takes_attachment_bytes_and_a_store_from_a_library_or_a_source() {
+    let default = Config::from_str_in("", &base()).expect("parses");
+    assert_eq!(default.history.attachment_bytes, 64 * 1024);
+    let set = Config::from_str_in(
+        r#"
+[host.history]
+attachment_bytes = 0
+
+[host.history.stores.pg]
+provider = "postgres"
+library = "libpg_history.so"
+[host.history.stores.pg.settings]
+host = "db"
+
+[host.history.stores.py]
+source = "history_py.py"
+source_settings = { isolation = "inherit" }
+
+[host.history.stores.plain]
+provider = "sqlite"
+"#,
+        &base(),
+    )
+    .expect("parses");
+    assert_eq!(set.history.attachment_bytes, 0, "there is no floor");
+    let stores = &set.history.stores;
+    assert!(
+        matches!(&stores["pg"].origin, Some(Origin::Library(path)) if path.ends_with("libpg_history.so")),
+        "{:?}",
+        stores["pg"].origin
+    );
+    assert!(matches!(&stores["py"].origin, Some(Origin::Source { .. })));
+    assert!(stores["plain"].origin.is_none());
+    for bad in [
+        "library = \"a\"\nsource = \"b\"",
+        "source_settings = { a = 1 }\nlibrary = \"a\"",
+        "import_search = \"path\"",
+    ] {
+        assert!(
+            Config::from_str_in(&format!("[host.history.stores.x]\n{bad}\n"), &base()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn host_history_stores_are_named_entries_and_store_picks_one() {
     let config = Config::from_str_in(
         "[host.history]

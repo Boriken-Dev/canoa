@@ -12,6 +12,7 @@ use canoa::history_store::schema::{self, Fit};
 use canoa::history_store::{
     Access, Cell, Change, Cond, HistoryDb, Op, Order, Rows, Select, StoreInfo, Write, all_of,
 };
+use canoa::history_store::{CAP_BLOBS, CAP_SQL, Sql};
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_history::conversation::derived_uuid;
 use coqui_acp_history::{Document, Header, Line, Origin, Stop, StopReason};
@@ -67,6 +68,40 @@ impl Conflict {
     }
 }
 
+/// What a copy does with the bytes of attachments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bytes {
+    /// Copies them where the target keeps bytes; where it does not, the target knows the attachments by digest and the answer says
+    /// how many (`attachment_by_digest`).
+    Embed,
+    /// Copies the attachments by digest only.
+    Digest,
+    /// Copies no attachment: the lines keep their references.
+    Skip,
+}
+
+impl Bytes {
+    /// The word the control method takes.
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        match name {
+            "embed" => Some(Self::Embed),
+            "digest" => Some(Self::Digest),
+            "skip" => Some(Self::Skip),
+            _ => None,
+        }
+    }
+}
+
+/// Where a copy writes.
+struct Target<'a> {
+    /// The store; none for a dry run into a place that does not exist yet.
+    db: Option<&'a Db>,
+    /// It is the primary store, so the host's limits apply.
+    primary: bool,
+    /// It keeps the bytes of attachments.
+    keeps_bytes: bool,
+}
+
 /// What `history/copy` was asked.
 pub(crate) struct Copy<'a> {
     pub(crate) from: Place<'a>,
@@ -74,6 +109,7 @@ pub(crate) struct Copy<'a> {
     /// The `sessions.id` of each session to copy; none: every session of `from`.
     pub(crate) ids: Option<Vec<String>>,
     pub(crate) on_conflict: Conflict,
+    pub(crate) attachments: Bytes,
     pub(crate) dry_run: bool,
 }
 
@@ -267,11 +303,22 @@ impl Store {
     }
 
     /// The writable store `name`, with its schema made when it has none, for a copy or a test to write into.
-    fn writing_to(&self, place: Place<'_>) -> Result<(Db, bool), String> {
+    fn writing_to(&self, place: Place<'_>) -> Result<(Db, bool, StoreInfo), String> {
         let name = place.label();
         let (db, info, primary) = self.open_place(place, true)?;
         if info.access == Access::ReadOnly {
             return Err(format!("{name} is read-only"));
+        }
+        // A store of tables of its own (a folder of .jsonl files) has no place for a session.
+        if info.foreign
+            && !db
+                .schema()
+                .is_ok_and(|state| state.tables.iter().any(|t| t.name == schema::SESSIONS))
+        {
+            let _ = db.release();
+            return Err(format!(
+                "{name} holds tables of its own and keeps no sessions"
+            ));
         }
         if primary && !self.writable() {
             return Err(self
@@ -291,7 +338,7 @@ impl Store {
                 }
             }
         }
-        Ok((db, primary))
+        Ok((db, primary, info))
     }
 
     /// The `history/stores` answer: every place sessions are kept (the primary first), and every provider that could be one.
@@ -308,6 +355,23 @@ impl Store {
                 .filter(|name| **name != self.name)
                 .cloned(),
         );
+        // A provider of another program's files or folders is a place of its own with no entry: named by its id, switched off by an
+        // entry that says `enabled = false`.
+        let used: Vec<String> = names
+            .iter()
+            .map(|name| {
+                self.config
+                    .stores
+                    .get(name)
+                    .and_then(|entry| entry.provider.clone())
+                    .unwrap_or_else(|| name.clone())
+            })
+            .collect();
+        for info in &offered {
+            if info.foreign && !names.contains(&info.id) && !used.contains(&info.id) {
+                names.push(info.id.clone());
+            }
+        }
         let stores: Vec<Value> = names
             .iter()
             .filter(|name| !name.is_empty())
@@ -335,6 +399,7 @@ impl Store {
                 "max_session_bytes": self.config.max_session_bytes,
                 "max_sessions": self.config.max_sessions,
                 "max_total_bytes": self.config.max_total_bytes,
+                "attachment_bytes": self.config.attachment_bytes,
             },
             "stores": stores,
             "providers": providers,
@@ -480,15 +545,16 @@ impl Store {
         }
         let (source, source_info, _) = self.open_place(copy.from, false)?;
         // A dry run into a place that does not exist yet holds nothing, so everything would be copied.
-        let (target, to_primary) = if copy.dry_run {
+        let (target, to_primary, keeps_bytes) = if copy.dry_run {
             match self.open_place(copy.to, false) {
-                Ok((db, _, primary)) => (Some(db), primary),
-                Err(_) => (None, false),
+                Ok((db, info, primary)) => (Some(db), primary, info.can(CAP_BLOBS)),
+                Err(_) => (None, false, false),
             }
         } else {
-            let (db, primary) = self.writing_to(copy.to)?;
-            (Some(db), primary)
+            let (db, primary, info) = self.writing_to(copy.to)?;
+            (Some(db), primary, info.can(CAP_BLOBS))
         };
+        let mut by_digest = 0_usize;
         let wanted = match &copy.ids {
             Some(ids) => {
                 let mut found = Vec::new();
@@ -512,8 +578,12 @@ impl Store {
                 &*source,
                 source_info.foreign,
                 copy,
-                target.as_ref(),
-                to_primary,
+                &Target {
+                    db: target.as_ref(),
+                    primary: to_primary,
+                    keeps_bytes,
+                },
+                &mut by_digest,
             );
             let entry = json!({"id": id, "title": title});
             match outcome {
@@ -543,6 +613,7 @@ impl Store {
         Ok(json!({
             "from": copy.from.label(), "to": copy.to.label(), "dry_run": copy.dry_run,
             "imported": imported, "skipped": skipped, "failed": failed,
+            "attachment_by_digest": by_digest,
         }))
     }
 
@@ -554,9 +625,10 @@ impl Store {
         source: &dyn HistoryDb,
         foreign: bool,
         copy: &Copy<'_>,
-        target: Option<&Db>,
-        to_primary: bool,
+        to: &Target<'_>,
+        by_digest: &mut usize,
     ) -> Result<bool, String> {
+        let (target, to_primary, keeps_bytes) = (to.db, to.primary, to.keeps_bytes);
         let id = text(row, "id").ok_or("a session with no id")?;
         let mut held = match target {
             Some(target) => find_session(&**target, id)?,
@@ -621,11 +693,14 @@ impl Store {
         let by_session = |table: &str, column: &str, order: Vec<Order>| {
             read_all(source, table, vec![Cond::eq(column, Cell::text(id))], order)
         };
-        for (table, order) in [
+        let mut tables = vec![
             (schema::TURNS, vec![Order::asc("no")]),
             (schema::EVENTS, vec![Order::asc("seq")]),
-            (schema::EVENT_ATTACHMENTS, Vec::new()),
-        ] {
+        ];
+        if copy.attachments != Bytes::Skip {
+            tables.push((schema::EVENT_ATTACHMENTS, Vec::new()));
+        }
+        for (table, order) in tables {
             for each in by_session(table, "session_id", order)? {
                 ops.push(Change::Insert {
                     table: table.to_owned(),
@@ -633,15 +708,36 @@ impl Store {
                 });
             }
         }
-        let shas = attachments_of(source, id);
+        let shas = if copy.attachments == Bytes::Skip {
+            Vec::new()
+        } else {
+            attachments_of(source, id)
+        };
         if !shas.is_empty() {
             let cells = shas.iter().map(|sha| Cell::text(sha.as_str())).collect();
-            for each in read_all(
+            for mut each in read_all(
                 source,
                 schema::ATTACHMENTS,
                 vec![Cond::any_of("sha256", cells)],
                 Vec::new(),
             )? {
+                // Bytes go only where they are kept, and never over bytes the target already holds.
+                if each.get("data").is_some_and(|data| !data.is_null())
+                    && (copy.attachments == Bytes::Digest || !keeps_bytes)
+                {
+                    each.remove("data");
+                    *by_digest += 1;
+                    let sha = text(&each, "sha256").unwrap_or_default().to_owned();
+                    let held = target
+                        .count(
+                            Select::new(schema::ATTACHMENTS, 1)
+                                .filtered(all_of(vec![Cond::eq("sha256", Cell::text(sha))])),
+                        )
+                        .is_ok_and(|n| n > 0);
+                    if held {
+                        continue;
+                    }
+                }
                 ops.push(Change::Upsert {
                     table: schema::ATTACHMENTS.to_owned(),
                     row: each,
@@ -713,6 +809,49 @@ impl Store {
         Ok(json!({"sessions": sessions, "next": rows.next}))
     }
 
+    /// `history/sql`: one read-only statement in the dialect of the store `place`, which must have the capability `sql`. Answers at most
+    /// `max_rows` rows; the values are JSON (bytes as `{"base64": ...}`).
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be opened, has no SQL, or refuses the statement.
+    pub(crate) fn sql_answer(
+        &self,
+        place: Place<'_>,
+        text: &str,
+        params: &[Value],
+        max_rows: usize,
+    ) -> Result<Value, String> {
+        let (db, info, primary) = self.open_place(place, false)?;
+        let result = if info.can(CAP_SQL) {
+            let params = params
+                .iter()
+                .map(cell_of_json)
+                .collect::<Result<Vec<_>, _>>()?;
+            db.sql(Sql {
+                text: text.to_owned(),
+                params,
+            })
+            .map_err(why)
+        } else {
+            Err(format!("{} has no sql", place.label()))
+        };
+        if !primary {
+            let _ = db.release();
+        }
+        let rows = result?;
+        let truncated = rows.rows.len() > max_rows;
+        let shown: Vec<Value> = rows
+            .rows
+            .iter()
+            .take(max_rows)
+            .map(|row| Value::Array(row.iter().map(json_of_cell).collect()))
+            .collect();
+        Ok(json!({
+            "dialect": info.dialect, "columns": rows.columns, "rows": shown, "truncated": truncated,
+        }))
+    }
+
     /// `history/delete`: removes the sessions `ids` name (their `sessions.id`) from the primary store with everything that hangs off
     /// them. Answers the ones removed and the ones the store does not hold.
     ///
@@ -747,6 +886,36 @@ impl Store {
         counts.sessions = sessions;
         counts.total = total;
         Ok(json!({"deleted": deleted, "missing": missing}))
+    }
+}
+
+/// A statement's parameter, from JSON: null, a boolean, a number or text.
+fn cell_of_json(value: &Value) -> Result<Cell, String> {
+    match value {
+        Value::Null => Ok(Cell::Null),
+        Value::Bool(flag) => Ok(Cell::bool(*flag)),
+        Value::Number(number) => number
+            .as_i64()
+            .map(Cell::int)
+            .or_else(|| number.as_f64().map(Cell::real))
+            .ok_or_else(|| "a parameter is a number the store cannot hold".to_owned()),
+        Value::String(text) => Ok(Cell::text(text.as_str())),
+        _ => Err("a parameter is null, true or false, a number or text".to_owned()),
+    }
+}
+
+/// A value of a row as JSON.
+fn json_of_cell(cell: &Cell) -> Value {
+    match cell {
+        Cell::Null => Value::Null,
+        Cell::Bool { value } => json!(value),
+        Cell::Int { value } => json!(value),
+        Cell::Real { value } => json!(value),
+        Cell::Text { value } => json!(value),
+        Cell::Json { value } => serde_json::from_str(value).unwrap_or_else(|_| json!(value)),
+        Cell::Bytes { .. } => json!({
+            "base64": data_encoding::BASE64.encode(&cell.as_bytes().unwrap_or_default()),
+        }),
     }
 }
 

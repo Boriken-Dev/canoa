@@ -19,7 +19,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use canoa::history_store::rows::{Source, read_document, to_rows, turn_cells};
+use canoa::history_store::rows::{
+    Attachments, Source, read_document_with, to_rows_with, turn_cells,
+};
 use canoa::history_store::{
     AggFn, Aggregate, Cell, Change, Cond, Figure, Order, Select, Update, Write, all_of,
 };
@@ -35,7 +37,7 @@ use crate::config::HistoryConfig;
 
 pub(crate) use choose::Db;
 pub(crate) use old::{mark_moved, moved};
-pub(crate) use stores::{Conflict, Copy, Place};
+pub(crate) use stores::{Bytes, Conflict, Copy, Place};
 
 /// The `_meta` key of a `session/new` that asks the host to keep no record of the session and to list it nowhere: `true` for a
 /// session that answers a side question and ends with its window. The host honours it for what it records and lists; it does
@@ -56,6 +58,8 @@ pub const DEFAULT_MAX_SESSION_BYTES: u64 = 16 * 1024 * 1024;
 pub const DEFAULT_MAX_SESSIONS: usize = 1000;
 /// What every history together may take unless `[host.history] max_total_bytes` says otherwise.
 pub const DEFAULT_MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+/// The bytes a block may embed in a recorded line unless `[host.history] attachment_bytes` says otherwise.
+pub const DEFAULT_ATTACHMENT_BYTES: u64 = 64 * 1024;
 
 /// Sessions of one connection recorded at once; a connection opening more records the first of them.
 const MAX_LIVE: usize = 16;
@@ -119,6 +123,8 @@ pub(crate) struct Store {
     home: Option<PathBuf>,
     registries: Vec<Arc<Registry>>,
     config: HistoryConfig,
+    /// What a block may embed before its bytes are kept once by digest; none: the store keeps no bytes, and a line holds them.
+    attach: Option<u64>,
     counts: Mutex<Counts>,
     /// The store was made by a newer version: it is read and never written.
     read_only: bool,
@@ -216,6 +222,7 @@ impl Store {
             name: String::new(),
             home: given.clone(),
             registries: registries.to_vec(),
+            attach: None,
             config,
             counts: Mutex::new(Counts::default()),
             read_only: false,
@@ -245,6 +252,7 @@ impl Store {
             name: chosen.name,
             home: Some(home),
             registries: registries.to_vec(),
+            attach: chosen.blobs.then_some(config.attachment_bytes),
             config,
             counts: Mutex::new(counts),
             read_only: chosen.read_only,
@@ -338,7 +346,12 @@ impl Store {
             return Err(StoreError::Full("an earlier turn of it did not fit"));
         }
         let held = self.lookup(db, entry, session)?;
-        let rows = to_rows(doc, &Self::source(entry, session, "recorded", None)).map_err(io)?;
+        let rows = to_rows_with(
+            doc,
+            &Self::source(entry, session, "recorded", None),
+            self.attach,
+        )
+        .map_err(io)?;
         let size = if held.is_some() {
             rows.events
                 .iter()
@@ -472,6 +485,16 @@ impl Store {
 
     /// The history of the session, read whole under the host's limits.
     pub(crate) fn load(&self, entry: &str, session: &str) -> Result<Document, StoreError> {
+        self.load_with(entry, session, Attachments::Embed)
+    }
+
+    /// As [`Store::load`], with the bytes kept once by digest put back or left as references.
+    pub(crate) fn load_with(
+        &self,
+        entry: &str,
+        session: &str,
+        attachments: Attachments,
+    ) -> Result<Document, StoreError> {
         let db = self.db.as_ref().ok_or(StoreError::Off)?;
         let held = self
             .lookup(db, entry, session)?
@@ -481,7 +504,7 @@ impl Store {
                 "it is larger than max_session_bytes".to_owned(),
             ));
         }
-        read_document(&**db, &held.id)
+        read_document_with(&**db, &held.id, attachments)
             .map_err(|error| StoreError::Unreadable(error.to_string()))?
             .ok_or(StoreError::Missing)
     }
@@ -501,7 +524,12 @@ impl Store {
             .as_ref()
             .and_then(|meta| meta.get(crate::control::IMPORT_KEY));
         let origin = if mark.is_some() { "imported" } else { "moved" };
-        let mut rows = to_rows(doc, &Self::source(entry, session, origin, None)).map_err(io)?;
+        let mut rows = to_rows_with(
+            doc,
+            &Self::source(entry, session, origin, None),
+            self.attach,
+        )
+        .map_err(io)?;
         if let Some(title) = mark.and_then(|m| m.get("title")).and_then(Value::as_str) {
             rows.session.insert("title".to_owned(), Cell::text(title));
         }

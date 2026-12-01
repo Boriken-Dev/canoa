@@ -86,6 +86,8 @@ pub(crate) struct Chosen {
     pub(crate) name: String,
     /// The store.
     pub(crate) db: Db,
+    /// The store keeps bytes (the capability `blobs`).
+    pub(crate) blobs: bool,
     /// This build may not change it: a newer build made its schema.
     pub(crate) read_only: bool,
     /// What the person is told about it, when there is something to say.
@@ -233,6 +235,7 @@ pub(crate) fn open(
     })?;
     let name = config.store.clone().unwrap_or_else(|| info.id.clone());
     let db = open_one(&registry, &key, settings, home, true)?;
+    let blobs = info.can(canoa::history_store::CAP_BLOBS);
     let version = db
         .schema()
         .map_err(|error| error.message.to_string())?
@@ -246,6 +249,7 @@ pub(crate) fn open(
             Ok(Chosen {
                 name,
                 db,
+                blobs,
                 read_only: false,
                 notice: None,
             })
@@ -253,6 +257,7 @@ pub(crate) fn open(
         Fit::Current | Fit::Older(_) => Ok(Chosen {
             name,
             db,
+            blobs,
             read_only: false,
             notice: None,
         }),
@@ -277,6 +282,7 @@ pub(crate) fn open(
             Ok(Chosen {
                 name,
                 db,
+                blobs,
                 read_only: true,
                 notice: Some(notice),
             })

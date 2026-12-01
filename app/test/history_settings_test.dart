@@ -22,7 +22,7 @@ final class ScriptedHistory {
   final String? testFails;
   final bool copyFails;
   bool record = true;
-  final limits = <String, int>{'max_session_bytes': 16 << 20, 'max_total_bytes': 1 << 30, 'max_sessions': 1000};
+  final limits = <String, int>{'max_session_bytes': 16 << 20, 'max_total_bytes': 1 << 30, 'max_sessions': 1000, 'attachment_bytes': 64 << 10};
   final sessions = <Map<String, Object?>>[
     {'id': 'one', 'entry': 'Claude', 'session': 'a', 'harness': 'claude', 'title': 'Fix the build', 'cwd': '/work', 'updated': 2000, 'bytes': 2048, 'turns': 2},
     {'id': 'two', 'entry': 'Claude', 'session': 'b', 'harness': 'claude', 'title': 'Add a test', 'cwd': '/work', 'updated': 1000, 'bytes': 512, 'turns': 1},
@@ -178,6 +178,10 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(host.writes.last, {'path': ['host', 'history', 'max_session_bytes'], 'value': 32 << 20}, reason: 'shown in MiB, kept in bytes');
+      await tester.enterText(find.byKey(const ValueKey('history-limit-attachment_bytes')), '128');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(host.writes.last, {'path': ['host', 'history', 'attachment_bytes'], 'value': 128 << 10}, reason: 'shown in KiB, kept in bytes');
     });
 
     testWidgets('a place is tried from its row and the host says how it went', (tester) async {

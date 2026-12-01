@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use canoa::history_store::rows::Attachments;
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::{CacheLifetime, SessionExport, SessionImport};
 use coqui_acp_history::paging::{PageError, page};
@@ -83,9 +84,15 @@ impl Control {
         if !moves.store.recording() {
             return Err((REFUSED, StoreError::Off.to_string()));
         }
+        let attachments = match text_param(params, "attachments")? {
+            None => Attachments::Embed,
+            Some(name) => {
+                Attachments::named(name).ok_or_else(|| bad("attachments is embed or digest"))?
+            }
+        };
         let doc = moves
             .store
-            .load(entry, session)
+            .load_with(entry, session, attachments)
             .map_err(|e| from_store(&e))?;
         export(&doc, params)
     }

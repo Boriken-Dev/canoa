@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use canoa::history_store::Cell;
 use coqui_acp_history::{Document, Header, Line, Origin, Stop, StopReason};
 
 use super::moves::Moves;
@@ -37,6 +38,7 @@ impl Drop for Tree {
 
 fn entry(provider: &str, settings: &Value) -> HistoryStoreEntry {
     HistoryStoreEntry {
+        origin: None,
         provider: Some(provider.to_owned()),
         settings: settings.to_string(),
         enabled: true,
@@ -429,11 +431,136 @@ fn a_draft_is_a_place_to_copy_into_before_it_is_chosen() {
         Some(2),
         "{listed}"
     );
-    // A draft is saved nowhere: the store listing does not know it.
+    // A draft is saved nowhere: the store listing does not know it. It holds the three entries of the configuration and the adapter
+    // no entry names (the folder of tables), which every host carries.
     let stores = ask(&control, "history/stores", json!({}));
-    assert_eq!(
-        stores["result"]["stores"].as_array().map(Vec::len),
-        Some(3),
-        "{stores}"
+    let names: Vec<&str> = stores["result"]["stores"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|store| store["name"].as_str())
+        .collect();
+    assert_eq!(names, ["local", "backup", "folder", "jsonl"], "{stores}");
+}
+
+const THREE: &str = "2f8fad5b-d9cb-469f-a165-70867728950e";
+
+/// A session with a prompt that embeds an image of `bytes`.
+fn with_image(id: &str, bytes: &[u8]) -> Document {
+    let mut doc = said(id, "look");
+    doc.lines.insert(
+        0,
+        Line::prompt(vec![
+            json!({"type": "text", "text": "what is this"}),
+            json!({"type": "image", "mimeType": "image/png", "data": data_encoding::BASE64.encode(bytes)}),
+        ]),
     );
+    doc.lines
+        .insert(1, Line::turn_end(Stop::Acp(StopReason::EndTurn)));
+    doc
+}
+
+/// The attachments rows of the sqlite file `path`: digest, size and whether the bytes are held.
+fn attachments_in(path: &Path) -> Vec<(String, i64, bool)> {
+    use canoa::history_store::{HistoryDb as _, OpenRequest, Select};
+    let mut request = OpenRequest::new(json!({"path": path}).to_string(), "unused");
+    request.create = false;
+    let options = canoa_sqlite::options(&request).expect("options");
+    let db = canoa_sqlite::SqliteDb::open(&options).expect("opened");
+    let rows = db.select(Select::new("attachments", 100)).expect("rows");
+    (0..rows.rows.len())
+        .map(|at| {
+            (
+                rows.get(at, "sha256")
+                    .and_then(Cell::as_text)
+                    .unwrap_or_default()
+                    .to_owned(),
+                rows.get(at, "bytes").and_then(Cell::as_int).unwrap_or(0),
+                rows.get(at, "data").is_some_and(|cell| !cell.is_null()),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_large_block_is_kept_once_by_digest_and_copied_with_its_bytes_or_by_digest_alone() {
+    let tree = Tree::new("attachments");
+    let (control, store) = control(&tree);
+    let bytes: Vec<u8> = (0..100_000_u32).map(|n| (n % 241) as u8).collect();
+    store
+        .seed("Claude", "three", &with_image(THREE, &bytes))
+        .expect("seeded");
+    let held = attachments_in(&tree.at("local.sqlite3"));
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!((held[0].1, held[0].2), (100_000, true));
+
+    // Read back, the session has its bytes again; asked for by digest it names them and carries none.
+    let whole = ask(
+        &control,
+        "history/export",
+        json!({"entry": "Claude", "session": "three", "max_bytes": 4_194_304}),
+    );
+    let text = whole["result"]["text"].as_str().expect("text");
+    assert!(
+        text.len() > 130_000,
+        "the bytes are back in: {}",
+        text.len()
+    );
+    let by_digest = ask(
+        &control,
+        "history/export",
+        json!({"entry": "Claude", "session": "three", "attachments": "digest"}),
+    );
+    let text = by_digest["result"]["text"].as_str().expect("text");
+    assert!(text.len() < 5_000, "{}", text.len());
+    assert!(text.contains(&held[0].0), "the digest is named");
+    let refused = ask(
+        &control,
+        "history/export",
+        json!({"entry": "Claude", "session": "three", "attachments": "skip"}),
+    );
+    assert_eq!(refused["error"]["code"], BAD_PARAMS, "{refused}");
+
+    // Copied with the bytes, the other store holds them; by digest alone it holds the row and not the bytes.
+    let by_name = |to: &str, attachments: &str| {
+        ask(
+            &control,
+            "history/copy",
+            json!({"from": "local", "to": to, "sessions": [THREE], "attachments": attachments}),
+        )
+    };
+    let copied = by_name("backup", "embed");
+    assert_eq!(copied["result"]["failed"], json!([]), "{copied}");
+    assert_eq!(copied["result"]["attachment_by_digest"], 0);
+    assert_eq!(
+        attachments_in(&tree.at("backup.sqlite3")),
+        held,
+        "the same digest, size and bytes"
+    );
+    // A store that keeps no bytes knows the attachment by digest and says so.
+    let files = by_name("folder", "embed");
+    assert_eq!(files["result"]["attachment_by_digest"], 1, "{files}");
+    let digest = ask(
+        &control,
+        "history/copy",
+        json!({"from": "local", "to": "backup", "sessions": [THREE], "attachments": "digest", "on_conflict": "replace"}),
+    );
+    assert_eq!(digest["result"]["failed"], json!([]), "{digest}");
+    assert_eq!(
+        attachments_in(&tree.at("backup.sqlite3")),
+        held,
+        "bytes the target already holds are not taken away"
+    );
+    let skipped = ask(
+        &control,
+        "history/copy",
+        json!({"from": "local", "to": "backup", "sessions": [THREE], "attachments": "skip", "on_conflict": "replace"}),
+    );
+    assert_eq!(skipped["result"]["failed"], json!([]), "{skipped}");
+    let bad = ask(
+        &control,
+        "history/copy",
+        json!({"from": "local", "to": "backup", "attachments": "all"}),
+    );
+    assert_eq!(bad["error"]["code"], BAD_PARAMS, "{bad}");
 }

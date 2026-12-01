@@ -747,6 +747,9 @@ pub struct HistoryConfig {
     pub max_sessions: usize,
     /// `max_total_bytes`: what every history together may take; a turn that would pass it is not kept.
     pub max_total_bytes: u64,
+    /// `attachment_bytes`: a block that embeds more bytes than this is kept once by digest, with the bytes beside the lines, in a store
+    /// that keeps bytes.
+    pub attachment_bytes: u64,
     /// `store`: the entry of `stores` that keeps them, else the id of a `history_store` provider with its own settings; none: the
     /// provider that says it is the default.
     pub store: Option<String>,
@@ -769,6 +772,9 @@ impl HistoryConfig {
 pub struct HistoryStoreEntry {
     /// `provider`: the id of the `history_store` provider; the entry's own name when absent.
     pub provider: Option<String>,
+    /// `library` or `source` (with `source_settings` and `import_search`): where the provider is loaded from, when it is not one the
+    /// host carries.
+    pub origin: Option<Origin>,
     /// `settings`: that provider's settings, as the JSON of an object.
     pub settings: String,
     /// `enabled`: false keeps the entry from being used (on by default).
@@ -782,6 +788,7 @@ impl Default for HistoryConfig {
             max_session_bytes: crate::history::DEFAULT_MAX_SESSION_BYTES,
             max_sessions: crate::history::DEFAULT_MAX_SESSIONS,
             max_total_bytes: crate::history::DEFAULT_MAX_TOTAL_BYTES,
+            attachment_bytes: crate::history::DEFAULT_ATTACHMENT_BYTES,
             store: None,
             stores: BTreeMap::new(),
         }

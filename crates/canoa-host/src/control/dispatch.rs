@@ -797,6 +797,11 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_history,
     ),
     rpc(
+        "history/sql",
+        Access::Owner(OWNER_HISTORY_MSG),
+        Control::r_history,
+    ),
+    rpc(
         "schedules/list",
         Access::Owner(OWNER_SCHEDULES_MSG),
         Control::r_schedules,

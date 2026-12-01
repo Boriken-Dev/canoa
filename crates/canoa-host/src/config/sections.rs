@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use coqui_peer_webcrypto::PeerId;
 use indexmap::IndexMap;
 
+use super::entries_parse::{OriginKeys, origin_of};
 use super::profiles::settings_of;
 use super::raw::{
     RawAccount, RawControl, RawFile, RawHistory, RawHistoryStore, RawNative, RawPool, RawRole,
@@ -23,7 +24,7 @@ use super::{
 use crate::format::formats;
 
 /// `[host.history]`. Errors name a key, never a value.
-pub(super) fn history_of(raw: RawHistory) -> Result<HistoryConfig, ConfigError> {
+pub(super) fn history_of(raw: RawHistory, directory: &Path) -> Result<HistoryConfig, ConfigError> {
     let refused = |what: &str| ConfigError::Invalid {
         entry: None,
         what: format!("host.history: {what}"),
@@ -34,8 +35,9 @@ pub(super) fn history_of(raw: RawHistory) -> Result<HistoryConfig, ConfigError> 
         max_session_bytes: raw.max_session_bytes.unwrap_or(default.max_session_bytes),
         max_sessions: raw.max_sessions.unwrap_or(default.max_sessions),
         max_total_bytes: raw.max_total_bytes.unwrap_or(default.max_total_bytes),
+        attachment_bytes: raw.attachment_bytes.unwrap_or(default.attachment_bytes),
         store: raw.store.filter(|id| !id.is_empty()),
-        stores: stores_of(raw.stores, &refused)?,
+        stores: stores_of(raw.stores, directory, &refused)?,
     };
     if config.max_session_bytes == 0 || config.max_sessions == 0 || config.max_total_bytes == 0 {
         return Err(refused(
@@ -48,6 +50,7 @@ pub(super) fn history_of(raw: RawHistory) -> Result<HistoryConfig, ConfigError> 
 /// `[host.history.stores.NAME]`: a name is as long as any entry's, and `settings` is the provider's own table.
 fn stores_of(
     raw: indexmap::IndexMap<String, RawHistoryStore>,
+    directory: &Path,
     refused: &dyn Fn(&str) -> ConfigError,
 ) -> Result<alloc::collections::BTreeMap<String, HistoryStoreEntry>, ConfigError> {
     let mut stores = alloc::collections::BTreeMap::new();
@@ -60,10 +63,22 @@ fn stores_of(
             Some(table) => serde_json::to_string(table)
                 .map_err(|_| refused("a store's settings is a table of the provider's settings"))?,
         };
+        let origin = origin_of(
+            &name,
+            directory,
+            directory,
+            OriginKeys {
+                library: store.library.as_deref(),
+                source: store.source.as_deref(),
+                source_settings: store.source_settings,
+                import_search: store.import_search.as_deref(),
+            },
+        )?;
         stores.insert(
             name,
             HistoryStoreEntry {
                 provider: store.provider.filter(|id| !id.is_empty()),
+                origin,
                 settings,
                 enabled: store.enabled.unwrap_or(true),
             },

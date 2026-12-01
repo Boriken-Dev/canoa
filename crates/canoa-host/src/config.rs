@@ -1394,7 +1394,7 @@ fn build_subsystems(
     let history = host
         .history
         .take()
-        .map(history_of)
+        .map(|raw| history_of(raw, directory))
         .transpose()?
         .unwrap_or_default();
     let worktrees = match host.worktrees.take() {

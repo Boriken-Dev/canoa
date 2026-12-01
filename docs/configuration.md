@@ -1444,6 +1444,35 @@ An exporter is a provider of the `telemetry_exporter` kind, so an extension adds
 entry). An exporter that fails or stalls never holds a session: its signals wait in a queue of their own. The host reads this when it
 starts, and only the person at this computer turns it on.
 
+### Where sessions are kept
+
+The host records each session it serves and keeps the recordings in a store: SQLite in `sessions.sqlite3` in the home folder unless {{ config_file }} says otherwise. **Settings, History** shows where, how much it holds and what is recorded, and moves the sessions to another place after trying it.
+
+```toml
+[host.history]
+record = true               # false records nothing new
+store = "local"             # the entry of stores below that keeps them; absent: SQLite in the home folder
+max_session_bytes = 16777216
+max_sessions = 1000
+max_total_bytes = 1073741824
+attachment_bytes = 65536    # a block that embeds more than this is kept apart, once, by its digest
+
+[host.history.stores.local]
+provider = "sqlite"
+settings = { path = "D:/sessions/sessions.sqlite3" }
+
+[host.history.stores.backup]    # a folder of session files anyone can read
+provider = "history_files"
+settings = { path = "D:/sessions/backup" }
+```
+
+An entry names the `provider` of the store (its own name when it names none), that provider's `settings`, and `enabled = false` to switch it off. A provider the host does not carry is loaded from `library` or `source` (with `source_settings` and `import_search`) as a notifier's is. The places a host knows are `{{ program }} history stores`: the one that keeps the sessions, every entry, and every provider that reads another program's files or a folder, under its own name, with no entry.
+
+- **`attachment_bytes`.** An image, a recording or a file a prompt embeds is base64 in the recorded line. Over this many bytes it is kept once beside the lines, found by its SHA-256, and the line carries a reference to it; reading the session back, exporting it and copying it put the bytes in again unless asked for the reference alone. A store that keeps no bytes keeps them in the line.
+- **Copying.** `history/copy` and `{{ program }} history copy FROM TO` copy whole sessions, with what was recorded of each turn, between any two places: SQLite to a folder of files, a folder to SQLite, one SQLite file to another. A session the target already holds is skipped unless asked to replace it. `--attachments embed` (the default) copies the bytes of attachments where the target keeps bytes; `digest` copies only the digests; `skip` copies none.
+- **A folder of tables.** The `jsonl` provider reads a folder of `NAME.jsonl` files as tables: a file a table, a line a row, a key a column. It is for a log or an export a person wants to read as a table, and takes added rows; it keeps no sessions.
+- **From the command line.** `{{ program }} history stores|sessions|copy|delete|sql` runs the same calls on a home no host is running on, and prints the answer as one line of JSON. `sql` runs one read-only statement in the store's own dialect where the store has one.
+
 ### Copy and paste in a terminal
 
 Every terminal screen (the Terminal section, the panel's shell tabs, a host's shell) copies and pastes as the terminals you know do, in the
