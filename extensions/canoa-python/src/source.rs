@@ -4,20 +4,21 @@
 
 use alloc::collections::BTreeMap;
 
+use canoa::content::{ContentHost, GenerateRequest, scheme_of};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
-use canoa::store::feed::{compare_versions, platform_key, text_of};
+use canoa::store::feed::{compare_versions, platform_key};
 use canoa::store::recipe::sha256_from_sums;
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "python_releases";
 
 /// Where the builds are listed and served from, without the closing slash.
+#[cfg(test)]
 pub const ORIGIN: &str = "https://github.com/astral-sh/python-build-standalone/releases";
 
 /// The minor releases offered as channels, the first being the default.
@@ -81,17 +82,25 @@ fn builds(sums: &str, triple: &str) -> Vec<Build> {
 ///
 /// `GUATIAO_ERR_UNSUPPORTED` when the list names no final build.
 pub fn catalog_of(origin: &str, sums: &str) -> Result<ReleasesCatalog, ProviderError> {
+    catalog_with(sums, |tag, file| {
+        Ok(format!(
+            "{origin}/download/{tag}/{}",
+            file.replace('+', "%2B")
+        ))
+    })
+}
+
+fn catalog_with(
+    sums: &str,
+    uri: impl Fn(&str, &str) -> Result<String, ProviderError>,
+) -> Result<ReleasesCatalog, ProviderError> {
     let mut releases: BTreeMap<String, Release> = BTreeMap::new();
     for (os, arch, triple) in TRIPLES {
         for build in builds(sums, triple) {
             let Some(digest) = sha256_from_sums(sums, &build.file) else {
                 continue;
             };
-            let url = format!(
-                "{origin}/download/{}/{}",
-                build.tag,
-                build.file.replace('+', "%2B")
-            );
+            let url = uri(&build.tag, &build.file)?;
             let file = CatalogFile::new(url, build.file.clone()).checked(FileCheck::Sha256(digest));
             releases
                 .entry(build.version.clone())
@@ -123,27 +132,47 @@ pub fn catalog_of(origin: &str, sums: &str) -> Result<ReleasesCatalog, ProviderE
     Ok(ReleasesCatalog::new(channels, releases))
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let origin = text_of(&request.values()?, "origin", ORIGIN);
-    let sums = fetch.get_text(&format!("{origin}/latest/download/SHA256SUMS"), 4 << 20)?;
-    Ok(catalog_of(&origin, &sums)?.to_json())
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    let source = source.trim_end_matches('/');
+    let (repo, _) = source
+        .rsplit_once('/')
+        .filter(|(repo, _)| {
+            scheme_of(repo).as_deref() == Some("github-release")
+                && repo
+                    .split_once("://")
+                    .is_some_and(|(_, path)| path.contains('/'))
+        })
+        .ok_or_else(|| {
+            canoa::status::bad_value("name a GitHub repository's release or latest tag")
+        })?;
+    let pin = request
+        .pin
+        .as_deref()
+        .filter(|pin| !pin.starts_with("sha256:"));
+    let uri = pin.map(|tag| host.child(repo, tag)).transpose()?;
+    let sums = host.open_text(
+        &host.child(uri.as_deref().unwrap_or(source), "SHA256SUMS")?,
+        4 << 20,
+    )?;
+    catalog_with(&sums, |tag, file| host.child(&host.child(repo, tag)?, file))
+        .map(|catalog| catalog.to_json())
 }
 
-canoa::catalog_source!(
+canoa::catalog_generator!(
     /// Python's standalone builds on GitHub, as a catalog of the Python program.
     PythonReleases,
     "python_releases",
     "Python builds from the Astral project",
-    "The standalone CPython builds of the newest release, the newest of each minor series a channel, each archive checked against the SHA-256 in the release's SHA256SUMS.",
     "python",
-    PythonSettings,
-    places = [
-        "https://github.com/astral-sh/python-build-standalone/releases/",
-        "https://release-assets.githubusercontent.com",
-        "https://objects.githubusercontent.com"
-    ],
+    "github-release://[host/]owner/repo/TAG",
+    settings = [],
+    endpoints = ["github-release://astral-sh/python-build-standalone/"],
     keys = [],
-    read
+    generate
 );
 
 #[cfg(test)]

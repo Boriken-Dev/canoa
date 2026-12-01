@@ -194,7 +194,11 @@ pub(crate) fn open(
     }
     // The release document carries metadata used by catalog generators as well as the assets' names.
     let url = address.path.first().map_or_else(
-        || address.api(&["releases"]),
+        || {
+            let mut url = address.api(&["releases"]);
+            paginate(&mut url, 1, 100);
+            url
+        },
         |tag| release_url(address, tag),
     );
     let max = request

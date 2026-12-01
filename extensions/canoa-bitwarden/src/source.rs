@@ -2,13 +2,13 @@
 //! release listing gives a SHA-256 for every file. A tag `cli-v2026.10.1` is the release `2026.10.1`; a draft, a prerelease and any
 //! other client's tag are left out.
 
-use canoa::store::feed::{GithubFeed, GithubSettings, json_from, published_by_tag, text_of};
+use canoa::content::{ContentHost, GenerateRequest};
+use canoa::store::feed::{GithubFeed, published_by_tag};
 use canoa::store::recipe::{Published, dotted_numbers};
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use serde_json::Value;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "bitwarden_releases";
 
 /// The repository whose releases the default catalog lists.
@@ -74,24 +74,25 @@ pub fn catalog_of(
     feed(REPO).catalog_of(listing)
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let repo = text_of(&request.values()?, "repo", REPO);
-    let feed = feed(&repo);
-    let listing = json_from(fetch, &feed.api())?;
-    Ok(feed.catalog_of(&listing)?.to_json())
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    feed(REPO).generate(source, request, host)
 }
 
-canoa::catalog_source!(
-    /// Bitwarden's command line releases on GitHub, as a catalog of its program.
+canoa::catalog_generator!(
+    /// Bitwarden command line releases on GitHub, as a Canoa release catalog.
     BitwardenReleases,
     "bitwarden_releases",
     "Bitwarden command line releases on GitHub",
-    "The command line's releases of a GitHub repository laid out like Bitwarden's clients', each file checked against the SHA-256 GitHub lists for it.",
     "bw",
-    GithubSettings,
-    places = ["https://api.github.com/repos/"],
+    "github-release://[host/]owner/repo",
+    settings = [],
+    endpoints = [],
     keys = [],
-    read
+    generate
 );
 
 #[cfg(test)]

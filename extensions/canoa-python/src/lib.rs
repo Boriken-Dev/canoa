@@ -64,16 +64,24 @@ impl Recipe for PythonRecipe {
             .into();
         info.platforms = measured_platforms();
         info.channels = CHANNELS.map(str::to_owned).to_vec();
-        info.endpoints = core::iter::once(PYTHON_RELEASES.to_owned())
-            .chain(GITHUB_ASSET_HOSTS.iter().map(|host| (*host).to_owned()))
-            .collect();
+        info.endpoints = [
+            PYTHON_RELEASES.to_owned(),
+            "github-release://astral-sh/python-build-standalone/".to_owned(),
+        ]
+        .into_iter()
+        .chain(GITHUB_ASSET_HOSTS.iter().map(|host| (*host).to_owned()))
+        .collect();
         info.services = ["https://pypi.org/", "https://files.pythonhosted.org/"]
             .map(str::to_owned)
             .into();
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("astral", SOURCE)]),
+                .registering([DefaultCatalog::generated(
+                    "astral",
+                    SOURCE,
+                    "github-release://astral-sh/python-build-standalone/latest",
+                )]),
         );
         info
     }

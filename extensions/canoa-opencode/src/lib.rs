@@ -131,11 +131,16 @@ impl Recipe for OpenCodeRecipe {
             .chain(ASSET_HOSTS)
             .map(str::to_owned)
             .collect();
+        info.endpoints
+            .push(format!("github-release://{}/", source::REPO));
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("github", SOURCE)
-                    .with_fields(serde_json::json!({"repo": source::REPO}).to_string())]),
+                .registering([DefaultCatalog::generated(
+                    "github",
+                    SOURCE,
+                    "github-release://anomalyco/opencode",
+                )]),
         );
         info
     }

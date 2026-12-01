@@ -85,11 +85,16 @@ impl Recipe for GitBashRecipe {
             .map(|arch| Platform::new("windows", arch))
             .into();
         info.endpoints = github_endpoints(RELEASES_API, DOWNLOADS);
+        info.endpoints
+            .push(format!("github-release://{}/", source::REPO));
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("github", SOURCE)
-                    .with_fields(serde_json::json!({"repo": source::REPO}).to_string())]),
+                .registering([DefaultCatalog::generated(
+                    "github",
+                    SOURCE,
+                    "github-release://git-for-windows/git",
+                )]),
         );
         info
     }

@@ -1,15 +1,13 @@
 //! Where OpenCode's releases are listed: its repository on GitHub, whose release listing gives a SHA-256 for every file. A tag
 //! `v1.19.6` is the release `1.19.6`; a draft, a prerelease and any other tag are left out.
 
-use canoa::store::feed::{
-    GithubFeed, GithubSettings, MEASURED, json_from, published_by_tag, text_of,
-};
+use canoa::content::{ContentHost, GenerateRequest};
+use canoa::store::feed::{GithubFeed, MEASURED, published_by_tag};
 use canoa::store::recipe::{Published, dotted_numbers};
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use serde_json::Value;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "opencode_releases";
 
 /// The repository whose releases the default catalog lists.
@@ -59,24 +57,25 @@ pub fn catalog_of(
     feed(REPO).catalog_of(listing)
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
-    let repo = text_of(&request.values()?, "repo", REPO);
-    let feed = feed(&repo);
-    let listing = json_from(fetch, &feed.api())?;
-    Ok(feed.catalog_of(&listing)?.to_json())
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    feed(REPO).generate(source, request, host)
 }
 
-canoa::catalog_source!(
-    /// OpenCode's releases on GitHub, as a catalog of the OpenCode program.
+canoa::catalog_generator!(
+    /// OpenCode releases on GitHub, as a Canoa release catalog.
     OpenCodeReleases,
     "opencode_releases",
     "OpenCode releases on GitHub",
-    "The stable releases of a GitHub repository laid out like OpenCode's, each file checked against the SHA-256 GitHub lists for it.",
     "opencode",
-    GithubSettings,
-    places = ["https://api.github.com/repos/"],
+    "github-release://[host/]owner/repo",
+    settings = [],
+    endpoints = [],
     keys = [],
-    read
+    generate
 );
 
 #[cfg(test)]
