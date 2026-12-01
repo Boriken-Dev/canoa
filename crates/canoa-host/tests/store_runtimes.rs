@@ -1230,13 +1230,23 @@ fn the_runtimes_stores_name_the_publishers_endpoints_and_nothing_wider() {
         BitwardenRecipe.info(),
     ] {
         assert!(!info.endpoints.is_empty());
+        // An address is an `https` place, or a content scheme's prefix that names one repository and no more.
         assert!(
-            info.endpoints.iter().all(|e| e.starts_with("https://")),
+            info.endpoints.iter().all(|e| e.starts_with("https://")
+                || e.strip_prefix("github-release://")
+                    .is_some_and(|rest| rest.ends_with('/') && rest.matches('/').count() == 2)),
             "{:?}",
             info.endpoints
         );
     }
     assert_eq!(NodeRecipe.info().endpoints, [NODE_ORIGIN]);
+    assert!(
+        PythonRecipe
+            .info()
+            .endpoints
+            .contains(&"github-release://astral-sh/python-build-standalone/".to_owned()),
+        "Python's releases are one repository's"
+    );
 }
 
 #[test]

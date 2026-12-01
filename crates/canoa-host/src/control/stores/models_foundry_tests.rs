@@ -195,7 +195,8 @@ fn walk(folder: &std::path::Path) -> Vec<PathBuf> {
 fn an_entry_with_a_digest_is_downloaded_and_checked_by_the_host() {
     let host = fixture("good");
     let page = host.list();
-    assert_eq!(page["sources"][0]["problem"], Value::Null, "{page}");
+    assert_eq!(page["sources"][1]["label"], "mine", "{page}");
+    assert_eq!(page["sources"][1]["problem"], Value::Null, "{page}");
     let good = host.row("good-model").expect("a row");
     assert_eq!(good["verified"], "SHA-256");
     assert_eq!(good["actions"][0]["steps"], json!(["fetch_files"]));

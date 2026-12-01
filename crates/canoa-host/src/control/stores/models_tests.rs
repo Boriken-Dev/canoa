@@ -764,6 +764,13 @@ fn a_library_of_no_vendor_adds_a_type_and_its_models_and_a_type_naming_no_provid
 #[test]
 fn the_renewal_lists_the_models_of_a_type_again_once_their_time_is_past_with_no_request() {
     let rig = fixture_keeping("renewal", true, Duration::from_millis(400));
+    // The type's default catalog asks Microsoft's service, which a list within 400 ms must not wait for.
+    rig.files
+        .config_set(
+            &json!({"section": "store", "value": {TYPE: {"catalogs": {"microsoft": false}}}}),
+            true,
+        )
+        .expect("the default catalog is off");
     rig.list().expect("listed");
     assert!(
         rig.stores.caches.models.expired().is_empty(),

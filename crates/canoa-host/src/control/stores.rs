@@ -1241,20 +1241,34 @@ mod programs_tests {
         let mut checked = 0;
         for scope in stores.catalog_types() {
             for default in &scope.defaults {
-                assert!(
-                    sources.info(&default.provider).is_some(),
-                    "the catalog {:?} of {:?} names the source {:?}, which this host does not offer",
-                    default.label,
-                    scope.id,
-                    default.provider
-                );
+                match &default.generator {
+                    Some(generator) => assert!(
+                        sources
+                            .content()
+                            .generators()
+                            .any(|(info, _)| info.id == *generator),
+                        "the catalog {:?} of {:?} names the generator {generator:?}, which this host does not offer",
+                        default.label,
+                        scope.id
+                    ),
+                    None => assert!(
+                        sources.info(&default.provider).is_some(),
+                        "the catalog {:?} of {:?} names the source {:?}, which this host does not offer",
+                        default.label,
+                        scope.id,
+                        default.provider
+                    ),
+                }
                 checked += 1;
             }
         }
         assert!(checked > 5, "the scopes offer their catalogs: {checked}");
         assert!(
-            sources.info("agy_releases").is_some(),
-            "Antigravity's releases are a source"
+            sources
+                .content()
+                .generators()
+                .any(|(info, _)| info.id == "agy_releases"),
+            "Antigravity's releases are a generator"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
