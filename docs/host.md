@@ -625,6 +625,34 @@ When a client asks for the tools of an agent that does its own work to be served
 
 Everything that goes wrong refuses the call, and nothing runs on this computer: a hook that cannot start, times out or fails (it is written `"onFailure": "block"`, which Claude Code 2.1.295 and later honour, and its command ends `|| exit 2`; measured on 2.1.326, `|| exit 2` alone refuses a failure but lets a timeout through, and the host does not start a session of an agent whose `initialize` reports an older version), a forwarder that cannot read its channel or has no answer within the environment's `hook_seconds` (one budget for all of it, judged on what the environment said of itself when the session began, so a slow environment does not stretch it), a call larger than `[host] max_message_bytes`, an answer the host did not sign, an `env-exec` naming no command the session's hook rewrote (each runs once, within `prepared_seconds`, and at most `max_prepared` wait), a session in plan mode, an environment that cannot run programs. A session's prompts wait until its `SessionStart` hook reports that the session started with the hook in force, and are refused when it does not within `hook_seconds`, so a session whose hooks Claude Code does not run (`disableAllHooks`, a policy of managed hooks only, a plugin it did not load) never sends one. A session request whose `_meta` would keep the plugin out is refused, as is one for which the plugin cannot be written. The channel is a loopback port with a secret for each session request, in a file of a directory made for it; the secret never crosses the channel (a request names it by a public key and signs itself with it, and the host signs its answers), the channel handles `hook_handlers` requests at once and gives a connection `hook_read_ms` to send its request before its secret is checked.
 
+## What a library reaches
+
+A library the host loads is lent, for one call, what it may reach: programs, terminals and files of this computer or of an
+[environment](#environments), and HTTP requests that leave by the route the call's scope selected. The host adds no limit on what
+your account reaches in a place, and no list of addresses; a library is code you installed, and what it does with a path or an
+address is its own. A request leaves by the same network the host's own requests do (its proxy and login, the system's certificate
+verifier and client certificate), by the route of the call's scope:
+
+| Scope | Route its requests leave by | Place a call that names none is made in |
+| --- | --- | --- |
+| `host` | the host's own | this computer (`here`) |
+| `account:ID` | the one `route` the account names, else the host's | this computer |
+| `session:ID` | the network the session's own requests use, else the host's | the environment the session runs in, else this computer |
+
+A route that does not open is a refusal (`route: ...`) and the request is not sent: it never leaves by another way. A redirect is
+followed only when the library asks, only for `GET`, `HEAD` and `OPTIONS`, and an `Authorization`, `Cookie` or
+`Proxy-Authorization` header is dropped when it leads to another scheme, host or port. What a call handed out ends with the call:
+a program it started and left running is ended with its tree.
+
+```toml
+[host.reach]
+max_handles = 256               # open files, programs, terminals and requests one call holds at once (0: any number)
+max_buffered_bytes = 67108864   # the most a whole-file read or a buffered reply may be asked to hold (0: any)
+max_listing = 4096              # entries in one page of a folder's listing (0: any)
+```
+
+These three keep a crashed or runaway library from taking the host with it; none limits what a library may reach.
+
 ## Granting a key the Store and accounts
 
 `[host.control] grants` names, per key, what that key may do. Two of the grants run programs as the user: **`store.programs` lets
