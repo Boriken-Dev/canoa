@@ -23,7 +23,7 @@ daemon = ["dep:ureq", "canoa/network"]
 sdk = ["dep:foundry-local-sdk", "dep:tokio"]
 
 [dependencies]
-canoa = { workspace = true, features = ["store", "gateway", "loopback"] }
+canoa = { workspace = true, features = ["content", "store", "gateway", "loopback"] }
 coqui-acp-api.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true

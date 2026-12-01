@@ -3,10 +3,14 @@
 
 use std::sync::Mutex;
 
+use canoa::content::{CatalogGeneratorProvider, Listing, Resolved, Stat};
 use canoa::store::catalog::parse_models;
+use coqui_acp_api::ProcessSpawner as _;
+use coqui_acp_api::guatiao::Bytes;
 use coqui_acp_harness::LocalSpawner;
 
 use super::*;
+use crate::STORE_TYPE;
 
 const SHA256: &str = "b0d9b9f8c3e6a1f4d5c2e7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8";
 const ADDRESS: &str = "https://models.example/listing.json";
@@ -26,31 +30,117 @@ fn listing() -> String {
     .to_string()
 }
 
-struct Listing(Mutex<Vec<String>>);
+struct Recorded {
+    asked: Mutex<Vec<String>>,
+    repeat_token: bool,
+}
 
-impl SourceFetch for Listing {
-    fn get_text(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.get_json(url, max)
+impl ContentHost for Recorded {
+    fn stat(&self, _: &str) -> Result<Stat, ProviderError> {
+        panic!("unexpected stat")
     }
 
-    fn get_json(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
-        self.0.lock().expect("lock").push(url.to_owned());
+    fn list(&self, _: &str, _: u32) -> Result<Listing, ProviderError> {
+        panic!("unexpected list")
+    }
+
+    fn open_text(&self, url: &str, max: u64) -> Result<String, ProviderError> {
+        self.open_json(url, max)
+    }
+
+    fn open_json(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
+        assert_eq!(url, ADDRESS);
+        self.asked.lock().expect("lock").push(url.to_owned());
         Ok(listing())
+    }
+
+    fn open_bytes(&self, _: &str, _: u64) -> Result<Bytes, ProviderError> {
+        panic!("unexpected byte read")
+    }
+
+    fn resolve(&self, _: &str) -> Result<Resolved, ProviderError> {
+        panic!("unexpected resolve")
+    }
+
+    fn child(&self, _: &str, _: &str) -> Result<String, ProviderError> {
+        panic!("unexpected child")
+    }
+
+    fn post_json(&self, uri: &str, body: &str, _: u64) -> Result<String, ProviderError> {
+        assert_eq!(uri, CATALOG);
+        let query: Value = serde_json::from_str(body).expect("query JSON");
+        assert_eq!(query["pageSize"], 50);
+        assert_eq!(query["filters"][5]["values"][0], "cpu");
+        assert_eq!(query["filters"][6]["values"][0], "CPU");
+        let mut asked = self.asked.lock().expect("lock");
+        let first = asked.is_empty();
+        if first {
+            assert!(query["continuationToken"].is_null());
+        } else {
+            assert_eq!(query["continuationToken"], "next");
+        }
+        asked.push(body.to_owned());
+        let alias = if first { "one" } else { "two" };
+        Ok(json!({
+            "value": [{
+                "annotations": {"tags": {"alias": alias, "license": "MIT"}},
+                "properties": {"variantInfo": {"variantMetadata": {"device":"cpu","fileSizeBytes":1234567}}}
+            }],
+            "continuationToken": if first || self.repeat_token { Some("next") } else { None },
+        }).to_string())
     }
 }
 
-fn read(fields: &str) -> Result<String, ProviderError> {
-    FoundryCatalog.read(
-        ReadRequest::new(STORE_TYPE, "mine", fields),
+fn read(source: Option<String>) -> Result<String, ProviderError> {
+    FoundryCatalog.generate(
+        GenerateRequest::new(STORE_TYPE, "mine", source, "{}"),
         LocalSpawner::new().into_object(),
-        Listing(Mutex::new(Vec::new())).into_object(),
+        Recorded {
+            asked: Mutex::default(),
+            repeat_token: false,
+        }
+        .into_object(),
     )
+}
+
+#[test]
+fn the_portal_query_keeps_its_filters_and_follows_the_catalog_continuation() {
+    let host = Recorded {
+        asked: Mutex::default(),
+        repeat_token: false,
+    }
+    .into_object();
+    let mut items = Vec::new();
+    query_portal(CATALOG, &host, "cpu", "CPU", &mut items).expect("two pages");
+    assert_eq!(
+        items
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two"]
+    );
+    assert!(
+        items
+            .iter()
+            .all(|item| item.files.is_empty() && item.engines[0].make.as_deref() == Some(INSTALL))
+    );
+}
+
+#[test]
+fn the_portal_query_refuses_a_repeated_continuation() {
+    let host = Recorded {
+        asked: Mutex::default(),
+        repeat_token: true,
+    }
+    .into_object();
+    let why = query_portal(CATALOG, &host, "cpu", "CPU", &mut Vec::new()).unwrap_err();
+    assert!(why.message().contains("repeated continuation token"));
 }
 
 #[test]
 fn an_entry_whose_files_all_state_a_digest_is_downloaded_and_checked_and_any_other_is_installed_by_foundry_local()
  {
-    let text = read(&format!("{{\"source\":\"{ADDRESS}\"}}")).expect("a catalog");
+    let text = read(Some(ADDRESS.to_owned())).expect("a catalog");
     let catalog = parse_models(&text).expect("a document");
     let ids: Vec<&str> = catalog.items.iter().map(|item| item.id.as_str()).collect();
     assert_eq!(
@@ -111,9 +201,9 @@ fn an_entry_whose_files_all_state_a_digest_is_downloaded_and_checked_and_any_oth
 
 #[test]
 fn a_listing_that_is_not_one_or_names_no_address_is_refused_with_why() {
-    let no_address = read("{}").expect_err("no address");
+    let no_address = read(None).expect_err("no address");
     assert!(
-        no_address.message().contains("no address"),
+        no_address.message().contains("source URI"),
         "{}",
         no_address.message()
     );

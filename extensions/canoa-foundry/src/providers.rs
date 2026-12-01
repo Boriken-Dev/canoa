@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use canoa::gateway::{GatewayInfo, GatewayLease, GatewayRequest, ModelGateway};
 use canoa::store::catalog::MODELS_FORMAT;
-use canoa::store::extension::{CatalogWords, ExtensionInfo, ExtensionType, StoreExtension};
+use canoa::store::extension::{
+    CatalogWords, DefaultCatalog, ExtensionInfo, ExtensionType, StoreExtension,
+};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Provider, Status};
 use coqui_acp_api::{
@@ -360,8 +362,16 @@ impl StoreExtension for FoundryExtension {
         let mut local = ExtensionType::new(STORE_TYPE, "Foundry Local", ["foundry_store"]);
         local.icon = Some("memory".to_owned());
         local.models = Some("foundry_models".to_owned());
-        local.catalogs =
-            Some(CatalogWords::new("catalog", "catalogs", "models").in_format(MODELS_FORMAT));
+        local.catalogs = Some(
+            CatalogWords::new("catalog", "catalogs", "models")
+                .in_format(MODELS_FORMAT)
+                .registering([DefaultCatalog::generated(
+                    "microsoft",
+                    crate::source::SOURCE,
+                    crate::source::CATALOG,
+                )
+                .with_fields(serde_json::json!({"post": true}).to_string())]),
+        );
         Ok(ExtensionInfo::new(
             "Foundry Local",
             "Boriken Dev",

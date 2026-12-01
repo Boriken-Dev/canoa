@@ -135,8 +135,10 @@ fn fixture(name: &str) -> Fixture {
     );
     files
         .config_set(
-            &json!({"section": "store", "value": {"foundry": {"catalogs": {"mine": {
-                "provider": "foundry_catalog", "source": LISTING, "endpoints": [ORIGIN]}}}}}),
+            &json!({"section": "store", "value": {"foundry": {"catalogs": {
+                "microsoft": false,
+                "mine": {"generator": "foundry_catalog", "source": LISTING, "endpoints": [ORIGIN]}
+            }}}}),
             true,
         )
         .expect("the catalog entry");
