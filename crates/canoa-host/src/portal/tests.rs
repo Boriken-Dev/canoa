@@ -5,7 +5,7 @@
 //! loopback TCP address (`call`) is what any local user could be, and is believed about nothing.
 
 use alloc::sync::Arc;
-use canoa::reach::HostReach;
+use canoa::reach::{HostReach, NoReach};
 use core::net::SocketAddr;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -1588,11 +1588,11 @@ fn the_unit_controller_takes_no_name_a_unit_is_not_made_of() {
         ..Systemd::new()
     };
     for bad in ["", "a b", "a@b", "../x", "a/b", "-x", "a\nb", "1000", "0"] {
-        let error = systemd.start(start_of(bad, 1001)).unwrap_err();
+        let error = systemd.start(start_of(bad, 1001), &NoReach).unwrap_err();
         assert_eq!(error.status, Code::GUATIAO_ERR_BAD_VALUE, "{bad:?}");
         assert_eq!(
             systemd
-                .stop(Stop::of("uid:1001", bad, 1001))
+                .stop(Stop::of("uid:1001", bad, 1001), &NoReach)
                 .unwrap_err()
                 .status,
             Code::GUATIAO_ERR_BAD_VALUE
@@ -1600,7 +1600,7 @@ fn the_unit_controller_takes_no_name_a_unit_is_not_made_of() {
     }
     assert_ne!(
         systemd
-            .start(start_of("canoatesta", 1001))
+            .start(start_of("canoatesta", 1001), &NoReach)
             .unwrap_err()
             .status,
         Code::GUATIAO_ERR_BAD_VALUE
@@ -1624,7 +1624,9 @@ fn the_unit_controller_runs_a_host_for_the_persons_own_account_and_says_where_an
         ..Systemd::new()
     };
     assert_eq!(systemd.describe().unwrap().problem(), None);
-    let started = systemd.start(start_of("canoatesta", 1001)).unwrap();
+    let started = systemd
+        .start(start_of("canoatesta", 1001), &NoReach)
+        .unwrap();
     assert_eq!(
         started.link,
         Link::Socket {
@@ -1637,7 +1639,7 @@ fn the_unit_controller_runs_a_host_for_the_persons_own_account_and_says_where_an
     let mut instance_store = start_of("canoatesta", 1001);
     instance_store.storage = Storage::Instance;
     assert_eq!(
-        systemd.start(instance_store).unwrap_err().status,
+        systemd.start(instance_store, &NoReach).unwrap_err().status,
         Code::GUATIAO_ERR_UNSUPPORTED
     );
     let mut mapped = start_of("canoatesta", 1001);
@@ -1647,18 +1649,18 @@ fn the_unit_controller_runs_a_host_for_the_persons_own_account_and_says_where_an
         65536,
     ));
     assert_eq!(
-        systemd.start(mapped).unwrap_err().status,
+        systemd.start(mapped, &NoReach).unwrap_err().status,
         Code::GUATIAO_ERR_UNSUPPORTED
     );
     // A person with no account id on the sign-in has no unit to run as.
     let nameless = Start::new(Person::new("name:canoatesta", "canoatesta", 1));
     assert_eq!(
-        systemd.start(nameless).unwrap_err().status,
+        systemd.start(nameless, &NoReach).unwrap_err().status,
         Code::GUATIAO_ERR_BAD_VALUE
     );
     assert_eq!(
         systemd
-            .remove_storage(RemoveStorage::of("uid:1001", "canoatesta", 1001))
+            .remove_storage(RemoveStorage::of("uid:1001", "canoatesta", 1001), &NoReach)
             .unwrap_err()
             .status,
         Code::GUATIAO_ERR_UNSUPPORTED
@@ -1687,14 +1689,16 @@ fn start_and_stop_never_wait_for_a_password() {
         unit: "canoa@{user}.service".to_owned(),
         ..Systemd::new()
     };
-    systemd.start(start_of("canoatesta", 1001)).unwrap();
+    systemd
+        .start(start_of("canoatesta", 1001), &NoReach)
+        .unwrap();
     let said = std::fs::read_to_string(dir.join("systemctl.said")).unwrap();
     assert_eq!(
         said.trim(),
         "start --no-ask-password canoa@canoatesta.service"
     );
     systemd
-        .stop(Stop::of("uid:1001", "canoatesta", 1001))
+        .stop(Stop::of("uid:1001", "canoatesta", 1001), &NoReach)
         .unwrap();
     let said = std::fs::read_to_string(dir.join("systemctl.said")).unwrap();
     assert_eq!(
@@ -1721,7 +1725,7 @@ fn the_running_hosts_are_the_users_named_in_the_units_systemctl_lists() {
         list: script,
         ..Systemd::new()
     };
-    let listed = systemd.list().unwrap();
+    let listed = systemd.list(&NoReach).unwrap();
     assert_eq!(
         listed
             .iter()
@@ -1905,7 +1909,9 @@ fn a_call_to_systemctl_that_never_ends_is_ended() {
         ..Systemd::new()
     };
     let started = std::time::Instant::now();
-    let error = systemd.start(start_of("canoatesta", 1001)).unwrap_err();
+    let error = systemd
+        .start(start_of("canoatesta", 1001), &NoReach)
+        .unwrap_err();
     assert_eq!(error.status, Code::GUATIAO_ERR_GONE);
     assert!(error.message().contains("too long"), "{}", error.message());
     assert!(

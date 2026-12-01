@@ -606,7 +606,7 @@ fn the_engine_is_reached_over_its_unix_socket_too() {
         settings.address = None;
         settings.socket = Some(path.to_string_lossy().into_owned());
     });
-    assert_eq!(docker.list().expect("list"), []);
+    assert_eq!(docker.list(&canoa::reach::NoReach).expect("list"), []);
     assert!(engine.calls().contains(&String::from("GET /volumes")));
     drop(engine);
     let _ = std::fs::remove_dir(&folder);

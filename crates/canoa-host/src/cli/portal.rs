@@ -202,7 +202,7 @@ fn portal_table_of(file: &Path) -> Result<Option<toml::Table>, Failed> {
         return Ok(None);
     }
     let held = crate::config_store::FileStore::at(file)
-        .get(Key::new(["portal"]))
+        .get(Key::new(["portal"]), &crate::reach::host())
         .map_err(|error| Failed::usage(format!("{}: {error}", file.display())))?;
     Ok(held
         .value
@@ -311,10 +311,10 @@ fn portal_config(
             crate::portal::Settings::from_table(&after)
                 .map_err(|why| Failed::usage(format!("{key}: not taken: {why}")))?;
             crate::config_store::FileStore::at(&target)
-                .change(Changes::of(vec![Op::set(
-                    portal_path(&keys),
-                    value_of(&json),
-                )]))
+                .change(
+                    Changes::of(vec![Op::set(portal_path(&keys), value_of(&json))]),
+                    &crate::reach::host(),
+                )
                 .map_err(|error| Failed::run(format!("{}: {error}", target.display())))?;
             print(
                 front,
@@ -324,7 +324,10 @@ fn portal_config(
         ConfigAction::Unset { key } => {
             let keys = path_of(key)?;
             crate::config_store::FileStore::at(&target)
-                .change(Changes::of(vec![Op::remove(portal_path(&keys))]))
+                .change(
+                    Changes::of(vec![Op::remove(portal_path(&keys))]),
+                    &crate::reach::host(),
+                )
                 .map_err(|error| Failed::run(format!("{}: {error}", target.display())))?;
             print(
                 front,
@@ -463,7 +466,7 @@ fn portal_instances(
     match action {
         InstanceAction::List => {
             for each in controller
-                .list()
+                .list(&crate::reach::host())
                 .map_err(|error| Failed::run(error.message()))?
             {
                 let state = match each.state {
@@ -484,7 +487,10 @@ fn portal_instances(
                 });
                 if each.state == State::Running {
                     let status = controller
-                        .status(StatusOf::of(&each.person_key, &each.name, each.slot))
+                        .status(
+                            StatusOf::of(&each.person_key, &each.name, each.slot),
+                            &crate::reach::host(),
+                        )
                         .ok();
                     let activity = status.and_then(|status| {
                         status.activity.or_else(|| {
@@ -508,13 +514,16 @@ fn portal_instances(
         }
         InstanceAction::Stop { name } => {
             let found = controller
-                .list()
+                .list(&crate::reach::host())
                 .map_err(|error| Failed::run(error.message()))?
                 .into_iter()
                 .find(|each| each.name == *name)
                 .ok_or_else(|| Failed::run(format!("{name} has no instance")))?;
             controller
-                .stop(Stop::of(&found.person_key, &found.name, found.slot))
+                .stop(
+                    Stop::of(&found.person_key, &found.name, found.slot),
+                    &crate::reach::host(),
+                )
                 .map_err(|error| Failed::run(error.message()))?;
             print(front, &serde_json::json!({"stopped": name}).to_string())
         }
@@ -567,7 +576,7 @@ fn portal_people(
             // Whoever has an instance or a volume still has a use for the slot that names it.
             let controller = crate::portal::build_controller(settings).map_err(Failed::usage)?;
             let held = controller
-                .list()
+                .list(&crate::reach::host())
                 .map_err(|error| Failed::run(error.message()))?;
             if let Some(each) = held.iter().find(|each| {
                 each.person_key == *key

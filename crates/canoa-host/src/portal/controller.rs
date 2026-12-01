@@ -32,28 +32,28 @@ impl InstanceController for Loaded {
         self.controller.describe()
     }
 
-    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
-        self.controller.start(request)
+    fn start(&self, request: Start, reach: &dyn HostReach) -> Result<Started, ProviderError> {
+        self.controller.start(request, reach)
     }
 
-    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
-        self.controller.stop(request)
+    fn stop(&self, request: Stop, reach: &dyn HostReach) -> Result<(), ProviderError> {
+        self.controller.stop(request, reach)
     }
 
-    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
-        self.controller.status(request)
+    fn status(&self, request: StatusOf, reach: &dyn HostReach) -> Result<Status, ProviderError> {
+        self.controller.status(request, reach)
     }
 
-    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
-        self.controller.list()
+    fn list(&self, reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
+        self.controller.list(reach)
     }
 
     fn remove_storage(
         &self,
         request: RemoveStorage,
-        _reach: &dyn HostReach,
+        reach: &dyn HostReach,
     ) -> Result<(), ProviderError> {
-        self.controller.remove_storage(request)
+        self.controller.remove_storage(request, reach)
     }
 }
 

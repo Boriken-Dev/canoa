@@ -580,7 +580,7 @@ impl Instances {
 
     /// The hosts that already run are counted as used just now, so a portal that started again stops them in time.
     pub fn adopt(&self) {
-        let Ok(listed) = self.controller.list() else {
+        let Ok(listed) = self.controller.list(&crate::reach::host()) else {
             return;
         };
         for each in listed {
@@ -668,7 +668,10 @@ impl Instances {
         }
         let status = self
             .controller
-            .status(StatusOf::of(who.0.clone(), user, who.1))
+            .status(
+                StatusOf::of(who.0.clone(), user, who.1),
+                &crate::reach::host(),
+            )
             .ok()?;
         let link = status.link.filter(|_| status.state == State::Running)?;
         let reach = Reach {
@@ -740,7 +743,7 @@ impl Instances {
             slot.up.store(true, Ordering::SeqCst);
         }
         start.idle_seconds = self.idle.as_secs();
-        let started = match self.controller.start(start.clone()) {
+        let started = match self.controller.start(start.clone(), &crate::reach::host()) {
             Ok(started) => started,
             Err(error) => {
                 self.mark_down(slot);
@@ -836,7 +839,10 @@ impl Instances {
                 continue;
             }
             let (key, number) = Self::who_of(&user, &slot);
-            match self.controller.stop(Stop::of(key, &user, number)) {
+            match self
+                .controller
+                .stop(Stop::of(key, &user, number), &crate::reach::host())
+            {
                 Ok(()) => {
                     self.mark_down(&slot);
                     // The host is gone, and so is what the portal knew of how to reach it: whatever takes that address next is not
