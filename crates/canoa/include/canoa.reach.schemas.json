@@ -1,0 +1,1294 @@
+{
+  "ReachScope": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "description": "`host`, `account` or `session`."
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The account's name or the session's id, for those two."
+      },
+      "place": {
+        "type": "string",
+        "description": "The place a call that names none is made in: `here`, or the environment the session runs in."
+      },
+      "route": {
+        "type": "string",
+        "description": "The route its requests leave by, in a sentence for a log or a page: never an address with a secret."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "kind",
+      "place",
+      "route"
+    ]
+  },
+  "PlaceInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "What a call names: `here`, or the environment's name in `[host.environments]`."
+      },
+      "title": {
+        "type": "string",
+        "description": "What a person calls it."
+      },
+      "os": {
+        "type": "string",
+        "description": "The operating system, as the environment words it."
+      },
+      "arch": {
+        "type": "string",
+        "description": "The processor architecture, as the environment words it."
+      },
+      "paths": {
+        "type": "string",
+        "description": "How its paths are written: `posix` or `windows`."
+      },
+      "local": {
+        "type": "boolean",
+        "description": "Whether it is the computer the host runs on."
+      },
+      "state": {
+        "type": "string",
+        "description": "`ready`, `waiting` or `down`."
+      },
+      "detail": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Why it is not ready, when it is not."
+      },
+      "exec": {
+        "type": "boolean",
+        "description": "Whether it runs programs."
+      },
+      "files": {
+        "type": "boolean",
+        "description": "Whether it serves files."
+      },
+      "terminal": {
+        "type": "boolean",
+        "description": "Whether it opens terminals."
+      },
+      "home": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The person's home folder there, when it says."
+      },
+      "cwd": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The folder a relative path is taken from there, when it says."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "title",
+      "os",
+      "arch",
+      "paths",
+      "local",
+      "state",
+      "exec",
+      "files",
+      "terminal"
+    ]
+  },
+  "WriteModel": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "atomic": {
+        "type": "boolean",
+        "description": "Write a file of another name beside it and rename it over the name, so a reader never sees half of it. The default.",
+        "default": true
+      },
+      "parents": {
+        "type": "boolean",
+        "description": "Make the folders above that do not exist. The default.",
+        "default": true
+      },
+      "mode": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The permission bits of a file made now, where the place has them."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Listing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The name, without a directory."
+            },
+            "stat": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "`file`, `dir`, `symlink` or `other` ([`crate::vocab::file_kind`])."
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 18446744073709551615,
+                  "description": "Size in bytes.",
+                  "default": 0
+                },
+                "modified": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "secs": {
+                      "type": "integer",
+                      "minimum": -9223372036854775808,
+                      "maximum": 9223372036854775807,
+                      "description": "Whole seconds."
+                    },
+                    "nanos": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Nanoseconds after `secs`, below one billion."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "secs",
+                    "nanos"
+                  ],
+                  "description": "Last modified."
+                },
+                "accessed": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "secs": {
+                      "type": "integer",
+                      "minimum": -9223372036854775808,
+                      "maximum": 9223372036854775807,
+                      "description": "Whole seconds."
+                    },
+                    "nanos": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Nanoseconds after `secs`, below one billion."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "secs",
+                    "nanos"
+                  ],
+                  "description": "Last accessed."
+                },
+                "created": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "secs": {
+                      "type": "integer",
+                      "minimum": -9223372036854775808,
+                      "maximum": 9223372036854775807,
+                      "description": "Whole seconds."
+                    },
+                    "nanos": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Nanoseconds after `secs`, below one billion."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "secs",
+                    "nanos"
+                  ],
+                  "description": "Created."
+                },
+                "mode": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "Permission bits."
+                },
+                "readonly": {
+                  "type": "boolean",
+                  "description": "The read-only attribute.",
+                  "default": false
+                },
+                "attributes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 4294967295,
+                  "description": "Windows file attributes."
+                },
+                "device": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 18446744073709551615,
+                  "description": "The device the file is on."
+                },
+                "inode": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 18446744073709551615,
+                  "description": "The file's number on it."
+                },
+                "links": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 18446744073709551615,
+                  "description": "Names the file has."
+                },
+                "owner": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 18446744073709551615,
+                  "description": "The account that owns the file, as the system numbers it (a user id on Unix); absent where the system has none."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "description": "What the entry is (a link is not followed), when the listing carried it; absent, the host asks."
+            },
+            "unnamed": {
+              "type": "boolean",
+              "description": "The name is not text: `name` is a lossy rendering the host cannot use to reach the entry, and it skips it.",
+              "default": false
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ]
+        },
+        "description": "The entries of the page, in the order of the name they sort by.",
+        "default": []
+      },
+      "next": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What to pass as `after` for the next page; `None` when this was the last."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Header": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The field's name."
+      },
+      "value": {
+        "type": "string",
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The field's value."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "value"
+    ]
+  },
+  "HttpRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "method": {
+        "type": "string",
+        "description": "`GET`, `POST`, ..."
+      },
+      "url": {
+        "type": "string",
+        "description": "An `http` or `https` address. Its user name and password are not sent: a credential is a header."
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The field's name."
+            },
+            "value": {
+              "type": "string",
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "The field's value."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The headers, in the order they are sent. The host adds `Host`, `Content-Length` or chunking, and, when `decode` is set, the `Accept-Encoding` it can undo; it adds no other.",
+        "default": []
+      },
+      "body": {
+        "type": [
+          "bytes",
+          "null"
+        ],
+        "description": "The body, in memory."
+      },
+      "body_length": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The length of a body that [`ReachExchange::write`] gives, so it is sent with that length and not chunked."
+      },
+      "connect_timeout_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long opening the connection may take; [`CONNECT_TIMEOUT_MS`] when not set."
+      },
+      "read_timeout_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long a wait for the server's next bytes may take; [`READ_TIMEOUT_MS`] when not set."
+      },
+      "deadline_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long the whole request may take, from the call to the last byte of the reply; none when not set."
+      },
+      "max_redirects": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many redirects of `GET`, `HEAD` and `OPTIONS` to follow, a 303 turning into `GET`; any other method is never followed. None by default. `Authorization`, `Cookie` and `Proxy-Authorization` are dropped on a hop that changes scheme, host or port.",
+        "default": 0
+      },
+      "max_reply_bytes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The most [`HostReach::fetch`] holds of a reply; [`MAX_REPLY_BYTES`] when not set. [`HostReach::begin`] has no such limit."
+      },
+      "decode": {
+        "type": "boolean",
+        "description": "Undo `gzip` and `deflate` in the reply. Off by default: the body is what the server sent.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "method",
+      "url"
+    ]
+  },
+  "HttpHead": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535,
+        "description": "The status code. A 404 is a reply, not a failure."
+      },
+      "reason": {
+        "type": "string",
+        "description": "The reason phrase of the status, as HTTP names it (empty for a code it has no name for)."
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The field's name."
+            },
+            "value": {
+              "type": "string",
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "The field's value."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The headers, in the order they came.",
+        "default": []
+      },
+      "url": {
+        "type": "string",
+        "description": "The address the reply came from, after the redirects that were followed: no user name, no password, no fragment."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "status",
+      "reason",
+      "url"
+    ]
+  },
+  "HttpReply": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "head": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The status code. A 404 is a reply, not a failure."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason phrase of the status, as HTTP names it (empty for a code it has no name for)."
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The field's name."
+                },
+                "value": {
+                  "type": "string",
+                  "writeOnly": true,
+                  "x-sensitive": true,
+                  "description": "The field's value."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "value"
+              ]
+            },
+            "description": "The headers, in the order they came.",
+            "default": []
+          },
+          "url": {
+            "type": "string",
+            "description": "The address the reply came from, after the redirects that were followed: no user name, no password, no fragment."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "reason",
+          "url"
+        ],
+        "description": "Its status line and headers."
+      },
+      "body": {
+        "type": "bytes",
+        "description": "Its body."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "head",
+      "body"
+    ]
+  },
+  "EnvVar": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The variable."
+      },
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "Its new value; absent removes it."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ]
+  },
+  "ProgramSpec": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A shell kind (`\"sh\"`, `\"bash\"`, `\"powershell\"`, `\"cmd\"`...) the source finds itself; empty when `argv` names the program."
+      },
+      "argv": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The program and its arguments.",
+        "default": []
+      },
+      "listed": {
+        "type": "boolean",
+        "description": "The grant lists programs: the program is the one found at that name on `path`, never what the request's environment would find.",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "ExecStart": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "argv": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The program and its arguments, never run through a shell. Empty when `script` is set.",
+        "default": []
+      },
+      "shell": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A shell kind (`sh`, `bash`, `zsh`, `powershell`, `pwsh`, `cmd`) that runs `script`; the source finds the shell."
+      },
+      "script": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The script `shell` runs."
+      },
+      "cwd": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The working directory, in the source's own syntax."
+      },
+      "clear_env": {
+        "type": "boolean",
+        "description": "Start from an empty environment.",
+        "default": false
+      },
+      "env": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The variable."
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "Its new value; absent removes it."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ]
+        },
+        "description": "Changes to the environment, in order.",
+        "default": []
+      },
+      "stdin": {
+        "type": "boolean",
+        "description": "Whether standard input is a pipe; otherwise it is empty.",
+        "default": false
+      },
+      "path": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The host's own `PATH`, where a listed program is looked for."
+      },
+      "listed": {
+        "type": "boolean",
+        "description": "The grant lists programs: `argv[0]` is the one found at that name on `path`, never what the request's environment would find.",
+        "default": false
+      },
+      "on_host_death": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What happens to the program's tree if the host dies without ending it: `kill`, `term` or `leave`. Absent is `kill`."
+      },
+      "reset_signals": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Whether the program starts with SIGINT, SIGQUIT and SIGHUP at their default action instead of what the host inherited (Unix; a host started with `&` or `nohup` has them ignored, and its programs would never see an `interrupt`). Absent is `true`."
+      }
+    },
+    "additionalProperties": false
+  },
+  "TerminalOpen": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A shell kind (`\"sh\"`, `\"bash\"`, `\"powershell\"`, `\"cmd\"`...) the source finds itself; empty when `argv` names the program."
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The program and its arguments.",
+            "default": []
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "The grant lists programs: the program is the one found at that name on `path`, never what the request's environment would find.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "The program to start. A console source starts none and refuses a request that names one."
+      },
+      "cwd": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The working directory."
+      },
+      "clear_env": {
+        "type": "boolean",
+        "description": "Start from an empty environment.",
+        "default": false
+      },
+      "env": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The variable."
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true,
+              "x-sensitive": true,
+              "description": "Its new value; absent removes it."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ]
+        },
+        "description": "Changes to the environment, in order.",
+        "default": []
+      },
+      "path": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The host's own `PATH`, where a program without a directory is looked for."
+      },
+      "on_host_death": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What happens to the program's tree if the host dies without ending it: `kill`, `term` or `leave`. Absent is `kill`."
+      },
+      "cols": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535,
+        "description": "Columns."
+      },
+      "rows": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535,
+        "description": "Rows."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "cols",
+      "rows"
+    ]
+  },
+  "TerminalExit": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": -9223372036854775808,
+        "maximum": 9223372036854775807,
+        "description": "The exit code, when the source knows one."
+      },
+      "signal": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": -9223372036854775808,
+        "maximum": 9223372036854775807,
+        "description": "The signal number that ended it, when one did: the numbering of the machine the program ran on, or [`UNNAMED_SIGNAL`] when the source knows a signal ended it and not which."
+      }
+    },
+    "additionalProperties": false
+  },
+  "Delivery": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "delivered": {
+        "type": "boolean",
+        "description": "The signal reached the program.",
+        "default": false
+      },
+      "ended": {
+        "type": "boolean",
+        "description": "Delivering it meant ending the program.",
+        "default": false
+      },
+      "message": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Something a person should know: why it was not delivered, or what was done instead."
+      }
+    },
+    "additionalProperties": false
+  },
+  "TimeModel": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "secs": {
+        "type": "integer",
+        "minimum": -9223372036854775808,
+        "maximum": 9223372036854775807,
+        "description": "Whole seconds."
+      },
+      "nanos": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Nanoseconds after `secs`, below one billion."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "secs",
+      "nanos"
+    ]
+  },
+  "FileStat": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "description": "`file`, `dir`, `symlink` or `other` ([`crate::vocab::file_kind`])."
+      },
+      "size": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Size in bytes.",
+        "default": 0
+      },
+      "modified": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "secs": {
+            "type": "integer",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807,
+            "description": "Whole seconds."
+          },
+          "nanos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Nanoseconds after `secs`, below one billion."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "secs",
+          "nanos"
+        ],
+        "description": "Last modified."
+      },
+      "accessed": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "secs": {
+            "type": "integer",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807,
+            "description": "Whole seconds."
+          },
+          "nanos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Nanoseconds after `secs`, below one billion."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "secs",
+          "nanos"
+        ],
+        "description": "Last accessed."
+      },
+      "created": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "secs": {
+            "type": "integer",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807,
+            "description": "Whole seconds."
+          },
+          "nanos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Nanoseconds after `secs`, below one billion."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "secs",
+          "nanos"
+        ],
+        "description": "Created."
+      },
+      "mode": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Permission bits."
+      },
+      "readonly": {
+        "type": "boolean",
+        "description": "The read-only attribute.",
+        "default": false
+      },
+      "attributes": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Windows file attributes."
+      },
+      "device": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The device the file is on."
+      },
+      "inode": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The file's number on it."
+      },
+      "links": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Names the file has."
+      },
+      "owner": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "The account that owns the file, as the system numbers it (a user id on Unix); absent where the system has none."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "kind"
+    ]
+  },
+  "DirEntryModel": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The name, without a directory."
+      },
+      "stat": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`file`, `dir`, `symlink` or `other` ([`crate::vocab::file_kind`])."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Size in bytes.",
+            "default": 0
+          },
+          "modified": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "secs": {
+                "type": "integer",
+                "minimum": -9223372036854775808,
+                "maximum": 9223372036854775807,
+                "description": "Whole seconds."
+              },
+              "nanos": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Nanoseconds after `secs`, below one billion."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "secs",
+              "nanos"
+            ],
+            "description": "Last modified."
+          },
+          "accessed": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "secs": {
+                "type": "integer",
+                "minimum": -9223372036854775808,
+                "maximum": 9223372036854775807,
+                "description": "Whole seconds."
+              },
+              "nanos": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Nanoseconds after `secs`, below one billion."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "secs",
+              "nanos"
+            ],
+            "description": "Last accessed."
+          },
+          "created": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "secs": {
+                "type": "integer",
+                "minimum": -9223372036854775808,
+                "maximum": 9223372036854775807,
+                "description": "Whole seconds."
+              },
+              "nanos": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Nanoseconds after `secs`, below one billion."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "secs",
+              "nanos"
+            ],
+            "description": "Created."
+          },
+          "mode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Permission bits."
+          },
+          "readonly": {
+            "type": "boolean",
+            "description": "The read-only attribute.",
+            "default": false
+          },
+          "attributes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Windows file attributes."
+          },
+          "device": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The device the file is on."
+          },
+          "inode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The file's number on it."
+          },
+          "links": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Names the file has."
+          },
+          "owner": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "The account that owns the file, as the system numbers it (a user id on Unix); absent where the system has none."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "description": "What the entry is (a link is not followed), when the listing carried it; absent, the host asks."
+      },
+      "unnamed": {
+        "type": "boolean",
+        "description": "The name is not text: `name` is a lossy rendering the host cannot use to reach the entry, and it skips it.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ]
+  },
+  "OpenModel": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "read": {
+        "type": "boolean",
+        "description": "Read.",
+        "default": false
+      },
+      "write": {
+        "type": "boolean",
+        "description": "Write.",
+        "default": false
+      },
+      "create": {
+        "type": "boolean",
+        "description": "Make the file when it is not there.",
+        "default": false
+      },
+      "create_new": {
+        "type": "boolean",
+        "description": "Make the file and fail with `exists` when it is there.",
+        "default": false
+      },
+      "truncate": {
+        "type": "boolean",
+        "description": "Cut the file to nothing.",
+        "default": false
+      },
+      "append": {
+        "type": "boolean",
+        "description": "Every write goes to the end of the file, whatever offset it names.",
+        "default": false
+      },
+      "mode": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Permission bits of a file made, where the system has them."
+      }
+    },
+    "additionalProperties": false
+  }
+}

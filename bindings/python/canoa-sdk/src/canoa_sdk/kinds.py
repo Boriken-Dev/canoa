@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from guatiao import Ref, Value
-from guatiao.kinds import I64, U32, U64, KindProtocol, Taken, ValueAnswer, fallible, required
+from guatiao.kinds import I64, U16, U32, U64, U8, KindProtocol, Taken, ValueAnswer, fallible, required
 
 
 class SpawnedProcess(KindProtocol, Protocol, kind="spawned_process", floor_hash=3306532587, is_object=True):
@@ -1061,6 +1061,406 @@ class ProfileItem(KindProtocol, Protocol, kind="profile_item", floor_hash=238628
         ...
 
 
+class HostExecProcess(KindProtocol, Protocol, kind="host_exec_process", floor_hash=3762830037, is_object=True):
+    """One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
+    exit from threads of its own.
+    """
+
+    @required
+    @fallible
+    def read(self, stream: U8, dst: bytearray, wait_ms: U64) -> I64:
+        """Reads `stream` ([`STDOUT`] or [`STDERR`]) into `dst`, waiting up to `wait_ms` for some. Answers the bytes
+        read; `0` ([`READ_NONE`]) when none came in time; `-1` ([`READ_ENDED`]) when that stream has ended and nothing more will come. A source that
+        merges the two answers everything on [`STDOUT`] and ends [`STDERR`] at once.
+
+        # Errors
+
+        `GONE` when the source went away.
+        """
+        ...
+
+    @required
+    @fallible
+    def write(self, data: bytes) -> U64:
+        """Writes `data` to standard input. Answers the bytes taken, all of them unless the input has been closed.
+
+        # Errors
+
+        `GONE` when the input is closed or the source went away.
+        """
+        ...
+
+    @required
+    @fallible
+    def close_input(self) -> None:
+        """Ends standard input.
+
+        # Errors
+
+        `GONE` when the source went away.
+        """
+        ...
+
+    @required
+    @fallible
+    def wait(self, wait_ms: U64) -> ValueAnswer:
+        """How the program ended, waiting up to `wait_ms` for it; `None` while it runs.
+
+        # Errors
+
+        `GONE` when the source went away.
+        """
+        ...
+
+    @required
+    @fallible
+    def kill(self) -> ValueAnswer:
+        """Ends the program and everything it started, and answers how it ended. Calling it again answers the same.
+
+        # Errors
+
+        Anything the source cannot end.
+        """
+        ...
+
+    @fallible
+    def pid(self) -> ValueAnswer:
+        """The program's process id where it runs, when there is one.
+
+        # Errors
+
+        Never, by default.
+        """
+        ...
+
+    @fallible
+    def signal(self, name: str) -> ValueAnswer:
+        """Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+
+        # Errors
+
+        `UNSUPPORTED` when the source cannot signal (it lacks `signals`).
+        """
+        ...
+
+
+class HostTerminalSession(KindProtocol, Protocol, kind="host_terminal_session", floor_hash=1879845119, is_object=True):
+    """One open terminal. Every method takes `&self`: the host reads on one thread and writes on another."""
+
+    @required
+    @fallible
+    def read(self, dst: bytearray, wait_ms: U64) -> I64:
+        """Reads output into `dst`, waiting up to `wait_ms` for some. Answers the bytes read; `0` when none came in
+        time; `-1` when the terminal has ended and nothing more will come.
+
+        # Errors
+
+        `GONE` when the device went away.
+        """
+        ...
+
+    @required
+    @fallible
+    def write(self, data: bytes) -> U64:
+        """Types `data` at the terminal. Answers the bytes taken, all of them unless the terminal has ended.
+
+        # Errors
+
+        `GONE` when the device went away.
+        """
+        ...
+
+    @required
+    @fallible
+    def kill(self) -> ValueAnswer:
+        """Ends the terminal's program and everything it started and closes the terminal. A console that starts no
+        program has nothing to end and only lets go of its attach. Answers how the program ended.
+
+        # Errors
+
+        Anything the source cannot end.
+        """
+        ...
+
+    @required
+    @fallible
+    def exit(self) -> ValueAnswer:
+        """How the program ended, `None` while it runs. A source with no program never ends it by itself.
+
+        # Errors
+
+        `GONE` when the device went away.
+        """
+        ...
+
+    @fallible
+    def pid(self) -> ValueAnswer:
+        """The program's process id on the host, when it has one.
+
+        # Errors
+
+        Never, by default.
+        """
+        ...
+
+    @fallible
+    def resize(self, cols: U16, rows: U16) -> None:
+        """Changes the terminal's size to `cols` columns by `rows` rows: columns first, the other way round from
+        [`crate::spawner::TerminalSize::new`], which takes rows first.
+
+        # Errors
+
+        `UNSUPPORTED` when the source has no size (it lacks `resize`).
+        """
+        ...
+
+    @fallible
+    def signal(self, name: str) -> ValueAnswer:
+        """Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+
+        # Errors
+
+        `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
+        """
+        ...
+
+
+class HostFile(KindProtocol, Protocol, kind="host_file", floor_hash=316669372, is_object=True):
+    """An open file. Reads and writes carry their offset, so one handle serves threads that read different places."""
+
+    @required
+    @fallible
+    def read_at(self, offset: U64, dst: bytearray) -> U64:
+        """Reads at `offset` into `dst` and answers the bytes read; fewer than `dst` only at the end, `0` at it.
+
+        # Errors
+
+        A [`failure`].
+        """
+        ...
+
+    @required
+    @fallible
+    def write_at(self, offset: U64, data: bytes) -> U64:
+        """Writes `data` at `offset` and answers the bytes written, all of them unless the file system is full.
+
+        # Errors
+
+        A [`failure`].
+        """
+        ...
+
+    @required
+    @fallible
+    def set_len(self, len: U64) -> None:
+        """Sets the file's length, cutting it or extending it with zeros.
+
+        # Errors
+
+        A [`failure`].
+        """
+        ...
+
+    @required
+    @fallible
+    def sync(self) -> None:
+        """Waits until what was written is on the medium, when the source can say so.
+
+        # Errors
+
+        A [`failure`]; `unsupported` for a source that lacks `sync`.
+        """
+        ...
+
+    @required
+    @fallible
+    def stat(self) -> ValueAnswer:
+        """The file's attributes.
+
+        # Errors
+
+        A [`failure`].
+        """
+        ...
+
+    @required
+    @fallible
+    def set_modified(self, time: Ref) -> None:
+        """Sets the file's modification time.
+
+        # Errors
+
+        A [`failure`].
+        """
+        ...
+
+    @required
+    @fallible
+    def set_mode(self, mode: U32) -> None:
+        """Sets the file's permission bits.
+
+        # Errors
+
+        A [`failure`] (`unsupported` where the system has no modes).
+        """
+        ...
+
+
+class ReachExchange(KindProtocol, Protocol, kind="reach_exchange", floor_hash=3310920596, is_object=True):
+    """One HTTP request in flight, from [`HostReach::begin`]."""
+
+    @required
+    @fallible
+    def write(self, data: bytes) -> U64:
+        """Gives the next bytes of the request's body, before [`finish`](Self::finish). Returns how many were taken. Without a
+        `body_length` the body goes out chunked.
+        """
+        ...
+
+    @required
+    @fallible
+    def finish(self) -> ValueAnswer:
+        """Ends the body and waits for the reply's head, skipping at most [`MAX_INTERIM`] interim answers."""
+        ...
+
+    @required
+    @fallible
+    def read(self, dst: bytearray, wait_ms: U64) -> I64:
+        """Reads the reply's body into `dst`, waiting at most `wait_ms` for it to begin: the count, `0` for none yet, `-1` when the
+        body ended (as the environment's `Process::read` answers).
+        """
+        ...
+
+    @required
+    @fallible
+    def cancel(self) -> None:
+        """Ends the request and drops the connection."""
+        ...
+
+
+class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=4126113110, is_object=True):
+    """What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
+    with the call, and a process or terminal still running then is killed with its tree.
+
+    A `place` is `""` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not
+    configured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its
+    detail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host
+    adds no limit on what the person's account reaches there.
+    """
+
+    @required
+    @fallible
+    def scope(self) -> ValueAnswer:
+        """Where this reach was made for."""
+        ...
+
+    @required
+    @fallible
+    def places(self) -> ValueAnswer:
+        """Every place a call may name: `here` first, then `[host.environments]` in its order."""
+        ...
+
+    @required
+    @fallible
+    def spawn(self, place: str, start: Ref) -> HostExecProcess:
+        """Starts a program in `place`. The handle is the environment's: `read`, `write`, `close_input`, `wait`, `kill`, `pid`, `signal`."""
+        ...
+
+    @required
+    @fallible
+    def open_terminal(self, place: str, request: Ref) -> HostTerminalSession:
+        """Opens a terminal in `place`."""
+        ...
+
+    @required
+    @fallible
+    def stat(self, place: str, path: str, follow: bool) -> ValueAnswer:
+        """What is at `path`; with `follow` a link is followed."""
+        ...
+
+    @required
+    @fallible
+    def list(self, place: str, path: str, after: str, max: U32) -> ValueAnswer:
+        """A page of at most `max` entries of the folder at `path` (the host's `max_listing` if that is fewer), after the entry named
+        `after` when it is not empty.
+        """
+        ...
+
+    @required
+    @fallible
+    def read_file(self, place: str, path: str, max_bytes: U64) -> ValueAnswer:
+        """The whole file, which is `invalid` past `max_bytes` (or the host's `max_buffered_bytes` if that is fewer)."""
+        ...
+
+    @required
+    @fallible
+    def write_file(self, place: str, path: str, data: bytes, options: Ref) -> None:
+        """Writes `data` as the whole file."""
+        ...
+
+    @required
+    @fallible
+    def open_file(self, place: str, path: str, options: Ref) -> HostFile:
+        """Opens a file for positioned reads and writes, as `options` say."""
+        ...
+
+    @required
+    @fallible
+    def create_dir(self, place: str, path: str, parents: bool, mode: Ref) -> None:
+        """Makes the folder at `path`, and the ones above it when `parents`."""
+        ...
+
+    @required
+    @fallible
+    def remove(self, place: str, path: str, recursive: bool) -> None:
+        """Removes a file, a link or a folder; a folder that is not empty only when `recursive`."""
+        ...
+
+    @required
+    @fallible
+    def rename(self, place: str, from_path: str, to_path: str, overwrite: bool) -> None:
+        """Renames within one place; a name that exists is replaced only when `overwrite`. Across places is `crosses_devices`."""
+        ...
+
+    @required
+    @fallible
+    def read_link(self, place: str, path: str) -> str:
+        """Where the link at `path` points."""
+        ...
+
+    @required
+    @fallible
+    def symlink(self, place: str, target: str, link: str, to_directory: bool) -> None:
+        """Makes `link` a symbolic link to `target`."""
+        ...
+
+    @required
+    @fallible
+    def set_times(self, place: str, path: str, accessed: Ref, modified: Ref) -> None:
+        """Sets the times of `path` that are given."""
+        ...
+
+    @required
+    @fallible
+    def set_mode(self, place: str, path: str, mode: U32) -> None:
+        """Sets the permission bits of `path`."""
+        ...
+
+    @required
+    @fallible
+    def fetch(self, request: Ref) -> ValueAnswer:
+        """One request and its whole reply, through the route of the scope. No retry. A reply longer than `max_reply_bytes` is
+        `too_large`.
+        """
+        ...
+
+    @required
+    @fallible
+    def begin(self, request: Ref) -> ReachExchange:
+        """One request whose body goes out as it is written and whose reply is read as it comes."""
+        ...
+
+
 class LentHttp(KindProtocol, Protocol, kind="lent_http", floor_hash=525845123, is_object=True):
     """HTTP to the address of one account or server, made by the host: the credential applied, the person's network used, the answer
     size limited, redirects refused, and nothing outside the address reachable. A transport failure is an error; a status is an
@@ -1672,4 +2072,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

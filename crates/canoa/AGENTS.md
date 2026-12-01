@@ -33,6 +33,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api`, `guatiao`, `guatiao-serde`, `serde_json`, `percent-encoding`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
+| `reach` | `canoa::reach` | the `host_reach` kind: places (this computer, an environment) for programs, terminals and files, and HTTP through the call's route, lent to a provider for one call (implies `environment`, `network`) |
 
 The registry types are imported from the crate root, `SourcePreset` from `canoa::preset`, and the `program_store` kind and its recipe contract from `canoa::store` and `canoa::store::recipe` (feature `store`); the `speech_provider` kind from `canoa::speech` (feature `speech`), the `account_speech` kind from `canoa::speech::account`, and its built-in providers from `canoa::speech::builtin` (feature `speech-builtin`). `canoa::search` (always on) holds `InstallDirs { windows, linux, macos }` (each a `&'static [&'static str]` of folders written as `~/…` or `%NAME%/…`, only in the list of the platform that has them; `NONE`, `same(dirs)`, `for_os(os)` with `std::env::consts::OS`'s spelling, `here()`: one value an extension shares between `SourcePreset::search` and its recipe's `dirs()`, which returns `INSTALL.here()`), `SETTING` (`"search_path"`, an optional string setting a provider or usage reader declares to be given the host's search path: the person's `PATH`, then the folders of the programs the Store installed, then the install folders the built-in sources look their program up in, such as `%LOCALAPPDATA%/agy/bin`, where they exist) and `find_in(search_path: &OsStr, pathext: &str, name: &str) -> Option<PathBuf>`, the first runnable file of that name in an absolute folder of the path.
 
@@ -200,7 +201,7 @@ Two more slots are optional (`"required": false` in the description; a provider 
 - **`GONE` is "cannot answer now"** (locked, signed out, not installed). The reason holds no value; the host then asks the person for the secret itself.
 - **Written in a script.** A library in Python or JavaScript subclasses the Canoa SDK's `SecretProvider` (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`): `get` is the one slot it must write; `title`, `can_list`, `can_store` and `needs_person` make `describe`; `names`, `put` and `forget` refuse with `UNSUPPORTED` until it overrides them, and `lock` answers unlocked and `unlock` refuses until it overrides them (`Lock`, `secret_of`); a slot receives the spawner as its last argument and the provider destroys it. `FormSecretProvider` is the person's form and `SystemStoreSecretProvider` a provider over a store of keys and texts the subclass supplies (`read`, `write`, `remove`), with the index of names such a store needs. A request and an answer cross as plain data: `{name}`, `{name, value}`, `{value, expires_in}` (`{}` for nothing held), `{names}`. The kind reaches a source of JavaScript in the host's one document of descriptions (`descriptions.rs`).
 
-Each kind's description is `include/canoa.<kind>.kinds.json` and every model's schema `include/canoa.<kind>.schemas.json`, checked current by `tests/script_kinds.rs` for `agent_vendor` (`vendor`), `store_extension`, `model_store` and `catalog_source` (`store`), `secret_provider` (`secret`), `profile_item` (`profile-item`), `settings_section` (`settings-section`) `panel_tab` (`panel-tab`) `notifier` (`notifier`) and `approver` (`approver`); regenerate with `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,approver --test script_kinds`. A library written in Python or JavaScript is built against them with the Canoa SDK (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`), one base class per kind.
+Each kind's description is `include/canoa.<kind>.kinds.json` and every model's schema `include/canoa.<kind>.schemas.json`, checked current by `tests/script_kinds.rs` for `agent_vendor` (`vendor`), `store_extension`, `model_store` and `catalog_source` (`store`), `secret_provider` (`secret`), `profile_item` (`profile-item`), `settings_section` (`settings-section`) `panel_tab` (`panel-tab`) `notifier` (`notifier`) and `approver` (`approver`) and `host_reach` (`reach`); regenerate with `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach --test script_kinds`. A library written in Python or JavaScript is built against them with the Canoa SDK (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`), one base class per kind.
 
 ## `canoa::settings_section` (feature `settings-section`)
 
@@ -368,6 +369,58 @@ The `environment` kind: a place an agent works, which is not necessarily the com
 - The kind's description and schemas (the environment kind, the source kinds an environment's parts are, and their models) are `include/canoa.environment.kinds.json` and `.schemas.json`, checked by `tests/script_kinds.rs` (`CANOA_WRITE_KINDS=1` regenerates them); the JavaScript SDK's kinds are regenerated with `tools/write_kinds.mjs`. The Python SDK does not offer the kind: Guatiao's Python binding cannot load a kind that refers to itself through its slots (`host_directory` opens `host_directory`s), so `tools/write_kinds.py` leaves this document out.
 
 `SourcePreset::own_tools` says an agent does its own file and shell work and never asks its client for either (Claude Code, Codex and Pi, from their recorded sessions): the host turns that work to an environment its tools are served from where the agent's crate gives a way (`coqui-acp-env`'s `HookVendor`: Claude Code's), and refuses the connection where it does not.
+
+## `host_reach` (`canoa::reach`, feature `reach`)
+
+What the host lets a provider reach, named by where it is: a **place** for programs, terminals and files (`""` is the scope's default, `here` is this computer, any other is a `[host.environments]` name) and the **network** by the route of the call's scope (`host`, `account:NAME` or `session:ID`, the vocabulary of `network_route`). The host implements it over its environments and its network and lends it to a provider for the length of one call (`&dyn HostReach`); a process, terminal, file or exchange it handed out ends with the call, and a program still running then is killed with its tree. It is flat: a script binding cannot load a kind that hands out an object of its own kind, so every file call names its place and an absolute path in that place's syntax. The objects it hands out are the environment's (`Process`, `File`, `Terminal`) and `ReachExchange`; the models of programs, files and terminals are `canoa::environment::model`'s. The host adds no limit on what the person's account reaches in a place.
+
+```rust
+#[kind(object, name = "host_reach")]
+pub trait HostReach: Send + Sync {
+    fn scope(&self) -> Result<ReachScope, ProviderError>;                      // kind (host|account|session), name, default place, the route as a sentence
+    fn places(&self) -> Result<Vec<PlaceInfo>, ProviderError>;                 // `here` first, then canoa.cfg's order
+    fn spawn(&self, place: &str, start: ExecStart) -> Result<Object<dyn Process>, ProviderError>;
+    fn open_terminal(&self, place: &str, request: TerminalOpen) -> Result<Object<dyn Terminal>, ProviderError>;
+    fn stat(&self, place: &str, path: &str, follow: bool) -> Result<FileStat, ProviderError>;
+    fn list(&self, place: &str, path: &str, after: &str, max: u32) -> Result<Listing, ProviderError>;   // `after` "" for the first page; `Listing::next` is the next `after`
+    fn read_file(&self, place: &str, path: &str, max_bytes: u64) -> Result<Bytes, ProviderError>;        // `invalid` past max_bytes or the host's max_buffered_bytes
+    fn write_file(&self, place: &str, path: &str, data: &[u8], options: WriteModel) -> Result<(), ProviderError>;   // atomic and with parents by default
+    fn open_file(&self, place: &str, path: &str, options: OpenModel) -> Result<Object<dyn File>, ProviderError>;   // positioned read_at/write_at
+    fn create_dir(&self, place: &str, path: &str, parents: bool, mode: Option<u32>) -> Result<(), ProviderError>;
+    fn remove(&self, place: &str, path: &str, recursive: bool) -> Result<(), ProviderError>;             // a file, a link or a folder
+    fn rename(&self, place: &str, from_path: &str, to_path: &str, overwrite: bool) -> Result<(), ProviderError>;   // within one place
+    fn read_link(&self, place: &str, path: &str) -> Result<String, ProviderError>;
+    fn symlink(&self, place: &str, target: &str, link: &str, to_directory: bool) -> Result<(), ProviderError>;
+    fn set_times(&self, place: &str, path: &str, accessed: Option<TimeModel>, modified: Option<TimeModel>) -> Result<(), ProviderError>;
+    fn set_mode(&self, place: &str, path: &str, mode: u32) -> Result<(), ProviderError>;
+    fn fetch(&self, request: HttpRequest) -> Result<HttpReply, ProviderError>;                           // the whole reply in memory, at most `max_reply_bytes` (8 MiB)
+    fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError>;           // the body out and the reply in as they go
+}
+#[kind(object, name = "reach_exchange")]
+pub trait ReachExchange: Send + Sync {
+    fn write(&self, data: &[u8]) -> Result<u64, ProviderError>;                  // the request body, before `finish`; chunked unless the request has `body_length`
+    fn finish(&self) -> Result<HttpHead, ProviderError>;                         // ends the body, waits for the head (at most MAX_INTERIM = 8 interim answers skipped)
+    fn read(&self, dst: &mut [u8], wait_ms: u64) -> Result<i64, ProviderError>;  // count, 0 none yet, -1 ended
+    fn cancel(&self) -> Result<(), ProviderError>;
+}
+#[non_exhaustive] pub struct HttpRequest { pub method: String, pub url: String, pub headers: Vec<Header>, pub body: Option<Bytes>, pub body_length: Option<u64>,
+    pub connect_timeout_ms: Option<u64> /* CONNECT_TIMEOUT_MS 10 000 */, pub read_timeout_ms: Option<u64> /* READ_TIMEOUT_MS 60 000 */, pub deadline_ms: Option<u64>,
+    pub max_redirects: u32 /* 0 */, pub max_reply_bytes: Option<u64> /* fetch only; MAX_REPLY_BYTES */, pub decode: bool /* false: gzip and deflate left as received */ }   // ::new(method, url)
+#[non_exhaustive] pub struct HttpHead { pub status: u16, pub reason: String, pub headers: Vec<Header>, pub url: String }   // url: final, no user name, password or fragment
+#[non_exhaustive] pub struct HttpReply { pub head: HttpHead, pub body: Bytes }
+#[non_exhaustive] pub struct Header { pub name: String, pub value: Secret<String> }                                        // wiped on drop, `[redacted]` in Debug
+#[non_exhaustive] pub struct ReachScope { pub kind: String, pub name: Option<String>, pub place: String, pub route: String }
+#[non_exhaustive] pub struct PlaceInfo { pub name: String, pub title: String, pub os: String, pub arch: String, pub paths: String /* posix | windows */, pub local: bool,
+    pub state: String /* ready | waiting | down */, pub detail: Option<String>, pub exec: bool, pub files: bool, pub terminal: bool, pub home: Option<String>, pub cwd: Option<String> }
+#[non_exhaustive] pub struct WriteModel { pub atomic: bool /* true */, pub parents: bool /* true */, pub mode: Option<u32> }
+#[non_exhaustive] pub struct Listing { pub entries: Vec<DirEntryModel>, pub next: Option<String> }
+pub fn failure(word: &str, message: &str) -> ProviderError;   // "word: message"
+```
+
+- **Places.** A place that is not configured is `not_found: this host has no environment NAME`; one that is down or waiting for its link's approval is `unavailable` with its detail (never a prompt the provider answers); a part it does not declare (`exec`, `files`, `terminal` of `PlaceInfo`) is `unsupported`.
+- **Words.** A file or program failure keeps the environment's word at the start of its message (`canoa::environment::files::word`: `not_found`, `denied`, `outside_root`, `exists`, `not_a_directory`, `is_a_directory`, `not_empty`, `invalid`, `unsupported`, `io`, `crosses_devices`); HTTP adds `canoa::reach::word`: `timeout`, `connect`, `tls`, `proxy`, `route`, `too_large`. A message holds no URL, header value or credential.
+- **HTTP** is one request per call and no retry. It leaves by the network of the scope's route (the proxy, its login, the certificate verifier and the client certificate that network says); a route that does not open is `route: <its words>` and the request is not sent, never a direct request. Redirects are followed only when `max_redirects` is set, only for `GET`, `HEAD` and `OPTIONS`, and `Authorization`, `Cookie` and `Proxy-Authorization` are dropped on a hop that changes scheme, host or port. A 404 is a reply.
+- The kind's description and schemas are `include/canoa.reach.kinds.json` and `.schemas.json`, checked by `tests/script_kinds.rs`. The document holds `host_reach`, `reach_exchange` and the three environment object kinds it hands out, none of which refers to itself, so the Python binding loads it where it cannot load the environment's own document.
 
 ## `network_route` (`canoa::network_route`, feature `network-route`)
 

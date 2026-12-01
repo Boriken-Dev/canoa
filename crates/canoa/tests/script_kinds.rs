@@ -1,7 +1,7 @@
 //! The description of the kinds a library written in Python or JavaScript may serve (`agent_vendor`, `store_extension`, `model_store`,
 //! `secret_provider`, `profile_item`, `catalog_source`, `settings_section`, `panel_tab`, `file_viewer`, `usage_reader`, `model_gateway` and
 //! `account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
-//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller --test script_kinds`.
+//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach --test script_kinds`.
 #![cfg(all(
     feature = "store",
     feature = "vendor",
@@ -18,7 +18,8 @@
     feature = "network-route",
     feature = "approver",
     feature = "telemetry",
-    feature = "instance-controller"
+    feature = "instance-controller",
+    feature = "reach"
 ))]
 #![allow(
     clippy::std_instead_of_core,
@@ -65,6 +66,10 @@ use canoa::panel_tab::{PanelTabVtable, Shows, TabInfo, TailRequest};
 use canoa::profile_item::{
     ApplyRequest, ClientCertificateHost, ItemEffect, ItemInfo, ProfileItemVtable, RouteEffect,
     RouteRule, Setting, Variable,
+};
+use canoa::reach::{
+    Header, HostReachVtable, HttpHead, HttpReply, HttpRequest, Listing, PlaceInfo,
+    ReachExchangeVtable, ReachScope, WriteModel,
 };
 use canoa::secret_provider::{
     Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProviderVtable, Unlocking,
@@ -712,6 +717,50 @@ fn the_committed_telemetry_exporter_schemas_are_what_this_build_describes() {
             ("Metric", schema_of::<Metric>()),
             ("LogRecord", schema_of::<LogRecord>()),
             ("Batch", schema_of::<Batch>()),
+        ]),
+    );
+}
+
+#[test]
+fn the_committed_reach_description_is_what_this_build_describes() {
+    // The objects it hands out are described beside it: a process, a file and a terminal are the environment's kinds, none of which
+    // refers to itself, so a binding that cannot load the environment's own document loads this one.
+    let kinds = [
+        HostReachVtable::description(),
+        ReachExchangeVtable::description(),
+        ProcessVtable::description(),
+        FileVtable::description(),
+        TerminalVtable::description(),
+    ];
+    committed(
+        "include/canoa.reach.kinds.json",
+        &document(&kinds.join(",")),
+    );
+}
+
+#[test]
+fn the_committed_reach_schemas_are_what_this_build_describes() {
+    committed(
+        "include/canoa.reach.schemas.json",
+        &schemas(vec![
+            ("ReachScope", schema_of::<ReachScope>()),
+            ("PlaceInfo", schema_of::<PlaceInfo>()),
+            ("WriteModel", schema_of::<WriteModel>()),
+            ("Listing", schema_of::<Listing>()),
+            ("Header", schema_of::<Header>()),
+            ("HttpRequest", schema_of::<HttpRequest>()),
+            ("HttpHead", schema_of::<HttpHead>()),
+            ("HttpReply", schema_of::<HttpReply>()),
+            ("EnvVar", schema_of::<EnvVar>()),
+            ("ProgramSpec", schema_of::<ProgramSpec>()),
+            ("ExecStart", schema_of::<ExecStart>()),
+            ("TerminalOpen", schema_of::<TerminalOpen>()),
+            ("TerminalExit", schema_of::<TerminalExit>()),
+            ("Delivery", schema_of::<HostDelivery>()),
+            ("TimeModel", schema_of::<TimeModel>()),
+            ("FileStat", schema_of::<FileStat>()),
+            ("DirEntryModel", schema_of::<DirEntryModel>()),
+            ("OpenModel", schema_of::<OpenModel>()),
         ]),
     );
 }

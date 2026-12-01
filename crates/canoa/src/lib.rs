@@ -123,6 +123,9 @@ pub mod network;
 #[cfg(feature = "network-route")]
 #[cfg_attr(docsrs, doc(cfg(feature = "network-route")))]
 pub mod network_route;
+#[cfg(feature = "reach")]
+#[cfg_attr(docsrs, doc(cfg(feature = "reach")))]
+pub mod reach;
 #[cfg(feature = "secret")]
 #[cfg_attr(docsrs, doc(cfg(feature = "secret")))]
 pub mod secret_provider;
