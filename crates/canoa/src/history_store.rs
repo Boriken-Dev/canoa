@@ -17,6 +17,7 @@ pub mod jsonl;
 pub mod memory;
 pub mod rows;
 pub mod schema;
+pub mod sql;
 
 use alloc::collections::BTreeMap;
 use alloc::format;

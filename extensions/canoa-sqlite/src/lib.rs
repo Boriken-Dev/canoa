@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod db;
+mod dialect;
 
 use std::path::PathBuf;
 
@@ -19,6 +20,7 @@ use guatiao_intake::Form;
 use serde_json::{Map, Value};
 
 pub use db::{Journal, Options, SqliteDb, Synchronous};
+pub use dialect::SqliteDialect;
 
 /// The name this crate's library is registered under.
 pub const LIBRARY: &str = "canoa-sqlite";

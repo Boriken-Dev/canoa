@@ -10,15 +10,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use canoa::history_store::sql::{
+    Params, aggregate_statement, change_statement, find, select_statement, table_json, table_of,
+    where_clause,
+};
 use canoa::history_store::{
-    AggFn, Aggregate, Cell, Change, ColumnType, Compacted, Cond, Filter, HistoryDb, IndexInfo,
-    Migration, Op, Rows, SchemaState, Select, Sql, Stats, Step, StoreError, TableInfo, Update,
-    Write, Written, check_filter, next_cursor, normalize_cell, normalize_row, plan_select,
-    search_words,
+    Aggregate, Cell, ColumnType, Compacted, HistoryDb, IndexInfo, Migration, Rows, SchemaState,
+    Select, Sql, Stats, Step, StoreError, TableInfo, Write, Written, check_filter, next_cursor,
+    plan_select,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params_from_iter};
+
+use crate::SqliteDialect;
+use crate::dialect::{SEARCH_COLUMN, SEARCH_TABLE};
 
 /// How the file is made durable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,11 +111,6 @@ fn store_error(error: &rusqlite::Error, busy_ms: u64) -> StoreError {
     }
 }
 
-/// The table that holds the words of `events.text`.
-const SEARCH_TABLE: &str = "events_fts";
-/// The column the full-text index covers.
-const SEARCH_COLUMN: &str = "text";
-
 fn is_ident(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
@@ -165,160 +166,6 @@ fn cell_of(kind: Option<ColumnType>, value: ValueRef<'_>) -> Cell {
         }
         ValueRef::Blob(bytes) => Cell::bytes(bytes.to_vec()),
     }
-}
-
-fn condition(cond: &Cond, params: &mut Vec<Value>) -> String {
-    let column = quote(&cond.column);
-    let one = || cond.values.first().map_or(Value::Null, value_of);
-    let needle = || {
-        let text = cond.values.first().and_then(Cell::as_text).unwrap_or("");
-        (
-            text.to_owned(),
-            i64::try_from(text.chars().count()).unwrap_or(i64::MAX),
-        )
-    };
-    match cond.op {
-        Op::IsNull => format!("{column} IS NULL"),
-        Op::NotNull => format!("{column} IS NOT NULL"),
-        Op::In if cond.values.is_empty() => "0".to_owned(),
-        Op::In => {
-            params.extend(cond.values.iter().map(value_of));
-            let marks = vec!["?"; cond.values.len()].join(",");
-            format!("{column} IN ({marks})")
-        }
-        Op::Matches => {
-            let words = search_words(cond.values.first().and_then(Cell::as_text).unwrap_or(""));
-            if words.is_empty() || cond.column != SEARCH_COLUMN {
-                return "0".to_owned();
-            }
-            let query: Vec<String> = words.iter().map(|w| format!("\"{w}\"")).collect();
-            params.push(Value::Text(query.join(" ")));
-            format!("rowid IN (SELECT rowid FROM {SEARCH_TABLE} WHERE {SEARCH_TABLE} MATCH ?)")
-        }
-        Op::Contains => {
-            params.push(Value::Text(needle().0));
-            format!("instr({column}, ?) > 0")
-        }
-        Op::Prefix => {
-            let (text, chars) = needle();
-            params.extend([Value::Integer(chars), Value::Text(text)]);
-            format!("substr({column}, 1, ?) = ?")
-        }
-        Op::Suffix => {
-            let (text, chars) = needle();
-            if chars == 0 {
-                return format!("{column} IS NOT NULL");
-            }
-            params.extend([Value::Integer(chars), Value::Text(text)]);
-            format!("substr({column}, -?) = ?")
-        }
-        op => {
-            params.push(one());
-            let sign = match op {
-                Op::Eq => "=",
-                Op::Ne => "<>",
-                Op::Lt => "<",
-                Op::Le => "<=",
-                Op::Gt => ">",
-                _ => ">=",
-            };
-            format!("{column} {sign} ?")
-        }
-    }
-}
-
-fn where_clause(filter: &Filter, params: &mut Vec<Value>) -> String {
-    if filter.is_empty() {
-        return String::new();
-    }
-    let alternatives: Vec<String> = filter
-        .iter()
-        .map(|alternative| {
-            if alternative.is_empty() {
-                "1".to_owned()
-            } else {
-                let conds: Vec<String> = alternative.iter().map(|c| condition(c, params)).collect();
-                format!("({})", conds.join(" AND "))
-            }
-        })
-        .collect();
-    format!(" WHERE {}", alternatives.join(" OR "))
-}
-
-fn find<'a>(tables: &'a [TableInfo], name: &str) -> Result<&'a TableInfo, StoreError> {
-    tables
-        .iter()
-        .find(|table| table.name == name)
-        .ok_or_else(|| StoreError::Bad(format!("there is no table {name}")))
-}
-
-fn table_json(table: &TableInfo) -> String {
-    let kind = |k: ColumnType| match k {
-        ColumnType::Text => "text",
-        ColumnType::Int => "int",
-        ColumnType::Real => "real",
-        ColumnType::Bool => "bool",
-        ColumnType::Blob => "blob",
-        ColumnType::Json => "json",
-    };
-    serde_json::json!({
-        "name": table.name,
-        "columns": table.columns.iter().map(|c| serde_json::json!({"name": c.name, "kind": kind(c.kind), "nullable": c.nullable})).collect::<Vec<_>>(),
-        "key": table.key,
-        "indexes": table.indexes.iter().map(|i| serde_json::json!({"name": i.name, "columns": i.columns, "unique": i.unique})).collect::<Vec<_>>(),
-        "requires": table.requires,
-    })
-    .to_string()
-}
-
-fn table_of(text: &str) -> Option<TableInfo> {
-    use canoa::history_store::ColumnInfo;
-    let json: serde_json::Value = serde_json::from_str(text).ok()?;
-    let strings = |value: &serde_json::Value| -> Option<Vec<String>> {
-        value
-            .as_array()?
-            .iter()
-            .map(|s| s.as_str().map(ToOwned::to_owned))
-            .collect()
-    };
-    let columns = json["columns"]
-        .as_array()?
-        .iter()
-        .map(|c| {
-            let kind = match c["kind"].as_str()? {
-                "text" => ColumnType::Text,
-                "int" => ColumnType::Int,
-                "real" => ColumnType::Real,
-                "bool" => ColumnType::Bool,
-                "blob" => ColumnType::Blob,
-                "json" => ColumnType::Json,
-                _ => return None,
-            };
-            Some(ColumnInfo {
-                name: c["name"].as_str()?.to_owned(),
-                kind,
-                nullable: c["nullable"].as_bool()?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let indexes = json["indexes"]
-        .as_array()?
-        .iter()
-        .map(|i| {
-            Some(IndexInfo {
-                name: i["name"].as_str()?.to_owned(),
-                columns: strings(&i["columns"])?,
-                unique: i["unique"].as_bool()?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(TableInfo {
-        name: json["name"].as_str()?.to_owned(),
-        columns,
-        key: strings(&json["key"])?,
-        indexes,
-        requires: strings(&json["requires"])?,
-    })
 }
 
 impl SqliteDb {
@@ -620,31 +467,9 @@ impl SqliteDb {
                 ..Rows::default()
             });
         }
-        let mut fetched = plan.columns.clone();
-        for by in &plan.order {
-            if !fetched.contains(&by.column) {
-                fetched.push(by.column.clone());
-            }
-        }
-        let mut params = Vec::new();
-        let filter = where_clause(&plan.filter, &mut params);
-        let order: Vec<String> = plan
-            .order
-            .iter()
-            .map(|o| format!("{}{}", quote(&o.column), if o.desc { " DESC" } else { "" }))
-            .collect();
-        let columns: Vec<String> = fetched.iter().map(|c| quote(c)).collect();
-        let sql = format!(
-            "SELECT {} FROM {}{filter} ORDER BY {} LIMIT {}",
-            columns.join(", "),
-            quote(&info.name),
-            order.join(", "),
-            plan.limit + 1
-        );
-        let kinds: Vec<Option<ColumnType>> = fetched
-            .iter()
-            .map(|name| info.column(name).map(|c| c.kind))
-            .collect();
+        let compiled = select_statement(&SqliteDialect, info, &plan);
+        let (sql, fetched, kinds) = (compiled.statement.text, compiled.fetched, compiled.kinds);
+        let params: Vec<Value> = compiled.statement.params.iter().map(value_of).collect();
         let mut stmt = inner.conn.prepare_cached(&sql).map_err(fail)?;
         let mut rows = stmt.query(params_from_iter(params)).map_err(fail)?;
         let mut out: Vec<Vec<Cell>> = Vec::new();
@@ -688,62 +513,9 @@ impl SqliteDb {
         let fail = move |e: rusqlite::Error| store_error(&e, busy);
         let tables = self.tables(inner)?;
         let info = find(&tables, &aggregate.table)?;
-        check_filter(info, &aggregate.filter)?;
-        for name in aggregate
-            .group_by
-            .iter()
-            .chain(aggregate.figures.iter().filter_map(|f| f.column.as_ref()))
-        {
-            if info.column(name).is_none() {
-                return Err(StoreError::Bad(format!(
-                    "the table {} has no column {name}",
-                    info.name
-                )));
-            }
-        }
-        let mut select: Vec<String> = aggregate.group_by.iter().map(|c| quote(c)).collect();
-        let mut kinds: Vec<Option<ColumnType>> = aggregate
-            .group_by
-            .iter()
-            .map(|c| info.column(c).map(|c| c.kind))
-            .collect();
-        for figure in &aggregate.figures {
-            let column = figure.column.as_deref();
-            let kind = column.and_then(|c| info.column(c)).map(|c| c.kind);
-            let (call, out) = match (figure.func, column) {
-                (AggFn::Count, None) => ("COUNT(*)".to_owned(), Some(ColumnType::Int)),
-                (AggFn::Count, Some(c)) => (format!("COUNT({})", quote(c)), Some(ColumnType::Int)),
-                (_, None) => {
-                    return Err(StoreError::Bad(format!("{} needs a column", figure.name)));
-                }
-                (AggFn::Sum, Some(c)) => {
-                    if !matches!(kind, Some(ColumnType::Int | ColumnType::Real)) {
-                        return Err(StoreError::Bad(format!(
-                            "{} sums a column that is not a number",
-                            figure.name
-                        )));
-                    }
-                    (format!("SUM({})", quote(c)), None)
-                }
-                (AggFn::Min, Some(c)) => (format!("MIN({})", quote(c)), kind),
-                (AggFn::Max, Some(c)) => (format!("MAX({})", quote(c)), kind),
-            };
-            select.push(call);
-            kinds.push(out);
-        }
-        let mut params = Vec::new();
-        let filter = where_clause(&aggregate.filter, &mut params);
-        let group = if aggregate.group_by.is_empty() {
-            String::new()
-        } else {
-            let by: Vec<String> = aggregate.group_by.iter().map(|c| quote(c)).collect();
-            format!(" GROUP BY {0} ORDER BY {0}", by.join(", "))
-        };
-        let sql = format!(
-            "SELECT {} FROM {}{filter}{group}",
-            select.join(", "),
-            quote(&info.name)
-        );
+        let (statement, kinds) = aggregate_statement(&SqliteDialect, info, aggregate)?;
+        let sql = statement.text;
+        let params: Vec<Value> = statement.params.iter().map(value_of).collect();
         let mut stmt = inner.conn.prepare_cached(&sql).map_err(fail)?;
         let mut rows = stmt.query(params_from_iter(params)).map_err(fail)?;
         let mut out = Vec::new();
@@ -776,57 +548,12 @@ impl SqliteDb {
             .map_err(fail)?;
         let mut affected = 0_u64;
         for change in &write.ops {
-            affected += match change {
-                Change::Insert { table, row } | Change::Upsert { table, row } => {
-                    let info = find(&tables, table)?;
-                    let row = normalize_row(info, row)?;
-                    let names: Vec<String> = info.columns.iter().map(|c| quote(&c.name)).collect();
-                    let marks = vec!["?"; names.len()].join(", ");
-                    let mut sql = format!(
-                        "INSERT INTO {} ({}) VALUES ({marks})",
-                        quote(table),
-                        names.join(", ")
-                    );
-                    if matches!(change, Change::Upsert { .. }) {
-                        let key: Vec<String> = info.key.iter().map(|k| quote(k)).collect();
-                        let sets: Vec<String> = info
-                            .columns
-                            .iter()
-                            .filter(|c| !info.key.contains(&c.name))
-                            .map(|c| format!("{0} = excluded.{0}", quote(&c.name)))
-                            .collect();
-                        if sets.is_empty() {
-                            sql.push_str(&format!(" ON CONFLICT ({}) DO NOTHING", key.join(", ")));
-                        } else {
-                            sql.push_str(&format!(
-                                " ON CONFLICT ({}) DO UPDATE SET {}",
-                                key.join(", "),
-                                sets.join(", ")
-                            ));
-                        }
-                    }
-                    let values: Vec<Value> = info
-                        .columns
-                        .iter()
-                        .map(|c| value_of(row.get(&c.name).unwrap_or(&Cell::Null)))
-                        .collect();
-                    tx.prepare_cached(&sql)
-                        .and_then(|mut stmt| stmt.execute(params_from_iter(values)))
-                        .map_err(fail)?;
-                    1
-                }
-                Change::Update { update } => update_in(&tx, &tables, update, busy)?,
-                Change::Delete { table, filter } => {
-                    let info = find(&tables, table)?;
-                    check_filter(info, filter)?;
-                    let mut params = Vec::new();
-                    let clause = where_clause(filter, &mut params);
-                    let sql = format!("DELETE FROM {}{clause}", quote(table));
-                    tx.prepare_cached(&sql)
-                        .and_then(|mut stmt| stmt.execute(params_from_iter(params)))
-                        .map_err(fail)? as u64
-                }
-            };
+            let statement = change_statement(&SqliteDialect, &tables, change)?;
+            let values: Vec<Value> = statement.params.iter().map(value_of).collect();
+            affected += tx
+                .prepare_cached(&statement.text)
+                .and_then(|mut stmt| stmt.execute(params_from_iter(values)))
+                .map_err(fail)? as u64;
         }
         tx.commit().map_err(fail)?;
         Ok(Written { affected })
@@ -939,46 +666,6 @@ fn create_index(
     .map_err(|e| store_error(&e, busy))
 }
 
-fn update_in(
-    tx: &rusqlite::Transaction<'_>,
-    tables: &[TableInfo],
-    update: &Update,
-    busy: u64,
-) -> Result<u64, StoreError> {
-    let info = find(tables, &update.table)?;
-    check_filter(info, &update.filter)?;
-    let mut sets = Vec::new();
-    let mut params = Vec::new();
-    for (name, cell) in &update.set {
-        let cell = normalize_cell(info, name, cell)?;
-        sets.push(format!("{} = ?", quote(name)));
-        params.push(value_of(&cell));
-    }
-    for (name, by) in &update.add {
-        if !info.column(name).is_some_and(|c| c.kind == ColumnType::Int) {
-            return Err(StoreError::Bad(format!(
-                "{name} is not an integer column of {}",
-                info.name
-            )));
-        }
-        sets.push(format!("{0} = COALESCE({0}, 0) + ?", quote(name)));
-        params.push(Value::Integer(*by));
-    }
-    if sets.is_empty() {
-        return Err(StoreError::Bad("an update changes no column".to_owned()));
-    }
-    let clause = where_clause(&update.filter, &mut params);
-    let sql = format!(
-        "UPDATE {} SET {}{clause}",
-        quote(&update.table),
-        sets.join(", ")
-    );
-    tx.prepare_cached(&sql)
-        .and_then(|mut stmt| stmt.execute(params_from_iter(params)))
-        .map(|n| n as u64)
-        .map_err(|e| store_error(&e, busy))
-}
-
 #[cfg(unix)]
 fn make_private(path: &Path) -> Result<(), StoreError> {
     use std::os::unix::fs::OpenOptionsExt as _;
@@ -1025,13 +712,14 @@ impl HistoryDb for SqliteDb {
             let tables = self.tables(inner)?;
             let info = find(&tables, &select.table)?;
             check_filter(info, &select.filter)?;
-            let mut params = Vec::new();
-            let clause = where_clause(&select.filter, &mut params);
+            let mut params = Params::default();
+            let clause = where_clause(&SqliteDialect, &info.name, &select.filter, &mut params);
             let sql = format!("SELECT COUNT(*) FROM {}{clause}", quote(&info.name));
+            let values: Vec<Value> = params.0.iter().map(value_of).collect();
             let n: i64 = inner
                 .conn
                 .prepare_cached(&sql)
-                .and_then(|mut stmt| stmt.query_row(params_from_iter(params), |row| row.get(0)))
+                .and_then(|mut stmt| stmt.query_row(params_from_iter(values), |row| row.get(0)))
                 .map_err(|e| store_error(&e, self.busy_ms))?;
             Ok(u64::try_from(n).unwrap_or(0))
         })
