@@ -324,7 +324,15 @@ pub(crate) const TABLES: &[Table] = &[
     Table {
         path: &["host", "history", "stores"],
         shape: Shape::Entries,
-        fields: &[("provider", Text), ("settings", Json), ("enabled", Bool)],
+        fields: &[
+            ("provider", Text),
+            ("settings", Json),
+            ("enabled", Bool),
+            ("library", Text),
+            ("source", Text),
+            ("source_settings", Json),
+            ("import_search", Text),
+        ],
     },
     Table {
         path: &["host", "tools"],
