@@ -1,10 +1,14 @@
 use alloc::sync::Arc;
 use std::sync::Mutex;
 
+use canoa::content::{CatalogGeneratorProvider, Listing, Resolved, Stat};
 use canoa::store::catalog::{FileCheck, parse_models};
+use coqui_acp_api::ProcessSpawner as _;
+use coqui_acp_api::guatiao::Bytes;
 use coqui_acp_harness::LocalSpawner;
 
 use super::*;
+use crate::STORE_TYPE;
 
 /// What Hugging Face answered for `GET /api/models?author=openai&search=whisper`, and for each repository's description at `main`.
 const LISTING: &str = include_str!("../tests/fixtures/hf_list_openai_whisper.json");
@@ -15,17 +19,25 @@ const TURBO: &str = include_str!("../tests/fixtures/hf_whisper-large-v3-turbo.js
 
 /// A Hugging Face that answers from the recordings; any other repository is not found.
 struct Recorded {
-    asked: Mutex<Vec<String>>,
+    asked: Arc<Mutex<Vec<String>>>,
 }
 
-impl SourceFetch for Recorded {
-    fn get_text(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.get_json(url, max)
+impl ContentHost for Recorded {
+    fn stat(&self, _: &str) -> Result<Stat, ProviderError> {
+        panic!("unexpected stat")
     }
 
-    fn get_json(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
+    fn list(&self, _: &str, _: u32) -> Result<Listing, ProviderError> {
+        panic!("unexpected list")
+    }
+
+    fn open_text(&self, url: &str, max: u64) -> Result<String, ProviderError> {
+        self.open_json(url, max)
+    }
+
+    fn open_json(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
         self.asked.lock().expect("lock").push(url.to_owned());
-        if url == format!("{MODELS_API}?author=openai&search=whisper") {
+        if url == DEFAULT_SOURCE {
             return Ok(LISTING.to_owned());
         }
         for (name, text) in [
@@ -34,8 +46,7 @@ impl SourceFetch for Recorded {
             ("tiny.en", TINY_EN),
             ("large-v3-turbo", TURBO),
         ] {
-            let at = format!("{MODELS_API}/openai/whisper-{name}/revision/");
-            if url.starts_with(&at) && url.ends_with("?blobs=true") {
+            if url.starts_with(&format!("hf://openai/whisper-{name}?ref=")) {
                 return Ok(text.to_owned());
             }
         }
@@ -44,35 +55,40 @@ impl SourceFetch for Recorded {
             "no such repository",
         ))
     }
-}
-
-struct Shared(Arc<Recorded>);
-
-impl SourceFetch for Shared {
-    fn get_text(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.0.get_text(url, max)
+    fn open_bytes(&self, _: &str, _: u64) -> Result<Bytes, ProviderError> {
+        panic!("unexpected byte read")
     }
 
-    fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.0.get_json(url, max)
+    fn resolve(&self, _: &str) -> Result<Resolved, ProviderError> {
+        panic!("unexpected resolve")
+    }
+
+    fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+        canoa::content::child(base, name).map_err(bad)
     }
 }
 
-fn read_request(request: ReadRequest) -> (Result<String, ProviderError>, Vec<String>) {
-    let asked = Arc::new(Recorded {
-        asked: Mutex::new(Vec::new()),
-    });
-    let answer = WhisperHf.read(
+fn read_request(request: GenerateRequest) -> (Result<String, ProviderError>, Vec<String>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let answer = WhisperHf.generate(
         request,
         LocalSpawner::new().into_object(),
-        Shared(asked.clone()).into_object(),
+        Recorded {
+            asked: Arc::clone(&asked),
+        }
+        .into_object(),
     );
-    let seen = asked.asked.lock().expect("lock").clone();
+    let seen = asked.lock().expect("lock").clone();
     (answer, seen)
 }
 
 fn read(fields: &str) -> (Result<String, ProviderError>, Vec<String>) {
-    read_request(ReadRequest::new("whisper", "openai", fields))
+    read_request(GenerateRequest::new(
+        "whisper",
+        "openai",
+        default_catalog().source,
+        fields,
+    ))
 }
 
 const RECORDED: &str = "{\"include\":[\"*tiny\",\"*tiny.en\",\"*base\",\"*turbo\"]}";
@@ -91,6 +107,10 @@ fn the_source_lists_each_models_folder_with_what_every_file_is_checked_by() {
         .expect("base");
     assert_eq!(base.label, "Base, every language (293 MB)");
     assert_eq!(base.by.as_deref(), Some("openai"));
+    assert_eq!(
+        base.files[2].uri,
+        "hf://openai/whisper-base/model.safetensors?ref=e37978b90ca9030d5170a5c07aadb050351a65bb"
+    );
     assert_eq!(
         base.files
             .iter()
@@ -181,14 +201,16 @@ fn a_pin_is_the_branch_every_repository_is_read_at_and_no_model_is_in_the_defaul
     let default = default_catalog();
     assert_eq!(default.pin, None, "it follows the publisher's branch");
     assert_eq!(default.snapshot, None, "no list is shipped");
-    assert_eq!(default.fields.as_deref(), Some("{}"), "no model is named");
-    assert_eq!(default.provider, SOURCE);
+    assert!(default.fields.is_none(), "no model is named");
+    assert_eq!(default.generator.as_deref(), Some(SOURCE));
     let info = WhisperHf.describe().expect("described");
     assert_eq!(info.problem(), None);
     assert!(info.serves(STORE_TYPE) && !info.serves("piper"));
-    let (_, seen) = read_request(ReadRequest::new("whisper", "openai", RECORDED).pinned("v1"));
+    let mut request = GenerateRequest::new("whisper", "openai", default.source, RECORDED);
+    request.pin = Some("v1".to_owned());
+    let (_, seen) = read_request(request);
     assert!(
-        seen.iter().skip(1).all(|url| url.contains("/revision/v1?")),
+        seen.iter().skip(1).all(|url| url.ends_with("?ref=v1")),
         "{seen:?}"
     );
 }

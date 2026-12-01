@@ -12,6 +12,14 @@ const LFS: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abc
 #[test]
 fn models_datasets_and_spaces_have_distinct_api_and_download_paths() {
     let base = Url::parse(ORIGIN).unwrap();
+    assert_eq!(
+        model_index(&base, "hf://openai?search=whisper")
+            .unwrap()
+            .as_str(),
+        "https://huggingface.co/api/models?author=openai&search=whisper"
+    );
+    assert!(model_index(&base, "hf://openai/whisper-tiny?ref=main").is_none());
+    assert!(model_index(&base, "hf://openai?author=another-owner").is_none());
     for (uri, group, download) in [
         (
             "hf://owner/name/voice%20a",

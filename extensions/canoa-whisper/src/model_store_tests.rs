@@ -134,11 +134,10 @@ fn the_description_is_one_in_process_offer_with_the_origins_its_files_come_from_
     assert!(
         info.endpoints
             .iter()
-            .all(|origin| origin.starts_with("https://"))
+            .all(|origin| origin.starts_with("https://") || origin.starts_with("hf://"))
     );
     assert!(info.endpoints.iter().any(|origin| {
-        "https://huggingface.co/openai/whisper-tiny/resolve/x/config.json"
-            .starts_with(origin.as_str())
+        "hf://openai/whisper-tiny/config.json?ref=x".starts_with(origin.as_str())
     }));
 }
 

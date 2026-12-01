@@ -133,6 +133,7 @@ impl ModelStore for WhisperModels {
         speech.license = Some("MIT".to_owned());
         info.speech = Some(speech);
         info.endpoints = ENDPOINTS.map(str::to_owned).to_vec();
+        info.endpoints.push("hf://openai/".to_owned());
         Ok(info)
     }
 

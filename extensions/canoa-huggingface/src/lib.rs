@@ -1,7 +1,7 @@
 //! Hugging Face Hub models, datasets and Spaces as a Canoa content source.
 #![forbid(unsafe_code)]
 
-use canoa::content::http::{Read, at, component, git_oid, hex_digest, next_query};
+use canoa::content::http::{DOCUMENT_BYTES, Read, at, component, git_oid, hex_digest, next_query};
 use canoa::content::{
     ContentInfo, ContentSourceProvider, Delivery, Digest, EntryKind, ListAnswer, ListEntry,
     ListRequest, Listing, OpenAnswer, OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer,
@@ -143,6 +143,37 @@ fn repo_component(value: &str) -> Option<String> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
     })
+}
+
+/// Published model repositories under an owner, optionally narrowed by a search term.
+fn model_index(base: &Url, uri: &str) -> Option<Url> {
+    if scheme_of(uri).as_deref() != Some("hf") {
+        return None;
+    }
+    let (_, path) = without_query(uri).split_once("://")?;
+    let owner = repo_component(path.trim_end_matches('/'))?;
+    let mut url = at(base, &["api", "models"]);
+    url.query_pairs_mut().append_pair("author", &owner);
+    if let Some((_, query)) = uri.split_once('?') {
+        let mut pairs = url::form_urlencoded::parse(query.as_bytes());
+        let (key, value) = pairs.next()?;
+        if key != "search" || value.is_empty() || pairs.next().is_some() {
+            return None;
+        }
+        url.query_pairs_mut().append_pair("search", &value);
+    }
+    Some(url)
+}
+
+fn open_json(read: &Read, url: &Url, request: &OpenRequest) -> Result<Opened, Refusal> {
+    let max = request
+        .max_inline
+        .min(request.max_bytes)
+        .min(DOCUMENT_BYTES);
+    let reply = read.get(url, "application/json", max)?;
+    let mut stat = Stat::file().sized(reply.body.len() as u64);
+    stat.content_type = Some("application/json".to_owned());
+    Ok(Opened::new(stat, Delivery::inline(reply.body)))
 }
 
 #[derive(Deserialize)]
@@ -335,6 +366,14 @@ impl Hub<'_> {
     }
 
     fn open(&self, request: &OpenRequest) -> Result<Opened, Refusal> {
+        if self.repo.path.is_empty() {
+            let mut url = self.repo.api(self.base);
+            if let Some(reference) = &self.repo.reference {
+                url = at(&url, &["revision", reference]);
+            }
+            url.query_pairs_mut().append_pair("blobs", "true");
+            return open_json(self.read, &url, request);
+        }
         let revision = self.repo.revision(self.read, self.base)?;
         let stat = self.stat(&revision)?;
         if stat.kind != EntryKind::File {
@@ -376,7 +415,7 @@ impl ContentSourceProvider for HuggingFace {
             SchemeInfo::new(
                 "hf",
                 "Hugging Face",
-                "hf://[datasets/|spaces/]owner/name[/path][?ref=REV]",
+                "hf://[datasets/|spaces/]owner/name[/path][?ref=REV] or hf://owner[?search=TEXT]",
             )
             .listing()
             .resolving()
@@ -408,6 +447,17 @@ impl ContentSourceProvider for HuggingFace {
     }
 
     fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+        let base = Url::parse(ORIGIN).expect("Hugging Face endpoint");
+        if let Some(index) = model_index(&base, &request.target.uri) {
+            return Ok(
+                match Read::new(&Network::current(), &request.target)
+                    .and_then(|read| open_json(&read, &index, &request))
+                {
+                    Ok(opened) => OpenAnswer::found(opened),
+                    Err(why) => OpenAnswer::refused(why),
+                },
+            );
+        }
         Ok(match with_hub(&request.target, |hub| hub.open(&request)) {
             Ok(opened) => OpenAnswer::found(opened),
             Err(why) => OpenAnswer::refused(why),

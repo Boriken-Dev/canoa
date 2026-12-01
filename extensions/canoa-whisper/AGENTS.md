@@ -23,8 +23,8 @@ pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;   // Whisp
 
 pub struct WhisperExtension;   // a `store_extension`, id "whisper_extension": the type `whisper` ("Whisper", icon `chip`, no program store, models `whisper_models`, the default catalog `openai`)
 pub struct WhisperModels;      // a `model_store`, id "whisper_models": the speech offer and the action that writes whisper.cpp's file
-pub struct WhisperHf;          // a `catalog_source`, id "whisper_hf", serving the type: the Whisper repositories of a Hugging Face publisher
-pub struct WhisperHfSettings { pub author: String, pub search: String, pub include: Vec<String>, pub exclude: Vec<String> }   // author `openai`, search `whisper`, patterns with `*` on the name after the owner; none left out
+pub struct WhisperHf;          // a `catalog_generator`, id "whisper_hf", serving the type: the Whisper repositories of a Hugging Face publisher
+pub struct WhisperHfSettings { pub include: Vec<String>, pub exclude: Vec<String> }   // patterns with `*` on the repository name
 pub const SOURCE: &str = "whisper_hf";
 pub fn default_catalog() -> DefaultCatalog;   // label `openai`: `[store.whisper.catalogs.openai]`, every field at its default
 pub fn catalog_of(revision: &str, models: &[canoa_candle::catalog::Model]) -> Result<ModelsCatalog, String>;   // what the source makes of the repositories it read
@@ -36,7 +36,7 @@ pub fn catalog_of(revision: &str, models: &[canoa_candle::catalog::Model]) -> Re
 
 ## The page
 
-The type has no program and ships no model list. `whisper_hf` lists the publisher's repositories (`GET /api/models?author=openai&search=whisper`), describes each at the branch it serves (`main`, or an entry's `pin`: a branch or tag; `/api/models/<repo>/revision/<rev>?blobs=true`) and answers `canoa.models/1`. A model is one item, a folder `<id>/` of the repository's `config.json`, `tokenizer.json` and `model.safetensors`, each file checked by what the listing states for it (a large file's SHA-256, a small one's git blob id, at the commit the listing was read at), so the badge names those hashes. The id is the repository's name without `whisper-` (`tiny`, `large-v3-turbo`, `tiny.en`).
+The type has no program and ships no model list. `whisper_hf` reads the publisher index at `hf://openai?search=whisper` and each repository at `main` or the entry's `pin`. A source can also name one repository and follow its ref. The generator answers `canoa.models/1` with commit-specific `hf://` file URIs. A model is one item, a folder `<id>/` of the repository's `config.json`, `tokenizer.json` and `model.safetensors`, each file checked by what the listing states for it (a large file's SHA-256, a small one's git blob id, at the commit the listing was read at), so the badge names those hashes. The id is the repository's name without `whisper-` (`tiny`, `large-v3-turbo`, `tiny.en`).
 
 Each item names its engines in its own data, which the application draws as pills (filled once installed, outlined while available):
 

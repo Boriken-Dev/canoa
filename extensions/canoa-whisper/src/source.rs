@@ -8,29 +8,27 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::catalog::{
-    self, Check, DEFAULT_AUTHOR, DEFAULT_SEARCH, FILE_NAMES, MODELS_API, Model, runs_model,
-};
+use crate::catalog::{self, Check, FILE_NAMES, Model, runs_model};
+use canoa::content::{ContentHost, GenerateRequest, scheme_of, without_query};
 #[cfg(feature = "whispercpp")]
 use canoa::store::catalog::EngineVariant;
 use canoa::store::catalog::{CatalogFile, FileCheck, ItemEngine, ModelItem, ModelsCatalog};
 use canoa::store::extension::DefaultCatalog;
-use canoa::store::source::{CatalogSourceProvider, ReadRequest, SourceFetch, SourceInfo};
-use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status, ToValue};
+use coqui_acp_api::guatiao::{FromValue, Schema, Status, ToValue};
 use guatiao_intake::Form;
 use serde_json::Value;
 
-use crate::{CANDLE, NAME, STORE_TYPE};
+use crate::{CANDLE, NAME};
 #[cfg(feature = "whispercpp")]
 use crate::{WHISPERCPP, WRITE_GGML};
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "whisper_hf";
 
 /// What canoa.cfg calls the default catalog, `[store.whisper.catalogs.openai]`.
 const LABEL: &str = "openai";
+const DEFAULT_SOURCE: &str = "hf://openai?search=whisper";
 
 /// The most a listing of repositories, and one repository's description, is read for.
 const MOST_LISTING: u64 = 4 << 20;
@@ -39,15 +37,7 @@ const MOST_LISTING: u64 = 4 << 20;
 /// its default.
 #[must_use]
 pub fn default_catalog() -> DefaultCatalog {
-    DefaultCatalog::new(LABEL, SOURCE).with_fields("{}".to_owned())
-}
-
-fn default_author() -> String {
-    DEFAULT_AUTHOR.to_owned()
-}
-
-fn default_search() -> String {
-    DEFAULT_SEARCH.to_owned()
+    DefaultCatalog::generated(LABEL, SOURCE, DEFAULT_SOURCE)
 }
 
 /// What the source asks for: whose repositories, and which of them are models.
@@ -55,16 +45,6 @@ fn default_search() -> String {
 #[form(section(id = "source", label = "Hugging Face publisher"))]
 #[non_exhaustive]
 pub struct WhisperHfSettings {
-    /// The publisher (a user or an organization) whose repositories are listed.
-    #[map(default = default_author())]
-    #[schema(section = "source", title = "Publisher")]
-    #[form(placeholder = "openai")]
-    pub author: String,
-    /// A word the repositories' names hold, which narrows what Hugging Face lists.
-    #[map(default = default_search())]
-    #[schema(section = "source", title = "Name holds")]
-    #[form(placeholder = "whisper")]
-    pub search: String,
     /// The repositories listed, by name after the owner: a name may hold `*` for any characters. None lists every one the search finds.
     #[map(default)]
     #[schema(section = "source", title = "Repositories listed")]
@@ -74,11 +54,6 @@ pub struct WhisperHfSettings {
     #[schema(section = "source", title = "Repositories left out")]
     pub exclude: Vec<String>,
 }
-
-/// The models of a Hugging Face publisher, as a catalog of the Whisper type.
-#[derive(Default, Debug, Clone, Copy, Provider)]
-#[provider(CatalogSourceProvider, id = "whisper_hf", crate = ::coqui_acp_api::guatiao)]
-pub struct WhisperHf;
 
 /// `text` as one part of a query string.
 fn query_part(text: &str) -> String {
@@ -97,69 +72,96 @@ fn bad(why: impl ToString) -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why.to_string())
 }
 
-impl CatalogSourceProvider for WhisperHf {
-    fn describe(&self) -> Result<SourceInfo, ProviderError> {
-        let mut info = SourceInfo::new(SOURCE, "Whisper on Hugging Face")
-            .asking::<WhisperHfSettings>()?
-            .fetching([MODELS_API]);
-        info.help = Some(
-            "The Whisper repositories of a Hugging Face publisher, each file checked against the digest the repository lists for it. A pin names a branch or tag every repository has."
-                .to_owned(),
-        );
-        info.types = vec![STORE_TYPE.to_owned()];
-        Ok(info)
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    if scheme_of(source).as_deref() != Some("hf") {
+        return Err(bad("name a Hugging Face publisher or model repository"));
     }
-
-    fn read(
-        &self,
-        request: ReadRequest,
-        spawner: Object<dyn ProcessSpawner>,
-        fetch: Object<dyn SourceFetch>,
-    ) -> Result<String, ProviderError> {
-        drop(spawner);
+    let bare = without_query(source).trim_end_matches('/');
+    let path = bare.split_once("://").map_or("", |(_, path)| path);
+    let pin = request
+        .pin
+        .as_deref()
+        .filter(|pin| !pin.starts_with("sha256:"));
+    let revision = pin.unwrap_or("main");
+    let mut models = Vec::new();
+    if let Some((owner, name)) = path.split_once('/') {
+        if !canoa::content::is_component(owner) || !canoa::content::is_component(name) {
+            return Err(bad("name a Hugging Face model repository"));
+        }
+        let uri = pin.map_or_else(
+            || source.to_owned(),
+            |pin| format!("{bare}?ref={}", query_part(pin)),
+        );
+        if let Some(model) = read_model(host, &uri, path)? {
+            models.push(model);
+        }
+    } else {
         let fields: Value = serde_json::from_str(&request.fields)
             .map_err(|_| bad(format!("the fields of {} are not JSON", request.label)))?;
-        let text = |name: &str, default: fn() -> String| {
-            fields
-                .get(name)
-                .and_then(Value::as_str)
-                .map_or_else(default, str::to_owned)
+        let patterns = |name: &str| -> Vec<String> {
+            fields[name]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
         };
-        let list = |name: &str| -> Vec<String> {
-            fields
-                .get(name)
-                .and_then(Value::as_array)
-                .map(|each| {
-                    each.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let revision = request.pin.as_deref().unwrap_or("main");
-        let url = format!(
-            "{MODELS_API}?author={}&search={}",
-            query_part(&text("author", default_author)),
-            query_part(&text("search", default_search))
-        );
-        let listing = fetch.get_json(&url, MOST_LISTING)?;
+        let listing = host.open_json(source, MOST_LISTING)?;
         let repositories =
-            catalog::repositories(&listing, &list("include"), &list("exclude")).map_err(bad)?;
-        let mut descriptions = Vec::new();
-        for repository in &repositories {
-            let url = format!(
-                "{MODELS_API}/{repository}/revision/{}?blobs=true",
-                query_part(revision)
-            );
-            descriptions.push(fetch.get_json(&url, MOST_LISTING)?);
+            catalog::repositories(&listing, &patterns("include"), &patterns("exclude"))
+                .map_err(bad)?;
+        for repository in repositories {
+            let Some((owner, name)) = repository.split_once('/') else {
+                continue;
+            };
+            if owner != path || !canoa::content::is_component(name) {
+                continue;
+            }
+            let repository_uri = host.child(bare, name)?;
+            let uri = format!("{repository_uri}?ref={}", query_part(revision));
+            if let Some(model) = read_model(host, &uri, &repository)? {
+                models.push(model);
+            }
         }
-        let models = catalog::models_of(descriptions.iter().map(String::as_str)).map_err(bad)?;
-        catalog_of(revision, &models)
-            .map(|catalog| catalog.to_json())
-            .map_err(bad)
     }
+    catalog_of(revision, &models)
+        .map(|catalog| catalog.to_json())
+        .map_err(bad)
 }
+
+fn read_model(
+    host: &Object<dyn ContentHost>,
+    uri: &str,
+    repository: &str,
+) -> Result<Option<Model>, ProviderError> {
+    let description = host.open_json(uri, MOST_LISTING)?;
+    let model = catalog::model_of(&description).map_err(bad)?;
+    if model
+        .as_ref()
+        .is_some_and(|model| model.repository != repository)
+    {
+        return Err(bad("the description names a different repository"));
+    }
+    Ok(model)
+}
+
+canoa::catalog_generator!(
+    /// The Whisper models of a Hugging Face publisher.
+    WhisperHf,
+    "whisper_hf",
+    "Whisper on Hugging Face",
+    "whisper",
+    "hf://owner[?search=TEXT] or hf://owner/name[?ref=REV]",
+    settings = [WhisperHfSettings],
+    endpoints = [],
+    keys = [],
+    generate
+);
 
 /// The forms whisper.cpp's file can be written in, the full-precision one first, each with what it costs against it.
 #[cfg(feature = "whispercpp")]
@@ -241,9 +243,15 @@ pub fn catalog_of(revision: &str, models: &[Model]) -> Result<ModelsCatalog, Str
                         Check::Sha256(value) => FileCheck::Sha256(value.clone()),
                         Check::GitBlob(value) => FileCheck::GitBlob(value.clone()),
                     };
-                    CatalogFile::new(model.url(file), format!("{}/{}", model.id, file.name))
-                        .sized(file.bytes)
-                        .checked(check)
+                    CatalogFile::new(
+                        format!(
+                            "hf://{}/{}?ref={}",
+                            model.repository, file.name, model.revision
+                        ),
+                        format!("{}/{}", model.id, file.name),
+                    )
+                    .sized(file.bytes)
+                    .checked(check)
                 })
                 .collect();
             item.engines = engines_of(model);

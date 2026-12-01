@@ -23,7 +23,7 @@ host = ["canoa-candle/host", "dep:canoa", "dep:coqui-acp-api", "dep:guatiao", "d
 whispercpp = ["host", "dep:canoa-whispercpp"]
 
 [dependencies]
-canoa = { workspace = true, features = ["store", "speech"], optional = true }
+canoa = { workspace = true, features = ["content", "store", "speech"], optional = true }
 canoa-candle.workspace = true
 canoa-whispercpp = { workspace = true, optional = true }
 coqui-acp-api = { workspace = true, optional = true }
