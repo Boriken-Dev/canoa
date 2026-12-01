@@ -866,7 +866,7 @@ is the source (a bare string), or a table with a `source` and what a generator a
   not go in {{ config_file }}.
 - **`generator`** is a `catalog_generator` provider (a Guatiao kind) that reads the source through the host and returns the catalog:
   it holds what only it knows (a feed's layout, a file-name grammar) and no address, so a mirror is the same generator with another
-  `source`. A generator reads only the entry's `source` and below, and the places it declares. `command` ships: it reads no source,
+  `source`. A generator can read the entry's `source` and its descendants, plus the endpoints the generator or entry names. `command` ships: it reads no source,
   runs a program on each refresh as you, and what it prints is the catalog.
 - A repository's file is `git+https://host/owner/repo.git!/path/in/the/repo?ref=REV`. A source follows its branch or tag: with no `ref`
   it is the repository's default branch, and what is read is what the repository serves now. A `pin` is your option, never a default.
@@ -897,9 +897,9 @@ turns a default **off** (it stays listed in Settings, Catalog sources, off, so i
 
 ```toml
 [store.whisper.catalogs.openai]               # the default's label: this replaces it
-provider = "whisper_hf"
-author = "myorg"                              # a Hugging Face publisher whose Whisper repositories are listed
-pin = "0f3c9d1a5b7e2c4d6f8091a2b3c4d5e6f7a8b9c0"   # a revision the source reads at, or "sha256:<hex>" of the catalog's text
+generator = "whisper_hf"
+source = "hf://myorg?search=whisper"
+pin = "main"                                  # a ref for each repository, or "sha256:<hex>" of the catalog's text
 
 [store.whisper.catalogs]
 mine = "D:/models/whisper.json"               # a canoa.models/1 file of your own
@@ -923,33 +923,31 @@ read, and replaces, adds, turns off and removes them through `store/catalog_set`
 
 A Store type, and each program, downloads only from the places its extension names (the `endpoints` it declares), whatever a catalog
 says: an item whose file is anywhere else is refused, with the address and the places it may have come from. A catalog that lives
-elsewhere (a mirror, a fork's repository) names its own places with `endpoints`, a list of `https` origins or prefixes: whoever wrote it
-has said where the files are, and each file is still checked by its digest.
+elsewhere, such as a mirror or fork, names its own URI prefixes with `endpoints`. These also let the generator read an additional
+input, such as Pi's Node.js distribution. Each downloaded file is checked against any digest the catalog provides.
 
 ```toml
 [store.whisper.catalogs.openai]
-provider = "whisper_hf"
-author = "myorg"
-pin = "0f3c9d1a5b7e2c4d6f8091a2b3c4d5e6f7a8b9c0"
-endpoints = ["https://huggingface.co/myorg/whisper.cpp-models/resolve/"]   # where its files are
+generator = "whisper_hf"
+source = "hf://myorg/whisper-tiny?ref=main"
+endpoints = ["hf://myorg/whisper-tiny/"]
 ```
 
 #### The releases of a program
 
 A program the Store installs lists its releases from catalogs of its own, written the same way: `[store.PROGRAM.catalogs.LABEL]` where
-`PROGRAM` is the program's id. Its extension registers one default, which follows the publisher, and nothing about a release (an
-address, a version, a digest) is held in code:
+`PROGRAM` is the program's id. Its extension registers a default that follows the publisher.
 
-| Program | Default label and source | Reads | Checked by |
+| Program | Default label and generator | Reads | Checked by |
 | --- | --- | --- | --- |
 | `claude` | `anthropic`, `claude_releases` | the channels (`latest`, `stable`) and each version's manifest | the manifest's SHA-256, after its signature by Anthropic's release key verifies |
 | `codex` | `openai`, `codex_releases` | the newest release's channel document and checksums | SHA-256, which the two must agree on |
 | `grok` | `xai`, `grok_releases` | the channels (`stable`, `alpha`, `enterprise`) | nothing: the publisher gives no checksum |
 | `agy` | `google`, `agy_releases` | the updater's manifest for each platform | SHA-512 |
-| `opencode`, `git-bash`, `powershell`, `bw` | `github`, `opencode_releases`, `git_bash_releases`, `powershell_releases`, `bitwarden_releases` | the stable releases of a GitHub repository (`repo = "owner/name"`) | the SHA-256 GitHub lists for each file |
+| `opencode`, `git-bash`, `powershell`, `bw` | `github`, `opencode_releases`, `git_bash_releases`, `powershell_releases`, `bitwarden_releases` | stable releases at `github-release://owner/name` | the SHA-256 GitHub lists for each file |
 | `node` | `nodejs`, `node_releases` | the index and each channel's checksums (`lts`, `current`) | SHA-256, read only from the text a signature by the Node.js release team verifies |
-| `python` | `astral`, `python_releases` | the standalone builds' checksums (a channel for each minor series) | SHA-256 |
-| `pi` | `npm`, `pi_releases` | the newest version in the npm registry, with Node's long-term-support build | SHA-256 for Node's archive; npm checks the package by the registry's integrity |
+| `python` | `astral`, `python_releases` | checksums at `github-release://astral-sh/python-build-standalone/latest`, a channel for each minor series | SHA-256 |
+| `pi` | `npm`, `pi_releases` | `npm://@earendil-works/pi-coding-agent` and Node's long-term-support build | Node's archive by SHA-256 and the Pi package by npm registry integrity |
 
 A version you name must be one a catalog lists. A signature that does not verify refuses the whole catalog; there is no fallback to the
 digest alone. An entry's `keys` list the fingerprints a signature must come from, in place of the publisher's. A program with no
@@ -957,8 +955,8 @@ checksum is offered as not verified, and its plan says so:
 
 ```toml
 [store.codex.catalogs.internal]                  # a mirror that serves the publisher's layout
-provider = "codex_releases"
-origin = "https://mirror.example.com/openai-releases"
+generator = "codex_releases"
+source = "https://mirror.example.com/openai-releases"
 endpoints = ["https://mirror.example.com/openai-releases/"]
 ```
 
@@ -971,7 +969,7 @@ providers alone:
 [host.disabled]
 account_provider = ["claude_accounts"]   # Claude's accounts are not offered; the claude harness still runs on any other provider's account
 store_extension = ["whisper_extension"]  # the Whisper type leaves the Store
-catalog_source = ["command"]             # entries that name this source show that it is off
+catalog_generator = ["command"]          # entries that name this generator show that it is off
 mail_backend = ["ews"]                   # the mail service leaves this backend out; its other backends stay
 ```
 

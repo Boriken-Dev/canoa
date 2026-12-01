@@ -74,7 +74,21 @@
                       },
                       "provider": {
                         "type": "string",
-                        "description": "The `catalog_source` provider that reads it."
+                        "description": "The legacy `catalog_source` provider, or `read` for a content URI."
+                      },
+                      "source": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "The content URI for a generator."
+                      },
+                      "generator": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "The id of the generator that reads `source`."
                       },
                       "fields": {
                         "type": [
@@ -203,7 +217,21 @@
                 },
                 "provider": {
                   "type": "string",
-                  "description": "The `catalog_source` provider that reads it."
+                  "description": "The legacy `catalog_source` provider, or `read` for a content URI."
+                },
+                "source": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The content URI for a generator."
+                },
+                "generator": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The id of the generator that reads `source`."
                 },
                 "fields": {
                   "type": [
@@ -294,7 +322,21 @@
             },
             "provider": {
               "type": "string",
-              "description": "The `catalog_source` provider that reads it."
+              "description": "The legacy `catalog_source` provider, or `read` for a content URI."
+            },
+            "source": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The content URI for a generator."
+            },
+            "generator": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The id of the generator that reads `source`."
             },
             "fields": {
               "type": [
@@ -345,7 +387,21 @@
       },
       "provider": {
         "type": "string",
-        "description": "The `catalog_source` provider that reads it."
+        "description": "The legacy `catalog_source` provider, or `read` for a content URI."
+      },
+      "source": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The content URI for a generator."
+      },
+      "generator": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The id of the generator that reads `source`."
       },
       "fields": {
         "type": [

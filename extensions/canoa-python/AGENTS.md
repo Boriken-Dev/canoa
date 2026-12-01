@@ -17,6 +17,6 @@ impl canoa::store::recipe::Recipe for PythonRecipe { /* every required method */
 pub fn library(...);   // the Guatiao library that offers `PythonStore`, the provider `python_store` over `PythonRecipe`
 ```
 
-- `PythonRecipe`: CPython as a Store program: `python_store`, the standalone builds of the python-build-standalone releases (channels `3.13`, `3.14`, `3.12`, `3.11`) unpacked as `python`. The releases are the catalog of its scope (`python`): `PythonReleases` (a `catalog_source`, id `python_releases`, default label `astral`) reads the newest release's `SHA256SUMS` and lists each final build with its SHA-256, the newest of each minor series a channel.
+- `PythonRecipe`: CPython as a Store program: `python_store`, the standalone builds of the python-build-standalone releases (channels `3.13`, `3.14`, `3.12`, `3.11`) unpacked as `python`. The releases are the catalog of its scope (`python`): `PythonReleases` (a `catalog_generator`, id `python_releases`, default label `astral`) reads `SHA256SUMS` at `github-release://astral-sh/python-build-standalone/latest` and lists each final build with its SHA-256, the newest of each minor series a channel.
 - `PythonStore` is made by `canoa::store_provider!` and offered by this crate's library under the name `python_store`; `canoa-host` names the library in one line of `bundled.rs` and derives its runtime, `PATH`, command and secret-program lists from what the registered stores describe.
 - The digest is the release's own: no publisher signature exists for the builds.
