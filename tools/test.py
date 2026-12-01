@@ -310,8 +310,8 @@ def plan_rust(ctx, opts, why):
 
 
 def examples_step(ctx, jobs, absent):
-    return Step("examples", ["cargo", "build", "-p", "canoa-host", "--bin", "canoa", "--examples", *jobs], ctx.root, "rust",
-                skip=absent)
+    # The host's tests start the stand-in programs of other crates' examples too (the Foundry one), so every example is built.
+    return Step("examples", ["cargo", "build", "--workspace", "--bin", "canoa", "--examples", *jobs], ctx.root, "rust", skip=absent)
 
 
 def plan_flutter(ctx, opts, why, rust_has_examples):

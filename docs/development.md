@@ -98,7 +98,7 @@ Each step's whole output is kept in `target/test-logs/<time>/` and only the fail
 One crate, one test, one Flutter file:
 
 ```sh
-cargo test -p canoa-ntfy --all-features                          # a crate (a crate's tests need `cargo build -p canoa-host --bin canoa --examples` first when they spawn the stand-in programs)
+cargo test -p canoa-ntfy --all-features                          # a crate (a crate's tests need `cargo build --workspace --bin canoa --examples` first when they spawn the stand-in programs)
 cargo test -p canoa-host --lib profile                           # tests whose name contains "profile"
 cargo clippy -p canoa-ntfy --all-targets --all-features -- -D warnings
 (cd app && flutter test test/chat_test.dart)                     # one Flutter test file
@@ -155,7 +155,7 @@ plan:
 steps:
   fmt      cargo fmt --all --check  (in .)
   clippy   cargo clippy -p canoa-ffi -p canoa-host -p canoa-ntfy --all-targets --all-features -- -D warnings  (in .)
-  examples cargo build -p canoa-host --bin canoa --examples  (in .)
+  examples cargo build --workspace --bin canoa --examples  (in .)
   test     cargo test -p canoa-ffi -p canoa-host -p canoa-ntfy --all-features --no-fail-fast -- --skip=... 
 ```
 
