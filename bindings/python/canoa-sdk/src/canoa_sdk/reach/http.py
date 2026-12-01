@@ -215,7 +215,7 @@ class PathapiTransport(_ReachTransport):
         return self._http.HTTPResponse(head["status"], head.get("reason", ""), _pairs(head), head["url"], body, decode=decode)
 
     def _limit(self) -> int:
-        return int(self._http.MAX_REPLY_BYTES)
+        return int(getattr(self._http, "MAX_REPLY_BYTES"))
 
 
 class SyshttpTransport(_ReachTransport):
@@ -235,7 +235,7 @@ class SyshttpTransport(_ReachTransport):
         return self._client.HTTPResponse(head["status"], head.get("reason", ""), _pairs(head), head["url"], body, decode=decode)
 
     def _limit(self) -> int:
-        return int(self._client.MAX_REPLY_BYTES)
+        return int(getattr(self._client, "MAX_REPLY_BYTES"))
 
 
 def _variables() -> Dict[str, str]:

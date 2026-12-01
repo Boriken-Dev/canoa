@@ -169,17 +169,20 @@ class _ReachPathMixin:
 
     __slots__ = ()
 
+    _place: str
+
     def __init__(self, *segments: Any, place: Optional[str] = None) -> None:
         # Python 3.14's `PurePath.__init__` takes no keyword; `__new__` has already set the path up.
         if not hasattr(self, "_raw_paths") and not hasattr(self, "_parts"):
-            _StdPurePath.__init__(self, *segments)
+            _StdPurePath.__init__(self, *segments)  # type: ignore[arg-type]
 
     def __new__(cls, *segments: Any, place: Optional[str] = None) -> Any:
         inherited = next((s._place for s in segments if isinstance(s, _ReachPathMixin)), None)
         self = super().__new__(cls, *segments)  # type: ignore[misc]
-        self._place = place if place is not None else inherited
-        if self._place is None:
+        chosen = place if place is not None else inherited
+        if chosen is None:
             raise TypeError(f"{cls.__name__} needs a place")
+        self._place = chosen  # type: ignore[misc]
         return self
 
     @property
@@ -325,13 +328,13 @@ class _ReachPathMixin:
         return self.with_segments("\\" if is_windows_flavoured(self) else "/")
 
 
-class PosixReachPath(_ReachPathMixin, PosixPathname, Path):
+class PosixReachPath(_ReachPathMixin, PosixPathname, Path):  # type: ignore[misc]
     """A path in a place whose paths are POSIX."""
 
     __slots__ = ("_place",)
 
 
-class WindowsReachPath(_ReachPathMixin, WindowsPathname, Path):
+class WindowsReachPath(_ReachPathMixin, WindowsPathname, Path):  # type: ignore[misc]
     """A path in a place whose paths are Windows'."""
 
     __slots__ = ("_place",)

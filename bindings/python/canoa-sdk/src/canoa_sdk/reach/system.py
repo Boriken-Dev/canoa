@@ -130,7 +130,7 @@ class _CanoaHostMixin:
         return ("canoa",), ("canoa",)
 
 
-class CanoaHost(_CanoaHostMixin, PosixHost):
+class CanoaHost(_CanoaHostMixin, PosixHost):  # type: ignore[misc]
     """A place whose paths are POSIX."""
 
     def __init__(self, config: Any = None, *, place_info: PlaceInfo, **options: Any) -> None:
@@ -139,7 +139,7 @@ class CanoaHost(_CanoaHostMixin, PosixHost):
         super().__init__(config, **options)
 
 
-class CanoaWindowsHost(_CanoaHostMixin, WindowsHost):
+class CanoaWindowsHost(_CanoaHostMixin, WindowsHost):  # type: ignore[misc]
     """A place whose paths are Windows'."""
 
     def __init__(self, config: Any = None, *, place_info: PlaceInfo, **options: Any) -> None:

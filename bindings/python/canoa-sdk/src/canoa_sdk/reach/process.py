@@ -10,7 +10,7 @@ import codecs
 import threading
 import time
 import types
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 try:
     from hostctl.executor import CommandLine, StreamingExecutor, command_text, expired
@@ -266,7 +266,7 @@ class ReachProcess(Process):
         exc_type: Optional[type],
         exc_value: Optional[BaseException],
         traceback: Optional[types.TracebackType],
-    ) -> bool:
+    ) -> Literal[False]:
         self.close()
         return False
 
