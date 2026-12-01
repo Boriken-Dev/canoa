@@ -61,6 +61,19 @@ pub fn json_from(fetch: &Object<dyn SourceFetch>, url: &str) -> Result<Value, Pr
     serde_json::from_str(&text).map_err(|_| crate::status::bad_value(format!("{url} is not JSON")))
 }
 
+/// Read a JSON document through the content registry.
+///
+/// # Errors
+/// The document is unavailable or the response is not JSON.
+#[cfg(feature = "content")]
+pub fn content_json(
+    host: &Object<dyn crate::content::ContentHost>,
+    uri: &str,
+) -> Result<Value, ProviderError> {
+    let text = host.open_json(uri, MOST_DOCUMENT)?;
+    serde_json::from_str(&text).map_err(|_| crate::status::bad_value("the document is not JSON"))
+}
+
 /// The platforms the Store measures its programs on, as `(os, arch)`.
 pub const MEASURED: [(&str, &str); 4] = [
     ("windows", "x86_64"),
@@ -138,6 +151,59 @@ impl<const N: usize> GithubFeed<'_, N> {
     ///
     /// Why the listing offers no release.
     pub fn catalog_of(&self, listing: &Value) -> Result<ReleasesCatalog, ProviderError> {
+        self.catalog_with(listing, |tag, name| {
+            Ok(format!("{}{tag}/{name}", self.downloads()))
+        })
+    }
+
+    /// Read a release catalog through the host's GitHub release content scheme.
+    ///
+    /// # Errors
+    /// The source could not be read or offered no release for this program.
+    #[cfg(feature = "content")]
+    pub fn generate(
+        &self,
+        source: &str,
+        request: &crate::content::GenerateRequest,
+        host: &Object<dyn crate::content::ContentHost>,
+    ) -> Result<String, ProviderError> {
+        if crate::content::scheme_of(source).as_deref() != Some("github-release") {
+            return Err(crate::status::bad_value(
+                "name a github-release:// repository",
+            ));
+        }
+        let pin = request
+            .pin
+            .as_deref()
+            .filter(|pin| !pin.starts_with("sha256:"));
+        let uri = match pin {
+            Some(tag) => host.child(source, tag)?,
+            None => source.to_owned(),
+        };
+        let text = host.open_json(&uri, MOST_DOCUMENT)?;
+        let listing: Value = serde_json::from_str(&text)
+            .map_err(|_| crate::status::bad_value("the release listing is not JSON"))?;
+        let releases = if pin.is_some() {
+            vec![listing]
+        } else if let Value::Array(mut releases) = listing {
+            releases.truncate(self.listed as usize);
+            releases
+        } else {
+            return Err(crate::status::bad_value(
+                "the release listing is not an array",
+            ));
+        };
+        self.catalog_with(&Value::Array(releases), |tag, name| {
+            host.child(&host.child(source, tag)?, name)
+        })
+        .map(|catalog| catalog.to_json())
+    }
+
+    fn catalog_with(
+        &self,
+        listing: &Value,
+        uri: impl Fn(&str, &str) -> Result<String, ProviderError>,
+    ) -> Result<ReleasesCatalog, ProviderError> {
         let mut all = (self.releases)(listing);
         all.sort_by_key(|each| core::cmp::Reverse(each.order));
         let mut releases: Vec<Release> = Vec::new();
@@ -151,11 +217,8 @@ impl<const N: usize> GithubFeed<'_, N> {
                 let Some(digest) = published.digest_of(&name) else {
                     continue;
                 };
-                let file = CatalogFile::new(
-                    format!("{}{}/{name}", self.downloads(), published.tag),
-                    name.clone(),
-                )
-                .checked(FileCheck::Sha256(digest.to_owned()));
+                let file = CatalogFile::new(uri(&published.tag, &name)?, name.clone())
+                    .checked(FileCheck::Sha256(digest.to_owned()));
                 platforms.insert(
                     platform_key(os, arch),
                     ReleasePlatform::new(None, vec![ReleasePart::new(file, name)]),

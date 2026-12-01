@@ -858,7 +858,7 @@ const described = kindsOf({
     },
     {
       "name": "content_host",
-      "floor_hash": 1967041331,
+      "floor_hash": 22167653,
       "object": true,
       "slots": [
         {
@@ -973,6 +973,28 @@ const described = kindsOf({
             {
               "name": "name",
               "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "post_json",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            },
+            {
+              "name": "body",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
             }
           ],
           "answer": {

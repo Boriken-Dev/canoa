@@ -137,4 +137,22 @@ impl ContentHost for HostReach {
         canoa::content::child(base, name)
             .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why))
     }
+
+    fn post_json(&self, uri: &str, body: &str, max_bytes: u64) -> Result<String, ProviderError> {
+        self.allowed(uri)?;
+        let max_bytes = max_bytes.min(self.content.most_bytes());
+        if body.len() as u64 > self.content.most_bytes()
+            || serde_json::from_str::<serde_json::Value>(body).is_err()
+        {
+            return Err(canoa::status::bad_value(
+                "the query is too large or is not JSON",
+            ));
+        }
+        self.content
+            .built
+            .fetching
+            .tools(vec![without_query(uri).to_owned()])
+            .loopback_http(true)
+            .post_json(uri, body, max_bytes)
+    }
 }

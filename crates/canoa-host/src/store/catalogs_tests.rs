@@ -3,6 +3,19 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn a_registered_generator_default_keeps_both_its_source_and_settings() {
+    let catalog = canoa::store::extension::DefaultCatalog::generated(
+        "acme", "examples", "github-release://acme/tools",
+    ).with_fields(r#"{"platform":"windows"}"#);
+    let default = Default::registered(&catalog).expect("registered");
+    let entry = Entry::from_default(&default);
+    assert_eq!(entry.source(), Some("github-release://acme/tools"));
+    assert_eq!(entry.maker(), "examples");
+    assert!(!entry.is_document());
+    assert_eq!(entry.fields["platform"], "windows");
+}
+
+#[test]
 fn a_string_is_read_by_the_read_provider_and_a_table_names_its_provider_and_fields() {
     let table = json!({
         "plain": "git+https://example.org/o.git!/catalog.toml?ref=main",
@@ -184,6 +197,7 @@ fn scope(defaults: &[(&str, &str)]) -> TypeCatalogs {
             .map(|(label, provider)| Default {
                 label: (*label).to_owned(),
                 provider: (*provider).to_owned(),
+                generator: None,
                 fields: Map::new(),
                 pin: Some("5359861c".to_owned()),
                 snapshot: None,

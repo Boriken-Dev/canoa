@@ -107,6 +107,14 @@ pub trait Transport: Send + Sync + fmt::Debug {
     /// The reason the request did not get an answer.
     fn get(&self, url: &str, limits: &ToolsLimits) -> Result<Reply, String>;
 
+    /// POST a JSON query to `url`, without following any redirect.
+    ///
+    /// # Errors
+    /// The transport does not support POST or the request did not get an answer.
+    fn post_json(&self, _url: &str, _body: &str, _limits: &ToolsLimits) -> Result<Reply, String> {
+        Err("this transport cannot POST JSON".to_owned())
+    }
+
     /// Asks for `url` from byte `start` on, and says which byte the body starts at: `start` when the publisher honoured the
     /// range, 0 when it answered with the whole file. A transport that cannot ask for a range answers with the whole file.
     ///
@@ -243,6 +251,27 @@ impl HttpTransport {
 impl Transport for HttpTransport {
     fn get(&self, url: &str, limits: &ToolsLimits) -> Result<Reply, String> {
         self.request(url, limits, 0, &mut 0)
+    }
+
+    fn post_json(&self, url: &str, body: &str, limits: &ToolsLimits) -> Result<Reply, String> {
+        let network = self.network.clone().unwrap_or_else(Network::current);
+        let agent = self.agent(&network)?;
+        let response = agent
+            .post(url)
+            .config()
+            .timeout_connect(Some(limits.lookup_connect))
+            .timeout_recv_response(Some(limits.lookup_response))
+            .timeout_recv_body(Some(limits.lookup_response))
+            .build()
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .send(body)
+            .map_err(|error| error.to_string())?;
+        Ok(Reply {
+            status: response.status().as_u16(),
+            location: None,
+            body: Box::new(response.into_body().into_reader()),
+        })
     }
 
     fn get_from(
@@ -555,6 +584,36 @@ impl LocalTools {
     /// `max_bytes`.
     pub fn fetch_bytes(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, ProviderError> {
         let reply = self.open_with(url, true)?;
+        Self::read_document(reply, max_bytes)
+    }
+
+    pub(crate) fn post_json(
+        &self,
+        url: &str,
+        body: &str,
+        max_bytes: u64,
+    ) -> Result<String, ProviderError> {
+        self.allowed(url, &[])?;
+        self.gone()?;
+        let reply = self
+            .transport
+            .post_json(url, body, &self.limits)
+            .map_err(|why| refused(Status::GUATIAO_ERR_INTERNAL, &why))?;
+        if !(200..300).contains(&reply.status) {
+            return Err(refused(
+                Status::GUATIAO_ERR_INTERNAL,
+                &format!("the catalog answered {}", reply.status),
+            ));
+        }
+        let bytes = Self::read_document(reply, max_bytes)?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| refused(Status::GUATIAO_ERR_BAD_VALUE, "the catalog is not UTF-8"))?;
+        serde_json::from_str::<serde_json::Value>(&text)
+            .map_err(|_| refused(Status::GUATIAO_ERR_BAD_VALUE, "the catalog is not JSON"))?;
+        Ok(text)
+    }
+
+    fn read_document(reply: Reply, max_bytes: u64) -> Result<Vec<u8>, ProviderError> {
         let mut body = Vec::new();
         reply
             .body

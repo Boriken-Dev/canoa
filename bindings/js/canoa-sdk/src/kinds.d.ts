@@ -994,6 +994,8 @@ export interface ContentHost {
   resolve(uri: string): unknown;
   /** `base` with one path segment appended and its query kept. */
   child(base: string, name: string): string;
+  /** POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON. */
+  postJson?(uri: string, body: string, maxBytes: bigint): string;
 }
 
 /** A caller's handle on a `content_host` table or object: a method per slot. */
@@ -1012,6 +1014,12 @@ export interface ContentHostRemote extends k.RemoteBase<typeof ContentHost> {
   resolve(uri: string): g.Value;
   /** `base` with one path segment appended and its query kept. */
   child(base: string, name: string): string;
+  /**
+   * POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  postJson(uri: string, body: string, maxBytes: number | bigint): string;
 }
 
 /**

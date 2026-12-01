@@ -84,8 +84,7 @@ pub struct CatalogWords {
     pub defaults: Vec<DefaultCatalog>,
 }
 
-/// One catalog an extension registers for its type: a source (a `catalog_source` provider and the values its form asks for), and
-/// the data it ships so that a pinned one answers with no network.
+/// One catalog an extension registers for its type.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
@@ -93,8 +92,12 @@ pub struct DefaultCatalog {
     /// What canoa.cfg calls it (`[store.<type>.catalogs.<label>]`): 1 to 64 letters, digits, `.`, `_` and `-`. An entry with this
     /// label replaces it whole.
     pub label: String,
-    /// The `catalog_source` provider that reads it.
+    /// The legacy `catalog_source` provider, or `read` for a content URI.
     pub provider: String,
+    /// The content URI for a generator.
+    pub source: Option<String>,
+    /// The id of the generator that reads `source`.
+    pub generator: Option<String>,
     /// The values the provider's form holds, as a JSON object; absent for none.
     pub fields: Option<String>,
     /// The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned
@@ -112,10 +115,21 @@ impl DefaultCatalog {
         Self {
             label: label.into(),
             provider: provider.into(),
+            source: None,
+            generator: None,
             fields: None,
             pin: None,
             snapshot: None,
         }
+    }
+
+    /// A default made by `generator` from `source`, with no publisher pin.
+    #[must_use]
+    pub fn generated(label: impl Into<String>, generator: &str, source: &str) -> Self {
+        let mut catalog = Self::new(label, "read");
+        catalog.source = Some(source.to_owned());
+        catalog.generator = Some(generator.to_owned());
+        catalog
     }
 
     /// This catalog with the values `fields` (a JSON object).

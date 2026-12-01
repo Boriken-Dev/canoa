@@ -185,6 +185,7 @@ impl Entry {
             default.fields.clone(),
             Origin::Default,
         );
+        entry.generator.clone_from(&default.generator);
         entry.pin.clone_from(&default.pin);
         entry.snapshot.clone_from(&default.snapshot);
         entry
@@ -205,6 +206,7 @@ impl Entry {
 pub(crate) struct Default {
     pub(crate) label: String,
     pub(crate) provider: String,
+    pub(crate) generator: Option<String>,
     pub(crate) fields: Map<String, Value>,
     pub(crate) pin: Option<String>,
     pub(crate) snapshot: Option<String>,
@@ -216,6 +218,7 @@ impl Default {
         Self {
             label: label.to_owned(),
             provider: READ.to_owned(),
+            generator: None,
             fields: Map::from_iter([("source".to_owned(), json!(source))]),
             pin: None,
             snapshot: None,
@@ -232,14 +235,18 @@ impl Default {
                 each.label
             ));
         }
-        let fields = match each.fields.as_deref() {
+        let mut fields = match each.fields.as_deref() {
             None => Map::new(),
             Some(text) => serde_json::from_str::<Map<String, Value>>(text)
                 .map_err(|_| format!("the fields of {:?} are not a JSON object", each.label))?,
         };
+        if let Some(source) = &each.source {
+            fields.insert("source".to_owned(), json!(source));
+        }
         Ok(Self {
             label: each.label.clone(),
             provider: each.provider.clone(),
+            generator: each.generator.clone(),
             fields,
             pin: each.pin.clone(),
             snapshot: each.snapshot.clone(),

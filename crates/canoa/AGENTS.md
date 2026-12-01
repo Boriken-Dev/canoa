@@ -694,7 +694,7 @@ A source that reads a publisher's releases is written with what `canoa::store::f
 
 `canoa::store::openpgp` (feature `store`) checks a publisher's signature with a key the extension ships: `verify_detached(keys: &[&str], data, armored_signature) -> Result<Signer, String>`, `verify_cleartext(keys, message) -> Result<(Signer, String), String>` (the text the signature covers, as `\n` lines) and `fingerprints(keys)`, where `keys` are armored public key blocks, a block holding several keys counting as each. `Signer { fingerprint, key_id }` is upper-case hexadecimal. It reads version 4 RSA and Ed25519 keys and signatures by SHA-256, SHA-384 and SHA-512 of a document or of text; a key's expiry and revocation are not weighed, since the extension ships the list of keys it trusts. A source whose answer is signed refuses the whole catalog when the signature fails or is by a key the entry's `keys` do not name.
 
-A type or a program store registers its own catalogs: `CatalogWords { noun, plural, lists, format?, defaults: Vec<DefaultCatalog { label, provider, fields?, pin?, snapshot? }> }`, on `ExtensionType.catalogs` for a Store type and on `StoreInfo.catalogs` for a program's store. `format` is one of `FORMATS`; a `default` is a catalog the type offers until the person replaces it by its label, adds another or turns it off in canoa.cfg, `pin` is the revision its author verified, and `snapshot` is the catalog's text as it was then, in the type's format, which a pinned catalog answers with when nothing has been fetched (`CatalogWords::problem` checks a snapshot reads as the format).
+A type or a program store registers its catalogs in `CatalogWords { noun, plural, lists, format?, defaults }`, on `ExtensionType.catalogs` or `StoreInfo.catalogs`. Use `DefaultCatalog::generated(label, generator, source)` for a URI and its generator. `with_fields` sets the generator's settings as a JSON object. A person can replace or disable a default by its label in canoa.cfg. Legacy defaults can still hold a provider, pin and snapshot.
 
 ## `program_store` (`canoa::store`, feature `store`)
 
@@ -840,6 +840,7 @@ pub const HOST_KEYS: [&str; 6];   // source generator pin ttl keys endpoints: no
     fn open_bytes(&self, uri: &str, max_bytes: u64) -> Result<Bytes, ProviderError>;
     fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError>;
     fn child(&self, base: &str, name: &str) -> Result<String, ProviderError>;   // appends one path segment and keeps the query
+    fn post_json(&self, uri: &str, body: &str, max_bytes: u64) -> Result<String, ProviderError>; // a bounded JSON query with redirects refused
 }
 #[guatiao::kind(name = "catalog_generator")] pub trait CatalogGeneratorProvider: Send + Sync {
     fn describe(&self) -> Result<GeneratorInfo, ProviderError>;   // id, title, types, source: Required | Optional | Absent, grammar, schema, form, endpoints, keys
@@ -849,6 +850,8 @@ pub fn scheme_of(uri: &str) -> Option<String>;       // 2 to 32 characters: `C:/
 pub fn holds_password(uri: &str) -> bool;            // user:secret@host: a secret goes in a credential, not in an address
 pub fn child(base: &str, name: &str) -> Result<String, String>;
 ```
+
+`catalog_generator!(Name, id, title, kind, grammar, settings = [Settings], endpoints = [...], keys = [...], generate)` registers a generator with a required source. The function receives `(&str, &GenerateRequest, &Object<dyn ContentHost>)` and returns `Result<String, ProviderError>`. Use `settings = []` when the generator needs no additional values.
 
 - **An expected failure of a remote place is data.** Each answer holds the value or a `Refusal { kind: not_found | denied | rate_limited | bad_reply | too_large | unreachable | timeout | refused_place | changed, why, retry_after_seconds? }`; a protocol failure (`UNSUPPORTED` for a question the scheme cannot answer, `BAD_VALUE`, `INTERNAL`) is the `ProviderError`. `why` names the scheme and the place and holds no credential or query token.
 - **`person`** is true for a URI written in canoa.cfg or the app and false for one a catalog document named: `file` refuses the second, and git runs isolated (none of the person's credentials or configuration) for it.

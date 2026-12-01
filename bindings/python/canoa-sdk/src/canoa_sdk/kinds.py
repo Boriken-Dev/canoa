@@ -481,7 +481,7 @@ class Approver(KindProtocol, Protocol, kind="approver", floor_hash=3596803942):
         ...
 
 
-class ContentHost(KindProtocol, Protocol, kind="content_host", floor_hash=1967041331, is_object=True):
+class ContentHost(KindProtocol, Protocol, kind="content_host", floor_hash=22167653, is_object=True):
     """What the host lends a [`CatalogGeneratorProvider`] to read with: any registered scheme, through the same registry, route and
     trust rules as the host's own readers, and only the places the generator may read (the entry's `source` and below, and the
     `endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.
@@ -527,6 +527,11 @@ class ContentHost(KindProtocol, Protocol, kind="content_host", floor_hash=196704
     @fallible
     def child(self, base: str, name: str) -> str:
         """`base` with one path segment appended and its query kept."""
+        ...
+
+    @fallible
+    def post_json(self, uri: str, body: str, max_bytes: U64) -> str:
+        """POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON."""
         ...
 
 

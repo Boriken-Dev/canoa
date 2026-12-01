@@ -868,6 +868,14 @@ pub trait ContentHost: Send + Sync {
 
     /// `base` with one path segment appended and its query kept.
     fn child(&self, base: &str, name: &str) -> Result<String, ProviderError>;
+
+    /// POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON.
+    fn post_json(&self, uri: &str, body: &str, max_bytes: u64) -> Result<String, ProviderError> {
+        let _ = (uri, body, max_bytes);
+        Err(crate::status::unsupported(
+            "this content host cannot POST JSON",
+        ))
+    }
 }
 
 /// Whether a generator reads a source.
@@ -1050,6 +1058,48 @@ pub trait CatalogGeneratorProvider: Send + Sync {
         spawner: Object<dyn ProcessSpawner>,
         host: Object<dyn ContentHost>,
     ) -> Result<String, ProviderError>;
+}
+
+/// Register a generator that reads one source URI and transforms it with a Rust function.
+#[macro_export]
+macro_rules! catalog_generator {
+    (
+        $(#[$meta:meta])*
+        $name:ident, $id:literal, $title:literal, $kind:literal, $grammar:literal,
+        settings = [$($settings:ty)?], endpoints = $endpoints:expr, keys = $keys:expr, $generate:path
+    ) => {
+        $(#[$meta])*
+        #[derive(Default, Debug, Clone, Copy, ::coqui_acp_api::guatiao::Provider)]
+        #[provider(canoa::content::CatalogGeneratorProvider, id = $id, crate = ::coqui_acp_api::guatiao)]
+        pub struct $name;
+
+        impl $crate::content::CatalogGeneratorProvider for $name {
+            fn describe(
+                &self,
+            ) -> Result<$crate::content::GeneratorInfo, ::coqui_acp_api::guatiao::library::ProviderError> {
+                let mut info = $crate::content::GeneratorInfo::new($id, $title);
+                $(info = info.asking::<$settings>()?;)?
+                info.types = vec![$kind.to_owned()];
+                info.grammar = Some($grammar.to_owned());
+                info.endpoints = $endpoints.into_iter().map(str::to_owned).collect();
+                info.keys = $keys.into_iter().map(str::to_owned).collect();
+                Ok(info)
+            }
+
+            fn generate(
+                &self,
+                request: $crate::content::GenerateRequest,
+                spawner: ::coqui_acp_api::guatiao::library::Object<dyn ::coqui_acp_api::ProcessSpawner>,
+                host: ::coqui_acp_api::guatiao::library::Object<dyn $crate::content::ContentHost>,
+            ) -> Result<String, ::coqui_acp_api::guatiao::library::ProviderError> {
+                drop(spawner);
+                let source = request.source.as_deref().ok_or_else(|| $crate::status::bad_value(
+                    "name the source URI this catalog reads"
+                ))?;
+                $generate(source, &request, &host)
+            }
+        }
+    };
 }
 
 #[cfg(test)]
