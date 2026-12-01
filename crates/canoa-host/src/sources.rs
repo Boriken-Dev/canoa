@@ -337,6 +337,40 @@ pub(crate) fn resolve_agent_program(
     )
 }
 
+/// Whether the program of the harness entry `harness` is known not to be on this computer: `executable` (the entry's own
+/// setting) names no file or command, or the harness is a built-in one that [`resolve_agent_program`] finds nothing for. A
+/// harness with neither is not judged: its provider finds its program itself, so the answer is false.
+pub(crate) fn harness_program_missing(harness: &str, executable: Option<&OsStr>) -> bool {
+    harness_program_missing_with(
+        harness,
+        executable,
+        &|key| std::env::var_os(key),
+        &|name, search| find(name, search),
+        &store_copy,
+    )
+}
+
+/// [`harness_program_missing`] over the given lookups.
+fn harness_program_missing_with(
+    harness: &str,
+    executable: Option<&OsStr>,
+    var: &dyn Fn(&str) -> Option<OsString>,
+    find: &dyn Fn(&str, &[&str]) -> Option<PathBuf>,
+    managed: &dyn Fn(Option<&str>, &str) -> Option<PathBuf>,
+) -> bool {
+    let executable = executable.filter(|value| !value.is_empty());
+    // A launch that is not one program's file (Pi's node and script) is not judged here.
+    let judged = executable.is_some()
+        || presets().any(|preset| preset.harness == Some(harness) && preset.managed.is_none());
+    if !judged {
+        return false;
+    }
+    match resolve_agent_program_with(Some(harness), executable, None, var, find, managed) {
+        None => true,
+        Some(program) => find(&program.to_string_lossy(), &[]).is_none(),
+    }
+}
+
 /// The file of the copy the Store installed for harness `harness`, or for the program `name` when there is no harness.
 fn store_copy(harness: Option<&str>, name: &str) -> Option<PathBuf> {
     match harness {
@@ -1458,5 +1492,44 @@ mod tests {
         for dir in [root, empty] {
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn a_harness_entry_is_missing_its_program_by_the_rule_a_session_starts_it_by() {
+        let no_var = |_: &str| None;
+        let nowhere = |_: &str, _: &[&str]| None;
+        let nothing = |_: Option<&str>, _: &str| None;
+        let there = |name: &str, _: &[&str]| Some(PathBuf::from(name));
+        // A built-in harness whose program is nowhere is missing; found on the computer, it is not.
+        assert!(harness_program_missing_with(
+            "claude", None, &no_var, &nowhere, &nothing
+        ));
+        assert!(!harness_program_missing_with(
+            "claude", None, &no_var, &there, &nothing
+        ));
+        // An explicit executable that names nothing is missing, and one that names a command or a file is not.
+        let named = OsString::from("canoa-no-such-agent-program");
+        assert!(harness_program_missing_with(
+            "claude",
+            Some(&named),
+            &no_var,
+            &nowhere,
+            &nothing
+        ));
+        assert!(!harness_program_missing_with(
+            "claude",
+            Some(&named),
+            &no_var,
+            &there,
+            &nothing
+        ));
+        // A harness the host does not know a program for, with no executable, is not judged.
+        assert!(!harness_program_missing_with(
+            "an-outside-harness",
+            None,
+            &no_var,
+            &nowhere,
+            &nothing
+        ));
     }
 }

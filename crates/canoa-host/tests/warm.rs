@@ -438,3 +438,24 @@ ahead = 1
         "the chat took the one waiting, and one started behind it"
     );
 }
+
+#[test]
+fn an_entry_whose_program_is_not_installed_is_not_warmed_and_logs_no_warning() {
+    let scratch = Scratch::new();
+    let dir = cwd(&scratch);
+    let missing = scratch.0.join("no-such-agent-program");
+    let config = format!(
+        "[host.agents.Agent]\nharness = \"claude\"\nexecutable = {}\nworking_roots = [{}]\n\n[host.warm]\nahead = 1\n",
+        quoted(&missing.to_string_lossy()),
+        quoted(&dir)
+    );
+    let (host, log) = Host::start_logged_with(scratch, &config, 1, &["--until-stdin-closes"]);
+    // The first try of a start that cannot succeed is followed by the pool's retries within seconds.
+    std::thread::sleep(Duration::from_secs(3));
+    let written = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        !written.contains("WARN"),
+        "no warning for a program that is not there: {written}"
+    );
+    drop(host);
+}

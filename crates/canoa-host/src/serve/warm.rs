@@ -116,6 +116,15 @@ fn warm_entry(
     harness: &Harness,
 ) {
     let name = environment.filter(|name| *name != HERE);
+    // A program that is not installed cannot be started, and may be later: the next start of the host or end of a connection
+    // looks again.
+    if name.is_none() && harness.program_missing() {
+        tracing::debug!(
+            entry,
+            "no process is started ahead: its program is not installed"
+        );
+        return;
+    }
     let Some(folder) = harness.default_folder(name.is_some()) else {
         tracing::debug!(entry, "no folder to start a process ahead in");
         return;
@@ -148,4 +157,38 @@ fn identity_of(entry: &str, provider: &str) -> Vec<(String, String)> {
     Session::new(who, Vec::new(), &|name| std::env::var(name).ok())
         .identity()
         .to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Settings;
+    use crate::kind;
+
+    fn harness_with(executable: &std::path::Path) -> Harness {
+        let mut map = serde_json::Map::new();
+        map.insert(
+            "executable".to_owned(),
+            serde_json::Value::String(executable.to_string_lossy().into_owned()),
+        );
+        map.insert("warm_ahead".to_owned(), serde_json::json!(1));
+        let registry = Arc::new(kind::registry(None).expect("a registry"));
+        Harness::new(
+            &registry,
+            "claude",
+            (&Settings::new(map), &Settings::default()),
+            false,
+            Vec::new(),
+            Arc::default(),
+        )
+        .expect("the claude harness")
+    }
+
+    #[test]
+    fn an_entry_is_missing_its_program_when_its_executable_is_not_a_file() {
+        let here = std::env::current_exe().expect("this test's own file");
+        assert!(!harness_with(&here).program_missing());
+        let nowhere = here.with_file_name("canoa-no-such-agent-program");
+        assert!(harness_with(&nowhere).program_missing());
+    }
 }

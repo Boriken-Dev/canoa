@@ -822,6 +822,18 @@ impl Harness {
         }
     }
 
+    /// Whether this entry's program is known not to be on this computer, so that nothing can start it (see
+    /// [`crate::sources::harness_program_missing`]).
+    pub(crate) fn program_missing(&self) -> bool {
+        let executable = self
+            .settings
+            .as_map()
+            .get("executable")
+            .and_then(serde_json::Value::as_str)
+            .map(std::ffi::OsString::from);
+        crate::sources::harness_program_missing(&self.id, executable.as_deref())
+    }
+
     /// Starts the processes a connection of this entry takes when it runs on the program's own login (the automatic `local`
     /// account, or none) and no profile, so that its first session finds one ready: through `spawner` where the entry runs in an
     /// environment (named `environment`), else on this computer. `identity` is what a connection gives the program to say who
