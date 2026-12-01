@@ -767,3 +767,19 @@ fn a_git_address_with_no_folder_to_keep_repositories_says_so() {
         .expect_err("no folder");
     assert!(why.why.contains("no folder"), "{}", why.why);
 }
+
+#[test]
+fn a_library_the_host_bundles_stays_offered_when_the_providers_are_made_again_over_a_new_client() {
+    let mut content = Content::built_in(Fetching::default(), None);
+    content.add(None, &demo_registry());
+    let content = content.fetching(plain_fetching());
+    assert!(content.generators().any(|(info, _)| info.id == "one_model"));
+    assert!(content.schemes().iter().any(|row| row.scheme == "demo"));
+    assert_eq!(
+        content
+            .generators()
+            .filter(|(info, _)| info.id == "command")
+            .count(),
+        1
+    );
+}

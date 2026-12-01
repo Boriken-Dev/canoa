@@ -325,8 +325,10 @@ impl Content {
 
     /// Makes the built-in providers again from `built`, keeping what libraries added.
     fn build(&mut self, built: Built) {
-        self.sources.retain(|each| each.extension.is_some());
-        self.generators.retain(|each| each.extension.is_some());
+        self.sources
+            .retain(|each| matches!(each.backend, Backend::Loaded { .. }));
+        self.generators
+            .retain(|each| matches!(each.backend, Backend::Loaded { .. }));
         let mut sources = vec![
             native_source(file::FileSource),
             native_source(https::HttpsSource),
