@@ -395,10 +395,11 @@ mod hub {
     /// A role whose second member runs another harness, and which waits for the person before a move to it.
     const ASKING: &str = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"one\"]\n\
         [host.accounts.one]\nkind = \"anthropic-api-key\"\nid = \"id-one\"\n\
-        [host.agents.Codex]\nharness = \"codex\"\n\
+        [host.agents.Codex]\nharness = \"codex\"\naccounts = [\"keyed\"]\n\
+        [host.accounts.keyed]\nkind = \"codex-api-key\"\nid = \"id-keyed\"\n\
         [host.roles.planner]\nhandover = \"ask\"\nmembers = [\n\
           { agent = \"Claude\", account = \"one\" },\n\
-          { agent = \"Codex\" },\n\
+          { agent = \"Codex\", account = \"keyed\" },\n\
         ]\n";
 
     /// The same, with both members on one harness: it never waits.
@@ -624,7 +625,10 @@ mod hub {
             waiting["params"]["from"],
             json!({"entry": "Claude", "session": "s-1"})
         );
-        assert_eq!(waiting["params"]["to"], json!({"entry": "Codex"}));
+        assert_eq!(
+            waiting["params"]["to"],
+            json!({"entry": "Codex", "account": "keyed"})
+        );
         assert!(
             waiting["params"]["reason"]
                 .as_str()
@@ -639,7 +643,7 @@ mod hub {
         assert!(matches!(answer, AtTurn::Moved(_)), "{answer:?}");
         assert_eq!(
             *told.asked.lock().expect("told"),
-            ["export Claude/one///:s-1", "import Codex////"]
+            ["export Claude/one///:s-1", "import Codex/keyed///"]
         );
         let moved = told_of(&watching, "roles/moved").expect("the link is told it moved");
         assert_eq!(
@@ -647,7 +651,7 @@ mod hub {
             json!({"role": "planner",
                 "from": {"entry": "Claude", "session": "s-1"},
                 "to": {"entry": "Codex", "session": "moved-session"},
-                "member": {"entry": "Codex"},
+                "member": {"entry": "Codex", "account": "keyed"},
                 "replayed": false, "losses": []})
         );
     }
