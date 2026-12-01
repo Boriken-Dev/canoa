@@ -7,12 +7,14 @@
 
 extern crate alloc;
 
+mod accounts;
 mod behaviour;
 mod delivery;
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 
+pub use accounts::CodexAccounts;
 pub use coqui_acp_codex as acp;
 
 use canoa::preset::SourcePreset;
@@ -186,7 +188,7 @@ coqui_acp_api::guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [
         acp::CodexProvider,
-        acp::CodexAccounts,
+        CodexAccounts,
         CodexVendor,
         CodexStore,
         CodexReleases
@@ -281,10 +283,48 @@ impl Recipe for CodexRecipe {
 
 #[cfg(test)]
 mod tests {
+    use coqui_acp_api::AccountProvider;
+    use coqui_acp_api::guatiao::library::Registry;
+
     use super::*;
 
     #[test]
     fn the_preset_starts_the_program_the_recipe_installs() {
         assert_eq!([PRESET.program], CodexRecipe.names());
+    }
+
+    #[test]
+    fn the_library_offers_codex_logins_only() {
+        let mut registry = Registry::new("canoa", env!("CARGO_PKG_VERSION"));
+        registry
+            .register_local("canoa-codex", library)
+            .expect("registers");
+        let provider = registry
+            .offer::<dyn AccountProvider>("codex_accounts")
+            .expect("Codex accounts are offered")
+            .expect("valid offer")
+            .instantiate(&coqui_acp_api::guatiao::Value::from(
+                coqui_acp_api::guatiao::Map::new(),
+            ))
+            .expect("builds");
+        let offer = provider.offers().expect("an offer");
+        let kinds: Vec<&str> = offer.kinds.iter().map(|kind| kind.id.as_str()).collect();
+        assert_eq!(kinds, ["codex-chatgpt", "codex-access-token"]);
+        let methods: Vec<&str> = offer.logins.iter().map(|login| login.id.as_str()).collect();
+        assert_eq!(methods, ["chatgpt", "chatgpt-device", "access-token"]);
+        assert!(
+            offer
+                .usage
+                .iter()
+                .all(|kind| kind != acp::accounts::API_KEY)
+        );
+        let old = coqui_acp_api::AccountRef::new("id-key", acp::accounts::API_KEY);
+        let refused = provider
+            .provides(old)
+            .expect_err("applier is not an account kind");
+        assert_eq!(
+            refused.status,
+            coqui_acp_api::guatiao::Status::GUATIAO_ERR_BAD_VALUE
+        );
     }
 }

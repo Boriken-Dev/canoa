@@ -22,13 +22,14 @@ pub const ACCESS: Target;   // coqui_acp_harness::Target
 pub struct CodexRecipe;
 impl canoa::store::recipe::Recipe for CodexRecipe { /* every required method, and `self_updates` */ }
 
-pub use coqui_acp_codex as acp;   // the provider crate, whole: `acp::CodexProvider` is the `acp_harness` provider and `acp::CodexAccounts` the `account_provider`, never redefined here
+pub use coqui_acp_codex as acp;   // the provider crate, whole: `acp::CodexProvider` is the `acp_harness` provider and `acp::CodexAccounts` the program's own `account_provider`, which this crate offers narrowed to Codex's own logins
 ```
 
 - `PRESET`: how the host starts Codex when `canoa.cfg` does not name it: run in process as the `codex` harness.
 - `ACCESS`: how an access setting (sandbox, network, approvals) is said in Codex's own words, under the AOS harness id `codex`; `canoa-host` finds it by that id (`bundled.rs`) to say what became of each setting.
 - `CodexRecipe`: Codex's Store recipe: the `codex-package` tar.gz, unpacked as `pkg`; no setting stops its own updater. The releases are the catalog of its scope (`codex`): `CodexReleases` (a `catalog_generator`, id `codex_releases`, default label `openai`) reads the channel document and the release's `codex-package_SHA256SUMS` and lists the newest release, each file with the SHA-256 the two agree on (a disagreement refuses the catalog).
 - `acp`: the `coqui-acp-codex` crate re-exported whole, so a host reaches the provider and its history helpers through this crate and needs no direct dependency. It is the only path to them.
+- The `account_provider` it offers is `codex_accounts`, `CodexAccounts` over `acp::CodexAccounts`, offering only the program's own logins: `codex-chatgpt` and `codex-access-token` (and the automatic `local` account). It does not offer, sign in, renew, watch or read the usage of an OpenAI API key (`openai-api-key`, which `canoa-openai` makes): the harness still applies the key, so an account of that kind runs on Codex.
 
 Each item is public at this one path. `CodexRecipe` is made a Store provider by `canoa::store_provider!`: `CodexStore` is the guatiao provider `codex_store` over it, offered by this crate's library.
 
@@ -37,7 +38,7 @@ Each item is public at this one path. `CodexRecipe` is made a Store provider by 
 ```rust
 pub const MARK: &str;                 // the contents of mark.svg: the vendor's mark as SVG paths
 pub struct CodexVendor;                  // an `agent_vendor` provider (id `codex_vendor`): title, program, vendor, registry id, model variable, credential standards, reported names, modes, mark, and its look
-pub fn library(host: Host) -> Option<LibraryParts>;   // what the crate offers, for `Registry::register_local`: `acp::CodexProvider`, `acp::CodexAccounts` and the vendor description
+pub fn library(host: Host) -> Option<LibraryParts>;   // what the crate offers, for `Registry::register_local`: `acp::CodexProvider`, `CodexAccounts` and the vendor description
 ```
 
 The host lists the crate in `bundled.rs` and nowhere else names the agent: its name, mark and standards reach the host and the application through `providers/list`, as an outside library's would. `PRESET` names the agent it starts (`.agent("codex")`).
