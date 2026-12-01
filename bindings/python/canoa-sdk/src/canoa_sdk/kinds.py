@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from guatiao import Ref, Value
-from guatiao.kinds import I64, U16, U32, U64, U8, KindProtocol, Taken, ValueAnswer, fallible, required
+from guatiao.kinds import I64, U16, U32, U64, U8, KindProtocol, Lent, Taken, ValueAnswer, fallible, required
 
 
 class SpawnedProcess(KindProtocol, Protocol, kind="spawned_process", floor_hash=3306532587, is_object=True):
@@ -445,622 +445,6 @@ class AccountSpeechOutput(KindProtocol, Protocol, kind="account_speech_output", 
         ...
 
 
-class Approver(KindProtocol, Protocol, kind="approver", floor_hash=3596803942):
-    """An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
-    provider's own schema.
-
-    An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What it is. Cheap, and the same on every call."""
-        ...
-
-    @required
-    @fallible
-    def ask(self, request: Ref) -> ValueAnswer:
-        """Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain."""
-        ...
-
-    @required
-    @fallible
-    def wait(self, wait: Ref) -> ValueAnswer:
-        """Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
-        is gone. An instant approver answers an abstain.
-        """
-        ...
-
-    @required
-    @fallible
-    def withdraw(self, ticket: Ref) -> None:
-        """Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
-        error.
-        """
-        ...
-
-
-class ContentHost(KindProtocol, Protocol, kind="content_host", floor_hash=22167653, is_object=True):
-    """What the host lends a [`CatalogGeneratorProvider`] to read with: any registered scheme, through the same registry, route and
-    trust rules as the host's own readers, and only the places the generator may read (the entry's `source` and below, and the
-    `endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.
-    """
-
-    @required
-    @fallible
-    def stat(self, uri: str) -> ValueAnswer:
-        """What is at `uri`."""
-        ...
-
-    @required
-    @fallible
-    def list(self, uri: str, max_entries: U32) -> ValueAnswer:
-        """The first page of the entries under `uri`, at most `max_entries`."""
-        ...
-
-    @required
-    @fallible
-    def open_text(self, uri: str, max_bytes: U64) -> str:
-        """The text of the file at `uri`: `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text."""
-        ...
-
-    @required
-    @fallible
-    def open_json(self, uri: str, max_bytes: U64) -> str:
-        """The file at `uri` as JSON text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."""
-        ...
-
-    @required
-    @fallible
-    def open_bytes(self, uri: str, max_bytes: U64) -> ValueAnswer:
-        """The bytes of the file at `uri`."""
-        ...
-
-    @required
-    @fallible
-    def resolve(self, uri: str) -> ValueAnswer:
-        """`uri` with its revision fixed."""
-        ...
-
-    @required
-    @fallible
-    def child(self, base: str, name: str) -> str:
-        """`base` with one path segment appended and its query kept."""
-        ...
-
-    @fallible
-    def post_json(self, uri: str, body: str, max_bytes: U64) -> str:
-        """POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON."""
-        ...
-
-
-class CatalogGenerator(KindProtocol, Protocol, kind="catalog_generator", floor_hash=1677861760):
-    """Where a catalog's text is made from what a content source holds.
-
-    `generate` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last
-    good catalog it keeps. It reads through the `host` it is handed, which keeps to the entry's `source` and the generator's
-    `endpoints`. A generator that runs a program or reads a file does it through the `spawner`, which is the host's and has the
-    person's own reach (`spawn`, and `read_file` by absolute path; writing and removing are refused). The generator destroys both
-    objects, even when it refuses.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this generator is. The same answer on every call, with nothing run."""
-        ...
-
-    @required
-    @fallible
-    def generate(self, request: Ref, spawner: Taken[ProcessSpawner], host: Taken[ContentHost]) -> str:
-        """The catalog's text."""
-        ...
-
-
-class SourceFetch(KindProtocol, Protocol, kind="source_fetch", floor_hash=634123251, is_object=True):
-    """What the host does for a source that reads over the network: one `https` document at a time, through the client, proxy and
-    certificate checks the host's own downloads use, and only from the places the source's `endpoints` declare (and the address
-    of the entry the person wrote). A source never opens a connection by itself. The source destroys it, as it does the spawner.
-    """
-
-    @required
-    @fallible
-    def get_text(self, url: str, max_bytes: U64) -> str:
-        """A text document. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text; an address outside the places allowed, or a
-        server's refusal, is the reason in the error.
-        """
-        ...
-
-    @required
-    @fallible
-    def get_json(self, url: str, max_bytes: U64) -> str:
-        """A JSON document, as its text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."""
-        ...
-
-
-class CatalogSource(KindProtocol, Protocol, kind="catalog_source", floor_hash=11332496):
-    """Where a catalog comes from.
-
-    `read` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last good
-    catalog it keeps. It runs whenever the catalog is refreshed, so it is as slow as its source.
-
-    A source that reads an address does it through the `fetch` `read` is handed, which keeps to the source's `endpoints`.
-
-    A source that runs a program or reads a file does it through the `spawner` `read` is handed, which is the host's and has the
-    person's own reach: `spawn` starts a program as the person, and `read_file` reads a file anywhere the person's account can, by
-    its absolute path (`write_file` and `remove_file` are refused). A script has no other way to do either. The source destroys
-    both, even when it refuses.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this provider is. The same answer on every call, with nothing run."""
-        ...
-
-    @required
-    @fallible
-    def read(self, request: Ref, spawner: Taken[ProcessSpawner], fetch: Taken[SourceFetch]) -> str:
-        """The catalog's text."""
-        ...
-
-
-class ConfigStore(KindProtocol, Protocol, kind="config_store", floor_hash=724946182):
-    """Where the configuration lives. One instance is one store.
-
-    A path is refused, with `BAD_VALUE`, when it is empty, when a name on it is a value and not a table, or when a lower layer names
-    the path and so the writable layer cannot take it out (a removal reaches only the writable layer: what a lower layer holds is
-    shown, never silently hidden). A store that cannot be reached answers `GONE` ([`crate::status::unavailable`]); one asked for
-    what it cannot do answers `UNSUPPORTED` ([`crate::status::unsupported`]).
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What it is and what layers it has. Cheap, and the same on every call."""
-        ...
-
-    @required
-    @fallible
-    def read(self) -> ValueAnswer:
-        """Every layer's tables now."""
-        ...
-
-    @required
-    @fallible
-    def get(self, key: Ref) -> ValueAnswer:
-        """What one path holds, merged over the layers with the host's rules, and the layer it comes from."""
-        ...
-
-    @required
-    @fallible
-    def change(self, changes: Ref) -> ValueAnswer:
-        """Makes `changes` in the writable layer, all or none, keeping what a person wrote that the change does not touch (a file keeps
-        its comments and its order). `BUSY` ([`crate::status::changed`]) when `expect_revision` is not the store's.
-        """
-        ...
-
-    @required
-    @fallible
-    def revision(self) -> str:
-        """A token that differs whenever anything in the store did: the change notification. A host that holds a copy reads again when
-        it moves.
-        """
-        ...
-
-
-class ContentSource(KindProtocol, Protocol, kind="content_source", floor_hash=3712946889):
-    """Where the data of a content source comes from, as a Store type's catalogs name it.
-
-    Reads and answers, never writes: nothing in Canoa publishes content.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this provider is. The same answer on every call, with nothing run."""
-        ...
-
-    @required
-    @fallible
-    def stat(self, target: Ref) -> ValueAnswer:
-        """What is at the URI. `GUATIAO_ERR_UNSUPPORTED` for a scheme that cannot say without reading."""
-        ...
-
-    @required
-    @fallible
-    def list(self, request: Ref) -> ValueAnswer:
-        """What is under the URI, one page. `GUATIAO_ERR_UNSUPPORTED` for a scheme that lists nothing."""
-        ...
-
-    @required
-    @fallible
-    def open(self, request: Ref) -> ValueAnswer:
-        """The content of the file at the URI."""
-        ...
-
-    @required
-    @fallible
-    def resolve(self, target: Ref) -> ValueAnswer:
-        """The same place with its revision fixed. `GUATIAO_ERR_UNSUPPORTED` for a scheme with no revisions."""
-        ...
-
-
-class FileViewer(KindProtocol, Protocol, kind="file_viewer", floor_hash=464295908):
-    """A way to show a file.
-
-    `describe` answers the same on every call with nothing run. `render` is asked once for each time a person opens a file with the
-    viewer.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this viewer is."""
-        ...
-
-    @required
-    @fallible
-    def render(self, request: Ref) -> str:
-        """The file drawn: for [`Shows::Surface`] a JSON array of A2UI messages that creates a surface with a `root` component, for
-        [`Shows::Page`] an HTML document. At most [`MAX_RENDER_BYTES`] bytes.
-        """
-        ...
-
-
-class GatewayLease(KindProtocol, Protocol, kind="gateway_lease", floor_hash=904744137, is_object=True):
-    """One session's access to a gateway. Destroying it ends the session's access, and the last one for an account ends that
-    account's gateway.
-    """
-
-    @required
-    @fallible
-    def address(self) -> str:
-        """Where the model's API is: `http://127.0.0.1:PORT`, with no path. An agent adds the path of the API it speaks."""
-        ...
-
-    @required
-    @fallible
-    def bearer(self) -> str:
-        """The bearer the agent shows. It is good for this session alone, and for no one but a program of this user."""
-        ...
-
-    @required
-    @fallible
-    def models(self) -> ValueAnswer:
-        """The models this gateway could serve, as an account provider lists the models of an account of an ordinary kind, with the
-        one the account serves marked as the default. A gateway that cannot list them answers [`ModelListing::unknown`] with its
-        reason.
-        """
-        ...
-
-
-class ModelGateway(KindProtocol, Protocol, kind="model_gateway", floor_hash=1955023755):
-    """Serves a model that runs on this computer to the sessions of accounts of one kind. A provider is the same on every call; what
-    it keeps for one account is in the lease it opens.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """Who it serves. The same answer on every call, with nothing run."""
-        ...
-
-    @required
-    @fallible
-    def open(self, request: Ref, spawner: Taken[ProcessSpawner]) -> GatewayLease:
-        """A bearer on the gateway of `request.account`, started when no session holds one: the server, and what runs the model.
-        `spawner` is the host's, for any process the gateway starts. A refusal says what the person can act on (the model is not
-        loaded, the service is not running), in words that name no value of the account.
-        """
-        ...
-
-
-class HistoryDb(KindProtocol, Protocol, kind="history_db", floor_hash=2218354315, is_object=True):
-    """An opened store."""
-
-    @required
-    @fallible
-    def schema(self) -> ValueAnswer:
-        """The schema the store holds."""
-        ...
-
-    @required
-    @fallible
-    def migrate(self, migration: Ref) -> None:
-        """Applies typed steps, all or none; only a read-write store."""
-        ...
-
-    @required
-    @fallible
-    def select(self, select: Ref) -> ValueAnswer:
-        """Rows of a table, a page at a time."""
-        ...
-
-    @required
-    @fallible
-    def count(self, select: Ref) -> U64:
-        """How many rows a select keeps, ignoring its order, limit and cursor."""
-        ...
-
-    @required
-    @fallible
-    def aggregate(self, aggregate: Ref) -> ValueAnswer:
-        """Figures over rows, by group."""
-        ...
-
-    @required
-    @fallible
-    def write(self, write: Ref) -> ValueAnswer:
-        """Applies changes, every one or none."""
-        ...
-
-    @required
-    @fallible
-    def sql(self, sql: Ref) -> ValueAnswer:
-        """One read-only statement; only with the capability `sql`."""
-        ...
-
-    @required
-    @fallible
-    def revision(self) -> str:
-        """A text that moves when anything changed, by any writer."""
-        ...
-
-    @required
-    @fallible
-    def stats(self) -> ValueAnswer:
-        """How big the store is."""
-        ...
-
-    @required
-    @fallible
-    def compact(self) -> ValueAnswer:
-        """Makes the store smaller; only with the capability `compact`."""
-        ...
-
-    @required
-    @fallible
-    def release(self) -> None:
-        """Lets go of the connection or the files."""
-        ...
-
-
-class HistoryStore(KindProtocol, Protocol, kind="history_store", floor_hash=3516192341):
-    """A history store provider: describes itself and its settings, and opens the store."""
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this store is, what settings it takes, and how Settings draws its form."""
-        ...
-
-    @required
-    @fallible
-    def open(self, request: Ref) -> HistoryDb:
-        """Opens the store."""
-        ...
-
-
-class InstanceController(KindProtocol, Protocol, kind="instance_controller", floor_hash=1029179865):
-    """How the portal runs one person's host. One instance is one configuration of one provider.
-
-    Every method is required; a provider with nothing to answer says `UNSUPPORTED`. The portal calls a method for one person at a
-    time, with names its own sign-in checked, and ends a call that takes too long. Every slot takes `&self`.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What it is and does. The same on every call, and nothing is run."""
-        ...
-
-    @required
-    @fallible
-    def start(self, request: Ref) -> ValueAnswer:
-        """Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
-        keeps the person's storage.
-        """
-        ...
-
-    @required
-    @fallible
-    def stop(self, request: Ref) -> None:
-        """Ends the person's instance, and ends well when there is none. Never removes storage."""
-        ...
-
-    @required
-    @fallible
-    def status(self, request: Ref) -> ValueAnswer:
-        """The state of the person's instance."""
-        ...
-
-    @required
-    @fallible
-    def list(self) -> ValueAnswer:
-        """Every instance the controller made, running or not."""
-        ...
-
-    @required
-    @fallible
-    def remove_storage(self, request: Ref) -> None:
-        """Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
-        takes as done.
-        """
-        ...
-
-
-class ModelStore(KindProtocol, Protocol, kind="model_store", floor_hash=2161844408):
-    """The models of a Store type, and what the person does with each.
-
-    Every method is required and synchronous, and every object a method is handed is the provider's to destroy. A provider with no
-    settings refuses `keep`, and one with no speech service refuses `service`, `UNSUPPORTED` with
-    its reason; the host asks neither unless `describe` offers it.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this store is. The same answer on every call, with nothing run."""
-        ...
-
-    @required
-    @fallible
-    def list(self, query: Ref, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
-        """The rows now. Never changes anything; a program that cannot answer is a refusal with its own words, and a program the host
-        found no copy of is the list's `unavailable`.
-        """
-        ...
-
-    @required
-    @fallible
-    def act(self, request: Ref, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
-        """One action on one row, to its end: the provider runs its program through `spawner`, within the time its own action takes,
-        and ends it when it is over. A program's refusal is a refusal here, in the program's words.
-        """
-        ...
-
-    @required
-    @fallible
-    def keep(self, request: Ref, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
-        """Settles the settings of one row; the host keeps what it answers."""
-        ...
-
-    @required
-    @fallible
-    def service(self, query: Ref, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
-        """Where the service that runs the models is now, and which of them can transcribe."""
-        ...
-
-
-class RouteLease(KindProtocol, Protocol, kind="route_lease", floor_hash=586503406, is_object=True):
-    """A route in use. Destroying it ends it."""
-
-    @required
-    @fallible
-    def reach(self) -> ValueAnswer:
-        """How a connection of the host's own leaves."""
-        ...
-
-    @required
-    @fallible
-    def variables(self, request: Ref) -> ValueAnswer:
-        """Environment for a program that reaches `request.urls` on this lease, beyond what [`reach`](Self::reach) implies."""
-        ...
-
-    @required
-    @fallible
-    def trust(self) -> ValueAnswer:
-        """The authorities a program on this lease must trust, for a route that ends TLS."""
-        ...
-
-    @required
-    @fallible
-    def status(self) -> ValueAnswer:
-        """What the lease is doing, for a page."""
-        ...
-
-
-class NetworkRoute(KindProtocol, Protocol, kind="network_route", floor_hash=2708680487):
-    """One way for traffic to leave, as configured. An instance is one configuration of one provider; the provider's settings are its
-    schema.
-
-    A provider that runs a program or a listener starts it in [`open`](Self::open) and ends it when the lease is destroyed. A
-    refusal says what the person can act on (a variable that is not set, a file that cannot be read, a program that did not start)
-    in words that hold no password and no query.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What it is. Cheap, and the same on every call."""
-        ...
-
-    @required
-    @fallible
-    def check(self, request: Ref) -> ValueAnswer:
-        """Judges the settings with nothing started: a variable that is not set (`request.variables` lacks it), a file that is missing,
-        an address that does not parse.
-        """
-        ...
-
-    @required
-    @fallible
-    def open(self, request: Ref) -> RouteLease:
-        """A lease for `request.scope`, started when the host holds none that serves it."""
-        ...
-
-
-class Notifier(KindProtocol, Protocol, kind="notifier", floor_hash=3855728562):
-    """A place notices are sent to.
-
-    `describe` answers the same on every call with nothing run. `reply` and `withdraw` have defaults that say there is no answer and
-    nothing to take away.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this notifier is and the settings it takes."""
-        ...
-
-    @required
-    @fallible
-    def send(self, request: Ref) -> ValueAnswer:
-        """Delivers one notice. The host calls it on a thread of its own and does not retry a failure."""
-        ...
-
-    @fallible
-    def reply(self, request: Ref) -> ValueAnswer:
-        """The person's answer to a delivered notice, waiting at most `wait_ms`. The default: none."""
-        ...
-
-    @fallible
-    def withdraw(self, request: Ref) -> None:
-        """Takes a delivered notice away, when it was answered somewhere else. The default: nothing."""
-        ...
-
-
-class PanelTab(KindProtocol, Protocol, kind="panel_tab", floor_hash=1639328444):
-    """A kind of tab.
-
-    `describe` answers the same on every call with nothing run. `tail` is asked only of a [`Shows::Log`] kind.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this kind of tab is."""
-        ...
-
-    @required
-    @fallible
-    def tail(self, request: Ref) -> str:
-        """The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log."""
-        ...
-
-
-class ProfileItem(KindProtocol, Protocol, kind="profile_item", floor_hash=2386280575):
-    """One thing a profile may set.
-
-    `describe` answers the same on every call with nothing run. `apply` runs when a session starts, with the values the profile holds
-    for the item already read against its schema; it must change nothing outside the effect it answers with.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this item is and the form it asks for."""
-        ...
-
-    @required
-    @fallible
-    def apply(self, request: Ref) -> ValueAnswer:
-        """What the values do to a session."""
-        ...
-
-
 class HostExecProcess(KindProtocol, Protocol, kind="host_exec_process", floor_hash=3762830037, is_object=True):
     """One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
     exit from threads of its own.
@@ -1461,6 +845,622 @@ class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=4126113110
         ...
 
 
+class Approver(KindProtocol, Protocol, kind="approver", floor_hash=1719763204):
+    """An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
+    provider's own schema.
+
+    An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What it is. Cheap, and the same on every call."""
+        ...
+
+    @required
+    @fallible
+    def ask(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain."""
+        ...
+
+    @required
+    @fallible
+    def wait(self, wait: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
+        is gone. An instant approver answers an abstain.
+        """
+        ...
+
+    @required
+    @fallible
+    def withdraw(self, ticket: Ref, reach: Lent[HostReach]) -> None:
+        """Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
+        error.
+        """
+        ...
+
+
+class ContentHost(KindProtocol, Protocol, kind="content_host", floor_hash=22167653, is_object=True):
+    """What the host lends a [`CatalogGeneratorProvider`] to read with: any registered scheme, through the same registry, route and
+    trust rules as the host's own readers, and only the places the generator may read (the entry's `source` and below, and the
+    `endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.
+    """
+
+    @required
+    @fallible
+    def stat(self, uri: str) -> ValueAnswer:
+        """What is at `uri`."""
+        ...
+
+    @required
+    @fallible
+    def list(self, uri: str, max_entries: U32) -> ValueAnswer:
+        """The first page of the entries under `uri`, at most `max_entries`."""
+        ...
+
+    @required
+    @fallible
+    def open_text(self, uri: str, max_bytes: U64) -> str:
+        """The text of the file at `uri`: `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text."""
+        ...
+
+    @required
+    @fallible
+    def open_json(self, uri: str, max_bytes: U64) -> str:
+        """The file at `uri` as JSON text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."""
+        ...
+
+    @required
+    @fallible
+    def open_bytes(self, uri: str, max_bytes: U64) -> ValueAnswer:
+        """The bytes of the file at `uri`."""
+        ...
+
+    @required
+    @fallible
+    def resolve(self, uri: str) -> ValueAnswer:
+        """`uri` with its revision fixed."""
+        ...
+
+    @required
+    @fallible
+    def child(self, base: str, name: str) -> str:
+        """`base` with one path segment appended and its query kept."""
+        ...
+
+    @fallible
+    def post_json(self, uri: str, body: str, max_bytes: U64) -> str:
+        """POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON."""
+        ...
+
+
+class CatalogGenerator(KindProtocol, Protocol, kind="catalog_generator", floor_hash=1697342582):
+    """Where a catalog's text is made from what a content source holds.
+
+    `generate` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last
+    good catalog it keeps. It reads through the `host` it is handed, which keeps to the entry's `source` and the generator's
+    `endpoints`. A generator that runs a program or reads a file does it through the `spawner`, which is the host's and has the
+    person's own reach (`spawn`, and `read_file` by absolute path; writing and removing are refused). The generator destroys both
+    objects, even when it refuses.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this generator is. The same answer on every call, with nothing run."""
+        ...
+
+    @required
+    @fallible
+    def generate(self, request: Ref, spawner: Taken[ProcessSpawner], host: Taken[ContentHost], reach: Lent[HostReach]) -> str:
+        """The catalog's text."""
+        ...
+
+
+class SourceFetch(KindProtocol, Protocol, kind="source_fetch", floor_hash=634123251, is_object=True):
+    """What the host does for a source that reads over the network: one `https` document at a time, through the client, proxy and
+    certificate checks the host's own downloads use, and only from the places the source's `endpoints` declare (and the address
+    of the entry the person wrote). A source never opens a connection by itself. The source destroys it, as it does the spawner.
+    """
+
+    @required
+    @fallible
+    def get_text(self, url: str, max_bytes: U64) -> str:
+        """A text document. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text; an address outside the places allowed, or a
+        server's refusal, is the reason in the error.
+        """
+        ...
+
+    @required
+    @fallible
+    def get_json(self, url: str, max_bytes: U64) -> str:
+        """A JSON document, as its text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."""
+        ...
+
+
+class CatalogSource(KindProtocol, Protocol, kind="catalog_source", floor_hash=350991238):
+    """Where a catalog comes from.
+
+    `read` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last good
+    catalog it keeps. It runs whenever the catalog is refreshed, so it is as slow as its source.
+
+    A source that reads an address does it through the `fetch` `read` is handed, which keeps to the source's `endpoints`.
+
+    A source that runs a program or reads a file does it through the `spawner` `read` is handed, which is the host's and has the
+    person's own reach: `spawn` starts a program as the person, and `read_file` reads a file anywhere the person's account can, by
+    its absolute path (`write_file` and `remove_file` are refused). A script has no other way to do either. The source destroys
+    both, even when it refuses.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this provider is. The same answer on every call, with nothing run."""
+        ...
+
+    @required
+    @fallible
+    def read(self, request: Ref, spawner: Taken[ProcessSpawner], fetch: Taken[SourceFetch], reach: Lent[HostReach]) -> str:
+        """The catalog's text."""
+        ...
+
+
+class ConfigStore(KindProtocol, Protocol, kind="config_store", floor_hash=210951076):
+    """Where the configuration lives. One instance is one store.
+
+    A path is refused, with `BAD_VALUE`, when it is empty, when a name on it is a value and not a table, or when a lower layer names
+    the path and so the writable layer cannot take it out (a removal reaches only the writable layer: what a lower layer holds is
+    shown, never silently hidden). A store that cannot be reached answers `GONE` ([`crate::status::unavailable`]); one asked for
+    what it cannot do answers `UNSUPPORTED` ([`crate::status::unsupported`]).
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What it is and what layers it has. Cheap, and the same on every call."""
+        ...
+
+    @required
+    @fallible
+    def read(self, reach: Lent[HostReach]) -> ValueAnswer:
+        """Every layer's tables now."""
+        ...
+
+    @required
+    @fallible
+    def get(self, key: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """What one path holds, merged over the layers with the host's rules, and the layer it comes from."""
+        ...
+
+    @required
+    @fallible
+    def change(self, changes: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """Makes `changes` in the writable layer, all or none, keeping what a person wrote that the change does not touch (a file keeps
+        its comments and its order). `BUSY` ([`crate::status::changed`]) when `expect_revision` is not the store's.
+        """
+        ...
+
+    @required
+    @fallible
+    def revision(self, reach: Lent[HostReach]) -> str:
+        """A token that differs whenever anything in the store did: the change notification. A host that holds a copy reads again when
+        it moves.
+        """
+        ...
+
+
+class ContentSource(KindProtocol, Protocol, kind="content_source", floor_hash=2136204893):
+    """Where the data of a content source comes from, as a Store type's catalogs name it.
+
+    Reads and answers, never writes: nothing in Canoa publishes content.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this provider is. The same answer on every call, with nothing run."""
+        ...
+
+    @required
+    @fallible
+    def stat(self, target: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """What is at the URI. `GUATIAO_ERR_UNSUPPORTED` for a scheme that cannot say without reading."""
+        ...
+
+    @required
+    @fallible
+    def list(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """What is under the URI, one page. `GUATIAO_ERR_UNSUPPORTED` for a scheme that lists nothing."""
+        ...
+
+    @required
+    @fallible
+    def open(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """The content of the file at the URI."""
+        ...
+
+    @required
+    @fallible
+    def resolve(self, target: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """The same place with its revision fixed. `GUATIAO_ERR_UNSUPPORTED` for a scheme with no revisions."""
+        ...
+
+
+class FileViewer(KindProtocol, Protocol, kind="file_viewer", floor_hash=3373324706):
+    """A way to show a file.
+
+    `describe` answers the same on every call with nothing run. `render` is asked once for each time a person opens a file with the
+    viewer.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this viewer is."""
+        ...
+
+    @required
+    @fallible
+    def render(self, request: Ref, reach: Lent[HostReach]) -> str:
+        """The file drawn: for [`Shows::Surface`] a JSON array of A2UI messages that creates a surface with a `root` component, for
+        [`Shows::Page`] an HTML document. At most [`MAX_RENDER_BYTES`] bytes.
+        """
+        ...
+
+
+class GatewayLease(KindProtocol, Protocol, kind="gateway_lease", floor_hash=904744137, is_object=True):
+    """One session's access to a gateway. Destroying it ends the session's access, and the last one for an account ends that
+    account's gateway.
+    """
+
+    @required
+    @fallible
+    def address(self) -> str:
+        """Where the model's API is: `http://127.0.0.1:PORT`, with no path. An agent adds the path of the API it speaks."""
+        ...
+
+    @required
+    @fallible
+    def bearer(self) -> str:
+        """The bearer the agent shows. It is good for this session alone, and for no one but a program of this user."""
+        ...
+
+    @required
+    @fallible
+    def models(self) -> ValueAnswer:
+        """The models this gateway could serve, as an account provider lists the models of an account of an ordinary kind, with the
+        one the account serves marked as the default. A gateway that cannot list them answers [`ModelListing::unknown`] with its
+        reason.
+        """
+        ...
+
+
+class ModelGateway(KindProtocol, Protocol, kind="model_gateway", floor_hash=36932065):
+    """Serves a model that runs on this computer to the sessions of accounts of one kind. A provider is the same on every call; what
+    it keeps for one account is in the lease it opens.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """Who it serves. The same answer on every call, with nothing run."""
+        ...
+
+    @required
+    @fallible
+    def open(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> GatewayLease:
+        """A bearer on the gateway of `request.account`, started when no session holds one: the server, and what runs the model.
+        `spawner` is the host's, for any process the gateway starts. A refusal says what the person can act on (the model is not
+        loaded, the service is not running), in words that name no value of the account.
+        """
+        ...
+
+
+class HistoryDb(KindProtocol, Protocol, kind="history_db", floor_hash=2218354315, is_object=True):
+    """An opened store."""
+
+    @required
+    @fallible
+    def schema(self) -> ValueAnswer:
+        """The schema the store holds."""
+        ...
+
+    @required
+    @fallible
+    def migrate(self, migration: Ref) -> None:
+        """Applies typed steps, all or none; only a read-write store."""
+        ...
+
+    @required
+    @fallible
+    def select(self, select: Ref) -> ValueAnswer:
+        """Rows of a table, a page at a time."""
+        ...
+
+    @required
+    @fallible
+    def count(self, select: Ref) -> U64:
+        """How many rows a select keeps, ignoring its order, limit and cursor."""
+        ...
+
+    @required
+    @fallible
+    def aggregate(self, aggregate: Ref) -> ValueAnswer:
+        """Figures over rows, by group."""
+        ...
+
+    @required
+    @fallible
+    def write(self, write: Ref) -> ValueAnswer:
+        """Applies changes, every one or none."""
+        ...
+
+    @required
+    @fallible
+    def sql(self, sql: Ref) -> ValueAnswer:
+        """One read-only statement; only with the capability `sql`."""
+        ...
+
+    @required
+    @fallible
+    def revision(self) -> str:
+        """A text that moves when anything changed, by any writer."""
+        ...
+
+    @required
+    @fallible
+    def stats(self) -> ValueAnswer:
+        """How big the store is."""
+        ...
+
+    @required
+    @fallible
+    def compact(self) -> ValueAnswer:
+        """Makes the store smaller; only with the capability `compact`."""
+        ...
+
+    @required
+    @fallible
+    def release(self) -> None:
+        """Lets go of the connection or the files."""
+        ...
+
+
+class HistoryStore(KindProtocol, Protocol, kind="history_store", floor_hash=581775371):
+    """A history store provider: describes itself and its settings, and opens the store."""
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this store is, what settings it takes, and how Settings draws its form."""
+        ...
+
+    @required
+    @fallible
+    def open(self, request: Ref, reach: Lent[HostReach]) -> HistoryDb:
+        """Opens the store."""
+        ...
+
+
+class InstanceController(KindProtocol, Protocol, kind="instance_controller", floor_hash=3861910041):
+    """How the portal runs one person's host. One instance is one configuration of one provider.
+
+    Every method is required; a provider with nothing to answer says `UNSUPPORTED`. The portal calls a method for one person at a
+    time, with names its own sign-in checked, and ends a call that takes too long. Every slot takes `&self`.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What it is and does. The same on every call, and nothing is run."""
+        ...
+
+    @required
+    @fallible
+    def start(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
+        keeps the person's storage.
+        """
+        ...
+
+    @required
+    @fallible
+    def stop(self, request: Ref, reach: Lent[HostReach]) -> None:
+        """Ends the person's instance, and ends well when there is none. Never removes storage."""
+        ...
+
+    @required
+    @fallible
+    def status(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """The state of the person's instance."""
+        ...
+
+    @required
+    @fallible
+    def list(self, reach: Lent[HostReach]) -> ValueAnswer:
+        """Every instance the controller made, running or not."""
+        ...
+
+    @required
+    @fallible
+    def remove_storage(self, request: Ref, reach: Lent[HostReach]) -> None:
+        """Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
+        takes as done.
+        """
+        ...
+
+
+class ModelStore(KindProtocol, Protocol, kind="model_store", floor_hash=1917444576):
+    """The models of a Store type, and what the person does with each.
+
+    Every method is required and synchronous, and every object a method is handed is the provider's to destroy. A provider with no
+    settings refuses `keep`, and one with no speech service refuses `service`, `UNSUPPORTED` with
+    its reason; the host asks neither unless `describe` offers it.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this store is. The same answer on every call, with nothing run."""
+        ...
+
+    @required
+    @fallible
+    def list(self, query: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
+        """The rows now. Never changes anything; a program that cannot answer is a refusal with its own words, and a program the host
+        found no copy of is the list's `unavailable`.
+        """
+        ...
+
+    @required
+    @fallible
+    def act(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
+        """One action on one row, to its end: the provider runs its program through `spawner`, within the time its own action takes,
+        and ends it when it is over. A program's refusal is a refusal here, in the program's words.
+        """
+        ...
+
+    @required
+    @fallible
+    def keep(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
+        """Settles the settings of one row; the host keeps what it answers."""
+        ...
+
+    @required
+    @fallible
+    def service(self, query: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
+        """Where the service that runs the models is now, and which of them can transcribe."""
+        ...
+
+
+class RouteLease(KindProtocol, Protocol, kind="route_lease", floor_hash=586503406, is_object=True):
+    """A route in use. Destroying it ends it."""
+
+    @required
+    @fallible
+    def reach(self) -> ValueAnswer:
+        """How a connection of the host's own leaves."""
+        ...
+
+    @required
+    @fallible
+    def variables(self, request: Ref) -> ValueAnswer:
+        """Environment for a program that reaches `request.urls` on this lease, beyond what [`reach`](Self::reach) implies."""
+        ...
+
+    @required
+    @fallible
+    def trust(self) -> ValueAnswer:
+        """The authorities a program on this lease must trust, for a route that ends TLS."""
+        ...
+
+    @required
+    @fallible
+    def status(self) -> ValueAnswer:
+        """What the lease is doing, for a page."""
+        ...
+
+
+class NetworkRoute(KindProtocol, Protocol, kind="network_route", floor_hash=2708680487):
+    """One way for traffic to leave, as configured. An instance is one configuration of one provider; the provider's settings are its
+    schema.
+
+    A provider that runs a program or a listener starts it in [`open`](Self::open) and ends it when the lease is destroyed. A
+    refusal says what the person can act on (a variable that is not set, a file that cannot be read, a program that did not start)
+    in words that hold no password and no query.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What it is. Cheap, and the same on every call."""
+        ...
+
+    @required
+    @fallible
+    def check(self, request: Ref) -> ValueAnswer:
+        """Judges the settings with nothing started: a variable that is not set (`request.variables` lacks it), a file that is missing,
+        an address that does not parse.
+        """
+        ...
+
+    @required
+    @fallible
+    def open(self, request: Ref) -> RouteLease:
+        """A lease for `request.scope`, started when the host holds none that serves it."""
+        ...
+
+
+class Notifier(KindProtocol, Protocol, kind="notifier", floor_hash=1971194872):
+    """A place notices are sent to.
+
+    `describe` answers the same on every call with nothing run. `reply` and `withdraw` have defaults that say there is no answer and
+    nothing to take away.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this notifier is and the settings it takes."""
+        ...
+
+    @required
+    @fallible
+    def send(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """Delivers one notice. The host calls it on a thread of its own and does not retry a failure."""
+        ...
+
+    @fallible
+    def reply(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """The person's answer to a delivered notice, waiting at most `wait_ms`. The default: none."""
+        ...
+
+    @fallible
+    def withdraw(self, request: Ref, reach: Lent[HostReach]) -> None:
+        """Takes a delivered notice away, when it was answered somewhere else. The default: nothing."""
+        ...
+
+
+class PanelTab(KindProtocol, Protocol, kind="panel_tab", floor_hash=2822959130):
+    """A kind of tab.
+
+    `describe` answers the same on every call with nothing run. `tail` is asked only of a [`Shows::Log`] kind.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this kind of tab is."""
+        ...
+
+    @required
+    @fallible
+    def tail(self, request: Ref, reach: Lent[HostReach]) -> str:
+        """The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log."""
+        ...
+
+
+class ProfileItem(KindProtocol, Protocol, kind="profile_item", floor_hash=1221539257):
+    """One thing a profile may set.
+
+    `describe` answers the same on every call with nothing run. `apply` runs when a session starts, with the values the profile holds
+    for the item already read against its schema; it must change nothing outside the effect it answers with.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this item is and the form it asks for."""
+        ...
+
+    @required
+    @fallible
+    def apply(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """What the values do to a session."""
+        ...
+
+
 class LentHttp(KindProtocol, Protocol, kind="lent_http", floor_hash=525845123, is_object=True):
     """HTTP to the address of one account or server, made by the host: the credential applied, the person's network used, the answer
     size limited, redirects refused, and nothing outside the address reachable. A transport failure is an error; a status is an
@@ -1502,7 +1502,7 @@ class Sdk(KindProtocol, Protocol, kind="sdk", floor_hash=1637788789, is_object=T
         ...
 
 
-class SdkProvider(KindProtocol, Protocol, kind="sdk_provider", floor_hash=1944290915):
+class SdkProvider(KindProtocol, Protocol, kind="sdk_provider", floor_hash=2600850689):
     """A vendor's client for an account type."""
 
     @required
@@ -1513,12 +1513,12 @@ class SdkProvider(KindProtocol, Protocol, kind="sdk_provider", floor_hash=194429
 
     @required
     @fallible
-    def open(self, request: Ref, http: Taken[LentHttp]) -> Sdk:
+    def open(self, request: Ref, http: Taken[LentHttp], reach: Lent[HostReach]) -> Sdk:
         """Opens the client over `http`, which the provider owns from then on."""
         ...
 
 
-class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=1607817218):
+class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=1285414326):
     """A provider of secrets. One instance is one configuration of one provider. Every setting has a default, so a host can make an
     instance with none to describe the provider before anyone has set it up.
 
@@ -1543,42 +1543,42 @@ class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=
 
     @required
     @fallible
-    def names(self, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
+    def names(self, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
         """The names it holds, and nothing else. `UNSUPPORTED` when [`ProviderInfo::can_list`] is false."""
         ...
 
     @required
     @fallible
-    def get(self, request: Ref, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
+    def get(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
         """What it holds under `request`'s name: [`Held::none`] when nothing."""
         ...
 
     @required
     @fallible
-    def put(self, request: Ref, spawner: Taken[ProcessSpawner]) -> None:
+    def put(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> None:
         """Keeps a value, replacing one of that name. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false."""
         ...
 
     @required
     @fallible
-    def forget(self, request: Ref, spawner: Taken[ProcessSpawner]) -> None:
+    def forget(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> None:
         """Forgets what it keeps under the name; not having it is no error. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false."""
         ...
 
     @fallible
-    def lock(self, spawner: Taken[ProcessSpawner]) -> ValueAnswer:
+    def lock(self, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
         """Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`]."""
         ...
 
     @fallible
-    def unlock(self, request: Ref, spawner: Taken[ProcessSpawner]) -> None:
+    def unlock(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> None:
         """Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
         default: `UNSUPPORTED`.
         """
         ...
 
 
-class SettingsSection(KindProtocol, Protocol, kind="settings_section", floor_hash=3479933161):
+class SettingsSection(KindProtocol, Protocol, kind="settings_section", floor_hash=659108125):
     """A page of Settings, or a group on one.
 
     `describe` answers the same on every call with nothing run. `read` and `write` are asked only for a [`Stored::Provider`]
@@ -1593,13 +1593,13 @@ class SettingsSection(KindProtocol, Protocol, kind="settings_section", floor_has
 
     @required
     @fallible
-    def read(self) -> ValueAnswer:
+    def read(self, reach: Lent[HostReach]) -> ValueAnswer:
         """What the section holds now, as a JSON object keyed by the schema's member names. A sensitive member is left out."""
         ...
 
     @required
     @fallible
-    def write(self, values: Taken[Value]) -> None:
+    def write(self, values: Taken[Value], reach: Lent[HostReach]) -> None:
         """Keeps `values`, a JSON object keyed by the schema's member names that the host has already checked against the schema. A
         sensitive member the person left empty is absent, so what was kept stays.
         """
@@ -1640,7 +1640,7 @@ class SpeechSession(KindProtocol, Protocol, kind="speech_session", floor_hash=10
         ...
 
 
-class SpeechProvider(KindProtocol, Protocol, kind="speech_provider", floor_hash=3259429719):
+class SpeechProvider(KindProtocol, Protocol, kind="speech_provider", floor_hash=551605969):
     """A provider of speech to text. One instance is one configuration of one provider."""
 
     @required
@@ -1651,7 +1651,7 @@ class SpeechProvider(KindProtocol, Protocol, kind="speech_provider", floor_hash=
 
     @required
     @fallible
-    def open(self, request: Ref, spawner: Taken[ProcessSpawner]) -> SpeechSession:
+    def open(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> SpeechSession:
         """Starts a recording. Nothing is started for a recording it refuses: `UNSUPPORTED` (with the encodings it takes) for a
         format it does not read, `BAD_VALUE` for a setting that cannot be used. The provider may start a process or open a
         connection here, and its session ends them.
@@ -1693,7 +1693,7 @@ class SpeechUtterance(KindProtocol, Protocol, kind="speech_utterance", floor_has
         ...
 
 
-class SpeechOutput(KindProtocol, Protocol, kind="speech_output", floor_hash=2737329465):
+class SpeechOutput(KindProtocol, Protocol, kind="speech_output", floor_hash=1843154289):
     """A provider of text to speech. One instance is one configuration of one provider."""
 
     @required
@@ -1704,7 +1704,7 @@ class SpeechOutput(KindProtocol, Protocol, kind="speech_output", floor_hash=2737
 
     @required
     @fallible
-    def voices(self, query: Ref, spawner: Taken[ProcessSpawner], fetch: Taken[SourceFetch]) -> ValueAnswer:
+    def voices(self, query: Ref, spawner: Taken[ProcessSpawner], fetch: Taken[SourceFetch], reach: Lent[HostReach]) -> ValueAnswer:
         """The voices it has now, for `query`. A provider that learns them from a program or a server asks it here, so a listing
         may take time and fail with the reason.
 
@@ -1717,7 +1717,7 @@ class SpeechOutput(KindProtocol, Protocol, kind="speech_output", floor_hash=2737
 
     @required
     @fallible
-    def say(self, request: Ref, spawner: Taken[ProcessSpawner]) -> SpeechUtterance:
+    def say(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> SpeechUtterance:
         """Starts speaking `request`. Nothing is started for a request it refuses: `UNSUPPORTED` for a choice it does not have,
         `BAD_VALUE` for a setting or a text it cannot use. The provider may start a process or open a connection here, and the
         utterance ends them.
@@ -1804,7 +1804,7 @@ class InstallPrompter(KindProtocol, Protocol, kind="install_prompter", floor_has
         ...
 
 
-class ProgramStore(KindProtocol, Protocol, kind="program_store", floor_hash=3478619964):
+class ProgramStore(KindProtocol, Protocol, kind="program_store", floor_hash=1571346916):
     """Knows one program: where its copies are, what is newest, and how to install it into a folder the host owns.
 
     Every method is synchronous and required, and answers for the store as configured. Every object a method is handed is
@@ -1820,7 +1820,7 @@ class ProgramStore(KindProtocol, Protocol, kind="program_store", floor_hash=3478
 
     @required
     @fallible
-    def program(self, query: Ref, spawner: Taken[ProcessSpawner], tools: Taken[InstallTools]) -> ValueAnswer:
+    def program(self, query: Ref, spawner: Taken[ProcessSpawner], tools: Taken[InstallTools], reach: Lent[HostReach]) -> ValueAnswer:
         """The copies of the program it can find. With `probe` false it spawns nothing and answers from the managed copy and
         `tools.find` alone; with it true it may run each copy's version flag through `spawner`, within
         [`PROBE_TIMEOUT_MS`]. It opens no network connection.
@@ -1829,13 +1829,13 @@ class ProgramStore(KindProtocol, Protocol, kind="program_store", floor_hash=3478
 
     @required
     @fallible
-    def latest(self, query: Ref, tools: Taken[InstallTools]) -> ValueAnswer:
+    def latest(self, query: Ref, tools: Taken[InstallTools], reach: Lent[HostReach]) -> ValueAnswer:
         """The newest version on a channel, through `tools.fetch_text` only. A failure is `known: false` with the reason."""
         ...
 
     @required
     @fallible
-    def plan(self, request: Ref, tools: Taken[InstallTools]) -> ValueAnswer:
+    def plan(self, request: Ref, tools: Taken[InstallTools], reach: Lent[HostReach]) -> ValueAnswer:
         """What `apply` would do, before anything is written, with every change outside the host's folder. An update to the
         version already current is a plan with nothing in it, never a refusal. A version the publisher no longer serves is
         `GUATIAO_ERR_UNSUPPORTED` with the reason.
@@ -1844,7 +1844,7 @@ class ProgramStore(KindProtocol, Protocol, kind="program_store", floor_hash=3478
 
     @required
     @fallible
-    def apply(self, request: Ref, spawner: Taken[ProcessSpawner], tools: Taken[InstallTools], prompter: Taken[InstallPrompter]) -> ValueAnswer:
+    def apply(self, request: Ref, spawner: Taken[ProcessSpawner], tools: Taken[InstallTools], prompter: Taken[InstallPrompter], reach: Lent[HostReach]) -> ValueAnswer:
         """Carries out the plan the person confirmed in `request.staging` and nowhere else. `spawner`'s private directory is
         `request.staging`. It reads the version back by running the staged program, never from an installer's exit status. A
         fact the plan rests on that has moved is `GUATIAO_ERR_BAD_VALUE` with `plan changed`.
@@ -1866,7 +1866,7 @@ class StoreExtension(KindProtocol, Protocol, kind="store_extension", floor_hash=
         ...
 
 
-class TelemetryExporter(KindProtocol, Protocol, kind="telemetry_exporter", floor_hash=3167970647):
+class TelemetryExporter(KindProtocol, Protocol, kind="telemetry_exporter", floor_hash=74796075):
     """Somewhere signals are delivered. One instance is one configuration of one provider (a folder, an address and its headers).
 
     `describe` answers the same on every call with nothing run. `export` returns when the batch is delivered or fails with an
@@ -1882,13 +1882,13 @@ class TelemetryExporter(KindProtocol, Protocol, kind="telemetry_exporter", floor
 
     @required
     @fallible
-    def export(self, batch: Ref) -> None:
+    def export(self, batch: Ref, reach: Lent[HostReach]) -> None:
         """Delivers a batch."""
         ...
 
     @required
     @fallible
-    def flush(self) -> None:
+    def flush(self, reach: Lent[HostReach]) -> None:
         """Finishes what the exporter holds, when the host stops."""
         ...
 
@@ -1927,7 +1927,7 @@ class UsageReading(KindProtocol, Protocol, kind="usage_reading", floor_hash=2968
         ...
 
 
-class UsageReader(KindProtocol, Protocol, kind="usage_reader", floor_hash=1793635073):
+class UsageReader(KindProtocol, Protocol, kind="usage_reader", floor_hash=1669378871):
     """Reads an agent's own quota. A provider is the same on every call; what it keeps for one agent is in the reading it opens."""
 
     @required
@@ -1938,7 +1938,7 @@ class UsageReader(KindProtocol, Protocol, kind="usage_reader", floor_hash=179363
 
     @required
     @fallible
-    def open(self, members: Taken[ProcessMembers]) -> UsageReading:
+    def open(self, members: Taken[ProcessMembers], reach: Lent[HostReach]) -> UsageReading:
         """A reading of one agent's figures, for the connection or entry the host opens it for. `members` is the host's: the
         processes of an agent's tree.
         """
@@ -2072,4 +2072,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

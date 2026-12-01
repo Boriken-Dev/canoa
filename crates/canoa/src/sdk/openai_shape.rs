@@ -4,6 +4,7 @@
 //! A vendor whose service speaks this shape (OpenAI's own) builds [`OpenAiShaped`] with its own [`Dialect`] and model rule; the
 //! `server` provider builds it with the capabilities the person says the server has.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 
@@ -332,6 +333,7 @@ impl SdkProvider for Server {
         &self,
         request: OpenRequest,
         http: Object<dyn LentHttp>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn Sdk>, ProviderError> {
         let settings: ServerSettings = if request.settings.trim().is_empty() {
             ServerSettings::default()

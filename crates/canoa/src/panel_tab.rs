@@ -7,6 +7,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -179,7 +180,7 @@ pub trait PanelTab: Send + Sync {
     fn describe(&self) -> Result<TabInfo, ProviderError>;
 
     /// The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log.
-    fn tail(&self, request: TailRequest) -> Result<String, ProviderError>;
+    fn tail(&self, request: TailRequest, reach: &dyn HostReach) -> Result<String, ProviderError>;
 }
 
 #[cfg(test)]

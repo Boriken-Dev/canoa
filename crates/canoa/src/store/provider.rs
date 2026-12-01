@@ -41,6 +41,7 @@ macro_rules! store_provider {
                 query: $crate::store::ProgramQuery,
                 spawner: ::coqui_acp_api::guatiao::library::Object<dyn ::coqui_acp_api::ProcessSpawner>,
                 tools: ::coqui_acp_api::guatiao::library::Object<dyn $crate::store::InstallTools>,
+                _reach: &dyn $crate::reach::HostReach,
             ) -> Result<$crate::store::ProgramReport, ::coqui_acp_api::guatiao::library::ProviderError> {
                 self.engine.program(&query, &spawner, &tools)
             }
@@ -49,6 +50,7 @@ macro_rules! store_provider {
                 &self,
                 query: $crate::store::LatestQuery,
                 tools: ::coqui_acp_api::guatiao::library::Object<dyn $crate::store::InstallTools>,
+                _reach: &dyn $crate::reach::HostReach,
             ) -> Result<$crate::store::LatestReport, ::coqui_acp_api::guatiao::library::ProviderError> {
                 self.engine.latest(&query, &tools)
             }
@@ -57,6 +59,7 @@ macro_rules! store_provider {
                 &self,
                 request: $crate::store::PlanRequest,
                 tools: ::coqui_acp_api::guatiao::library::Object<dyn $crate::store::InstallTools>,
+                _reach: &dyn $crate::reach::HostReach,
             ) -> Result<$crate::store::InstallPlan, ::coqui_acp_api::guatiao::library::ProviderError> {
                 self.engine.plan(&request, &tools)
             }
@@ -67,6 +70,7 @@ macro_rules! store_provider {
                 spawner: ::coqui_acp_api::guatiao::library::Object<dyn ::coqui_acp_api::ProcessSpawner>,
                 tools: ::coqui_acp_api::guatiao::library::Object<dyn $crate::store::InstallTools>,
                 prompter: ::coqui_acp_api::guatiao::library::Object<dyn $crate::store::InstallPrompter>,
+                _reach: &dyn $crate::reach::HostReach,
             ) -> Result<$crate::store::ApplyOutcome, ::coqui_acp_api::guatiao::library::ProviderError> {
                 self.engine.apply(&request, &spawner, &tools, &prompter)
             }
@@ -108,6 +112,7 @@ macro_rules! catalog_source {
                 request: $crate::store::source::ReadRequest,
                 spawner: ::coqui_acp_api::guatiao::library::Object<dyn ::coqui_acp_api::ProcessSpawner>,
                 fetch: ::coqui_acp_api::guatiao::library::Object<dyn $crate::store::source::SourceFetch>,
+                _reach: &dyn $crate::reach::HostReach,
             ) -> Result<String, ::coqui_acp_api::guatiao::library::ProviderError> {
                 drop(spawner);
                 $read(&request, &fetch)

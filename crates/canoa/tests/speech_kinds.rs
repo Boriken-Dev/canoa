@@ -64,11 +64,12 @@ fn schema_of<T: Schema>() -> Json {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document = format!(
-        "{{\"kinds\":[{},{},{},{}]}}",
+        "{{\"kinds\":[{},{},{},{},{}]}}",
         SpeechProviderVtable::description(),
         SpeechSessionVtable::description(),
         ProcessSpawnerVtable::description(),
-        SpawnedProcessVtable::description()
+        SpawnedProcessVtable::description(),
+        canoa::reach::descriptions()
     );
     committed(
         "include/canoa.speech.kinds.json",
@@ -157,7 +158,7 @@ fn pcm_second() -> Vec<u8> {
 
 fn open_with(provider: &impl SpeechProvider, request: OpenRequest) -> Object<dyn SpeechSession> {
     provider
-        .open(request, spawner())
+        .open(request, spawner(), &canoa::reach::NoReach)
         .expect("the recording opens")
 }
 
@@ -171,7 +172,7 @@ fn a_provider_refuses_a_format_it_does_not_read_and_says_which_it_does() {
     let endpoint = EndpointSpeech::from(EndpointSettings::new("http://127.0.0.1:1/"));
     assert_eq!(
         endpoint
-            .open(request, spawner())
+            .open(request, spawner(), &canoa::reach::NoReach)
             .err()
             .expect("refused")
             .status,

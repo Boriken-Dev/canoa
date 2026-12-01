@@ -463,6 +463,154 @@ pub trait ReachExchange: Send + Sync {
     fn cancel(&self) -> Result<(), ProviderError>;
 }
 
+/// The descriptions of `host_reach` and of the kinds it hands out, as the JSON of a kinds document lists them: the document of
+/// every kind whose slots are lent a reach carries them beside its own, so a binding that loads it knows what the reach is.
+#[must_use]
+pub fn descriptions() -> String {
+    [
+        HostReachVtable::description(),
+        ReachExchangeVtable::description(),
+        crate::environment::exec::ProcessVtable::description(),
+        crate::environment::files::FileVtable::description(),
+        crate::environment::terminal::TerminalVtable::description(),
+    ]
+    .join(",")
+}
+
+/// A reach that reaches nothing: its scope is the host's, it names no place, and every call that would leave answers
+/// `unsupported`. It is what a check or a test hands a provider whose work does not leave, and what a caller with no host
+/// behind it (a library's own tests) lends in place of the host's.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoReach;
+
+fn nothing<T>() -> Result<T, ProviderError> {
+    Err(crate::status::unsupported("this call reaches nothing"))
+}
+
+impl HostReach for NoReach {
+    fn scope(&self) -> Result<ReachScope, ProviderError> {
+        Ok(ReachScope::new("host", None, HERE, "no route"))
+    }
+
+    fn places(&self) -> Result<Vec<PlaceInfo>, ProviderError> {
+        Ok(Vec::new())
+    }
+
+    fn spawn(&self, _place: &str, _start: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
+        nothing()
+    }
+
+    fn open_terminal(
+        &self,
+        _place: &str,
+        _request: TerminalOpen,
+    ) -> Result<Object<dyn Terminal>, ProviderError> {
+        nothing()
+    }
+
+    fn stat(&self, _place: &str, _path: &str, _follow: bool) -> Result<FileStat, ProviderError> {
+        nothing()
+    }
+
+    fn list(
+        &self,
+        _place: &str,
+        _path: &str,
+        _after: &str,
+        _max: u32,
+    ) -> Result<Listing, ProviderError> {
+        nothing()
+    }
+
+    fn read_file(
+        &self,
+        _place: &str,
+        _path: &str,
+        _max_bytes: u64,
+    ) -> Result<Bytes, ProviderError> {
+        nothing()
+    }
+
+    fn write_file(
+        &self,
+        _place: &str,
+        _path: &str,
+        _data: &[u8],
+        _options: WriteModel,
+    ) -> Result<(), ProviderError> {
+        nothing()
+    }
+
+    fn open_file(
+        &self,
+        _place: &str,
+        _path: &str,
+        _options: OpenModel,
+    ) -> Result<Object<dyn File>, ProviderError> {
+        nothing()
+    }
+
+    fn create_dir(
+        &self,
+        _place: &str,
+        _path: &str,
+        _parents: bool,
+        _mode: Option<u32>,
+    ) -> Result<(), ProviderError> {
+        nothing()
+    }
+
+    fn remove(&self, _place: &str, _path: &str, _recursive: bool) -> Result<(), ProviderError> {
+        nothing()
+    }
+
+    fn rename(
+        &self,
+        _place: &str,
+        _from_path: &str,
+        _to_path: &str,
+        _overwrite: bool,
+    ) -> Result<(), ProviderError> {
+        nothing()
+    }
+
+    fn read_link(&self, _place: &str, _path: &str) -> Result<String, ProviderError> {
+        nothing()
+    }
+
+    fn symlink(
+        &self,
+        _place: &str,
+        _target: &str,
+        _link: &str,
+        _to_directory: bool,
+    ) -> Result<(), ProviderError> {
+        nothing()
+    }
+
+    fn set_times(
+        &self,
+        _place: &str,
+        _path: &str,
+        _accessed: Option<TimeModel>,
+        _modified: Option<TimeModel>,
+    ) -> Result<(), ProviderError> {
+        nothing()
+    }
+
+    fn set_mode(&self, _place: &str, _path: &str, _mode: u32) -> Result<(), ProviderError> {
+        nothing()
+    }
+
+    fn fetch(&self, _request: HttpRequest) -> Result<HttpReply, ProviderError> {
+        nothing()
+    }
+
+    fn begin(&self, _request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
+        nothing()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

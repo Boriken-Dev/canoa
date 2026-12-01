@@ -14,6 +14,7 @@
 //!
 //! The audio is borrowed for the one call that carries it: a provider that keeps it copies it, once, itself.
 
+use crate::reach::HostReach;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -249,6 +250,7 @@ pub trait SpeechProvider: Send + Sync {
         &self,
         request: OpenRequest,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechSession>, ProviderError>;
 }
 

@@ -8,6 +8,7 @@
 //! The models are plain data, the same in every language. What a host sends refuses a key it does not declare, so a field
 //! a newer host adds is never dropped silently by an older provider; what a provider answers is read leniently.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -308,6 +309,7 @@ pub trait SpeechOutput: Send + Sync {
         query: VoiceQuery,
         spawner: Object<dyn ProcessSpawner>,
         fetch: Object<dyn SourceFetch>,
+        reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError>;
 
     /// Starts speaking `request`. Nothing is started for a request it refuses: `UNSUPPORTED` for a choice it does not have,
@@ -319,6 +321,7 @@ pub trait SpeechOutput: Send + Sync {
         &self,
         request: SayRequest,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechUtterance>, ProviderError>;
 }
 

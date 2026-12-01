@@ -10,6 +10,7 @@
 //! The models are plain data, the same in every language. What a host sends refuses a key it does not declare, so a
 //! field a newer host adds is never dropped silently by an older store; what a store answers is read leniently.
 
+use crate::reach::HostReach;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -665,6 +666,7 @@ pub trait ProgramStore: Send + Sync {
         query: ProgramQuery,
         spawner: Object<dyn ProcessSpawner>,
         tools: Object<dyn InstallTools>,
+        reach: &dyn HostReach,
     ) -> Result<ProgramReport, ProviderError>;
 
     /// The newest version on a channel, through `tools.fetch_text` only. A failure is `known: false` with the reason.
@@ -672,6 +674,7 @@ pub trait ProgramStore: Send + Sync {
         &self,
         query: LatestQuery,
         tools: Object<dyn InstallTools>,
+        reach: &dyn HostReach,
     ) -> Result<LatestReport, ProviderError>;
 
     /// What `apply` would do, before anything is written, with every change outside the host's folder. An update to the
@@ -681,6 +684,7 @@ pub trait ProgramStore: Send + Sync {
         &self,
         request: PlanRequest,
         tools: Object<dyn InstallTools>,
+        reach: &dyn HostReach,
     ) -> Result<InstallPlan, ProviderError>;
 
     /// Carries out the plan the person confirmed in `request.staging` and nowhere else. `spawner`'s private directory is
@@ -696,6 +700,7 @@ pub trait ProgramStore: Send + Sync {
         spawner: Object<dyn ProcessSpawner>,
         tools: Object<dyn InstallTools>,
         prompter: Object<dyn InstallPrompter>,
+        reach: &dyn HostReach,
     ) -> Result<ApplyOutcome, ProviderError>;
 }
 

@@ -13,6 +13,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -831,16 +832,28 @@ pub trait ContentSourceProvider: Send + Sync {
     fn describe(&self) -> Result<ContentInfo, ProviderError>;
 
     /// What is at the URI. `GUATIAO_ERR_UNSUPPORTED` for a scheme that cannot say without reading.
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError>;
+    fn stat(&self, target: Target, reach: &dyn HostReach) -> Result<StatAnswer, ProviderError>;
 
     /// What is under the URI, one page. `GUATIAO_ERR_UNSUPPORTED` for a scheme that lists nothing.
-    fn list(&self, request: ListRequest) -> Result<ListAnswer, ProviderError>;
+    fn list(
+        &self,
+        request: ListRequest,
+        reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError>;
 
     /// The content of the file at the URI.
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError>;
+    fn open(
+        &self,
+        request: OpenRequest,
+        reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError>;
 
     /// The same place with its revision fixed. `GUATIAO_ERR_UNSUPPORTED` for a scheme with no revisions.
-    fn resolve(&self, target: Target) -> Result<ResolveAnswer, ProviderError>;
+    fn resolve(
+        &self,
+        target: Target,
+        reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError>;
 }
 
 /// What the host lends a [`CatalogGeneratorProvider`] to read with: any registered scheme, through the same registry, route and
@@ -1057,6 +1070,7 @@ pub trait CatalogGeneratorProvider: Send + Sync {
         request: GenerateRequest,
         spawner: Object<dyn ProcessSpawner>,
         host: Object<dyn ContentHost>,
+        reach: &dyn HostReach,
     ) -> Result<String, ProviderError>;
 }
 
@@ -1091,6 +1105,7 @@ macro_rules! catalog_generator {
                 request: $crate::content::GenerateRequest,
                 spawner: ::coqui_acp_api::guatiao::library::Object<dyn ::coqui_acp_api::ProcessSpawner>,
                 host: ::coqui_acp_api::guatiao::library::Object<dyn $crate::content::ContentHost>,
+                _reach: &dyn $crate::reach::HostReach,
             ) -> Result<String, ::coqui_acp_api::guatiao::library::ProviderError> {
                 drop(spawner);
                 let source = request.source.as_deref().ok_or_else(|| $crate::status::bad_value(

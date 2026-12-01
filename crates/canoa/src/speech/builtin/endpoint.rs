@@ -10,6 +10,7 @@
 //! The endpoint takes the recording whole, so audio is kept until the person stops, up to the setting's `max_seconds`. It is
 //! kept once, as it arrives, and the request reads it where it is.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -135,6 +136,7 @@ impl SpeechProvider for EndpointSpeech {
         &self,
         request: OpenRequest,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechSession>, ProviderError> {
         if request.format.encoding != PCM_S16LE {
             return Err(unsupported_format(&request.format, &[PCM_S16LE]));

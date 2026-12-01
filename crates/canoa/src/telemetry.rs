@@ -12,6 +12,7 @@
 //! A provider that cannot deliver says why with [`ExporterError`]: `Unavailable` and `Auth` make the host keep the batch and try
 //! again later, `Bad` and `Rejected` make it drop the batch and count it.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -332,10 +333,10 @@ pub trait TelemetryExporter: Send + Sync {
     fn describe(&self) -> Result<ExporterInfo, ProviderError>;
 
     /// Delivers a batch.
-    fn export(&self, batch: Batch) -> Result<(), ProviderError>;
+    fn export(&self, batch: Batch, reach: &dyn HostReach) -> Result<(), ProviderError>;
 
     /// Finishes what the exporter holds, when the host stops.
-    fn flush(&self) -> Result<(), ProviderError>;
+    fn flush(&self, reach: &dyn HostReach) -> Result<(), ProviderError>;
 }
 
 /// Why a batch was not delivered. `why` is one line with no secret and never the destination's own words.

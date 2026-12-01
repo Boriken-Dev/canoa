@@ -531,7 +531,7 @@ const described = kindsOf({
     },
     {
       "name": "approver",
-      "floor_hash": 3596803942,
+      "floor_hash": 1719763204,
       "object": false,
       "slots": [
         {
@@ -552,6 +552,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -567,6 +573,12 @@ const described = kindsOf({
               "name": "wait",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -582,14 +594,721 @@ const described = kindsOf({
               "name": "ticket",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         }
       ]
     },
     {
+      "name": "host_reach",
+      "floor_hash": 4126113110,
+      "object": true,
+      "slots": [
+        {
+          "name": "scope",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "places",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "spawn",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "start",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_exec_process"
+          }
+        },
+        {
+          "name": "open_terminal",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_terminal_session"
+          }
+        },
+        {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "follow",
+              "type": "bool"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "list",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "after",
+              "type": "str"
+            },
+            {
+              "name": "max",
+              "type": "u32"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "read_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "write_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            },
+            {
+              "name": "options",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ]
+        },
+        {
+          "name": "open_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "options",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_file"
+          }
+        },
+        {
+          "name": "create_dir",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "parents",
+              "type": "bool"
+            },
+            {
+              "name": "mode",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "recursive",
+              "type": "bool"
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "from_path",
+              "type": "str"
+            },
+            {
+              "name": "to_path",
+              "type": "str"
+            },
+            {
+              "name": "overwrite",
+              "type": "bool"
+            }
+          ]
+        },
+        {
+          "name": "read_link",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "symlink",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "target",
+              "type": "str"
+            },
+            {
+              "name": "link",
+              "type": "str"
+            },
+            {
+              "name": "to_directory",
+              "type": "bool"
+            }
+          ]
+        },
+        {
+          "name": "set_times",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "accessed",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "modified",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ]
+        },
+        {
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ]
+        },
+        {
+          "name": "fetch",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "begin",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "reach_exchange"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reach_exchange",
+      "floor_hash": 3310920596,
+      "object": true,
+      "slots": [
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "finish",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "cancel",
+          "required": true,
+          "fallible": true,
+          "args": []
+        }
+      ]
+    },
+    {
+      "name": "host_exec_process",
+      "floor_hash": 3762830037,
+      "object": true,
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "stream",
+              "type": "u8"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "close_input",
+          "required": true,
+          "fallible": true,
+          "args": []
+        },
+        {
+          "name": "wait",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "kill",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        }
+      ]
+    },
+    {
+      "name": "host_file",
+      "floor_hash": 316669372,
+      "object": true,
+      "slots": [
+        {
+          "name": "read_at",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "write_at",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "set_len",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "len",
+              "type": "u64"
+            }
+          ]
+        },
+        {
+          "name": "sync",
+          "required": true,
+          "fallible": true,
+          "args": []
+        },
+        {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "set_modified",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "time",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ]
+        },
+        {
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "host_terminal_session",
+      "floor_hash": 1879845119,
+      "object": true,
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        },
+        {
+          "name": "kill",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "exit",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "resize",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "cols",
+              "type": "u16"
+            },
+            {
+              "name": "rows",
+              "type": "u16"
+            }
+          ]
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        }
+      ]
+    },
+    {
       "name": "catalog_generator",
-      "floor_hash": 1677861760,
+      "floor_hash": 1697342582,
       "object": false,
       "slots": [
         {
@@ -622,6 +1341,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "content_host",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -632,7 +1357,7 @@ const described = kindsOf({
     },
     {
       "name": "catalog_source",
-      "floor_hash": 11332496,
+      "floor_hash": 350991238,
       "object": false,
       "slots": [
         {
@@ -665,6 +1390,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "source_fetch",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -718,7 +1449,7 @@ const described = kindsOf({
     },
     {
       "name": "config_store",
-      "floor_hash": 724946182,
+      "floor_hash": 210951076,
       "object": false,
       "slots": [
         {
@@ -734,7 +1465,14 @@ const described = kindsOf({
           "name": "read",
           "required": true,
           "fallible": true,
-          "args": [],
+          "args": [
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
           "answer": {
             "type": "value"
           }
@@ -748,6 +1486,12 @@ const described = kindsOf({
               "name": "key",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -763,6 +1507,12 @@ const described = kindsOf({
               "name": "changes",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -773,7 +1523,14 @@ const described = kindsOf({
           "name": "revision",
           "required": true,
           "fallible": true,
-          "args": [],
+          "args": [
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
           "answer": {
             "type": "text"
           }
@@ -782,7 +1539,7 @@ const described = kindsOf({
     },
     {
       "name": "content_source",
-      "floor_hash": 3712946889,
+      "floor_hash": 2136204893,
       "object": false,
       "slots": [
         {
@@ -803,6 +1560,12 @@ const described = kindsOf({
               "name": "target",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -818,6 +1581,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -833,6 +1602,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -848,6 +1623,12 @@ const described = kindsOf({
               "name": "target",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1005,7 +1786,7 @@ const described = kindsOf({
     },
     {
       "name": "file_viewer",
-      "floor_hash": 464295908,
+      "floor_hash": 3373324706,
       "object": false,
       "slots": [
         {
@@ -1026,6 +1807,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1036,7 +1823,7 @@ const described = kindsOf({
     },
     {
       "name": "model_gateway",
-      "floor_hash": 1955023755,
+      "floor_hash": 36932065,
       "object": false,
       "slots": [
         {
@@ -1063,6 +1850,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1108,7 +1901,7 @@ const described = kindsOf({
     },
     {
       "name": "history_store",
-      "floor_hash": 3516192341,
+      "floor_hash": 581775371,
       "object": false,
       "slots": [
         {
@@ -1129,6 +1922,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1276,7 +2075,7 @@ const described = kindsOf({
     },
     {
       "name": "instance_controller",
-      "floor_hash": 1029179865,
+      "floor_hash": 3861910041,
       "object": false,
       "slots": [
         {
@@ -1297,6 +2096,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1312,6 +2117,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         },
@@ -1324,6 +2135,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1334,7 +2151,14 @@ const described = kindsOf({
           "name": "list",
           "required": true,
           "fallible": true,
-          "args": [],
+          "args": [
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
           "answer": {
             "type": "value"
           }
@@ -1348,6 +2172,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         }
@@ -1355,7 +2185,7 @@ const described = kindsOf({
     },
     {
       "name": "model_store",
-      "floor_hash": 2161844408,
+      "floor_hash": 1917444576,
       "object": false,
       "slots": [
         {
@@ -1382,6 +2212,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1403,6 +2239,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1424,6 +2266,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1445,6 +2293,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1551,7 +2405,7 @@ const described = kindsOf({
     },
     {
       "name": "notifier",
-      "floor_hash": 3855728562,
+      "floor_hash": 1971194872,
       "object": false,
       "slots": [
         {
@@ -1572,6 +2426,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1587,6 +2447,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1602,6 +2468,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         }
@@ -1609,7 +2481,7 @@ const described = kindsOf({
     },
     {
       "name": "panel_tab",
-      "floor_hash": 1639328444,
+      "floor_hash": 2822959130,
       "object": false,
       "slots": [
         {
@@ -1630,6 +2502,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1640,7 +2518,7 @@ const described = kindsOf({
     },
     {
       "name": "profile_item",
-      "floor_hash": 2386280575,
+      "floor_hash": 1221539257,
       "object": false,
       "slots": [
         {
@@ -1661,6 +2539,12 @@ const described = kindsOf({
               "name": "request",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1671,7 +2555,7 @@ const described = kindsOf({
     },
     {
       "name": "sdk_provider",
-      "floor_hash": 1944290915,
+      "floor_hash": 2600850689,
       "object": false,
       "slots": [
         {
@@ -1698,6 +2582,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "lent_http",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1792,7 +2682,7 @@ const described = kindsOf({
     },
     {
       "name": "secret_provider",
-      "floor_hash": 1607817218,
+      "floor_hash": 1285414326,
       "object": false,
       "slots": [
         {
@@ -1814,6 +2704,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1835,6 +2731,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1856,6 +2758,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         },
@@ -1874,6 +2782,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         },
@@ -1887,6 +2801,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -1908,6 +2828,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         }
@@ -1915,7 +2841,7 @@ const described = kindsOf({
     },
     {
       "name": "settings_section",
-      "floor_hash": 3479933161,
+      "floor_hash": 659108125,
       "object": false,
       "slots": [
         {
@@ -1931,7 +2857,14 @@ const described = kindsOf({
           "name": "read",
           "required": true,
           "fallible": true,
-          "args": [],
+          "args": [
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
           "answer": {
             "type": "value"
           }
@@ -1945,6 +2878,12 @@ const described = kindsOf({
               "name": "values",
               "type": "value",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         }
@@ -1952,7 +2891,7 @@ const described = kindsOf({
     },
     {
       "name": "speech_provider",
-      "floor_hash": 3259429719,
+      "floor_hash": 551605969,
       "object": false,
       "slots": [
         {
@@ -1979,6 +2918,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2026,7 +2971,7 @@ const described = kindsOf({
     },
     {
       "name": "speech_output",
-      "floor_hash": 2737329465,
+      "floor_hash": 1843154289,
       "object": false,
       "slots": [
         {
@@ -2059,6 +3004,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "source_fetch",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2080,6 +3031,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2131,7 +3088,7 @@ const described = kindsOf({
     },
     {
       "name": "program_store",
-      "floor_hash": 3478619964,
+      "floor_hash": 1571346916,
       "object": false,
       "slots": [
         {
@@ -2164,6 +3121,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "install_tools",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2185,6 +3148,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "install_tools",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2206,6 +3175,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "install_tools",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2239,6 +3214,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "install_prompter",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2398,7 +3379,7 @@ const described = kindsOf({
     },
     {
       "name": "telemetry_exporter",
-      "floor_hash": 3167970647,
+      "floor_hash": 74796075,
       "object": false,
       "slots": [
         {
@@ -2419,6 +3400,12 @@ const described = kindsOf({
               "name": "batch",
               "type": "value",
               "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ]
         },
@@ -2426,13 +3413,20 @@ const described = kindsOf({
           "name": "flush",
           "required": true,
           "fallible": true,
-          "args": []
+          "args": [
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ]
         }
       ]
     },
     {
       "name": "usage_reader",
-      "floor_hash": 1793635073,
+      "floor_hash": 1669378871,
       "object": false,
       "slots": [
         {
@@ -2454,6 +3448,12 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_members",
               "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
           "answer": {
@@ -2847,6 +3847,32 @@ export const AccountSpeechOutput = described["account_speech_output"];
  * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
  */
 export const Approver = described["approver"];
+
+/**
+ * What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
+ * with the call, and a process or terminal still running then is killed with its tree.
+ *
+ * A `place` is `""` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not
+ * configured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its
+ * detail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host
+ * adds no limit on what the person's account reaches there.
+ */
+export const HostReach = described["host_reach"];
+
+/** One HTTP request in flight, from [`HostReach::begin`]. */
+export const ReachExchange = described["reach_exchange"];
+
+/**
+ * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
+ * exit from threads of its own.
+ */
+export const HostExecProcess = described["host_exec_process"];
+
+/** An open file. Reads and writes carry their offset, so one handle serves threads that read different places. */
+export const HostFile = described["host_file"];
+
+/** One open terminal. Every method takes `&self`: the host reads on one thread and writes on another. */
+export const HostTerminalSession = described["host_terminal_session"];
 
 /**
  * Where a catalog's text is made from what a content source holds.

@@ -14,6 +14,7 @@
 //! The text of a request is the agent's: the host strips control characters and cuts what it shows ([`Request::clean`]) before any
 //! approver sees it. The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -381,15 +382,15 @@ pub trait Approver: Send + Sync {
     fn describe(&self) -> Result<ApproverInfo, ProviderError>;
 
     /// Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain.
-    fn ask(&self, request: Request) -> Result<Answer, ProviderError>;
+    fn ask(&self, request: Request, reach: &dyn HostReach) -> Result<Answer, ProviderError>;
 
     /// Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
     /// is gone. An instant approver answers an abstain.
-    fn wait(&self, wait: Ticket) -> Result<Answer, ProviderError>;
+    fn wait(&self, wait: Ticket, reach: &dyn HostReach) -> Result<Answer, ProviderError>;
 
     /// Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
     /// error.
-    fn withdraw(&self, ticket: Ticket) -> Result<(), ProviderError>;
+    fn withdraw(&self, ticket: Ticket, reach: &dyn HostReach) -> Result<(), ProviderError>;
 }
 
 #[cfg(test)]

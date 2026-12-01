@@ -8,6 +8,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -210,6 +211,7 @@ pub trait UsageReader: Send + Sync {
     fn open(
         &self,
         members: Object<dyn ProcessMembers>,
+        reach: &dyn HostReach,
     ) -> Result<Object<dyn UsageReading>, ProviderError>;
 }
 

@@ -10,6 +10,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -196,7 +197,7 @@ pub trait FileViewer: Send + Sync {
 
     /// The file drawn: for [`Shows::Surface`] a JSON array of A2UI messages that creates a surface with a `root` component, for
     /// [`Shows::Page`] an HTML document. At most [`MAX_RENDER_BYTES`] bytes.
-    fn render(&self, request: ViewRequest) -> Result<String, ProviderError>;
+    fn render(&self, request: ViewRequest, reach: &dyn HostReach) -> Result<String, ProviderError>;
 }
 
 /// The policy the host puts on a page before it gives it out: the page draws from itself (inline styles and scripts, pictures and

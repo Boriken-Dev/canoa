@@ -18,6 +18,7 @@
 //!
 //! The models are plain data, the same in every language; [`ServiceHost`] is for a provider in the host's own process.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -443,16 +444,31 @@ pub trait SessionService: Send + Sync {
 
     /// Whether the sessions of a connection that may have it are given the service now: a service with nothing to read has
     /// nothing to give.
-    fn offered(&self, context: Context) -> Result<bool, ProviderError>;
+    fn offered(&self, context: Context, reach: &dyn HostReach) -> Result<bool, ProviderError>;
 
     /// Runs a tool, or says what the person must allow first.
-    fn call(&self, context: Context, call: ToolCall) -> Result<Outcome, ProviderError>;
+    fn call(
+        &self,
+        context: Context,
+        call: ToolCall,
+        reach: &dyn HostReach,
+    ) -> Result<Outcome, ProviderError>;
 
     /// Goes on with a tool the person was asked about.
-    fn resume(&self, context: Context, resume: Resume) -> Result<Outcome, ProviderError>;
+    fn resume(
+        &self,
+        context: Context,
+        resume: Resume,
+        reach: &dyn HostReach,
+    ) -> Result<Outcome, ProviderError>;
 
     /// Answers one control method of the service's namespace.
-    fn control(&self, context: Context, call: ControlCall) -> Result<ControlReply, ProviderError>;
+    fn control(
+        &self,
+        context: Context,
+        call: ControlCall,
+        reach: &dyn HostReach,
+    ) -> Result<ControlReply, ProviderError>;
 }
 
 /// What a provider in the host's process reaches of its host: the host's own files, secrets and providers.
@@ -508,6 +524,13 @@ pub trait ServiceHost: Send + Sync {
     /// loads providers of a kind itself leaves it out, and the library's other providers stay. None is off unless the host says so.
     fn is_off(&self, _kind: &str, _id: &str) -> bool {
         false
+    }
+
+    /// A reach of the host's own scope (`host`), for the calls a service makes of the providers it loads itself (the mail service's
+    /// backends), which are lent one as every provider is. The default reaches nothing ([`NoReach`](crate::reach::NoReach)); the
+    /// host answers its own.
+    fn reach(&self) -> alloc::boxed::Box<dyn HostReach> {
+        alloc::boxed::Box::new(crate::reach::NoReach)
     }
 
     /// A new id for a secret: a random UUID in lower-case hex.

@@ -19,6 +19,7 @@ pub mod rows;
 pub mod schema;
 pub mod sql;
 
+use crate::reach::HostReach;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString as _};
@@ -1018,7 +1019,11 @@ pub trait HistoryStore: Send + Sync {
     fn describe(&self) -> Result<StoreInfo, ProviderError>;
 
     /// Opens the store.
-    fn open(&self, request: OpenRequest) -> Result<Object<dyn HistoryDb>, ProviderError>;
+    fn open(
+        &self,
+        request: OpenRequest,
+        reach: &dyn HostReach,
+    ) -> Result<Object<dyn HistoryDb>, ProviderError>;
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ fn the_memory_store_is_opened_through_its_provider() {
     let info = provider.describe().expect("described");
     assert_eq!(info.problem(), None);
     let db = provider
-        .open(OpenRequest::new("{}", "unused"))
+        .open(OpenRequest::new("{}", "unused"), &canoa::reach::NoReach)
         .expect("opened");
     contract::run(&*db);
 }

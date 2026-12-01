@@ -8,6 +8,7 @@
 //! The lists of models, voices and styles are what the settings say: a library that knows a service's own lists builds this
 //! provider over them. The text, and the key when one is set, go to the address and nowhere else.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -216,6 +217,7 @@ impl SpeechOutput for EndpointSay {
         query: VoiceQuery,
         _spawner: Object<dyn ProcessSpawner>,
         _fetch: Object<dyn SourceFetch>,
+        _reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError> {
         Ok(VoiceList::new(self.settings.voice_list()).speaking(query.language.as_deref()))
     }
@@ -224,6 +226,7 @@ impl SpeechOutput for EndpointSay {
         &self,
         request: SayRequest,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechUtterance>, ProviderError> {
         let settings = &self.settings;
         if settings.url.trim().is_empty() {

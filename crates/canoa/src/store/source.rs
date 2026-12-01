@@ -11,6 +11,7 @@
 //! The models are plain data, the same in every language.
 
 use crate::brand::CONFIG_FILE;
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -231,5 +232,6 @@ pub trait CatalogSourceProvider: Send + Sync {
         request: ReadRequest,
         spawner: Object<dyn ProcessSpawner>,
         fetch: Object<dyn SourceFetch>,
+        reach: &dyn HostReach,
     ) -> Result<String, ProviderError>;
 }

@@ -25,14 +25,17 @@ pub fn check(controller: &dyn InstanceController, slot: u32, uid: u32) {
     // Nothing there yet: absent, and not in the list.
     assert_eq!(
         controller
-            .status(StatusOf::of(&key, "contractperson", slot))
+            .status(
+                StatusOf::of(&key, "contractperson", slot),
+                &crate::reach::NoReach
+            )
             .expect("status")
             .state,
         State::Absent
     );
     assert!(
         !controller
-            .list()
+            .list(&crate::reach::NoReach)
             .expect("list")
             .iter()
             .any(|listed| listed.person_key == key)
@@ -45,22 +48,30 @@ pub fn check(controller: &dyn InstanceController, slot: u32, uid: u32) {
     if !info.links.contains(&super::LinkKind::Socket) {
         start.secret = Some(super::LinkSecret::new("ab".repeat(32)));
     }
-    let started = controller.start(start.clone()).expect("start");
+    let started = controller
+        .start(start.clone(), &crate::reach::NoReach)
+        .expect("start");
     assert!(matches!(
         started.link,
         Link::Socket { .. } | Link::Tcp { .. }
     ));
     assert_eq!(
-        controller.start(start).expect("a second start").link,
+        controller
+            .start(start, &crate::reach::NoReach)
+            .expect("a second start")
+            .link,
         started.link,
         "a start of a running instance leaves it where it is"
     );
     let status = controller
-        .status(StatusOf::of(&key, "contractperson", slot))
+        .status(
+            StatusOf::of(&key, "contractperson", slot),
+            &crate::reach::NoReach,
+        )
         .expect("status");
     assert_eq!(status.state, State::Running);
     assert_eq!(status.link, Some(started.link));
-    let listed = controller.list().expect("list");
+    let listed = controller.list(&crate::reach::NoReach).expect("list");
     let mine = listed
         .iter()
         .find(|listed| listed.person_key == key)
@@ -73,32 +84,50 @@ pub fn check(controller: &dyn InstanceController, slot: u32, uid: u32) {
     // Storage is not removed under a running instance.
     assert!(
         controller
-            .remove_storage(RemoveStorage::of(&key, "contractperson", slot))
+            .remove_storage(
+                RemoveStorage::of(&key, "contractperson", slot),
+                &crate::reach::NoReach
+            )
             .is_err(),
         "storage under a running instance is refused"
     );
 
     // A stop ends well, twice, and leaves persistent storage until it is removed.
     controller
-        .stop(Stop::of(&key, "contractperson", slot))
+        .stop(
+            Stop::of(&key, "contractperson", slot),
+            &crate::reach::NoReach,
+        )
         .expect("stop");
     controller
-        .stop(Stop::of(&key, "contractperson", slot))
+        .stop(
+            Stop::of(&key, "contractperson", slot),
+            &crate::reach::NoReach,
+        )
         .expect("a stop of nothing");
     assert_eq!(
         controller
-            .status(StatusOf::of(&key, "contractperson", slot))
+            .status(
+                StatusOf::of(&key, "contractperson", slot),
+                &crate::reach::NoReach
+            )
             .expect("status")
             .state,
         State::Absent
     );
     if mode == Storage::Persistent {
         controller
-            .remove_storage(RemoveStorage::of(&key, "contractperson", slot))
+            .remove_storage(
+                RemoveStorage::of(&key, "contractperson", slot),
+                &crate::reach::NoReach,
+            )
             .expect("the storage goes once nothing runs on it");
         assert!(
             controller
-                .remove_storage(RemoveStorage::of(&key, "contractperson", slot))
+                .remove_storage(
+                    RemoveStorage::of(&key, "contractperson", slot),
+                    &crate::reach::NoReach
+                )
                 .is_err(),
             "nothing left to remove says so"
         );

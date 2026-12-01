@@ -13,6 +13,7 @@ pub mod contract;
 mod openai_shape;
 pub mod testing;
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -597,6 +598,7 @@ pub trait SdkProvider: Send + Sync {
         &self,
         request: OpenRequest,
         http: Object<dyn LentHttp>,
+        reach: &dyn HostReach,
     ) -> Result<Object<dyn Sdk>, ProviderError>;
 }
 

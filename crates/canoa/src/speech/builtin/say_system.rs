@@ -8,6 +8,7 @@
 //!
 //! The text stays on the computer: nothing here makes a network call. A system whose voices are online ones says so itself.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -181,6 +182,7 @@ impl SpeechOutput for SystemSpeech {
         query: VoiceQuery,
         spawner: Object<dyn ProcessSpawner>,
         _fetch: Object<dyn SourceFetch>,
+        _reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError> {
         let family = Self::family(&spawner)?;
         let program = self.program(family);
@@ -207,6 +209,7 @@ impl SpeechOutput for SystemSpeech {
         &self,
         request: SayRequest,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechUtterance>, ProviderError> {
         let family = Self::family(&spawner)?;
         let text = checked_text(&request, None)?;

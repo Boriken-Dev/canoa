@@ -716,17 +716,17 @@ export interface Approver {
   /** What it is. Cheap, and the same on every call. */
   describe(): unknown;
   /** Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain. */
-  ask(request: g.Ref): unknown;
+  ask(request: g.Ref, reach: HostReachRemote): unknown;
   /**
    * Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
    * is gone. An instant approver answers an abstain.
    */
-  wait(wait: g.Ref): unknown;
+  wait(wait: g.Ref, reach: HostReachRemote): unknown;
   /**
    * Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
    * error.
    */
-  withdraw(ticket: g.Ref): void;
+  withdraw(ticket: g.Ref, reach: HostReachRemote): void;
 }
 
 /** A caller's handle on a `approver` table: a method per slot. */
@@ -734,17 +734,17 @@ export interface ApproverRemote extends k.RemoteBase<typeof Approver> {
   /** What it is. Cheap, and the same on every call. */
   describe(): g.Value;
   /** Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain. */
-  ask(request: unknown): g.Value;
+  ask(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
    * is gone. An instant approver answers an abstain.
    */
-  wait(wait: unknown): g.Value;
+  wait(wait: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
    * error.
    */
-  withdraw(ticket: unknown): void;
+  withdraw(ticket: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
 }
 
 /**
@@ -754,6 +754,567 @@ export interface ApproverRemote extends k.RemoteBase<typeof Approver> {
  * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
  */
 export declare const Approver: k.DescribedKind<Approver, ApproverRemote, false>;
+
+/**
+ * What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
+ * with the call, and a process or terminal still running then is killed with its tree.
+ *
+ * A `place` is `""` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not
+ * configured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its
+ * detail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host
+ * adds no limit on what the person's account reaches there.
+ *
+ * The `host_reach` kind: what an object of it implements.
+ */
+export interface HostReach {
+  /** Where this reach was made for. */
+  scope(): unknown;
+  /** Every place a call may name: `here` first, then `[host.environments]` in its order. */
+  places(): unknown;
+  /** Starts a program in `place`. The handle is the environment's: `read`, `write`, `close_input`, `wait`, `kill`, `pid`, `signal`. */
+  spawn(place: string, start: g.Ref): HostExecProcess | k.ObjectHandle<typeof HostExecProcess>;
+  /** Opens a terminal in `place`. */
+  openTerminal(place: string, request: g.Ref): HostTerminalSession | k.ObjectHandle<typeof HostTerminalSession>;
+  /** What is at `path`; with `follow` a link is followed. */
+  stat(place: string, path: string, follow: boolean): unknown;
+  /**
+   * A page of at most `max` entries of the folder at `path` (the host's `max_listing` if that is fewer), after the entry named
+   * `after` when it is not empty.
+   */
+  list(place: string, path: string, after: string, max: number): unknown;
+  /** The whole file, which is `invalid` past `max_bytes` (or the host's `max_buffered_bytes` if that is fewer). */
+  readFile(place: string, path: string, maxBytes: bigint): unknown;
+  /** Writes `data` as the whole file. */
+  writeFile(place: string, path: string, data: Uint8Array, options: g.Ref): void;
+  /** Opens a file for positioned reads and writes, as `options` say. */
+  openFile(place: string, path: string, options: g.Ref): HostFile | k.ObjectHandle<typeof HostFile>;
+  /** Makes the folder at `path`, and the ones above it when `parents`. */
+  createDir(place: string, path: string, parents: boolean, mode: g.Ref): void;
+  /** Removes a file, a link or a folder; a folder that is not empty only when `recursive`. */
+  remove(place: string, path: string, recursive: boolean): void;
+  /** Renames within one place; a name that exists is replaced only when `overwrite`. Across places is `crosses_devices`. */
+  rename(place: string, fromPath: string, toPath: string, overwrite: boolean): void;
+  /** Where the link at `path` points. */
+  readLink(place: string, path: string): string;
+  /** Makes `link` a symbolic link to `target`. */
+  symlink(place: string, target: string, link: string, toDirectory: boolean): void;
+  /** Sets the times of `path` that are given. */
+  setTimes(place: string, path: string, accessed: g.Ref, modified: g.Ref): void;
+  /** Sets the permission bits of `path`. */
+  setMode(place: string, path: string, mode: number): void;
+  /**
+   * One request and its whole reply, through the route of the scope. No retry. A reply longer than `max_reply_bytes` is
+   * `too_large`.
+   */
+  fetch(request: g.Ref): unknown;
+  /** One request whose body goes out as it is written and whose reply is read as it comes. */
+  begin(request: g.Ref): ReachExchange | k.ObjectHandle<typeof ReachExchange>;
+}
+
+/** A caller's handle on a `host_reach` table or object: a method per slot. */
+export interface HostReachRemote extends k.RemoteBase<typeof HostReach> {
+  /** Where this reach was made for. */
+  scope(): g.Value;
+  /** Every place a call may name: `here` first, then `[host.environments]` in its order. */
+  places(): g.Value;
+  /** Starts a program in `place`. The handle is the environment's: `read`, `write`, `close_input`, `wait`, `kill`, `pid`, `signal`. */
+  spawn(place: string, start: unknown): k.ObjectHandle<typeof HostExecProcess>;
+  /** Opens a terminal in `place`. */
+  openTerminal(place: string, request: unknown): k.ObjectHandle<typeof HostTerminalSession>;
+  /** What is at `path`; with `follow` a link is followed. */
+  stat(place: string, path: string, follow: boolean): g.Value;
+  /**
+   * A page of at most `max` entries of the folder at `path` (the host's `max_listing` if that is fewer), after the entry named
+   * `after` when it is not empty.
+   */
+  list(place: string, path: string, after: string, max: number): g.Value;
+  /** The whole file, which is `invalid` past `max_bytes` (or the host's `max_buffered_bytes` if that is fewer). */
+  readFile(place: string, path: string, maxBytes: number | bigint): g.Value;
+  /** Writes `data` as the whole file. */
+  writeFile(place: string, path: string, data: Uint8Array | ArrayBuffer | ArrayBufferView, options: unknown): void;
+  /** Opens a file for positioned reads and writes, as `options` say. */
+  openFile(place: string, path: string, options: unknown): k.ObjectHandle<typeof HostFile>;
+  /** Makes the folder at `path`, and the ones above it when `parents`. */
+  createDir(place: string, path: string, parents: boolean, mode: unknown): void;
+  /** Removes a file, a link or a folder; a folder that is not empty only when `recursive`. */
+  remove(place: string, path: string, recursive: boolean): void;
+  /** Renames within one place; a name that exists is replaced only when `overwrite`. Across places is `crosses_devices`. */
+  rename(place: string, fromPath: string, toPath: string, overwrite: boolean): void;
+  /** Where the link at `path` points. */
+  readLink(place: string, path: string): string;
+  /** Makes `link` a symbolic link to `target`. */
+  symlink(place: string, target: string, link: string, toDirectory: boolean): void;
+  /** Sets the times of `path` that are given. */
+  setTimes(place: string, path: string, accessed: unknown, modified: unknown): void;
+  /** Sets the permission bits of `path`. */
+  setMode(place: string, path: string, mode: number): void;
+  /**
+   * One request and its whole reply, through the route of the scope. No retry. A reply longer than `max_reply_bytes` is
+   * `too_large`.
+   */
+  fetch(request: unknown): g.Value;
+  /** One request whose body goes out as it is written and whose reply is read as it comes. */
+  begin(request: unknown): k.ObjectHandle<typeof ReachExchange>;
+}
+
+/**
+ * What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
+ * with the call, and a process or terminal still running then is killed with its tree.
+ *
+ * A `place` is `""` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not
+ * configured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its
+ * detail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host
+ * adds no limit on what the person's account reaches there.
+ */
+export declare const HostReach: k.DescribedKind<HostReach, HostReachRemote, true>;
+
+/**
+ * One HTTP request in flight, from [`HostReach::begin`].
+ *
+ * The `reach_exchange` kind: what an object of it implements.
+ */
+export interface ReachExchange {
+  /**
+   * Gives the next bytes of the request's body, before [`finish`](Self::finish). Returns how many were taken. Without a
+   * `body_length` the body goes out chunked.
+   */
+  write(data: Uint8Array): number | bigint;
+  /** Ends the body and waits for the reply's head, skipping at most [`MAX_INTERIM`] interim answers. */
+  finish(): unknown;
+  /**
+   * Reads the reply's body into `dst`, waiting at most `wait_ms` for it to begin: the count, `0` for none yet, `-1` when the
+   * body ended (as the environment's `Process::read` answers).
+   */
+  read(dst: Uint8Array, waitMs: bigint): number | bigint;
+  /** Ends the request and drops the connection. */
+  cancel(): void;
+}
+
+/** A caller's handle on a `reach_exchange` table or object: a method per slot. */
+export interface ReachExchangeRemote extends k.RemoteBase<typeof ReachExchange> {
+  /**
+   * Gives the next bytes of the request's body, before [`finish`](Self::finish). Returns how many were taken. Without a
+   * `body_length` the body goes out chunked.
+   */
+  write(data: Uint8Array | ArrayBuffer | ArrayBufferView): bigint;
+  /** Ends the body and waits for the reply's head, skipping at most [`MAX_INTERIM`] interim answers. */
+  finish(): g.Value;
+  /**
+   * Reads the reply's body into `dst`, waiting at most `wait_ms` for it to begin: the count, `0` for none yet, `-1` when the
+   * body ended (as the environment's `Process::read` answers).
+   */
+  read(dst: Uint8Array, waitMs: number | bigint): bigint;
+  /** Ends the request and drops the connection. */
+  cancel(): void;
+}
+
+/** One HTTP request in flight, from [`HostReach::begin`]. */
+export declare const ReachExchange: k.DescribedKind<ReachExchange, ReachExchangeRemote, true>;
+
+/**
+ * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
+ * exit from threads of its own.
+ *
+ * The `host_exec_process` kind: what an object of it implements.
+ */
+export interface HostExecProcess {
+  /**
+   * Reads `stream` ([`STDOUT`] or [`STDERR`]) into `dst`, waiting up to `wait_ms` for some. Answers the bytes
+   * read; `0` ([`READ_NONE`]) when none came in time; `-1` ([`READ_ENDED`]) when that stream has ended and nothing more will come. A source that
+   * merges the two answers everything on [`STDOUT`] and ends [`STDERR`] at once.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  read(stream: number, dst: Uint8Array, waitMs: bigint): number | bigint;
+  /**
+   * Writes `data` to standard input. Answers the bytes taken, all of them unless the input has been closed.
+   *
+   * # Errors
+   *
+   * `GONE` when the input is closed or the source went away.
+   */
+  write(data: Uint8Array): number | bigint;
+  /**
+   * Ends standard input.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  closeInput(): void;
+  /**
+   * How the program ended, waiting up to `wait_ms` for it; `None` while it runs.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  wait(waitMs: bigint): unknown;
+  /**
+   * Ends the program and everything it started, and answers how it ended. Calling it again answers the same.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): unknown;
+  /**
+   * The program's process id where it runs, when there is one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   */
+  pid?(): unknown;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source cannot signal (it lacks `signals`).
+   */
+  signal?(name: string): unknown;
+}
+
+/** A caller's handle on a `host_exec_process` table or object: a method per slot. */
+export interface HostExecProcessRemote extends k.RemoteBase<typeof HostExecProcess> {
+  /**
+   * Reads `stream` ([`STDOUT`] or [`STDERR`]) into `dst`, waiting up to `wait_ms` for some. Answers the bytes
+   * read; `0` ([`READ_NONE`]) when none came in time; `-1` ([`READ_ENDED`]) when that stream has ended and nothing more will come. A source that
+   * merges the two answers everything on [`STDOUT`] and ends [`STDERR`] at once.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  read(stream: number, dst: Uint8Array, waitMs: number | bigint): bigint;
+  /**
+   * Writes `data` to standard input. Answers the bytes taken, all of them unless the input has been closed.
+   *
+   * # Errors
+   *
+   * `GONE` when the input is closed or the source went away.
+   */
+  write(data: Uint8Array | ArrayBuffer | ArrayBufferView): bigint;
+  /**
+   * Ends standard input.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  closeInput(): void;
+  /**
+   * How the program ended, waiting up to `wait_ms` for it; `None` while it runs.
+   *
+   * # Errors
+   *
+   * `GONE` when the source went away.
+   */
+  wait(waitMs: number | bigint): g.Value;
+  /**
+   * Ends the program and everything it started, and answers how it ended. Calling it again answers the same.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): g.Value;
+  /**
+   * The program's process id where it runs, when there is one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  pid(): g.Value;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source cannot signal (it lacks `signals`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  signal(name: string): g.Value;
+}
+
+/**
+ * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the
+ * exit from threads of its own.
+ */
+export declare const HostExecProcess: k.DescribedKind<HostExecProcess, HostExecProcessRemote, true>;
+
+/**
+ * An open file. Reads and writes carry their offset, so one handle serves threads that read different places.
+ *
+ * The `host_file` kind: what an object of it implements.
+ */
+export interface HostFile {
+  /**
+   * Reads at `offset` into `dst` and answers the bytes read; fewer than `dst` only at the end, `0` at it.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readAt(offset: bigint, dst: Uint8Array): number | bigint;
+  /**
+   * Writes `data` at `offset` and answers the bytes written, all of them unless the file system is full.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  writeAt(offset: bigint, data: Uint8Array): number | bigint;
+  /**
+   * Sets the file's length, cutting it or extending it with zeros.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setLen(len: bigint): void;
+  /**
+   * Waits until what was written is on the medium, when the source can say so.
+   *
+   * # Errors
+   *
+   * A [`failure`]; `unsupported` for a source that lacks `sync`.
+   */
+  sync(): void;
+  /**
+   * The file's attributes.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  stat(): unknown;
+  /**
+   * Sets the file's modification time.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setModified(time: g.Ref): void;
+  /**
+   * Sets the file's permission bits.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` where the system has no modes).
+   */
+  setMode(mode: number): void;
+}
+
+/** A caller's handle on a `host_file` table or object: a method per slot. */
+export interface HostFileRemote extends k.RemoteBase<typeof HostFile> {
+  /**
+   * Reads at `offset` into `dst` and answers the bytes read; fewer than `dst` only at the end, `0` at it.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  readAt(offset: number | bigint, dst: Uint8Array): bigint;
+  /**
+   * Writes `data` at `offset` and answers the bytes written, all of them unless the file system is full.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  writeAt(offset: number | bigint, data: Uint8Array | ArrayBuffer | ArrayBufferView): bigint;
+  /**
+   * Sets the file's length, cutting it or extending it with zeros.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setLen(len: number | bigint): void;
+  /**
+   * Waits until what was written is on the medium, when the source can say so.
+   *
+   * # Errors
+   *
+   * A [`failure`]; `unsupported` for a source that lacks `sync`.
+   */
+  sync(): void;
+  /**
+   * The file's attributes.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  stat(): g.Value;
+  /**
+   * Sets the file's modification time.
+   *
+   * # Errors
+   *
+   * A [`failure`].
+   */
+  setModified(time: unknown): void;
+  /**
+   * Sets the file's permission bits.
+   *
+   * # Errors
+   *
+   * A [`failure`] (`unsupported` where the system has no modes).
+   */
+  setMode(mode: number): void;
+}
+
+/** An open file. Reads and writes carry their offset, so one handle serves threads that read different places. */
+export declare const HostFile: k.DescribedKind<HostFile, HostFileRemote, true>;
+
+/**
+ * One open terminal. Every method takes `&self`: the host reads on one thread and writes on another.
+ *
+ * The `host_terminal_session` kind: what an object of it implements.
+ */
+export interface HostTerminalSession {
+  /**
+   * Reads output into `dst`, waiting up to `wait_ms` for some. Answers the bytes read; `0` when none came in
+   * time; `-1` when the terminal has ended and nothing more will come.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  read(dst: Uint8Array, waitMs: bigint): number | bigint;
+  /**
+   * Types `data` at the terminal. Answers the bytes taken, all of them unless the terminal has ended.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  write(data: Uint8Array): number | bigint;
+  /**
+   * Ends the terminal's program and everything it started and closes the terminal. A console that starts no
+   * program has nothing to end and only lets go of its attach. Answers how the program ended.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): unknown;
+  /**
+   * How the program ended, `None` while it runs. A source with no program never ends it by itself.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  exit(): unknown;
+  /**
+   * The program's process id on the host, when it has one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   */
+  pid?(): unknown;
+  /**
+   * Changes the terminal's size to `cols` columns by `rows` rows: columns first, the other way round from
+   * [`crate::spawner::TerminalSize::new`], which takes rows first.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no size (it lacks `resize`).
+   */
+  resize?(cols: number, rows: number): void;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
+   */
+  signal?(name: string): unknown;
+}
+
+/** A caller's handle on a `host_terminal_session` table or object: a method per slot. */
+export interface HostTerminalSessionRemote extends k.RemoteBase<typeof HostTerminalSession> {
+  /**
+   * Reads output into `dst`, waiting up to `wait_ms` for some. Answers the bytes read; `0` when none came in
+   * time; `-1` when the terminal has ended and nothing more will come.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  read(dst: Uint8Array, waitMs: number | bigint): bigint;
+  /**
+   * Types `data` at the terminal. Answers the bytes taken, all of them unless the terminal has ended.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  write(data: Uint8Array | ArrayBuffer | ArrayBufferView): bigint;
+  /**
+   * Ends the terminal's program and everything it started and closes the terminal. A console that starts no
+   * program has nothing to end and only lets go of its attach. Answers how the program ended.
+   *
+   * # Errors
+   *
+   * Anything the source cannot end.
+   */
+  kill(): g.Value;
+  /**
+   * How the program ended, `None` while it runs. A source with no program never ends it by itself.
+   *
+   * # Errors
+   *
+   * `GONE` when the device went away.
+   */
+  exit(): g.Value;
+  /**
+   * The program's process id on the host, when it has one.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  pid(): g.Value;
+  /**
+   * Changes the terminal's size to `cols` columns by `rows` rows: columns first, the other way round from
+   * [`crate::spawner::TerminalSize::new`], which takes rows first.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no size (it lacks `resize`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  resize(cols: number, rows: number): void;
+  /**
+   * Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  signal(name: string): g.Value;
+}
+
+/** One open terminal. Every method takes `&self`: the host reads on one thread and writes on another. */
+export declare const HostTerminalSession: k.DescribedKind<HostTerminalSession, HostTerminalSessionRemote, true>;
 
 /**
  * Where a catalog's text is made from what a content source holds.
@@ -770,7 +1331,7 @@ export interface CatalogGenerator {
   /** What this generator is. The same answer on every call, with nothing run. */
   describe(): unknown;
   /** The catalog's text. */
-  generate(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, host: k.ObjectHandle<typeof ContentHost>): string;
+  generate(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, host: k.ObjectHandle<typeof ContentHost>, reach: HostReachRemote): string;
 }
 
 /** A caller's handle on a `catalog_generator` table: a method per slot. */
@@ -778,7 +1339,7 @@ export interface CatalogGeneratorRemote extends k.RemoteBase<typeof CatalogGener
   /** What this generator is. The same answer on every call, with nothing run. */
   describe(): g.Value;
   /** The catalog's text. */
-  generate(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, host: ContentHost | k.ObjectHandle<typeof ContentHost>): string;
+  generate(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, host: ContentHost | k.ObjectHandle<typeof ContentHost>, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
 }
 
 /**
@@ -811,7 +1372,7 @@ export interface CatalogSource {
   /** What this provider is. The same answer on every call, with nothing run. */
   describe(): unknown;
   /** The catalog's text. */
-  read(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, fetch: k.ObjectHandle<typeof SourceFetch>): string;
+  read(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, fetch: k.ObjectHandle<typeof SourceFetch>, reach: HostReachRemote): string;
 }
 
 /** A caller's handle on a `catalog_source` table: a method per slot. */
@@ -819,7 +1380,7 @@ export interface CatalogSourceRemote extends k.RemoteBase<typeof CatalogSource> 
   /** What this provider is. The same answer on every call, with nothing run. */
   describe(): g.Value;
   /** The catalog's text. */
-  read(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, fetch: SourceFetch | k.ObjectHandle<typeof SourceFetch>): string;
+  read(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, fetch: SourceFetch | k.ObjectHandle<typeof SourceFetch>, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
 }
 
 /**
@@ -886,19 +1447,19 @@ export interface ConfigStore {
   /** What it is and what layers it has. Cheap, and the same on every call. */
   describe(): unknown;
   /** Every layer's tables now. */
-  read(): unknown;
+  read(reach: HostReachRemote): unknown;
   /** What one path holds, merged over the layers with the host's rules, and the layer it comes from. */
-  get(key: g.Ref): unknown;
+  get(key: g.Ref, reach: HostReachRemote): unknown;
   /**
    * Makes `changes` in the writable layer, all or none, keeping what a person wrote that the change does not touch (a file keeps
    * its comments and its order). `BUSY` ([`crate::status::changed`]) when `expect_revision` is not the store's.
    */
-  change(changes: g.Ref): unknown;
+  change(changes: g.Ref, reach: HostReachRemote): unknown;
   /**
    * A token that differs whenever anything in the store did: the change notification. A host that holds a copy reads again when
    * it moves.
    */
-  revision(): string;
+  revision(reach: HostReachRemote): string;
 }
 
 /** A caller's handle on a `config_store` table: a method per slot. */
@@ -906,19 +1467,19 @@ export interface ConfigStoreRemote extends k.RemoteBase<typeof ConfigStore> {
   /** What it is and what layers it has. Cheap, and the same on every call. */
   describe(): g.Value;
   /** Every layer's tables now. */
-  read(): g.Value;
+  read(reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** What one path holds, merged over the layers with the host's rules, and the layer it comes from. */
-  get(key: unknown): g.Value;
+  get(key: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Makes `changes` in the writable layer, all or none, keeping what a person wrote that the change does not touch (a file keeps
    * its comments and its order). `BUSY` ([`crate::status::changed`]) when `expect_revision` is not the store's.
    */
-  change(changes: unknown): g.Value;
+  change(changes: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * A token that differs whenever anything in the store did: the change notification. A host that holds a copy reads again when
    * it moves.
    */
-  revision(): string;
+  revision(reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
 }
 
 /**
@@ -942,13 +1503,13 @@ export interface ContentSource {
   /** What this provider is. The same answer on every call, with nothing run. */
   describe(): unknown;
   /** What is at the URI. `GUATIAO_ERR_UNSUPPORTED` for a scheme that cannot say without reading. */
-  stat(target: g.Ref): unknown;
+  stat(target: g.Ref, reach: HostReachRemote): unknown;
   /** What is under the URI, one page. `GUATIAO_ERR_UNSUPPORTED` for a scheme that lists nothing. */
-  list(request: g.Ref): unknown;
+  list(request: g.Ref, reach: HostReachRemote): unknown;
   /** The content of the file at the URI. */
-  open(request: g.Ref): unknown;
+  open(request: g.Ref, reach: HostReachRemote): unknown;
   /** The same place with its revision fixed. `GUATIAO_ERR_UNSUPPORTED` for a scheme with no revisions. */
-  resolve(target: g.Ref): unknown;
+  resolve(target: g.Ref, reach: HostReachRemote): unknown;
 }
 
 /** A caller's handle on a `content_source` table: a method per slot. */
@@ -956,13 +1517,13 @@ export interface ContentSourceRemote extends k.RemoteBase<typeof ContentSource> 
   /** What this provider is. The same answer on every call, with nothing run. */
   describe(): g.Value;
   /** What is at the URI. `GUATIAO_ERR_UNSUPPORTED` for a scheme that cannot say without reading. */
-  stat(target: unknown): g.Value;
+  stat(target: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** What is under the URI, one page. `GUATIAO_ERR_UNSUPPORTED` for a scheme that lists nothing. */
-  list(request: unknown): g.Value;
+  list(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** The content of the file at the URI. */
-  open(request: unknown): g.Value;
+  open(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** The same place with its revision fixed. `GUATIAO_ERR_UNSUPPORTED` for a scheme with no revisions. */
-  resolve(target: unknown): g.Value;
+  resolve(target: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
 }
 
 /**
@@ -1044,7 +1605,7 @@ export interface FileViewer {
    * The file drawn: for [`Shows::Surface`] a JSON array of A2UI messages that creates a surface with a `root` component, for
    * [`Shows::Page`] an HTML document. At most [`MAX_RENDER_BYTES`] bytes.
    */
-  render(request: g.Ref): string;
+  render(request: g.Ref, reach: HostReachRemote): string;
 }
 
 /** A caller's handle on a `file_viewer` table: a method per slot. */
@@ -1055,7 +1616,7 @@ export interface FileViewerRemote extends k.RemoteBase<typeof FileViewer> {
    * The file drawn: for [`Shows::Surface`] a JSON array of A2UI messages that creates a surface with a `root` component, for
    * [`Shows::Page`] an HTML document. At most [`MAX_RENDER_BYTES`] bytes.
    */
-  render(request: unknown): string;
+  render(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
 }
 
 /**
@@ -1080,7 +1641,7 @@ export interface ModelGateway {
    * `spawner` is the host's, for any process the gateway starts. A refusal says what the person can act on (the model is not
    * loaded, the service is not running), in words that name no value of the account.
    */
-  open(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): GatewayLease | k.ObjectHandle<typeof GatewayLease>;
+  open(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): GatewayLease | k.ObjectHandle<typeof GatewayLease>;
 }
 
 /** A caller's handle on a `model_gateway` table: a method per slot. */
@@ -1092,7 +1653,7 @@ export interface ModelGatewayRemote extends k.RemoteBase<typeof ModelGateway> {
    * `spawner` is the host's, for any process the gateway starts. A refusal says what the person can act on (the model is not
    * loaded, the service is not running), in words that name no value of the account.
    */
-  open(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): k.ObjectHandle<typeof GatewayLease>;
+  open(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): k.ObjectHandle<typeof GatewayLease>;
 }
 
 /**
@@ -1149,7 +1710,7 @@ export interface HistoryStore {
   /** What this store is, what settings it takes, and how Settings draws its form. */
   describe(): unknown;
   /** Opens the store. */
-  open(request: g.Ref): HistoryDb | k.ObjectHandle<typeof HistoryDb>;
+  open(request: g.Ref, reach: HostReachRemote): HistoryDb | k.ObjectHandle<typeof HistoryDb>;
 }
 
 /** A caller's handle on a `history_store` table: a method per slot. */
@@ -1157,7 +1718,7 @@ export interface HistoryStoreRemote extends k.RemoteBase<typeof HistoryStore> {
   /** What this store is, what settings it takes, and how Settings draws its form. */
   describe(): g.Value;
   /** Opens the store. */
-  open(request: unknown): k.ObjectHandle<typeof HistoryDb>;
+  open(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): k.ObjectHandle<typeof HistoryDb>;
 }
 
 /** A history store provider: describes itself and its settings, and opens the store. */
@@ -1237,18 +1798,18 @@ export interface InstanceController {
    * Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
    * keeps the person's storage.
    */
-  start(request: g.Ref): unknown;
+  start(request: g.Ref, reach: HostReachRemote): unknown;
   /** Ends the person's instance, and ends well when there is none. Never removes storage. */
-  stop(request: g.Ref): void;
+  stop(request: g.Ref, reach: HostReachRemote): void;
   /** The state of the person's instance. */
-  status(request: g.Ref): unknown;
+  status(request: g.Ref, reach: HostReachRemote): unknown;
   /** Every instance the controller made, running or not. */
-  list(): unknown;
+  list(reach: HostReachRemote): unknown;
   /**
    * Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
    * takes as done.
    */
-  removeStorage(request: g.Ref): void;
+  removeStorage(request: g.Ref, reach: HostReachRemote): void;
 }
 
 /** A caller's handle on a `instance_controller` table: a method per slot. */
@@ -1259,18 +1820,18 @@ export interface InstanceControllerRemote extends k.RemoteBase<typeof InstanceCo
    * Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
    * keeps the person's storage.
    */
-  start(request: unknown): g.Value;
+  start(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** Ends the person's instance, and ends well when there is none. Never removes storage. */
-  stop(request: unknown): void;
+  stop(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
   /** The state of the person's instance. */
-  status(request: unknown): g.Value;
+  status(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** Every instance the controller made, running or not. */
-  list(): g.Value;
+  list(reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
    * takes as done.
    */
-  removeStorage(request: unknown): void;
+  removeStorage(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
 }
 
 /**
@@ -1297,16 +1858,16 @@ export interface ModelStore {
    * The rows now. Never changes anything; a program that cannot answer is a refusal with its own words, and a program the host
    * found no copy of is the list's `unavailable`.
    */
-  list(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  list(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
   /**
    * One action on one row, to its end: the provider runs its program through `spawner`, within the time its own action takes,
    * and ends it when it is over. A program's refusal is a refusal here, in the program's words.
    */
-  act(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  act(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
   /** Settles the settings of one row; the host keeps what it answers. */
-  keep(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  keep(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
   /** Where the service that runs the models is now, and which of them can transcribe. */
-  service(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  service(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
 }
 
 /** A caller's handle on a `model_store` table: a method per slot. */
@@ -1317,16 +1878,16 @@ export interface ModelStoreRemote extends k.RemoteBase<typeof ModelStore> {
    * The rows now. Never changes anything; a program that cannot answer is a refusal with its own words, and a program the host
    * found no copy of is the list's `unavailable`.
    */
-  list(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  list(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * One action on one row, to its end: the provider runs its program through `spawner`, within the time its own action takes,
    * and ends it when it is over. A program's refusal is a refusal here, in the program's words.
    */
-  act(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  act(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** Settles the settings of one row; the host keeps what it answers. */
-  keep(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  keep(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** Where the service that runs the models is now, and which of them can transcribe. */
-  service(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  service(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
 }
 
 /**
@@ -1426,11 +1987,11 @@ export interface Notifier {
   /** What this notifier is and the settings it takes. */
   describe(): unknown;
   /** Delivers one notice. The host calls it on a thread of its own and does not retry a failure. */
-  send(request: g.Ref): unknown;
+  send(request: g.Ref, reach: HostReachRemote): unknown;
   /** The person's answer to a delivered notice, waiting at most `wait_ms`. The default: none. */
-  reply?(request: g.Ref): unknown;
+  reply?(request: g.Ref, reach: HostReachRemote): unknown;
   /** Takes a delivered notice away, when it was answered somewhere else. The default: nothing. */
-  withdraw?(request: g.Ref): void;
+  withdraw?(request: g.Ref, reach: HostReachRemote): void;
 }
 
 /** A caller's handle on a `notifier` table: a method per slot. */
@@ -1438,19 +1999,19 @@ export interface NotifierRemote extends k.RemoteBase<typeof Notifier> {
   /** What this notifier is and the settings it takes. */
   describe(): g.Value;
   /** Delivers one notice. The host calls it on a thread of its own and does not retry a failure. */
-  send(request: unknown): g.Value;
+  send(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * The person's answer to a delivered notice, waiting at most `wait_ms`. The default: none.
    *
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
-  reply(request: unknown): g.Value;
+  reply(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Takes a delivered notice away, when it was answered somewhere else. The default: nothing.
    *
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
-  withdraw(request: unknown): void;
+  withdraw(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
 }
 
 /**
@@ -1472,7 +2033,7 @@ export interface PanelTab {
   /** What this kind of tab is. */
   describe(): unknown;
   /** The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log. */
-  tail(request: g.Ref): string;
+  tail(request: g.Ref, reach: HostReachRemote): string;
 }
 
 /** A caller's handle on a `panel_tab` table: a method per slot. */
@@ -1480,7 +2041,7 @@ export interface PanelTabRemote extends k.RemoteBase<typeof PanelTab> {
   /** What this kind of tab is. */
   describe(): g.Value;
   /** The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log. */
-  tail(request: unknown): string;
+  tail(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
 }
 
 /**
@@ -1502,7 +2063,7 @@ export interface ProfileItem {
   /** What this item is and the form it asks for. */
   describe(): unknown;
   /** What the values do to a session. */
-  apply(request: g.Ref): unknown;
+  apply(request: g.Ref, reach: HostReachRemote): unknown;
 }
 
 /** A caller's handle on a `profile_item` table: a method per slot. */
@@ -1510,7 +2071,7 @@ export interface ProfileItemRemote extends k.RemoteBase<typeof ProfileItem> {
   /** What this item is and the form it asks for. */
   describe(): g.Value;
   /** What the values do to a session. */
-  apply(request: unknown): g.Value;
+  apply(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
 }
 
 /**
@@ -1530,7 +2091,7 @@ export interface SdkProvider {
   /** What it is and what it implements. The same answer on every call, with nothing run and no connection opened. */
   describe(): unknown;
   /** Opens the client over `http`, which the provider owns from then on. */
-  open(request: g.Ref, http: k.ObjectHandle<typeof LentHttp>): Sdk | k.ObjectHandle<typeof Sdk>;
+  open(request: g.Ref, http: k.ObjectHandle<typeof LentHttp>, reach: HostReachRemote): Sdk | k.ObjectHandle<typeof Sdk>;
 }
 
 /** A caller's handle on a `sdk_provider` table: a method per slot. */
@@ -1538,7 +2099,7 @@ export interface SdkProviderRemote extends k.RemoteBase<typeof SdkProvider> {
   /** What it is and what it implements. The same answer on every call, with nothing run and no connection opened. */
   describe(): g.Value;
   /** Opens the client over `http`, which the provider owns from then on. */
-  open(request: unknown, http: LentHttp | k.ObjectHandle<typeof LentHttp>): k.ObjectHandle<typeof Sdk>;
+  open(request: unknown, http: LentHttp | k.ObjectHandle<typeof LentHttp>, reach: HostReach | k.ObjectHandle<typeof HostReach>): k.ObjectHandle<typeof Sdk>;
 }
 
 /** A vendor's client for an account type. */
@@ -1622,20 +2183,20 @@ export interface SecretProvider {
   /** What it is and can do. Cheap, and the same on every call. */
   describe(): unknown;
   /** The names it holds, and nothing else. `UNSUPPORTED` when [`ProviderInfo::can_list`] is false. */
-  names(spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  names(spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
   /** What it holds under `request`'s name: [`Held::none`] when nothing. */
-  get(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  get(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
   /** Keeps a value, replacing one of that name. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false. */
-  put(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): void;
+  put(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): void;
   /** Forgets what it keeps under the name; not having it is no error. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false. */
-  forget(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): void;
+  forget(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): void;
   /** Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`]. */
-  lock?(spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
+  lock?(spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
   /**
    * Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
    * default: `UNSUPPORTED`.
    */
-  unlock?(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): void;
+  unlock?(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): void;
 }
 
 /** A caller's handle on a `secret_provider` table: a method per slot. */
@@ -1643,26 +2204,26 @@ export interface SecretProviderRemote extends k.RemoteBase<typeof SecretProvider
   /** What it is and can do. Cheap, and the same on every call. */
   describe(): g.Value;
   /** The names it holds, and nothing else. `UNSUPPORTED` when [`ProviderInfo::can_list`] is false. */
-  names(spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  names(spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** What it holds under `request`'s name: [`Held::none`] when nothing. */
-  get(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  get(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** Keeps a value, replacing one of that name. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false. */
-  put(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): void;
+  put(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
   /** Forgets what it keeps under the name; not having it is no error. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false. */
-  forget(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): void;
+  forget(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
   /**
    * Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`].
    *
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
-  lock(spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  lock(spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
    * default: `UNSUPPORTED`.
    *
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
-  unlock(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): void;
+  unlock(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
 }
 
 /**
@@ -1695,12 +2256,12 @@ export interface SettingsSection {
   /** What this section is and the form it asks for. */
   describe(): unknown;
   /** What the section holds now, as a JSON object keyed by the schema's member names. A sensitive member is left out. */
-  read(): unknown;
+  read(reach: HostReachRemote): unknown;
   /**
    * Keeps `values`, a JSON object keyed by the schema's member names that the host has already checked against the schema. A
    * sensitive member the person left empty is absent, so what was kept stays.
    */
-  write(values: g.Value): void;
+  write(values: g.Value, reach: HostReachRemote): void;
 }
 
 /** A caller's handle on a `settings_section` table: a method per slot. */
@@ -1708,12 +2269,12 @@ export interface SettingsSectionRemote extends k.RemoteBase<typeof SettingsSecti
   /** What this section is and the form it asks for. */
   describe(): g.Value;
   /** What the section holds now, as a JSON object keyed by the schema's member names. A sensitive member is left out. */
-  read(): g.Value;
+  read(reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Keeps `values`, a JSON object keyed by the schema's member names that the host has already checked against the schema. A
    * sensitive member the person left empty is absent, so what was kept stays.
    */
-  write(values: unknown): void;
+  write(values: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
 }
 
 /**
@@ -1740,7 +2301,7 @@ export interface SpeechProvider {
    * `spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it
    * refuses. A provider that starts no program just drops it.
    */
-  open(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): SpeechSession | k.ObjectHandle<typeof SpeechSession>;
+  open(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): SpeechSession | k.ObjectHandle<typeof SpeechSession>;
 }
 
 /** A caller's handle on a `speech_provider` table: a method per slot. */
@@ -1755,7 +2316,7 @@ export interface SpeechProviderRemote extends k.RemoteBase<typeof SpeechProvider
    * `spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it
    * refuses. A provider that starts no program just drops it.
    */
-  open(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): k.ObjectHandle<typeof SpeechSession>;
+  open(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): k.ObjectHandle<typeof SpeechSession>;
 }
 
 /** A provider of speech to text. One instance is one configuration of one provider. */
@@ -1833,7 +2394,7 @@ export interface SpeechOutput {
    * [`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys
    * it as it does the spawner.
    */
-  voices(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, fetch: k.ObjectHandle<typeof SourceFetch>): unknown;
+  voices(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, fetch: k.ObjectHandle<typeof SourceFetch>, reach: HostReachRemote): unknown;
   /**
    * Starts speaking `request`. Nothing is started for a request it refuses: `UNSUPPORTED` for a choice it does not have,
    * `BAD_VALUE` for a setting or a text it cannot use. The provider may start a process or open a connection here, and the
@@ -1841,7 +2402,7 @@ export interface SpeechOutput {
    *
    * `spawner` is the host's, as for [`voices`](Self::voices).
    */
-  say(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): SpeechUtterance | k.ObjectHandle<typeof SpeechUtterance>;
+  say(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): SpeechUtterance | k.ObjectHandle<typeof SpeechUtterance>;
 }
 
 /** A caller's handle on a `speech_output` table: a method per slot. */
@@ -1857,7 +2418,7 @@ export interface SpeechOutputRemote extends k.RemoteBase<typeof SpeechOutput> {
    * [`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys
    * it as it does the spawner.
    */
-  voices(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, fetch: SourceFetch | k.ObjectHandle<typeof SourceFetch>): g.Value;
+  voices(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, fetch: SourceFetch | k.ObjectHandle<typeof SourceFetch>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Starts speaking `request`. Nothing is started for a request it refuses: `UNSUPPORTED` for a choice it does not have,
    * `BAD_VALUE` for a setting or a text it cannot use. The provider may start a process or open a connection here, and the
@@ -1865,7 +2426,7 @@ export interface SpeechOutputRemote extends k.RemoteBase<typeof SpeechOutput> {
    *
    * `spawner` is the host's, as for [`voices`](Self::voices).
    */
-  say(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): k.ObjectHandle<typeof SpeechUtterance>;
+  say(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): k.ObjectHandle<typeof SpeechUtterance>;
 }
 
 /** A provider of text to speech. One instance is one configuration of one provider. */
@@ -1935,15 +2496,15 @@ export interface ProgramStore {
    * `tools.find` alone; with it true it may run each copy's version flag through `spawner`, within
    * [`PROBE_TIMEOUT_MS`]. It opens no network connection.
    */
-  program(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, tools: k.ObjectHandle<typeof InstallTools>): unknown;
+  program(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, tools: k.ObjectHandle<typeof InstallTools>, reach: HostReachRemote): unknown;
   /** The newest version on a channel, through `tools.fetch_text` only. A failure is `known: false` with the reason. */
-  latest(query: g.Ref, tools: k.ObjectHandle<typeof InstallTools>): unknown;
+  latest(query: g.Ref, tools: k.ObjectHandle<typeof InstallTools>, reach: HostReachRemote): unknown;
   /**
    * What `apply` would do, before anything is written, with every change outside the host's folder. An update to the
    * version already current is a plan with nothing in it, never a refusal. A version the publisher no longer serves is
    * `GUATIAO_ERR_UNSUPPORTED` with the reason.
    */
-  plan(request: g.Ref, tools: k.ObjectHandle<typeof InstallTools>): unknown;
+  plan(request: g.Ref, tools: k.ObjectHandle<typeof InstallTools>, reach: HostReachRemote): unknown;
   /**
    * Carries out the plan the person confirmed in `request.staging` and nowhere else. `spawner`'s private directory is
    * `request.staging`. It reads the version back by running the staged program, never from an installer's exit status. A
@@ -1953,7 +2514,7 @@ export interface ProgramStore {
    * kills its whole process tree and answers `GUATIAO_ERR_GONE` within two seconds. It never switches versions: the host
    * does.
    */
-  apply(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, tools: k.ObjectHandle<typeof InstallTools>, prompter: k.ObjectHandle<typeof InstallPrompter>): unknown;
+  apply(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, tools: k.ObjectHandle<typeof InstallTools>, prompter: k.ObjectHandle<typeof InstallPrompter>, reach: HostReachRemote): unknown;
 }
 
 /** A caller's handle on a `program_store` table: a method per slot. */
@@ -1965,15 +2526,15 @@ export interface ProgramStoreRemote extends k.RemoteBase<typeof ProgramStore> {
    * `tools.find` alone; with it true it may run each copy's version flag through `spawner`, within
    * [`PROBE_TIMEOUT_MS`]. It opens no network connection.
    */
-  program(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, tools: InstallTools | k.ObjectHandle<typeof InstallTools>): g.Value;
+  program(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, tools: InstallTools | k.ObjectHandle<typeof InstallTools>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** The newest version on a channel, through `tools.fetch_text` only. A failure is `known: false` with the reason. */
-  latest(query: unknown, tools: InstallTools | k.ObjectHandle<typeof InstallTools>): g.Value;
+  latest(query: unknown, tools: InstallTools | k.ObjectHandle<typeof InstallTools>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * What `apply` would do, before anything is written, with every change outside the host's folder. An update to the
    * version already current is a plan with nothing in it, never a refusal. A version the publisher no longer serves is
    * `GUATIAO_ERR_UNSUPPORTED` with the reason.
    */
-  plan(request: unknown, tools: InstallTools | k.ObjectHandle<typeof InstallTools>): g.Value;
+  plan(request: unknown, tools: InstallTools | k.ObjectHandle<typeof InstallTools>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Carries out the plan the person confirmed in `request.staging` and nowhere else. `spawner`'s private directory is
    * `request.staging`. It reads the version back by running the staged program, never from an installer's exit status. A
@@ -1983,7 +2544,7 @@ export interface ProgramStoreRemote extends k.RemoteBase<typeof ProgramStore> {
    * kills its whole process tree and answers `GUATIAO_ERR_GONE` within two seconds. It never switches versions: the host
    * does.
    */
-  apply(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, tools: InstallTools | k.ObjectHandle<typeof InstallTools>, prompter: InstallPrompter | k.ObjectHandle<typeof InstallPrompter>): g.Value;
+  apply(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, tools: InstallTools | k.ObjectHandle<typeof InstallTools>, prompter: InstallPrompter | k.ObjectHandle<typeof InstallPrompter>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
 }
 
 /**
@@ -2131,9 +2692,9 @@ export interface TelemetryExporter {
   /** What this exporter is. */
   describe(): unknown;
   /** Delivers a batch. */
-  export(batch: g.Ref): void;
+  export(batch: g.Ref, reach: HostReachRemote): void;
   /** Finishes what the exporter holds, when the host stops. */
-  flush(): void;
+  flush(reach: HostReachRemote): void;
 }
 
 /** A caller's handle on a `telemetry_exporter` table: a method per slot. */
@@ -2141,9 +2702,9 @@ export interface TelemetryExporterRemote extends k.RemoteBase<typeof TelemetryEx
   /** What this exporter is. */
   describe(): g.Value;
   /** Delivers a batch. */
-  export(batch: unknown): void;
+  export(batch: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
   /** Finishes what the exporter holds, when the host stops. */
-  flush(): void;
+  flush(reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
 }
 
 /**
@@ -2167,7 +2728,7 @@ export interface UsageReader {
    * A reading of one agent's figures, for the connection or entry the host opens it for. `members` is the host's: the
    * processes of an agent's tree.
    */
-  open(members: k.ObjectHandle<typeof ProcessMembers>): UsageReading | k.ObjectHandle<typeof UsageReading>;
+  open(members: k.ObjectHandle<typeof ProcessMembers>, reach: HostReachRemote): UsageReading | k.ObjectHandle<typeof UsageReading>;
 }
 
 /** A caller's handle on a `usage_reader` table: a method per slot. */
@@ -2178,7 +2739,7 @@ export interface UsageReaderRemote extends k.RemoteBase<typeof UsageReader> {
    * A reading of one agent's figures, for the connection or entry the host opens it for. `members` is the host's: the
    * processes of an agent's tree.
    */
-  open(members: ProcessMembers | k.ObjectHandle<typeof ProcessMembers>): k.ObjectHandle<typeof UsageReading>;
+  open(members: ProcessMembers | k.ObjectHandle<typeof ProcessMembers>, reach: HostReach | k.ObjectHandle<typeof HostReach>): k.ObjectHandle<typeof UsageReading>;
 }
 
 /** Reads an agent's own quota. A provider is the same on every call; what it keeps for one agent is in the reading it opens. */

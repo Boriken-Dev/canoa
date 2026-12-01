@@ -7,6 +7,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use canoa::secret_provider::{
     Held, Keeping, Lock, LockState, Named, Names, ProviderInfo, SecretProvider,
     SecretProviderVtable, Unlocking,
@@ -126,6 +127,7 @@ impl SecretProvider for Fixed {
     fn names(
         &self,
         _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Names, guatiao::library::ProviderError> {
         Err(canoa::status::unsupported("it lists nothing"))
     }
@@ -133,6 +135,7 @@ impl SecretProvider for Fixed {
         &self,
         _: Named,
         _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Held, guatiao::library::ProviderError> {
         Ok(Held::none())
     }
@@ -140,6 +143,7 @@ impl SecretProvider for Fixed {
         &self,
         _: Keeping,
         _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<(), guatiao::library::ProviderError> {
         Err(canoa::status::unsupported("it keeps nothing"))
     }
@@ -147,6 +151,7 @@ impl SecretProvider for Fixed {
         &self,
         _: Named,
         _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<(), guatiao::library::ProviderError> {
         Err(canoa::status::unsupported("it keeps nothing"))
     }
@@ -156,7 +161,11 @@ impl SecretProvider for Fixed {
 fn a_provider_that_cannot_do_a_call_says_so_with_unsupported() {
     let fixed = Fixed;
     let error = fixed
-        .put(Keeping::new("n", "v"), LocalSpawner::new().into_object())
+        .put(
+            Keeping::new("n", "v"),
+            LocalSpawner::new().into_object(),
+            &canoa::reach::NoReach,
+        )
         .expect_err("refused");
     assert_eq!(error.status, guatiao::Status::GUATIAO_ERR_UNSUPPORTED);
 }
@@ -165,12 +174,16 @@ fn a_provider_that_cannot_do_a_call_says_so_with_unsupported() {
 fn a_provider_that_says_nothing_of_locks_is_unlocked_and_refuses_an_unlock() {
     let fixed = Fixed;
     let lock = fixed
-        .lock(LocalSpawner::new().into_object())
+        .lock(LocalSpawner::new().into_object(), &canoa::reach::NoReach)
         .expect("an answer");
     assert_eq!(lock, Lock::unlocked());
     assert_eq!(lock.state, LockState::Unlocked);
     let error = fixed
-        .unlock(Unlocking::with("pw"), LocalSpawner::new().into_object())
+        .unlock(
+            Unlocking::with("pw"),
+            LocalSpawner::new().into_object(),
+            &canoa::reach::NoReach,
+        )
         .expect_err("refused");
     assert_eq!(error.status, guatiao::Status::GUATIAO_ERR_UNSUPPORTED);
 }

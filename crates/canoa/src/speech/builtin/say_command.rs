@@ -7,6 +7,7 @@
 //!
 //! The voices, models and styles are the lists the person writes in the settings: the program is not asked for them.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -213,6 +214,7 @@ impl SpeechOutput for CommandSay {
         query: VoiceQuery,
         _spawner: Object<dyn ProcessSpawner>,
         _fetch: Object<dyn SourceFetch>,
+        _reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError> {
         let voices = self
             .settings
@@ -228,6 +230,7 @@ impl SpeechOutput for CommandSay {
         &self,
         request: SayRequest,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechUtterance>, ProviderError> {
         let settings = &self.settings;
         if settings.program.trim().is_empty() {

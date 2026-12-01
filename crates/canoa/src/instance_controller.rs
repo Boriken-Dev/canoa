@@ -14,6 +14,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -569,20 +570,24 @@ pub trait InstanceController: Send + Sync {
 
     /// Makes the person's instance or starts it, and ends well when it runs. A start that fails midway removes what it made and
     /// keeps the person's storage.
-    fn start(&self, request: Start) -> Result<Started, ProviderError>;
+    fn start(&self, request: Start, reach: &dyn HostReach) -> Result<Started, ProviderError>;
 
     /// Ends the person's instance, and ends well when there is none. Never removes storage.
-    fn stop(&self, request: Stop) -> Result<(), ProviderError>;
+    fn stop(&self, request: Stop, reach: &dyn HostReach) -> Result<(), ProviderError>;
 
     /// The state of the person's instance.
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError>;
+    fn status(&self, request: StatusOf, reach: &dyn HostReach) -> Result<Status, ProviderError>;
 
     /// Every instance the controller made, running or not.
-    fn list(&self) -> Result<Vec<Listed>, ProviderError>;
+    fn list(&self, reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError>;
 
     /// Deletes the person's volume or claim. Refused while an instance runs; `NOT_FOUND` when there is none, which the portal
     /// takes as done.
-    fn remove_storage(&self, request: RemoveStorage) -> Result<(), ProviderError>;
+    fn remove_storage(
+        &self,
+        request: RemoveStorage,
+        reach: &dyn HostReach,
+    ) -> Result<(), ProviderError>;
 }
 
 /// `UNSUPPORTED`: the controller does not do what was asked.

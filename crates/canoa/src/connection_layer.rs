@@ -21,6 +21,7 @@
 //! the person, a process started) is behind [`LayerHost`], which a call's [`Context`] names, so one process can run several hosts.
 //! The models are plain data, the same in every language; [`LayerHost`] is for a provider in the host's own process.
 
+use crate::reach::HostReach;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -262,26 +263,61 @@ pub trait ConnectionLayer: Send + Sync {
     fn describe(&self) -> Result<LayerInfo, ProviderError>;
 
     /// Whether the layer stands on `connection`. A layer that does not is asked nothing more of it.
-    fn open(&self, context: Context, connection: Connection) -> Result<bool, ProviderError>;
+    fn open(
+        &self,
+        context: Context,
+        connection: Connection,
+        reach: &dyn HostReach,
+    ) -> Result<bool, ProviderError>;
 
     /// A message the client sent, off the wire. Whether it was the answer to a request of the layer's, which then goes no further.
-    fn client_raw(&self, context: Context, frame: Frame) -> Result<bool, ProviderError>;
+    fn client_raw(
+        &self,
+        context: Context,
+        frame: Frame,
+        reach: &dyn HostReach,
+    ) -> Result<bool, ProviderError>;
 
     /// A message the client may say to the agent, after the scope: the message to forward (the one it was handed, or that with
     /// the layer's additions).
-    fn client_said(&self, context: Context, frame: Frame) -> Result<String, ProviderError>;
+    fn client_said(
+        &self,
+        context: Context,
+        frame: Frame,
+        reach: &dyn HostReach,
+    ) -> Result<String, ProviderError>;
 
     /// A message the agent said, before it reaches the client.
-    fn agent_said(&self, context: Context, frame: Frame) -> Result<(), ProviderError>;
+    fn agent_said(
+        &self,
+        context: Context,
+        frame: Frame,
+        reach: &dyn HostReach,
+    ) -> Result<(), ProviderError>;
 
     /// The messages the layer has for the client of `connection` now, oldest first.
-    fn outbox(&self, context: Context, connection: String) -> Result<Vec<String>, ProviderError>;
+    fn outbox(
+        &self,
+        context: Context,
+        connection: String,
+        reach: &dyn HostReach,
+    ) -> Result<Vec<String>, ProviderError>;
 
     /// The connection ended: the layer lets go of what it held for it.
-    fn close(&self, context: Context, connection: String) -> Result<(), ProviderError>;
+    fn close(
+        &self,
+        context: Context,
+        connection: String,
+        reach: &dyn HostReach,
+    ) -> Result<(), ProviderError>;
 
     /// Answers one control method of the layer's namespace.
-    fn control(&self, context: Context, call: ControlCall) -> Result<ControlReply, ProviderError>;
+    fn control(
+        &self,
+        context: Context,
+        call: ControlCall,
+        reach: &dyn HostReach,
+    ) -> Result<ControlReply, ProviderError>;
 }
 
 /// The modes an agent's session lists, read from a `session/new` or `session/set_config_option` answer.

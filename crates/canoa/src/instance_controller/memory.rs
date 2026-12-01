@@ -1,6 +1,7 @@
 //! An [`InstanceController`] that keeps its instances in memory: the controller of a test, and the second provider that proves
 //! nothing above the kind knows what runs the host.
 
+use crate::reach::HostReach;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -96,7 +97,7 @@ impl InstanceController for MemoryController {
         ))
     }
 
-    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
         if request.person.name.is_empty() || request.person.name.contains('/') {
             return Err(bad_value("not a name an instance is made for"));
         }
@@ -133,7 +134,7 @@ impl InstanceController for MemoryController {
         }))
     }
 
-    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         let mut inner = self.lock();
         inner.stops += 1;
         if inner
@@ -146,7 +147,7 @@ impl InstanceController for MemoryController {
         Ok(())
     }
 
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
         let inner = self.lock();
         let Some(held) = inner
             .instances
@@ -165,7 +166,7 @@ impl InstanceController for MemoryController {
         Ok(status)
     }
 
-    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
         let inner = self.lock();
         Ok(inner
             .instances
@@ -182,7 +183,11 @@ impl InstanceController for MemoryController {
             .collect())
     }
 
-    fn remove_storage(&self, request: RemoveStorage) -> Result<(), ProviderError> {
+    fn remove_storage(
+        &self,
+        request: RemoveStorage,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         let mut inner = self.lock();
         if inner.instances.contains_key(&request.slot) {
             return Err(bad_value("an instance runs on this storage"));

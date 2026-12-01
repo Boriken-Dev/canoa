@@ -13,6 +13,7 @@
 //!
 //! The models are plain data, the same in every language, so a provider can be a script.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -309,13 +310,18 @@ pub trait SecretProvider: Send + Sync {
     fn describe(&self) -> Result<ProviderInfo, ProviderError>;
 
     /// The names it holds, and nothing else. `UNSUPPORTED` when [`ProviderInfo::can_list`] is false.
-    fn names(&self, spawner: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError>;
+    fn names(
+        &self,
+        spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError>;
 
     /// What it holds under `request`'s name: [`Held::none`] when nothing.
     fn get(
         &self,
         request: Named,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<Held, ProviderError>;
 
     /// Keeps a value, replacing one of that name. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false.
@@ -323,6 +329,7 @@ pub trait SecretProvider: Send + Sync {
         &self,
         request: Keeping,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<(), ProviderError>;
 
     /// Forgets what it keeps under the name; not having it is no error. `UNSUPPORTED` when [`ProviderInfo::can_store`] is false.
@@ -330,11 +337,16 @@ pub trait SecretProvider: Send + Sync {
         &self,
         request: Named,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<(), ProviderError>;
 
     /// Whether it can be read now, asked without changing anything. The default: [`Lock::unlocked`].
-    fn lock(&self, spawner: Object<dyn ProcessSpawner>) -> Result<Lock, ProviderError> {
-        drop(spawner);
+    fn lock(
+        &self,
+        spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
+    ) -> Result<Lock, ProviderError> {
+        let _ = (spawner, reach);
         Ok(Lock::unlocked())
     }
 
@@ -344,8 +356,9 @@ pub trait SecretProvider: Send + Sync {
         &self,
         request: Unlocking,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<(), ProviderError> {
-        drop((request, spawner));
+        let _ = (request, spawner, reach);
         Err(crate::status::unsupported("this provider cannot be locked"))
     }
 }

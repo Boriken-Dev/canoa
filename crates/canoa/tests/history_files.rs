@@ -122,7 +122,10 @@ fn the_provider_describes_itself_and_opens_the_default_folder() {
     assert_eq!(info.problem(), None);
     assert!(info.foreign);
     let db = FilesStore
-        .open(OpenRequest::new("{}", folder.0.to_str().expect("utf-8")))
+        .open(
+            OpenRequest::new("{}", folder.0.to_str().expect("utf-8")),
+            &canoa::reach::NoReach,
+        )
         .expect("opened");
     assert_eq!(db.count(Select::new("sessions", 1)).expect("count"), 0);
 }

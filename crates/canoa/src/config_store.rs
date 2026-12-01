@@ -11,6 +11,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -304,18 +305,18 @@ pub trait ConfigStore: Send + Sync {
     fn describe(&self) -> Result<StoreInfo, ProviderError>;
 
     /// Every layer's tables now.
-    fn read(&self) -> Result<Snapshot, ProviderError>;
+    fn read(&self, reach: &dyn HostReach) -> Result<Snapshot, ProviderError>;
 
     /// What one path holds, merged over the layers with the host's rules, and the layer it comes from.
-    fn get(&self, key: Key) -> Result<Held, ProviderError>;
+    fn get(&self, key: Key, reach: &dyn HostReach) -> Result<Held, ProviderError>;
 
     /// Makes `changes` in the writable layer, all or none, keeping what a person wrote that the change does not touch (a file keeps
     /// its comments and its order). `BUSY` ([`crate::status::changed`]) when `expect_revision` is not the store's.
-    fn change(&self, changes: Changes) -> Result<Changed, ProviderError>;
+    fn change(&self, changes: Changes, reach: &dyn HostReach) -> Result<Changed, ProviderError>;
 
     /// A token that differs whenever anything in the store did: the change notification. A host that holds a copy reads again when
     /// it moves.
-    fn revision(&self) -> Result<String, ProviderError>;
+    fn revision(&self, reach: &dyn HostReach) -> Result<String, ProviderError>;
 }
 
 /// Why `path` cannot be a path in the configuration, or `None` when it can.

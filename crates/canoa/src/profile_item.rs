@@ -9,6 +9,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
@@ -558,7 +559,11 @@ pub trait ProfileItem: Send + Sync {
     fn describe(&self) -> Result<ItemInfo, ProviderError>;
 
     /// What the values do to a session.
-    fn apply(&self, request: ApplyRequest) -> Result<ItemEffect, ProviderError>;
+    fn apply(
+        &self,
+        request: ApplyRequest,
+        reach: &dyn HostReach,
+    ) -> Result<ItemEffect, ProviderError>;
 }
 
 #[cfg(test)]

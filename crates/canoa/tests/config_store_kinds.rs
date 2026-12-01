@@ -20,11 +20,17 @@ fn a_lower_layer_is_read_and_shown_with_its_label_and_never_removed_from_above()
     );
     contract::check(&store);
     let found = store
-        .get(Key::new(["host", "agents", "claude"]))
+        .get(
+            Key::new(["host", "agents", "claude"]),
+            &canoa::reach::NoReach,
+        )
         .expect("get");
     assert_eq!(found.layer.as_deref(), Some("installed"));
     let refused = store
-        .change(Changes::of(vec![Op::remove(["host", "agents", "claude"])]))
+        .change(
+            Changes::of(vec![Op::remove(["host", "agents", "claude"])]),
+            &canoa::reach::NoReach,
+        )
         .expect_err("the writable layer does not hold it");
     assert!(
         refused.to_string().contains("the installed canoa.cfg"),
@@ -32,13 +38,19 @@ fn a_lower_layer_is_read_and_shown_with_its_label_and_never_removed_from_above()
     );
     // The writable layer's own value wins and is what a removal then takes out.
     store
-        .change(Changes::of(vec![Op::set(
-            ["host", "agents", "claude"],
-            value_of(&json!({"harness": "claude", "title": "mine"})),
-        )]))
+        .change(
+            Changes::of(vec![Op::set(
+                ["host", "agents", "claude"],
+                value_of(&json!({"harness": "claude", "title": "mine"})),
+            )]),
+            &canoa::reach::NoReach,
+        )
         .expect("an own entry");
     let found = store
-        .get(Key::new(["host", "agents", "claude"]))
+        .get(
+            Key::new(["host", "agents", "claude"]),
+            &canoa::reach::NoReach,
+        )
         .expect("get");
     assert_eq!(found.layer.as_deref(), Some("own"));
     assert_eq!(

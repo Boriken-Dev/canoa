@@ -50,9 +50,10 @@ fn schema_of<T: Schema>() -> Json {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document: Json = serde_json::from_str(&format!(
-        "{{\"kinds\":[{},{}]}}",
+        "{{\"kinds\":[{},{},{}]}}",
         HistoryStoreVtable::description(),
-        HistoryDbVtable::description()
+        HistoryDbVtable::description(),
+        canoa::reach::descriptions()
     ))
     .expect("a kind's description is JSON");
     committed("include/canoa.history_store.kinds.json", &document);

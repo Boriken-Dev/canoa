@@ -15,6 +15,7 @@
     reason = "files, locks and clocks are std's"
 )]
 
+use crate::reach::HostReach;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -384,7 +385,11 @@ impl HistoryStore for FilesStore {
         info.taking::<FilesSettings>()
     }
 
-    fn open(&self, request: OpenRequest) -> Result<Object<dyn HistoryDb>, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn HistoryDb>, ProviderError> {
         let text = if request.settings.trim().is_empty() {
             "{}"
         } else {

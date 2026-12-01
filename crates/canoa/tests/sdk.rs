@@ -7,6 +7,7 @@
     reason = "a test names what it uses from std"
 )]
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 
 use canoa::sdk::contract::{self, Fixtures};
@@ -53,10 +54,11 @@ fn schema_of<T: Schema>() -> Json {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document = format!(
-        "{{\"kinds\":[{},{},{}]}}",
+        "{{\"kinds\":[{},{},{},{}]}}",
         SdkProviderVtable::description(),
         SdkVtable::description(),
-        LentHttpVtable::description()
+        LentHttpVtable::description(),
+        canoa::reach::descriptions()
     );
     committed(
         "include/canoa.sdk_provider.kinds.json",
@@ -161,6 +163,7 @@ fn the_server_asks_for_paths_only_and_sends_no_key() {
         .open(
             OpenRequest::new("http://127.0.0.1:1", "{}"),
             http.into_object(),
+            &canoa::reach::NoReach,
         )
         .expect("opens");
     sdk.models().expect("listed");
@@ -188,6 +191,7 @@ impl canoa::sdk::SdkProvider for Bad {
         &self,
         _request: OpenRequest,
         _http: coqui_acp_api::guatiao::library::Object<dyn canoa::sdk::LentHttp>,
+        _reach: &dyn HostReach,
     ) -> Result<
         coqui_acp_api::guatiao::library::Object<dyn canoa::sdk::Sdk>,
         coqui_acp_api::guatiao::library::ProviderError,
@@ -217,6 +221,7 @@ fn a_server_stamps_the_capabilities_the_person_declared_on_its_models() {
         .open(
             OpenRequest::new("http://h", r#"{"capabilities":["embed"]}"#),
             http.into_object(),
+            &canoa::reach::NoReach,
         )
         .expect("opens");
     let models = sdk.models().expect("listed").models;
@@ -224,7 +229,11 @@ fn a_server_stamps_the_capabilities_the_person_declared_on_its_models() {
     assert!(models_for(&models, "chat").offered.is_empty());
     let (http, _) = Recorded::new(server_routes());
     let sdk = Server
-        .open(OpenRequest::new("http://h", "{}"), http.into_object())
+        .open(
+            OpenRequest::new("http://h", "{}"),
+            http.into_object(),
+            &canoa::reach::NoReach,
+        )
         .expect("opens");
     let models = sdk.models().expect("listed").models;
     assert_eq!(

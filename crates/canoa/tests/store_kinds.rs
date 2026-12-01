@@ -50,12 +50,13 @@ fn committed(path: &str, fresh: &str) {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document = format!(
-        "{{\"kinds\":[{},{},{},{},{}]}}",
+        "{{\"kinds\":[{},{},{},{},{},{}]}}",
         ProgramStoreVtable::description(),
         InstallPrompterVtable::description(),
         InstallToolsVtable::description(),
         ProcessSpawnerVtable::description(),
-        SpawnedProcessVtable::description()
+        SpawnedProcessVtable::description(),
+        canoa::reach::descriptions()
     );
     committed(
         "include/canoa.store.kinds.json",

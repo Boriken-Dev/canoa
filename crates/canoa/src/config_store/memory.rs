@@ -1,6 +1,7 @@
 //! A [`ConfigStore`] that keeps its layers in memory: the store of a host with nowhere to keep one, and the second provider that proves
 //! nothing above a store knows where the configuration lives.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use std::sync::{Mutex, PoisonError};
@@ -124,7 +125,7 @@ impl ConfigStore for MemoryStore {
         ))
     }
 
-    fn read(&self) -> Result<Snapshot, ProviderError> {
+    fn read(&self, _reach: &dyn HostReach) -> Result<Snapshot, ProviderError> {
         let state = self.lock();
         Ok(Snapshot::new(
             state.revision.to_string(),
@@ -138,7 +139,7 @@ impl ConfigStore for MemoryStore {
         ))
     }
 
-    fn get(&self, key: Key) -> Result<Held, ProviderError> {
+    fn get(&self, key: Key, _reach: &dyn HostReach) -> Result<Held, ProviderError> {
         if let Some(why) = path_problem(&key.path) {
             return Err(bad_value(why));
         }
@@ -151,7 +152,7 @@ impl ConfigStore for MemoryStore {
         Ok(Held::none())
     }
 
-    fn change(&self, changes: Changes) -> Result<Changed, ProviderError> {
+    fn change(&self, changes: Changes, _reach: &dyn HostReach) -> Result<Changed, ProviderError> {
         let mut state = self.lock();
         if let Some(expected) = &changes.expect_revision
             && *expected != state.revision.to_string()
@@ -195,7 +196,7 @@ impl ConfigStore for MemoryStore {
         Ok(Changed::new(state.revision.to_string(), now))
     }
 
-    fn revision(&self) -> Result<String, ProviderError> {
+    fn revision(&self, _reach: &dyn HostReach) -> Result<String, ProviderError> {
         Ok(self.lock().revision.to_string())
     }
 }

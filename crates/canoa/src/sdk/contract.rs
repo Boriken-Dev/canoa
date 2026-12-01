@@ -40,6 +40,7 @@ pub fn run(provider: &dyn SdkProvider, fixtures: &Fixtures) -> Result<(), String
         .open(
             OpenRequest::new(&fixtures.address, &fixtures.settings),
             http.into_object(),
+            &crate::reach::NoReach,
         )
         .map_err(|error| format!("open: {error}"))?;
     let listing = sdk.models().map_err(|error| format!("models: {error}"))?;

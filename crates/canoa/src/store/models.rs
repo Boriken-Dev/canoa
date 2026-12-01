@@ -14,6 +14,7 @@
     reason = "the clock is std's"
 )]
 
+use crate::reach::HostReach;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -607,6 +608,7 @@ pub trait ModelStore: Send + Sync {
         &self,
         query: ModelQuery,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ModelList, ProviderError>;
 
     /// One action on one row, to its end: the provider runs its program through `spawner`, within the time its own action takes,
@@ -615,6 +617,7 @@ pub trait ModelStore: Send + Sync {
         &self,
         request: ModelAct,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ModelActed, ProviderError>;
 
     /// Settles the settings of one row; the host keeps what it answers.
@@ -622,6 +625,7 @@ pub trait ModelStore: Send + Sync {
         &self,
         request: ModelKeep,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError>;
 
     /// Where the service that runs the models is now, and which of them can transcribe.
@@ -629,6 +633,7 @@ pub trait ModelStore: Send + Sync {
         &self,
         query: ServiceQuery,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<ServiceReport, ProviderError>;
 }
 

@@ -71,11 +71,12 @@ fn schema_of<T: Schema>() -> Json {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document = format!(
-        "{{\"kinds\":[{},{},{},{}]}}",
+        "{{\"kinds\":[{},{},{},{},{}]}}",
         SpeechOutputVtable::description(),
         SpeechUtteranceVtable::description(),
         ProcessSpawnerVtable::description(),
-        SpawnedProcessVtable::description()
+        SpawnedProcessVtable::description(),
+        canoa::reach::descriptions()
     );
     committed(
         "include/canoa.speech_output.kinds.json",
@@ -220,12 +221,15 @@ fn drain(utterance: &Object<dyn SpeechUtterance>) -> Result<Vec<u8>, String> {
 }
 
 fn say(provider: &impl SpeechOutput, request: SayRequest) -> Object<dyn SpeechUtterance> {
-    provider.say(request, spawner()).ok().expect("it speaks")
+    provider
+        .say(request, spawner(), &canoa::reach::NoReach)
+        .ok()
+        .expect("it speaks")
 }
 
 fn refused(provider: &impl SpeechOutput, request: SayRequest) -> String {
     provider
-        .say(request, spawner())
+        .say(request, spawner(), &canoa::reach::NoReach)
         .err()
         .expect("refused")
         .message
@@ -288,7 +292,12 @@ fn a_command_lists_what_the_settings_say_and_refuses_what_they_do_not() {
     assert_eq!(info.leaves, Leaves::Maybe);
     assert!(info.uses.contains(&"voice".to_owned()) && !info.uses.contains(&"style".to_owned()));
     let voices = provider
-        .voices(VoiceQuery::default(), spawner(), no_fetch())
+        .voices(
+            VoiceQuery::default(),
+            spawner(),
+            no_fetch(),
+            &canoa::reach::NoReach,
+        )
         .ok()
         .expect("listed");
     assert_eq!(
@@ -557,7 +566,12 @@ fn an_address_has_the_lists_the_settings_give_and_none_of_its_own() {
         assert_eq!(info.default_model, None);
         assert!(
             other
-                .voices(VoiceQuery::default(), spawner(), no_fetch())
+                .voices(
+                    VoiceQuery::default(),
+                    spawner(),
+                    no_fetch(),
+                    &canoa::reach::NoReach
+                )
                 .ok()
                 .expect("listed")
                 .voices
@@ -573,7 +587,12 @@ fn an_address_has_the_lists_the_settings_give_and_none_of_its_own() {
 fn the_system_voices_of_this_computer_speak() {
     let provider = SystemSpeech::from(SystemSettings::default());
     let voices = provider
-        .voices(VoiceQuery::default(), spawner(), no_fetch())
+        .voices(
+            VoiceQuery::default(),
+            spawner(),
+            no_fetch(),
+            &canoa::reach::NoReach,
+        )
         .ok()
         .expect("listed")
         .voices;

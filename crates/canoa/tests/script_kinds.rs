@@ -149,6 +149,10 @@ fn schemas(models: Vec<(&str, Json)>) -> Json {
     )
 }
 
+fn with_reach(description: &str) -> String {
+    format!("{description},{}", canoa::reach::descriptions())
+}
+
 fn document(description: &str) -> Json {
     serde_json::from_str(&format!("{{\"kinds\":[{description}]}}"))
         .expect("a kind's description is JSON")
@@ -221,12 +225,12 @@ fn the_committed_model_store_description_is_what_this_build_describes() {
     // The spawner every call but `describe` is handed is described beside it, as the other kinds that name it do.
     committed(
         "include/canoa.model_store.kinds.json",
-        &document(&format!(
+        &document(&with_reach(&format!(
             "{},{},{}",
             ModelStoreVtable::description(),
             ProcessSpawnerVtable::description(),
             SpawnedProcessVtable::description()
-        )),
+        ))),
     );
 }
 
@@ -263,7 +267,7 @@ fn the_committed_model_store_schemas_are_what_this_build_describes() {
 fn the_committed_config_store_description_is_what_this_build_describes() {
     committed(
         "include/canoa.config_store.kinds.json",
-        &document(&ConfigStoreVtable::description()),
+        &document(&with_reach(&ConfigStoreVtable::description())),
     );
 }
 
@@ -289,7 +293,7 @@ fn the_committed_config_store_schemas_are_what_this_build_describes() {
 fn the_committed_instance_controller_description_is_what_this_build_describes() {
     committed(
         "include/canoa.instance_controller.kinds.json",
-        &document(&InstanceControllerVtable::description()),
+        &document(&with_reach(&InstanceControllerVtable::description())),
     );
 }
 
@@ -325,12 +329,12 @@ fn the_committed_secret_description_is_what_this_build_describes() {
     // The spawner every call but `describe` is handed is described beside it, as the other kinds that name it do.
     committed(
         "include/canoa.secret.kinds.json",
-        &document(&format!(
+        &document(&with_reach(&format!(
             "{},{},{}",
             SecretProviderVtable::description(),
             ProcessSpawnerVtable::description(),
             SpawnedProcessVtable::description()
-        )),
+        ))),
     );
 }
 
@@ -354,7 +358,7 @@ fn the_committed_secret_schemas_are_what_this_build_describes() {
 fn the_committed_profile_item_description_is_what_this_build_describes() {
     committed(
         "include/canoa.profile_item.kinds.json",
-        &document(&ProfileItemVtable::description()),
+        &document(&with_reach(&ProfileItemVtable::description())),
     );
 }
 
@@ -383,13 +387,13 @@ fn the_committed_catalog_source_description_is_what_this_build_describes() {
     // The spawner and the fetch a source's `read` is handed are described beside it, as the other kinds that name them do.
     committed(
         "include/canoa.catalog_source.kinds.json",
-        &document(&format!(
+        &document(&with_reach(&format!(
             "{},{},{},{}",
             CatalogSourceProviderVtable::description(),
             SourceFetchVtable::description(),
             ProcessSpawnerVtable::description(),
             SpawnedProcessVtable::description()
-        )),
+        ))),
     );
 }
 
@@ -408,7 +412,7 @@ fn the_committed_catalog_source_schemas_are_what_this_build_describes() {
 fn the_committed_settings_section_description_is_what_this_build_describes() {
     committed(
         "include/canoa.settings_section.kinds.json",
-        &document(&SettingsSectionVtable::description()),
+        &document(&with_reach(&SettingsSectionVtable::description())),
     );
 }
 
@@ -427,7 +431,7 @@ fn the_committed_settings_section_schemas_are_what_this_build_describes() {
 fn the_committed_notifier_description_is_what_this_build_describes() {
     committed(
         "include/canoa.notifier.kinds.json",
-        &document(&NotifierVtable::description()),
+        &document(&with_reach(&NotifierVtable::description())),
     );
 }
 
@@ -455,7 +459,7 @@ fn the_committed_notifier_schemas_are_what_this_build_describes() {
 fn the_committed_panel_tab_description_is_what_this_build_describes() {
     committed(
         "include/canoa.panel_tab.kinds.json",
-        &document(&PanelTabVtable::description()),
+        &document(&with_reach(&PanelTabVtable::description())),
     );
 }
 
@@ -475,7 +479,7 @@ fn the_committed_panel_tab_schemas_are_what_this_build_describes() {
 fn the_committed_file_viewer_description_is_what_this_build_describes() {
     committed(
         "include/canoa.file_viewer.kinds.json",
-        &document(&FileViewerVtable::description()),
+        &document(&with_reach(&FileViewerVtable::description())),
     );
 }
 
@@ -496,12 +500,12 @@ fn the_committed_usage_description_is_what_this_build_describes() {
     // The host's process table, which `open` is handed, and the reading it answers with are described beside the reader.
     committed(
         "include/canoa.usage.kinds.json",
-        &document(&format!(
+        &document(&with_reach(&format!(
             "{},{},{}",
             UsageReaderVtable::description(),
             UsageReadingVtable::description(),
             ProcessMembersVtable::description()
-        )),
+        ))),
     );
 }
 
@@ -522,13 +526,13 @@ fn the_committed_usage_schemas_are_what_this_build_describes() {
 fn the_committed_gateway_description_is_what_this_build_describes() {
     committed(
         "include/canoa.gateway.kinds.json",
-        &document(&format!(
+        &document(&with_reach(&format!(
             "{},{},{},{}",
             ModelGatewayVtable::description(),
             GatewayLeaseVtable::description(),
             ProcessSpawnerVtable::description(),
             SpawnedProcessVtable::description()
-        )),
+        ))),
     );
 }
 
@@ -672,7 +676,7 @@ fn the_committed_environment_schemas_are_what_this_build_describes() {
 fn the_committed_approver_description_is_what_this_build_describes() {
     committed(
         "include/canoa.approver.kinds.json",
-        &document(&ApproverVtable::description()),
+        &document(&with_reach(&ApproverVtable::description())),
     );
 }
 
@@ -680,7 +684,7 @@ fn the_committed_approver_description_is_what_this_build_describes() {
 fn the_committed_telemetry_exporter_description_is_what_this_build_describes() {
     committed(
         "include/canoa.telemetry.kinds.json",
-        &document(&TelemetryExporterVtable::description()),
+        &document(&with_reach(&TelemetryExporterVtable::description())),
     );
 }
 

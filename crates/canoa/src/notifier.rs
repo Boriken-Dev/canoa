@@ -10,6 +10,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::fmt;
@@ -433,17 +434,25 @@ pub trait Notifier: Send + Sync {
     fn describe(&self) -> Result<NotifierInfo, ProviderError>;
 
     /// Delivers one notice. The host calls it on a thread of its own and does not retry a failure.
-    fn send(&self, request: SendRequest) -> Result<Delivery, ProviderError>;
+    fn send(&self, request: SendRequest, reach: &dyn HostReach) -> Result<Delivery, ProviderError>;
 
     /// The person's answer to a delivered notice, waiting at most `wait_ms`. The default: none.
-    fn reply(&self, request: ReplyRequest) -> Result<Option<Reply>, ProviderError> {
-        drop(request);
+    fn reply(
+        &self,
+        request: ReplyRequest,
+        reach: &dyn HostReach,
+    ) -> Result<Option<Reply>, ProviderError> {
+        let _ = (request, reach);
         Ok(None)
     }
 
     /// Takes a delivered notice away, when it was answered somewhere else. The default: nothing.
-    fn withdraw(&self, request: WithdrawRequest) -> Result<(), ProviderError> {
-        drop(request);
+    fn withdraw(
+        &self,
+        request: WithdrawRequest,
+        reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        let _ = (request, reach);
         Ok(())
     }
 }

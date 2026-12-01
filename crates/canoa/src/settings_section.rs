@@ -11,6 +11,7 @@
 //!
 //! The models are plain data, the same in every language.
 
+use crate::reach::HostReach;
 use alloc::string::String;
 
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -269,11 +270,11 @@ pub trait SettingsSection: Send + Sync {
     fn describe(&self) -> Result<SectionInfo, ProviderError>;
 
     /// What the section holds now, as a JSON object keyed by the schema's member names. A sensitive member is left out.
-    fn read(&self) -> Result<Value, ProviderError>;
+    fn read(&self, reach: &dyn HostReach) -> Result<Value, ProviderError>;
 
     /// Keeps `values`, a JSON object keyed by the schema's member names that the host has already checked against the schema. A
     /// sensitive member the person left empty is absent, so what was kept stays.
-    fn write(&self, values: Value) -> Result<(), ProviderError>;
+    fn write(&self, values: Value, reach: &dyn HostReach) -> Result<(), ProviderError>;
 }
 
 #[cfg(test)]

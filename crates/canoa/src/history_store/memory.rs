@@ -7,6 +7,7 @@
     reason = "the tables are kept behind a std lock"
 )]
 
+use crate::reach::HostReach;
 use alloc::borrow::ToOwned as _;
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -569,7 +570,11 @@ impl HistoryStore for MemoryStore {
         Ok(info)
     }
 
-    fn open(&self, request: OpenRequest) -> Result<Object<dyn HistoryDb>, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn HistoryDb>, ProviderError> {
         let mut db = MemoryDb::new();
         db.reply_bytes = usize::try_from(request.reply_bytes)
             .unwrap_or(usize::MAX)

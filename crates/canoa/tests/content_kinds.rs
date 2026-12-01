@@ -61,6 +61,7 @@ fn the_committed_description_of_content_source_is_what_this_build_describes() {
         &pretty(&kinds_of(&[
             &ContentSourceProviderVtable::description(),
             &ContentHostVtable::description(),
+            &canoa::reach::descriptions(),
         ])),
     );
 }
@@ -69,7 +70,10 @@ fn the_committed_description_of_content_source_is_what_this_build_describes() {
 fn the_committed_description_of_catalog_generator_is_what_this_build_describes() {
     committed(
         "include/canoa.catalog_generator.kinds.json",
-        &pretty(&kinds_of(&[&CatalogGeneratorProviderVtable::description()])),
+        &pretty(&kinds_of(&[
+            &CatalogGeneratorProviderVtable::description(),
+            &canoa::reach::descriptions(),
+        ])),
     );
 }
 
