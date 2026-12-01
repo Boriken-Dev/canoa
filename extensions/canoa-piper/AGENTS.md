@@ -22,8 +22,8 @@ pub struct PiperModels;       // a `model_store`, id "piper_models": `describe()
 pub struct PiperSpeech;       // a `speech_output`, id "speech_say_piper", built `From<PiperSettings>`
 pub struct PiperSettings { pub program: String, pub voices_dir: String /* folders, separated as a search path is */, pub default_voice: Option<String>, pub timeout_seconds: u32 }   // `PiperSettings::new(program, voices_dir)`
 
-pub struct PiperVoices;       // a `catalog_source`, id "piper_voices", serving the type `piper`: the voices of a Hugging Face repository laid out as `rhasspy/piper-voices` is
-pub struct PiperVoicesSettings { pub repo: String, pub include: Vec<String>, pub languages: Vec<String> }   // voice keys as patterns with `*`; language families (`en`, `es`); none meaning every one
+pub struct PiperVoices;       // a `catalog_generator`, id "piper_voices", serving the type `piper` over `hf://`: the voices of a Hugging Face repository laid out as `rhasspy/piper-voices` is
+pub struct PiperVoicesSettings { pub include: Vec<String>, pub languages: Vec<String> }   // voice keys as patterns with `*`; language families (`en`, `es`); none meaning every one
 pub const SOURCE: &str = "piper_voices";
 pub fn catalog_of(repo, revision, voices_json, include, languages, listing: impl Fn(&str) -> Result<String, ProviderError>) -> Result<ModelsCatalog, String>;
 
@@ -48,7 +48,7 @@ pub mod store {
 
 ## The voices page and the voice offer
 
-The type registers one catalog, `rhasspy` (`canoa.models/1`), following the publisher's default branch (a source with no pin turns it into the commit it is at now), with no voice named and no list shipped: the page lists every voice `voices.json` holds once the source has read it, and is empty, with the reason, until then (an entry of canoa.cfg with `provider = "read"` can point at a mirror). Its source `piper_voices` reads `voices.json` (which gives an MD5 only, so it names voices and files, nothing it is believed by) and, for each voice, the listing of its folder: the model's SHA-256 is the listing's `lfs.oid`, and the small `.onnx.json`, which the listing gives only by its git blob id, is checked by that id, which says what the file holds because its address names the commit. A source that follows a branch first turns it into the commit it is at. The host lists the catalog's voices on the page and downloads a voice's two files checked by those digests, once the program is installed (and refuses, naming Piper, before); a voice in the host's models folder offers `delete_files`. A voice's licence is not shown: `voices.json` carries none. `PiperModels::service` answers the settings the voice provider is built from, which read the host's folder and the copy's `voices` folder.
+The type registers one catalog, `rhasspy` (`canoa.models/1`), following the publisher's default branch (a source with no pin turns it into the commit it is at now), with no voice named and no list shipped: the page lists every voice `voices.json` holds once the source has read it, and is empty, with the reason, until then (an entry of canoa.cfg can name a mirror as its source). The `piper_voices` generator resolves `hf://rhasspy/piper-voices` to a commit and reads `voices.json` there. It takes the model's SHA-256 from the Hugging Face listing and derives the `.onnx.json` SHA-256 from the file at that commit. The host lists the catalog's voices on the page and downloads a voice's two files checked by those digests, once the program is installed (and refuses, naming Piper, before); a voice in the host's models folder offers `delete_files`. A voice's licence is not shown: `voices.json` carries none. `PiperModels::service` answers the settings the voice provider is built from, which read the host's folder and the copy's `voices` folder.
 
 ## The provider
 

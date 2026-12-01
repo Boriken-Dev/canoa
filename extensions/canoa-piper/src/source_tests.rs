@@ -1,10 +1,16 @@
 use std::sync::Mutex;
 
+use canoa::content::{
+    CatalogGeneratorProvider as _, ContentHost, Digest, GenerateRequest, Listing, Resolved, Stat,
+};
 use canoa::store::catalog::{MODELS_FORMAT, parse_models};
+use coqui_acp_api::ProcessSpawner as _;
+use coqui_acp_api::guatiao::Bytes;
 use coqui_acp_harness::LocalSpawner;
 
 use super::*;
-use crate::catalog::default_catalog;
+use crate::STORE_TYPE;
+use crate::catalog::{DEFAULT_REPO, default_catalog};
 
 /// The commit the recordings were taken at.
 const REVISION: &str = "4a409e3cbfd0a189930b38f127a38e107677e8ac";
@@ -74,7 +80,7 @@ fn the_catalog_lists_every_voice_voices_json_holds() {
         "the recording is the whole file: {}",
         keys.len()
     );
-    let fields = default_catalog().fields.expect("fields");
+    let fields = default_catalog().fields.unwrap_or_else(|| "{}".to_owned());
     let fields: Value = serde_json::from_str(&fields).expect("JSON");
     assert!(
         fields.get("include").is_none(),
@@ -135,7 +141,7 @@ fn the_recorded_voices_have_their_reviewed_digests() {
 }
 
 #[test]
-fn the_default_catalog_registers_a_pinned_source_the_host_can_read() {
+fn the_default_catalog_registers_a_source_the_host_can_read() {
     let default = default_catalog();
     assert_eq!(default.problem(Some(MODELS_FORMAT)), None);
     assert_eq!(
@@ -143,7 +149,9 @@ fn the_default_catalog_registers_a_pinned_source_the_host_can_read() {
         "it follows the repository's default branch"
     );
     assert_eq!(default.snapshot, None, "no list is shipped");
-    assert_eq!(default.provider, SOURCE);
+    assert_eq!(default.provider, "read");
+    assert_eq!(default.generator.as_deref(), Some(SOURCE));
+    assert_eq!(default.source.as_deref(), Some("hf://rhasspy/piper-voices"));
     let info = PiperVoices.describe().expect("described");
     assert_eq!(info.problem(), None);
     assert!(info.serves(STORE_TYPE) && !info.serves("whisper"));
@@ -214,83 +222,205 @@ fn a_voice_the_listing_lacks_digests_for_is_refused() {
     );
 }
 
-/// A Hugging Face that answers from the recordings and notes what it was asked.
+/// A Hugging Face content host that answers from the recordings and notes what it was asked.
 struct Recorded {
     asked: Mutex<Vec<String>>,
 }
 
-impl SourceFetch for Recorded {
-    fn get_text(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.get_json(url, max)
+impl Recorded {
+    fn record(&self, what: &str, uri: &str) {
+        self.asked
+            .lock()
+            .expect("lock")
+            .push(format!("{what}:{uri}"));
     }
 
-    fn get_json(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
-        self.asked.lock().expect("lock").push(url.to_owned());
-        let base = format!("{HUGGING_FACE}api/models/{DEFAULT_REPO}/");
-        if url == format!("{HUGGING_FACE}{DEFAULT_REPO}/raw/{REVISION}/voices.json") {
-            Ok(VOICES.to_owned())
-        } else if url == format!("{base}revision/main") {
-            Ok(format!(r#"{{"id":"{DEFAULT_REPO}","sha":"{REVISION}"}}"#))
-        } else if let Some(folder) = url.strip_prefix(&format!("{base}tree/{REVISION}/")) {
-            listing(folder)
-        } else {
-            Err(ProviderError::new(
-                Status::GUATIAO_ERR_UNSUPPORTED,
-                format!("no such address: {url}").as_str(),
-            ))
-        }
+    fn path_of(uri: &str) -> Result<(&str, Option<&str>), ProviderError> {
+        let (bare, query) = uri
+            .split_once('?')
+            .map_or((uri, None), |(b, q)| (b, Some(q)));
+        let path = bare
+            .strip_prefix("hf://rhasspy/piper-voices")
+            .map(|rest| rest.trim_start_matches('/'))
+            .ok_or_else(|| bad(format!("no such repository: {uri}")))?;
+        let reference = query.and_then(|q| q.strip_prefix("ref="));
+        Ok((path, reference))
+    }
+
+    fn entry_of(path: &str) -> Result<Value, ProviderError> {
+        let (folder, _) = path
+            .rsplit_once('/')
+            .ok_or_else(|| bad(format!("{path} is not in a folder")))?;
+        let text = listing(folder)?;
+        let tree: Value = serde_json::from_str(&text).expect("JSON");
+        tree.as_array()
+            .expect("array")
+            .iter()
+            .find(|each| each["path"].as_str() == Some(path))
+            .cloned()
+            .ok_or_else(|| bad(format!("{path} is not in {folder}")))
     }
 }
 
-fn read(request: ReadRequest) -> (Result<String, ProviderError>, Vec<String>) {
-    let fetch = alloc::sync::Arc::new(Recorded {
+impl ContentHost for Recorded {
+    fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+        self.record("stat", uri);
+        let (path, _) = Self::path_of(uri)?;
+        let entry = Self::entry_of(path)?;
+        let mut stat = Stat::file();
+        if let Some(size) = entry["size"].as_u64() {
+            stat = stat.sized(size);
+        }
+        if let Some(sha256) = entry.pointer("/lfs/oid").and_then(Value::as_str) {
+            stat.digests
+                .push(Digest::published("sha256", sha256.to_ascii_lowercase()));
+        } else if let Some(oid) = entry["oid"].as_str() {
+            stat.digests
+                .push(Digest::published("git_blob", oid.to_ascii_lowercase()));
+        }
+        Ok(stat)
+    }
+
+    fn list(&self, uri: &str, _max_entries: u32) -> Result<Listing, ProviderError> {
+        self.record("list", uri);
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "not used",
+        ))
+    }
+
+    fn open_text(&self, uri: &str, _max_bytes: u64) -> Result<String, ProviderError> {
+        self.record("open_text", uri);
+        let (path, _) = Self::path_of(uri)?;
+        if path == "voices.json" {
+            return Ok(VOICES.to_owned());
+        }
+        Err(bad(format!("no such file: {uri}")))
+    }
+
+    fn open_json(&self, uri: &str, max_bytes: u64) -> Result<String, ProviderError> {
+        self.open_text(uri, max_bytes)
+    }
+
+    fn open_bytes(&self, uri: &str, _max_bytes: u64) -> Result<Bytes, ProviderError> {
+        self.record("open_bytes", uri);
+        let (path, _) = Self::path_of(uri)?;
+        let _ = Self::entry_of(path)?;
+        Ok(Bytes(format!(r#"{{"file":{path:?}}}"#).into_bytes()))
+    }
+
+    fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+        self.record("resolve", uri);
+        let (path, reference) = Self::path_of(uri)?;
+        if !path.is_empty() {
+            return Err(bad(format!("unexpected path in resolve: {uri}")));
+        }
+        let rev = reference.filter(|rev| *rev != "main").unwrap_or(REVISION);
+        Ok(Resolved::new(
+            format!("hf://{DEFAULT_REPO}?ref={rev}"),
+            rev,
+            true,
+        ))
+    }
+
+    fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+        canoa::content::child(base, name).map_err(bad)
+    }
+}
+
+fn generate(mut request: GenerateRequest) -> (Result<String, ProviderError>, Vec<String>) {
+    let host = alloc::sync::Arc::new(Recorded {
         asked: Mutex::new(Vec::new()),
     });
-    let answer = PiperVoices.read(
+    if request.source.is_none() {
+        request.source = Some(format!("hf://{DEFAULT_REPO}"));
+    }
+    let answer = PiperVoices.generate(
         request,
         LocalSpawner::new().into_object(),
-        Forward(alloc::sync::Arc::clone(&fetch)).into_object(),
+        Forward(alloc::sync::Arc::clone(&host)).into_object(),
     );
-    let asked = fetch.asked.lock().expect("lock").clone();
+    let asked = host.asked.lock().expect("lock").clone();
     (answer, asked)
 }
 
 /// The recorded Hugging Face, shared with the test that reads what it was asked.
 struct Forward(alloc::sync::Arc<Recorded>);
 
-impl SourceFetch for Forward {
-    fn get_text(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.0.get_text(url, max)
+impl ContentHost for Forward {
+    fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+        self.0.stat(uri)
     }
 
-    fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.0.get_json(url, max)
+    fn list(&self, uri: &str, max_entries: u32) -> Result<Listing, ProviderError> {
+        self.0.list(uri, max_entries)
+    }
+
+    fn open_text(&self, uri: &str, max_bytes: u64) -> Result<String, ProviderError> {
+        self.0.open_text(uri, max_bytes)
+    }
+
+    fn open_json(&self, uri: &str, max_bytes: u64) -> Result<String, ProviderError> {
+        self.0.open_json(uri, max_bytes)
+    }
+
+    fn open_bytes(&self, uri: &str, max_bytes: u64) -> Result<Bytes, ProviderError> {
+        self.0.open_bytes(uri, max_bytes)
+    }
+
+    fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+        self.0.resolve(uri)
+    }
+
+    fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+        self.0.child(base, name)
     }
 }
 
 #[test]
 fn the_source_reads_the_commit_it_is_pinned_at_and_answers_the_catalog() {
-    let fields = default_catalog().fields.expect("fields");
-    let (answer, asked) = read(ReadRequest::new("piper", "rhasspy", fields).pinned(REVISION));
+    let mut request = GenerateRequest::new("piper", "rhasspy", default_catalog().source, "{}");
+    request.pin = Some(REVISION.to_owned());
+    let (answer, asked) = generate(request);
     let made = parse_models(&answer.expect("a catalog")).expect("a document");
     assert_eq!(made.items.len(), 3, "every voice the recording holds");
     assert!(
-        asked.iter().all(|url| !url.contains("/revision/")),
-        "a commit needs no lookup: {asked:?}"
+        asked[0] == format!("resolve:hf://{DEFAULT_REPO}?ref={REVISION}"),
+        "{asked:?}"
     );
-    assert_eq!(asked.len(), 4, "voices.json and one folder for each voice");
+    for item in &made.items {
+        assert!(item.files[1].derived, "description digest is derived");
+        assert!(matches!(item.files[1].check, Some(FileCheck::Sha256(_))));
+        assert!(item.files[1].uri.contains(REVISION));
+    }
 }
 
 #[test]
 fn a_source_that_follows_a_branch_reads_the_commit_it_is_at_now() {
-    let (answer, asked) = read(ReadRequest::new(
+    let (answer, asked) = generate(GenerateRequest::new(
         "piper",
         "mine",
+        Some(format!("hf://{DEFAULT_REPO}")),
         r#"{"include":["es_MX-claude-high"]}"#,
     ));
     let catalog = parse_models(&answer.expect("a catalog")).expect("a document");
     assert_eq!(catalog.revision.as_deref(), Some(REVISION));
-    assert!(asked[0].ends_with("/revision/main"), "{asked:?}");
+    assert_eq!(asked[0], format!("resolve:hf://{DEFAULT_REPO}"));
+    assert_eq!(
+        asked[1],
+        format!("open_text:hf://{DEFAULT_REPO}/voices.json?ref={REVISION}")
+    );
+}
+
+#[test]
+fn a_source_that_is_not_hf_is_refused() {
+    let (answer, _) = generate(GenerateRequest::new(
+        "piper",
+        "mine",
+        Some("https://example.org/voices.json".to_owned()),
+        "{}",
+    ));
+    assert!(answer.is_err_and(|why| why.to_string().contains("Hugging Face")));
 }
 
 /// The real Hugging Face, through `curl`.
@@ -305,46 +435,86 @@ fn curl(url: &str) -> Vec<u8> {
     out.stdout
 }
 
-impl SourceFetch for Live {
-    fn get_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
-        Ok(String::from_utf8_lossy(&curl(url)).into_owned())
+impl ContentHost for Live {
+    fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+        let (path, rev) = Recorded::path_of(uri)?;
+        let rev = rev.unwrap_or("main");
+        let (folder, _) = path.rsplit_once('/').unwrap_or(("", path));
+        let url = format!("{HUGGING_FACE}api/models/{DEFAULT_REPO}/tree/{rev}/{folder}");
+        let tree: Value = serde_json::from_slice(&curl(&url)).expect("JSON");
+        let entry = tree
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["path"].as_str() == Some(path)))
+            .ok_or_else(|| bad(format!("{path} not found")))?;
+        let mut stat = Stat::file();
+        if let Some(size) = entry["size"].as_u64() {
+            stat = stat.sized(size);
+        }
+        if let Some(sha256) = entry.pointer("/lfs/oid").and_then(Value::as_str) {
+            stat.digests
+                .push(Digest::published("sha256", sha256.to_ascii_lowercase()));
+        }
+        Ok(stat)
     }
 
-    fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.get_text(url, max)
+    fn list(&self, _uri: &str, _max_entries: u32) -> Result<Listing, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "not used",
+        ))
     }
-}
 
-/// The git blob id of `bytes`: the SHA-1 of `blob <size>`, a NUL and the bytes.
-fn blob_id(bytes: &[u8]) -> String {
-    // SHA-1 is not among this crate's dependencies: `git hash-object` is what a person would run.
-    let mut child = std::process::Command::new("git")
-        .args(["hash-object", "--stdin"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .expect("git runs");
-    std::io::Write::write_all(&mut child.stdin.take().expect("stdin"), bytes).expect("written");
-    let out = child.wait_with_output().expect("hashed");
-    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    fn open_text(&self, uri: &str, _max_bytes: u64) -> Result<String, ProviderError> {
+        let (path, rev) = Recorded::path_of(uri)?;
+        let rev = rev.unwrap_or("main");
+        let url = format!("{HUGGING_FACE}{DEFAULT_REPO}/raw/{rev}/{path}");
+        Ok(String::from_utf8_lossy(&curl(&url)).into_owned())
+    }
+
+    fn open_json(&self, uri: &str, max_bytes: u64) -> Result<String, ProviderError> {
+        self.open_text(uri, max_bytes)
+    }
+
+    fn open_bytes(&self, uri: &str, _max_bytes: u64) -> Result<Bytes, ProviderError> {
+        let (path, rev) = Recorded::path_of(uri)?;
+        let rev = rev.unwrap_or("main");
+        let url = format!("{HUGGING_FACE}{DEFAULT_REPO}/raw/{rev}/{path}");
+        Ok(Bytes(curl(&url)))
+    }
+
+    fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+        let (_, rev) = Recorded::path_of(uri)?;
+        let rev = rev.unwrap_or("main");
+        Ok(Resolved::new(
+            format!("hf://{DEFAULT_REPO}?ref={rev}"),
+            rev,
+            true,
+        ))
+    }
+
+    fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+        canoa::content::child(base, name).map_err(bad)
+    }
 }
 
 #[test]
 #[ignore = "reaches huggingface.co"]
-fn the_real_listings_at_the_pinned_commit_give_the_recorded_voices_and_the_blob_ids_match_the_files()
- {
+fn the_real_descriptions_at_the_pinned_commit_match_the_recorded_sha256_digests() {
     let fields = serde_json::json!({"include": VOICES_LOOKED_AT}).to_string();
-    let request = ReadRequest::new("piper", "rhasspy", fields).pinned(REVISION);
+    let mut request = GenerateRequest::new(
+        "piper",
+        "rhasspy",
+        Some(format!("hf://{DEFAULT_REPO}")),
+        fields,
+    );
+    request.pin = Some(REVISION.to_owned());
     let answer = PiperVoices
-        .read(
+        .generate(
             request,
             LocalSpawner::new().into_object(),
             Live.into_object(),
         )
         .expect("a catalog");
-    assert_eq!(answer.trim_end(), snapshot());
-    // The control: the blob id the listing gave is the id of the file the URL serves, and that file's SHA-256 is the one reviewed, so
-    // the two ways of checking it vouch for the same bytes.
     let catalog = parse_models(&answer).expect("a document");
     let golden = [
         "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860",
@@ -352,16 +522,7 @@ fn the_real_listings_at_the_pinned_commit_give_the_recorded_voices_and_the_blob_
     ];
     for (item, sha256) in catalog.items.iter().zip(golden) {
         let file = &item.files[1];
-        let bytes = curl(&file.uri);
-        assert_eq!(
-            Some(FileCheck::GitBlob(blob_id(&bytes))),
-            file.check,
-            "{}",
-            file.file
-        );
-        use sha2::Digest as _;
-        let digest = sha2::Sha256::digest(&bytes);
-        let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(hex, sha256, "{}", file.file);
+        assert_eq!(Some(FileCheck::Sha256(sha256.to_owned())), file.check);
+        assert!(file.derived);
     }
 }

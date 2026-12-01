@@ -17,6 +17,5 @@ pub const HUGGING_FACE: &str = "https://huggingface.co/";
 /// The catalog the Piper type registers.
 #[must_use]
 pub fn default_catalog() -> DefaultCatalog {
-    let fields = serde_json::json!({"repo": DEFAULT_REPO});
-    DefaultCatalog::new(LABEL, crate::SOURCE).with_fields(fields.to_string())
+    DefaultCatalog::generated(LABEL, crate::SOURCE, "hf://rhasspy/piper-voices")
 }

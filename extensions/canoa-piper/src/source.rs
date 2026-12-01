@@ -1,45 +1,34 @@
 //! Where the Store type's voices come from: a Hugging Face repository laid out as `rhasspy/piper-voices` is, with a `voices.json` at
 //! its root that names every voice and the files of each.
 //!
-//! `voices.json` gives only an MD5 for each file, which the host does not accept, so the source asks the repository's file listing
-//! for what is stronger: the SHA-256 of a voice's model (a large file, so the listing has it) and the git blob id of its small
-//! description file. Both are read at one commit, and the blob id is accepted only because the file's address names that commit.
+//! The generator takes the model's published SHA-256 from the file listing and derives the description's SHA-256 from its bytes.
+//! Both reads and the download URIs use the same repository commit.
 
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use canoa::content::{ContentHost, GenerateRequest, scheme_of, without_query};
 use canoa::store::catalog::{CatalogFile, FileCheck, ModelItem, ModelsCatalog, wildcard};
-use canoa::store::source::{CatalogSourceProvider, ReadRequest, SourceFetch, SourceInfo};
-use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status, ToValue};
+use coqui_acp_api::guatiao::{FromValue, Schema, Status, ToValue};
 use guatiao_intake::Form;
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
-use crate::STORE_TYPE;
-use crate::catalog::{DEFAULT_REPO, HUGGING_FACE};
+use crate::catalog::HUGGING_FACE;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "piper_voices";
 
 /// The most `voices.json` and a file listing are read for.
 const MOST_DOCUMENT: u64 = 8 << 20;
 
-fn default_repo() -> String {
-    DEFAULT_REPO.to_owned()
-}
-
-/// What the source asks for: a repository, and which of its voices are listed.
+/// Which repository voices to list.
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, PartialEq, Eq)]
 #[form(section(id = "source", label = "Hugging Face repository"))]
 #[non_exhaustive]
 pub struct PiperVoicesSettings {
-    /// The repository, `owner/name`, that has a `voices.json` in its root.
-    #[map(default = default_repo())]
-    #[schema(section = "source", title = "Repository")]
-    #[form(placeholder = "rhasspy/piper-voices")]
-    pub repo: String,
     /// The voices listed, by key (`en_US-ljspeech-medium`): a key may hold `*` for any characters. None lists every voice the
     /// languages below allow.
     #[map(default)]
@@ -51,92 +40,106 @@ pub struct PiperVoicesSettings {
     pub languages: Vec<String>,
 }
 
-/// The voices of a Hugging Face repository, as a catalog of the Piper type.
-#[derive(Default, Debug, Clone, Copy, Provider)]
-#[provider(CatalogSourceProvider, id = "piper_voices", crate = ::coqui_acp_api::guatiao)]
-pub struct PiperVoices;
-
-impl CatalogSourceProvider for PiperVoices {
-    fn describe(&self) -> Result<SourceInfo, ProviderError> {
-        let mut info = SourceInfo::new(SOURCE, "Piper voices on Hugging Face")
-            .asking::<PiperVoicesSettings>()?
-            .fetching([HUGGING_FACE]);
-        info.help = Some(
-            "The voices of a Hugging Face repository laid out like rhasspy/piper-voices, each checked against the digest its file listing gives."
-                .to_owned(),
-        );
-        info.types = vec![STORE_TYPE.to_owned()];
-        Ok(info)
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    if scheme_of(source).as_deref() != Some("hf") {
+        return Err(bad("name a Hugging Face repository with voices.json"));
     }
-
-    fn read(
-        &self,
-        request: ReadRequest,
-        spawner: Object<dyn ProcessSpawner>,
-        fetch: Object<dyn SourceFetch>,
-    ) -> Result<String, ProviderError> {
-        drop(spawner);
-        let fields: Value = serde_json::from_str(&request.fields)
-            .map_err(|_| bad(format!("the fields of {} are not JSON", request.label)))?;
-        let repo = fields
-            .get("repo")
-            .and_then(Value::as_str)
-            .map_or_else(default_repo, str::to_owned);
-        let list = |name: &str| -> Vec<String> {
-            fields
-                .get(name)
-                .and_then(Value::as_array)
-                .map(|each| {
-                    each.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        // A blob id says what a file holds only at a commit, so a branch is first turned into the commit it is at.
-        let wanted = request.pin.as_deref().unwrap_or("main");
-        let revision = if is_commit(wanted) {
-            wanted.to_owned()
-        } else {
-            let url = format!("{HUGGING_FACE}api/models/{repo}/revision/{wanted}");
-            let answer: Value = serde_json::from_str(&fetch.get_json(&url, MOST_DOCUMENT)?)
-                .map_err(|_| bad(format!("{url} is not JSON")))?;
-            answer
-                .get("sha")
-                .and_then(Value::as_str)
-                .filter(|sha| is_commit(sha))
-                .ok_or_else(|| bad(format!("{repo} at {wanted} names no commit")))?
-                .to_owned()
-        };
-        let voices = fetch.get_json(
-            &format!("{HUGGING_FACE}{repo}/raw/{revision}/voices.json"),
-            MOST_DOCUMENT,
-        )?;
-        let catalog = catalog_of(
-            &repo,
-            &revision,
-            &voices,
-            &list("include"),
-            &list("languages"),
-            |folder| {
-                fetch.get_json(
-                    &format!("{HUGGING_FACE}api/models/{repo}/tree/{revision}/{folder}"),
-                    MOST_DOCUMENT,
-                )
-            },
-        )
-        .map_err(bad)?;
-        Ok(catalog.to_json())
-    }
+    let fields: Value = serde_json::from_str(&request.fields)
+        .map_err(|_| bad(format!("the fields of {} are not JSON", request.label)))?;
+    let patterns = |name: &str| -> Vec<String> {
+        fields
+            .get(name)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    let pin = request
+        .pin
+        .as_deref()
+        .filter(|pin| !pin.starts_with("sha256:"));
+    let uri = pin.map(|pin| format!("{}?ref={}", without_query(source), query_value(pin)));
+    let fixed = host.resolve(uri.as_deref().unwrap_or(source))?;
+    let voices = host.open_json(&host.child(&fixed.uri, "voices.json")?, MOST_DOCUMENT)?;
+    catalog_with(
+        source,
+        &fixed.revision,
+        &voices,
+        &patterns("include"),
+        &patterns("languages"),
+        |key, onnx| {
+            let mut model_uri = fixed.uri.clone();
+            for component in onnx.split('/') {
+                model_uri = host
+                    .child(&model_uri, component)
+                    .map_err(|error| error.to_string())?;
+            }
+            let config_uri = format!("{onnx}.json");
+            let mut description_uri = fixed.uri.clone();
+            for component in config_uri.split('/') {
+                description_uri = host
+                    .child(&description_uri, component)
+                    .map_err(|error| error.to_string())?;
+            }
+            let stat = host.stat(&model_uri).map_err(|error| error.to_string())?;
+            let bytes = stat.size.ok_or_else(|| format!("{onnx} lists no size"))?;
+            let sha256 = stat
+                .digests
+                .iter()
+                .find(|digest| digest.algorithm == "sha256")
+                .ok_or_else(|| format!("{onnx} lists no SHA-256"))?;
+            let model = CatalogFile::new(model_uri, format!("{key}.onnx"))
+                .sized(bytes)
+                .checked(FileCheck::Sha256(sha256.value.clone()));
+            let description = host
+                .open_bytes(&description_uri, MOST_DOCUMENT)
+                .map_err(|error| error.to_string())?;
+            let digest = data_encoding::HEXLOWER.encode(&Sha256::digest(&description.0));
+            let config = CatalogFile::new(description_uri, format!("{key}.onnx.json"))
+                .sized(description.0.len() as u64)
+                .checked(FileCheck::Sha256(digest))
+                .derived();
+            Ok((model, config))
+        },
+    )
+    .map(|catalog| catalog.to_json())
+    .map_err(bad)
 }
+
+fn query_value(value: &str) -> String {
+    use core::fmt::Write as _;
+    let mut text = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            text.push(char::from(byte));
+        } else {
+            let _ = write!(text, "%{byte:02X}");
+        }
+    }
+    text
+}
+
+canoa::catalog_generator!(
+    /// Piper voices in a Hugging Face repository, as a Canoa model catalog.
+    PiperVoices,
+    "piper_voices",
+    "Piper voices on Hugging Face",
+    "piper",
+    "hf://owner/name[?ref=REV]",
+    settings = [PiperVoicesSettings],
+    endpoints = [],
+    keys = [],
+    generate
+);
 
 fn bad(why: impl ToString) -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why.to_string())
-}
-
-fn is_commit(text: &str) -> bool {
-    text.len() == 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn megabytes(bytes: u64) -> u64 {
@@ -156,6 +159,19 @@ pub fn catalog_of(
     include: &[String],
     languages: &[String],
     listing: impl Fn(&str) -> Result<String, ProviderError>,
+) -> Result<ModelsCatalog, String> {
+    catalog_with(repo, revision, voices, include, languages, |key, onnx| {
+        listed_files(repo, revision, key, onnx, &listing)
+    })
+}
+
+fn catalog_with(
+    repo: &str,
+    revision: &str,
+    voices: &str,
+    include: &[String],
+    languages: &[String],
+    lookup: impl Fn(&str, &str) -> Result<(CatalogFile, CatalogFile), String>,
 ) -> Result<ModelsCatalog, String> {
     let all: Value =
         serde_json::from_str(voices).map_err(|_| format!("voices.json of {repo} is not JSON"))?;
@@ -184,7 +200,7 @@ pub fn catalog_of(
     });
     let mut made = Vec::new();
     for (key, voice) in items {
-        made.push(item_of(repo, revision, key, voice, &listing)?);
+        made.push(item_of(key, voice, &lookup)?);
     }
     if made.is_empty() {
         return Err(format!("{repo} lists no voice the entry asks for"));
@@ -193,11 +209,9 @@ pub fn catalog_of(
 }
 
 fn item_of(
-    repo: &str,
-    revision: &str,
     key: &str,
     voice: &Value,
-    listing: &impl Fn(&str) -> Result<String, ProviderError>,
+    lookup: &impl Fn(&str, &str) -> Result<(CatalogFile, CatalogFile), String>,
 ) -> Result<ModelItem, String> {
     let files = voice
         .get("files")
@@ -207,35 +221,12 @@ fn item_of(
         .keys()
         .find(|path| path.ends_with(".onnx"))
         .ok_or_else(|| format!("{key} has no model file"))?;
-    let (folder, _) = onnx
-        .rsplit_once('/')
-        .ok_or_else(|| format!("{key}: {onnx} is not in a folder"))?;
-    let tree: Value = serde_json::from_str(&listing(folder).map_err(|error| error.to_string())?)
-        .map_err(|_| format!("the listing of {folder} is not JSON"))?;
-    let tree = tree
-        .as_array()
-        .ok_or_else(|| format!("the listing of {folder} is not a list"))?;
-    let entry = |path: &str| {
-        tree.iter()
-            .find(|each| each.get("path").and_then(Value::as_str) == Some(path))
-            .ok_or_else(|| format!("{path} is not in the listing of {folder} at {revision}"))
+    let (model_file, description_file) = lookup(key, onnx)?;
+    let model_bytes = model_file.bytes.unwrap_or_default();
+    let sha256 = match &model_file.check {
+        Some(FileCheck::Sha256(value)) => value.as_str(),
+        _ => return Err(format!("{onnx} lists no SHA-256")),
     };
-    let json_path = format!("{onnx}.json");
-    let model = entry(onnx)?;
-    let model_bytes = model
-        .get("size")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("{onnx} lists no size"))?;
-    let sha256 = model
-        .pointer("/lfs/oid")
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("{onnx} lists no SHA-256: it is not a large file"))?;
-    let description = entry(&json_path)?;
-    let description_bytes = description.get("size").and_then(Value::as_u64);
-    let blob = description
-        .get("oid")
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("{json_path} lists no git blob id"))?;
 
     let language = voice.get("language");
     let word = |pointer: &str| {
@@ -272,6 +263,46 @@ fn item_of(
         item.facts
             .push(("Speakers".to_owned(), speakers.to_string()));
     }
+    item.files = vec![model_file, description_file];
+    Ok(item)
+}
+
+fn listed_files(
+    repo: &str,
+    revision: &str,
+    key: &str,
+    onnx: &str,
+    listing: &impl Fn(&str) -> Result<String, ProviderError>,
+) -> Result<(CatalogFile, CatalogFile), String> {
+    let (folder, _) = onnx
+        .rsplit_once('/')
+        .ok_or_else(|| format!("{key}: {onnx} is not in a folder"))?;
+    let tree: Value = serde_json::from_str(&listing(folder).map_err(|error| error.to_string())?)
+        .map_err(|_| format!("the listing of {folder} is not JSON"))?;
+    let tree = tree
+        .as_array()
+        .ok_or_else(|| format!("the listing of {folder} is not a list"))?;
+    let entry = |path: &str| {
+        tree.iter()
+            .find(|each| each.get("path").and_then(Value::as_str) == Some(path))
+            .ok_or_else(|| format!("{path} is not in the listing of {folder} at {revision}"))
+    };
+    let json_path = format!("{onnx}.json");
+    let model = entry(onnx)?;
+    let model_bytes = model
+        .get("size")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{onnx} lists no size"))?;
+    let sha256 = model
+        .pointer("/lfs/oid")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{onnx} lists no SHA-256: it is not a large file"))?;
+    let description = entry(&json_path)?;
+    let description_bytes = description.get("size").and_then(Value::as_u64);
+    let blob = description
+        .get("oid")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{json_path} lists no git blob id"))?;
     let model_file = CatalogFile::new(
         format!("{HUGGING_FACE}{repo}/resolve/{revision}/{onnx}"),
         format!("{key}.onnx"),
@@ -287,8 +318,7 @@ fn item_of(
     if let Some(bytes) = description_bytes {
         description_file = description_file.sized(bytes);
     }
-    item.files = vec![model_file, description_file];
-    Ok(item)
+    Ok((model_file, description_file))
 }
 
 #[cfg(test)]

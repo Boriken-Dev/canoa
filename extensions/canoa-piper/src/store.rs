@@ -39,12 +39,13 @@ pub const RELEASE: &str = "https://github.com/rhasspy/piper/releases/download/20
 
 /// The origins a download or a redirect may reach: the release, GitHub's asset hosts, the voices repository (at any commit) and
 /// the hosts Hugging Face sends a model on to.
-const ENDPOINTS: [&str; 8] = [
+const ENDPOINTS: [&str; 9] = [
     RELEASE,
     "https://release-assets.githubusercontent.com",
     "https://objects.githubusercontent.com",
     "https://huggingface.co/rhasspy/piper-voices/resolve/",
     "https://huggingface.co/rhasspy/piper-voices/raw/",
+    "hf://rhasspy/piper-voices/",
     "https://us.aws.cdn.hf.co",
     "https://cdn-lfs.hf.co",
     "https://cas-bridge.xethub.hf.co",

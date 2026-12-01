@@ -1666,6 +1666,7 @@ dependencies = [
  "canoa",
  "coqui-acp-api",
  "coqui-acp-harness",
+ "data-encoding",
  "guatiao",
  "guatiao-intake",
  "serde_json",
