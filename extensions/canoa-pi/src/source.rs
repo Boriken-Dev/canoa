@@ -5,20 +5,21 @@
 
 use alloc::collections::BTreeMap;
 
+use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{Release, ReleasePlatform, ReleasesCatalog};
-use canoa::store::feed::{MEASURED, json_from, platform_key, text_of};
+use canoa::store::feed::{MEASURED, platform_key, text_of};
 use canoa::store::recipe::pinned;
-use canoa::store::source::{ReadRequest, SourceFetch};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
 use serde_json::Value;
 
-/// The id of the source, which canoa.cfg names as `provider`.
+/// The catalog generator id.
 pub const SOURCE: &str = "pi_releases";
 
 /// The package Pi is published as.
 pub const PACKAGE: &str = "@earendil-works/pi-coding-agent";
+pub(crate) const PACKAGE_SOURCE: &str = "npm://@earendil-works/pi-coding-agent";
 
 /// The registry the package is read from and installed from.
 pub const REGISTRY: &str = "https://registry.npmjs.org";
@@ -79,28 +80,56 @@ pub fn catalog_of(
     Ok(ReleasesCatalog::new(channels, vec![release]))
 }
 
-fn read(request: &ReadRequest, fetch: &Object<dyn SourceFetch>) -> Result<String, ProviderError> {
+fn generate(
+    source: &str,
+    request: &GenerateRequest,
+    host: &Object<dyn ContentHost>,
+) -> Result<String, ProviderError> {
+    let package_uri = canoa::content::without_query(source);
+    if package_uri != PACKAGE_SOURCE {
+        return Err(canoa::status::bad_value(format!(
+            "Pi installs {PACKAGE}; use {PACKAGE_SOURCE} with a tag or version"
+        )));
+    }
+    let fields = serde_json::from_str(&request.fields)
+        .map_err(|_| canoa::status::bad_value("the catalog fields must be a JSON object"))?;
     let node = text_of(
-        &request.values()?,
+        &fields,
         "node",
         canoa_node::NODE_ORIGIN.trim_end_matches('/'),
     );
-    let package = json_from(fetch, &format!("{REGISTRY}/{PACKAGE}/latest"))?;
-    let node = canoa_node::read_catalog(&node, fetch, &[])?;
+    let pin = request
+        .pin
+        .as_deref()
+        .filter(|pin| !pin.starts_with("sha256:"));
+    let uri = pin
+        .map(pinned)
+        .transpose()?
+        .map(|pin| format!("{package_uri}?version={}", pin.replace('+', "%2B")));
+    let fixed = host.resolve(uri.as_deref().unwrap_or(source))?;
+    let stat = host.stat(&fixed.uri)?;
+    let integrity = stat
+        .digests
+        .iter()
+        .find(|digest| digest.algorithm == "sha512")
+        .and_then(|digest| data_encoding::HEXLOWER.decode(digest.value.as_bytes()).ok())
+        .map(|digest| format!("sha512-{}", data_encoding::BASE64.encode(&digest)));
+    let package = serde_json::json!({"version": fixed.revision, "dist": {"integrity": integrity}});
+    let node = canoa_node::content_catalog(&node, host, &[])?;
     Ok(catalog_of(&package, &node)?.to_json())
 }
 
-canoa::catalog_source!(
+canoa::catalog_generator!(
     /// Pi's newest version from the npm registry, with the Node.js build it runs on, as a catalog of the Pi program.
     PiReleases,
     "pi_releases",
     "Pi releases from npm",
-    "The newest version of the package in the npm registry, and the Node.js long-term-support build that installs and runs it.",
     "pi",
-    PiSettings,
-    places = ["https://registry.npmjs.org/", "https://nodejs.org/dist/"],
+    "npm://@earendil-works/pi-coding-agent[?tag=TAG|version=VERSION]",
+    settings = [PiSettings],
+    endpoints = ["https://nodejs.org/dist/"],
     keys = [],
-    read
+    generate
 );
 
 #[cfg(test)]

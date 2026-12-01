@@ -14,9 +14,10 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["store", "vendor"] }
+canoa = { workspace = true, features = ["content", "store", "vendor"] }
 canoa-node = { path = "../canoa-node" }
 coqui-acp-api.workspace = true
+data-encoding.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
 coqui-acp-harness.workspace = true

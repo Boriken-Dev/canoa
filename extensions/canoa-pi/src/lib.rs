@@ -190,7 +190,11 @@ impl Recipe for PiRecipe {
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format(RELEASES_FORMAT)
-                .registering([DefaultCatalog::new("npm", SOURCE)]),
+                .registering([DefaultCatalog::generated(
+                    "npm",
+                    SOURCE,
+                    source::PACKAGE_SOURCE,
+                )]),
         );
         info
     }

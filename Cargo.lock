@@ -1654,6 +1654,7 @@ dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
  "coqui-acp-pi",
+ "data-encoding",
  "guatiao",
  "guatiao-intake",
  "serde_json",

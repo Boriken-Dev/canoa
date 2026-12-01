@@ -390,7 +390,9 @@ fn a_provider_the_config_turns_off_is_listed_and_refuses_its_schemes() {
 fn a_generator_reads_through_the_host_only_under_its_source_and_makes_the_catalog() {
     let content = with_demo(None);
     let request = GenerateRequest::new("whisper", "mine", Some("demo://root".to_owned()), "{}");
-    let text = content.generate("one_model", request).expect("generated");
+    let text = content
+        .generate("one_model", request, &[])
+        .expect("generated");
     let made: serde_json::Value = serde_json::from_str(&text).expect("JSON");
     // `demo://root/id.txt` is what the generator read, through the host, under its source.
     assert_eq!(made["items"][0]["id"], "base");
@@ -398,27 +400,35 @@ fn a_generator_reads_through_the_host_only_under_its_source_and_makes_the_catalo
     // A place the entry's source does not name is refused, with the place named.
     let wandering = GenerateRequest::new("whisper", "mine", Some("demo://root".to_owned()), "{}");
     let why = content
-        .generate("wanderer", wandering)
+        .generate("wanderer", wandering.clone(), &[])
         .expect_err("elsewhere");
     assert!(why.contains("not a place this generator reads"), "{why}");
+    assert_eq!(
+        content
+            .generate("wanderer", wandering, &["demo://elsewhere/".to_owned()])
+            .expect("the entry names that endpoint"),
+        "demo text of elsewhere/x"
+    );
 
     // A generator for another type, one that does not exist, and a missing source are each refused.
     let other = GenerateRequest::new("piper", "mine", Some("demo://root".to_owned()), "{}");
     assert!(
         content
-            .generate("one_model", other)
+            .generate("one_model", other, &[])
             .expect_err("another type")
             .contains("does not serve")
     );
     let none = GenerateRequest::new("whisper", "mine", None, "{}");
     assert!(
         content
-            .generate("one_model", none)
+            .generate("one_model", none, &[])
             .expect_err("no source")
             .contains("reads a source")
     );
     let unknown = GenerateRequest::new("whisper", "mine", None, "{}");
-    let why = content.generate("nobody", unknown).expect_err("unknown");
+    let why = content
+        .generate("nobody", unknown, &[])
+        .expect_err("unknown");
     assert!(why.contains("no catalog generator"), "{why}");
     assert!(why.contains("command"), "{why}");
 }
@@ -430,6 +440,7 @@ fn the_command_generator_answers_with_what_the_program_prints_and_says_why_it_fa
         content.generate(
             "command",
             GenerateRequest::new("overlays", "made", None, fields.to_string()),
+            &[],
         )
     };
     let printed = said(serde_json::json!({"command": ["git", "--version"]})).expect("printed");
@@ -452,6 +463,7 @@ fn the_command_generator_answers_with_what_the_program_prints_and_says_why_it_fa
                 Some("https://x/".to_owned()),
                 "{\"command\": [\"git\"]}",
             ),
+            &[],
         )
         .expect_err("a source");
     assert!(with_source.contains("reads no source"), "{with_source}");

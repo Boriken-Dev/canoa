@@ -420,7 +420,7 @@ impl Sources {
             );
             request.pin.clone_from(&entry.pin);
             request.keys.clone_from(&entry.keys);
-            return self.content.generate(generator, request);
+            return self.content.generate(generator, request, &entry.endpoints);
         }
         let mut request = ReadRequest::new(
             kind,

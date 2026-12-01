@@ -865,13 +865,17 @@ impl Content {
         Self::ask(held, |provider| provider.resolve(Self::target(uri, person)))?.into_result()
     }
 
-    /// The catalog the generator `id` makes for `request`, reading through the registry only `source`'s place and what the
-    /// generator declares.
+    /// The catalog `id` makes from the source and endpoints named by the entry or generator.
     ///
     /// # Errors
     ///
     /// Why the generator gave no catalog.
-    pub(crate) fn generate(&self, id: &str, request: GenerateRequest) -> Result<String, String> {
+    pub(crate) fn generate(
+        &self,
+        id: &str,
+        request: GenerateRequest,
+        endpoints: &[String],
+    ) -> Result<String, String> {
         let held = self
             .generators
             .iter()
@@ -906,6 +910,7 @@ impl Content {
             .info
             .endpoints
             .iter()
+            .chain(endpoints)
             .map(|each| reading::Place::declared(each))
             .collect();
         if let Some(source) = &request.source {
