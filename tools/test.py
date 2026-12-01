@@ -26,6 +26,7 @@ CARGO_TARGET_DIR are honoured. Standard library only, Python 3.9 or newer.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -293,6 +294,9 @@ def plan_rust(ctx, opts, why):
             return steps, names
         selection = [a for n in names for a in ("-p", n)]
     absent = missing(ctx, "cargo", "install Rust")
+    if (names is None or "canoa-host" in names) and not (ctx.environ.get("CANOA_DEPS") or ctx.environ.get("CANOA_OFFICE_JS_DIR") or ctx.environ.get("CANOA_OFFICE_JS")):
+        why.append("rust: CANOA_DEPS is not set: building canoa-host needs a checkout of the deps branch "
+                   "(python tools/dev.py setup writes it to .env; python tools/build.py deps path adds one)")
     jobs = ["--jobs", str(opts.jobs)] if opts.jobs else []
     skip = ([] if opts.slow else ["--skip=%s" % s for s in ctx.slow.rust])
     steps.append(Step("fmt", ["cargo", "fmt", "--all", "--check"], ctx.root, "rust", skip=absent))
@@ -478,8 +482,8 @@ def failing_lines(text, limit=30):
     return hits[-limit:] if hits else lines[-10:]
 
 
-def resolve(argv):
-    exe = shutil.which(argv[0])
+def resolve(argv, env=None):
+    exe = shutil.which(argv[0], path=(env or os.environ).get("PATH"))
     return [exe or argv[0], *argv[1:]]
 
 
@@ -489,7 +493,8 @@ def run_step(ctx, step, logfile):
         log.write(("$ %s\n(in %s)\n\n" % (" ".join(step.argv), step.cwd)).encode("utf-8"))
         log.flush()
         try:
-            return subprocess.run(resolve(step.argv), cwd=str(step.cwd), env=step_env(ctx, step), stdout=log,
+            env = step_env(ctx, step)
+            return subprocess.run(resolve(step.argv, env), cwd=str(step.cwd), env=env, stdout=log,
                                   stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
         except OSError as err:
             log.write(("could not start: %s\n" % err).encode("utf-8"))
@@ -571,6 +576,17 @@ def parse_args(argv):
     return p.parse_args(argv)
 
 
+def repo_environment():
+    """The process environment with the repository's .env under it (tools/dev.py writes it: FLUTTER_ROOT, CANOA_DEPS ...)."""
+    environ = dict(os.environ)
+    if (ROOT / ".env").exists():
+        spec = importlib.util.spec_from_file_location("canoa_envfile", ROOT / "app" / "tool" / "envfile.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.apply_settings(module.load_settings(ROOT, environ), environ)
+    return environ
+
+
 def main(argv=None, git=real_git, metadata=real_metadata):
     opts = parse_args(sys.argv[1:] if argv is None else argv)
     slow_path = ROOT / SLOW_FILE
@@ -578,7 +594,8 @@ def main(argv=None, git=real_git, metadata=real_metadata):
     files = None if opts.all else changed_files(git, opts.base)
     only = set(opts.only or GROUPS)
     packages = workspace_packages(metadata(), ROOT) if files is not None and "rust" in only else {}
-    ctx = Context(ROOT, files, packages, slow)
+    environ = repo_environment()
+    ctx = Context(ROOT, files, packages, slow, which=lambda p: shutil.which(p, path=environ.get("PATH")), environ=environ)
     logdir = target_dir(ctx) / "test-logs" / time.strftime("%Y%m%d-%H%M%S")
     steps, why = make_plan(ctx, opts, logdir)
     if opts.list:

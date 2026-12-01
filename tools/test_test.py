@@ -108,6 +108,12 @@ class Rust(unittest.TestCase):
         self.assertEqual(test.argv[test.argv.index("--jobs") + 1], "2")
         self.assertIn("examples", names(steps))
 
+    def test_the_host_without_a_deps_checkout_says_so(self):
+        _, why = plan(self.root, ["crates/canoa-host/src/a.rs"], only=["rust"])
+        self.assertTrue(any("CANOA_DEPS is not set" in w for w in why))
+        _, why = plan(self.root, ["crates/lone/src/a.rs"], only=["rust"])
+        self.assertFalse(any("CANOA_DEPS" in w for w in why))
+
     def test_no_rust_file_means_no_rust_step(self):
         steps, why = plan(self.root, ["docs/index.md"], only=["rust"])
         self.assertEqual(steps, [])
