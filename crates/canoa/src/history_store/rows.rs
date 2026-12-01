@@ -172,27 +172,265 @@ fn call_id(body: &Body) -> Option<String> {
     }
 }
 
-fn attachments_of(body: &Body) -> Vec<(String, i64)> {
-    let mut found = Vec::new();
-    let mut look = |block: &Value| {
-        let meta = block.get("_meta").and_then(|m| m.get(ATTACHMENT_META_KEY));
-        if let (Some(sha), Some(bytes)) = (
-            meta.and_then(|m| m.get("sha256")).and_then(Value::as_str),
-            meta.and_then(|m| m.get("bytes")).and_then(Value::as_i64),
-        ) {
-            found.push((sha.to_string(), bytes));
-        }
-    };
+/// The members that hold a block's bytes, base64 as ACP writes them: an image's or audio's `data`, an embedded resource's `blob`.
+const BYTE_MEMBERS: [&str; 2] = ["data", "blob"];
+
+/// The content of a body that can hold embedded bytes: a prompt's blocks and an update.
+fn contents(body: &mut Body) -> Vec<&mut Value> {
     match body {
-        Body::Prompt { prompt } => prompt.iter().for_each(&mut look),
-        Body::Update { update } => {
-            if let Some(content) = update.get("content") {
-                look(content);
+        Body::Prompt { prompt } => prompt.iter_mut().collect(),
+        Body::Update { update } => alloc::vec![update],
+        _ => Vec::new(),
+    }
+}
+
+fn reference(sha: &str, bytes: usize) -> Value {
+    serde_json::json!({"sha256": sha, "bytes": bytes})
+}
+
+/// The digest of `bytes`, as the format writes it: `sha256:` and 64 hexadecimal digits.
+#[must_use]
+pub fn digest(bytes: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    let hash = Sha256::digest(bytes);
+    let mut text = String::from("sha256:");
+    for byte in hash {
+        text.push_str(&format!("{byte:02x}"));
+    }
+    text
+}
+
+/// Bytes a block carried that a line no longer does.
+struct Moved {
+    sha256: String,
+    media_type: Option<String>,
+    data: Vec<u8>,
+}
+
+fn walk_out(value: &mut Value, limit: usize, moved: &mut Vec<Moved>) {
+    match value {
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|each| walk_out(each, limit, moved)),
+        Value::Object(map) => {
+            let media = map
+                .get("mimeType")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let holder = BYTE_MEMBERS.into_iter().find(|member| {
+                map.get(*member)
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| text.len() / 4 * 3 > limit)
+                    && (media.is_some() || map.contains_key("uri"))
+            });
+            if let Some(member) = holder
+                && let Some(data) = map
+                    .get(member)
+                    .and_then(Value::as_str)
+                    .and_then(|text| data_encoding::BASE64.decode(text.as_bytes()).ok())
+                && data.len() > limit
+            {
+                let sha256 = digest(&data);
+                map.insert(member.to_owned(), Value::String(String::new()));
+                let meta = map
+                    .entry("_meta")
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if let Value::Object(meta) = meta {
+                    meta.insert(
+                        ATTACHMENT_META_KEY.to_owned(),
+                        reference(&sha256, data.len()),
+                    );
+                }
+                moved.push(Moved {
+                    sha256,
+                    media_type: media,
+                    data,
+                });
+            }
+            for (name, child) in map.iter_mut() {
+                if name != "_meta" && !BYTE_MEMBERS.contains(&name.as_str()) {
+                    walk_out(child, limit, moved);
+                }
             }
         }
         _ => {}
     }
+}
+
+/// Takes the embedded bytes of more than `limit` out of `body`, leaving the format's reference to them.
+fn move_out(body: &mut Body, limit: u64) -> Vec<Moved> {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let mut moved = Vec::new();
+    for content in contents(body) {
+        walk_out(content, limit, &mut moved);
+    }
+    moved
+}
+
+/// The attachments a line's content names.
+fn references(value: &Value, found: &mut Vec<(String, i64)>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|each| references(each, found)),
+        Value::Object(map) => {
+            let meta = map.get("_meta").and_then(|m| m.get(ATTACHMENT_META_KEY));
+            if let (Some(sha), Some(bytes)) = (
+                meta.and_then(|m| m.get("sha256")).and_then(Value::as_str),
+                meta.and_then(|m| m.get("bytes")).and_then(Value::as_i64),
+            ) {
+                found.push((sha.to_string(), bytes));
+            }
+            map.iter()
+                .filter(|(name, _)| name.as_str() != "_meta")
+                .for_each(|(_, child)| references(child, found));
+        }
+        _ => {}
+    }
+}
+
+fn attachments_of(body: &Body) -> Vec<(String, i64)> {
+    let mut found = Vec::new();
+    match body {
+        Body::Prompt { prompt } => prompt
+            .iter()
+            .for_each(|block| references(block, &mut found)),
+        Body::Update { update } => references(update, &mut found),
+        _ => {}
+    }
     found
+}
+
+/// What a history read back does with the bytes that were kept once by digest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Attachments {
+    /// Put them back in the blocks that left them out; a block whose bytes the store does not hold stays a reference.
+    #[default]
+    Embed,
+    /// Leave the blocks as stored: the format's reference to the bytes, and no bytes.
+    Digest,
+}
+
+impl Attachments {
+    /// The word a control method takes.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "embed" => Some(Self::Embed),
+            "digest" => Some(Self::Digest),
+            _ => None,
+        }
+    }
+}
+
+/// Puts back into `value` the bytes `held` has for each block that carries the format's reference and no bytes. The reference goes
+/// with them, so the block is as it was before [`to_rows_with`] took them out.
+fn restore(value: &mut Value, held: &BTreeMap<String, Vec<u8>>) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(|each| restore(each, held)),
+        Value::Object(map) => {
+            let sha = map
+                .get("_meta")
+                .and_then(|m| m.get(ATTACHMENT_META_KEY))
+                .and_then(|r| r.get("sha256"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if let Some(sha) = sha
+                && let Some(bytes) = held.get(&sha)
+                && let Some(member) = BYTE_MEMBERS.into_iter().find(|member| {
+                    map.get(*member)
+                        .and_then(Value::as_str)
+                        .is_some_and(str::is_empty)
+                })
+            {
+                map.insert(
+                    member.to_owned(),
+                    Value::String(data_encoding::BASE64.encode(bytes)),
+                );
+                if let Some(Value::Object(meta)) = map.get_mut("_meta") {
+                    meta.remove(ATTACHMENT_META_KEY);
+                    if meta.is_empty() {
+                        map.remove("_meta");
+                    }
+                }
+            }
+            for (name, child) in map.iter_mut() {
+                if name != "_meta" {
+                    restore(child, held);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The digests of the attachments `document` names.
+fn named_in(document: &mut Document) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in &mut document.lines {
+        for content in contents(&mut line.body) {
+            references(content, &mut found);
+        }
+    }
+    let mut shas: Vec<String> = found.into_iter().map(|(sha, _)| sha).collect();
+    shas.sort();
+    shas.dedup();
+    shas
+}
+
+/// The bytes `db` holds for the attachments with the digests `shas`.
+///
+/// # Errors
+///
+/// The store refuses a read.
+pub fn held_bytes(
+    db: &dyn HistoryDb,
+    shas: &[String],
+) -> Result<BTreeMap<String, Vec<u8>>, StoreError> {
+    use super::{Cond, Select, all_of};
+    let mut held = BTreeMap::new();
+    for chunk in shas.chunks(100) {
+        let cells = chunk.iter().map(|sha| Cell::text(sha.as_str())).collect();
+        let mut page = Select::new(ATTACHMENTS, 100)
+            .filtered(all_of(alloc::vec![Cond::any_of("sha256", cells)]));
+        page.columns = alloc::vec!["sha256".to_string(), "data".to_string()];
+        loop {
+            let rows = db.select(page.clone()).map_err(StoreError::from)?;
+            for each in &rows.rows {
+                if let (Some(sha), Some(data)) = (
+                    each.first().and_then(Cell::as_text),
+                    each.get(1).and_then(Cell::as_bytes),
+                ) {
+                    held.insert(sha.to_owned(), data);
+                }
+            }
+            match rows.next {
+                Some(next) => page.after = Some(next),
+                None => break,
+            }
+        }
+    }
+    Ok(held)
+}
+
+/// Puts the bytes `db` holds back into `document`, in the blocks that name them by digest.
+///
+/// # Errors
+///
+/// The store refuses a read.
+pub fn embed(db: &dyn HistoryDb, document: &mut Document) -> Result<(), StoreError> {
+    let shas = named_in(document);
+    if shas.is_empty() {
+        return Ok(());
+    }
+    let held = held_bytes(db, &shas)?;
+    if held.is_empty() {
+        return Ok(());
+    }
+    for line in &mut document.lines {
+        for content in contents(&mut line.body) {
+            restore(content, &held);
+        }
+    }
+    Ok(())
 }
 
 fn opt(value: Option<&str>) -> Cell {
@@ -205,6 +443,21 @@ fn opt(value: Option<&str>) -> Cell {
 ///
 /// A line the format refuses, or a header that cannot be written.
 pub fn to_rows(document: &Document, source: &Source) -> Result<DocumentRows, StoreError> {
+    to_rows_with(document, source, None)
+}
+
+/// Reads `document` into rows, moving the bytes a block embeds out of its line when they are more than `attachment_bytes`: they are
+/// kept once, by digest, as an `attachments` row with the bytes, and the line carries the format's reference
+/// ([`ATTACHMENT_META_KEY`]) with the bytes left out. `None` moves nothing.
+///
+/// # Errors
+///
+/// A line the format refuses, or a header that cannot be written.
+pub fn to_rows_with(
+    document: &Document,
+    source: &Source,
+    attachment_bytes: Option<u64>,
+) -> Result<DocumentRows, StoreError> {
     let fail = |e: HistoryError| {
         StoreError::Bad(format!("the history is not in the standard format: {e}"))
     };
@@ -225,7 +478,14 @@ pub fn to_rows(document: &Document, source: &Source) -> Result<DocumentRows, Sto
 
     for (at, line) in document.lines.iter().enumerate() {
         let seq = i64::try_from(at + 1).unwrap_or(i64::MAX);
-        let json = line.to_json().map_err(fail)?;
+        let (json, moved) = match attachment_bytes {
+            Some(limit) => {
+                let mut shrunk = line.clone();
+                let moved = move_out(&mut shrunk.body, limit);
+                (shrunk.to_json().map_err(fail)?, moved)
+            }
+            None => (line.to_json().map_err(fail)?, Vec::new()),
+        };
         let bytes = i64::try_from(json.len()).unwrap_or(i64::MAX);
         total_bytes += bytes + 1;
         let at_ms = line.at.as_deref().and_then(millis);
@@ -260,7 +520,21 @@ pub fn to_rows(document: &Document, source: &Source) -> Result<DocumentRows, Sto
                 open = None;
             }
         }
-        for (sha, size) in attachments_of(&line.body) {
+        let mut named: Vec<(String, i64)> = attachments_of(&line.body);
+        for each in moved {
+            let size = i64::try_from(each.data.len()).unwrap_or(i64::MAX);
+            attachments.insert(
+                each.sha256.clone(),
+                row(alloc::vec![
+                    ("sha256", Cell::text(&each.sha256)),
+                    ("bytes", Cell::int(size)),
+                    ("media_type", Cell::opt_text(each.media_type.as_deref())),
+                    ("data", Cell::bytes(each.data)),
+                ]),
+            );
+            named.push((each.sha256, size));
+        }
+        for (sha, size) in named {
             attachments.entry(sha.clone()).or_insert_with(|| {
                 row(alloc::vec![
                     ("sha256", Cell::text(&sha)),
@@ -370,6 +644,19 @@ pub fn to_document<'a>(
 ///
 /// The store refuses a read, or what it holds is not a history of the format.
 pub fn read_document(db: &dyn HistoryDb, id: &str) -> Result<Option<Document>, StoreError> {
+    read_document_with(db, id, Attachments::Embed)
+}
+
+/// The history of the session `id`, read from the rows of `db`, with the bytes kept once by digest as `attachments` says.
+///
+/// # Errors
+///
+/// The store refuses a read, or what it holds is not a history of the format.
+pub fn read_document_with(
+    db: &dyn HistoryDb,
+    id: &str,
+    attachments: Attachments,
+) -> Result<Option<Document>, StoreError> {
     use super::{Cond, Order, Select, all_of};
     let found = db
         .select(
@@ -400,9 +687,12 @@ pub fn read_document(db: &dyn HistoryDb, id: &str) -> Result<Option<Document>, S
             None => break,
         }
     }
-    to_document(&header, lines.iter().map(String::as_str))
-        .map(Some)
-        .map_err(|e| StoreError::Corrupt(format!("a stored history is not in the format: {e}")))
+    let mut document = to_document(&header, lines.iter().map(String::as_str))
+        .map_err(|e| StoreError::Corrupt(format!("a stored history is not in the format: {e}")))?;
+    if attachments == Attachments::Embed {
+        embed(db, &mut document)?;
+    }
+    Ok(Some(document))
 }
 
 /// The columns of a `turns` row that a [`TurnRecord`] fills: who served the turn (harness, agent, account, model, effort, role, pool,

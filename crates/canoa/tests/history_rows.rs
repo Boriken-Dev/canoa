@@ -183,3 +183,79 @@ fn an_attachment_known_by_digest_is_a_row_with_no_bytes() {
     assert!(!rows.attachments[0].contains_key("data"));
     assert_eq!(rows.event_attachments.len(), 1);
 }
+
+fn with_an_image(bytes: &[u8]) -> Document {
+    use coqui_acp_history::{Header, Line, Origin, Stop, StopReason};
+    let image = serde_json::json!({
+        "type": "image",
+        "mimeType": "image/png",
+        "data": data_encoding::BASE64.encode(bytes),
+    });
+    let mut document = Document::new(Header::new(
+        "7b1d3c52-1e0a-4a4c-9a39-0c4a9f2f6d11",
+        Origin::new("claude"),
+    ));
+    document.lines.push(Line::prompt(vec![
+        serde_json::json!({"type": "text", "text": "what is this"}),
+        image.clone(),
+    ]));
+    document
+        .lines
+        .push(Line::turn_end(Stop::Acp(StopReason::EndTurn)));
+    document.lines.push(Line::prompt(vec![image]));
+    document
+        .lines
+        .push(Line::turn_end(Stop::Acp(StopReason::EndTurn)));
+    document
+}
+
+#[test]
+fn a_large_block_is_kept_once_by_digest_and_comes_back_as_it_went_in() {
+    use canoa::history_store::rows::{Attachments, digest, read_document_with, to_rows_with};
+    let bytes: Vec<u8> = (0..70_000_u32).map(|n| (n % 251) as u8).collect();
+    let document = with_an_image(&bytes);
+    let rows = to_rows_with(&document, &source(), Some(65_536)).expect("rows");
+    assert_eq!(
+        rows.attachments.len(),
+        1,
+        "the same bytes twice are one row"
+    );
+    let attachment = &rows.attachments[0];
+    assert_eq!(attachment["sha256"], Cell::text(digest(&bytes)));
+    assert_eq!(attachment["bytes"], Cell::int(70_000));
+    assert_eq!(attachment["media_type"], Cell::text("image/png"));
+    assert_eq!(attachment["data"].as_bytes().as_deref(), Some(&bytes[..]));
+    assert_eq!(rows.event_attachments.len(), 2);
+    let stored = rows.events[0]["line"].as_text().expect("a line");
+    assert!(stored.len() < 2_000, "the line no longer carries the bytes");
+    assert!(stored.contains("dev.boriken.history/attachment"));
+
+    let db = MemoryDb::new();
+    db.migrate(schema::v1()).expect("schema");
+    db.write(Write {
+        ops: rows.inserts(),
+    })
+    .expect("write");
+    let id = "7b1d3c52-1e0a-4a4c-9a39-0c4a9f2f6d11";
+    let back = read_document_with(&db, id, Attachments::Embed)
+        .expect("read")
+        .expect("held");
+    assert_eq!(
+        back.to_string().expect("text"),
+        document.to_string().expect("text"),
+        "byte for byte"
+    );
+    let by_digest = read_document_with(&db, id, Attachments::Digest)
+        .expect("read")
+        .expect("held");
+    assert!(
+        by_digest.to_string().expect("text").len() < 3_000,
+        "the reference alone, no bytes"
+    );
+
+    let small = to_rows_with(&document, &source(), Some(1_000_000)).expect("rows");
+    assert!(
+        small.attachments.is_empty(),
+        "under the limit nothing moves"
+    );
+}
