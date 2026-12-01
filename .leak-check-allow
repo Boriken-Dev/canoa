@@ -1,0 +1,11 @@
+[[allow]]
+files = [
+  "crates/canoa-host/src/**",
+  "extensions/*/src/**",
+  "crates/canoa/AGENTS.md",
+  "extensions/canoa-opencode/AGENTS.md",
+  "docs/configuration.md",
+  "CHANGELOG.md",
+]
+phrases = [".agents", ".agents/skills", ".agents/AGENTS.md"]
+reason = "Canoa discovers a project's skills and AGENTS.md in its .agents folder, as the public agent-folder convention defines"

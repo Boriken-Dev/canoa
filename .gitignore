@@ -2,6 +2,7 @@
 /.*
 !/.gitignore
 !/.gitattributes
+!/.leak-check-allow
 !/.containerignore
 !/.github/
 
