@@ -7,14 +7,12 @@
 
 extern crate alloc;
 
-mod accounts;
 mod behaviour;
 mod delivery;
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 
-pub use accounts::CodexAccounts;
 pub use coqui_acp_codex as acp;
 
 use canoa::preset::SourcePreset;
@@ -188,7 +186,7 @@ coqui_acp_api::guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [
         acp::CodexProvider,
-        CodexAccounts,
+        acp::CodexAccounts,
         CodexVendor,
         CodexStore,
         CodexReleases

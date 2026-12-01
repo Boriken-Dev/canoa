@@ -6,7 +6,6 @@
 
 extern crate alloc;
 
-mod accounts;
 mod behaviour;
 mod delivery;
 mod rules;
@@ -180,7 +179,7 @@ coqui_acp_api::guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [
         acp::ClaudeProvider,
-        accounts::ClaudeAccounts,
+        acp::ClaudeAccounts,
         ClaudeVendor,
         ClaudeStore,
         ClaudeReleases
@@ -280,5 +279,42 @@ mod tests {
     #[test]
     fn the_preset_starts_the_program_the_recipe_installs() {
         assert_eq!([PRESET.program], ClaudeRecipe.names());
+    }
+
+    #[test]
+    fn the_library_offers_claude_logins_only() {
+        use coqui_acp_api::AccountProvider;
+        use coqui_acp_api::guatiao::library::Registry;
+
+        let mut registry = Registry::new("canoa", env!("CARGO_PKG_VERSION"));
+        registry
+            .register_local("canoa-claude", library)
+            .expect("registers");
+        let provider = registry
+            .offer::<dyn AccountProvider>("claude_accounts")
+            .expect("Claude accounts are offered")
+            .expect("valid offer")
+            .instantiate(&coqui_acp_api::guatiao::Value::from(
+                coqui_acp_api::guatiao::Map::new(),
+            ))
+            .expect("builds");
+        let offer = provider.offers().expect("an offer");
+        let kinds: Vec<&str> = offer.kinds.iter().map(|kind| kind.id.as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["claude-login", "claude-console", "claude-oauth-token"]
+        );
+        let methods: Vec<&str> = offer.logins.iter().map(|login| login.id.as_str()).collect();
+        assert_eq!(methods, ["subscription", "console"]);
+        for kind in [acp::accounts::API_KEY, acp::accounts::AUTH_TOKEN] {
+            assert!(!offer.reports_usage(kind), "{kind}");
+            let refused = provider
+                .provides(coqui_acp_api::AccountRef::new("id-key", kind))
+                .expect_err("the applier's kind is not an account kind");
+            assert_eq!(
+                refused.status,
+                coqui_acp_api::guatiao::Status::GUATIAO_ERR_BAD_VALUE
+            );
+        }
     }
 }
