@@ -1,0 +1,281 @@
+"""Tests of tools/test.py's planning: changed paths in, steps out. No git, cargo or build runs; the trees are temporary."""
+import argparse
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# tools/test.py by path: its name is also a standard-library package.
+_spec = importlib.util.spec_from_file_location("canoa_test_runner", Path(__file__).resolve().parent / "test.py")
+runner = importlib.util.module_from_spec(_spec)
+sys.modules["canoa_test_runner"] = runner
+_spec.loader.exec_module(runner)
+
+META = {"packages": [
+    {"name": "lib-a", "manifest_path": "/w/crates/lib-a/Cargo.toml", "dependencies": []},
+    {"name": "lib-b", "manifest_path": "/w/extensions/lib-b/Cargo.toml", "dependencies": [{"name": "lib-a"}, {"name": "serde"}]},
+    {"name": "lib-c", "manifest_path": "/w/extensions/lib-c/Cargo.toml", "dependencies": [{"name": "lib-b"}]},
+    {"name": "lone", "manifest_path": "/w/crates/lone/Cargo.toml", "dependencies": []},
+    {"name": "canoa-host", "manifest_path": "/w/crates/canoa-host/Cargo.toml", "dependencies": [{"name": "lib-a"}]},
+]}
+SLOW = runner.parse_slow("# c\nslow_one  # why\nmod::slow_two  # why\nflutter: big_test.dart  # why\nflutter: a named test  # why\n")
+
+
+def opts(**kw):
+    base = dict(base="origin/main", all=False, slow=False, only=None, list=False, jobs=None)
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def ctx(root, files, which=lambda p: "/bin/" + p, environ=None, windows=False):
+    packages = runner.workspace_packages(META, "/w") if files is not None else {}
+    return runner.Context(root, files, packages, SLOW, which=which, environ=environ or {}, windows=windows)
+
+
+def plan(root, files, **kw):
+    return runner.make_plan(ctx(root, files), opts(**kw), Path(root) / "logs")
+
+
+def names(steps):
+    return [s.name for s in steps]
+
+
+def app_tree(root):
+    """app/ with lib/a.dart <- lib/b.dart <- test/b_test.dart, an unrelated test, a fixture and a host test."""
+    app = Path(root) / "app"
+    for sub in ("lib", "test", "test/fixtures"):
+        (app / sub).mkdir(parents=True, exist_ok=True)
+    (app / "pubspec.yaml").write_text("name: demo\n", encoding="utf-8")
+    (app / "lib/a.dart").write_text("int a = 1;\n", encoding="utf-8")
+    (app / "lib/b.dart").write_text("import 'package:demo/a.dart';\n", encoding="utf-8")
+    (app / "test/b_test.dart").write_text("import 'package:demo/b.dart';\n", encoding="utf-8")
+    (app / "test/c_test.dart").write_text("import 'package:demo/other.dart';\nvar f = 'fixtures/data.json';\n", encoding="utf-8")
+    (app / "test/big_test.dart").write_text("import 'package:demo/a.dart';\n", encoding="utf-8")
+    (app / "test/chat_host_test.dart").write_text("import '../lib/b.dart';\n", encoding="utf-8")
+    (app / "lib/other.dart").write_text("", encoding="utf-8")
+    (app / "test/fixtures/data.json").write_text("{}", encoding="utf-8")
+
+
+class Rust(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def test_a_change_selects_its_package_and_everything_that_depends_on_it(self):
+        steps, why = plan(self.root, ["crates/lib-a/src/lib.rs"], only=["rust"])
+        test = next(s for s in steps if s.name == "test")
+        self.assertEqual(test.argv[:9], ["cargo", "test", "-p", "canoa-host", "-p", "lib-a", "-p", "lib-b", "-p"])
+        self.assertIn("lib-c", test.argv)
+        self.assertNotIn("lone", test.argv)
+        self.assertTrue(any("lib-c depends on a changed package" in w for w in why))
+
+    def test_a_leaf_package_selects_only_itself(self):
+        steps, _ = plan(self.root, ["extensions/lib-c/src/x.rs"], only=["rust"])
+        test = next(s for s in steps if s.name == "test")
+        self.assertEqual([a for a in test.argv if a.startswith(("lib-", "lone"))], ["lib-c"])
+
+    def test_the_host_in_the_set_builds_the_examples_before_its_tests(self):
+        steps, _ = plan(self.root, ["crates/lib-a/src/lib.rs"], only=["rust"])
+        self.assertEqual(names(steps), ["fmt", "clippy", "examples", "test"])
+        steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["rust"])
+        self.assertEqual(names(steps), ["fmt", "clippy", "test"])
+
+    def test_the_lockfile_or_a_root_manifest_selects_every_package(self):
+        for f in ("Cargo.lock", "Cargo.toml", "rustfmt.toml", ".cargo/config.toml"):
+            steps, _ = plan(self.root, [f], only=["rust"])
+            test = next(s for s in steps if s.name == "test")
+            self.assertEqual(test.argv.count("-p"), 5, f)
+
+    def test_an_input_outside_any_package_selects_the_host(self):
+        steps, why = plan(self.root, ["examples/providers/x.py"], only=["rust"])
+        self.assertIn("canoa-host", next(s for s in steps if s.name == "test").argv)
+        self.assertTrue(any("loaded by canoa-host's tests" in w for w in why))
+
+    def test_slow_tests_are_skipped_unless_asked_for(self):
+        steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["rust"])
+        argv = next(s for s in steps if s.name == "test").argv
+        self.assertEqual(argv[argv.index("--") + 1:], ["--skip=slow_one", "--skip=mod::slow_two"])
+        steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["rust"], slow=True)
+        argv = next(s for s in steps if s.name == "test").argv
+        self.assertEqual(argv[argv.index("--") + 1:], [])
+
+    def test_all_runs_the_workspace_and_jobs_reach_cargo(self):
+        steps, _ = plan(self.root, None, only=["rust"], jobs=2)
+        test = next(s for s in steps if s.name == "test")
+        self.assertIn("--workspace", test.argv)
+        self.assertEqual(test.argv[test.argv.index("--jobs") + 1], "2")
+        self.assertIn("examples", names(steps))
+
+    def test_no_rust_file_means_no_rust_step(self):
+        steps, why = plan(self.root, ["docs/index.md"], only=["rust"])
+        self.assertEqual(steps, [])
+        self.assertIn("rust: no package is touched", why)
+
+    def test_the_workspace_graph_ignores_outside_dependencies(self):
+        pk = runner.workspace_packages(META, "/w")
+        self.assertEqual(pk["lib-b"], ("extensions/lib-b/", ["lib-a"]))
+
+
+class Flutter(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        app_tree(self.root)
+
+    def chosen(self, steps):
+        return [a for s in steps if s.name.startswith("flutter_test") for a in s.argv if a.endswith("_test.dart")]
+
+    def test_a_test_is_chosen_by_what_it_imports_even_through_another_file(self):
+        steps, why = plan(self.root, ["app/lib/a.dart"], only=["flutter"], slow=True)
+        self.assertEqual(self.chosen(steps), ["test/b_test.dart", "test/big_test.dart", "test/chat_host_test.dart"])
+        self.assertTrue(any("b_test.dart imports" in w for w in why))
+
+    def test_slow_files_and_names_are_left_out_unless_asked_for(self):
+        steps, _ = plan(self.root, ["app/lib/a.dart"], only=["flutter"])
+        self.assertNotIn("test/big_test.dart", self.chosen(steps))
+        test = next(s for s in steps if s.name == "flutter_test_1")
+        self.assertIn("--name", test.argv)
+        self.assertIn("a\\ named\\ test", test.argv[test.argv.index("--name") + 1].replace("\\ ", "\\ "))
+        steps, _ = plan(self.root, ["app/lib/a.dart"], only=["flutter"], slow=True)
+        self.assertNotIn("--name", next(s for s in steps if s.name == "flutter_test_1").argv)
+
+    def test_a_fixture_selects_the_tests_that_name_it(self):
+        steps, _ = plan(self.root, ["app/test/fixtures/data.json"], only=["flutter"])
+        self.assertEqual(self.chosen(steps), ["test/c_test.dart"])
+
+    def test_pubspec_selects_every_test(self):
+        steps, _ = plan(self.root, ["app/pubspec.lock"], only=["flutter"], slow=True)
+        self.assertEqual(len(self.chosen(steps)), 4)
+
+    def test_a_host_test_names_the_host_it_runs_against(self):
+        steps, _ = plan(self.root, ["app/lib/a.dart"], only=["flutter"])
+        test = next(s for s in steps if s.name == "flutter_test_1")
+        self.assertTrue(test.env["CANOA_TEST_HOST"].endswith("canoa"))
+        self.assertIn("examples", names(steps))
+
+    def test_nothing_under_app_means_no_flutter_step(self):
+        steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["flutter"])
+        self.assertEqual(steps, [])
+        steps, _ = plan(self.root, ["app/native/x.rs"], only=["flutter"])
+        self.assertEqual(steps, [])
+
+    def test_a_missing_flutter_is_a_skip_that_fails_only_when_asked_for(self):
+        c = ctx(self.root, ["app/lib/a.dart"], which=lambda p: None)
+        steps, _ = runner.make_plan(c, opts(), self.root / "logs")
+        flutter = [s for s in steps if s.group == "flutter"]
+        self.assertTrue(flutter and all("Flutter not found" in s.skip for s in flutter))
+        self.assertEqual(runner.outcome(flutter[0], None), "skip")
+        self.assertEqual(runner.outcome(flutter[0], ["flutter"]), "fail")
+
+    def test_flutter_root_names_the_program(self):
+        (self.root / "sdk" / "bin").mkdir(parents=True)
+        (self.root / "sdk" / "bin" / "flutter").write_text("", encoding="utf-8")
+        c = ctx(self.root, ["app/lib/a.dart"], which=lambda p: None, environ={"FLUTTER_ROOT": str(self.root / "sdk")})
+        steps, _ = runner.make_plan(c, opts(), self.root / "logs")
+        self.assertTrue(all(s.skip is None for s in steps if s.group == "flutter"))
+
+
+class Parts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        for d in ("tools", "app/tool"):
+            (self.root / d).mkdir(parents=True)
+        for f in ("tools/dev.py", "tools/test_dev.py", "tools/test_docs_brand.py", "tools/other.py", "app/tool/build.py", "app/tool/test_build.py"):
+            (self.root / f).write_text("", encoding="utf-8")
+
+    def test_the_kinds_json_selects_both_sdks(self):
+        steps, _ = plan(self.root, ["crates/canoa/include/canoa.guatiao.kinds.json"], only=["js", "py"])
+        self.assertEqual(names(steps), ["js_sdk_install", "js_sdk_1_npm", "js_sdk_2_kinds", "py_sdk_kinds"])
+
+    def test_the_js_sdk_check_is_npm_test_and_the_kinds_check(self):
+        steps, _ = plan(self.root, ["bindings/js/canoa-sdk/src/a.ts"], only=["js"])
+        argvs = [s.argv for s in steps if not s.name.endswith("install")]
+        self.assertEqual(argvs, [["npm", "test"], ["node", "tools/write_kinds.mjs", "--check"]])
+
+    def test_a_missing_node_is_a_skip(self):
+        c = ctx(self.root, ["clients/office/x.js"], which=lambda p: None)
+        steps, _ = runner.make_plan(c, opts(), self.root / "logs")
+        self.assertTrue(steps and all("node not found" in s.skip for s in steps))
+
+    def test_docs_run_for_a_page_the_nav_or_the_brand(self):
+        for f in ("docs/index.md", "mkdocs.yml", "tools/docs_brand.py"):
+            steps, _ = plan(self.root, [f], only=["docs"])
+            self.assertEqual(names(steps), ["mkdocs", "docs_brand"], f)
+        steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["docs"])
+        self.assertEqual(steps, [])
+
+    def test_a_tool_runs_its_own_test_and_data_runs_them_all(self):
+        steps, _ = plan(self.root, ["tools/dev.py"], only=["py"])
+        self.assertEqual(names(steps), ["py_test_dev"])
+        steps, _ = plan(self.root, ["tools/slow_tests.txt"], only=["py"])
+        self.assertEqual(names(steps), ["py_test_dev"])  # test_docs_brand belongs to the docs group
+        steps, _ = plan(self.root, ["app/tool/build.py"], only=["py"])
+        self.assertEqual(names(steps), ["py_test_build"])
+        self.assertEqual(steps[0].cwd, self.root / "app/tool")
+
+    def test_default_groups_all_apply_and_only_filters(self):
+        files = ["docs/a.md", "tools/dev.py"]
+        steps, _ = plan(self.root, files)
+        self.assertEqual({s.group for s in steps}, {"docs", "py"})
+        steps, _ = plan(self.root, files, only=["py"])
+        self.assertEqual({s.group for s in steps}, {"py"})
+
+
+class Support(unittest.TestCase):
+    def test_slow_file_entries(self):
+        self.assertEqual(SLOW.rust, ["slow_one", "mod::slow_two"])
+        self.assertEqual(SLOW.flutter_files, ["big_test.dart"])
+        self.assertEqual(SLOW.flutter_names, ["a named test"])
+
+    def test_a_slow_list_parses_and_every_entry_says_why(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "slow_tests.txt"
+            path.write_text("# header\n\nslow_one  # a reason\nflutter: big_test.dart  # another\n", encoding="utf-8")
+            slow = runner.parse_slow(path.read_text(encoding="utf-8"))
+        self.assertEqual((slow.rust, slow.flutter_files), (["slow_one"], ["big_test.dart"]))
+
+    def test_changed_files_are_committed_uncommitted_and_untracked(self):
+        answers = {"merge-base": "abc\n", "diff": "a.rs\0b.rs\0", "ls-files": "new.rs\0b.rs\0"}
+        seen = []
+
+        def git(args):
+            seen.append(args)
+            return answers[args[0]]
+
+        self.assertEqual(runner.changed_files(git, "origin/main"), ["a.rs", "b.rs", "new.rs"])
+        self.assertEqual(seen[0], ["merge-base", "origin/main", "HEAD"])
+        self.assertIn("abc", seen[1])
+
+    def test_the_web_dist_is_set_only_when_unset(self):
+        step = runner.Step("t", ["x"], "/w", "rust")
+        self.assertTrue(runner.step_env(ctx("/w", []), step)["CANOA_WEB_DIST"].replace("\\", "/").endswith("crates/canoa-host/tests/site"))
+        c = ctx("/w", [], environ={"CANOA_WEB_DIST": "/mine"})
+        self.assertEqual(runner.step_env(c, step)["CANOA_WEB_DIST"], "/mine")
+        self.assertNotIn("CANOA_OFFICE_JS", runner.step_env(ctx("/w", []), step))
+
+    def test_failing_lines_prefer_the_errors_and_fall_back_to_the_tail(self):
+        self.assertEqual(runner.failing_lines("ok\nerror[E0308]: x\nok\ntest a ... FAILED\n"), ["error[E0308]: x", "test a ... FAILED"])
+        self.assertEqual(runner.failing_lines("\n".join(map(str, range(30)))), [str(n) for n in range(20, 30)])
+
+    def test_a_run_keeps_the_log_and_reports_the_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = ctx(tmp, [])
+            c.environ = {}
+            ok = runner.Step("good", [sys.executable, "-c", "print('hi')"], tmp, "py")
+            bad = runner.Step("bad", [sys.executable, "-c", "print('error: boom'); raise SystemExit(3)"], tmp, "py")
+            skipped = runner.Step("gone", ["nope"], tmp, "docs", skip="nope not found")
+            lines = []
+            results = runner.execute(c, [ok, bad, skipped], opts(), Path(tmp) / "logs", echo=lines.append)
+            self.assertEqual([(r[0], r[1]) for r in results], [("good", "ok"), ("bad", "FAIL"), ("gone", "skipped")])
+            self.assertIn("    error: boom", lines)
+            self.assertIn("hi", (Path(tmp) / "logs" / "01_good.log").read_text(encoding="utf-8"))
+            self.assertTrue(runner.summary(results, Path(tmp), 1)[-1].startswith("FAIL: bad"))
+
+
+if __name__ == "__main__":
+    unittest.main()

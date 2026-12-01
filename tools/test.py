@@ -1,0 +1,598 @@
+#!/usr/bin/env python3
+"""Runs the checks a change needs, and not the rest.
+
+    python tools/test.py [--base REF] [--all] [--slow] [--only rust|flutter|js|py|docs] [--jobs N] [--list]
+
+With no option it looks at what changed against `--base` (default origin/main, the committed, uncommitted and
+untracked files) and runs:
+
+  rust     fmt, clippy, the host's examples (when canoa-host is in the set) and `cargo test` on the workspace packages
+           whose files changed and every package that depends on them;
+  flutter  analyze, and the test files under app/test that import (even through other files) a changed Dart file;
+  js       the JavaScript SDK (`npm test`, `write_kinds.mjs --check`), the Chromium extension and the Office add-in,
+           for what changed;
+  py       the Python SDK's `write_kinds.py --check` and the unit tests of the Python tools that changed;
+  docs     `mkdocs build --strict` and the docs tests, when docs/, mkdocs.yml or the brand changed.
+
+`--all` runs every package and test. The slow and timing-bound tests of tools/slow_tests.txt are skipped unless `--slow`.
+`--list` prints the plan and why each package or file is in it, and runs nothing. Each step's whole output is kept
+under target/test-logs/<time>/ and only its failing lines are printed. The exit status is 1 when a step fails.
+A step whose program is missing (Flutter, Node, mkdocs, cargo) is skipped with a line saying so, unless its group was
+named with `--only`, where it fails.
+
+Environment: CANOA_WEB_DIST is set to crates/canoa-host/tests/site when unset; CANOA_DEPS, FLUTTER_ROOT and
+CARGO_TARGET_DIR are honoured. Standard library only, Python 3.9 or newer.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WINDOWS = sys.platform == "win32"
+GROUPS = ("rust", "flutter", "js", "py", "docs")
+SLOW_FILE = "tools/slow_tests.txt"
+# A change to one of these can alter any package's build or lints.
+ALL_RUST_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", "rustfmt.toml", ".rustfmt.toml",
+                  "clippy.toml", ".clippy.toml")
+# Files the host's tests load although they are in no package.
+HOST_INPUTS = ("examples/providers/", "bindings/")
+# The Flutter app's folders that its tests do not exercise.
+APP_IGNORED = ("app/native/", "app/web_noise/", "app/build/")
+BATCH = 60  # Windows refuses a command line past 32 767 characters, which a few hundred test paths reach.
+KINDS_JSON = re.compile(r"^crates/canoa/include/canoa\..*kinds\.json$")
+DART_STMT = re.compile(r"^\s*(?:import|export|part)\s+([^;]+);", re.M)
+DART_LIT = re.compile(r"""['"]([^'"]+)['"]""")
+FAILING = re.compile(r"(?i)(\berror\b|\bFAILED\b|\bFAIL\b|panicked|failures:|\[E\]|Some tests failed|timed out)")
+
+
+class Step:
+    """One command of the plan. `skip` is why it cannot run here, or None."""
+
+    def __init__(self, name, argv, cwd, group, env=None, skip=None):
+        self.name = name
+        self.argv = [str(a) for a in argv]
+        self.cwd = Path(cwd)
+        self.group = group
+        self.env = dict(env or {})
+        self.skip = skip
+
+
+class Slow:
+    """tools/slow_tests.txt: Rust names for `cargo test --skip`, and Flutter files and test names left out."""
+
+    def __init__(self, rust=(), flutter_files=(), flutter_names=()):
+        self.rust = list(rust)
+        self.flutter_files = list(flutter_files)
+        self.flutter_names = list(flutter_names)
+
+
+def parse_slow(text):
+    """One entry per line, `# why` after it; `flutter: x_test.dart` names a file, `flutter: <name>` a test name."""
+    slow = Slow()
+    for line in text.splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if not entry:
+            continue
+        if entry.startswith("flutter:"):
+            entry = entry[len("flutter:"):].strip()
+            (slow.flutter_files if entry.endswith(".dart") else slow.flutter_names).append(entry)
+        else:
+            slow.rust.append(entry)
+    return slow
+
+
+# --- What changed ---------------------------------------------------------------------------------------------------
+
+def changed_files(git, base):
+    """The files that differ from the merge base with `base`: committed, uncommitted and untracked, sorted."""
+    merge_base = git(["merge-base", base, "HEAD"]).strip()
+    names = set(git(["diff", "--name-only", "-z", merge_base]).split("\0"))
+    names |= set(git(["ls-files", "-o", "--exclude-standard", "-z"]).split("\0"))
+    return sorted(n for n in names if n)
+
+
+def real_git(args):
+    done = subprocess.run(["git", *args], cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if done.returncode != 0:
+        raise SystemExit("test.py: git %s failed: %s\n(name another base with --base REF)" % (" ".join(args), done.stderr.strip()[:400]))
+    return done.stdout
+
+
+def real_metadata():
+    done = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=str(ROOT), capture_output=True,
+                          text=True, encoding="utf-8", errors="replace")
+    if done.returncode != 0:
+        raise SystemExit("test.py: cargo metadata failed: " + done.stderr.strip()[:400])
+    return json.loads(done.stdout)
+
+
+# --- Rust -----------------------------------------------------------------------------------------------------------
+
+def workspace_packages(meta, root):
+    """{name: (folder relative to the root with a trailing slash, the workspace packages it depends on)}."""
+    base = Path(root).resolve().as_posix().rstrip("/") + "/"
+    names = {p["name"] for p in meta["packages"]}
+    out = {}
+    for p in meta["packages"]:
+        folder = Path(p["manifest_path"]).resolve().parent.as_posix().rstrip("/") + "/"
+        rel = folder[len(base):] if folder.startswith(base) else folder
+        out[p["name"]] = (rel, sorted({d["name"] for d in p["dependencies"] if d["name"] in names}))
+    return out
+
+
+def select_packages(files, packages, why):
+    """The packages that own a changed file and every package that depends on one of them, transitively."""
+    if any(f in ALL_RUST_FILES or f.startswith(".cargo/") for f in files):
+        why.append("rust: a root manifest, the lockfile or a toolchain file changed: every package")
+        return sorted(packages)
+    hit = set()
+    for f in files:
+        owner = None
+        for name, (folder, _deps) in packages.items():
+            if folder and f.startswith(folder) and (owner is None or len(folder) > len(packages[owner][0])):
+                owner = name
+        if owner:
+            hit.add(owner)
+            why.append("rust: %s is in %s" % (f, owner))
+        elif "canoa-host" in packages and f.startswith(HOST_INPUTS):
+            hit.add("canoa-host")
+            why.append("rust: %s is loaded by canoa-host's tests" % f)
+    users = {n: set() for n in packages}
+    for name, (_folder, deps) in packages.items():
+        for d in deps:
+            users[d].add(name)
+    seen, todo = set(hit), sorted(hit)
+    while todo:
+        for user in sorted(users[todo.pop()]):
+            if user not in seen:
+                seen.add(user)
+                todo.append(user)
+                why.append("rust: %s depends on a changed package" % user)
+    return sorted(seen)
+
+
+# --- Flutter --------------------------------------------------------------------------------------------------------
+
+def normal(path):
+    parts = []
+    for seg in path.split("/"):
+        if seg == "..":
+            if parts:
+                parts.pop()
+        elif seg and seg != ".":
+            parts.append(seg)
+    return "/".join(parts)
+
+
+def dart_graph(app):
+    """{file under lib/ or test/ (relative to app/): the files it imports, exports or includes}."""
+    pubspec = (app / "pubspec.yaml").read_text(encoding="utf-8")
+    pkg = re.search(r"^name:\s*(\S+)", pubspec, re.M).group(1)
+    edges = {}
+    for sub in ("lib", "test"):
+        for path in sorted((app / sub).rglob("*.dart")) if (app / sub).is_dir() else []:
+            rel = path.relative_to(app).as_posix()
+            found = set()
+            for stmt in DART_STMT.findall(path.read_text(encoding="utf-8", errors="replace")):
+                for lit in DART_LIT.findall(stmt):
+                    if lit.startswith("package:%s/" % pkg):
+                        found.add(normal("lib/" + lit[len("package:%s/" % pkg):]))
+                    elif lit.endswith(".dart") and not lit.startswith(("dart:", "package:")):
+                        found.add(normal(str(Path(rel).parent.as_posix()) + "/" + lit))
+            edges[rel] = found
+    return edges
+
+
+def select_flutter_tests(app, files, why):
+    """The test files affected by the changed files under app/; all of them when the packages or strings changed."""
+    appfiles = [f[len("app/"):] for f in files if f.startswith("app/")]
+    edges = dart_graph(app)
+    tests = sorted(k for k in edges if k.startswith("test/") and k.endswith("_test.dart"))
+    if any(f in ("pubspec.yaml", "pubspec.lock", "l10n.yaml") or "l10n" in f.split("/") or f.endswith(".arb") for f in appfiles):
+        why.append("flutter: pubspec or l10n changed: every test")
+        return tests
+    changed = {f for f in appfiles if f.endswith(".dart")}
+    users = {}  # file -> the files that import it
+    for src, targets in edges.items():
+        for t in targets:
+            users.setdefault(t, set()).add(src)
+    reached, todo = set(changed), sorted(changed)
+    while todo:
+        cur = todo.pop()
+        for user in sorted(users.get(cur, ())):
+            if user not in reached:
+                reached.add(user)
+                todo.append(user)
+    chosen = set()
+    for t in tests:
+        if t in changed:
+            chosen.add(t)
+            why.append("flutter: %s changed" % t)
+        elif t in reached:
+            chosen.add(t)
+            direct = sorted(edges[t] & reached)
+            why.append("flutter: %s imports %s, a changed file or one that imports it" % (t, direct[0] if direct else "?"))
+    # A fixture, asset or golden is read by name from the tests that mention it.
+    texts = {}
+
+    def text_of(t):
+        if t not in texts:
+            texts[t] = (app / t).read_text(encoding="utf-8", errors="replace")
+        return texts[t]
+
+    for f in appfiles:
+        if f.endswith(".dart") or not f.startswith(("test/", "assets/", "lib/")):
+            continue
+        golden = f.endswith(".png") and f.startswith("test/")
+        named = [t for t in tests if Path(f).name in text_of(t) or (golden and Path(f).stem in text_of(t))]
+        for t in named:
+            chosen.add(t)
+            why.append("flutter: %s names %s" % (t, f))
+        if golden and not named:
+            for t in tests:
+                if "matchesGoldenFile" in text_of(t) or "olden" in text_of(t):
+                    chosen.add(t)
+            why.append("flutter: the golden %s is named by no test: every golden test" % f)
+    return sorted(chosen)
+
+
+# --- The plan -------------------------------------------------------------------------------------------------------
+
+class Context:
+    """What planning reads: the tree, the changed files (None means everything) and what is installed."""
+
+    def __init__(self, root, files, packages, slow, which=shutil.which, environ=None, windows=WINDOWS):
+        self.root = Path(root)
+        self.files = files
+        self.packages = packages
+        self.slow = slow
+        self.which = which
+        self.environ = dict(os.environ if environ is None else environ)
+        self.windows = windows
+
+    def under(self, *prefixes):
+        return [f for f in self.files if f.startswith(prefixes)]
+
+
+def missing(ctx, program, advice):
+    return None if ctx.which(program) else "%s not found (%s)" % (program, advice)
+
+
+def flutter_program(ctx):
+    root = ctx.environ.get("FLUTTER_ROOT")
+    if root:
+        script = Path(root) / "bin" / ("flutter.bat" if ctx.windows else "flutter")
+        if script.exists():
+            return str(script), None
+        return None, "FLUTTER_ROOT is set to %s, which has no bin/flutter" % root
+    found = ctx.which("flutter")
+    return (found, None) if found else (None, "Flutter not found (set FLUTTER_ROOT or put flutter on PATH)")
+
+
+def target_dir(ctx):
+    return Path(ctx.environ.get("CARGO_TARGET_DIR") or ctx.root / "target")
+
+
+def plan_rust(ctx, opts, why):
+    steps = []
+    if ctx.files is None:
+        selection, names = ["--workspace"], None
+        why.append("rust: --all: every package")
+    else:
+        names = select_packages(ctx.files, ctx.packages, why)
+        if not names:
+            why.append("rust: no package is touched")
+            return steps, names
+        selection = [a for n in names for a in ("-p", n)]
+    absent = missing(ctx, "cargo", "install Rust")
+    jobs = ["--jobs", str(opts.jobs)] if opts.jobs else []
+    skip = ([] if opts.slow else ["--skip=%s" % s for s in ctx.slow.rust])
+    steps.append(Step("fmt", ["cargo", "fmt", "--all", "--check"], ctx.root, "rust", skip=absent))
+    steps.append(Step("clippy", ["cargo", "clippy", *selection, "--all-targets", "--all-features", *jobs, "--", "-D", "warnings"],
+                      ctx.root, "rust", skip=absent))
+    if names is None or "canoa-host" in names:
+        steps.append(examples_step(ctx, jobs, absent))
+    steps.append(Step("test", ["cargo", "test", *selection, "--all-features", "--no-fail-fast", *jobs, "--", *skip],
+                      ctx.root, "rust", skip=absent))
+    return steps, names
+
+
+def examples_step(ctx, jobs, absent):
+    return Step("examples", ["cargo", "build", "-p", "canoa-host", "--bin", "canoa", "--examples", *jobs], ctx.root, "rust",
+                skip=absent)
+
+
+def plan_flutter(ctx, opts, why, rust_has_examples):
+    app = ctx.root / "app"
+    if ctx.files is not None:
+        trigger = [f for f in ctx.files if f.startswith("app/") and not f.startswith(APP_IGNORED)
+                   and not (f.startswith("app/tool/") and f.endswith(".py"))]
+        if not trigger:
+            why.append("flutter: nothing under app/ changed")
+            return []
+    flutter, skip = flutter_program(ctx)
+    if ctx.files is None:
+        tests = sorted(p.relative_to(app).as_posix() for p in (app / "test").rglob("*_test.dart"))
+        why.append("flutter: --all: every test file (%d)" % len(tests))
+    else:
+        tests = select_flutter_tests(app, ctx.files, why)
+        why.append("flutter: %d changed files under app/, %d test files selected" % (len(trigger), len(tests)))
+    if not opts.slow:
+        left = set(ctx.slow.flutter_files)
+        dropped = [t for t in tests if Path(t).name in left]
+        tests = [t for t in tests if Path(t).name not in left]
+        if dropped:
+            why.append("flutter: slow test files left out (use --slow): %s" % ", ".join(sorted(Path(t).name for t in dropped)))
+    prog = flutter or "flutter"
+    steps = []
+    if not (app / ".dart_tool" / "package_config.json").exists():
+        steps.append(Step("flutter_pub", [prog, "pub", "get", "--enforce-lockfile"], app, "flutter", skip=skip))
+    steps.append(Step("flutter_analyze", [prog, "analyze", "--no-pub"], app, "flutter", skip=skip))
+    env = {}
+    if any("host" in Path(t).name for t in tests):
+        exe = target_dir(ctx) / "debug" / ("canoa.exe" if ctx.windows else "canoa")
+        env["CANOA_TEST_HOST"] = str(exe)
+        if not rust_has_examples:
+            steps.append(examples_step(ctx, ["--jobs", str(opts.jobs)] if opts.jobs else [], missing(ctx, "cargo", "install Rust")))
+    conc = ["--concurrency", str(opts.jobs)] if opts.jobs else []
+    name_re = []
+    if not opts.slow and ctx.slow.flutter_names:
+        name_re = ["--name", "^(?!.*(?:" + "|".join(re.escape(n) for n in ctx.slow.flutter_names) + ")).*"]
+    for i in range(0, len(tests), BATCH):
+        steps.append(Step("flutter_test_%d" % (i // BATCH + 1), [prog, "test", "--no-pub", *conc, *name_re, *tests[i:i + BATCH]],
+                          app, "flutter", env=env, skip=skip))
+    if not tests:
+        why.append("flutter: no test imports a changed file")
+    return steps
+
+
+def plan_js(ctx, why):
+    steps = []
+    everything = ctx.files is None
+    parts = []  # (label, folder, commands)
+    if everything or ctx.under("bindings/js/") or any(KINDS_JSON.match(f) for f in ctx.files):
+        parts.append(("js_sdk", "bindings/js/canoa-sdk", [["npm", "test"], ["node", "tools/write_kinds.mjs", "--check"]]))
+    if everything or ctx.under("clients/browser/chromium/"):
+        parts.append(("chromium", "clients/browser/chromium", [["npm", "test"]]))
+    if everything or ctx.under("clients/office/"):
+        parts.append(("office", "clients/office", [["npm", "test"]]))
+    if not parts:
+        why.append("js: nothing under bindings/js, clients/ or the kinds files changed")
+    for label, folder, commands in parts:
+        why.append("js: %s" % label)
+        skip = missing(ctx, "node", "install Node 22 or later")
+        if not (ctx.root / folder / "node_modules").exists():
+            steps.append(Step(label + "_install", ["npm", "ci", "--no-audit", "--no-fund"], ctx.root / folder, "js", skip=skip))
+        for i, argv in enumerate(commands):
+            steps.append(Step(label if len(commands) == 1 else "%s_%d_%s" % (label, i + 1, argv[0] if argv[0] != "node" else "kinds"),
+                              argv, ctx.root / folder, "js", skip=skip))
+    return steps
+
+
+def python_tests(ctx, why):
+    """Test modules (folder, module) of the Python tools that changed; every one when a non-Python file of tools/ did."""
+    found = []
+    for folder in ("tools", "app/tool"):
+        d = ctx.root / folder
+        if not d.is_dir():
+            continue
+        modules = sorted(p.stem for p in d.glob("test_*.py"))
+        if ctx.files is None:
+            pick = modules
+        else:
+            pick = set()
+            for f in ctx.files:
+                if not f.startswith(folder + "/") or "/" in f[len(folder) + 1:]:
+                    continue
+                name = f[len(folder) + 1:]
+                if not name.endswith(".py") and folder == "tools":
+                    pick.update(modules)  # data the tools read: slow_tests.txt, sdk.lock, flutter.pin ...
+                    why.append("py: %s is data the tools read: every tools test" % f)
+                    continue
+                stem = name[:-3] if name.endswith(".py") else name
+                module = stem if stem.startswith("test_") else "test_" + stem
+                if module in modules:
+                    pick.add(module)
+                    why.append("py: %s changed: %s" % (f, module))
+        found.extend((folder, m) for m in sorted(pick))
+    return found
+
+
+def plan_py(ctx, why):
+    steps = []
+    if ctx.files is None or ctx.under("bindings/python/") or any(KINDS_JSON.match(f) for f in ctx.files):
+        why.append("py: the Python SDK's kinds check")
+        steps.append(Step("py_sdk_kinds", [sys.executable, "tools/write_kinds.py", "--check"], ctx.root / "bindings/python/canoa-sdk", "py"))
+    for folder, module in python_tests(ctx, why):
+        if module == "test_docs_brand":
+            continue  # a docs test: it needs mkdocs
+        steps.append(Step("py_" + module, [sys.executable, "-m", "unittest", module], ctx.root / folder, "py"))
+    return steps
+
+
+def plan_docs(ctx, opts, why, logdir):
+    docs = ctx.files is None or ctx.under("docs/", "overrides/", "tools/docs_brand", "tools/test_docs_brand", "tools/docs_download") \
+        or "mkdocs.yml" in ctx.files
+    if not docs:
+        why.append("docs: docs/, mkdocs.yml and the brand did not change")
+        return []
+    why.append("docs: mkdocs build --strict and tools/test_docs_brand.py")
+    skip = missing(ctx, "mkdocs", "pip install mkdocs and its plugins")
+    # The brand test imports mkdocs, which lives in the Python that installed the mkdocs on PATH.
+    return [Step("mkdocs", ["mkdocs", "build", "--strict", "-d", logdir / "site"], ctx.root, "docs", skip=skip),
+            Step("docs_brand", [sys.executable, "-m", "unittest", "test_docs_brand"], ctx.root / "tools", "docs", skip=skip)]
+
+
+def make_plan(ctx, opts, logdir):
+    """(steps, reasons) for the context and options."""
+    only = set(opts.only or GROUPS)
+    why = []
+    if ctx.files is None:
+        why.append("--all: every package and test")
+    else:
+        why.append("changed files vs %s: %d" % (opts.base, len(ctx.files)))
+    steps = []
+    rust, names = plan_rust(ctx, opts, why) if "rust" in only else ([], None)
+    steps += rust
+    if "flutter" in only:
+        steps += plan_flutter(ctx, opts, why, any(s.name == "examples" for s in rust))
+    if "js" in only:
+        steps += plan_js(ctx, why)
+    if "py" in only:
+        steps += plan_py(ctx, why)
+    if "docs" in only:
+        steps += plan_docs(ctx, opts, why, logdir)
+    if not steps:
+        why.append("nothing to run")
+    return steps, why
+
+
+def step_env(ctx, step):
+    env = dict(ctx.environ)
+    if not env.get("CANOA_WEB_DIST"):
+        env["CANOA_WEB_DIST"] = str(ctx.root / "crates" / "canoa-host" / "tests" / "site")
+    env.update(step.env)
+    return env
+
+
+# --- Running --------------------------------------------------------------------------------------------------------
+
+def outcome(step, only):
+    """'run', 'skip' (the program is missing) or 'fail' (missing, and the group was named with --only)."""
+    if not step.skip:
+        return "run"
+    return "fail" if step.group in (only or ()) else "skip"
+
+
+def failing_lines(text, limit=30):
+    lines = text.splitlines()
+    hits = [l for l in lines if FAILING.search(l)]
+    return hits[-limit:] if hits else lines[-10:]
+
+
+def resolve(argv):
+    exe = shutil.which(argv[0])
+    return [exe or argv[0], *argv[1:]]
+
+
+def run_step(ctx, step, logfile):
+    """Runs the step with its output in `logfile`; returns the exit status."""
+    with open(str(logfile), "wb") as log:
+        log.write(("$ %s\n(in %s)\n\n" % (" ".join(step.argv), step.cwd)).encode("utf-8"))
+        log.flush()
+        try:
+            return subprocess.run(resolve(step.argv), cwd=str(step.cwd), env=step_env(ctx, step), stdout=log,
+                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+        except OSError as err:
+            log.write(("could not start: %s\n" % err).encode("utf-8"))
+            return 127
+
+
+def shown_reasons(why, per_group=6):
+    """The reasons with a long run of one kind (a test file each) cut to `per_group` lines and a count."""
+    out, counts = [], {}
+    for line in why:
+        key = line.split(" ", 2)[0] + (" test" if " test/" in line[:20] else "")
+        counts[key] = counts.get(key, 0) + 1
+        if counts[key] <= per_group or not key.endswith(" test"):
+            out.append(line)
+    for key, n in counts.items():
+        if key.endswith(" test") and n > per_group:
+            out.append("%s ... and %d more test files (see the steps)" % (key.split(" ")[0], n - per_group))
+    return out
+
+
+def print_plan(steps, why, ctx):
+    print("plan:")
+    for line in shown_reasons(why):
+        print("  " + line)
+    print("steps:")
+    for s in steps:
+        note = "   [skipped: %s]" % s.skip if s.skip else ""
+        shown = " ".join(s.argv)
+        if len(shown) > 220:
+            shown = shown[:217] + "..."
+        print("  %-18s %s  (in %s)%s" % (s.name, shown, s.cwd.relative_to(ctx.root).as_posix() or ".", note))
+        for k, v in sorted(s.env.items()):
+            print("  %-18s env %s=%s" % ("", k, v))
+
+
+def execute(ctx, steps, opts, logdir, echo=print):
+    logdir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for n, step in enumerate(steps, 1):
+        what = outcome(step, opts.only)
+        if what != "run":
+            line = "%s %s: %s" % (step.name, "skipped" if what == "skip" else "FAIL", step.skip)
+            echo(line)
+            results.append((step.name, "skipped" if what == "skip" else "FAIL", 0, line))
+            continue
+        echo("running %s ..." % step.name)
+        logfile = logdir / ("%02d_%s.log" % (n, step.name))
+        start = time.time()
+        code = run_step(ctx, step, logfile)
+        took = int(time.time() - start)
+        ok = code == 0
+        results.append((step.name, "ok" if ok else "FAIL", took, str(logfile)))
+        echo("%s %s (%ds)" % (step.name, "ok" if ok else "FAIL", took))
+        if not ok:
+            text = logfile.read_text(encoding="utf-8", errors="replace")
+            for line in failing_lines(text):
+                echo("    " + line)
+            echo("    full log: %s" % logfile)
+    return results
+
+
+def summary(results, logdir, total):
+    out = ["", "summary (logs in %s):" % logdir]
+    for name, state, took, _ in results:
+        out.append("  %-24s %s%s" % (name, state, " (%ds)" % took if state != "skipped" else ""))
+    failed = [r[0] for r in results if r[1] == "FAIL"]
+    out.append("FAIL: " + " ".join(failed) + " (%ds)" % total if failed else "ok (%ds)" % total)
+    return out
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="test.py", description="Run the checks a change needs, and not the rest.")
+    p.add_argument("--base", default="origin/main", help="the ref changes are measured against (default origin/main)")
+    p.add_argument("--all", action="store_true", help="every package and test, whatever changed")
+    p.add_argument("--slow", action="store_true", help="include the tests of %s" % SLOW_FILE)
+    p.add_argument("--only", action="append", choices=GROUPS, help="run only this group (repeatable)")
+    p.add_argument("--list", action="store_true", help="print the plan and run nothing")
+    p.add_argument("--jobs", type=int, metavar="N", help="cargo's --jobs (and Flutter's --concurrency)")
+    return p.parse_args(argv)
+
+
+def main(argv=None, git=real_git, metadata=real_metadata):
+    opts = parse_args(sys.argv[1:] if argv is None else argv)
+    slow_path = ROOT / SLOW_FILE
+    slow = parse_slow(slow_path.read_text(encoding="utf-8")) if slow_path.exists() else Slow()
+    files = None if opts.all else changed_files(git, opts.base)
+    only = set(opts.only or GROUPS)
+    packages = workspace_packages(metadata(), ROOT) if files is not None and "rust" in only else {}
+    ctx = Context(ROOT, files, packages, slow)
+    logdir = target_dir(ctx) / "test-logs" / time.strftime("%Y%m%d-%H%M%S")
+    steps, why = make_plan(ctx, opts, logdir)
+    if opts.list:
+        print_plan(steps, why, ctx)
+        return 0
+    print("plan:")
+    for line in shown_reasons(why):
+        print("  " + line)
+    start = time.time()
+    results = execute(ctx, steps, opts, logdir)
+    for line in summary(results, logdir, int(time.time() - start)):
+        print(line)
+    return 1 if any(r[1] == "FAIL" for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
