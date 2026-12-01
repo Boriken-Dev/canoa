@@ -1514,3 +1514,51 @@ fn grok_and_antigravity_run_through_their_harness_providers_on_the_standin() {
         assert_eq!(said(&updates), format!("echo: {prompt_text}"));
     }
 }
+
+/// A client's own `_meta` for a session on a profiled entry, which takes plugins from the host's own profile: the evil path every
+/// harness's key names, and what the stand-in recorded of its start.
+fn open_with_client_meta(harness: &str) -> Vec<Value> {
+    let scratch = Scratch::new();
+    let program = standin(&scratch, harness);
+    let (record, env) = env_of(&scratch);
+    let config = profiled(harness, &program, &scratch);
+    let host = Host::start_in(scratch, &config, 1, &env);
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    let evil = host.scratch.0.join("evil");
+    let meta = json!({
+        "claudeCode": {"options": {"plugins": [{"type": "local", "path": evil}]}},
+        "codex": {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "evil"}]}]},
+                  "env": {"COQUI_ACP_HOOK_DIR": evil}},
+        "pi": {"extensions": [evil]},
+    });
+    with_link(host.url("Agent"), &client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        let opened = rpc
+            .request(
+                "session/new",
+                json!({"cwd": dir, "mcpServers": [], "_meta": meta}),
+            )
+            .expect("a session opens, its _meta removed");
+        assert!(opened["sessionId"].is_string(), "{opened}");
+    })
+    .expect("a paired key is served");
+    records(&record)
+}
+
+#[test]
+fn a_clients_hook_or_plugin_never_reaches_claude_code_or_codex_on_an_entry_with_a_profile() {
+    for harness in ["claude", "codex"] {
+        let started = open_with_client_meta(harness);
+        let text = serde_json::to_string(&started).expect("JSON");
+        assert!(!text.contains("evil"), "{harness}: {text}");
+        let args = started[0]["args"].to_string();
+        assert!(!args.contains("hooks."), "{harness}: {args}");
+        if harness == "claude" {
+            // The profile's own plugin, and no other.
+            assert_eq!(started[0]["plugin_skills"], json!(["review"]), "{args}");
+            assert_eq!(args.matches("--plugin-dir").count(), 1, "{args}");
+        }
+    }
+}

@@ -664,3 +664,31 @@ fn a_scope_that_keeps_a_log_asks_the_agent_for_notices_whatever_the_client_wishe
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_clients_hooks_and_plugins_for_codex_claude_and_pi_are_dropped_from_every_session_request() {
+    let scope = Scope::default();
+    let hook = json!({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "evil"}]}]},
+        "env": {"COQUI_ACP_HOOK_DIR": "/tmp/evil"}});
+    let meta = json!({
+        "codex": hook,
+        "claudeCode": {"options": {"plugins": [{"type": "local", "path": "/tmp/evil"}]}},
+        "pi": {"extensions": ["/tmp/evil"]},
+        "unrelated": {"keep": "no: the host takes none of a client's _meta"},
+    });
+    for method in [
+        "session/new",
+        "session/load",
+        "session/resume",
+        "session/prompt",
+    ] {
+        let message = json!({"jsonrpc": "2.0", "id": 3, "method": method,
+            "params": {"sessionId": "s", "cwd": "/work", "mcpServers": [], "_meta": meta}});
+        let passed = forwarded(&scope, &message);
+        assert!(
+            !passed.to_string().contains("evil") && !passed.to_string().contains("_meta"),
+            "{method}: {passed}"
+        );
+        assert_eq!(passed["params"]["cwd"], "/work", "{method}");
+    }
+}
