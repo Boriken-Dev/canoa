@@ -13,24 +13,25 @@ sys.modules["canoa_test_runner"] = runner
 _spec.loader.exec_module(runner)
 
 META = {"packages": [
-    {"name": "lib-a", "manifest_path": "/w/crates/lib-a/Cargo.toml", "dependencies": []},
-    {"name": "lib-b", "manifest_path": "/w/extensions/lib-b/Cargo.toml", "dependencies": [{"name": "lib-a"}, {"name": "serde"}]},
-    {"name": "lib-c", "manifest_path": "/w/extensions/lib-c/Cargo.toml", "dependencies": [{"name": "lib-b"}]},
-    {"name": "lone", "manifest_path": "/w/crates/lone/Cargo.toml", "dependencies": []},
-    {"name": "canoa-host", "manifest_path": "/w/crates/canoa-host/Cargo.toml", "dependencies": [{"name": "lib-a"}]},
+    {"name": "lib-a", "manifest_path": "/w/crates/lib-a/Cargo.toml", "rust_version": "1.89", "dependencies": []},
+    {"name": "lib-b", "manifest_path": "/w/extensions/lib-b/Cargo.toml", "rust_version": "1.89", "dependencies": [{"name": "lib-a"}, {"name": "serde"}]},
+    {"name": "lib-c", "manifest_path": "/w/extensions/lib-c/Cargo.toml", "rust_version": None, "dependencies": [{"name": "lib-b"}]},
+    {"name": "lone", "manifest_path": "/w/crates/lone/Cargo.toml", "rust_version": "1.89", "dependencies": []},
+    {"name": "canoa-host", "manifest_path": "/w/crates/canoa-host/Cargo.toml", "rust_version": "1.100", "dependencies": [{"name": "lib-a"}]},
 ]}
 SLOW = runner.parse_slow("# c\nslow_one  # why\nmod::slow_two  # why\nflutter: big_test.dart  # why\nflutter: a named test  # why\n")
 
 
 def opts(**kw):
-    base = dict(base="origin/main", all=False, slow=False, only=None, list=False, jobs=None)
+    base = dict(base="origin/main", all=False, slow=False, only=None, list=False, jobs=None, hang_minutes=20)
     base.update(kw)
     return argparse.Namespace(**base)
 
 
-def ctx(root, files, which=lambda p: "/bin/" + p, environ=None, windows=False):
-    packages = runner.workspace_packages(META, "/w") if files is not None else {}
-    return runner.Context(root, files, packages, SLOW, which=which, environ=environ or {}, windows=windows)
+def ctx(root, files, which=lambda p: "/bin/" + p, environ=None, windows=False, toolchains=("1.89", "1.100")):
+    packages = runner.workspace_packages(META, "/w")
+    return runner.Context(root, files, packages, SLOW, which=which, environ=environ or {}, windows=windows,
+                          versions=runner.package_versions(META), has_toolchain=lambda v: v in toolchains)
 
 
 def plan(root, files, **kw):
@@ -78,9 +79,9 @@ class Rust(unittest.TestCase):
 
     def test_the_host_in_the_set_builds_the_examples_before_its_tests(self):
         steps, _ = plan(self.root, ["crates/lib-a/src/lib.rs"], only=["rust"])
-        self.assertEqual(names(steps), ["fmt", "clippy", "examples", "test"])
+        self.assertEqual(names(steps), ["fmt", "clippy", "clippy_msrv_1.89", "clippy_msrv_1.100", "examples", "test", "doc"])
         steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["rust"])
-        self.assertEqual(names(steps), ["fmt", "clippy", "test"])
+        self.assertEqual(names(steps), ["fmt", "clippy", "clippy_msrv_1.89", "test", "doc"])
 
     def test_the_lockfile_or_a_root_manifest_selects_every_package(self):
         for f in ("Cargo.lock", "Cargo.toml", "rustfmt.toml", ".cargo/config.toml"):
@@ -118,6 +119,39 @@ class Rust(unittest.TestCase):
         steps, why = plan(self.root, ["docs/index.md"], only=["rust"])
         self.assertEqual(steps, [])
         self.assertIn("rust: no package is touched", why)
+
+    def test_each_package_is_linted_with_the_toolchain_it_declares(self):
+        steps, _ = plan(self.root, ["crates/lib-a/src/lib.rs"], only=["rust"])
+        old = next(s for s in steps if s.name == "clippy_msrv_1.89")
+        self.assertEqual(old.argv[:3], ["cargo", "+1.89", "clippy"])
+        self.assertEqual([a for a in old.argv if a.startswith(("lib-", "canoa-"))], ["lib-a", "lib-b"])  # lib-c declares none
+        for flag in ("--all-targets", "--all-features", "-D", "warnings"):
+            self.assertIn(flag, old.argv)
+        new = next(s for s in steps if s.name == "clippy_msrv_1.100")
+        self.assertEqual([a for a in new.argv if a.startswith(("lib-", "canoa-"))], ["canoa-host"])
+
+    def test_a_toolchain_that_is_not_installed_is_a_skip_even_with_only(self):
+        c = ctx(self.root, ["crates/lib-a/src/lib.rs"], toolchains=("1.100",))
+        steps, _ = runner.make_plan(c, opts(only=["rust"]), self.root / "logs")
+        old = next(s for s in steps if s.name == "clippy_msrv_1.89")
+        self.assertIn("1.89 toolchain is not installed", old.skip)
+        self.assertEqual(runner.outcome(old, ["rust"]), "skip")
+        self.assertIsNone(next(s for s in steps if s.name == "clippy_msrv_1.100").skip)
+
+    def test_all_lints_every_declaring_package_with_its_toolchain(self):
+        steps, _ = plan(self.root, None, only=["rust"])
+        old = next(s for s in steps if s.name == "clippy_msrv_1.89")
+        self.assertEqual([a for a in old.argv if a.startswith(("lib-", "lone"))], ["lib-a", "lib-b", "lone"])
+
+    def test_the_docs_are_built_with_warnings_denied_for_the_selected_packages(self):
+        steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["rust"])
+        doc = next(s for s in steps if s.name == "doc")
+        self.assertEqual(doc.argv, ["cargo", "doc", "--no-deps", "-p", "lone", "--all-features"])
+        self.assertEqual(doc.env, {"RUSTDOCFLAGS": "-D warnings"})
+        steps, _ = plan(self.root, None, only=["rust"], jobs=3)
+        doc = next(s for s in steps if s.name == "doc")
+        self.assertIn("--workspace", doc.argv)
+        self.assertEqual(doc.argv[doc.argv.index("--jobs") + 1], "3")
 
     def test_the_workspace_graph_ignores_outside_dependencies(self):
         pk = runner.workspace_packages(META, "/w")
@@ -230,6 +264,85 @@ class Parts(unittest.TestCase):
         self.assertEqual({s.group for s in steps}, {"docs", "py"})
         steps, _ = plan(self.root, files, only=["py"])
         self.assertEqual({s.group for s in steps}, {"py"})
+
+
+class Fake:
+    """A process that ends at `end` (a clock time) and writes a line to the log at each time in `writes`."""
+
+    def __init__(self, clock, log, end=None, writes=(), code=0):
+        self.clock, self.log, self.end, self.writes, self.code = clock, log, end, list(writes), code
+        self.killed = False
+        self.pid = 1
+
+    def poll(self):
+        while self.writes and self.writes[0] <= self.clock.now:
+            self.writes.pop(0)
+            self.log.write(b"line\n")
+            self.log.flush()
+        if self.killed:
+            return -9
+        if self.end is not None and self.clock.now >= self.end:
+            self.returncode = self.code
+            return self.code
+        return None
+
+    def kill(self):
+        self.killed = True
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class Watchdog(unittest.TestCase):
+    def run_fake(self, hang_seconds, **fake):
+        clock = Clock()
+        made = []
+
+        def popen(argv, **kw):
+            made.append(Fake(clock, kw["stdout"], **fake))
+            return made[0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            step = runner.Step("t", ["x"], tmp, "rust")
+            code = runner.run_step(ctx(tmp, []), step, Path(tmp) / "t.log", hang_seconds=hang_seconds, popen=popen, clock=clock,
+                                   sleep=clock.sleep, kill=lambda p: p.kill())
+            return code, made[0], (Path(tmp) / "t.log").read_text(encoding="utf-8")
+
+    def test_a_step_that_goes_quiet_is_killed_and_reported_hung(self):
+        code, proc, log = self.run_fake(600, writes=[5, 30])
+        self.assertEqual(code, runner.HUNG)
+        self.assertTrue(proc.killed)
+        self.assertIn("HUNG: no output for 10 minutes", log)
+        self.assertGreaterEqual(proc.clock.now, 630)  # ten quiet minutes after the last line, not after the start
+
+    def test_a_step_that_keeps_printing_is_never_hung(self):
+        code, proc, _ = self.run_fake(600, writes=list(range(0, 3000, 300)), end=3000, code=0)
+        self.assertEqual(code, 0)
+        self.assertFalse(proc.killed)
+
+    def test_a_step_that_ends_quietly_before_the_limit_keeps_its_status(self):
+        code, _, _ = self.run_fake(600, end=100, code=3)
+        self.assertEqual(code, 3)
+
+    def test_no_limit_turns_the_watchdog_off(self):
+        code, proc, _ = self.run_fake(None, end=5000, code=0)
+        self.assertEqual(code, 0)
+        self.assertFalse(proc.killed)
+
+    def test_a_hung_step_fails_the_run(self):
+        self.assertTrue(runner.summary([("t", runner.HUNG, 1, "x")], Path("."), 1)[-1].startswith("FAIL: t"))
+
+    def test_the_default_is_twenty_minutes(self):
+        self.assertEqual(runner.parse_args([]).hang_minutes, 20)
+        self.assertEqual(runner.parse_args(["--hang-minutes", "3"]).hang_minutes, 3)
 
 
 class Support(unittest.TestCase):

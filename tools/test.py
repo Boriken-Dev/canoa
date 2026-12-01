@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Runs the checks a change needs, and not the rest.
 
-    python tools/test.py [--base REF] [--all] [--slow] [--only rust|flutter|js|py|docs] [--jobs N] [--list]
+    python tools/test.py [--base REF] [--all] [--slow] [--only rust|flutter|js|py|docs] [--jobs N] [--hang-minutes N] [--list]
 
 With no option it looks at what changed against `--base` (default origin/main, the committed, uncommitted and
 untracked files) and runs:
 
-  rust     fmt, clippy, the host's examples (when canoa-host is in the set) and `cargo test` on the workspace packages
-           whose files changed and every package that depends on them;
+  rust     fmt, clippy, clippy again with each package's own declared `rust-version` toolchain (skipped with a line when
+           that toolchain is not installed), the host's examples (when canoa-host is in the set), `cargo test` and
+           `cargo doc` with warnings denied, on the workspace packages whose files changed and every package that
+           depends on them;
   flutter  analyze, and the test files under app/test that import (even through other files) a changed Dart file;
   js       the JavaScript SDK (`npm test`, `write_kinds.mjs --check`), the Chromium extension and the Office add-in,
            for what changed;
@@ -16,7 +18,8 @@ untracked files) and runs:
 
 `--all` runs every package and test. The slow and timing-bound tests of tools/slow_tests.txt are skipped unless `--slow`.
 `--list` prints the plan and why each package or file is in it, and runs nothing. Each step's whole output is kept
-under target/test-logs/<time>/ and only its failing lines are printed. The exit status is 1 when a step fails.
+under target/test-logs/<time>/ and only its failing lines are printed. A step that prints nothing for `--hang-minutes` (default 20,
+0 turns it off) is killed and reported as hung. The exit status is 1 when a step fails.
 A step whose program is missing (Flutter, Node, mkdocs, cargo) is skipped with a line saying so, unless its group was
 named with `--only`, where it fails.
 
@@ -57,8 +60,9 @@ FAILING = re.compile(r"(?i)(\berror\b|\bFAILED\b|\bFAIL\b|panicked|failures:|\[E
 class Step:
     """One command of the plan. `skip` is why it cannot run here, or None."""
 
-    def __init__(self, name, argv, cwd, group, env=None, skip=None):
+    def __init__(self, name, argv, cwd, group, env=None, skip=None, soft=False):
         self.name = name
+        self.soft = soft  # a skip that stays a skip even when its group was named with --only
         self.argv = [str(a) for a in argv]
         self.cwd = Path(cwd)
         self.group = group
@@ -127,6 +131,20 @@ def workspace_packages(meta, root):
         rel = folder[len(base):] if folder.startswith(base) else folder
         out[p["name"]] = (rel, sorted({d["name"] for d in p["dependencies"] if d["name"] in names}))
     return out
+
+
+def package_versions(meta):
+    """{name: the `rust-version` the package declares, or None}."""
+    return {p["name"]: p.get("rust_version") for p in meta["packages"]}
+
+
+def real_toolchain(version):
+    """Whether `cargo +<version>` runs here, that is whether rustup has that toolchain installed."""
+    try:
+        done = subprocess.run(["cargo", "+" + version, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return done.returncode == 0
 
 
 def select_packages(files, packages, why):
@@ -250,7 +268,10 @@ def select_flutter_tests(app, files, why):
 class Context:
     """What planning reads: the tree, the changed files (None means everything) and what is installed."""
 
-    def __init__(self, root, files, packages, slow, which=shutil.which, environ=None, windows=WINDOWS):
+    def __init__(self, root, files, packages, slow, which=shutil.which, environ=None, windows=WINDOWS,
+                 versions=None, has_toolchain=real_toolchain):
+        self.versions = dict(versions or {})
+        self.has_toolchain = has_toolchain
         self.root = Path(root)
         self.files = files
         self.packages = packages
@@ -302,11 +323,33 @@ def plan_rust(ctx, opts, why):
     steps.append(Step("fmt", ["cargo", "fmt", "--all", "--check"], ctx.root, "rust", skip=absent))
     steps.append(Step("clippy", ["cargo", "clippy", *selection, "--all-targets", "--all-features", *jobs, "--", "-D", "warnings"],
                       ctx.root, "rust", skip=absent))
+    steps += msrv_steps(ctx, names, jobs, absent, why)
     if names is None or "canoa-host" in names:
         steps.append(examples_step(ctx, jobs, absent))
     steps.append(Step("test", ["cargo", "test", *selection, "--all-features", "--no-fail-fast", *jobs, "--", *skip],
                       ctx.root, "rust", skip=absent))
+    steps.append(Step("doc", ["cargo", "doc", "--no-deps", *selection, "--all-features", *jobs], ctx.root, "rust",
+                      env={"RUSTDOCFLAGS": "-D warnings"}, skip=absent))
     return steps, names
+
+
+def msrv_steps(ctx, names, jobs, absent, why):
+    """Clippy with the toolchain each selected package declares as its `rust-version`: one step per version."""
+    chosen = sorted(ctx.versions) if names is None else [n for n in names if n in ctx.versions]
+    by_version = {}
+    for name in chosen:
+        if ctx.versions[name]:
+            by_version.setdefault(ctx.versions[name], []).append(name)
+    steps = []
+    for version in sorted(by_version, key=lambda v: [int(x) if x.isdigit() else 0 for x in v.split(".")]):
+        selection = [a for n in by_version[version] for a in ("-p", n)]
+        skip = absent
+        if not skip and not ctx.has_toolchain(version):
+            skip = "the %s toolchain is not installed (rustup toolchain install %s)" % (version, version)
+        why.append("rust: clippy with %s for %s" % (version, ", ".join(by_version[version])))
+        steps.append(Step("clippy_msrv_" + version, ["cargo", "+" + version, "clippy", *selection, "--all-targets", "--all-features",
+                                                     *jobs, "--", "-D", "warnings"], ctx.root, "rust", skip=skip, soft=True))
+    return steps
 
 
 def examples_step(ctx, jobs, absent):
@@ -473,7 +516,7 @@ def outcome(step, only):
     """'run', 'skip' (the program is missing) or 'fail' (missing, and the group was named with --only)."""
     if not step.skip:
         return "run"
-    return "fail" if step.group in (only or ()) else "skip"
+    return "fail" if step.group in (only or ()) and not step.soft else "skip"
 
 
 def failing_lines(text, limit=30):
@@ -487,18 +530,52 @@ def resolve(argv, env=None):
     return [exe or argv[0], *argv[1:]]
 
 
-def run_step(ctx, step, logfile):
-    """Runs the step with its output in `logfile`; returns the exit status."""
+HUNG = "HUNG"
+
+
+def kill_tree(proc):
+    """Ends the process and the programs it started (cargo's test binaries)."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, 9)
+        except OSError:
+            pass
+    proc.kill()
+
+
+def start(argv, **kw):
+    if not WINDOWS:
+        kw["start_new_session"] = True
+    return subprocess.Popen(argv, **kw)
+
+
+def run_step(ctx, step, logfile, hang_seconds=None, popen=start, clock=time.monotonic, sleep=time.sleep, kill=kill_tree,
+             poll=1.0):
+    """Runs the step with its output in `logfile`; returns the exit status, or HUNG when the log did not grow for `hang_seconds`."""
     with open(str(logfile), "wb") as log:
         log.write(("$ %s\n(in %s)\n\n" % (" ".join(step.argv), step.cwd)).encode("utf-8"))
         log.flush()
         try:
             env = step_env(ctx, step)
-            return subprocess.run(resolve(step.argv, env), cwd=str(step.cwd), env=env, stdout=log,
-                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+            proc = popen(resolve(step.argv, env), cwd=str(step.cwd), env=env, stdout=log, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL)
         except OSError as err:
             log.write(("could not start: %s\n" % err).encode("utf-8"))
             return 127
+        size, quiet_since = -1, clock()
+        while proc.poll() is None:
+            sleep(poll)
+            log.flush()
+            now = os.path.getsize(str(logfile))
+            if now != size:
+                size, quiet_since = now, clock()
+            elif hang_seconds and clock() - quiet_since >= hang_seconds:
+                kill(proc)
+                log.write(("\nHUNG: no output for %g minutes; the step was killed\n" % (hang_seconds / 60)).encode("utf-8"))
+                return HUNG
+        return proc.returncode
 
 
 def shown_reasons(why, per_group=6):
@@ -542,12 +619,14 @@ def execute(ctx, steps, opts, logdir, echo=print):
             continue
         echo("running %s ..." % step.name)
         logfile = logdir / ("%02d_%s.log" % (n, step.name))
-        start = time.time()
-        code = run_step(ctx, step, logfile)
-        took = int(time.time() - start)
+        began = time.time()
+        minutes = getattr(opts, "hang_minutes", 20)
+        code = run_step(ctx, step, logfile, hang_seconds=minutes * 60 if minutes else None)
+        took = int(time.time() - began)
         ok = code == 0
-        results.append((step.name, "ok" if ok else "FAIL", took, str(logfile)))
-        echo("%s %s (%ds)" % (step.name, "ok" if ok else "FAIL", took))
+        state = "ok" if ok else HUNG if code == HUNG else "FAIL"
+        results.append((step.name, state, took, str(logfile)))
+        echo("%s %s (%ds)" % (step.name, state, took))
         if not ok:
             text = logfile.read_text(encoding="utf-8", errors="replace")
             for line in failing_lines(text):
@@ -560,7 +639,7 @@ def summary(results, logdir, total):
     out = ["", "summary (logs in %s):" % logdir]
     for name, state, took, _ in results:
         out.append("  %-24s %s%s" % (name, state, " (%ds)" % took if state != "skipped" else ""))
-    failed = [r[0] for r in results if r[1] == "FAIL"]
+    failed = [r[0] for r in results if r[1] in ("FAIL", HUNG)]
     out.append("FAIL: " + " ".join(failed) + " (%ds)" % total if failed else "ok (%ds)" % total)
     return out
 
@@ -573,6 +652,8 @@ def parse_args(argv):
     p.add_argument("--only", action="append", choices=GROUPS, help="run only this group (repeatable)")
     p.add_argument("--list", action="store_true", help="print the plan and run nothing")
     p.add_argument("--jobs", type=int, metavar="N", help="cargo's --jobs (and Flutter's --concurrency)")
+    p.add_argument("--hang-minutes", type=float, default=20, metavar="N",
+                   help="kill a step that prints nothing for N minutes and report it as hung (default 20, 0 turns it off)")
     return p.parse_args(argv)
 
 
@@ -593,9 +674,11 @@ def main(argv=None, git=real_git, metadata=real_metadata):
     slow = parse_slow(slow_path.read_text(encoding="utf-8")) if slow_path.exists() else Slow()
     files = None if opts.all else changed_files(git, opts.base)
     only = set(opts.only or GROUPS)
-    packages = workspace_packages(metadata(), ROOT) if files is not None and "rust" in only else {}
+    meta = metadata() if "rust" in only else {"packages": []}
+    packages = workspace_packages(meta, ROOT)
     environ = repo_environment()
-    ctx = Context(ROOT, files, packages, slow, which=lambda p: shutil.which(p, path=environ.get("PATH")), environ=environ)
+    ctx = Context(ROOT, files, packages, slow, which=lambda p: shutil.which(p, path=environ.get("PATH")), environ=environ,
+                  versions=package_versions(meta))
     logdir = target_dir(ctx) / "test-logs" / time.strftime("%Y%m%d-%H%M%S")
     steps, why = make_plan(ctx, opts, logdir)
     if opts.list:
@@ -608,7 +691,7 @@ def main(argv=None, git=real_git, metadata=real_metadata):
     results = execute(ctx, steps, opts, logdir)
     for line in summary(results, logdir, int(time.time() - start)):
         print(line)
-    return 1 if any(r[1] == "FAIL" for r in results) else 0
+    return 1 if any(r[1] in ("FAIL", HUNG) for r in results) else 0
 
 
 if __name__ == "__main__":
