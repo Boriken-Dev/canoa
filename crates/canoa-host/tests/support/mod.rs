@@ -52,15 +52,17 @@ pub fn key() -> Identity {
     Identity::generate(method()).expect("a key")
 }
 
-/// Keeps every credential a host of these tests stores in its memory (`CANOA_CREDENTIAL_STORE`) and out of the operating system's
-/// store, which nothing here is about. The hosts a test starts inherit it, and one it runs in its own process reads it. Done once,
-/// before the first host or directory of the run.
+/// The same file the crate's unit tests use to keep a test process out of the person's folders.
+#[path = "../../src/test_isolation.rs"]
+pub mod isolation;
+
+/// The process's environment made the test's own (`test_isolation`, the same file the crate's unit tests use): the folders of
+/// Claude, Codex, Pi, Grok, the user's home and its data folders are fresh ones, no key that signs an agent in is set, and every
+/// credential a host stores is kept in its memory (`CANOA_CREDENTIAL_STORE`) and out of the operating system's store. The hosts
+/// a test starts inherit it, and one it runs in its own process reads it. Done once, before the first host or directory of the
+/// run; a test that needs a login sets its variable after this.
 pub fn memory_credentials() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        // SAFETY: std's own readers of the environment take the lock this takes; nothing else here reads it from C.
-        unsafe { std::env::set_var("CANOA_CREDENTIAL_STORE", "memory") };
-    });
+    isolation::ensure();
 }
 
 pub fn host_binary() -> &'static str {
