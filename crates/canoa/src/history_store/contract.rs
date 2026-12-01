@@ -879,3 +879,151 @@ pub fn run_search(db: &dyn HistoryDb) {
     );
     assert!(found("parser").is_empty(), "the index follows a delete");
 }
+
+/// Runs the contract of a store that presents tables of its own on `table`, which is empty and has the nullable columns `n` (an
+/// integer), `label` and `note` (text), and whose key the store gives a row that does not name one. It proves rows come back as they
+/// went in, a page of a select does not move when rows are added, the conditions and figures answer what they name, a change is
+/// all or none, and an update and a delete change the rows they name.
+///
+/// # Panics
+///
+/// When the store breaks a rule of the kind.
+pub fn run_table(db: &dyn HistoryDb, table: &str) {
+    let item = |n: i64| {
+        let mut cells = alloc::vec![
+            ("n", Cell::int(n)),
+            ("label", Cell::text(format!("item {n}"))),
+        ];
+        if n % 2 == 1 {
+            cells.push(("note", Cell::text("odd")));
+        }
+        insert(table, row(cells))
+    };
+    must(db, (1..=5).map(item).collect());
+    let all = |filter: super::Filter| {
+        let rows = select(
+            db,
+            Select::new(table, 100)
+                .filtered(filter)
+                .ordered(alloc::vec![Order::asc("n")]),
+        );
+        ints(&rows, "n")
+    };
+    assert_eq!(all(Vec::new()), [1, 2, 3, 4, 5], "rows come back in order");
+    let rows = select(
+        db,
+        Select::new(table, 1).ordered(alloc::vec![Order::asc("n")]),
+    );
+    assert_eq!(texts(&rows, "label"), ["item 1"]);
+    assert!(
+        rows.get(0, "note")
+            .is_some_and(|cell| cell.as_text() == Some("odd"))
+    );
+
+    // A page does not move when rows are added behind it.
+    let mut page = Select::new(table, 2).ordered(alloc::vec![Order::asc("n")]);
+    let first = select(db, page.clone());
+    assert_eq!(ints(&first, "n"), [1, 2]);
+    must(db, alloc::vec![item(6)]);
+    page.after = first.next;
+    let second = select(db, page.clone());
+    assert_eq!(ints(&second, "n"), [3, 4], "the page after the first");
+    page.after = second.next;
+    assert_eq!(ints(&select(db, page), "n"), [5, 6]);
+
+    let on = |cond: Cond| all(all_of(alloc::vec![cond]));
+    assert_eq!(on(Cond::eq("n", Cell::int(3))), [3]);
+    assert_eq!(
+        on(Cond::any_of("n", alloc::vec![Cell::int(2), Cell::int(5)])),
+        [2, 5]
+    );
+    assert_eq!(on(Cond::is_null("note")), [2, 4, 6]);
+    assert_eq!(on(Cond::not_null("note")), [1, 3, 5]);
+    assert_eq!(
+        on(Cond::new("label", Op::Prefix, Cell::text("item 4"))),
+        [4]
+    );
+    assert_eq!(
+        on(Cond::new("label", Op::Contains, Cell::text("em"))).len(),
+        6
+    );
+    assert_eq!(on(Cond::new("n", Op::Ge, Cell::int(5))), [5, 6]);
+    assert_eq!(
+        all(alloc::vec![
+            alloc::vec![Cond::eq("n", Cell::int(1))],
+            alloc::vec![Cond::eq("n", Cell::int(6))]
+        ]),
+        [1, 6],
+        "alternatives"
+    );
+
+    let figures = db
+        .aggregate(Aggregate {
+            table: table.to_string(),
+            filter: Vec::new(),
+            group_by: Vec::new(),
+            figures: alloc::vec![
+                Figure::of(AggFn::Count, None, "rows"),
+                Figure::of(AggFn::Sum, Some("n"), "total"),
+                Figure::of(AggFn::Max, Some("n"), "most"),
+            ],
+        })
+        .expect("figures");
+    assert_eq!(figures.get(0, "rows").and_then(Cell::as_int), Some(6));
+    assert_eq!(figures.get(0, "total").and_then(Cell::as_int), Some(21));
+    assert_eq!(figures.get(0, "most").and_then(Cell::as_int), Some(6));
+
+    // One bad change leaves nothing of the batch.
+    let error = refused(
+        write(
+            db,
+            alloc::vec![
+                item(7),
+                Change::Update {
+                    update: Update {
+                        table: table.to_string(),
+                        filter: Vec::new(),
+                        set: BTreeMap::from([("nowhere".to_string(), Cell::int(1))]),
+                        add: BTreeMap::new(),
+                    },
+                },
+            ],
+        ),
+        "a change of a column the table does not have",
+    );
+    assert!(matches!(error, StoreError::Bad(_)), "{error:?}");
+    assert_eq!(
+        all(Vec::new()).len(),
+        6,
+        "a batch with a failed change leaves nothing"
+    );
+
+    let changed = write(
+        db,
+        alloc::vec![Change::Update {
+            update: Update {
+                table: table.to_string(),
+                filter: all_of(alloc::vec![Cond::eq("n", Cell::int(2))]),
+                set: BTreeMap::from([("note".to_string(), Cell::text("two"))]),
+                add: BTreeMap::new(),
+            },
+        }],
+    )
+    .expect("an update");
+    assert_eq!(changed, 1);
+    let rows = select(
+        db,
+        Select::new(table, 1).filtered(all_of(alloc::vec![Cond::eq("n", Cell::int(2))])),
+    );
+    assert_eq!(texts(&rows, "note"), ["two"]);
+    let removed = write(
+        db,
+        alloc::vec![Change::Delete {
+            table: table.to_string(),
+            filter: all_of(alloc::vec![Cond::new("n", Op::Ge, Cell::int(4))]),
+        }],
+    )
+    .expect("a delete");
+    assert_eq!(removed, 3);
+    assert_eq!(all(Vec::new()), [1, 2, 3], "what was not deleted is left");
+}

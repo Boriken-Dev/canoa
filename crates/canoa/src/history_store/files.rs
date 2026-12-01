@@ -423,5 +423,5 @@ pub const LIBRARY: &str = "canoa-history-files";
 coqui_acp_api::guatiao::local_providers!(
     id = "canoa-history-files",
     version = env!("CARGO_PKG_VERSION"),
-    providers = [FilesStore]
+    providers = [FilesStore, super::jsonl::JsonlStore]
 );
