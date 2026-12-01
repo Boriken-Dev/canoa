@@ -341,6 +341,12 @@ pub(super) enum Command {
         #[command(subcommand)]
         command: AccountsCommand,
     },
+    /// List, copy between, delete from and query the stores that keep recorded sessions, as the app's Settings > History does, on
+    /// a home no host is running on. Each prints the control method's answer as one line of JSON.
+    History {
+        #[command(subcommand)]
+        command: HistoryCommand,
+    },
     /// Call a control method of a session service of this host's libraries, as the application does: `canoa service ID METHOD`
     /// (the service says which methods it has). `--params -` reads the method's parameters as JSON from standard input, which is
     /// where a secret goes, never on the command line. The answer is the method's JSON.
@@ -490,6 +496,82 @@ pub(super) struct OptionsArgs {
     pub(super) wait: u64,
     #[command(flatten)]
     pub(super) config: ConfigArgs,
+}
+
+/// What `canoa history` does.
+#[derive(Debug, Subcommand)]
+pub(super) enum HistoryCommand {
+    /// The places sessions are kept (the primary, the stores of canoa.cfg, every adapter this host carries) and the providers
+    /// that could be one, with how many sessions each holds (`history/stores`).
+    Stores {
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
+    /// One page of the sessions a store holds, newest first (`history/sessions`).
+    Sessions {
+        /// The store, by name; the primary by default.
+        #[arg(long)]
+        store: Option<String>,
+        /// Only sessions of this harness.
+        #[arg(long)]
+        harness: Option<String>,
+        /// Only sessions whose title holds this text.
+        #[arg(long)]
+        text: Option<String>,
+        /// How many to list, 1 to 200.
+        #[arg(long)]
+        limit: Option<u32>,
+        /// Where the page before this one ended (its `next`).
+        #[arg(long)]
+        after: Option<String>,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
+    /// Copy sessions from one store to another, whole, with what was recorded of each turn (`history/copy`).
+    Copy {
+        /// The store to read, by name.
+        from: String,
+        /// The store to write, by name.
+        to: String,
+        /// Copy only this session (its `id`); repeat for more. Every session of FROM without it.
+        #[arg(long = "session", value_name = "ID")]
+        sessions: Vec<String>,
+        /// What to do with a session TO already holds: skip (the default), replace or fail.
+        #[arg(long)]
+        on_conflict: Option<String>,
+        /// What to do with the bytes of attachments: embed (the default), digest or skip.
+        #[arg(long)]
+        attachments: Option<String>,
+        /// Say what would be copied and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
+    /// Delete sessions from the primary store, with their turns, events and attachments (`history/delete`).
+    Delete {
+        /// The sessions' ids.
+        #[arg(required = true)]
+        sessions: Vec<String>,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
+    /// Run one read-only statement in a store's own SQL (`history/sql`); only a store with the capability `sql`.
+    Sql {
+        /// The statement, `SELECT` or `WITH`, with `?` for each parameter.
+        text: String,
+        /// The store, by name; the primary by default.
+        #[arg(long)]
+        store: Option<String>,
+        /// A parameter, in order: a number, true, false or null as such, anything else as text; repeat for more.
+        #[arg(long = "param", value_name = "VALUE")]
+        params: Vec<String>,
+        /// The most rows to print.
+        #[arg(long)]
+        max_rows: Option<u64>,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
 }
 
 /// What `canoa accounts` does.

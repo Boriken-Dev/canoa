@@ -19,6 +19,7 @@ use crate::{HostLine, Origin, ProviderOptions, peers};
 mod args;
 mod bridge;
 mod commands;
+mod history;
 mod office;
 #[cfg(all(unix, feature = "portal"))]
 mod portal;
@@ -336,6 +337,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
             })
         }
         Command::Accounts { command } => commands::accounts(command, front),
+        Command::History { command } => history::history(command, front),
         Command::Service(args) => commands::service(*args, front),
         Command::Native { action } => commands::native(action, front),
         Command::NativeHost { origin, .. } => commands::native_host(&origin, front),
