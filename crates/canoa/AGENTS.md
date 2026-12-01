@@ -116,7 +116,7 @@ impl ReaderInfo { pub fn new(id, bucket_prefix) -> Self; pub fn is_id(text: &str
 #[guatiao::kind(object, name = "process_members")] pub trait ProcessMembers: Send + Sync { fn members(&self, root: u32) -> Result<Vec<u32>, ProviderError>; }
 #[guatiao::kind(name = "usage_reader")] pub trait UsageReader: Send + Sync {
     fn describe(&self) -> Result<ReaderInfo, ProviderError>;
-    fn open(&self, members: Object<dyn ProcessMembers>) -> Result<Object<dyn UsageReading>, ProviderError>;
+    fn open(&self, members: Object<dyn ProcessMembers>, reach: &dyn HostReach) -> Result<Object<dyn UsageReading>, ProviderError>;
 }
 #[guatiao::kind(object, name = "usage_reading")] pub trait UsageReading: Send + Sync {
     fn opened(&self, result: &str) -> Result<(), ProviderError>;                  // the agent's `session/new` or `session/load` result, as JSON text
@@ -147,7 +147,7 @@ pub const KIND: &str = "profile_item";
 #[non_exhaustive] pub struct ItemEffect { pub env: Vec<Variable>, pub args: Vec<String>, pub settings: Vec<Setting>, pub network: Option<RouteEffect>, pub notes: Vec<String> }
 #[guatiao::kind(name = "profile_item")] pub trait ProfileItem: Send + Sync {
     fn describe(&self) -> Result<ItemInfo, ProviderError>;                 // the same on every call, with nothing run
-    fn apply(&self, request: ApplyRequest) -> Result<ItemEffect, ProviderError>;
+    fn apply(&self, request: ApplyRequest, reach: &dyn HostReach) -> Result<ItemEffect, ProviderError>;
 }
 impl HostPattern { pub fn parse(text: &str) -> Result<Self, Error>; /* ... */ }
 impl ClientCertificateHost { pub fn thumbprint(&self) -> Result<Option<String>, Error>; pub fn compile(&self) -> Result<HostPattern, Error>; }
@@ -173,10 +173,10 @@ ProviderInfo::new(title); .problem() -> Option<String>
 #[non_exhaustive] pub struct Other { pub name: String, pub summary: Option<String> }  // Other::new(name, summary): an entry of a shared store (the operating system's) that the provider did not make; the person sees and reads it by its name
 #[guatiao::kind(name = "secret_provider")] pub trait SecretProvider: Send + Sync {
     fn describe(&self) -> Result<ProviderInfo, ProviderError>;
-    fn names(&self, spawner: Object<dyn ProcessSpawner>) -> Result<Names, ProviderError>;          // the names it holds, never values; UNSUPPORTED unless can_list
-    fn get(&self, request: Named, spawner: Object<dyn ProcessSpawner>) -> Result<Held, ProviderError>;     // Held::none() when it holds nothing under the name
-    fn put(&self, request: Keeping, spawner: Object<dyn ProcessSpawner>) -> Result<(), ProviderError>;     // UNSUPPORTED unless can_store
-    fn forget(&self, request: Named, spawner: Object<dyn ProcessSpawner>) -> Result<(), ProviderError>;    // UNSUPPORTED unless can_store; not having it is no error
+    fn names(&self, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<Names, ProviderError>;          // the names it holds, never values; UNSUPPORTED unless can_list
+    fn get(&self, request: Named, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<Held, ProviderError>;     // Held::none() when it holds nothing under the name
+    fn put(&self, request: Keeping, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<(), ProviderError>;     // UNSUPPORTED unless can_store
+    fn forget(&self, request: Named, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<(), ProviderError>;    // UNSUPPORTED unless can_store; not having it is no error
 }
 pub fn name_problem(name: &str) -> Option<String>;   // text of any length that is not empty, with no control character
 ```
@@ -187,8 +187,8 @@ Two more slots are optional (`"required": false` in the description; a provider 
 #[non_exhaustive] pub enum LockState { Unlocked, Locked, Unavailable }     // "unlocked" | "locked" | "unavailable"
 #[non_exhaustive] pub struct Lock { pub state: LockState, pub why: Option<String>, pub takes_secret: bool }   // Lock::unlocked(), Lock::locked(why, takes_secret), Lock::unavailable(why); `takes_secret` defaults to false
 #[non_exhaustive] pub struct Unlocking { pub secret: Option<Secret<String>> }   // Unlocking::with(secret), Unlocking::without()
-    fn lock(&self, spawner: Object<dyn ProcessSpawner>) -> Result<Lock, ProviderError>;                      // default: Lock::unlocked(); asked without changing anything
-    fn unlock(&self, request: Unlocking, spawner: Object<dyn ProcessSpawner>) -> Result<(), ProviderError>;  // default: UNSUPPORTED; a secret that does not open it is BAD_VALUE and it stays locked
+    fn lock(&self, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<Lock, ProviderError>;                      // default: Lock::unlocked(); asked without changing anything
+    fn unlock(&self, request: Unlocking, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<(), ProviderError>;  // default: UNSUPPORTED; a secret that does not open it is BAD_VALUE and it stays locked
 ```
 
 - **One configuration, one instance.** A provider declares its settings as a guatiao schema (`config = ..., form = ...` on the provider, a secret setting a `Secret<String>`), and the host makes an instance for each entry of `[secrets.providers]`. Every setting has a default, so the host can make an instance with none to describe the provider.
@@ -218,8 +218,8 @@ pub enum Stored { Config, Provider }    // where the values live: `[settings.ID]
     pub empty_help: Option<String>, pub kind_label: Option<String>, pub test_label: Option<String>, pub remove_note: Option<String> }
 #[guatiao::kind(name = "settings_section")] pub trait SettingsSection: Send + Sync {
     fn describe(&self) -> Result<SectionInfo, ProviderError>;    // the same on every call, with nothing run
-    fn read(&self) -> Result<Value, ProviderError>;              // `Stored::Provider`: an object of the values, a sensitive member left out
-    fn write(&self, values: Value) -> Result<(), ProviderError>; // `Stored::Provider`: the values, already checked against `schema`
+    fn read(&self, reach: &dyn HostReach) -> Result<Value, ProviderError>;              // `Stored::Provider`: an object of the values, a sensitive member left out
+    fn write(&self, values: Value, reach: &dyn HostReach) -> Result<(), ProviderError>; // `Stored::Provider`: the values, already checked against `schema`
 }
 impl SectionInfo { pub fn new(id, title) -> Self; pub fn taking<S: Schema + Screen>(self) -> Result<Self, ProviderError>; pub fn problem(&self) -> Option<String> }
 ```
@@ -243,9 +243,9 @@ pub enum Authority { Person, Policy }   pub enum Choice { Allow, Reject }   pub 
 #[non_exhaustive] pub struct Ticket { pub ticket: String, pub wait_ms: u64 }
 #[guatiao::kind(name = "approver")] pub trait Approver: Send + Sync {
     fn describe(&self) -> Result<ApproverInfo, ProviderError>;
-    fn ask(&self, request: Request) -> Result<Answer, ProviderError>;       // returns at once: an answer, a ticket to wait on, or an abstain
-    fn wait(&self, wait: Ticket) -> Result<Answer, ProviderError>;          // looks at a ticket for up to `wait_ms`; an abstain means it is gone
-    fn withdraw(&self, ticket: Ticket) -> Result<(), ProviderError>;        // the request was answered elsewhere, or ended
+    fn ask(&self, request: Request, reach: &dyn HostReach) -> Result<Answer, ProviderError>;       // returns at once: an answer, a ticket to wait on, or an abstain
+    fn wait(&self, wait: Ticket, reach: &dyn HostReach) -> Result<Answer, ProviderError>;          // looks at a ticket for up to `wait_ms`; an abstain means it is gone
+    fn withdraw(&self, ticket: Ticket, reach: &dyn HostReach) -> Result<(), ProviderError>;        // the request was answered elsewhere, or ended
 }
 impl Request { pub fn new(id, session, tool) -> Self; pub fn clean(self) -> Self }   // control, direction and zero-width characters out, text cut
 impl Answer { pub fn allow() / reject() / waiting(ticket) / abstain(why) -> Self; pub fn noted(self, note) -> Self; pub fn problem(&self) -> Option<String> }
@@ -268,7 +268,7 @@ pub enum Shows { Terminal, Log, Page }
 #[non_exhaustive] pub struct TailRequest { pub lines: u32 }
 #[guatiao::kind(name = "panel_tab")] pub trait PanelTab: Send + Sync {
     fn describe(&self) -> Result<TabInfo, ProviderError>;                    // the same on every call, with nothing run
-    fn tail(&self, request: TailRequest) -> Result<String, ProviderError>;   // `Shows::Log`: the latest lines, oldest first; empty for a terminal
+    fn tail(&self, request: TailRequest, reach: &dyn HostReach) -> Result<String, ProviderError>;   // `Shows::Log`: the latest lines, oldest first; empty for a terminal
 }
 impl TabInfo { pub fn new(id, title, shows) -> Self; pub fn page(id, title, url) -> Self; pub fn problem(&self) -> Option<String> }
 pub fn loopback_problem(url: &str) -> Option<&'static str>;   // None for http/https on 127.0.0.1, [::1] or localhost, no user information, a numeric port if any
@@ -298,9 +298,9 @@ pub enum Urgency { Low, Normal /* default */, High }
 #[non_exhaustive] pub struct WithdrawRequest { pub settings: String, pub delivery: String }
 #[guatiao::kind(name = "notifier")] pub trait Notifier: Send + Sync {
     fn describe(&self) -> Result<NotifierInfo, ProviderError>;                 // the same on every call, with nothing run
-    fn send(&self, request: SendRequest) -> Result<Delivery, ProviderError>;   // the host calls it on a thread of its own and does not retry
-    fn reply(&self, request: ReplyRequest) -> Result<Option<Reply>, ProviderError>;   // optional; default none; waits at most `wait_ms`
-    fn withdraw(&self, request: WithdrawRequest) -> Result<(), ProviderError>;        // optional; default nothing: takes a notice away
+    fn send(&self, request: SendRequest, reach: &dyn HostReach) -> Result<Delivery, ProviderError>;   // the host calls it on a thread of its own and does not retry
+    fn reply(&self, request: ReplyRequest, reach: &dyn HostReach) -> Result<Option<Reply>, ProviderError>;   // optional; default none; waits at most `wait_ms`
+    fn withdraw(&self, request: WithdrawRequest, reach: &dyn HostReach) -> Result<(), ProviderError>;        // optional; default nothing: takes a notice away
 }
 impl NotifierInfo { pub fn new(id, title) -> Self; pub fn taking<S: Schema + Screen>(self) -> Result<Self, ProviderError>; pub fn problem(&self) -> Option<String> }
 impl Notice { pub fn new(id, event, title, body, at) -> Self }
@@ -325,8 +325,8 @@ pub enum MetricKind { Counter, Gauge, Histogram }
 #[non_exhaustive] pub struct Batch { pub resource: Vec<Attr>, pub spans: Vec<Span>, pub metrics: Vec<Metric>, pub logs: Vec<LogRecord> }   // `Batch::new(resource)`, `is_empty()`
 #[guatiao::kind(name = "telemetry_exporter")] pub trait TelemetryExporter: Send + Sync {
     fn describe(&self) -> Result<ExporterInfo, ProviderError>;   // the same on every call, with nothing run
-    fn export(&self, batch: Batch) -> Result<(), ProviderError>; // delivered, or fails
-    fn flush(&self) -> Result<(), ProviderError>;                // once, when the host stops; answer at once when nothing is held
+    fn export(&self, batch: Batch, reach: &dyn HostReach) -> Result<(), ProviderError>; // delivered, or fails
+    fn flush(&self, reach: &dyn HostReach) -> Result<(), ProviderError>;                // once, when the host stops; answer at once when nothing is held
 }
 pub enum ExporterError { Unavailable(String), Auth(String), Bad(String), Rejected(String) }   impl ExporterError { pub fn into_provider(self) -> ProviderError }
 pub fn is_retried(error: &ProviderError) -> bool;   // false only for `Bad` and `Rejected`
@@ -350,7 +350,7 @@ pub enum Shows { Surface, Page }
     pub data: String /* base64 of what the host read */, pub section: Option<String> }
 #[guatiao::kind(name = "file_viewer")] pub trait FileViewer: Send + Sync {
     fn describe(&self) -> Result<ViewerInfo, ProviderError>;                 // the same on every call, with nothing run
-    fn render(&self, request: ViewRequest) -> Result<String, ProviderError>; // Surface: a JSON array of A2UI messages; Page: an HTML document
+    fn render(&self, request: ViewRequest, reach: &dyn HostReach) -> Result<String, ProviderError>; // Surface: a JSON array of A2UI messages; Page: an HTML document
 }
 impl ViewerInfo { pub fn new(id, title, shows, mime_types) -> Self; pub fn problem(&self) -> Option<String> }
 pub const PAGE_POLICY: &str;   pub fn sealed_page(html: &str) -> String;
@@ -420,6 +420,7 @@ pub fn failure(word: &str, message: &str) -> ProviderError;   // "word: message"
 - **Places.** A place that is not configured is `not_found: this host has no environment NAME`; one that is down or waiting for its link's approval is `unavailable` with its detail (never a prompt the provider answers); a part it does not declare (`exec`, `files`, `terminal` of `PlaceInfo`) is `unsupported`.
 - **Words.** A file or program failure keeps the environment's word at the start of its message (`canoa::environment::files::word`: `not_found`, `denied`, `outside_root`, `exists`, `not_a_directory`, `is_a_directory`, `not_empty`, `invalid`, `unsupported`, `io`, `crosses_devices`); HTTP adds `canoa::reach::word`: `timeout`, `connect`, `tls`, `proxy`, `route`, `too_large`. A message holds no URL, header value or credential.
 - **HTTP** is one request per call and no retry. It leaves by the network of the scope's route (the proxy, its login, the certificate verifier and the client certificate that network says); a route that does not open is `route: <its words>` and the request is not sent, never a direct request. Redirects are followed only when `max_redirects` is set, only for `GET`, `HEAD` and `OPTIONS`, and `Authorization`, `Cookie` and `Proxy-Authorization` are dropped on a hop that changes scheme, host or port. A 404 is a reply.
+- **The argument.** Every work slot of every kind Canoa defines takes `reach: &dyn HostReach` as its last argument, lent for the call and never to be kept. `describe`/`info` slots, the objects a provider hands back (`history_db`, `speech_session`, `speech_utterance`, `sdk`, `gateway_lease`, `usage_reading`, `mailbox`), `account_speech*`, `store_extension`, `agent_vendor` and the reach's own backends (`environment`, `network_route`) have none. The host lends the reach of the call's scope: `session:ID` for `approver` (the session a permission request is about); `account:NAME` for `model_gateway` and for an `sdk_provider` opened with an account's key; `host` for everything else, including `profile_item`, `panel_tab` and `file_viewer`, whose calls carry no session, and `session_service` and `connection_layer`, whose `Context` names the host. A service that loads providers itself (`canoa-mail`'s `mail_backend`s) lends the reach of `ServiceHost::reach()`, the host's own scope (its default reaches nothing). `NoReach` is the reach that reaches nothing (its scope is the host's and every call that would leave is `unsupported`) for a check or a test that has no host; `descriptions()` is the JSON of the kind and of the kinds it hands out, which the document of every kind with such a slot lists beside its own.
 - The kind's description and schemas are `include/canoa.reach.kinds.json` and `.schemas.json`, checked by `tests/script_kinds.rs`. The document holds `host_reach`, `reach_exchange` and the three environment object kinds it hands out, none of which refers to itself, so the Python binding loads it where it cannot load the environment's own document.
 
 ## `network_route` (`canoa::network_route`, feature `network-route`)
@@ -614,7 +615,7 @@ impl GatewayInfo { pub fn new(kind, vendor) -> Self; }
 impl GatewayRequest { pub fn new(account) -> Self; }
 pub trait ModelGateway {   // kind `model_gateway`
     fn describe(&self) -> Result<GatewayInfo, ProviderError>;   // the same on every call, with nothing run
-    fn open(&self, request: GatewayRequest, spawner: Object<dyn ProcessSpawner>) -> Result<Object<dyn GatewayLease>, ProviderError>;   // a bearer on the gateway of request.account, started when no session holds one; the refusal says what the person can act on
+    fn open(&self, request: GatewayRequest, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<Object<dyn GatewayLease>, ProviderError>;   // a bearer on the gateway of request.account, started when no session holds one; the refusal says what the person can act on
 }
 pub trait GatewayLease {   // object kind `gateway_lease`; destroying it ends the session's access, and the last one for an account ends its gateway
     fn address(&self) -> Result<String, ProviderError>;   // http://127.0.0.1:PORT, no path
@@ -699,10 +700,10 @@ A Guatiao kind for the models a Store type lists, moved and set up by the librar
 #[guatiao::kind(name = "model_store")]
 pub trait ModelStore: Send + Sync {
     fn describe(&self) -> Result<ModelStoreInfo, ProviderError>;
-    fn list(&self, query: ModelQuery, spawner: Object<dyn ProcessSpawner>) -> Result<ModelList, ProviderError>;
-    fn act(&self, request: ModelAct, spawner: Object<dyn ProcessSpawner>) -> Result<ModelActed, ProviderError>;
-    fn keep(&self, request: ModelKeep, spawner: Object<dyn ProcessSpawner>) -> Result<ModelKept, ProviderError>;
-    fn service(&self, query: ServiceQuery, spawner: Object<dyn ProcessSpawner>) -> Result<ServiceReport, ProviderError>;
+    fn list(&self, query: ModelQuery, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<ModelList, ProviderError>;
+    fn act(&self, request: ModelAct, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<ModelActed, ProviderError>;
+    fn keep(&self, request: ModelKeep, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<ModelKept, ProviderError>;
+    fn service(&self, query: ServiceQuery, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<ServiceReport, ProviderError>;
 }
 pub const KIND: &str = "model_store";   pub const RESERVED_TABLES: [&str; 29] = [...];   pub const MOST_OUTPUT: usize = 8 MiB;
 // Every model is #[non_exhaustive] with `new` (or Default) and public fields; `include/canoa.model_store.{kinds,schemas}.json` describe them.
@@ -760,10 +761,10 @@ against: `include/canoa.store.kinds.json` (the three kinds and the two spawner k
 #[guatiao::kind(name = "program_store")]
 pub trait ProgramStore: Send + Sync {
     fn describe(&self) -> Result<StoreInfo, ProviderError>;
-    fn program(&self, query: ProgramQuery, spawner: Object<dyn ProcessSpawner>, tools: Object<dyn InstallTools>) -> Result<ProgramReport, ProviderError>;
-    fn latest(&self, query: LatestQuery, tools: Object<dyn InstallTools>) -> Result<LatestReport, ProviderError>;
-    fn plan(&self, request: PlanRequest, tools: Object<dyn InstallTools>) -> Result<InstallPlan, ProviderError>;
-    fn apply(&self, request: ApplyRequest, spawner: Object<dyn ProcessSpawner>, tools: Object<dyn InstallTools>, prompter: Object<dyn InstallPrompter>) -> Result<ApplyOutcome, ProviderError>;
+    fn program(&self, query: ProgramQuery, spawner: Object<dyn ProcessSpawner>, tools: Object<dyn InstallTools>, reach: &dyn HostReach) -> Result<ProgramReport, ProviderError>;
+    fn latest(&self, query: LatestQuery, tools: Object<dyn InstallTools>, reach: &dyn HostReach) -> Result<LatestReport, ProviderError>;
+    fn plan(&self, request: PlanRequest, tools: Object<dyn InstallTools>, reach: &dyn HostReach) -> Result<InstallPlan, ProviderError>;
+    fn apply(&self, request: ApplyRequest, spawner: Object<dyn ProcessSpawner>, tools: Object<dyn InstallTools>, prompter: Object<dyn InstallPrompter>, reach: &dyn HostReach) -> Result<ApplyOutcome, ProviderError>;
 }
 ```
 
@@ -880,10 +881,10 @@ pub const GENERATOR_KIND: &str = "catalog_generator";
 pub const HOST_KEYS: [&str; 6];   // source generator pin ttl keys endpoints: no generator's form may use one
 #[guatiao::kind(name = "content_source")] pub trait ContentSourceProvider: Send + Sync {
     fn describe(&self) -> Result<ContentInfo, ProviderError>;     // id, title, schemes: [SchemeInfo{name, title, grammar, lists, resolves, ranges}], endpoints
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError>;     // Target{uri, person, timeout_ms}
-    fn list(&self, request: ListRequest) -> Result<ListAnswer, ProviderError>;   // one page: cursor, max_entries, recursive
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError>;   // Opened{stat, delivery: inline | locator | not_modified, or none for a file longer than `max_inline` whose stat says `ranges`: the host asks again with `range` a part at a time}; a download asks with `max_inline` 1 MiB, and the host fetches a `locator` (`Delivery::at(url)`) itself, so the route, certificate and redirect rules are one for every scheme
-    fn resolve(&self, target: Target) -> Result<ResolveAnswer, ProviderError>;   // a branch or tag made a commit: Resolved{uri, revision, immutable}
+    fn stat(&self, target: Target, reach: &dyn HostReach) -> Result<StatAnswer, ProviderError>;     // Target{uri, person, timeout_ms}
+    fn list(&self, request: ListRequest, reach: &dyn HostReach) -> Result<ListAnswer, ProviderError>;   // one page: cursor, max_entries, recursive
+    fn open(&self, request: OpenRequest, reach: &dyn HostReach) -> Result<OpenAnswer, ProviderError>;   // Opened{stat, delivery: inline | locator | not_modified, or none for a file longer than `max_inline` whose stat says `ranges`: the host asks again with `range` a part at a time}; a download asks with `max_inline` 1 MiB, and the host fetches a `locator` (`Delivery::at(url)`) itself, so the route, certificate and redirect rules are one for every scheme
+    fn resolve(&self, target: Target, reach: &dyn HostReach) -> Result<ResolveAnswer, ProviderError>;   // a branch or tag made a commit: Resolved{uri, revision, immutable}
 }
 #[guatiao::kind(object, name = "content_host")] pub trait ContentHost: Send + Sync {
     fn stat(&self, uri: &str) -> Result<Stat, ProviderError>;
@@ -897,7 +898,7 @@ pub const HOST_KEYS: [&str; 6];   // source generator pin ttl keys endpoints: no
 }
 #[guatiao::kind(name = "catalog_generator")] pub trait CatalogGeneratorProvider: Send + Sync {
     fn describe(&self) -> Result<GeneratorInfo, ProviderError>;   // id, title, types, source: Required | Optional | Absent, grammar, schema, form, endpoints, keys
-    fn generate(&self, request: GenerateRequest, spawner: Object<dyn ProcessSpawner>, host: Object<dyn ContentHost>) -> Result<String, ProviderError>;
+    fn generate(&self, request: GenerateRequest, spawner: Object<dyn ProcessSpawner>, host: Object<dyn ContentHost>, reach: &dyn HostReach) -> Result<String, ProviderError>;
 }
 pub fn scheme_of(uri: &str) -> Option<String>;       // 2 to 32 characters: `C:/x` is a path and a string with no scheme is a path
 pub fn holds_password(uri: &str) -> bool;            // user:secret@host: a secret goes in a credential, not in an address
@@ -921,10 +922,10 @@ The `config_store` kind: where the host's configuration lives. canoa.cfg's layer
 pub const KIND: &str = "config_store";
 #[guatiao::kind(name = "config_store")] pub trait ConfigStore: Send + Sync {
     fn describe(&self) -> Result<StoreInfo, ProviderError>;         // title, base_dir, name, layers (lowest first); exactly one LayerInfo is `writable`
-    fn read(&self) -> Result<Snapshot, ProviderError>;              // revision and each layer's document (a map of tables)
-    fn get(&self, key: Key) -> Result<Held, ProviderError>;         // the highest layer's value at a path and that layer's id
-    fn change(&self, changes: Changes) -> Result<Changed, ProviderError>; // Op{path, value|None} in the writable layer, all or none
-    fn revision(&self) -> Result<String, ProviderError>;            // moves whenever anything in the store does: the change notification
+    fn read(&self, reach: &dyn HostReach) -> Result<Snapshot, ProviderError>;              // revision and each layer's document (a map of tables)
+    fn get(&self, key: Key, reach: &dyn HostReach) -> Result<Held, ProviderError>;         // the highest layer's value at a path and that layer's id
+    fn change(&self, changes: Changes, reach: &dyn HostReach) -> Result<Changed, ProviderError>; // Op{path, value|None} in the writable layer, all or none
+    fn revision(&self, reach: &dyn HostReach) -> Result<String, ProviderError>;            // moves whenever anything in the store does: the change notification
 }
 ```
 
@@ -940,11 +941,11 @@ The `instance_controller` kind: how the portal runs one person's host. The machi
 pub const KIND: &str = "instance_controller"; pub const KIND_VERSIONS: [&str; 1] = ["1"];
 #[guatiao::kind(name = "instance_controller")] pub trait InstanceController: Send + Sync {   // every method is required; a provider with nothing to answer says UNSUPPORTED
     fn describe(&self) -> Result<ControllerInfo, ProviderError>;                  // title, storage modes, what it maps, links; the same every call, nothing run
-    fn start(&self, request: Start) -> Result<Started, ProviderError>;            // creates or starts the person's instance; ends well when it runs; Started.link says where
-    fn stop(&self, request: Stop) -> Result<(), ProviderError>;                   // ends it; ends well when absent; never removes storage
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError>;         // state, link, the host's activity when readable, storage
-    fn list(&self) -> Result<Vec<Listed>, ProviderError>;                         // every instance the controller made, running or not
-    fn remove_storage(&self, request: RemoveStorage) -> Result<(), ProviderError>;  // the person's volume; refused while an instance runs; NOT_FOUND when there is none
+    fn start(&self, request: Start, reach: &dyn HostReach) -> Result<Started, ProviderError>;            // creates or starts the person's instance; ends well when it runs; Started.link says where
+    fn stop(&self, request: Stop, reach: &dyn HostReach) -> Result<(), ProviderError>;                   // ends it; ends well when absent; never removes storage
+    fn status(&self, request: StatusOf, reach: &dyn HostReach) -> Result<Status, ProviderError>;         // state, link, the host's activity when readable, storage
+    fn list(&self, reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError>;                         // every instance the controller made, running or not
+    fn remove_storage(&self, request: RemoveStorage, reach: &dyn HostReach) -> Result<(), ProviderError>;  // the person's volume; refused while an instance runs; NOT_FOUND when there is none
 }
 ```
 
@@ -1016,7 +1017,7 @@ the built-in provider's settings), both checked current by `tests/speech_kinds.r
 #[guatiao::kind(name = "speech_provider")]
 pub trait SpeechProvider: Send + Sync {
     fn describe(&self) -> Result<SpeechInfo, ProviderError>;
-    fn open(&self, request: OpenRequest, spawner: Object<dyn ProcessSpawner>) -> Result<Object<dyn SpeechSession>, ProviderError>;
+    fn open(&self, request: OpenRequest, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<Object<dyn SpeechSession>, ProviderError>;
 }
 
 #[guatiao::kind(object, name = "speech_session")]
@@ -1105,8 +1106,8 @@ and `include/canoa.speech_output.schemas.json`, checked current by `tests/speech
 #[guatiao::kind(name = "speech_output")]
 pub trait SpeechOutput: Send + Sync {
     fn describe(&self) -> Result<OutputInfo, ProviderError>;
-    fn voices(&self, query: VoiceQuery, spawner: Object<dyn ProcessSpawner>, fetch: Object<dyn SourceFetch>) -> Result<VoiceList, ProviderError>;
-    fn say(&self, request: SayRequest, spawner: Object<dyn ProcessSpawner>) -> Result<Object<dyn SpeechUtterance>, ProviderError>;
+    fn voices(&self, query: VoiceQuery, spawner: Object<dyn ProcessSpawner>, fetch: Object<dyn SourceFetch>, reach: &dyn HostReach) -> Result<VoiceList, ProviderError>;
+    fn say(&self, request: SayRequest, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<Object<dyn SpeechUtterance>, ProviderError>;
 }
 
 #[guatiao::kind(object, name = "speech_utterance")]
@@ -1195,7 +1196,7 @@ pub const KIND: &str = "history_store";   pub const KIND_VERSIONS: [&str; 1] = [
 #[guatiao::kind(name = "history_store")]
 pub trait HistoryStore: Send + Sync {
     fn describe(&self) -> Result<StoreInfo, ProviderError>;
-    fn open(&self, request: OpenRequest) -> Result<Object<dyn HistoryDb>, ProviderError>;
+    fn open(&self, request: OpenRequest, reach: &dyn HostReach) -> Result<Object<dyn HistoryDb>, ProviderError>;
 }
 #[guatiao::kind(object, name = "history_db")]
 pub trait HistoryDb: Send + Sync {
@@ -1231,10 +1232,10 @@ pub const KIND: &str = "session_service";
 #[guatiao::kind(name = "session_service")]
 pub trait SessionService: Send + Sync {
     fn describe(&self) -> Result<ServiceInfo, ProviderError>;
-    fn offered(&self, context: Context) -> Result<bool, ProviderError>;                      // anything to give a session now?
-    fn call(&self, context: Context, call: ToolCall) -> Result<Outcome, ProviderError>;      // a tool of its MCP server
+    fn offered(&self, context: Context, reach: &dyn HostReach) -> Result<bool, ProviderError>;                      // anything to give a session now?
+    fn call(&self, context: Context, call: ToolCall, reach: &dyn HostReach) -> Result<Outcome, ProviderError>;      // a tool of its MCP server
     fn resume(&self, context: Context, resume: Resume) -> Result<Outcome, ProviderError>;    // after the person answered a question
-    fn control(&self, context: Context, call: ControlCall) -> Result<ControlReply, ProviderError>;  // `ID/METHOD` on the control channel
+    fn control(&self, context: Context, call: ControlCall, reach: &dyn HostReach) -> Result<ControlReply, ProviderError>;  // `ID/METHOD` on the control channel
 }
 pub struct ServiceInfo { pub id: String, pub title: String, pub server: Option<String>, pub tools: Vec<ToolInfo>, pub skill: Option<String>, pub skill_files: Vec<SkillFile> }
 pub struct ToolInfo { pub name: String, pub description: String, pub input_schema: String }   // JSON text of an object
@@ -1261,13 +1262,13 @@ pub const KIND: &str = "connection_layer";
 #[guatiao::kind(name = "connection_layer")]
 pub trait ConnectionLayer: Send + Sync {
     fn describe(&self) -> Result<LayerInfo, ProviderError>;
-    fn open(&self, context: Context, connection: Connection) -> Result<bool, ProviderError>;          // stand on this connection?
-    fn client_raw(&self, context: Context, frame: Frame) -> Result<bool, ProviderError>;          // off the wire, `_meta` still there; true: an answer to my own request, goes no further
-    fn client_said(&self, context: Context, frame: Frame) -> Result<String, ProviderError>;            // after the scope; the message to forward (add an MCP server to a `session/new`)
-    fn agent_said(&self, context: Context, frame: Frame) -> Result<(), ProviderError>;                 // read-only
-    fn outbox(&self, context: Context, connection: String) -> Result<Vec<String>, ProviderError>;      // messages of my own for the client
-    fn close(&self, context: Context, connection: String) -> Result<(), ProviderError>;
-    fn control(&self, context: Context, call: ControlCall) -> Result<ControlReply, ProviderError>;     // `ID/METHOD`
+    fn open(&self, context: Context, connection: Connection, reach: &dyn HostReach) -> Result<bool, ProviderError>;          // stand on this connection?
+    fn client_raw(&self, context: Context, frame: Frame, reach: &dyn HostReach) -> Result<bool, ProviderError>;          // off the wire, `_meta` still there; true: an answer to my own request, goes no further
+    fn client_said(&self, context: Context, frame: Frame, reach: &dyn HostReach) -> Result<String, ProviderError>;            // after the scope; the message to forward (add an MCP server to a `session/new`)
+    fn agent_said(&self, context: Context, frame: Frame, reach: &dyn HostReach) -> Result<(), ProviderError>;                 // read-only
+    fn outbox(&self, context: Context, connection: String, reach: &dyn HostReach) -> Result<Vec<String>, ProviderError>;      // messages of my own for the client
+    fn close(&self, context: Context, connection: String, reach: &dyn HostReach) -> Result<(), ProviderError>;
+    fn control(&self, context: Context, call: ControlCall, reach: &dyn HostReach) -> Result<ControlReply, ProviderError>;     // `ID/METHOD`
 }
 pub struct LayerInfo { pub id: String, pub title: String, pub order: i32, pub request_prefix: String, pub grant: Option<String>, pub asking: Vec<String> }
 pub struct Connection { pub id: String, pub peer: String, pub in_process: bool, pub task: bool }

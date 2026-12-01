@@ -639,6 +639,11 @@ verifier and client certificate), by the route of the call's scope:
 | `account:ID` | the one `route` the account names, else the host's | this computer |
 | `session:ID` | the network the session's own requests use, else the host's | the environment the session runs in, else this computer |
 
+A library is lent the reach of the scope of the call it answers: the session a permission request is about (an approver), the account a
+gateway or an SDK opened with its key serves, and the host for everything else (catalog sources, content, model stores, secrets, speech,
+notifiers, telemetry, settings, panel tabs, file viewers, profile items, history and configuration stores, instance controllers, usage
+readers, mail backends, session services and connection layers).
+
 A route that does not open is a refusal (`route: ...`) and the request is not sent: it never leaves by another way. A redirect is
 followed only when the library asks, only for `GET`, `HEAD` and `OPTIONS`, and an `Authorization`, `Cookie` or
 `Proxy-Authorization` header is dropped when it leads to another scheme, host or port. What a call handed out ends with the call:

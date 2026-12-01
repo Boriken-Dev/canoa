@@ -78,8 +78,8 @@ pub const KIND: &str = "mail_backend";   pub const KIND_VERSIONS: [&str; 1] = ["
 #[guatiao::kind(name = "mail_backend")]
 pub trait MailBackend: Send + Sync {
     fn describe(&self) -> Result<BackendInfo, ProviderError>;
-    fn validate(&self, request: ValidateRequest) -> Result<PreparedAccount, ProviderError>;
-    fn open(&self, request: OpenMailbox) -> Result<Object<dyn Mailbox>, ProviderError>;
+    fn validate(&self, request: ValidateRequest, reach: &dyn HostReach) -> Result<PreparedAccount, ProviderError>;
+    fn open(&self, request: OpenMailbox, reach: &dyn HostReach) -> Result<Object<dyn Mailbox>, ProviderError>;
 }
 #[guatiao::kind(object, name = "mailbox")]
 pub trait Mailbox: Send + Sync {

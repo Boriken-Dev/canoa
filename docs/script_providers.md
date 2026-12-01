@@ -39,6 +39,10 @@ A script has no files, network or programs of its own. It is handed what it may 
   (`spawn`) and, for a catalog source, reads a file anywhere the person's account can (`readFile` in JavaScript, `read_file` in Python,
   by an absolute path). Every program a script runs starts through it, and the script destroys it when the call ends.
 - **tools**, for a program store: a checked download and a safe unpack.
+- a **reach**, the last argument of every slot a provider answers after `describe`: the host's own view of what it lets a library reach
+  (programs, terminals and files of this computer or of an environment, and HTTP through the route the call's scope selected), lent for
+  the call only. A provider written in Python takes it as a last parameter (`read(self, request, spawner, fetch, reach)`); one written in
+  JavaScript may ignore it, since a function takes no more arguments than it names. The SDKs do not read from it yet.
 
 ## A provider in JavaScript
 
