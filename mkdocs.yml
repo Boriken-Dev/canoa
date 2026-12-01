@@ -45,6 +45,7 @@ nav:
   - Developers:
       - Overview: developers.md
       - Getting started: getting-started.md
+      - Working on it: development.md
       - Architecture: architecture.md
       - ACP and MCP: protocols.md
       - ACP v2 Flutter client: acp-client.md

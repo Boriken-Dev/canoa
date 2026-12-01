@@ -74,7 +74,7 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 | `bindings/python/canoa-sdk/`, `bindings/js/canoa-sdk/` | The SDKs for writing a provider in Python or JavaScript: one base class per kind, a settings form from a dataclass or `s` schema; their kinds are written from `crates/canoa/include/canoa.*.kinds.json` (`tools/write_kinds.{py,mjs}`, `--check`); their `AGENTS.md` is the API |
 | `examples/providers/` | One provider per kind in each language, written with the SDKs; `crates/canoa-host/tests/script_providers.rs` loads them through the host |
 | `docs/` | Architecture and interoperability contracts; `docs/roadmap.md` is the one status table |
-| `tools/` | `build.py`, `build.cfg` and `sdk.lock`: the shared build tool copied from Boriken-Dev/agent-overlays (`python tools/build.py help`), which writes and checks the deps branch (four vendor folders, pub, the CDN files, the Office.js tree), seeds the offline build, checks a Flutter checkout and its fonts, holds the SDK rows and scans; what stays Canoa's: the Flutter pin (`flutter.pin`, `flutter_pin.py get|check`), the pins of the CDN fonts (`cdn_files.json`, `fallback_fonts.py pin`) and of Office.js (`office_js.json`, `office_js.py pin`), `docs_brand.py` and the icon tools |
+| `tools/` | `test.py` and `slow_tests.txt` (the changed-only test runner and the tests it skips unless `--slow`), `build.py`, `build.cfg` and `sdk.lock`: the shared build tool copied from Boriken-Dev/agent-overlays (`python tools/build.py help`), which writes and checks the deps branch (four vendor folders, pub, the CDN files, the Office.js tree), seeds the offline build, checks a Flutter checkout and its fonts, holds the SDK rows and scans; what stays Canoa's: the Flutter pin (`flutter.pin`, `flutter_pin.py get|check`), the pins of the CDN fonts (`cdn_files.json`, `fallback_fonts.py pin`) and of Office.js (`office_js.json`, `office_js.py pin`), `docs_brand.py` and the icon tools |
 
 ## Project identity
 
@@ -97,7 +97,13 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 
 ## Commands
 
+How to set up, build, test and contribute, for a person or an agent, is in [`docs/development.md`](docs/development.md). The everyday check is `tools/test.py`, which runs only what a change touches and leaves out the tests of `tools/slow_tests.txt`; the raw commands follow it.
+
 ```sh
+python tools/test.py --list            # the plan for what changed against origin/main (--base REF), and why each package or file is in it; runs nothing
+python tools/test.py                   # fmt, clippy -D warnings and cargo test (--all-features) on the changed packages and their dependents, the Flutter tests importing a changed file, the SDK, docs and tools checks; logs in target/test-logs/
+python tools/test.py --all --slow      # every package and test, the slow ones too; --only rust|flutter|js|py|docs (repeatable), --jobs N
+(cd tools && python -m unittest test_test)   # its planning tests, like the other tools' tests
 python tools/dev.py setup [--prefix DIR] [--platforms web,windows] [--agents]   # first: the pinned SDK (build.py sdk install), .env, the Flutter tool, flutter pub get --enforce-lockfile; --agents writes .mcp.json, .codex/config.toml and .claude/skills (ignored)
 eval "$(python tools/dev.py env)"      # --shell pwsh|cmd: the SDK first on PATH, FLUTTER_ROOT and the two variables just below
 python tools/dev.py check              # exit 1 when the SDK, the Flutter tool, .env or the agent files are missing or stale

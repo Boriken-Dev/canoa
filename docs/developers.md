@@ -4,7 +4,7 @@ These pages are for people who build {{ name }}, run its host on a server, or wr
 
 | Topic | Pages |
 | --- | --- |
-| Build it | [Getting started](getting-started.md), [One file per platform](portable.md), [Offline deps branch](offline-deps.md) |
+| Build it | [Working on it](development.md), [Getting started](getting-started.md), [One file per platform](portable.md), [Offline deps branch](offline-deps.md) |
 | How it fits together | [Architecture](architecture.md), [ACP and MCP](protocols.md), [Interoperability](interop.md), [Transport selection](transport.md), [ACP v2 Flutter client](acp-client.md) |
 | Run and configure | [The host](host.md), [Desktop and configuration](configuration.md), [The portal](portal.md), [Words, symbols and brands](themes_and_brands.md) |
 | Extend it | [Providers written as scripts](script_providers.md), [Views from agents and overlays](a2ui_views.md), [User site adapters](site-adapters.md) |

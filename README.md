@@ -84,6 +84,16 @@ python tools/dev.py check                                        # what is missi
 
 ### Checks
 
+The everyday way tests only what your change touches (the Rust packages and the packages that depend on them, the Flutter tests that import a changed file, the SDKs and the docs), and leaves the slow tests out:
+
+```sh
+python tools/test.py --list   # what a change needs, and why; runs nothing
+python tools/test.py          # run it: fmt, clippy, the tests; each step's log under target/test-logs/
+python tools/test.py --all --slow [--only rust|flutter|js|py|docs] [--jobs N] [--base REF]
+```
+
+[Working on it](https://boriken-dev.github.io/canoa/development/) covers setup, builds, tests and conventions for a new contributor or agent. The raw commands, for the whole workspace:
+
 Rust 1.100+ (the libraries alone need 1.89, the Whisper crates 1.94):
 
 ```sh

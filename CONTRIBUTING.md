@@ -20,7 +20,7 @@ Start with `python tools/dev.py setup`: it installs the SDK the builds use, writ
 
 ## Before you open a pull request
 
-Run the checks for what you changed:
+Run the checks for what you changed: `python tools/test.py` runs only what your change touches (`--list` shows the plan, `--all --slow` runs everything), and [Working on it](docs/development.md) explains the tools. The raw commands:
 
 ```bash
 # Rust
