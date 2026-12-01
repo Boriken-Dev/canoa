@@ -193,6 +193,25 @@ fn release_resolve_and_asset_pages_use_the_published_digest() {
 }
 
 #[test]
+fn release_catalog_reads_receive_the_full_first_page_and_its_asset_digests() {
+    let target = Target::own("github-release://org/repo");
+    let mut address = Address::parse(&target).unwrap();
+    let document = format!(
+        r#"[{{"id":42,"tag_name":"v1.0","assets":[{{"name":"tool.zip","digest":"sha256:{DIGEST}"}}]}}]"#
+    );
+    let (base, server) = serve(vec![(
+        "/repos/org/repo/releases?per_page=100&page=1",
+        200,
+        String::new(),
+        document.clone(),
+    )]);
+    address.api = base;
+    let opened = releases::open(&read(&target), &address, &OpenRequest::of(target, 1024)).unwrap();
+    assert_eq!(opened.delivery.inline.unwrap().0, document.as_bytes());
+    server.join().unwrap();
+}
+
+#[test]
 fn remote_rate_limits_and_wrong_shapes_are_refusals() {
     let target = Target::own("gitlab://org/repo?ref=main");
     let mut address = Address::parse(&target).unwrap();

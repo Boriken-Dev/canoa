@@ -5,8 +5,11 @@ use super::*;
 #[test]
 fn a_registered_generator_default_keeps_both_its_source_and_settings() {
     let catalog = canoa::store::extension::DefaultCatalog::generated(
-        "acme", "examples", "github-release://acme/tools",
-    ).with_fields(r#"{"platform":"windows"}"#);
+        "acme",
+        "examples",
+        "github-release://acme/tools",
+    )
+    .with_fields(r#"{"platform":"windows"}"#);
     let default = Default::registered(&catalog).expect("registered");
     let entry = Entry::from_default(&default);
     assert_eq!(entry.source(), Some("github-release://acme/tools"));

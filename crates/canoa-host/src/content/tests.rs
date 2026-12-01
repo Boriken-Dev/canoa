@@ -489,6 +489,53 @@ fn plain_fetching() -> Fetching {
 }
 
 #[test]
+fn a_catalog_query_posts_json_only_to_its_allowed_address() {
+    use std::io::{BufRead as _, BufReader};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let origin = format!("http://{}", listener.local_addr().expect("address"));
+    let url = format!("{origin}/catalog");
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("connected");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("timeout");
+        let mut reader = BufReader::new(&mut stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("request line");
+        assert!(line.starts_with("POST /catalog "));
+        let mut json = false;
+        loop {
+            line.clear();
+            reader.read_line(&mut line).expect("header");
+            if line.trim().is_empty() {
+                break;
+            }
+            json |= line
+                .trim()
+                .eq_ignore_ascii_case("content-type: application/json");
+        }
+        assert!(json);
+        let mut body = [0; 2];
+        reader.read_exact(&mut body).expect("request body");
+        assert_eq!(&body, b"{}");
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]")
+            .expect("reply");
+    });
+    let host = super::reading::HostReach::new(
+        Content::built_in(plain_fetching(), None),
+        vec![super::reading::Place::written(&url)],
+    );
+    let other = host
+        .post_json(&format!("{origin}/other"), "{}", 1024)
+        .unwrap_err();
+    assert!(other.message().contains("not a place"));
+    assert_eq!(host.post_json(&url, "{}", 2).expect("page"), "[]");
+    server.join().expect("stand-in finished");
+}
+
+#[test]
 fn an_address_is_read_with_its_etag_revalidated_so_an_unchanged_document_costs_no_body() {
     let origin = Origin::start(|asked| {
         if asked.if_none_match.as_deref() == Some("\"v1\"") {
