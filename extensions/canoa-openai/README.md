@@ -1,11 +1,9 @@
 # canoa-openai
 
-Canoa's package for OpenAI: the speech-to-text service the accounts that hold an OpenAI API key can call. It says which accounts
-those are, where a recording is posted, which credential holds the key and which models transcribe, so a host offers each such
-account as dictation and lends the key only while a recording runs.
+Canoa's package for OpenAI offers API-key accounts, the models and rate limits each key can read, and OpenAI speech services.
+An OpenAI API key can run Codex or another program that accepts the OpenAI API. The account store holds the key as a credential.
 
-A build that does not carry it offers no OpenAI transcription. Not published; `canoa-host` carries it. Every export is listed in
-[`AGENTS.md`](AGENTS.md).
+`canoa-host` bundles the library. Every export is listed in [`AGENTS.md`](AGENTS.md).
 
 ## Development
 

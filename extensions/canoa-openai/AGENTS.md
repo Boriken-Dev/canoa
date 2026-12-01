@@ -1,8 +1,8 @@
 # `canoa-openai` — API header
 
-Header-file-style reference for `canoa-openai`: OpenAI's speech for a Canoa host (the `account_speech` description of the accounts that hold an OpenAI API key, and the `speech_output` provider of OpenAI's voices), so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
+Header-file-style reference for `canoa-openai`, which offers OpenAI API-key accounts, models and speech. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `speech`, `speech-builtin`, `sdk`), `coqui-acp-api`, `guatiao`, `guatiao-intake` and `serde_json`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `api-gateway`, `speech`, `speech-builtin`, `sdk`), `coqui-acp-api` (feature `reader`), `guatiao`, `guatiao-intake` and `serde_json`.
 
 What a host loads is `library` (below). The host names none of it: it carries the library as it carries any other, reads the description through the `account_speech` kind, offers each of the person's accounts whose kind it names and lends the key while a recording runs.
 
@@ -10,6 +10,7 @@ What a host loads is `library` (below). The host names none of it: it carries th
 
 ```rust
 pub const LIBRARY: &str = "canoa-openai";   // the name `library` is registered under
+pub const KIND: &str = "openai-api-key";     // the kind of account that holds an OpenAI API key
 pub const SERVICE: &str = "openai";         // the service's id: an offer made of an account is `openai:NAME`
 pub const ADDRESS: &str;                    // https://api.openai.com/v1: where an account's kind calls its model API when nothing moves it
 pub const TRANSCRIPTIONS: &str;             // https://api.openai.com/v1/audio/transcriptions: where a recording is posted
@@ -17,8 +18,9 @@ pub const CREDENTIAL: &str = "api_key";     // the credential that holds the key
 pub const MODELS: [(&str, &str); 4];        // id and label, the recommended first
 
 /// What a host links: handed to `Registry::register_local`.
-pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;   // OpenAiSpeech, OpenAiVoices, OpenAiSpeechOutput
+pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;
 
+pub struct OpenAiAccounts; // an `account_provider` with id "openai_accounts"
 pub struct OpenAiSpeech;   // an `account_speech`, id "openai_speech": one service, `openai`, for the standard `openai-api`
 pub struct OpenAiSpeechOutput;   // an `account_speech_output`, id "openai_speech_output": offers OpenAI's voices to `openai-api` accounts at OpenAI's own address
 ```
@@ -37,6 +39,16 @@ pub mod description {                   // OpenAI's API description, read for sp
     pub fn read(document: &str) -> Result<Speech, String>;
 }
 ```
+
+## The account
+
+`openai-api-key` provides `openai-api` to Codex and any other harness that accepts that standard. The optional `base_url` setting
+sets the `model_api` endpoint and defaults to `ADDRESS`. The `api-key` sign-in method asks for `api_key` through the app's secret
+form. Sign-in makes no network call. The account store holds the key, and the account's settings hold the endpoint.
+
+- `models` uses `GET /v1/models` with the key as a bearer token. An unavailable endpoint or a refused key yields an unknown listing with the reason.
+- `usage` reads the rate-limit headers of the model list and, for a custom gateway that offers `/key/info`, its budget. A response without usage information yields an unsupported report.
+- The kind supports portable history. Renewing, watching, and checking a program's own sign-in are unsupported.
 
 ## The service
 

@@ -1,5 +1,4 @@
-//! OpenAI for Canoa: the speech services the accounts that hold an OpenAI API key can call: speech-to-text, and its text-to-speech
-//! voices ([`OpenAiVoices`]).
+//! OpenAI for Canoa: API-key accounts ([`OpenAiAccounts`]), models, and speech services.
 //!
 //! [`library`] is what a Canoa host loads: an `account_speech` provider that says which accounts those are (a kind that provides the
 //! OpenAI API at OpenAI's own address), where a recording is posted, which credential holds the key and which models transcribe.
@@ -11,10 +10,14 @@
 
 extern crate alloc;
 
+mod account;
+mod accounts;
 pub mod description;
 mod sdk;
 mod voices;
 
+pub use account::KIND;
+pub use accounts::OpenAiAccounts;
 pub use sdk::{OpenAiSdk, rule};
 
 pub use voices::{OpenAiVoiceSettings, OpenAiVoices, SPEECH, SPEECH_PROVIDER, STYLES};
@@ -106,11 +109,18 @@ impl AccountSpeechOutput for OpenAiSpeechOutput {
 coqui_acp_api::guatiao::local_providers!(
     id = "canoa-openai",
     version = env!("CARGO_PKG_VERSION"),
-    providers = [OpenAiSpeech, OpenAiVoices, OpenAiSpeechOutput, OpenAiSdk]
+    providers = [
+        OpenAiAccounts,
+        OpenAiSpeech,
+        OpenAiVoices,
+        OpenAiSpeechOutput,
+        OpenAiSdk
+    ]
 );
 
 #[cfg(test)]
 mod tests {
+    use coqui_acp_api::AccountProvider;
     use coqui_acp_api::guatiao::library::Registry;
 
     use super::*;
@@ -138,6 +148,21 @@ mod tests {
             .register_local(LIBRARY, library)
             .expect("registers");
         assert!(loading.loaded().is_some(), "accepted");
+        let accounts = registry
+            .offer::<dyn AccountProvider>("openai_accounts")
+            .expect("offered")
+            .expect("valid offer")
+            .shared()
+            .expect("a shared provider");
+        let offer = accounts.offers().expect("account offer");
+        let kind = offer.kind(KIND).expect("OpenAI API-key kind");
+        assert_eq!(kind.provides, [standard::OPENAI_API]);
+        assert!(kind.history_portable);
+        assert!(!kind.renews && !kind.rotates && !kind.state_dir);
+        assert_eq!(offer.usage, [KIND]);
+        assert_eq!(offer.logins.len(), 1);
+        assert_eq!(offer.logins[0].id, "api-key");
+        assert_eq!(offer.logins[0].produces, KIND);
         assert!(
             registry
                 .offer::<dyn AccountSpeech>("openai_speech")
