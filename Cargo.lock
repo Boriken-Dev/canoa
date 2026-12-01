@@ -1184,6 +1184,7 @@ dependencies = [
  "rsa",
  "rustix",
  "rustls",
+ "serde",
  "serde_json",
  "sha1 0.11.0",
  "sha2 0.11.1",
@@ -1327,6 +1328,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "canoa-forge"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "guatiao",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "canoa-foundry"
 version = "0.0.0-alpha.0"
 dependencies = [
@@ -1387,6 +1400,7 @@ dependencies = [
  "canoa-claude",
  "canoa-codex",
  "canoa-containers",
+ "canoa-forge",
  "canoa-foundry",
  "canoa-git-bash",
  "canoa-grok",
