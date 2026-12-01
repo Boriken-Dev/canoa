@@ -124,6 +124,11 @@ impl Hub {
         lock(&self.hits).insert(member.to_owned(), until);
     }
 
+    /// `member` served a turn that ended well with allowance left: what held it out is over.
+    pub(crate) fn release(&self, member: &str) {
+        lock(&self.hits).remove(member);
+    }
+
     /// When `member` is out until, while a limit that ran it out has not lifted at `now`.
     pub(crate) fn limited_until(&self, member: &str, now: i64) -> Option<i64> {
         let mut hits = lock(&self.hits);
@@ -261,9 +266,16 @@ impl Hub {
             _ if ended.failed || ended.refused => HowEnded::Other,
             _ => HowEnded::Finished,
         };
-        if let HowEnded::Limit { until } = how {
-            // A session of another role, or a task, asking next must not be given a member that just ran out.
-            self.note_limit(&binding.member, until, now);
+        match how {
+            HowEnded::Limit { until } => {
+                // A session of another role, or a task, asking next must not be given a member that just ran out.
+                self.note_limit(&binding.member, until, now);
+            }
+            // A turn that used the allowance up without a limit ending it holds the member the same way.
+            HowEnded::Finished if ended.exhausted => self.note_limit(&binding.member, None, now),
+            // A turn that ended well with allowance left shows the member serves: a hold from earlier no longer stands.
+            HowEnded::Finished => self.release(&binding.member),
+            _ => {}
         }
         let store = backing.store();
         let mut record = TurnRecord::new(now);

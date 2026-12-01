@@ -694,6 +694,24 @@ mod hub {
     }
 
     #[test]
+    fn a_turn_that_used_the_allowance_up_holds_its_member_and_a_later_good_turn_lets_it_go() {
+        let (hub, _told, _history, _dir) = ready();
+        let now = crate::usage_splice::unix_now();
+        let mut spent = ended(false, "all done");
+        spent.exhausted = true;
+        hub.run("Claude", &spent);
+        assert!(
+            hub.limited_until("Claude/one///", now).is_some(),
+            "the member that used its allowance up is out for the next choice"
+        );
+        // A turn that ends well on that member, with allowance left, lets it go.
+        let (hub, _told, _history, _dir) = ready();
+        hub.note_limit("Claude/one///", None, now);
+        hub.run("Claude", &ended(false, "all done"));
+        assert_eq!(hub.limited_until("Claude/one///", now), None);
+    }
+
+    #[test]
     fn a_turn_that_ended_well_moves_nothing_and_is_recorded_under_the_member_that_ran_it() {
         let (hub, told, history, _dir) = ready();
         let answer = hub.run("Claude", &ended(false, "all done"));
