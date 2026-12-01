@@ -6,7 +6,7 @@ class Team(CatalogSource):
     title = "A team's list"
     types = ["skills"]
 
-    def read(self, request, spawner, fetch):
+    def read(self, request, spawner, fetch, reach):
         spawner.destroy()
         fetch.destroy()
         return json.dumps({"skills": []})
@@ -38,7 +38,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence
 from guatiao import Ref, provide
 from guatiao._typed_schema import schema_for
 from guatiao.errors import BadValue, Internal, NotFound, Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._model import present
@@ -146,7 +146,7 @@ class CatalogSource(WithForm, provide.Provider, kinds.CatalogSource, abstract=Tr
         return self.info()
 
     @abstract
-    def read(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch]) -> str:
+    def read(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch], reach: Lent[kinds.HostReach]) -> str:
         """The catalog's text."""
         raise Unsupported("read is not implemented")
 
@@ -171,7 +171,7 @@ class ReadCatalogSource(CatalogSource, abstract=True):
         },
     }
 
-    def read(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch]) -> str:
+    def read(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch], reach: Lent[kinds.HostReach]) -> str:
         try:
             source = fields_of(request).get("source")
             if not isinstance(source, str) or not source:
@@ -261,7 +261,7 @@ class CommandCatalogSource(CatalogSource, abstract=True):
     }
     values_form = {"fields": {"timeout": {"unit": "s"}}}
 
-    def read(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch]) -> str:
+    def read(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch], reach: Lent[kinds.HostReach]) -> str:
         try:
             return self._run(fields_of(request), spawner)
         finally:

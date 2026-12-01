@@ -5,6 +5,7 @@
     reason = "tests name what they use from std"
 )]
 
+use canoa::reach::HostReach;
 use std::sync::Arc;
 
 use crate::mail_backend::{
@@ -327,7 +328,7 @@ fn outlook_ews_and_graph_validate_and_list_from_the_carried_library() {
         let config = MailConfig::parse(table).expect("syntactic parse");
         let acc = &config.accounts["a"];
         let err = catalog
-            .validate_account(acc, acc.id.is_some() || acc.password_env.is_some())
+            .validate_account(acc, acc.id.is_some() || acc.password_env.is_some(), &*host)
             .expect_err(table);
         assert!(err.to_string().contains(expected), "{table}: {err}");
     }
@@ -402,14 +403,22 @@ impl MailBackend for MockImapBackend {
         Ok(info)
     }
 
-    fn validate(&self, _request: ValidateRequest) -> Result<PreparedAccount, ProviderError> {
+    fn validate(
+        &self,
+        _request: ValidateRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<PreparedAccount, ProviderError> {
         let mut prepared = PreparedAccount::new();
         prepared.needs_secret = false;
         prepared.details = vec!["imap.fastmail.com".to_owned()];
         Ok(prepared)
     }
 
-    fn open(&self, _request: OpenMailbox) -> Result<Object<dyn MailTrait>, ProviderError> {
+    fn open(
+        &self,
+        _request: OpenMailbox,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn MailTrait>, ProviderError> {
         use crate::mail_backend::Mailbox as _;
         Ok(MockImapBox.into_object())
     }
@@ -441,10 +450,15 @@ fn a_mail_backend_from_another_library_registers_and_opens_through_the_catalog()
     )
     .expect("parses a custom mail backend");
     let acc = &config.accounts["fm"];
-    let (entry, prepared) = catalog.validate_account(acc, false).expect("validates");
+    let (entry, prepared) = catalog
+        .validate_account(acc, false, &*FakeHost::new())
+        .expect("validates");
     assert_eq!(prepared.details, ["imap.fastmail.com"]);
     let opened = entry
-        .open(OpenMailbox::new("{}".to_owned(), None, 30))
+        .open(
+            OpenMailbox::new("{}".to_owned(), None, 30),
+            &*FakeHost::new(),
+        )
         .expect("opens");
     assert_eq!(opened.folders().expect("folders").len(), 1);
 }

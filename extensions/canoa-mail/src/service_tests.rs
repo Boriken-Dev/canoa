@@ -39,6 +39,7 @@ impl World {
             .control(
                 self.registration.context(),
                 ControlCall::new(method, params.to_string()),
+                &canoa::reach::NoReach,
             )
             .expect("the provider answers");
         match (reply.result, reply.refusal) {
@@ -49,7 +50,7 @@ impl World {
 
     fn offered(&self) -> bool {
         MailService
-            .offered(self.registration.context())
+            .offered(self.registration.context(), &canoa::reach::NoReach)
             .expect("answers")
     }
 }
@@ -113,6 +114,7 @@ fn an_account_added_is_listed_tested_used_by_the_tools_and_removed_with_its_pass
         .call(
             world.registration.context(),
             ToolCall::new("mail_list", "{}"),
+            &canoa::reach::NoReach,
         )
         .expect("answers");
     let answer: Value = serde_json::from_str(&outcome.result.expect("a result")).expect("JSON");
@@ -148,7 +150,9 @@ fn a_change_is_put_to_the_person_and_made_only_on_the_answer() {
         "mail_archive",
         json!({"ids": ["work:AAMk/4+x="]}).to_string(),
     );
-    let asked = MailService.call(context(), archive).expect("answers");
+    let asked = MailService
+        .call(context(), archive, &canoa::reach::NoReach)
+        .expect("answers");
     let question = asked
         .ask
         .expect("the person is asked before anything changes");
@@ -169,6 +173,7 @@ fn a_change_is_put_to_the_person_and_made_only_on_the_answer() {
                 question.state.clone(),
                 Answer::Declined,
             ),
+            &canoa::reach::NoReach,
         )
         .expect("answers");
     let said: Value = serde_json::from_str(&declined.result.expect("a result")).expect("JSON");
@@ -188,6 +193,7 @@ fn a_change_is_put_to_the_person_and_made_only_on_the_answer() {
         .resume(
             context(),
             canoa::session_service::Resume::new("mail_archive", question.state, Answer::Silent),
+            &canoa::reach::NoReach,
         )
         .expect("answers");
     assert!(

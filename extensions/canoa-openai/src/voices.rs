@@ -5,6 +5,7 @@
 //! API description gives, which `voices` reads through the host's fetch. Nothing here names a model or a voice, and none is
 //! refused: the call takes any voice string and any model the key can use, and OpenAI's own error says when a pair does not work.
 
+use canoa::reach::HostReach;
 use canoa::speech::builtin::{EndpointSay, EndpointSaySettings};
 use canoa::speech::output::{
     Choice, OutputInfo, SayRequest, SpeechOutput, SpeechUtterance, Voice, VoiceList, VoiceQuery,
@@ -144,6 +145,7 @@ impl SpeechOutput for OpenAiVoices {
         query: VoiceQuery,
         spawner: Object<dyn ProcessSpawner>,
         fetch: Object<dyn SourceFetch>,
+        _reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError> {
         drop(spawner);
         let document = fetch.get_json(description::DESCRIPTION, description::MOST)?;
@@ -162,13 +164,14 @@ impl SpeechOutput for OpenAiVoices {
         &self,
         mut request: SayRequest,
         spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechUtterance>, ProviderError> {
         if request.model.as_deref().is_none_or(str::is_empty)
             && let Some(model) = self.settings.default_model()
         {
             request.model = Some(model.to_owned());
         }
-        self.call.say(request, spawner)
+        self.call.say(request, spawner, reach)
     }
 }
 
@@ -262,7 +265,12 @@ mod tests {
         );
         let (fetch, asked) = recorded(Ok(RECORDED));
         let list = provider
-            .voices(VoiceQuery::default(), spawner(), fetch)
+            .voices(
+                VoiceQuery::default(),
+                spawner(),
+                fetch,
+                &canoa::reach::NoReach,
+            )
             .expect("listed");
         assert_eq!(list.voices.len(), 13);
         assert!(list.voices.iter().any(|voice| voice.id == "marin"));
@@ -291,7 +299,12 @@ mod tests {
 
     fn provider_error(settings: OpenAiVoiceSettings, fetch: Object<dyn SourceFetch>) -> String {
         OpenAiVoices::from(settings)
-            .voices(VoiceQuery::default(), spawner(), fetch)
+            .voices(
+                VoiceQuery::default(),
+                spawner(),
+                fetch,
+                &canoa::reach::NoReach,
+            )
             .err()
             .expect("refused")
             .to_string()
@@ -370,7 +383,7 @@ mod tests {
         request.voice = Some("marin".to_owned());
         request.model = Some("tts-1".to_owned());
         let refused = provider
-            .say(request, spawner())
+            .say(request, spawner(), &canoa::reach::NoReach)
             .err()
             .expect("the service refuses");
         let sent = received
@@ -391,7 +404,7 @@ mod tests {
     fn a_request_naming_no_model_uses_the_first_the_key_lists() {
         let (url, received) = refusing_endpoint();
         let provider = at(&url, &["first-tts", "second-tts"]);
-        let _ = provider.say(SayRequest::new("Hello."), spawner());
+        let _ = provider.say(SayRequest::new("Hello."), spawner(), &canoa::reach::NoReach);
         let sent = received
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("a call");
@@ -428,7 +441,12 @@ mod tests {
     fn the_real_description_lists_voices_and_the_models_it_ends() {
         let provider = OpenAiVoices::from(settings(&["tts-1"]));
         let list = provider
-            .voices(VoiceQuery::default(), spawner(), Live.into_object())
+            .voices(
+                VoiceQuery::default(),
+                spawner(),
+                Live.into_object(),
+                &canoa::reach::NoReach,
+            )
             .expect("listed");
         assert!(list.voices.len() >= 10, "{:?}", list.voices);
         assert!(list.voices.iter().any(|voice| voice.id == "alloy"));

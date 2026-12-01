@@ -5,6 +5,7 @@
     reason = "tests name what they use from std"
 )]
 
+use canoa::reach::HostReach;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::mail_backend::{
@@ -95,11 +96,16 @@ macro_rules! backend {
             fn validate(
                 &self,
                 _request: ValidateRequest,
+                _reach: &dyn HostReach,
             ) -> Result<PreparedAccount, ProviderError> {
                 Ok(PreparedAccount::new())
             }
 
-            fn open(&self, request: OpenMailbox) -> Result<Object<dyn Mailbox>, ProviderError> {
+            fn open(
+                &self,
+                request: OpenMailbox,
+                _reach: &dyn HostReach,
+            ) -> Result<Object<dyn Mailbox>, ProviderError> {
                 let settings: Value =
                     serde_json::from_str(&request.settings).unwrap_or(Value::Null);
                 Ok(Box_ {
@@ -156,7 +162,10 @@ fn send(
     let mut settings = settings;
     settings["_services"] = json!(registration.context().host);
     MailNotifier
-        .send(SendRequest::new(settings.to_string(), notice()))
+        .send(
+            SendRequest::new(settings.to_string(), notice()),
+            &canoa::reach::NoReach,
+        )
         .map(drop)
         .map_err(NotifierError::from)
 }
@@ -252,18 +261,24 @@ fn a_host_that_is_gone_or_a_request_with_no_host_is_unavailable() {
     let handle = registration.context().host;
     drop(registration);
     let why = MailNotifier
-        .send(SendRequest::new(
-            json!({"account": "work", "to": ["a@x.test"], "_services": handle}).to_string(),
-            notice(),
-        ))
+        .send(
+            SendRequest::new(
+                json!({"account": "work", "to": ["a@x.test"], "_services": handle}).to_string(),
+                notice(),
+            ),
+            &canoa::reach::NoReach,
+        )
         .map_err(NotifierError::from)
         .expect_err("no host");
     assert!(matches!(why, NotifierError::Unavailable(_)), "{why:?}");
     let why = MailNotifier
-        .send(SendRequest::new(
-            json!({"account": "work", "to": ["a@x.test"]}).to_string(),
-            notice(),
-        ))
+        .send(
+            SendRequest::new(
+                json!({"account": "work", "to": ["a@x.test"]}).to_string(),
+                notice(),
+            ),
+            &canoa::reach::NoReach,
+        )
         .map_err(NotifierError::from)
         .expect_err("no service");
     assert!(matches!(why, NotifierError::Unavailable(_)), "{why:?}");
@@ -309,6 +324,7 @@ fn allowing_sending_sets_the_flag_of_an_account_whose_backend_asks_for_the_permi
                     "allow_send",
                     json!({"name": name, "allow": true}).to_string(),
                 ),
+                &canoa::reach::NoReach,
             )
             .expect("answers")
     };
@@ -347,7 +363,10 @@ fn a_message_carries_the_notices_title_and_words_and_nothing_else_it_was_handed(
     });
     settings["_services"] = json!(registration.context().host);
     MailNotifier
-        .send(SendRequest::new(settings.to_string(), notice))
+        .send(
+            SendRequest::new(settings.to_string(), notice),
+            &canoa::reach::NoReach,
+        )
         .expect("sends");
     let drafts = sent("canary");
     assert_eq!(drafts.len(), 1);

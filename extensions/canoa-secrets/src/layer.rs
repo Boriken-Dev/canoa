@@ -6,6 +6,7 @@
     reason = "locks are std's"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -84,7 +85,12 @@ impl ConnectionLayer for SecretsLayer {
         Ok(info)
     }
 
-    fn open(&self, context: Context, connection: Connection) -> Result<bool, ProviderError> {
+    fn open(
+        &self,
+        context: Context,
+        connection: Connection,
+        _reach: &dyn HostReach,
+    ) -> Result<bool, ProviderError> {
         let Some(state) = state_of(&context) else {
             return Ok(false);
         };
@@ -105,12 +111,22 @@ impl ConnectionLayer for SecretsLayer {
         Ok(true)
     }
 
-    fn client_raw(&self, context: Context, frame: Frame) -> Result<bool, ProviderError> {
+    fn client_raw(
+        &self,
+        context: Context,
+        frame: Frame,
+        _reach: &dyn HostReach,
+    ) -> Result<bool, ProviderError> {
         Ok(link_of(&context, &frame.connection)
             .is_some_and(|link| link.taken_from_client(frame.message.as_bytes())))
     }
 
-    fn client_said(&self, context: Context, frame: Frame) -> Result<String, ProviderError> {
+    fn client_said(
+        &self,
+        context: Context,
+        frame: Frame,
+        _reach: &dyn HostReach,
+    ) -> Result<String, ProviderError> {
         let Some(link) = link_of(&context, &frame.connection) else {
             return Ok(frame.message);
         };
@@ -118,14 +134,24 @@ impl ConnectionLayer for SecretsLayer {
         Ok(String::from_utf8(said).unwrap_or(frame.message))
     }
 
-    fn agent_said(&self, context: Context, frame: Frame) -> Result<(), ProviderError> {
+    fn agent_said(
+        &self,
+        context: Context,
+        frame: Frame,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         if let Some(link) = link_of(&context, &frame.connection) {
             link.agent_said(frame.message.as_bytes());
         }
         Ok(())
     }
 
-    fn outbox(&self, context: Context, connection: String) -> Result<Vec<String>, ProviderError> {
+    fn outbox(
+        &self,
+        context: Context,
+        connection: String,
+        _reach: &dyn HostReach,
+    ) -> Result<Vec<String>, ProviderError> {
         Ok(link_of(&context, &connection)
             .map(|link| {
                 link.drain()
@@ -136,7 +162,12 @@ impl ConnectionLayer for SecretsLayer {
             .unwrap_or_default())
     }
 
-    fn close(&self, context: Context, connection: String) -> Result<(), ProviderError> {
+    fn close(
+        &self,
+        context: Context,
+        connection: String,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         if let Some(state) = state_of(&context)
             && let Some(link) = lock(&state.links).remove(&connection)
         {
@@ -145,7 +176,12 @@ impl ConnectionLayer for SecretsLayer {
         Ok(())
     }
 
-    fn control(&self, context: Context, call: ControlCall) -> Result<ControlReply, ProviderError> {
+    fn control(
+        &self,
+        context: Context,
+        call: ControlCall,
+        _reach: &dyn HostReach,
+    ) -> Result<ControlReply, ProviderError> {
         let params: Value = if call.params.trim().is_empty() {
             Value::Null
         } else {

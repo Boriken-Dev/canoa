@@ -5,6 +5,7 @@
 //! portal and the engine to share a file system, a user or a namespace.
 
 use alloc::sync::Arc;
+use canoa::reach::HostReach;
 use core::time::Duration;
 use std::sync::{Mutex, PoisonError};
 
@@ -720,7 +721,7 @@ impl InstanceController for Docker {
         Ok(info)
     }
 
-    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
         self.ready()?;
         let person = &request.person;
         if !valid_name(&person.name) {
@@ -806,7 +807,7 @@ impl InstanceController for Docker {
         }
     }
 
-    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         self.ready()?;
         let container = self.names(request.slot).container();
         let Some(found) = self.inspect(&container)? else {
@@ -816,7 +817,7 @@ impl InstanceController for Docker {
         self.remove_container(&container, request.grace_seconds)
     }
 
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
         self.ready()?;
         let names = self.names(request.slot);
         let container = names.container();
@@ -856,7 +857,7 @@ impl InstanceController for Docker {
         Ok(status)
     }
 
-    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
         self.ready()?;
         let filters = json!({"label": [format!("{PORTAL_LABEL}={}", self.portal)]}).to_string();
         let containers = self
@@ -927,7 +928,11 @@ impl InstanceController for Docker {
         Ok(listed)
     }
 
-    fn remove_storage(&self, request: RemoveStorage) -> Result<(), ProviderError> {
+    fn remove_storage(
+        &self,
+        request: RemoveStorage,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         self.ready()?;
         let names = self.names(request.slot);
         let container = names.container();
@@ -984,7 +989,7 @@ mod tests {
                 .to_string()
                 .contains("pull")
         );
-        assert!(docker.list().is_err());
+        assert!(docker.list(&canoa::reach::NoReach).is_err());
         type Change = fn(&mut DockerSettings);
         let cases: [(Change, &str); 5] = [
             (

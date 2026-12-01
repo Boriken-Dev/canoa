@@ -6,6 +6,7 @@
 //! cluster, found again by its name and its labels: a portal that starts again loses nothing.
 
 use alloc::sync::Arc;
+use canoa::reach::HostReach;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -746,7 +747,7 @@ impl InstanceController for Kubernetes {
         Ok(info)
     }
 
-    fn start(&self, request: Start) -> Result<Started, ProviderError> {
+    fn start(&self, request: Start, _reach: &dyn HostReach) -> Result<Started, ProviderError> {
         let api = self.ready()?;
         let person = &request.person;
         if !valid_name(&person.name) {
@@ -837,7 +838,7 @@ impl InstanceController for Kubernetes {
         }
     }
 
-    fn stop(&self, request: Stop) -> Result<(), ProviderError> {
+    fn stop(&self, request: Stop, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         self.ready()?;
         let names = self.names(request.slot);
         let (pod_name, secret_name) = (names.container(), names.secret());
@@ -854,7 +855,7 @@ impl InstanceController for Kubernetes {
         self.remove_pod(&pod_name, &secret_name, request.grace_seconds)
     }
 
-    fn status(&self, request: StatusOf) -> Result<Status, ProviderError> {
+    fn status(&self, request: StatusOf, _reach: &dyn HostReach) -> Result<Status, ProviderError> {
         self.ready()?;
         let names = self.names(request.slot);
         let pod_name = names.container();
@@ -891,7 +892,7 @@ impl InstanceController for Kubernetes {
         Ok(status)
     }
 
-    fn list(&self) -> Result<Vec<Listed>, ProviderError> {
+    fn list(&self, _reach: &dyn HostReach) -> Result<Vec<Listed>, ProviderError> {
         let api = self.ready()?;
         let selector = format!("{PORTAL_LABEL}={}", self.portal);
         let query = [("labelSelector", selector.as_str())];
@@ -974,7 +975,11 @@ impl InstanceController for Kubernetes {
         Ok(listed)
     }
 
-    fn remove_storage(&self, request: RemoveStorage) -> Result<(), ProviderError> {
+    fn remove_storage(
+        &self,
+        request: RemoveStorage,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         self.ready()?;
         let names = self.names(request.slot);
         let pod_name = names.container();
@@ -1066,7 +1071,7 @@ mod tests {
             let controller = Kubernetes::from(settings);
             let why = controller.describe().expect_err("refused").to_string();
             assert!(why.contains(word), "{word}: {why}");
-            assert!(controller.list().is_err());
+            assert!(controller.list(&canoa::reach::NoReach).is_err());
         }
     }
 

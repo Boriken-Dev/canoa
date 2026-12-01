@@ -11,6 +11,7 @@
 
 extern crate alloc;
 
+use canoa::reach::HostReach;
 use core::time::Duration;
 use std::io::BufRead as _;
 use std::time::Instant;
@@ -280,7 +281,11 @@ impl Notifier for Ntfy {
         Ok(info)
     }
 
-    fn send(&self, request: SendRequest) -> Result<Delivery, ProviderError> {
+    fn send(
+        &self,
+        request: SendRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Delivery, ProviderError> {
         let settings = Settings::of(&request.settings)?;
         let notice = request.notice;
         let asking = Asking::of(&settings, &notice)?;
@@ -320,7 +325,11 @@ impl Notifier for Ntfy {
         Ok(delivery)
     }
 
-    fn reply(&self, request: ReplyRequest) -> Result<Option<Reply>, ProviderError> {
+    fn reply(
+        &self,
+        request: ReplyRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Option<Reply>, ProviderError> {
         let settings = Settings::of(&request.settings)?;
         let held = delivered(&request.delivery);
         let Some(topic) = held.get("reply").and_then(Value::as_str) else {
@@ -344,7 +353,11 @@ impl Notifier for Ntfy {
         found
     }
 
-    fn withdraw(&self, request: WithdrawRequest) -> Result<(), ProviderError> {
+    fn withdraw(
+        &self,
+        request: WithdrawRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
         let settings = Settings::of(&request.settings)?;
         let held = delivered(&request.delivery);
         let Some(id) = held.get("id").and_then(Value::as_str) else {

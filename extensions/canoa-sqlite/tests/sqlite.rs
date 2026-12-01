@@ -89,7 +89,9 @@ fn the_store_passes_the_contract_in_the_default_file() {
     let info = provider.describe().expect("described");
     assert_eq!(info.problem(), None);
     assert!(info.default && info.can("sql"));
-    let db = provider.open(folder.request("{}")).expect("opened");
+    let db = provider
+        .open(folder.request("{}"), &canoa::reach::NoReach)
+        .expect("opened");
     contract::run(&*db);
     assert!(
         folder.0.join("sessions.sqlite3").exists(),
@@ -147,12 +149,12 @@ fn a_store_opened_without_create_must_exist_and_hold_a_schema() {
     let folder = Folder::new("create");
     let mut request = folder.request("{}");
     request.create = false;
-    let error = refused(SqliteStore.open(request));
+    let error = refused(SqliteStore.open(request, &canoa::reach::NoReach));
     assert!(matches!(error, StoreError::Gone(_)), "{error:?}");
     drop(open(&folder, "{}").expect("created"));
     let mut request = folder.request("{}");
     request.create = false;
-    let error = refused(SqliteStore.open(request));
+    let error = refused(SqliteStore.open(request, &canoa::reach::NoReach));
     assert!(matches!(error, StoreError::Corrupt(_)), "{error:?}");
 }
 

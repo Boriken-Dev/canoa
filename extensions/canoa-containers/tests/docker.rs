@@ -64,7 +64,9 @@ fn a_start_asks_the_engine_in_order_and_what_it_makes_is_hardened() {
     start.limits.cpu_millis = Some(2000);
     start.limits.memory_bytes = Some(2 << 30);
     start.limits.pids = Some(512);
-    let started = docker.start(start).expect("a start");
+    let started = docker
+        .start(start, &canoa::reach::NoReach)
+        .expect("a start");
     assert_eq!(
         started.link,
         Link::Tcp {
@@ -115,7 +117,7 @@ fn the_key_reaches_the_container_only_as_a_file_the_person_reads() {
     let engine = remapped();
     let docker = controller(&engine, |_| {});
     docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     assert_eq!(
         engine.file_in("canoa-p7"),
@@ -141,8 +143,12 @@ fn the_key_reaches_the_container_only_as_a_file_the_person_reads() {
     }
     let docker = controller(&engine, |_| {});
     let (_, _, _, owner) = {
-        docker.stop(Stop::of("uid:1007", "ana", 7)).expect("a stop");
-        docker.start(start_of(7, Rights::Sudo)).expect("a start");
+        docker
+            .stop(Stop::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
+            .expect("a stop");
+        docker
+            .start(start_of(7, Rights::Sudo), &canoa::reach::NoReach)
+            .expect("a start");
         engine.file_in("canoa-p7").expect("the key")
     };
     assert_eq!(owner, 1000, "a person with sudo is user 1000 inside");
@@ -154,7 +160,7 @@ fn a_start_that_fails_after_the_container_was_made_removes_it_and_keeps_the_volu
     let docker = controller(&engine, |_| {});
     engine.fail("POST", "/start", 500);
     let error = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("the engine refused");
     assert!(
         error.to_string().contains("starting the instance"),
@@ -174,7 +180,7 @@ fn a_container_that_ends_as_it_starts_is_not_reported_as_started() {
     let docker = controller(&engine, |_| {});
     engine.end_at_start();
     let error = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("it ended");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
     assert!(engine.containers().is_empty());
@@ -186,7 +192,7 @@ fn an_engine_that_cannot_keep_root_from_being_the_machines_is_refused_before_any
     engine.add_image(IMAGE);
     let docker = controller(&engine, |_| {});
     let error = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("no namespace");
     assert_eq!(code(&error), Code::GUATIAO_ERR_UNSUPPORTED);
     assert!(error.to_string().contains("userns-remap"), "{error}");
@@ -204,7 +210,7 @@ fn a_docker_with_a_remap_takes_a_range_it_cannot_give_one_person() {
     let mut start = start_of(7, Rights::RootAlias);
     start.id_map = Some(IdMap::new(0, 2_200_458_752, 65536));
     docker
-        .start(start)
+        .start(start, &canoa::reach::NoReach)
         .expect("people share the daemon's range");
     let (body, libpod) = engine.created("canoa-p7").expect("created");
     assert!(!libpod && body.get("idmappings").is_none());
@@ -219,7 +225,9 @@ fn podman_is_given_the_persons_range_through_its_own_create() {
     });
     let mut start = start_of(7, Rights::RootAlias);
     start.id_map = Some(IdMap::new(0, 2_200_458_752, 65536));
-    docker.start(start).expect("a start");
+    docker
+        .start(start, &canoa::reach::NoReach)
+        .expect("a start");
     let (body, libpod) = engine.created("canoa-p7").expect("created");
     assert!(libpod);
     assert_eq!(
@@ -245,7 +253,9 @@ fn a_rootless_podman_counts_the_range_from_the_accounts_own() {
     let docker = controller(&engine, |_| {});
     let mut start = start_of(2, Rights::RootAlias);
     start.id_map = Some(IdMap::new(0, 2_200_131_072, 65536));
-    docker.start(start).expect("a start");
+    docker
+        .start(start, &canoa::reach::NoReach)
+        .expect("a start");
     let (body, _) = engine.created("canoa-p2").expect("created");
     assert_eq!(
         body["idmappings"]["UIDMap"][0]["host_id"],
@@ -259,7 +269,7 @@ fn a_rootful_podman_with_no_range_for_the_person_is_refused() {
     engine.add_image(IMAGE);
     let docker = controller(&engine, |_| {});
     let error = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("root would be the machine's");
     assert_eq!(code(&error), Code::GUATIAO_ERR_UNSUPPORTED);
     let docker_engine = Standin::docker();
@@ -267,7 +277,7 @@ fn a_rootful_podman_with_no_range_for_the_person_is_refused() {
         settings.engine = Some(String::from("podman"));
     });
     let error = wrong
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("not Podman");
     assert!(error.to_string().contains("podman"), "{error}");
 }
@@ -280,7 +290,7 @@ fn an_image_is_pulled_only_when_the_setting_and_the_engine_say_so() {
         settings.pull = String::from("never");
     });
     let error = never
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("absent and never pulled");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
     assert!(
@@ -292,7 +302,7 @@ fn an_image_is_pulled_only_when_the_setting_and_the_engine_say_so() {
         settings.image = String::from("registry.example/other:1");
     });
     missing
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("pulled");
     assert!(engine.has_image("registry.example/other:1"));
     let pulls = engine
@@ -307,9 +317,11 @@ fn an_image_is_pulled_only_when_the_setting_and_the_engine_say_so() {
     );
 
     // A digest is a name whole, and an image the engine holds is not pulled again unless asked.
-    missing.stop(Stop::of("uid:1007", "ana", 7)).expect("stop");
     missing
-        .start(start_of(7, Rights::RootAlias))
+        .stop(Stop::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
+        .expect("stop");
+    missing
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     let again = engine
         .requests()
@@ -325,7 +337,7 @@ fn a_pull_that_fails_after_it_began_is_the_engines_refusal() {
     engine.fail_pulls("manifest unknown");
     let docker = controller(&engine, |settings| settings.pull = String::from("always"));
     let error = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("the pull failed");
     assert!(error.to_string().contains("manifest unknown"), "{error}");
     assert!(engine.containers().is_empty());
@@ -336,7 +348,7 @@ fn a_running_instance_with_the_same_key_is_left_and_one_with_another_is_made_aga
     let engine = remapped();
     let docker = controller(&engine, |_| {});
     let first = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     let made = engine
         .calls()
@@ -345,7 +357,7 @@ fn a_running_instance_with_the_same_key_is_left_and_one_with_another_is_made_aga
         .count();
     assert_eq!(made, 1);
     let second = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     assert_eq!(first.link, second.link);
     assert_eq!(
@@ -359,7 +371,9 @@ fn a_running_instance_with_the_same_key_is_left_and_one_with_another_is_made_aga
     );
     let mut other = start_of(7, Rights::RootAlias);
     other.secret = Some(canoa::instance_controller::LinkSecret::new("cd".repeat(32)));
-    docker.start(other).expect("a start with a new key");
+    docker
+        .start(other, &canoa::reach::NoReach)
+        .expect("a start with a new key");
     assert_eq!(
         engine
             .calls()
@@ -378,26 +392,28 @@ fn a_running_instance_with_the_same_key_is_left_and_one_with_another_is_made_aga
 fn what_another_portal_or_person_made_under_the_name_is_not_touched() {
     let engine = remapped();
     let theirs = controller(&engine, |settings| settings.portal_id = String::from("lab"));
-    assert_eq!(theirs.list().expect("list"), []);
+    assert_eq!(theirs.list(&canoa::reach::NoReach).expect("list"), []);
     let docker = controller(&engine, |_| {});
     docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     assert_eq!(
-        theirs.list().expect("another portal's list"),
+        theirs
+            .list(&canoa::reach::NoReach)
+            .expect("another portal's list"),
         [],
         "not this portal's"
     );
-    assert_eq!(docker.list().expect("list").len(), 1);
+    assert_eq!(docker.list(&canoa::reach::NoReach).expect("list").len(), 1);
     // Another person's key under the same slot is never taken for the person's.
     let error = docker
-        .stop(Stop::of("uid:9999", "ana", 7))
+        .stop(Stop::of("uid:9999", "ana", 7), &canoa::reach::NoReach)
         .expect_err("another person's");
     assert_eq!(code(&error), Code::GUATIAO_ERR_BAD_VALUE);
     assert!(engine.running("canoa-p7"));
     // A portal of its own id names its own containers.
     theirs
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     assert!(engine.running("canoa-lab-p7"));
     assert!(engine.running("canoa-p7"));
@@ -408,10 +424,10 @@ fn a_host_that_ended_by_itself_is_exited_and_a_stop_frees_its_name_and_keeps_the
     let engine = remapped();
     let docker = controller(&engine, |_| {});
     docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     let status = docker
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(status.state, State::Running);
     assert_eq!(status.secret.expect("the key is read back").hex, KEY);
@@ -422,19 +438,21 @@ fn a_host_that_ended_by_itself_is_exited_and_a_stop_frees_its_name_and_keeps_the
     );
     engine.exit("canoa-p7", 0);
     let status = docker
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(status.state, State::Exited { code: Some(0) });
     assert_eq!(status.link, None);
     assert!(matches!(
-        docker.list().expect("list")[0].state,
+        docker.list(&canoa::reach::NoReach).expect("list")[0].state,
         State::Exited { .. }
     ));
-    docker.stop(Stop::of("uid:1007", "ana", 7)).expect("a stop");
+    docker
+        .stop(Stop::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
+        .expect("a stop");
     assert!(engine.containers().is_empty());
     assert_eq!(engine.volumes(), ["canoa-home-7"]);
     let status = docker
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(status.state, State::Absent);
     assert!(status.storage.expect("storage").exists, "the home is kept");
@@ -445,23 +463,34 @@ fn a_home_kept_with_no_instance_is_listed_and_removed_only_when_nothing_runs_on_
     let engine = remapped();
     let docker = controller(&engine, |_| {});
     docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     let error = docker
-        .remove_storage(RemoveStorage::of("uid:1007", "ana", 7))
+        .remove_storage(
+            RemoveStorage::of("uid:1007", "ana", 7),
+            &canoa::reach::NoReach,
+        )
         .expect_err("it runs");
     assert_eq!(code(&error), Code::GUATIAO_ERR_BAD_VALUE);
-    docker.stop(Stop::of("uid:1007", "ana", 7)).expect("a stop");
-    let listed = docker.list().expect("list");
+    docker
+        .stop(Stop::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
+        .expect("a stop");
+    let listed = docker.list(&canoa::reach::NoReach).expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].state, State::Absent);
     assert_eq!((listed[0].slot, listed[0].name.as_str()), (7, "ana"));
     docker
-        .remove_storage(RemoveStorage::of("uid:1007", "ana", 7))
+        .remove_storage(
+            RemoveStorage::of("uid:1007", "ana", 7),
+            &canoa::reach::NoReach,
+        )
         .expect("removed");
     assert!(engine.volumes().is_empty());
     let error = docker
-        .remove_storage(RemoveStorage::of("uid:1007", "ana", 7))
+        .remove_storage(
+            RemoveStorage::of("uid:1007", "ana", 7),
+            &canoa::reach::NoReach,
+        )
         .expect_err("nothing there");
     assert_eq!(code(&error), Code::GUATIAO_ERR_NOT_FOUND);
 }
@@ -471,11 +500,14 @@ fn an_exited_instance_does_not_keep_the_home_from_being_removed() {
     let engine = remapped();
     let docker = controller(&engine, |_| {});
     docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     engine.exit("canoa-p7", 0);
     docker
-        .remove_storage(RemoveStorage::of("uid:1007", "ana", 7))
+        .remove_storage(
+            RemoveStorage::of("uid:1007", "ana", 7),
+            &canoa::reach::NoReach,
+        )
         .expect("removed with the ended instance");
     assert!(engine.containers().is_empty() && engine.volumes().is_empty());
 }
@@ -487,7 +519,9 @@ fn an_instance_store_has_no_named_volume_and_may_live_in_memory() {
     let mut start = start_of(7, Rights::RootAlias);
     start.storage = Storage::Instance;
     start.storage_bytes = Some(256 << 20);
-    docker.start(start).expect("a start");
+    docker
+        .start(start, &canoa::reach::NoReach)
+        .expect("a start");
     assert!(engine.volumes().is_empty());
     let (body, _) = engine.created("canoa-p7").expect("created");
     let mount = &body["HostConfig"]["Mounts"][0];
@@ -495,7 +529,7 @@ fn an_instance_store_has_no_named_volume_and_may_live_in_memory() {
     assert_eq!(mount["TmpfsOptions"]["SizeBytes"], json!(256_u64 << 20));
     assert_eq!(body["Labels"]["canoa.dev/storage"], "instance");
     let status = docker
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(status.storage.expect("storage").kind, Storage::Instance);
 }
@@ -505,7 +539,7 @@ fn with_no_network_the_port_is_published_on_loopback_and_the_link_is_the_one_the
     let engine = remapped();
     let docker = controller(&engine, |settings| settings.network = String::new());
     let started = docker
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start");
     let Link::Tcp { address, port } = started.link else {
         panic!("a TCP link");
@@ -526,15 +560,19 @@ fn a_start_with_no_key_or_a_name_a_container_cannot_carry_is_refused() {
     let mut keyless = start_of(7, Rights::RootAlias);
     keyless.secret = None;
     assert_eq!(
-        code(&docker.start(keyless).expect_err("no key")),
+        code(
+            &docker
+                .start(keyless, &canoa::reach::NoReach)
+                .expect_err("no key")
+        ),
         Code::GUATIAO_ERR_BAD_VALUE
     );
     let mut short = start_of(7, Rights::RootAlias);
     short.secret = Some(canoa::instance_controller::LinkSecret::new("abcd"));
-    assert!(docker.start(short).is_err());
+    assert!(docker.start(short, &canoa::reach::NoReach).is_err());
     let mut named = start_of(7, Rights::RootAlias);
     named.person.name = String::from("a b; rm");
-    assert!(docker.start(named).is_err());
+    assert!(docker.start(named, &canoa::reach::NoReach).is_err());
     assert!(engine.calls().iter().all(|call| call.starts_with("GET")));
 }
 
@@ -544,11 +582,15 @@ fn an_engine_that_cannot_be_reached_is_gone_and_one_that_refuses_is_not() {
         settings.address = Some(String::from("tcp://127.0.0.1:1"));
         settings.timeout_seconds = 1;
     });
-    let error = nowhere.list().expect_err("nothing listens");
+    let error = nowhere
+        .list(&canoa::reach::NoReach)
+        .expect_err("nothing listens");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
     let engine = remapped();
     engine.fail("GET", "/containers/json", 500);
-    let error = controller(&engine, |_| {}).list().expect_err("refused");
+    let error = controller(&engine, |_| {})
+        .list(&canoa::reach::NoReach)
+        .expect_err("refused");
     assert_eq!(code(&error), Code::GUATIAO_ERR_INTERNAL);
 }
 
@@ -618,7 +660,9 @@ fn a_real_podman_maps_the_persons_ids_and_the_key_and_home_belong_to_them() {
         )
     };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let started = docker.start(start.clone()).expect("a start");
+        let started = docker
+            .start(start.clone(), &canoa::reach::NoReach)
+            .expect("a start");
         println!("link {:?}", started.link);
         println!(
             "uid_map: {}",
@@ -656,12 +700,15 @@ fn a_real_podman_maps_the_persons_ids_and_the_key_and_home_belong_to_them() {
             ])
         );
         let status = docker
-            .status(StatusOf::of("uid:77", "probe", 1))
+            .status(StatusOf::of("uid:77", "probe", 1), &canoa::reach::NoReach)
             .expect("status");
         assert_eq!(status.secret.expect("the key is read back").hex, KEY);
     }));
-    let _ = docker.stop(Stop::of("uid:77", "probe", 1));
-    let _ = docker.remove_storage(RemoveStorage::of("uid:77", "probe", 1));
+    let _ = docker.stop(Stop::of("uid:77", "probe", 1), &canoa::reach::NoReach);
+    let _ = docker.remove_storage(
+        RemoveStorage::of("uid:77", "probe", 1),
+        &canoa::reach::NoReach,
+    );
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
     }

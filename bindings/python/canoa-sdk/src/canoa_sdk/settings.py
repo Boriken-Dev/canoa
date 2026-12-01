@@ -19,7 +19,7 @@ from typing import Any, ClassVar, Dict, Optional
 
 from guatiao import Ref, provide
 from guatiao._typed_schema import schema_for
-from guatiao.kinds import ValueAnswer
+from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._model import present
@@ -75,11 +75,11 @@ class SettingsSection(WithForm, provide.Provider, kinds.SettingsSection, abstrac
     def describe(self) -> ValueAnswer:
         return self.info()
 
-    def read(self) -> ValueAnswer:
+    def read(self, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         """What the section holds now, as an object keyed by the schema's member names, a sensitive member left out. Asked only of a
         `stored = "provider"` section."""
         return {}
 
-    def write(self, values: Ref) -> None:
+    def write(self, values: Ref, reach: Lent[kinds.HostReach]) -> None:
         """Keeps `values`, an object the host has already checked against the schema; a sensitive member the person left empty is
         absent, so what was kept stays. Asked only of a `stored = "provider"` section."""

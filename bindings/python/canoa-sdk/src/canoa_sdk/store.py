@@ -19,7 +19,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence
 
 from guatiao import Ref, provide
 from guatiao.errors import Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._model import Model
@@ -108,16 +108,17 @@ class ProgramStore(WithForm, provide.Provider, kinds.ProgramStore, abstract=True
 
     @abstract
     def program(
-        self, query: Ref, spawner: Taken[kinds.ProcessSpawner], tools: Taken[kinds.InstallTools]
+        self, query: Ref, spawner: Taken[kinds.ProcessSpawner], tools: Taken[kinds.InstallTools],
+            reach: Lent[kinds.HostReach],
     ) -> ValueAnswer:
         raise Unsupported("program is not implemented")
 
     @abstract
-    def latest(self, query: Ref, tools: Taken[kinds.InstallTools]) -> ValueAnswer:
+    def latest(self, query: Ref, tools: Taken[kinds.InstallTools], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("latest is not implemented")
 
     @abstract
-    def plan(self, request: Ref, tools: Taken[kinds.InstallTools]) -> ValueAnswer:
+    def plan(self, request: Ref, tools: Taken[kinds.InstallTools], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("plan is not implemented")
 
     @abstract
@@ -127,6 +128,7 @@ class ProgramStore(WithForm, provide.Provider, kinds.ProgramStore, abstract=True
         spawner: Taken[kinds.ProcessSpawner],
         tools: Taken[kinds.InstallTools],
         prompter: Taken[kinds.InstallPrompter],
+            reach: Lent[kinds.HostReach],
     ) -> ValueAnswer:
         raise Unsupported("apply is not implemented")
 
@@ -149,17 +151,17 @@ class ModelStore(WithForm, provide.Provider, kinds.ModelStore, abstract=True):
         return self.info()
 
     @abstract
-    def list(self, query: Ref, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def list(self, query: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("list is not implemented")
 
     @abstract
-    def act(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def act(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("act is not implemented")
 
     @abstract
-    def keep(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def keep(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("keep is not implemented")
 
     @abstract
-    def service(self, query: Ref, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def service(self, query: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("service is not implemented")

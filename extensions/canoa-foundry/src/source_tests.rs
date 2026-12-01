@@ -100,6 +100,7 @@ fn read(source: Option<String>) -> Result<String, ProviderError> {
             repeat_token: false,
         }
         .into_object(),
+        &canoa::reach::NoReach,
     )
 }
 

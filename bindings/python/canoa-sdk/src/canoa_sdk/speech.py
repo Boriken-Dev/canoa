@@ -12,7 +12,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence
 
 from guatiao import Ref, provide
 from guatiao.errors import Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._model import Model
@@ -119,7 +119,7 @@ class SpeechProvider(WithForm, provide.Provider, kinds.SpeechProvider, abstract=
         return self.info().to_data()
 
     @abstract
-    def open(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> kinds.SpeechSession:
+    def open(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> kinds.SpeechSession:
         """Starts a recording and answers its `SpeechSession`. `spawner` is the host's, destroyed by the provider; a provider
         that starts no program just drops it."""
         raise Unsupported("open is not implemented")
@@ -137,9 +137,9 @@ class SpeechOutput(WithForm, provide.Provider, kinds.SpeechOutput, abstract=True
         return self.info()
 
     @abstract
-    def voices(self, query: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch]) -> ValueAnswer:
+    def voices(self, query: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("voices is not implemented")
 
     @abstract
-    def say(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> kinds.SpeechUtterance:
+    def say(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> kinds.SpeechUtterance:
         raise Unsupported("say is not implemented")

@@ -14,6 +14,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use canoa::reach::HostReach;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -134,6 +135,7 @@ impl SpeechProvider for WhisperCandleSpeech {
         &self,
         request: OpenRequest,
         _spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechSession>, ProviderError> {
         if request.format.encoding != PCM_S16LE {
             return Err(unsupported_format(&request.format, &[PCM_S16LE]));

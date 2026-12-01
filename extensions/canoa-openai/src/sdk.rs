@@ -4,6 +4,7 @@
 //! by model id says the capabilities and limits. The listing says which models the key may use; the rule says what each can do. An
 //! id the rule does not match reports no capabilities, which a consumer lists apart and still accepts typed.
 
+use canoa::reach::HostReach;
 use canoa::sdk::{
     Capability, Dialect, LentHttp, OpenAiShaped, OpenRequest, Sdk, SdkInfo, SdkProvider, capability,
 };
@@ -100,6 +101,7 @@ impl SdkProvider for OpenAiSdk {
         &self,
         request: OpenRequest,
         http: Object<dyn LentHttp>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn Sdk>, ProviderError> {
         let own = request.address.trim_end_matches('/') == ADDRESS;
         let mut client = OpenAiShaped::new(http, &request.address);
@@ -149,7 +151,11 @@ mod tests {
     fn the_listing_of_a_key_is_given_the_capabilities_the_rule_declares() {
         let (http, _) = Recorded::new(routes());
         let sdk = OpenAiSdk
-            .open(OpenRequest::new(ADDRESS, "{}"), http.into_object())
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.into_object(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         let models = sdk.models().expect("listed").models;
         let embed = models_for(&models, "embed");
@@ -210,7 +216,11 @@ mod tests {
      {
         let (http, asked) = Recorded::new(routes());
         let sdk = OpenAiSdk
-            .open(OpenRequest::new(ADDRESS, "{}"), http.into_object())
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.into_object(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         let mut request = ChatRequest::ask("gpt-5-mini", "hi");
         request.max_tokens = Some(96);
@@ -226,6 +236,7 @@ mod tests {
             .open(
                 OpenRequest::new("http://127.0.0.1:4000", "{}"),
                 http.into_object(),
+                &canoa::reach::NoReach,
             )
             .expect("opens");
         let mut request = ChatRequest::ask("local", "hi");
@@ -243,7 +254,11 @@ mod tests {
     fn a_refused_key_is_an_error_that_says_to_sign_in_again() {
         let (http, _) = Recorded::new(vec![Route::new("GET", "/models", 401, "{\"error\":{}}")]);
         let sdk = OpenAiSdk
-            .open(OpenRequest::new(ADDRESS, "{}"), http.into_object())
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.into_object(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         let error = sdk.models().expect_err("refused");
         assert!(

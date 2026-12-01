@@ -34,13 +34,15 @@ fn spawner() -> Object<dyn ProcessSpawner> {
 fn list() -> ModelList {
     let mut query = ModelQuery::default();
     query.program = Some(standin());
-    FoundryModels.list(query, spawner()).expect("a listing")
+    FoundryModels
+        .list(query, spawner(), &canoa::reach::NoReach)
+        .expect("a listing")
 }
 
 fn act(model: &str, action: &str) -> Result<ModelActed, ProviderError> {
     let mut request = ModelAct::new(model, action);
     request.program = Some(standin());
-    FoundryModels.act(request, spawner())
+    FoundryModels.act(request, spawner(), &canoa::reach::NoReach)
 }
 
 #[test]
@@ -81,7 +83,7 @@ fn the_catalog_is_one_row_for_each_alias_with_the_cache_listing_saying_which_bui
 #[test]
 fn a_program_that_is_not_installed_says_why_the_page_is_empty() {
     let listed = FoundryModels
-        .list(ModelQuery::default(), spawner())
+        .list(ModelQuery::default(), spawner(), &canoa::reach::NoReach)
         .expect("an answer");
     assert!(listed.models.is_empty());
     let why = listed.unavailable.expect("a reason");
@@ -151,7 +153,7 @@ fn an_action_the_program_has_no_word_for_and_a_name_that_could_be_an_option_are_
     let mut request = ModelAct::new("deepseek-r1-14b", "download");
     request.program = None;
     let why = FoundryModels
-        .act(request, spawner())
+        .act(request, spawner(), &canoa::reach::NoReach)
         .expect_err("no program");
     assert!(why.message().contains("not installed"), "{}", why.message());
 }

@@ -3,7 +3,7 @@
 ```python
 class MemoryStore(ConfigStore):
     def describe(self): return {"title": "Memory", "layers": []}
-    def read(self): ...
+    def read(self, reach): ...
 ```
 
 One provider instance is one store. Every slot is required: `describe` (what the store is and its layers), `read` (every layer's
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from guatiao import Ref, provide
 from guatiao.errors import Unsupported
-from guatiao.kinds import ValueAnswer
+from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._provider import WithForm, abstract
@@ -32,17 +32,17 @@ class ConfigStore(WithForm, provide.Provider, kinds.ConfigStore, abstract=True):
         raise Unsupported("describe is not implemented")
 
     @abstract
-    def read(self) -> ValueAnswer:
+    def read(self, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("read is not implemented")
 
     @abstract
-    def get(self, key: Ref) -> ValueAnswer:
+    def get(self, key: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("get is not implemented")
 
     @abstract
-    def change(self, changes: Ref) -> ValueAnswer:
+    def change(self, changes: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("change is not implemented")
 
     @abstract
-    def revision(self) -> str:
+    def revision(self, reach: Lent[kinds.HostReach]) -> str:
         raise Unsupported("revision is not implemented")

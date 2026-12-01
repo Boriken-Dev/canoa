@@ -14,6 +14,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, Secret, Status, ToValue, Value};
 use guatiao_intake::Screen;
@@ -968,10 +969,18 @@ pub trait MailBackend: Send + Sync {
     fn describe(&self) -> Result<BackendInfo, ProviderError>;
 
     /// Validates an account's `settings` JSON and reports whether it needs a secret, status summary, and URLs to check.
-    fn validate(&self, request: ValidateRequest) -> Result<PreparedAccount, ProviderError>;
+    fn validate(
+        &self,
+        request: ValidateRequest,
+        reach: &dyn HostReach,
+    ) -> Result<PreparedAccount, ProviderError>;
 
     /// Opens a mailbox handle for the configured settings and resolved secret.
-    fn open(&self, request: OpenMailbox) -> Result<Object<dyn Mailbox>, ProviderError>;
+    fn open(
+        &self,
+        request: OpenMailbox,
+        reach: &dyn HostReach,
+    ) -> Result<Object<dyn Mailbox>, ProviderError>;
 }
 
 #[cfg(test)]

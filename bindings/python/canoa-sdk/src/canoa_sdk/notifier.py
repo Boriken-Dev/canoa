@@ -27,7 +27,7 @@ from typing import Any, ClassVar, Dict, Optional, Sequence
 
 from guatiao import Ref, provide
 from guatiao._typed_schema import schema_for
-from guatiao.kinds import ValueAnswer
+from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._model import present
@@ -97,13 +97,13 @@ class Notifier(WithForm, provide.Provider, kinds.Notifier, abstract=True):
         return self.info()
 
     @abstract
-    def send(self, request: Ref) -> ValueAnswer:
+    def send(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         """Delivers `notice_of(request)` with `settings_of(request)`: answer `delivery(id)`."""
         raise NotImplementedError("send is not implemented")
 
-    def reply(self, request: Ref) -> ValueAnswer:
+    def reply(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         """The person's answer to a delivered notice: `{"action": ..., "nonce": ...}`, or `None` for no answer within `wait_ms`."""
         return None
 
-    def withdraw(self, request: Ref) -> None:
+    def withdraw(self, request: Ref, reach: Lent[kinds.HostReach]) -> None:
         """Takes a delivered notice away, when it was answered elsewhere."""

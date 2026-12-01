@@ -94,28 +94,28 @@ def test_a_config_store_and_an_sdk_provider_are_providers_of_their_kinds() -> No
         def describe(self) -> Any:
             return {"title": "Memory", "layers": []}
 
-        def read(self) -> Any:
+        def read(self, reach: Any) -> Any:
             return {}
 
-        def get(self, key: Any) -> Any:
+        def get(self, key: Any, reach: Any) -> Any:
             return {}
 
-        def change(self, changes: Any) -> Any:
+        def change(self, changes: Any, reach: Any) -> Any:
             return {}
 
-        def revision(self) -> str:
+        def revision(self, reach: Any) -> str:
             return "1"
 
     class Client(sdk.SdkProvider):
         def describe(self) -> Any:
             return {"title": "Client"}
 
-        def open(self, request: Any, http: Any) -> Any:
+        def open(self, request: Any, http: Any, reach: Any) -> Any:
             return sdk.Sdk()
 
     assert provide.library("memory", "1", providers=[Memory]).kinds == ("config_store",)
     assert provide.library("client", "1", providers=[Client]).kinds == ("sdk_provider",)
-    for call in (lambda: Client().open({}, None).chat({}), lambda: Client().open({}, None).models()):
+    for call in (lambda: Client().open({}, None, None).chat({}), lambda: Client().open({}, None, None).models()):
         with pytest.raises(Unsupported):
             call()
 
@@ -187,7 +187,7 @@ def test_a_provider_given_a_form_carries_it_in_its_meta() -> None:
         def __init__(self, settings: Settings) -> None:
             self.settings = settings
 
-        def open(self, request, spawner):  # type: ignore[no-untyped-def]
+        def open(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             raise NotImplementedError
 
     spec = Speak.__guatiao_provider__
@@ -212,7 +212,7 @@ def test_a_base_with_abstract_slots_is_a_base_for_others() -> None:
     class Leaf(Middle):
         title = "Leaf"
 
-        def open(self, request, spawner):  # type: ignore[no-untyped-def]
+        def open(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             raise NotImplementedError
 
     assert Leaf().describe()["encodings"] == ["opus"]
@@ -250,11 +250,11 @@ def test_a_secret_provider_answers_its_description_from_its_class_attributes() -
         title = "Vault"
         can_list = True
 
-        def get(self, request, spawner):  # type: ignore[no-untyped-def]
+        def get(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             return sdk.Held("v", expires_in=30).to_data()
 
     assert Vault().describe() == {"title": "Vault", "can_store": False, "can_list": True, "needs_person": False, "can_lock": False}
-    assert Vault().get({"name": "n"}, None) == {"value": "v", "expires_in": 30}
+    assert Vault().get({"name": "n"}, None, None) == {"value": "v", "expires_in": 30}
     assert provide.library("vault", "1", providers=[Vault]).kinds == ("secret_provider",)
 
 
@@ -262,12 +262,12 @@ def test_a_secret_provider_refuses_what_it_does_not_say_it_can_do() -> None:
     class Vault(sdk.SecretProvider):
         title = "Vault"
 
-        def get(self, request, spawner):  # type: ignore[no-untyped-def]
+        def get(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             return sdk.Held().to_data()
 
     from guatiao.errors import Unsupported
 
-    for call in (lambda: Vault().names(None), lambda: Vault().put({"name": "n", "value": "v"}, None), lambda: Vault().forget({"name": "n"}, None)):
+    for call in (lambda: Vault().names(None, None), lambda: Vault().put({"name": "n", "value": "v"}, None, None), lambda: Vault().forget({"name": "n"}, None, None)):
         with pytest.raises(Unsupported):
             call()
 
@@ -284,9 +284,9 @@ def test_the_form_provider_holds_nothing_and_needs_the_person() -> None:
 
     form = sdk.FormSecretProvider()
     assert form.describe()["needs_person"] is True
-    assert form.get({"name": "token"}, None) == {}
+    assert form.get({"name": "token"}, None, None) == {}
     with pytest.raises(Unsupported):
-        form.put({"name": "token", "value": "v"}, None)
+        form.put({"name": "token", "value": "v"}, None, None)
 
 
 def test_a_request_names_one_secret_checked_as_the_kind_says() -> None:
@@ -304,15 +304,15 @@ def test_a_request_names_one_secret_checked_as_the_kind_says() -> None:
 def test_a_store_provider_keeps_secrets_with_an_index_of_their_names() -> None:
     store = Memory()
     assert store.describe()["can_store"] is True and store.describe()["can_list"] is True
-    store.put({"name": "b", "value": "2"}, None)
-    store.put({"name": "a", "value": "1"}, None)
-    store.put({"name": "a", "value": "3"}, None)
-    assert store.names(None) == {"names": ["a", "b"]}
-    assert store.get({"name": "a"}, None) == {"value": "3"}
-    assert store.get({"name": "missing"}, None) == {}
-    store.forget({"name": "a"}, None)
-    store.forget({"name": "a"}, None)
-    assert store.names(None) == {"names": ["b"]}
+    store.put({"name": "b", "value": "2"}, None, None)
+    store.put({"name": "a", "value": "1"}, None, None)
+    store.put({"name": "a", "value": "3"}, None, None)
+    assert store.names(None, None) == {"names": ["a", "b"]}
+    assert store.get({"name": "a"}, None, None) == {"value": "3"}
+    assert store.get({"name": "missing"}, None, None) == {}
+    store.forget({"name": "a"}, None, None)
+    store.forget({"name": "a"}, None, None)
+    assert store.names(None, None) == {"names": ["b"]}
     assert "s:a" not in store.cells
 
 
@@ -343,7 +343,7 @@ def test_a_profile_item_describes_the_values_it_takes_from_its_dataclass() -> No
 
 
 def _apply(item: Any, values: dict, harness: str = "") -> Any:
-    return item.apply({"harness": harness, "values": values})
+    return item.apply({"harness": harness, "values": values}, None)
 
 
 def test_an_env_item_turns_text_members_and_name_value_lines_into_variables() -> None:
@@ -359,7 +359,7 @@ def test_an_env_item_turns_text_members_and_name_value_lines_into_variables() ->
     with pytest.raises(BadValue, match="NAME=value"):
         _apply(Region(), {"hosts": ["A"]})
     with pytest.raises(BadValue):
-        Region().apply({"harness": "", "values": "[1]"})
+        Region().apply({"harness": "", "values": "[1]"}, None)
 
 
 def test_a_setting_item_sets_one_of_the_sessions_own_settings_when_its_member_is_text() -> None:
@@ -466,7 +466,7 @@ class _Fetch:
 
 
 def _read(source: Any, fields: dict, spawner: _Spawner) -> str:
-    return source.read({"kind": "overlays", "label": "x", "fields": json.dumps(fields)}, spawner, _Fetch())
+    return source.read({"kind": "overlays", "label": "x", "fields": json.dumps(fields)}, spawner, _Fetch(), None)
 
 
 class Command(sdk.CommandCatalogSource):
@@ -531,7 +531,7 @@ def test_a_settings_section_and_a_panel_tab_describe_themselves_from_their_class
 
     described = Region().describe()
     assert described["id"] == "region" and described["under"] == "network" and described["stored"] == "provider"
-    assert described["schema"]["required"] == ["name"] and Region().read() == {}
+    assert described["schema"]["required"] == ["name"] and Region().read(None) == {}
     assert provide.library("sections", "1", providers=[Region]).kinds == ("settings_section",)
 
     class Builds(sdk.LogPanelTab):
@@ -542,15 +542,15 @@ def test_a_settings_section_and_a_panel_tab_describe_themselves_from_their_class
             return ["one", "two", "three"]
 
     assert Builds().describe() == {"id": "builds", "title": "Builds", "shows": "log"}
-    assert Builds().tail({"lines": 2}) == "two\nthree\n" and Builds().tail({"lines": 0}) == ""
-    assert Builds().tail({"lines": 10}) == "one\ntwo\nthree\n"
+    assert Builds().tail({"lines": 2}, None) == "two\nthree\n" and Builds().tail({"lines": 0}, None) == ""
+    assert Builds().tail({"lines": 10}, None) == "one\ntwo\nthree\n"
 
     class Shell(sdk.TerminalPanelTab):
         tab = "dev"
         title = "Dev shell"
         shell = "git-bash"
 
-    assert Shell().describe()["shows"] == "terminal" and Shell().tail({"lines": 5}) == ""
+    assert Shell().describe()["shows"] == "terminal" and Shell().tail({"lines": 5}, None) == ""
     assert provide.library("tabs", "1", providers=[Builds, Shell]).kinds == ("panel_tab",)
 
 
@@ -568,7 +568,7 @@ def test_a_panel_tab_can_show_a_page_at_an_address() -> None:
         "shows": "page",
         "url": "http://127.0.0.1:4100/docs",
     }
-    assert Docs().tail({"lines": 5}) == ""
+    assert Docs().tail({"lines": 5}, None) == ""
 
     class Plain(sdk.PanelTab):
         tab = "plain"
@@ -590,18 +590,18 @@ def test_a_telemetry_exporter_takes_all_three_groups_unless_it_names_the_ones_it
     class Everything(sdk.TelemetryExporter):
         title = "Everything"
 
-        def export(self, batch: Any) -> None:
+        def export(self, batch: Any, reach: Any) -> None:
             return None
 
     assert Everything().describe() == {"title": "Everything", "signals": ["spans", "metrics", "logs"]}
-    assert Everything().flush() is None
+    assert Everything().flush(None) is None
 
     class Lines(sdk.TelemetryExporter):
         title = "A line a batch"
         help = "Writes one line for each batch."
         signals = ["logs"]
 
-        def export(self, batch: Any) -> None:
+        def export(self, batch: Any, reach: Any) -> None:
             return None
 
     assert Lines().describe() == {"title": "A line a batch", "help": "Writes one line for each batch.", "signals": ["logs"]}
@@ -618,7 +618,7 @@ def test_a_catalog_source_is_the_provider_of_the_id_it_is_described_under() -> N
         source = "team"
         title = "Team"
 
-        def read(self, request: Any, spawner: Any, fetch: Any) -> str:
+        def read(self, request: Any, spawner: Any, fetch: Any, reach: Any) -> str:
             return ""
 
     assert Team.__guatiao_provider__.id == "team"
@@ -659,7 +659,7 @@ class QuillUsage(sdk.UsageReader):
     settle_ms = 100
     retries_ms = [2000, 4000]
 
-    def open(self, members):  # type: ignore[no-untyped-def]
+    def open(self, members, reach):  # type: ignore[no-untyped-def]
         return Quota(members)
 
 
@@ -678,7 +678,7 @@ def test_a_usage_reader_answers_its_description_from_its_class_attributes() -> N
 
 
 def test_a_reading_asks_the_host_for_the_agents_processes_and_answers_buckets_as_plain_data() -> None:
-    answer = QuillUsage().open(Members()).read(10, False)
+    answer = QuillUsage().open(Members(), None).read(10, False)
     assert answer == {
         "buckets": [
             {
@@ -807,7 +807,7 @@ def test_account_provider_and_model_gateway_describe_and_answer_defaults() -> No
         vendor = "demo"
         table = "demo"
 
-        def open(self, request: Any, spawner: Any) -> sdk.GatewayLease:
+        def open(self, request: Any, spawner: Any, reach: Any) -> sdk.GatewayLease:
             sdk.release(spawner)
             assert sdk.request_of(request)["account"] == "acc-1"
             return LocalLease()
@@ -820,7 +820,7 @@ def test_account_provider_and_model_gateway_describe_and_answer_defaults() -> No
 
     gateway = LocalGateway()
     assert gateway.describe() == {"kind": "demo-key", "vendor": "demo", "table": "demo"}
-    lease = gateway.open({"account": "acc-1"}, DummyHandle("gw-s"))
+    lease = gateway.open({"account": "acc-1"}, DummyHandle("gw-s"), None)
     assert lease.address() == "http://127.0.0.1:4100"
     assert lease.bearer() == "session-bearer"
     assert lease.models()["known"] is False
@@ -842,11 +842,11 @@ def test_a_source_lets_go_of_the_fetch_it_was_handed_whether_or_not_it_answers()
 
     spawner, fetch = _Spawner(files={"/here/catalog.toml": b"x = 1\n"}), _Fetch()
     request = {"kind": "overlays", "label": "x", "fields": json.dumps({"source": "/here/catalog.toml"})}
-    assert Read().read(request, spawner, fetch) == "x = 1\n"
+    assert Read().read(request, spawner, fetch, None) == "x = 1\n"
     assert spawner.destroyed and fetch.destroyed
     refused = _Fetch()
     with pytest.raises(BadValue):
-        Read().read({"kind": "overlays", "label": "x", "fields": json.dumps({})}, _Spawner(), refused)
+        Read().read({"kind": "overlays", "label": "x", "fields": json.dumps({})}, _Spawner(), refused, None)
     assert refused.destroyed
 
 
@@ -857,7 +857,7 @@ def test_a_source_describes_the_places_it_fetches_from_and_the_keys_it_verifies_
         endpoints = ["https://huggingface.co/"]
         keys = ["AB12"]
 
-        def read(self, request: Any, spawner: Any, fetch: Any) -> str:
+        def read(self, request: Any, spawner: Any, fetch: Any, reach: Any) -> str:
             return ""
 
     described = Hub().describe()
@@ -871,7 +871,7 @@ def test_a_notifier_describes_itself_and_a_slot_left_in_place_is_refused() -> No
         events = ["finished", "failed"]
         values = RegionValues
 
-        def send(self, request: Any) -> Any:
+        def send(self, request: Any, reach: Any) -> Any:
             notice = sdk.notice_of(request)
             return sdk.delivery(notice["id"])
 
@@ -880,8 +880,8 @@ def test_a_notifier_describes_itself_and_a_slot_left_in_place_is_refused() -> No
     assert described["replies"] is False and described["schema"]["required"] == ["name"]
     request = {"settings": '{"name": "x"}', "notice": {"id": "n1", "event": "finished", "title": "T", "body": "B"}}
     assert sdk.settings_of(request) == {"name": "x"}
-    assert Webhook().send(request) == {"id": "n1", "replies": False}
-    assert Webhook().reply(request) is None and Webhook().withdraw(request) is None
+    assert Webhook().send(request, None) == {"id": "n1", "replies": False}
+    assert Webhook().reply(request, None) is None and Webhook().withdraw(request, None) is None
     assert provide.library("notifiers", "1", providers=[Webhook]).kinds == ("notifier",)
 
     with pytest.raises(TypeError, match="send"):
@@ -915,13 +915,13 @@ class Scheme(sdk.ContentSource):
     title = "Team files"
     schemes = [sdk.scheme("team", "Team files", "team://name/path", lists=True)]
 
-    def open(self, request: Any) -> Any:
+    def open(self, request: Any, reach: Any) -> Any:
         uri = sdk.request_of(request)["target"]["uri"]
         if uri.endswith("/missing"):
             return sdk.refused("not_found", "team: no such file")
         return sdk.opened_inline(sdk.stat_file(), uri.encode())
 
-    def stat(self, target: Any) -> Any:
+    def stat(self, target: Any, reach: Any) -> Any:
         return sdk.stat_found(sdk.stat_file(size=3))
 
 
@@ -931,7 +931,7 @@ class Listing(sdk.CatalogGenerator):
     types = ["skills"]
     grammar = "team://name"
 
-    def generate(self, request: Any, spawner: Any, host: Any) -> str:
+    def generate(self, request: Any, spawner: Any, host: Any, reach: Any) -> str:
         try:
             source = sdk.request_of(request)["source"]
             return host.open_text(host.child(source, "list.json"), 1024)
@@ -946,17 +946,17 @@ def test_a_content_source_is_described_by_its_schemes_and_answers_with_data_or_a
     assert described["schemes"] == [
         {"name": "team", "title": "Team files", "grammar": "team://name/path", "lists": True, "resolves": False, "ranges": False}
     ]
-    opened = Scheme().open({"target": {"uri": "team://core/a"}})
+    opened = Scheme().open({"target": {"uri": "team://core/a"}}, None)
     assert opened["opened"]["delivery"] == {"inline": b"team://core/a"}
     assert opened["opened"]["stat"]["size"] == len(b"team://core/a")
-    assert Scheme().open({"target": {"uri": "team://core/missing"}}) == {
+    assert Scheme().open({"target": {"uri": "team://core/missing"}}, None) == {
         "refusal": {"kind": "not_found", "why": "team: no such file"}
     }
-    assert Scheme().stat({"uri": "team://x"}) == {"stat": {"kind": "file", "size": 3, "immutable": False, "digests": []}}
+    assert Scheme().stat({"uri": "team://x"}, None) == {"stat": {"kind": "file", "size": 3, "immutable": False, "digests": []}}
     with pytest.raises(Unsupported):
-        Scheme().list({"target": {"uri": "team://x"}})
+        Scheme().list({"target": {"uri": "team://x"}}, None)
     with pytest.raises(Unsupported):
-        Scheme().resolve({"uri": "team://x"})
+        Scheme().resolve({"uri": "team://x"}, None)
     assert Scheme.__guatiao_provider__.id == "files_of_team"
     assert provide.library("content", "1", providers=[Scheme, Listing]).kinds == ("content_source", "catalog_generator")
 
@@ -965,14 +965,14 @@ def test_a_catalog_generator_reads_through_the_host_and_lets_go_of_what_it_was_h
     host = _Host({"team://core/list.json": '{"skills": []}'})
     spawner = _Spawner(None)
     request = {"kind": "skills", "label": "x", "source": "team://core", "fields": "{}"}
-    assert Listing().generate(request, spawner, host) == '{"skills": []}'
+    assert Listing().generate(request, spawner, host, None) == '{"skills": []}'
     assert host.destroyed and spawner.destroyed
     description = Listing().describe()
     assert description["id"] == "team_listing" and description["types"] == ["skills"]
     assert description["source"] == "required" and description["grammar"] == "team://name"
     assert "schema" not in description
     with pytest.raises(NotFound):
-        Listing().generate({**request, "source": "team://other"}, _Spawner(None), _Host({}))
+        Listing().generate({**request, "source": "team://other"}, _Spawner(None), _Host({}), None)
     assert Listing.__guatiao_provider__.id == "team_listing"
 
 
@@ -982,7 +982,7 @@ def test_a_generator_that_reads_no_source_says_so() -> None:
         title = "Runs"
         reads = "absent"
 
-        def generate(self, request: Any, spawner: Any, host: Any) -> str:
+        def generate(self, request: Any, spawner: Any, host: Any, reach: Any) -> str:
             return ""
 
     assert Runs().describe()["source"] == "absent"
@@ -1010,7 +1010,7 @@ def test_a_file_viewer_describes_itself_and_answers_from_the_file_the_host_read(
         "opens_sections": False,
     }
     asked = {"name": "a.stamp", "size": 6, "data": base64.b64encode("h\u00e9llo".encode()).decode(), "truncated": False}
-    assert _json.loads(Stamp().render(asked))[0]["createSurface"]["components"][0]["text"] == "a.stamp: h\u00e9llo"
+    assert _json.loads(Stamp().render(asked, None))[0]["createSurface"]["components"][0]["text"] == "a.stamp: h\u00e9llo"
 
     class Page(sdk.PageViewer):
         viewer = "page"
@@ -1022,7 +1022,7 @@ def test_a_file_viewer_describes_itself_and_answers_from_the_file_the_host_read(
             return f"<p>{file.size}</p>"
 
     assert Page().describe()["shows"] == "page" and Page().describe()["priority"] == 3
-    assert Page().render(asked) == "<p>6</p>"
+    assert Page().render(asked, None) == "<p>6</p>"
     assert provide.library("viewers", "1", providers=[Stamp, Page]).kinds == ("file_viewer",)
 
 
@@ -1032,38 +1032,38 @@ def test_a_secret_provider_is_unlocked_unless_it_says_otherwise_and_a_lockable_o
     class Plain(sdk.SecretProvider):
         title = "Plain"
 
-        def get(self, request, spawner):  # type: ignore[no-untyped-def]
+        def get(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             return sdk.Held().to_data()
 
-    assert Plain().lock(None) == {"state": "unlocked", "takes_secret": False}
+    assert Plain().lock(None, None) == {"state": "unlocked", "takes_secret": False}
     with pytest.raises(Unsupported):
-        Plain().unlock({"secret": "s"}, None)
+        Plain().unlock({"secret": "s"}, None, None)
 
     opened = []
 
     class Safe(sdk.SecretProvider):
         title = "Safe"
 
-        def get(self, request, spawner):  # type: ignore[no-untyped-def]
+        def get(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             return sdk.Held().to_data()
 
-        def lock(self, spawner):  # type: ignore[no-untyped-def]
+        def lock(self, spawner, reach):  # type: ignore[no-untyped-def]
             if opened:
                 return sdk.Lock().to_data()
             return sdk.Lock("locked", "the safe is shut", takes_secret=True).to_data()
 
-        def unlock(self, request, spawner):  # type: ignore[no-untyped-def]
+        def unlock(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             if sdk.secret_of(request) != "open sesame":
                 raise BadValue("that is not the combination")
             opened.append(True)
 
     safe = Safe()
-    assert safe.lock(None)["state"] == "locked"
+    assert safe.lock(None, None)["state"] == "locked"
     with pytest.raises(BadValue):
-        safe.unlock({"secret": "wrong"}, None)
-    assert safe.lock(None)["state"] == "locked"
-    safe.unlock({"secret": "open sesame"}, None)
-    assert safe.lock(None)["state"] == "unlocked"
+        safe.unlock({"secret": "wrong"}, None, None)
+    assert safe.lock(None, None)["state"] == "locked"
+    safe.unlock({"secret": "open sesame"}, None, None)
+    assert safe.lock(None, None)["state"] == "unlocked"
     assert sdk.secret_of({}) is None
     for bad in ({"secret": 1}, {"secret": "s", "extra": 1}):
         with pytest.raises(BadValue):

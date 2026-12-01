@@ -6,6 +6,7 @@
     reason = "files and locks are std's"
 )]
 
+use canoa::reach::HostReach;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::mail_backend::MailError;
@@ -74,14 +75,19 @@ impl SessionService for MailService {
         Ok(info)
     }
 
-    fn offered(&self, context: Context) -> Result<bool, ProviderError> {
+    fn offered(&self, context: Context, _reach: &dyn HostReach) -> Result<bool, ProviderError> {
         let Ok(host) = host_of(&context) else {
             return Ok(false);
         };
         Ok(config_of(&*host).is_ok_and(|config| config.offers_tools()))
     }
 
-    fn call(&self, context: Context, call: ToolCall) -> Result<Outcome, ProviderError> {
+    fn call(
+        &self,
+        context: Context,
+        call: ToolCall,
+        _reach: &dyn HostReach,
+    ) -> Result<Outcome, ProviderError> {
         let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         Ok(match self.boxes(&context) {
             Ok(boxes) => MailTools::new(boxes).call(&call.tool, &args),
@@ -89,14 +95,24 @@ impl SessionService for MailService {
         })
     }
 
-    fn resume(&self, context: Context, resume: Resume) -> Result<Outcome, ProviderError> {
+    fn resume(
+        &self,
+        context: Context,
+        resume: Resume,
+        _reach: &dyn HostReach,
+    ) -> Result<Outcome, ProviderError> {
         Ok(match self.boxes(&context) {
             Ok(boxes) => MailTools::new(boxes).resume(&resume.tool, &resume.state, resume.answer),
             Err(why) => failed_call(&why),
         })
     }
 
-    fn control(&self, context: Context, call: ControlCall) -> Result<ControlReply, ProviderError> {
+    fn control(
+        &self,
+        context: Context,
+        call: ControlCall,
+        _reach: &dyn HostReach,
+    ) -> Result<ControlReply, ProviderError> {
         let params: Value = if call.params.trim().is_empty() {
             Value::Null
         } else {
@@ -329,11 +345,11 @@ impl SettingsSection for MailSection {
         Ok(info)
     }
 
-    fn read(&self) -> Result<GuatiaoValue, ProviderError> {
+    fn read(&self, _reach: &dyn HostReach) -> Result<GuatiaoValue, ProviderError> {
         Ok(GuatiaoValue::from(GuatiaoMap::new()))
     }
 
-    fn write(&self, _values: GuatiaoValue) -> Result<(), ProviderError> {
+    fn write(&self, _values: GuatiaoValue, _reach: &dyn HostReach) -> Result<(), ProviderError> {
         Ok(())
     }
 }

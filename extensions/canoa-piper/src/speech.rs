@@ -14,6 +14,7 @@
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
+use canoa::reach::HostReach;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
@@ -271,6 +272,7 @@ impl SpeechOutput for PiperSpeech {
         query: VoiceQuery,
         _spawner: Object<dyn ProcessSpawner>,
         _fetch: Object<dyn SourceFetch>,
+        _reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError> {
         let mut voices = Vec::new();
         for (voice, model) in self.installed()? {
@@ -296,6 +298,7 @@ impl SpeechOutput for PiperSpeech {
         &self,
         request: SayRequest,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn SpeechUtterance>, ProviderError> {
         let text = checked_text(&request, None)?;
         let installed = self.installed()?;

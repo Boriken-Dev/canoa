@@ -70,7 +70,7 @@ fn open(
     let mut request = OpenRequest::new(AudioFormat::new(PCM_S16LE, 16_000));
     request.hints = hints;
     provider
-        .open(request, spawner())
+        .open(request, spawner(), &canoa::reach::NoReach)
         .ok()
         .expect("a recording opens")
 }
@@ -138,7 +138,10 @@ fn a_language_a_vocabulary_and_another_rate_are_taken_and_a_missing_model_is_sai
         .collect();
     let mut request = OpenRequest::new(AudioFormat::new(PCM_S16LE, 8_000));
     request.hints = Hints::default();
-    let session = provider.open(request, spawner()).ok().expect("opens");
+    let session = provider
+        .open(request, spawner(), &canoa::reach::NoReach)
+        .ok()
+        .expect("opens");
     session.push(&slow).expect("audio");
     session.finish().expect("an answer");
     let missing = WhisperSpeech::from(WhisperSettings::new("small", dir.to_string_lossy()));
@@ -146,6 +149,7 @@ fn a_language_a_vocabulary_and_another_rate_are_taken_and_a_missing_model_is_sai
         .open(
             OpenRequest::new(AudioFormat::new(PCM_S16LE, 16_000)),
             spawner(),
+            &canoa::reach::NoReach,
         )
         .err()
         .expect("refused");

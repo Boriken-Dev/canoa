@@ -5,6 +5,7 @@
     reason = "network and process timeouts use std::time::Duration"
 )]
 
+use canoa::reach::HostReach;
 use core::time::Duration;
 use std::sync::Arc;
 
@@ -258,7 +259,11 @@ impl MailBackend for EwsBackend {
         info.taking::<EwsFields>()
     }
 
-    fn validate(&self, request: ValidateRequest) -> Result<PreparedAccount, ProviderError> {
+    fn validate(
+        &self,
+        request: ValidateRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<PreparedAccount, ProviderError> {
         let map = parse_map(&request.settings)?;
         let ParsedEws {
             server,
@@ -333,7 +338,11 @@ impl MailBackend for EwsBackend {
         Ok(prepared)
     }
 
-    fn open(&self, request: OpenMailbox) -> Result<Object<dyn Mailbox>, ProviderError> {
+    fn open(
+        &self,
+        request: OpenMailbox,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn Mailbox>, ProviderError> {
         let map = parse_map(&request.settings)?;
         let ParsedEws {
             server,
@@ -435,7 +444,11 @@ impl MailBackend for GraphBackend {
         info.taking::<GraphFields>()
     }
 
-    fn validate(&self, request: ValidateRequest) -> Result<PreparedAccount, ProviderError> {
+    fn validate(
+        &self,
+        request: ValidateRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<PreparedAccount, ProviderError> {
         let map = parse_map(&request.settings)?;
         if let Some(key) = map.keys().find(|k| *k == "autodiscover") {
             return Err(MailError::Bad(format!("graph uses {key} (not autodiscover)")).into());
@@ -461,7 +474,11 @@ impl MailBackend for GraphBackend {
         Ok(prepared)
     }
 
-    fn open(&self, request: OpenMailbox) -> Result<Object<dyn Mailbox>, ProviderError> {
+    fn open(
+        &self,
+        request: OpenMailbox,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn Mailbox>, ProviderError> {
         let map = parse_map(&request.settings)?;
         let ParsedGraph {
             client_id,
@@ -529,7 +546,11 @@ impl MailBackend for OutlookBackend {
         info.taking::<OutlookFields>()
     }
 
-    fn validate(&self, request: ValidateRequest) -> Result<PreparedAccount, ProviderError> {
+    fn validate(
+        &self,
+        request: ValidateRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<PreparedAccount, ProviderError> {
         let map = parse_map(&request.settings)?;
         let (profile, _command) = Self::parse_fields(&map)?;
         if request.has_secret {
@@ -547,7 +568,11 @@ impl MailBackend for OutlookBackend {
         Ok(prepared)
     }
 
-    fn open(&self, request: OpenMailbox) -> Result<Object<dyn Mailbox>, ProviderError> {
+    fn open(
+        &self,
+        request: OpenMailbox,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn Mailbox>, ProviderError> {
         let map = parse_map(&request.settings)?;
         let (profile, command) = Self::parse_fields(&map)?;
         let outlook = Outlook::powershell(
@@ -604,7 +629,7 @@ mod provider_tests {
             .validate(ValidateRequest::new(
                 json!({"server": "https://mail.example.com/EWS/Exchange.asmx", "email": "ana@example.com", "user": "EXAMPLE\\ana"}).to_string(),
                 true,
-            ))
+            ), &canoa::reach::NoReach)
             .expect("ews basic ok");
         assert!(ok_ews.needs_secret);
         assert_eq!(
@@ -613,10 +638,13 @@ mod provider_tests {
         );
 
         let win_ews = EwsBackend
-            .validate(ValidateRequest::new(
-                json!({"server": "https://mail.example.com/EWS/Exchange.asmx"}).to_string(),
-                false,
-            ))
+            .validate(
+                ValidateRequest::new(
+                    json!({"server": "https://mail.example.com/EWS/Exchange.asmx"}).to_string(),
+                    false,
+                ),
+                &canoa::reach::NoReach,
+            )
             .expect("ews windows ok");
         assert!(!win_ews.needs_secret);
         assert_eq!(
@@ -629,16 +657,16 @@ mod provider_tests {
                 json!({"client_id": "cid", "tenant": "example.com", "email": "ana@example.com"})
                     .to_string(),
                 false,
-            ))
+            ), &canoa::reach::NoReach)
             .expect("graph ok");
         assert!(!ok_graph.needs_secret);
         assert_eq!(ok_graph.state.as_deref(), Some("signed in by Microsoft"));
 
         let ok_outlook = OutlookBackend
-            .validate(ValidateRequest::new(
-                json!({"profile": "Work"}).to_string(),
-                false,
-            ))
+            .validate(
+                ValidateRequest::new(json!({"profile": "Work"}).to_string(), false),
+                &canoa::reach::NoReach,
+            )
             .expect("outlook ok");
         assert!(!ok_outlook.needs_secret);
         assert_eq!(ok_outlook.state.as_deref(), Some("signed in by Outlook"));
@@ -713,7 +741,10 @@ mod provider_tests {
             ),
         ] {
             let err = backend
-                .validate(ValidateRequest::new(settings.to_string(), has_secret))
+                .validate(
+                    ValidateRequest::new(settings.to_string(), has_secret),
+                    &canoa::reach::NoReach,
+                )
                 .expect_err("should fail");
             assert!(
                 err.message.to_string().contains(expected),

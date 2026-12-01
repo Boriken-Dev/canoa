@@ -6,7 +6,7 @@ class Team(ContentSource):
     title = "A team's files"
     schemes = [scheme("team", "The team's files", "team://name/path")]
 
-    def open(self, request):
+    def open(self, request, reach):
         uri = fields_of(request)["target"]["uri"]
         return opened_inline(stat_file(), read_somehow(uri))
 
@@ -16,7 +16,7 @@ class TeamSkills(CatalogGenerator):
     title = "A team's skills"
     types = ["skills"]
 
-    def generate(self, request, spawner, host):
+    def generate(self, request, spawner, host, reach):
         try:
             return host.open_text(host.child(request_of(request)["source"], "skills.json"), 1 << 20)
         finally:
@@ -43,7 +43,7 @@ from typing import Any, ClassVar, Dict, Optional, Sequence
 from guatiao import Ref, provide
 from guatiao._typed_schema import schema_for
 from guatiao.errors import BadValue, Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._model import present
@@ -152,16 +152,16 @@ class ContentSource(WithForm, provide.Provider, kinds.ContentSource, abstract=Tr
     def describe(self) -> ValueAnswer:
         return self.info()
 
-    def stat(self, target: Ref) -> ValueAnswer:
+    def stat(self, target: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("stat is not implemented")
 
-    def list(self, request: Ref) -> ValueAnswer:
+    def list(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("list is not implemented")
 
-    def open(self, request: Ref) -> ValueAnswer:
+    def open(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("open is not implemented")
 
-    def resolve(self, target: Ref) -> ValueAnswer:
+    def resolve(self, target: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("resolve is not implemented")
 
 
@@ -215,7 +215,7 @@ class CatalogGenerator(WithForm, provide.Provider, kinds.CatalogGenerator, abstr
         return self.info()
 
     @abstract
-    def generate(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], host: Taken[kinds.ContentHost]) -> str:
+    def generate(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], host: Taken[kinds.ContentHost], reach: Lent[kinds.HostReach]) -> str:
         """The catalog's text."""
         raise Unsupported("generate is not implemented")
 

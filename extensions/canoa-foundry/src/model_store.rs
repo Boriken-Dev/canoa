@@ -9,6 +9,7 @@
     reason = "files, paths and the clock are std's"
 )]
 
+use canoa::reach::HostReach;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -446,6 +447,7 @@ impl ModelStore for FoundryModels {
         &self,
         query: ModelQuery,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelList, ProviderError> {
         let Some(program) = query.program else {
             let mut list = ModelList::default();
@@ -501,6 +503,7 @@ impl ModelStore for FoundryModels {
         &self,
         request: ModelAct,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelActed, ProviderError> {
         let action = ModelAction::parse(&request.action)
             .ok_or_else(|| bad("action is download, load or unload"))?;
@@ -538,6 +541,7 @@ impl ModelStore for FoundryModels {
         &self,
         request: ModelKeep,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError> {
         drop(spawner);
         if !models::valid_model(&request.model) {
@@ -573,6 +577,7 @@ impl ModelStore for FoundryModels {
         &self,
         query: ServiceQuery,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ServiceReport, ProviderError> {
         drop(spawner);
         let mut report = ServiceReport::default();

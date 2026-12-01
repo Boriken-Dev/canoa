@@ -185,13 +185,13 @@ pub(crate) fn add(
 
     // Validate with actual secret availability first; if it fails when no secret is present yet, probe whether supplying a secret satisfies it.
     let settings_json = Value::Object(clean_settings.clone()).to_string();
-    let prepared = match backend.validate(ValidateRequest::new(
-        settings_json.clone(),
-        actual_has_secret,
-    )) {
+    let prepared = match backend.validate(
+        ValidateRequest::new(settings_json.clone(), actual_has_secret),
+        host,
+    ) {
         Ok(prepared) => prepared,
         Err(first_err) if !actual_has_secret => {
-            match backend.validate(ValidateRequest::new(settings_json.clone(), true)) {
+            match backend.validate(ValidateRequest::new(settings_json.clone(), true), host) {
                 Ok(prepared) if prepared.needs_secret => prepared,
                 _ => return Err(Failed::run(first_err.to_string())),
             }
@@ -229,7 +229,7 @@ pub(crate) fn add(
             return Err(Failed::usage("a user name needs a password"));
         };
         backend
-            .validate(ValidateRequest::new(settings_json, true))
+            .validate(ValidateRequest::new(settings_json, true), host)
             .map_err(|error| Failed::run(error.to_string()))?;
         let id = provisional_id.expect("id generated above");
         let saved = host.put_secret(&id, &secret_key, &secret);
@@ -239,10 +239,13 @@ pub(crate) fn add(
         Some(id)
     } else {
         backend
-            .validate(ValidateRequest::new(
-                settings_json,
-                inline_secret.is_some() || new.id.is_some() || has_env,
-            ))
+            .validate(
+                ValidateRequest::new(
+                    settings_json,
+                    inline_secret.is_some() || new.id.is_some() || has_env,
+                ),
+                host,
+            )
             .map_err(|error| Failed::run(error.to_string()))?;
         provisional_id
     };
@@ -335,7 +338,8 @@ pub(crate) fn state_of(
     let has_secret = account.id.is_some() || account.password_env.is_some();
     if let Some(entry) = entry {
         let settings_json = Value::Object(account.settings.clone()).to_string();
-        if let Ok(prepared) = entry.validate(ValidateRequest::new(settings_json, has_secret)) {
+        if let Ok(prepared) = entry.validate(ValidateRequest::new(settings_json, has_secret), host)
+        {
             if let Some(state) = prepared.state {
                 return state;
             }
@@ -410,10 +414,13 @@ pub(crate) fn rows(
             let has_secret = account.id.is_some() || account.password_env.is_some();
             let details = entry
                 .and_then(|e| {
-                    e.validate(ValidateRequest::new(
-                        Value::Object(account.settings.clone()).to_string(),
-                        has_secret,
-                    ))
+                    e.validate(
+                        ValidateRequest::new(
+                            Value::Object(account.settings.clone()).to_string(),
+                            has_secret,
+                        ),
+                        host,
+                    )
                     .ok()
                 })
                 .map(|p| p.details)

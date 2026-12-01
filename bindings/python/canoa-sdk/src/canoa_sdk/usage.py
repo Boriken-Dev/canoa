@@ -5,7 +5,7 @@ class QuillUsage(UsageReader):
     reader = "quill"
     bucket_prefix = "quill:"
 
-    def open(self, members):
+    def open(self, members, reach):
         return QuillReading(members)
 
 
@@ -30,7 +30,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence
 
 from guatiao import provide
 from guatiao.errors import Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._model import Model, data_of
@@ -168,7 +168,7 @@ class UsageReader(WithForm, provide.Provider, kinds.UsageReader, abstract=True):
         return self.info().to_data()
 
     @abstract
-    def open(self, members: Taken[kinds.ProcessMembers]) -> kinds.UsageReading:
+    def open(self, members: Taken[kinds.ProcessMembers], reach: Lent[kinds.HostReach]) -> kinds.UsageReading:
         """A reading of one agent's figures, for the connection or entry the host opens it for. `members` is the host's, and
         the reading keeps it."""
         raise Unsupported("open is not implemented")

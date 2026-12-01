@@ -110,12 +110,20 @@ impl BackendEntry {
         body(instance).map_err(MailError::from)
     }
 
-    pub(crate) fn validate(&self, request: ValidateRequest) -> Result<PreparedAccount, MailError> {
-        self.with(|backend| backend.validate(request))
+    pub(crate) fn validate(
+        &self,
+        request: ValidateRequest,
+        host: &dyn ServiceHost,
+    ) -> Result<PreparedAccount, MailError> {
+        self.with(|backend| backend.validate(request, &*host.reach()))
     }
 
-    pub(crate) fn open(&self, request: OpenMailbox) -> Result<Arc<dyn Mailbox>, MailError> {
-        let opened = self.with(|backend| backend.open(request))?;
+    pub(crate) fn open(
+        &self,
+        request: OpenMailbox,
+        host: &dyn ServiceHost,
+    ) -> Result<Arc<dyn Mailbox>, MailError> {
+        let opened = self.with(|backend| backend.open(request, &*host.reach()))?;
         Ok(Arc::new(ObjectMailbox(opened)))
     }
 }
@@ -203,6 +211,7 @@ impl BackendCatalog {
         &self,
         account: &MailAccount,
         has_secret: bool,
+        host: &dyn ServiceHost,
     ) -> Result<(&BackendEntry, PreparedAccount), MailError> {
         let entry = self.get(&account.backend).ok_or_else(|| {
             MailError::Bad(format!(
@@ -211,7 +220,7 @@ impl BackendCatalog {
             ))
         })?;
         let settings = Value::Object(account.settings.clone()).to_string();
-        let prepared = entry.validate(ValidateRequest::new(settings, has_secret))?;
+        let prepared = entry.validate(ValidateRequest::new(settings, has_secret), host)?;
         if !prepared.needs_secret && (account.id.is_some() || account.password_env.is_some()) {
             let why = prepared
                 .state
@@ -389,7 +398,7 @@ pub(crate) fn open_account(
     host: &dyn ServiceHost,
 ) -> Result<Arc<dyn Mailbox>, MailError> {
     let has_secret = account.id.is_some() || account.password_env.is_some();
-    let (entry, prepared) = catalog.validate_account(account, has_secret)?;
+    let (entry, prepared) = catalog.validate_account(account, has_secret, host)?;
     let secret = if prepared.needs_secret {
         let key = BackendCatalog::secret_field(&entry.info);
         let raw = secret_of(account, &key, host)?;
@@ -398,7 +407,10 @@ pub(crate) fn open_account(
         None
     };
     let settings = Value::Object(account.settings.clone()).to_string();
-    entry.open(OpenMailbox::new(settings, secret, account.timeout_secs))
+    entry.open(
+        OpenMailbox::new(settings, secret, account.timeout_secs),
+        host,
+    )
 }
 
 pub(crate) fn secret_of(

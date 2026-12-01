@@ -5,7 +5,7 @@ class LocalModels(ModelGateway):
     kind = "local-models"
     vendor = "local"
 
-    def open(self, request, spawner):
+    def open(self, request, spawner, reach):
         spawner.destroy()
         return LocalLease()
 ```
@@ -23,7 +23,7 @@ from typing import Any, ClassVar, Dict, Optional
 
 from guatiao import Ref, provide
 from guatiao.errors import Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._model import Model
@@ -82,6 +82,6 @@ class ModelGateway(WithForm, provide.Provider, kinds.ModelGateway, abstract=True
         return self.info().to_data()
 
     @abstract
-    def open(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> kinds.GatewayLease:
+    def open(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> kinds.GatewayLease:
         """Opens a session lease on the gateway of `request.account`. `spawner` is the host's and the gateway destroys it."""
         raise Unsupported("open is not implemented")

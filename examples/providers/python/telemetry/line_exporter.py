@@ -26,7 +26,7 @@ class LineExporter(TelemetryExporter):
     def __init__(self, path: str) -> None:
         self.path = path
 
-    def export(self, batch: Ref) -> None:
+    def export(self, batch: Ref, reach: Any) -> None:
         body: Any = batch.to_python() if hasattr(batch, "to_python") else batch
         counts = {group: len(body.get(group) or []) for group in ("spans", "metrics", "logs")}
         with open(self.path, "a", encoding="utf-8", newline="") as file:

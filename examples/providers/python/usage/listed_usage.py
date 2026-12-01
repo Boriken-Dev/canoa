@@ -59,5 +59,5 @@ class ListedUsage(UsageReader):
     settle_ms = 100
     cache_ms = 100
 
-    def open(self, members: Any) -> Listed:
+    def open(self, members: Any, reach: Any) -> Listed:
         return Listed(members)

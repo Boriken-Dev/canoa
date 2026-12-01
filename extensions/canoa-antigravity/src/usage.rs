@@ -7,6 +7,7 @@
 
 use alloc::string::ToString;
 use alloc::vec::Vec;
+use canoa::reach::HostReach;
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -66,6 +67,7 @@ impl UsageReader for AgyUsage {
     fn open(
         &self,
         members: Object<dyn ProcessMembers>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn UsageReading>, ProviderError> {
         Ok(Quota::new(members, self.settings.clone()).into_object())
     }
@@ -359,7 +361,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("canoa-agy-groups-{}", std::process::id()));
         let google = Google::start();
         let reading = signed_in(&home, &google)
-            .open(Alone.into_object())
+            .open(Alone.into_object(), &canoa::reach::NoReach)
             .expect("a reading opens");
         reading
             .opened(
@@ -440,7 +442,7 @@ mod tests {
         );
         // No `opened`: no session has listed a model.
         let reading = signed_in(&home, &google)
-            .open(Alone.into_object())
+            .open(Alone.into_object(), &canoa::reach::NoReach)
             .expect("a reading opens");
 
         let read = reading.read(0, false).expect("answered");
@@ -525,7 +527,7 @@ mod tests {
     fn a_result_that_is_not_json_is_refused() {
         let home = std::env::temp_dir().join(format!("canoa-agy-json-{}", std::process::id()));
         let reading = isolated(&home)
-            .open(Alone.into_object())
+            .open(Alone.into_object(), &canoa::reach::NoReach)
             .expect("a reading opens");
         assert!(reading.opened("not json").is_err());
         assert!(reading.opened("{}").is_ok());
@@ -535,7 +537,7 @@ mod tests {
     fn a_process_with_no_port_is_read_again_later() {
         let home = std::env::temp_dir().join(format!("canoa-agy-port-{}", std::process::id()));
         let reading = isolated(&home)
-            .open(Alone.into_object())
+            .open(Alone.into_object(), &canoa::reach::NoReach)
             .expect("a reading opens");
         // No process has this id, so nothing of it listens.
         let read = reading.read(u32::MAX - 1, false).expect("answered");
@@ -549,7 +551,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("canoa-agy-none-{}", std::process::id()));
         std::fs::create_dir_all(home.join(".gemini")).expect("a home");
         let reading = isolated(&home)
-            .open(Alone.into_object())
+            .open(Alone.into_object(), &canoa::reach::NoReach)
             .expect("a reading opens");
         let read = reading.read(0, false).expect("answered");
         let failure = read.failure.expect("no login");

@@ -7,6 +7,7 @@ use canoa::content::{
     StatAnswer, Target, scheme_of, without_query,
 };
 use canoa::network::Network;
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Provider, Status};
 use data_encoding::{BASE64, HEXLOWER};
@@ -209,7 +210,7 @@ impl ContentSourceProvider for NpmSource {
         Ok(info)
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Ok(
             match with_registry(&target, |package, read, registry| {
                 Ok(package.metadata(read, registry)?.stat(package.fixed))
@@ -220,14 +221,22 @@ impl ContentSourceProvider for NpmSource {
         )
     }
 
-    fn list(&self, _request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        _request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Err(ProviderError::new(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "an npm package URI denotes a tarball",
         ))
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         Ok(
             match with_registry(&request.target, |package, read, registry| {
                 package
@@ -240,7 +249,11 @@ impl ContentSourceProvider for NpmSource {
         )
     }
 
-    fn resolve(&self, target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Ok(
             match with_registry(&target, |package, read, registry| {
                 package.resolve(read, registry, &target)

@@ -99,6 +99,8 @@ fn rejects_off_registry_locators_and_cannot_list() {
         .open(&read, &Url::parse(REGISTRY).unwrap(), true)
         .unwrap_err();
     assert_eq!(error.kind, RefusalKind::RefusedPlace);
-    let error = NpmSource.list(ListRequest::of(target, 10)).unwrap_err();
+    let error = NpmSource
+        .list(ListRequest::of(target, 10), &canoa::reach::NoReach)
+        .unwrap_err();
     assert_eq!(error.status, Status::GUATIAO_ERR_UNSUPPORTED);
 }

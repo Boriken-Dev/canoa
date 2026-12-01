@@ -26,7 +26,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence
 from guatiao import Ref, provide
 from guatiao._typed_schema import schema_for
 from guatiao.errors import BadValue, Unsupported
-from guatiao.kinds import ValueAnswer
+from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._model import Model, present
@@ -146,7 +146,7 @@ class ProfileItem(WithForm, provide.Provider, kinds.ProfileItem, abstract=True):
         return self.info()
 
     @abstract
-    def apply(self, request: Ref) -> ValueAnswer:
+    def apply(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         """What the values do to a session: an effect as a map (`effect(...)`)."""
         raise Unsupported("apply is not implemented")
 
@@ -159,7 +159,7 @@ class SettingProfileItem(ProfileItem, abstract=True):
     member: ClassVar[Optional[str]] = None
     note: ClassVar[str] = "sets a value the session starts with"
 
-    def apply(self, request: Ref) -> ValueAnswer:
+    def apply(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         value = values_of(request).get(self.member or self.setting)
         if not isinstance(value, str):
             return effect()
@@ -176,7 +176,7 @@ class EnvProfileItem(ProfileItem, abstract=True):
     line_label: ClassVar[str] = "variable"
     note: ClassVar[str] = "gives its programs environment variables"
 
-    def apply(self, request: Ref) -> ValueAnswer:
+    def apply(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         values = values_of(request)
         env: List[Dict[str, str]] = []
         for member, names in self.variables.items():
@@ -233,7 +233,7 @@ class NetworkProfileItem(ProfileItem, abstract=True):
     `{route, hosts}`, the first with hosts that matches a destination deciding), `bypass` and `client_certificate_hosts` (entries
     `{pattern, identity}`). A route is a name of the host's, never an address or a program: the host checks the names and opens them."""
 
-    def apply(self, request: Ref) -> ValueAnswer:
+    def apply(self, request: Ref, reach: Lent[kinds.HostReach]) -> ValueAnswer:
         values = values_of(request)
         network = RouteEffect(
             routes=_routes(values, "routes"),

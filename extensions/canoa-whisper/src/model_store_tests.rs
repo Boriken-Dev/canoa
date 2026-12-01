@@ -239,7 +239,11 @@ fn write(root: &Path, model: &str, options: Option<&str>) -> Result<ModelActed, 
     let mut request = ModelAct::new(model, WRITE_GGML);
     request.folder = Some(root.to_string_lossy().into_owned());
     request.options = options.map(str::to_owned);
-    WhisperModels.act(request, LocalSpawner::new().into_object())
+    WhisperModels.act(
+        request,
+        LocalSpawner::new().into_object(),
+        &canoa::reach::NoReach,
+    )
 }
 
 fn sha256_of(path: &Path) -> String {
@@ -336,6 +340,7 @@ fn a_folder_that_is_not_a_model_names_what_is_missing_and_leaves_no_file() {
         .act(
             ModelAct::new("tiny", "download"),
             LocalSpawner::new().into_object(),
+            &canoa::reach::NoReach,
         )
         .expect_err("not an action of this type");
     assert!(other.to_string().contains("writing"), "{other}");

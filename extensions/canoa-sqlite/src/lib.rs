@@ -8,6 +8,7 @@
 mod db;
 mod dialect;
 
+use canoa::reach::HostReach;
 use std::path::PathBuf;
 
 use canoa::history_store::{
@@ -183,7 +184,11 @@ impl HistoryStore for SqliteStore {
         info.taking::<SqliteSettings>()
     }
 
-    fn open(&self, request: OpenRequest) -> Result<Object<dyn HistoryDb>, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Object<dyn HistoryDb>, ProviderError> {
         let options = options(&request)?;
         Ok(SqliteDb::open(&options)?.into_object())
     }

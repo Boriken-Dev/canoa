@@ -8,6 +8,7 @@ use canoa::content::{
     Resolved, SchemeInfo, Stat, StatAnswer, Target, is_component, scheme_of, without_query,
 };
 use canoa::network::Network;
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::ProviderError;
 use serde::Deserialize;
@@ -428,7 +429,7 @@ impl ContentSourceProvider for HuggingFace {
         Ok(info)
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Ok(
             match with_hub(&target, |hub| {
                 hub.stat(&hub.repo.revision(hub.read, hub.base)?)
@@ -439,14 +440,22 @@ impl ContentSourceProvider for HuggingFace {
         )
     }
 
-    fn list(&self, request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Ok(match with_hub(&request.target, |hub| hub.list(&request)) {
             Ok(listing) => ListAnswer::found(listing),
             Err(why) => ListAnswer::refused(why),
         })
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         let base = Url::parse(ORIGIN).expect("Hugging Face endpoint");
         if let Some(index) = model_index(&base, &request.target.uri) {
             return Ok(
@@ -464,7 +473,11 @@ impl ContentSourceProvider for HuggingFace {
         })
     }
 
-    fn resolve(&self, target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         Ok(
             match with_hub(&target, |hub| {
                 let revision = hub.repo.revision(hub.read, hub.base)?;

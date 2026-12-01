@@ -7,6 +7,7 @@
     reason = "the hosts of a process are kept behind a std lock"
 )]
 
+use canoa::reach::HostReach;
 use std::sync::Arc;
 
 use crate::mail_backend::{Draft, MailError};
@@ -138,7 +139,11 @@ impl Notifier for MailNotifier {
         Ok(info)
     }
 
-    fn send(&self, request: SendRequest) -> Result<Delivery, ProviderError> {
+    fn send(
+        &self,
+        request: SendRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<Delivery, ProviderError> {
         let settings: Value = serde_json::from_str(&request.settings)
             .map_err(|_| NotifierError::Bad("the settings are not JSON".to_owned()))?;
         let handle = settings

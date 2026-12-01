@@ -58,7 +58,10 @@ fn a_notice_is_posted_to_the_topic_with_its_words_and_priority() {
     let server = Standin::requiring("tk_secret");
     let mut with = json!({"server": server.url(), "topic": "boat", "token": "tk_secret"});
     let delivery = Ntfy
-        .send(SendRequest::new(with.to_string(), notice()))
+        .send(
+            SendRequest::new(with.to_string(), notice()),
+            &canoa::reach::NoReach,
+        )
         .expect("sent");
     assert!(!delivery.replies);
     let [published] = server.published().try_into().expect("one notice");
@@ -72,7 +75,10 @@ fn a_notice_is_posted_to_the_topic_with_its_words_and_priority() {
     assert_eq!(id["id"], "msg1");
 
     with["token"] = json!("tk_wrong");
-    let refused = error_of(Ntfy.send(SendRequest::new(with.to_string(), notice())));
+    let refused = error_of(Ntfy.send(
+        SendRequest::new(with.to_string(), notice()),
+        &canoa::reach::NoReach,
+    ));
     assert!(matches!(refused, NotifierError::Auth(_)), "{refused:?}");
     assert!(!refused.to_string().contains("tk_"));
     assert_eq!(server.published().len(), 1);
@@ -82,8 +88,11 @@ fn a_notice_is_posted_to_the_topic_with_its_words_and_priority() {
 fn redact_sends_the_brand_and_the_event_and_nothing_of_the_session() {
     let server = Standin::start();
     let with = json!({"server": server.url(), "topic": "boat", "redact": true});
-    Ntfy.send(SendRequest::new(with.to_string(), notice()))
-        .expect("sent");
+    Ntfy.send(
+        SendRequest::new(with.to_string(), notice()),
+        &canoa::reach::NoReach,
+    )
+    .expect("sent");
     let [published] = server.published().try_into().expect("one notice");
     assert_eq!(published.body["title"], canoa::brand::NAME);
     assert_eq!(published.body["message"], "finished");
@@ -109,7 +118,10 @@ fn settings_that_do_not_fit_are_refused_before_anything_is_sent() {
             "token",
         ),
     ] {
-        let error = error_of(Ntfy.send(SendRequest::new(settings.to_string(), notice())));
+        let error = error_of(Ntfy.send(
+            SendRequest::new(settings.to_string(), notice()),
+            &canoa::reach::NoReach,
+        ));
         assert!(
             matches!(&error, NotifierError::Bad(why) if why.contains(word)),
             "{settings}: {error:?}"
@@ -117,7 +129,7 @@ fn settings_that_do_not_fit_are_refused_before_anything_is_sent() {
     }
     assert!(server.published().is_empty());
     let long = json!({"server": server.url(), "topic": "t".repeat(40)}).to_string();
-    let error = error_of(Ntfy.send(SendRequest::new(long, approval())));
+    let error = error_of(Ntfy.send(SendRequest::new(long, approval()), &canoa::reach::NoReach));
     assert!(
         matches!(&error, NotifierError::Bad(why) if why.contains("too long")),
         "{error:?}"
@@ -128,7 +140,10 @@ fn settings_that_do_not_fit_are_refused_before_anything_is_sent() {
 fn a_server_that_refuses_or_is_gone_is_told_apart() {
     let server = Standin::start();
     server.refuse(429);
-    let error = error_of(Ntfy.send(SendRequest::new(settings(&server), notice())));
+    let error = error_of(Ntfy.send(
+        SendRequest::new(settings(&server), notice()),
+        &canoa::reach::NoReach,
+    ));
     assert!(
         matches!(&error, NotifierError::Rejected(why) if why.contains("429")),
         "{error:?}"
@@ -136,7 +151,7 @@ fn a_server_that_refuses_or_is_gone_is_told_apart() {
     let address = server.url();
     drop(server);
     let gone = json!({"server": address, "topic": "boat", "timeout_seconds": 2}).to_string();
-    let error = error_of(Ntfy.send(SendRequest::new(gone, notice())));
+    let error = error_of(Ntfy.send(SendRequest::new(gone, notice()), &canoa::reach::NoReach));
     assert!(matches!(error, NotifierError::Unavailable(_)), "{error:?}");
 }
 
@@ -144,7 +159,10 @@ fn a_server_that_refuses_or_is_gone_is_told_apart() {
 fn an_approval_carries_two_buttons_and_the_answer_comes_back_by_its_nonce() {
     let server = Standin::start();
     let delivery = Ntfy
-        .send(SendRequest::new(settings(&server), approval()))
+        .send(
+            SendRequest::new(settings(&server), approval()),
+            &canoa::reach::NoReach,
+        )
         .expect("sent");
     assert!(delivery.replies);
     let [published] = server.published().try_into().expect("one notice");
@@ -166,11 +184,10 @@ fn an_approval_carries_two_buttons_and_the_answer_comes_back_by_its_nonce() {
             .expect("the button's post");
     };
     let ask = |wait_ms| {
-        Ntfy.reply(ReplyRequest::new(
-            settings(&server),
-            delivery.id.clone(),
-            wait_ms,
-        ))
+        Ntfy.reply(
+            ReplyRequest::new(settings(&server), delivery.id.clone(), wait_ms),
+            &canoa::reach::NoReach,
+        )
         .expect("asked")
     };
 
@@ -198,7 +215,10 @@ fn an_approval_carries_two_buttons_and_the_answer_comes_back_by_its_nonce() {
 fn an_answer_that_arrives_while_the_call_waits_ends_it() {
     let server = Standin::start();
     let delivery = Ntfy
-        .send(SendRequest::new(settings(&server), approval()))
+        .send(
+            SendRequest::new(settings(&server), approval()),
+            &canoa::reach::NoReach,
+        )
         .expect("sent");
     let topic = format!("boat-r-{NONCE}");
     let waiter = {
@@ -206,7 +226,10 @@ fn an_answer_that_arrives_while_the_call_waits_ends_it() {
         std::thread::spawn(move || {
             let started = Instant::now();
             let reply = Ntfy
-                .reply(ReplyRequest::new(settings, id, 10_000))
+                .reply(
+                    ReplyRequest::new(settings, id, 10_000),
+                    &canoa::reach::NoReach,
+                )
                 .expect("asked");
             (reply, started.elapsed())
         })
@@ -225,10 +248,16 @@ fn an_answer_that_arrives_while_the_call_waits_ends_it() {
 fn a_notice_answered_elsewhere_is_taken_away() {
     let server = Standin::start();
     let delivery = Ntfy
-        .send(SendRequest::new(settings(&server), approval()))
+        .send(
+            SendRequest::new(settings(&server), approval()),
+            &canoa::reach::NoReach,
+        )
         .expect("sent");
-    Ntfy.withdraw(WithdrawRequest::new(settings(&server), delivery.id))
-        .expect("withdrawn");
+    Ntfy.withdraw(
+        WithdrawRequest::new(settings(&server), delivery.id),
+        &canoa::reach::NoReach,
+    )
+    .expect("withdrawn");
     assert_eq!(server.deleted(), [("boat".to_owned(), "msg1".to_owned())]);
 }
 

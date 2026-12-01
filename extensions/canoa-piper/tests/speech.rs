@@ -81,12 +81,15 @@ fn drain(utterance: &Object<dyn SpeechUtterance>) -> Result<Vec<u8>, String> {
 }
 
 fn say(provider: &impl SpeechOutput, request: SayRequest) -> Object<dyn SpeechUtterance> {
-    provider.say(request, spawner()).ok().expect("it speaks")
+    provider
+        .say(request, spawner(), &canoa::reach::NoReach)
+        .ok()
+        .expect("it speaks")
 }
 
 fn refused(provider: &impl SpeechOutput, request: SayRequest) -> String {
     provider
-        .say(request, spawner())
+        .say(request, spawner(), &canoa::reach::NoReach)
         .err()
         .expect("refused")
         .message
@@ -138,7 +141,12 @@ fn piper_lists_the_voices_in_its_folder_with_their_language_and_speakers() {
     ]);
     let provider = piper(&dir);
     let all = provider
-        .voices(VoiceQuery::default(), spawner(), no_fetch())
+        .voices(
+            VoiceQuery::default(),
+            spawner(),
+            no_fetch(),
+            &canoa::reach::NoReach,
+        )
         .ok()
         .expect("listed");
     let ids: Vec<&str> = all.voices.iter().map(|v| v.id.as_str()).collect();
@@ -159,7 +167,12 @@ fn piper_lists_the_voices_in_its_folder_with_their_language_and_speakers() {
     assert_eq!(english.description.as_deref(), Some("medium quality"));
     assert!(all.voices[2].name.contains("bo"));
     let spanish = provider
-        .voices(VoiceQuery::in_language("es"), spawner(), no_fetch())
+        .voices(
+            VoiceQuery::in_language("es"),
+            spawner(),
+            no_fetch(),
+            &canoa::reach::NoReach,
+        )
         .ok()
         .expect("listed");
     assert_eq!(
@@ -225,7 +238,12 @@ fn piper_without_its_program_or_voices_says_what_to_do() {
     let missing = PiperSpeech::from(PiperSettings::new(standin(), " "));
     assert!(
         missing
-            .voices(VoiceQuery::default(), spawner(), no_fetch())
+            .voices(
+                VoiceQuery::default(),
+                spawner(),
+                no_fetch(),
+                &canoa::reach::NoReach
+            )
             .err()
             .expect("refused")
             .message
@@ -251,7 +269,12 @@ fn piper_reads_every_folder_of_its_voices_and_a_folder_that_is_not_there_holds_n
     let folders = std::env::join_paths([&missing, &own, &copy]).expect("a search path");
     let provider = PiperSpeech::from(PiperSettings::new(standin(), folders.to_string_lossy()));
     let all = provider
-        .voices(VoiceQuery::default(), spawner(), no_fetch())
+        .voices(
+            VoiceQuery::default(),
+            spawner(),
+            no_fetch(),
+            &canoa::reach::NoReach,
+        )
         .ok()
         .expect("listed");
     let ids: Vec<&str> = all.voices.iter().map(|v| v.id.as_str()).collect();
@@ -263,7 +286,12 @@ fn piper_reads_every_folder_of_its_voices_and_a_folder_that_is_not_there_holds_n
     let nowhere = PiperSpeech::from(PiperSettings::new(standin(), none.to_string_lossy()));
     assert!(
         nowhere
-            .voices(VoiceQuery::default(), spawner(), no_fetch())
+            .voices(
+                VoiceQuery::default(),
+                spawner(),
+                no_fetch(),
+                &canoa::reach::NoReach
+            )
             .err()
             .expect("refused")
             .message

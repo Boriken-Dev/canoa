@@ -72,7 +72,7 @@ class TeamSource(CatalogSource):
     types = ["skills"]
     values = TeamValues
 
-    def read(self, request, spawner, fetch):  # type: ignore[no-untyped-def]
+    def read(self, request, spawner, fetch, reach):  # type: ignore[no-untyped-def]
         spawner.destroy()
         fetch.destroy()
         team = fields_of(request)["team"]
@@ -100,7 +100,7 @@ class TeamFiles(ContentSource):
     title = "Team files"
     schemes = [scheme("team", "A team's files", "team://name/path")]
 
-    def open(self, request):  # type: ignore[no-untyped-def]
+    def open(self, request, reach):  # type: ignore[no-untyped-def]
         uri = request_of(request)["target"]["uri"]
         team = uri[len("team://") :].split("/")[0]
         listing = {"skills": [{"name": f"from-{team}", "description": "Read through a scheme a script added.", "source": "owner/repo"}]}
@@ -115,7 +115,7 @@ class TeamListing(CatalogGenerator):
     types = ["skills"]
     grammar = "team://name"
 
-    def generate(self, request, spawner, host):  # type: ignore[no-untyped-def]
+    def generate(self, request, spawner, host, reach):  # type: ignore[no-untyped-def]
         try:
             source = request_of(request)["source"]
             return host.open_text(host.child(source, "skills.json"), 1 << 20)
@@ -159,7 +159,7 @@ class TeamChat(Notifier):
     help = "Sends each notice to the team's chat."
     events = ["finished", "failed"]
 
-    def send(self, request):  # type: ignore[no-untyped-def]
+    def send(self, request, reach):  # type: ignore[no-untyped-def]
         return delivery(notice_of(request)["id"])
 
 

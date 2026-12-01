@@ -8,7 +8,7 @@ class LineExporter(TelemetryExporter):
     def __init__(self, folder: str) -> None:
         self.folder = folder
 
-    def export(self, batch):
+    def export(self, batch, reach):
         ...  # deliver it, or raise Gone to have the host try again, BadValue to have it drop the batch
 ```
 
@@ -29,7 +29,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 
 from guatiao import Ref, provide
 from guatiao.errors import Unsupported
-from guatiao.kinds import ValueAnswer
+from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._model import present
@@ -54,10 +54,10 @@ class TelemetryExporter(WithForm, provide.Provider, kinds.TelemetryExporter, abs
         return self.info()
 
     @abstract
-    def export(self, batch: Ref) -> None:
+    def export(self, batch: Ref, reach: Lent[kinds.HostReach]) -> None:
         """Delivers a batch."""
         raise Unsupported("export is not implemented")
 
-    def flush(self) -> None:
+    def flush(self, reach: Lent[kinds.HostReach]) -> None:
         """Finishes what the exporter holds, when the host stops."""
         return None

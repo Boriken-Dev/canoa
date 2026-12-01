@@ -77,6 +77,7 @@ fn read_request(request: GenerateRequest) -> (Result<String, ProviderError>, Vec
             asked: Arc::clone(&asked),
         }
         .into_object(),
+        &canoa::reach::NoReach,
     );
     let seen = asked.lock().expect("lock").clone();
     (answer, seen)

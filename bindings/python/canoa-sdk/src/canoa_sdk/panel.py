@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any, ClassVar, Dict, List, Optional
 
 from guatiao import Ref, provide
-from guatiao.kinds import ValueAnswer
+from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._model import present
@@ -63,7 +63,7 @@ class PanelTab(WithForm, provide.Provider, kinds.PanelTab, abstract=True):
     def describe(self) -> ValueAnswer:
         return self.info()
 
-    def tail(self, request: Ref) -> str:
+    def tail(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
         """The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log."""
         return ""
 
@@ -89,7 +89,7 @@ class LogPanelTab(PanelTab, abstract=True):
         """Every line the log holds, oldest first, with no line break."""
         return []
 
-    def tail(self, request: Ref) -> str:
+    def tail(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
         body = request.to_python() if hasattr(request, "to_python") else request
         asked = body.get("lines") if isinstance(body, dict) else 0
         wanted = min(max(int(asked or 0), 0), MAX_TAIL_LINES)

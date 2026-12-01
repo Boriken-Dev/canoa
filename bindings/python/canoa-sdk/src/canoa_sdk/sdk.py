@@ -3,7 +3,7 @@
 ```python
 class VendorClient(SdkProvider):
     def describe(self): return {"title": "Vendor client"}
-    def open(self, request, http): return VendorSdk(http)
+    def open(self, request, http, reach): return VendorSdk(http)
 ```
 
 `describe` answers what the client is and implements, with nothing run and no connection opened. `open` returns a `kinds.Sdk`
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from guatiao import Ref, provide
 from guatiao.errors import Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._provider import WithForm, abstract
@@ -30,7 +30,7 @@ class SdkProvider(WithForm, provide.Provider, kinds.SdkProvider, abstract=True):
         raise Unsupported("describe is not implemented")
 
     @abstract
-    def open(self, request: Ref, http: Taken[kinds.LentHttp]) -> kinds.Sdk:
+    def open(self, request: Ref, http: Taken[kinds.LentHttp], reach: Lent[kinds.HostReach]) -> kinds.Sdk:
         raise Unsupported("open is not implemented")
 
 

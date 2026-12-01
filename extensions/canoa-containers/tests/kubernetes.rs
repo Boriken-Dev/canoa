@@ -95,7 +95,7 @@ fn a_start_asks_the_cluster_in_order_and_what_it_makes_is_hardened() {
     start.limits.cpu_millis = Some(2000);
     start.limits.memory_bytes = Some(2 << 30);
     start.storage_bytes = Some(10 << 30);
-    let started = kube.start(start).expect("a start");
+    let started = kube.start(start, &canoa::reach::NoReach).expect("a start");
     let address = cluster.pod("canoa-p7").expect("a pod")["status"]["podIP"]
         .as_str()
         .expect("an address")
@@ -183,7 +183,8 @@ fn a_start_asks_the_cluster_in_order_and_what_it_makes_is_hardened() {
 fn the_key_reaches_the_pod_only_as_a_secret_the_pod_mounts() {
     let cluster = KubeStandin::new();
     let kube = controller(&cluster, |_| {});
-    kube.start(start_of(7, Rights::RootAlias)).expect("a start");
+    kube.start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
+        .expect("a start");
     assert_eq!(cluster.secret_text("canoa-link-7").as_deref(), Some(KEY));
     for request in cluster.requests() {
         let body = String::from_utf8_lossy(&request.body).into_owned();
@@ -203,7 +204,7 @@ fn the_key_reaches_the_pod_only_as_a_secret_the_pod_mounts() {
     );
     assert_eq!(pod["spec"]["volumes"][3]["secret"]["defaultMode"], 0o400);
     let status = kube
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(
         status.secret.expect("the key is read back").hex,
@@ -216,7 +217,8 @@ fn the_key_reaches_the_pod_only_as_a_secret_the_pod_mounts() {
 fn a_person_with_sudo_has_a_key_their_group_reads() {
     let cluster = KubeStandin::new();
     let kube = controller(&cluster, |_| {});
-    kube.start(start_of(7, Rights::Sudo)).expect("a start");
+    kube.start(start_of(7, Rights::Sudo), &canoa::reach::NoReach)
+        .expect("a start");
     let pod = cluster.pod("canoa-p7").expect("a pod");
     assert_eq!(pod["spec"]["securityContext"]["fsGroup"], 1000);
     assert_eq!(pod["spec"]["volumes"][3]["secret"]["defaultMode"], 0o440);
@@ -232,7 +234,7 @@ fn a_start_that_fails_after_the_pod_was_asked_for_removes_it_and_keeps_the_claim
     let kube = controller(&cluster, |_| {});
     cluster.fail("POST", "/pods", 500);
     let error = kube
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("the cluster refused");
     assert!(error.to_string().contains("making the instance"), "{error}");
     assert!(cluster.pods().is_empty());
@@ -250,7 +252,7 @@ fn an_image_a_node_will_not_pull_is_said_with_its_name() {
     cluster.waiting("ErrImageNeverPull", "Container image is not present");
     let kube = controller(&cluster, |settings| settings.pull = String::from("never"));
     let error = kube
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("no image");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
     assert!(error.to_string().contains(IMAGE), "{error}");
@@ -275,7 +277,7 @@ fn a_pod_that_never_runs_is_given_up_on_and_removed() {
     cluster.stay_pending();
     let kube = controller(&cluster, |settings| settings.start_seconds = 1);
     let error = kube
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("it never ran");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
     assert!(error.to_string().contains("within 1 seconds"), "{error}");
@@ -290,7 +292,7 @@ fn a_cluster_that_keeps_no_user_namespace_is_refused_and_nothing_is_left() {
     cluster.drop_host_users();
     let kube = controller(&cluster, |_| {});
     let error = kube
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("root would be the node's");
     assert_eq!(code(&error), Code::GUATIAO_ERR_UNSUPPORTED);
     assert!(error.to_string().contains("hostUsers"), "{error}");
@@ -303,12 +305,12 @@ fn a_running_instance_with_the_same_key_is_left_and_one_with_another_is_made_aga
     let cluster = KubeStandin::new();
     let kube = controller(&cluster, |_| {});
     let first = kube
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start")
         .link;
     let before = cluster.calls().len();
     let again = kube
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a second start")
         .link;
     assert_eq!(again, first);
@@ -319,7 +321,8 @@ fn a_running_instance_with_the_same_key_is_left_and_one_with_another_is_made_aga
     );
     let mut other = start_of(7, Rights::RootAlias);
     other.secret = Some(LinkSecret::new("f".repeat(64)));
-    kube.start(other).expect("a start with another key");
+    kube.start(other, &canoa::reach::NoReach)
+        .expect("a start with another key");
     assert!(
         cluster.calls()[before..]
             .iter()
@@ -336,12 +339,18 @@ fn a_running_instance_with_the_same_key_is_left_and_one_with_another_is_made_aga
 fn what_another_person_made_under_the_name_is_not_touched() {
     let cluster = KubeStandin::new();
     let kube = controller(&cluster, |_| {});
-    kube.start(start_of(7, Rights::RootAlias)).expect("a start");
+    kube.start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
+        .expect("a start");
     let mut stranger = start_of(7, Rights::RootAlias);
     stranger.person = Person::new("uid:99", "bob", 7);
-    let error = kube.start(stranger).expect_err("not theirs");
+    let error = kube
+        .start(stranger, &canoa::reach::NoReach)
+        .expect_err("not theirs");
     assert_eq!(code(&error), Code::GUATIAO_ERR_BAD_VALUE);
-    assert!(kube.stop(Stop::of("uid:99", "bob", 7)).is_err());
+    assert!(
+        kube.stop(Stop::of("uid:99", "bob", 7), &canoa::reach::NoReach)
+            .is_err()
+    );
     assert_eq!(
         cluster.pods(),
         ["canoa-p7"],
@@ -353,32 +362,34 @@ fn what_another_person_made_under_the_name_is_not_touched() {
 fn a_host_that_ended_by_itself_is_exited_and_a_stop_frees_its_name_and_keeps_the_home() {
     let cluster = KubeStandin::new();
     let kube = controller(&cluster, |_| {});
-    kube.start(start_of(7, Rights::RootAlias)).expect("a start");
+    kube.start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
+        .expect("a start");
     let status = kube
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(status.state, State::Running);
     assert_eq!(status.since_unix, Some(1_796_034_030));
     assert_eq!(status.activity, None, "the host is asked, not the cluster");
     cluster.exit("canoa-p7", 0);
     let status = kube
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(status.state, State::Exited { code: Some(0) });
     assert_eq!(status.link, None);
     cluster.exit("canoa-p7", 75);
     assert_eq!(
-        kube.status(StatusOf::of("uid:1007", "ana", 7))
+        kube.status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
             .expect("status")
             .state,
         State::Exited { code: Some(75) }
     );
-    kube.stop(Stop::of("uid:1007", "ana", 7)).expect("a stop");
+    kube.stop(Stop::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
+        .expect("a stop");
     assert!(cluster.pods().is_empty());
     assert!(cluster.secrets().is_empty());
     assert_eq!(cluster.claims(), ["canoa-home-7"]);
     let status = kube
-        .status(StatusOf::of("uid:1007", "ana", 7))
+        .status(StatusOf::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
         .expect("status");
     assert_eq!(status.state, State::Absent);
     assert!(status.storage.expect("storage").exists, "the home is kept");
@@ -388,26 +399,38 @@ fn a_host_that_ended_by_itself_is_exited_and_a_stop_frees_its_name_and_keeps_the
 fn a_home_kept_with_no_instance_is_listed_and_removed_only_when_nothing_runs_on_it() {
     let cluster = KubeStandin::new();
     let kube = controller(&cluster, |_| {});
-    kube.start(start_of(7, Rights::RootAlias)).expect("a start");
+    kube.start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
+        .expect("a start");
     let refused = kube
-        .remove_storage(RemoveStorage::of("uid:1007", "ana", 7))
+        .remove_storage(
+            RemoveStorage::of("uid:1007", "ana", 7),
+            &canoa::reach::NoReach,
+        )
         .expect_err("it runs");
     assert_eq!(code(&refused), Code::GUATIAO_ERR_BAD_VALUE);
     cluster.exit("canoa-p7", 0);
     // An instance that ended and is still there holds the claim.
-    kube.remove_storage(RemoveStorage::of("uid:1007", "ana", 7))
-        .expect("removed");
+    kube.remove_storage(
+        RemoveStorage::of("uid:1007", "ana", 7),
+        &canoa::reach::NoReach,
+    )
+    .expect("removed");
     assert!(cluster.pods().is_empty());
     assert!(cluster.claims().is_empty());
     assert!(cluster.secrets().is_empty());
     let gone = kube
-        .remove_storage(RemoveStorage::of("uid:1007", "ana", 7))
+        .remove_storage(
+            RemoveStorage::of("uid:1007", "ana", 7),
+            &canoa::reach::NoReach,
+        )
         .expect_err("nothing left");
     assert_eq!(code(&gone), Code::GUATIAO_ERR_NOT_FOUND);
 
-    kube.start(start_of(8, Rights::RootAlias)).expect("a start");
-    kube.stop(Stop::of("uid:1008", "ana", 8)).expect("a stop");
-    let listed = kube.list().expect("list");
+    kube.start(start_of(8, Rights::RootAlias), &canoa::reach::NoReach)
+        .expect("a start");
+    kube.stop(Stop::of("uid:1008", "ana", 8), &canoa::reach::NoReach)
+        .expect("a stop");
+    let listed = kube.list(&canoa::reach::NoReach).expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(
         (
@@ -427,14 +450,17 @@ fn another_portals_pods_are_not_listed_or_touched() {
     let theirs = controller(&cluster, |settings| {
         settings.portal_id = String::from("lab")
     });
-    ours.start(start_of(7, Rights::RootAlias)).expect("ours");
+    ours.start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
+        .expect("ours");
     theirs
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("theirs");
     assert_eq!(cluster.pods(), ["canoa-lab-p7", "canoa-p7"]);
-    assert_eq!(ours.list().expect("list").len(), 1);
-    assert_eq!(theirs.list().expect("list").len(), 1);
-    theirs.stop(Stop::of("uid:1007", "ana", 7)).expect("stop");
+    assert_eq!(ours.list(&canoa::reach::NoReach).expect("list").len(), 1);
+    assert_eq!(theirs.list(&canoa::reach::NoReach).expect("list").len(), 1);
+    theirs
+        .stop(Stop::of("uid:1007", "ana", 7), &canoa::reach::NoReach)
+        .expect("stop");
     assert_eq!(cluster.pods(), ["canoa-p7"]);
 }
 
@@ -445,7 +471,7 @@ fn an_instance_store_has_no_claim_and_may_live_in_memory() {
     let mut start = start_of(7, Rights::RootAlias);
     start.storage = canoa::instance_controller::Storage::Instance;
     start.storage_bytes = Some(1 << 30);
-    kube.start(start).expect("a start");
+    kube.start(start, &canoa::reach::NoReach).expect("a start");
     assert!(cluster.claims().is_empty());
     assert!(
         !cluster
@@ -470,18 +496,26 @@ fn a_start_with_no_key_or_a_name_a_pod_cannot_carry_is_refused() {
     let mut start = start_of(7, Rights::RootAlias);
     start.secret = None;
     assert_eq!(
-        code(&kube.start(start).expect_err("no key")),
+        code(
+            &kube
+                .start(start, &canoa::reach::NoReach)
+                .expect_err("no key")
+        ),
         Code::GUATIAO_ERR_BAD_VALUE
     );
     let mut start = start_of(7, Rights::RootAlias);
     start.person.name = String::from("a b");
     assert_eq!(
-        code(&kube.start(start).expect_err("a name with a space")),
+        code(
+            &kube
+                .start(start, &canoa::reach::NoReach)
+                .expect_err("a name with a space")
+        ),
         Code::GUATIAO_ERR_BAD_VALUE
     );
     let mut start = start_of(7, Rights::RootAlias);
     start.secret = Some(LinkSecret::new("short"));
-    assert!(kube.start(start).is_err());
+    assert!(kube.start(start, &canoa::reach::NoReach).is_err());
     assert!(
         cluster.calls().is_empty(),
         "nothing was asked of the cluster"
@@ -494,15 +528,21 @@ fn a_cluster_that_cannot_be_reached_is_gone_and_one_that_refuses_is_not() {
         settings.api = Some(String::from("http://127.0.0.1:1"));
         settings.timeout_seconds = 1;
     });
-    let error = nowhere.list().expect_err("nothing listens");
+    let error = nowhere
+        .list(&canoa::reach::NoReach)
+        .expect_err("nothing listens");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
     let cluster = KubeStandin::new();
     cluster.fail("GET", "/pods", 500);
-    let error = controller(&cluster, |_| {}).list().expect_err("refused");
+    let error = controller(&cluster, |_| {})
+        .list(&canoa::reach::NoReach)
+        .expect_err("refused");
     assert_eq!(code(&error), Code::GUATIAO_ERR_INTERNAL);
     let cluster = KubeStandin::new();
     cluster.fail("GET", "/pods", 429);
-    let error = controller(&cluster, |_| {}).list().expect_err("too busy");
+    let error = controller(&cluster, |_| {})
+        .list(&canoa::reach::NoReach)
+        .expect_err("too busy");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
 }
 
@@ -513,14 +553,19 @@ fn the_role_the_manifest_grants_is_enough_and_a_missing_rule_is_seen() {
     let kube = controller(&cluster, |_| {});
     canoa::instance_controller::contract::check(&kube, 5, 1005);
     // And a person who ended, a restart of the same person, a list and a stop of nothing: all inside the same rules.
-    kube.start(start_of(6, Rights::RootAlias)).expect("a start");
+    kube.start(start_of(6, Rights::RootAlias), &canoa::reach::NoReach)
+        .expect("a start");
     cluster.exit("canoa-p6", 0);
-    kube.start(start_of(6, Rights::RootAlias))
+    kube.start(start_of(6, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a restart");
-    kube.list().expect("a list");
-    kube.stop(Stop::of("uid:1006", "ana", 6)).expect("a stop");
-    kube.remove_storage(RemoveStorage::of("uid:1006", "ana", 6))
-        .expect("removal");
+    kube.list(&canoa::reach::NoReach).expect("a list");
+    kube.stop(Stop::of("uid:1006", "ana", 6), &canoa::reach::NoReach)
+        .expect("a stop");
+    kube.remove_storage(
+        RemoveStorage::of("uid:1006", "ana", 6),
+        &canoa::reach::NoReach,
+    )
+    .expect("removal");
     assert!(
         !cluster
             .requests()
@@ -541,7 +586,7 @@ fn the_role_the_manifest_grants_is_enough_and_a_missing_rule_is_seen() {
     ]);
     let kube = controller(&narrow, |_| {});
     let error = kube
-        .start(start_of(7, Rights::RootAlias))
+        .start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect_err("a first start already clears a stale key");
     assert!(error.to_string().contains("forbidden"), "{error}");
 }
@@ -555,12 +600,15 @@ fn the_token_is_read_again_for_every_request_and_a_wrong_one_is_refused() {
     let kube = controller(&cluster, |settings| {
         settings.token_file = Some(token.clone());
     });
-    kube.list().expect("the first token");
+    kube.list(&canoa::reach::NoReach).expect("the first token");
     cluster.require_token("two");
-    let error = kube.list().expect_err("the cluster moved on");
+    let error = kube
+        .list(&canoa::reach::NoReach)
+        .expect_err("the cluster moved on");
     assert!(error.to_string().contains("401"), "{error}");
     folder.file("token", "two");
-    kube.list().expect("the rotated token");
+    kube.list(&canoa::reach::NoReach)
+        .expect("the rotated token");
     let sent: Vec<Option<String>> = cluster
         .requests()
         .into_iter()
@@ -571,7 +619,10 @@ fn the_token_is_read_again_for_every_request_and_a_wrong_one_is_refused() {
     let missing = controller(&cluster, |settings| {
         settings.token_file = Some(folder.file("empty", ""));
     });
-    assert!(missing.list().is_err(), "an empty token is not sent");
+    assert!(
+        missing.list(&canoa::reach::NoReach).is_err(),
+        "an empty token is not sent"
+    );
 }
 
 fn secure_cluster() -> (KubeStandin, Pki) {
@@ -591,7 +642,7 @@ fn the_api_is_trusted_by_the_authority_the_settings_name_and_by_no_other() {
         settings.ca_file = Some(ca.clone());
         settings.token_file = Some(token.clone());
     });
-    kube.start(start_of(7, Rights::RootAlias))
+    kube.start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start over TLS");
     assert!(
         cluster
@@ -604,7 +655,9 @@ fn the_api_is_trusted_by_the_authority_the_settings_name_and_by_no_other() {
         settings.token_file = Some(token.clone());
     });
     let before = cluster.requests().len();
-    let error = strict.list().expect_err("an untrusted server");
+    let error = strict
+        .list(&canoa::reach::NoReach)
+        .expect_err("an untrusted server");
     assert_eq!(code(&error), Code::GUATIAO_ERR_GONE);
     assert_eq!(cluster.requests().len(), before, "no request got through");
     // Another authority does not vouch for it either.
@@ -613,7 +666,7 @@ fn the_api_is_trusted_by_the_authority_the_settings_name_and_by_no_other() {
         settings.ca_file = Some(folder.file("other.crt", other.ca_pem()));
         settings.token_file = Some(token.clone());
     });
-    assert!(wrong.list().is_err());
+    assert!(wrong.list(&canoa::reach::NoReach).is_err());
     assert_eq!(cluster.requests().len(), before);
 }
 
@@ -635,7 +688,7 @@ fn a_kubeconfig_names_the_cluster_its_authority_and_its_client_certificate() {
         settings.api = None;
         settings.kubeconfig = Some(file.clone());
     });
-    kube.start(start_of(7, Rights::RootAlias))
+    kube.start(start_of(7, Rights::RootAlias), &canoa::reach::NoReach)
         .expect("a start with the kubeconfig's certificate");
     assert!(
         cluster
@@ -646,14 +699,16 @@ fn a_kubeconfig_names_the_cluster_its_authority_and_its_client_certificate() {
     // The same cluster without the client certificate refuses the connection.
     let ca = folder.file("ca.crt", pki.ca_pem());
     let anonymous = controller(&cluster, |settings| settings.ca_file = Some(ca.clone()));
-    assert!(anonymous.list().is_err());
+    assert!(anonymous.list(&canoa::reach::NoReach).is_err());
     // A kubeconfig that names a context it lacks says so.
     let missing = controller(&cluster, |settings| {
         settings.api = None;
         settings.kubeconfig = Some(file.clone());
         settings.context = Some(String::from("elsewhere"));
     });
-    let error = missing.list().expect_err("no such context");
+    let error = missing
+        .list(&canoa::reach::NoReach)
+        .expect_err("no such context");
     assert!(error.to_string().contains("elsewhere"), "{error}");
 }
 

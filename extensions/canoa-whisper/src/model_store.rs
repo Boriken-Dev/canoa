@@ -10,6 +10,7 @@
     reason = "paths are std's"
 )]
 
+use canoa::reach::HostReach;
 use std::path::Path;
 
 use crate::catalog::{ENDPOINTS, FILE_NAMES, describe_id, runs_model};
@@ -141,6 +142,7 @@ impl ModelStore for WhisperModels {
         &self,
         query: ModelQuery,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelList, ProviderError> {
         drop((query, spawner));
         Ok(ModelList::default())
@@ -150,6 +152,7 @@ impl ModelStore for WhisperModels {
         &self,
         request: ModelAct,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelActed, ProviderError> {
         drop(spawner);
         if request.action != WRITE_GGML {
@@ -164,6 +167,7 @@ impl ModelStore for WhisperModels {
         &self,
         request: ModelKeep,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError> {
         drop((request, spawner));
         Err(unsupported("a Whisper model keeps no setting"))
@@ -173,6 +177,7 @@ impl ModelStore for WhisperModels {
         &self,
         query: ServiceQuery,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<ServiceReport, ProviderError> {
         drop(spawner);
         Ok(report_over(

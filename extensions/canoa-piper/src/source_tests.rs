@@ -339,6 +339,7 @@ fn generate(mut request: GenerateRequest) -> (Result<String, ProviderError>, Vec
         request,
         LocalSpawner::new().into_object(),
         Forward(alloc::sync::Arc::clone(&host)).into_object(),
+        &canoa::reach::NoReach,
     );
     let asked = host.asked.lock().expect("lock").clone();
     (answer, asked)
@@ -513,6 +514,7 @@ fn the_real_descriptions_at_the_pinned_commit_match_the_recorded_sha256_digests(
             request,
             LocalSpawner::new().into_object(),
             Live.into_object(),
+            &canoa::reach::NoReach,
         )
         .expect("a catalog");
     let catalog = parse_models(&answer).expect("a document");

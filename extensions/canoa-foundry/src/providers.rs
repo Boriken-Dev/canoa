@@ -7,6 +7,7 @@
     reason = "locks and files are std's"
 )]
 
+use canoa::reach::HostReach;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -298,6 +299,7 @@ impl ModelGateway for FoundryGateway {
         &self,
         request: GatewayRequest,
         spawner: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
     ) -> Result<Object<dyn GatewayLease>, ProviderError> {
         let mut settings =
             Settings::from_value(&request.settings).map_err(|why| refused(why.to_string()))?;
@@ -639,10 +641,18 @@ mod tests {
     fn sessions_on_one_account_share_a_gateway_and_each_has_its_own_bearer() {
         let gateway = stand_in();
         let one = gateway
-            .open(request("a", "local-model"), spawner())
+            .open(
+                request("a", "local-model"),
+                spawner(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         let two = gateway
-            .open(request("a", "local-model"), spawner())
+            .open(
+                request("a", "local-model"),
+                spawner(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         let (address, first, second) = (
             one.address().expect("an address"),
@@ -661,7 +671,11 @@ mod tests {
         );
         assert_eq!(status(&address, &second), Some(200), "the second's did not");
         let other = gateway
-            .open(request("b", "local-model"), spawner())
+            .open(
+                request("b", "local-model"),
+                spawner(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         assert_ne!(
             other.address().expect("an address"),
@@ -674,7 +688,11 @@ mod tests {
     fn a_lease_lists_the_models_of_its_engine_and_marks_the_one_the_account_serves() {
         let gateway = stand_in();
         let lease = gateway
-            .open(request("a", "local-model"), spawner())
+            .open(
+                request("a", "local-model"),
+                spawner(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         let listing = lease.models().expect("listed");
         assert!(listing.known, "{listing:?}");
@@ -687,7 +705,11 @@ mod tests {
         assert!(listing.models[0].is_default);
         assert_eq!(listing.models[0].description.as_deref(), Some("tools"));
         let other = gateway
-            .open(request("b", "another-model"), spawner())
+            .open(
+                request("b", "another-model"),
+                spawner(),
+                &canoa::reach::NoReach,
+            )
             .expect("opens");
         assert!(
             !other.models().expect("listed").models[0].is_default,
@@ -712,18 +734,23 @@ mod tests {
         let gateway = FoundryGateway::with_engines(Arc::new(|_| {
             Err("no Foundry Local service is running".to_owned())
         }));
-        let Err(refused) = gateway.open(request("a", "local-model"), spawner()) else {
+        let Err(refused) = gateway.open(
+            request("a", "local-model"),
+            spawner(),
+            &canoa::reach::NoReach,
+        ) else {
             panic!("no service");
         };
         assert_eq!(refused.message(), "no Foundry Local service is running");
         let mut stray = GatewayRequest::new("a");
         stray.settings =
             guatiao_serde::from_serde(json!({"model": "m", "password": "x"})).expect("value");
-        let Err(stray) = gateway.open(stray, spawner()) else {
+        let Err(stray) = gateway.open(stray, spawner(), &canoa::reach::NoReach) else {
             panic!("a setting the kind does not have");
         };
         assert!(stray.message().contains("password"), "{}", stray.message());
-        let Err(none) = gateway.open(GatewayRequest::new("a"), spawner()) else {
+        let Err(none) = gateway.open(GatewayRequest::new("a"), spawner(), &canoa::reach::NoReach)
+        else {
             panic!("no model");
         };
         assert!(none.message().contains("model"), "{}", none.message());
@@ -749,11 +776,23 @@ mod tests {
         };
         let table = json!({"models": {"local-model": {"window": 16384}, "other": {"window": 999}, "zero": {"window": 0}, "text": {"window": "big"}, "bare": {}}});
         let _held = [
-            gateway.open(with("a", "local-model", &table), spawner()),
-            gateway.open(with("b", "plain", &table), spawner()),
-            gateway.open(with("c", "zero", &table), spawner()),
-            gateway.open(with("d", "text", &table), spawner()),
-            gateway.open(with("e", "local-model", &Value::Null), spawner()),
+            gateway.open(
+                with("a", "local-model", &table),
+                spawner(),
+                &canoa::reach::NoReach,
+            ),
+            gateway.open(
+                with("b", "plain", &table),
+                spawner(),
+                &canoa::reach::NoReach,
+            ),
+            gateway.open(with("c", "zero", &table), spawner(), &canoa::reach::NoReach),
+            gateway.open(with("d", "text", &table), spawner(), &canoa::reach::NoReach),
+            gateway.open(
+                with("e", "local-model", &Value::Null),
+                spawner(),
+                &canoa::reach::NoReach,
+            ),
         ]
         .map(|lease| lease.expect("opens"));
         assert_eq!(
@@ -775,7 +814,9 @@ mod tests {
         let gateway = stand_in();
         let mut asked = request("a", "local-model");
         asked.home = Some(home.to_string_lossy().into_owned());
-        let lease = gateway.open(asked, spawner()).expect("opens");
+        let lease = gateway
+            .open(asked, spawner(), &canoa::reach::NoReach)
+            .expect("opens");
         let address = lease.address().expect("an address");
         let bearer = lease.bearer().expect("a bearer");
         assert_eq!(status(&address, &bearer), Some(200));

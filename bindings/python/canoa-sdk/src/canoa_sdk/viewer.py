@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, List, Optional
 
 from guatiao import Ref, provide
-from guatiao.kinds import ValueAnswer
+from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._model import present
@@ -104,7 +104,7 @@ class FileViewer(WithForm, provide.Provider, kinds.FileViewer, abstract=True):
     def describe(self) -> ValueAnswer:
         return self.info()
 
-    def render(self, request: Ref) -> str:
+    def render(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
         """The file drawn: a JSON array of A2UI messages for `"surface"`, an HTML document for `"page"`."""
         return ""
 
@@ -118,7 +118,7 @@ class SurfaceViewer(FileViewer, abstract=True):
         """The A2UI messages that draw `file`: a `createSurface` whose components include one with the id `root`."""
         return []
 
-    def render(self, request: Ref) -> str:
+    def render(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
         return json.dumps(self.surface(viewed_file(request)))
 
 
@@ -131,5 +131,5 @@ class PageViewer(FileViewer, abstract=True):
         """The HTML that shows `file`, with its styles, scripts and pictures inline."""
         return ""
 
-    def render(self, request: Ref) -> str:
+    def render(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
         return self.page(viewed_file(request))

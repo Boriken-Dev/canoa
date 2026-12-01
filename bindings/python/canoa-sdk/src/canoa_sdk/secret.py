@@ -5,7 +5,7 @@ class Vault(SecretProvider):
     title = "Vault"
     can_list = True
 
-    def get(self, request, spawner):
+    def get(self, request, spawner, reach):
         return Held("hunter2").to_data() if name_of(request) == "demo" else Held().to_data()
 ```
 
@@ -32,7 +32,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 from guatiao import Ref, provide
 from guatiao.errors import BadValue, Internal, Unsupported
-from guatiao.kinds import Taken, ValueAnswer
+from guatiao.kinds import Lent, Taken, ValueAnswer
 
 from . import kinds
 from ._model import Model
@@ -151,29 +151,29 @@ class SecretProvider(WithForm, provide.Provider, kinds.SecretProvider, abstract=
     def describe(self) -> ValueAnswer:
         return self.info().to_data()
 
-    def names(self, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def names(self, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         """The names it holds and nothing else: `{"names": [...]}`, every one it holds."""
         raise Unsupported("this provider cannot list what it holds")
 
     @abstract
-    def get(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def get(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         """What it holds under the request's name: a `Held` as a map (`Held().to_data()`, an empty map, for nothing)."""
         raise Unsupported("get is not implemented")
 
-    def put(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+    def put(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> None:
         """Keeps a value, replacing one of that name."""
         raise Unsupported("this provider keeps nothing")
 
-    def forget(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+    def forget(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> None:
         """Forgets what it keeps under the name; not having it is no error."""
         raise Unsupported("this provider keeps nothing")
 
-    def lock(self, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def lock(self, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         """Whether it can be read now, asked without changing anything: a `Lock` as a map. The default is unlocked; a provider that
         holds its secrets behind a password answers `Lock("locked", why, takes_secret=True).to_data()` until `unlock` succeeds."""
         return Lock().to_data()
 
-    def unlock(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+    def unlock(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> None:
         """Unlocks it with `secret_of(request)`. A secret that does not unlock it raises `BadValue` and leaves it locked."""
         raise Unsupported("this provider cannot be locked")
 
@@ -186,17 +186,17 @@ class FormSecretProvider(SecretProvider):
     description = "Asks you in the app, and keeps the value as long as you choose: once, for the session, until Canoa closes or for a time."
     needs_person = True
 
-    def get(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def get(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         name_of(request)
         return Held().to_data()
 
-    def names(self, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def names(self, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("a form holds nothing to list")
 
-    def put(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+    def put(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> None:
         raise Unsupported("a form keeps nothing: the host keeps it for as long as you chose")
 
-    def forget(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+    def forget(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> None:
         raise Unsupported("a form keeps nothing")
 
 
@@ -241,14 +241,14 @@ class SystemStoreSecretProvider(SecretProvider, abstract=True):
     def _index(self, names: List[str]) -> None:
         self.write(self.INDEX, json.dumps(sorted(set(names))))
 
-    def names(self, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def names(self, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         return {"names": sorted(self._held())}
 
-    def get(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> ValueAnswer:
+    def get(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         text = self.read(f"s:{name_of(request)}")
         return Held().to_data() if text is None else Held(text).to_data()
 
-    def put(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+    def put(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> None:
         name, value = keeping_of(request)
         names = self._held()
         # The value goes first: an index that names a secret the store lacks would be worse than the reverse.
@@ -256,7 +256,7 @@ class SystemStoreSecretProvider(SecretProvider, abstract=True):
         if name not in names:
             self._index([*names, name])
 
-    def forget(self, request: Ref, spawner: Taken[kinds.ProcessSpawner]) -> None:
+    def forget(self, request: Ref, spawner: Taken[kinds.ProcessSpawner], reach: Lent[kinds.HostReach]) -> None:
         name = name_of(request)
         names = self._held()
         self.remove(f"s:{name}")

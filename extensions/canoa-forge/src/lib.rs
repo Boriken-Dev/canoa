@@ -12,6 +12,7 @@ use canoa::content::{
     StatAnswer, Target, scheme_of, without_query,
 };
 use canoa::network::Network;
+use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Provider, Status};
 use url::Url;
@@ -85,7 +86,7 @@ impl ContentSourceProvider for ForgeSource {
         Ok(info)
     }
 
-    fn stat(&self, target: Target) -> Result<StatAnswer, ProviderError> {
+    fn stat(&self, target: Target, _reach: &dyn HostReach) -> Result<StatAnswer, ProviderError> {
         Ok(
             match with_address(&target, |read, address, releases| {
                 if releases {
@@ -105,7 +106,11 @@ impl ContentSourceProvider for ForgeSource {
         )
     }
 
-    fn list(&self, request: ListRequest) -> Result<ListAnswer, ProviderError> {
+    fn list(
+        &self,
+        request: ListRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<ListAnswer, ProviderError> {
         Ok(
             match with_address(&request.target, |read, address, releases| {
                 if releases {
@@ -120,7 +125,11 @@ impl ContentSourceProvider for ForgeSource {
         )
     }
 
-    fn open(&self, request: OpenRequest) -> Result<OpenAnswer, ProviderError> {
+    fn open(
+        &self,
+        request: OpenRequest,
+        _reach: &dyn HostReach,
+    ) -> Result<OpenAnswer, ProviderError> {
         Ok(
             match with_address(&request.target, |read, address, releases| {
                 if releases {
@@ -152,7 +161,11 @@ impl ContentSourceProvider for ForgeSource {
         )
     }
 
-    fn resolve(&self, target: Target) -> Result<ResolveAnswer, ProviderError> {
+    fn resolve(
+        &self,
+        target: Target,
+        _reach: &dyn HostReach,
+    ) -> Result<ResolveAnswer, ProviderError> {
         if scheme_of(&target.uri).as_deref() == Some("github-release")
             && Address::parse(&target).is_ok_and(|address| address.path.is_empty())
         {
