@@ -24,6 +24,10 @@ String hostWords(Object error) => switch (error) {
   _ => '$error'.replaceFirst(RegExp(r'^(Bad state|Exception): '), ''),
 };
 
+/// Whether [error] is the control link ending under a request, which says nothing of what the host was asked: it may well have
+/// done it, and a restart is the usual reason.
+bool linkEnded(Object error) => error is StateError && (error.message.contains('link to the host has ended') || error.message == 'the host has ended');
+
 /// What a long request hears while it runs: the host's notifications naming it, and the questions the host puts to the caller.
 final class ControlListener {
   const ControlListener({this.onNotification, this.onRequest});

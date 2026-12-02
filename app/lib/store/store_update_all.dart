@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../desktop/control_client.dart' show hostWords;
+import '../desktop/control_client.dart' show hostWords, linkEnded;
 import 'store_jobs.dart';
 
 // "Update all" without the screen: what one update is, planned and run through the same per-item paths the Store's single Update
@@ -12,7 +12,7 @@ import 'store_jobs.dart';
 
 /// What one planned update does, in the words the plan dialog shows: nothing here has been applied.
 final class UpdateItem {
-  const UpdateItem({this.run, this.queue, this.from, this.to, this.changes = const [], this.details = const [], this.attention = const []});
+  const UpdateItem({this.run, this.queue, this.settle, this.from, this.to, this.changes = const [], this.details = const [], this.attention = const []});
 
   /// The version or commit it leaves and the one it goes to, as the item's own page words them.
   final String? from, to;
@@ -32,6 +32,10 @@ final class UpdateItem {
   /// Puts it on the host's queue as a job of its own and answers the job's id: the host runs the ones queued one after another, and
   /// asks the person at its own question. An item that has it is not run here.
   final Future<String> Function()? queue;
+
+  /// Judges a queued item whose job the host no longer lists, as when it restarted before the job ended: null when the item is
+  /// where the update takes it, else why it is not.
+  final Future<String?> Function()? settle;
 }
 
 /// Something that holds an update: its name, and how to plan it. Planning writes nothing.
@@ -75,6 +79,9 @@ final class UpdateEntry {
   String? jobId;
   StoreJob? job;
 
+  /// Whether the host stopped listing its job, which it does when it restarts.
+  bool lost = false;
+
   String? get from => item?.from ?? candidate.from;
   String? get to => item?.to ?? candidate.to;
 }
@@ -85,12 +92,15 @@ enum UpdatePhase { planning, review, running, ended }
 /// A run of updates: planned together, confirmed once, then applied one at a time. One failing item does not stop the others, it is
 /// recorded with its reason; [stop] ends the run after the item being applied; [retry] runs only the failed ones again.
 class UpdateAllRun extends ChangeNotifier {
-  UpdateAllRun(Iterable<UpdateCandidate> candidates, {this.jobs}) : entries = [for (final each in candidates) UpdateEntry(each)];
+  UpdateAllRun(Iterable<UpdateCandidate> candidates, {this.jobs, this.linkWait = const Duration(seconds: 90), this.linkPause = const Duration(seconds: 1)}) : entries = [for (final each in candidates) UpdateEntry(each)];
 
   final List<UpdateEntry> entries;
 
   /// The host's jobs, which the items it queues are followed in.
   final StoreJobs? jobs;
+
+  /// How long a request is tried again while the link to the host is down, and the pause between tries.
+  final Duration linkWait, linkPause;
   final _ending = <String, Completer<void>>{};
 
   UpdatePhase _phase = UpdatePhase.planning;
@@ -121,7 +131,7 @@ class UpdateAllRun extends ChangeNotifier {
       entry.planning = true;
       notifyListeners();
       try {
-        entry.item = await entry.candidate.plan();
+        entry.item = await _whileLinked(entry.candidate.plan);
       } on Object catch (error) {
         entry.status = UpdateStatus.failed;
         entry.reason = hostWords(error);
@@ -163,6 +173,20 @@ class UpdateAllRun extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Runs [ask], again while the link to the host is down for up to [linkWait]: a restart ends the link and the host comes back,
+  /// which says nothing of what was asked. Any other error is the caller's.
+  Future<T> _whileLinked<T>(Future<T> Function() ask) async {
+    final until = DateTime.now().add(linkWait);
+    while (true) {
+      try {
+        return await ask();
+      } on Object catch (error) {
+        if (!linkEnded(error) || _disposed || !DateTime.now().isBefore(until)) rethrow;
+        await Future<void>.delayed(linkPause);
+      }
+    }
+  }
+
   Future<void> _pass(List<UpdateEntry> list) async {
     _stop = false;
     _passTotal = list.length;
@@ -171,15 +195,24 @@ class UpdateAllRun extends ChangeNotifier {
     notifyListeners();
     // What the host queues is handed over now, in order, so that it has every one and runs them one after another on its own.
     jobs?.addListener(_jobsChanged);
+    // The host is not to restart for what an item changed until every one is done: it would end the jobs it has not run.
+    final release = jobs?.hold();
     for (final entry in list) {
       if (_stop) break;
       try {
-        entry.item ??= await entry.candidate.plan();
-        if (entry.item!.queue case final queue?) {
+        var tried = false;
+        entry.jobId = await _whileLinked(() async {
+          // After a link that ended mid-request the host may or may not have taken the plan: a new one decides, and the host
+          // refuses one it has used.
+          if (tried) entry.item = null;
+          tried = true;
+          entry.item ??= await entry.candidate.plan();
+          final queue = entry.item!.queue;
+          if (queue == null) return null;
           if (jobs == null) throw StateError('the host\'s jobs cannot be followed');
-          entry.jobId = await queue();
-          _ending[entry.jobId!] = Completer<void>();
-        }
+          return queue();
+        });
+        if (entry.jobId case final id?) _ending[id] = Completer<void>();
       } on Object catch (error) {
         entry.status = UpdateStatus.failed;
         entry.reason = hostWords(error);
@@ -203,6 +236,13 @@ class UpdateAllRun extends ChangeNotifier {
         if (entry.jobId case final id?) {
           await _ending[id]!.future;
           final job = entry.job;
+          if (entry.lost) {
+            // The host restarted and does not list the job any more: where the program is now says how it ended.
+            final why = await _whileLinked(() async => await entry.item!.settle?.call() ?? (entry.item!.settle == null ? 'the host restarted before the update ended' : null));
+            if (why != null) throw StateError(why);
+            entry.status = UpdateStatus.done;
+            continue;
+          }
           if (job?.state == 'failed') throw StateError(job?.error ?? 'it failed');
           entry.status = job?.state == 'cancelled' ? UpdateStatus.notRun : UpdateStatus.done;
         } else {
@@ -221,6 +261,7 @@ class UpdateAllRun extends ChangeNotifier {
     jobs?.removeListener(_jobsChanged);
     _phase = UpdatePhase.ended;
     notifyListeners();
+    release?.call();
   }
 
   /// Takes the host's rows into the entries: what each says, how far it is, and whether it has ended.
@@ -231,7 +272,14 @@ class UpdateAllRun extends ChangeNotifier {
       final id = entry.jobId;
       if (id == null) continue;
       final job = held.job(id);
-      if (job == null) continue;
+      if (job == null) {
+        // A job this saw and the host's list no longer has: the host started again and did not keep it.
+        if (entry.job != null && held.listed && _ending[id]?.isCompleted == false) {
+          entry.lost = true;
+          _ending[id]!.complete();
+        }
+        continue;
+      }
       entry.job = job;
       entry.lines = job.lines;
       if (!job.active && _ending[id]?.isCompleted == false) _ending[id]!.complete();

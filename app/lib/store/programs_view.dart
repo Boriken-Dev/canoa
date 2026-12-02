@@ -634,6 +634,7 @@ List<UpdateCandidate> programUpdates(ProgramStores programs, AppText text) => [
               ...plan.notices,
             ],
             queue: () => programs.queue(plan),
+            settle: () async => await programs.isAt(status.info.provider, plan.version ?? status.latest?.version) ? null : text('store.update_all_lost'),
           );
         },
       ),

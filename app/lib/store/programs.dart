@@ -549,6 +549,7 @@ class ProgramStores extends ChangeNotifier {
     this.jobs,
   }) : _now = now ?? DateTime.now {
     jobs?.onEnded(_jobEnded);
+    jobs?.onIdle(_idle);
   }
 
   /// The host's jobs, which an install this makes is one of and which this reads again when a job it did not follow ends.
@@ -558,12 +559,39 @@ class ProgramStores extends ChangeNotifier {
     // A job nobody here followed ended: what it changed is read again, for the programs this holds.
     if (!_status.containsKey(job.provider)) return;
     unawaited(_afterChange(job.provider));
-    if (job.state == 'done' && job.result?['applied'] != false) unawaited(afterChange?.call());
+    if (job.state == 'done' && job.result?['applied'] != false) _hostReadsPrograms();
+  }
+
+  bool _restartWaits = false;
+
+  /// Has the host read which program a source runs, which restarts it and ends the jobs it has not run: so not while it has a job
+  /// to run or an Update all is still queueing them, but once there is none left.
+  void _hostReadsPrograms() {
+    if (afterChange == null) return;
+    if (jobs?.busy ?? false) {
+      _restartWaits = true;
+      return;
+    }
+    unawaited(afterChange!());
+  }
+
+  void _idle() {
+    if (!_restartWaits) return;
+    _restartWaits = false;
+    unawaited(afterChange?.call());
+  }
+
+  /// Whether the host's copy of [provider] is now at [version], read again from the host: what an update that ended with the host
+  /// is judged by when the host no longer has its job.
+  Future<bool> isAt(String provider, String? version) async {
+    await _afterChange(provider);
+    return version != null && _status[provider]?.copy?.version == version;
   }
 
   @override
   void dispose() {
     jobs?.removeOnEnded(_jobEnded);
+    jobs?.removeOnIdle(_idle);
     super.dispose();
   }
 
@@ -747,7 +775,7 @@ class ProgramStores extends ChangeNotifier {
         // Readiness is read again before the run is over, so whoever awaits it sees the program as it now is.
         await _afterChange(plan.provider);
         run.notifyListeners();
-        if (changed) unawaited(afterChange?.call());
+        if (changed) _hostReadsPrograms();
       }
     })();
     // The run's owner reads the failure from done; an unread one is not an error of the app.
@@ -771,7 +799,7 @@ class ProgramStores extends ChangeNotifier {
       return _text(result['version']);
     } finally {
       await _afterChange(provider);
-      if (changed) unawaited(afterChange?.call());
+      if (changed) _hostReadsPrograms();
     }
   }
 

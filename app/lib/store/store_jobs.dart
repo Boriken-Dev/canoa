@@ -150,6 +150,40 @@ class StoreJobs extends ChangeNotifier {
   /// The jobs that ended and were not dismissed, the newest first.
   List<StoreJob> get ended => [for (final job in jobs.reversed) if (!job.active) job];
 
+  int _holds = 0;
+  final _idleListeners = <void Function()>[];
+
+  /// Whether a job has yet to end, or something that queues them (an Update all run) is still working: what restarts the host waits
+  /// for, since a restart ends the jobs it has not run.
+  bool get busy => _holds > 0 || _jobs.values.any((job) => job.active);
+
+  /// Says that more jobs may be queued until the returned function is called.
+  void Function() hold() {
+    _holds++;
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      _holds--;
+      _checkIdle();
+    };
+  }
+
+  /// Runs [listener] each time the jobs go from busy to none left, which is when a restart the installs asked for may happen.
+  void onIdle(void Function() listener) => _idleListeners.add(listener);
+
+  void removeOnIdle(void Function() listener) => _idleListeners.remove(listener);
+
+  void _checkIdle() {
+    if (busy || _disposed) return;
+    for (final listener in List.of(_idleListeners)) {
+      listener();
+    }
+  }
+
+  /// Whether the host's list has been read at least once.
+  bool get listed => _listed;
+
   /// Whether the host refused to say (a key that may not install).
   bool get denied => _denied;
 
@@ -281,6 +315,7 @@ class StoreJobs extends ChangeNotifier {
     _listed = true;
     _hidden.removeWhere((id) => !_jobs.containsKey(id));
     notifyListeners();
+    _checkIdle();
   }
 
   void _take(StoreJob? job) {
@@ -291,6 +326,7 @@ class StoreJobs extends ChangeNotifier {
     _jobs[job.id] = job;
     _changed(before, job);
     notifyListeners();
+    _checkIdle();
   }
 
   void _changed(StoreJob? before, StoreJob job) {
