@@ -14,13 +14,18 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use coqui_acp_api::guatiao::ToValue;
 use coqui_acp_api::guatiao::schema::inline_refs;
 use coqui_acp_api::{Credentials, LoginAnswer, LoginForm};
 use coqui_transport::{Channel, Failure};
 use serde_json::{Map, Value, json};
 
-use super::params::{Refusal, refusal, string_list, text};
+use super::accounts_rows::{
+    AddParams, Catalog, CatalogParams, EntryPoolRow, EntryRow, KindRow, LoginParams, LoginRow,
+    Notice, OfferParams, Offered, OpenPage, PoolAccount, Progress, ProviderRow, Providers,
+    RemoveParams, Removed, Signed,
+};
+use super::params::{Refusal, read, refusal, reply};
+use super::typed_wire::{Settings as Given, Typed};
 use super::{BAD_PARAMS, NOT_FOUND, POLL, REFUSED, error_line};
 use crate::accounts::commands::{self, Cfg, Event, Relay};
 use crate::accounts::matching::{self, Catalogs};
@@ -49,34 +54,30 @@ impl core::fmt::Debug for Accounts {
 
 /// The entries that run a built-in provider: those canoa.cfg has, then the built-in sources it has not named. A built-in source
 /// reaches only this computer's own application, except on the host of a portal, whose sockets only the person's browser reaches.
-fn entries_of(config: &Config, portal: bool) -> Vec<Value> {
+fn entries_of(config: &Config, portal: bool) -> Vec<EntryRow> {
     let catalogs = Catalogs::new(config);
-    let mut entries: Vec<Value> = config
+    let row = |name: &str, harness: &str, accounts: &[String], open: bool| EntryRow {
+        name: name.to_owned(),
+        harness: harness.to_owned(),
+        accounts: accounts.to_vec(),
+        open,
+        accepts: catalogs.accepts(harness),
+        usable: matching::usable(config, &catalogs, harness),
+        pools: pools_of(config, &catalogs, harness, accounts),
+    };
+    let mut entries: Vec<EntryRow> = config
         .entries
         .iter()
         .filter_map(|entry| match &entry.kind {
             EntryKind::Harness {
                 harness, accounts, ..
-            } => Some(json!({
-                "name": entry.name,
-                "harness": harness,
-                "accounts": accounts,
-                "open": entry.peers.is_none(),
-                "accepts": catalogs.accepts(harness),
-                "usable": matching::usable(config, &catalogs, harness),
-                "pools": pools_of(config, &catalogs, harness, accounts),
-            })),
+            } => Some(row(&entry.name, harness, accounts, entry.peers.is_none())),
             _ => None,
         })
         .collect();
     for (name, harness) in crate::bundled::harness_sources() {
         if config.entries.iter().all(|entry| entry.name != name) {
-            entries.push(json!({
-                "name": name, "harness": harness, "accounts": [], "open": portal,
-                "accepts": catalogs.accepts(harness),
-                "usable": matching::usable(config, &catalogs, harness),
-                "pools": pools_of(config, &catalogs, harness, &[]),
-            }));
+            entries.push(row(name, harness, &[], portal));
         }
     }
     entries
@@ -91,21 +92,24 @@ fn pools_of(
     catalogs: &Catalogs<'_>,
     harness: &str,
     names: &[String],
-) -> Vec<Value> {
+) -> Vec<EntryPoolRow> {
     crate::pools::for_entry(config, catalogs, harness, names)
         .unwrap_or_default()
         .iter()
         .filter(|pool| coqui_acp_pool::accounts::worth_listing(pool.automatic, pool.members.len()))
-        .map(|pool| {
-            json!({
-                "name": pool.name,
-                "standard": pool.standard,
-                "automatic": pool.automatic,
-                "listed": pool.listed,
-                "accounts": pool.members.iter()
-                    .map(|member| json!({"name": member.name, "listed": member.listed}))
-                    .collect::<Vec<_>>(),
-            })
+        .map(|pool| EntryPoolRow {
+            name: pool.name.clone(),
+            standard: pool.standard.clone(),
+            automatic: pool.automatic,
+            listed: pool.listed,
+            accounts: pool
+                .members
+                .iter()
+                .map(|member| PoolAccount {
+                    name: member.name.clone(),
+                    listed: member.listed,
+                })
+                .collect(),
         })
         .collect()
 }
@@ -113,24 +117,36 @@ fn pools_of(
 /// `accounts/providers`: every account provider this host carries, once: each agent's own and each maker. A row says its id, its title
 /// and what it is, the agent it belongs to (`harness`, `null` for a maker, which no agent owns), the kinds it makes and its own
 /// ways to sign in, and which kinds report usage.
-fn providers_of(config: &Config) -> Vec<Value> {
+fn providers_of(config: &Config) -> Vec<ProviderRow> {
     crate::accounts::providers::all(config)
         .into_iter()
-        .map(|listed| {
-            json!({
-                "id": listed.id,
-                "title": listed.title,
-                "description": listed.description,
-                "harness": listed.harness,
-                "kinds": listed.offer.kinds.iter()
-                    .map(|kind| json!({"id": kind.id, "title": kind.title, "types": kind.provides}))
-                    .collect::<Vec<_>>(),
-                "logins": listed.offer.logins.iter()
-                    .map(|login| json!({"id": login.id, "title": login.title, "produces": login.produces}))
-                    .collect::<Vec<_>>(),
-                "usage": listed.offer.usage,
-                "local": listed.offer.local,
-            })
+        .map(|listed| ProviderRow {
+            id: listed.id,
+            title: listed.title,
+            description: listed.description,
+            harness: listed.harness,
+            kinds: listed
+                .offer
+                .kinds
+                .into_iter()
+                .map(|kind| KindRow {
+                    id: kind.id,
+                    title: kind.title,
+                    types: kind.provides,
+                })
+                .collect(),
+            logins: listed
+                .offer
+                .logins
+                .into_iter()
+                .map(|login| LoginRow {
+                    id: login.id,
+                    title: login.title,
+                    produces: login.produces,
+                })
+                .collect(),
+            usage: listed.offer.usage,
+            local: listed.offer.local,
         })
         .collect()
 }
@@ -151,24 +167,24 @@ fn offer(
     portal: bool,
     params: &Value,
 ) -> Result<Value, Refusal> {
-    let entry = text(params, "entry")?;
-    let names = string_list(params, "accounts")?;
+    let OfferParams {
+        entry,
+        accounts: names,
+        harness: asked,
+    } = read("accounts/offer", params)?;
+    let entry = entry.as_str();
     crate::config::check_name(entry).map_err(|error| (BAD_PARAMS, error.to_string()))?;
     let known = entries_of(config, portal);
     let in_file = config.entries.iter().any(|each| each.name == entry);
     let built_in = !in_file && crate::bundled::harness_sources().any(|(name, _)| name == entry);
-    let harness = match known.iter().find(|each| each["name"] == entry) {
-        Some(each) => each["harness"].as_str().unwrap_or_default().to_owned(),
-        None => {
-            let asked = text(params, "harness").ok();
-            asked
-                .filter(|harness| crate::config::is_built_in_harness(harness))
-                .map(str::to_owned)
-                .ok_or((
-                    NOT_FOUND,
-                    format!("this host has no entry {entry} that runs an account's provider"),
-                ))?
-        }
+    let harness = match known.iter().find(|each| each.name == entry) {
+        Some(each) => each.harness.clone(),
+        None => asked
+            .filter(|harness| crate::config::is_built_in_harness(harness))
+            .ok_or((
+                NOT_FOUND,
+                format!("this host has no entry {entry} that runs an account's provider"),
+            ))?,
     };
     let harness = harness.as_str();
     let mut catalogs = None;
@@ -214,7 +230,11 @@ fn offer(
     }
     let made = made_keys(entry, built_in, portal);
     commands::set_offered(own, entry, harness, &names, &made).map_err(|failed| refusal(&failed))?;
-    Ok(json!({"entry": entry, "accounts": names, "restart": true}))
+    Ok(reply(&Offered {
+        entry,
+        accounts: &names,
+        restart: true,
+    }))
 }
 
 /// Which sign-in a long request asks for.
@@ -234,21 +254,11 @@ impl Long {
     }
 }
 
-fn inputs_of(params: &Value) -> Result<Map<String, Value>, Refusal> {
-    match params.get("inputs") {
-        None | Some(Value::Null) => Ok(Map::new()),
-        Some(Value::Object(map)) => Ok(map.clone()),
-        Some(_) => Err((BAD_PARAMS, "inputs is an object".to_owned())),
-    }
-}
-
-/// The value as JSON, for a type that converts to a Guatiao value.
-fn json_of<T: ToValue>(value: &T) -> Result<Value, Refusal> {
-    let value = value
-        .to_value()
-        .map_err(|error| (REFUSED, error.to_string()))?;
-    serde_json::to_value(guatiao_serde::Serializable::from(&value))
-        .map_err(|error| (REFUSED, error.to_string()))
+/// What a sign-in's form was given, as the settings the provider reads.
+fn inputs_of(
+    given: Option<&std::collections::BTreeMap<String, coqui_acp_api::guatiao::Value>>,
+) -> Result<Map<String, Value>, Refusal> {
+    Given::given(given).map(|settings| settings.0)
 }
 
 impl Accounts {
@@ -314,32 +324,37 @@ impl Accounts {
             home: &home,
         };
         match method {
-            "accounts/providers" => Ok(json!({"providers": providers_of(&config)})),
+            "accounts/providers" => Ok(reply(&Providers {
+                providers: providers_of(&config),
+            })),
             "accounts/catalog" => {
-                let provider = text(params, "provider")?;
+                let CatalogParams { provider } = read(method, params)?;
                 let (kinds, logins) =
-                    commands::catalog_of(&config, provider).map_err(|failed| {
+                    commands::catalog_of(&config, &provider).map_err(|failed| {
                         if failed.status == 2 {
                             (NOT_FOUND, failed.why)
                         } else {
                             refusal(&failed)
                         }
                     })?;
-                let kinds = kinds.iter().map(json_of).collect::<Result<Vec<_>, _>>()?;
-                let logins = logins.iter().map(json_of).collect::<Result<Vec<_>, _>>()?;
-                Ok(json!({"provider": provider, "kinds": kinds, "logins": logins}))
+                Ok(reply(&Catalog {
+                    provider,
+                    kinds: kinds.into_iter().map(Typed).collect(),
+                    logins: logins.into_iter().map(Typed).collect(),
+                }))
             }
             "accounts/list" => {
                 let rows = commands::rows(cfg).map_err(|failed| refusal(&failed))?;
-                let rows: Vec<Value> = rows.iter().map(commands::Row::json).collect();
-                Ok(json!({"accounts": rows}))
+                Ok(reply(&super::accounts_rows::Listed { accounts: &rows }))
             }
             "accounts/remove" => {
-                commands::remove_with(cfg, text(params, "name")?)
-                    .map_err(|failed| refusal(&failed))?;
-                Ok(json!({"removed": true}))
+                let RemoveParams { name } = read(method, params)?;
+                commands::remove_with(cfg, &name).map_err(|failed| refusal(&failed))?;
+                Ok(reply(&Removed { removed: true }))
             }
-            "accounts/entries" => Ok(json!({"entries": entries_of(&config, self.portal)})),
+            "accounts/entries" => Ok(reply(&super::accounts_rows::Entries {
+                entries: entries_of(&config, self.portal),
+            })),
             "accounts/offer" => offer(
                 &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
@@ -403,24 +418,31 @@ impl Accounts {
                 "this host has no secret to seal a typed answer with, so it cannot sign in"
                     .to_owned(),
             ))?;
-            let name = text(&params, "name")?.to_owned();
-            let provider = match long {
-                Long::Add => Some(text(&params, "provider")?.to_owned()),
-                Long::Login => None,
-            };
-            let method = match long {
-                Long::Add => Some(text(&params, "method")?.to_owned()),
-                Long::Login => params
-                    .get("method")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+            let (name, provider, method, given) = match long {
+                Long::Add => {
+                    let AddParams {
+                        name,
+                        provider,
+                        method,
+                        inputs,
+                    } = read("accounts/add", &params)?;
+                    (name, Some(provider), Some(method), inputs)
+                }
+                Long::Login => {
+                    let LoginParams {
+                        name,
+                        method,
+                        inputs,
+                    } = read("accounts/login", &params)?;
+                    (name, None, method, inputs)
+                }
             };
             Ok::<_, Refusal>((
                 asker,
                 name,
                 provider,
                 method,
-                inputs_of(&params)?,
+                inputs_of(given.as_ref())?,
                 self.config()?,
             ))
         })();
@@ -499,10 +521,10 @@ impl Accounts {
                 }
             }
             match worker.join() {
-                Ok(Ok(added)) => {
-                    serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": added.json()}))
-                        .unwrap_or_default()
-                }
+                Ok(Ok(added)) => serde_json::to_vec(
+                    &json!({"jsonrpc": "2.0", "id": id, "result": reply(&Signed { account: &added })}),
+                )
+                .unwrap_or_default(),
                 Ok(Err(failed)) => {
                     let (code, message) = refusal(&failed);
                     error_line(&id, code, &message)
@@ -522,19 +544,25 @@ impl Accounts {
         asking: &mut Option<Pending>,
         cancel: &AtomicBool,
     ) {
-        let progress = |body: Value| {
-            let mut params = body;
-            params["id"] = id.clone();
-            serde_json::to_vec(
-                &json!({"jsonrpc": "2.0", "method": "accounts/progress", "params": params}),
-            )
+        let progress = |say: Option<&str>, open_url: Option<OpenPage>| {
+            serde_json::to_vec(&Notice {
+                jsonrpc: "2.0",
+                method: "accounts/progress",
+                params: Progress { id, say, open_url },
+            })
             .unwrap_or_default()
         };
         let sent = match event {
-            Event::Say(line) => channel.send(&progress(json!({"say": line}))).is_ok(),
+            Event::Say(line) => channel.send(&progress(Some(&line), None)).is_ok(),
             Event::Open(open) => channel
-                .send(&progress(json!({"open_url": {
-                    "url": open.url, "user_code": open.user_code, "expires_ms": open.expires_ms}})))
+                .send(&progress(
+                    None,
+                    Some(OpenPage {
+                        url: open.url,
+                        user_code: open.user_code,
+                        expires_ms: open.expires_ms,
+                    }),
+                ))
                 .is_ok(),
             Event::Ask(form, reply) => {
                 if asking.is_some() {
@@ -763,9 +791,9 @@ id = \"id-p\"
             let entries = entries_of(&config, portal);
             let claude = entries
                 .iter()
-                .find(|each| each["name"] == "Claude")
+                .find(|each| each.name == "Claude")
                 .expect("Claude");
-            assert_eq!(claude["open"], open, "portal {portal}");
+            assert_eq!(claude.open, open, "portal {portal}");
         }
     }
 }

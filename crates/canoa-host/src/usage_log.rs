@@ -515,7 +515,11 @@ impl UsageLog {
 
     /// The buckets of the tokens recorded for the account `account` (its id), counted as input plus output: today (UTC), the
     /// last 30 days, and each model of those 30 days. Empty when nothing was recorded in them.
-    pub(crate) fn recorded_buckets(&self, account: &str, now: i64) -> Vec<Value> {
+    pub(crate) fn recorded_buckets(
+        &self,
+        account: &str,
+        now: i64,
+    ) -> Vec<coqui_acp_api::usage::Bucket> {
         use coqui_acp_api::usage::{Bucket, Coverage, Refill, Source, Status, Unit};
         const DAY: i64 = 86_400;
         let tokens = |group: &Value| {
@@ -538,7 +542,7 @@ impl UsageLog {
             bucket.refill = refill;
             bucket.observed_at = now;
             bucket.source = Source::Other("recorded".to_owned());
-            serde_json::to_value(bucket).unwrap_or(Value::Null)
+            bucket
         };
         let mut out = Vec::new();
         let by_model = ask(month, "model");

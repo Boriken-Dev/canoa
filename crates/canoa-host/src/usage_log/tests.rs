@@ -421,16 +421,16 @@ fn recorded_buckets_count_a_keys_tokens_today_in_thirty_days_and_by_model() {
     let used = |id: &str| {
         buckets
             .iter()
-            .find(|bucket| bucket["id"] == id)
-            .map(|bucket| bucket["used"].clone())
+            .find(|bucket| bucket.id == id)
+            .and_then(|bucket| bucket.used)
     };
-    assert_eq!(used("recorded_today"), Some(json!(1_200)));
-    assert_eq!(used("recorded_30_days"), Some(json!(1_320)));
-    assert_eq!(used("recorded_model_opus"), Some(json!(1_320)));
+    assert_eq!(used("recorded_today"), Some(1_200));
+    assert_eq!(used("recorded_30_days"), Some(1_320));
+    assert_eq!(used("recorded_model_opus"), Some(1_320));
     assert!(
-        buckets
-            .iter()
-            .all(|bucket| bucket["source"] == "recorded" && bucket["unit"] == "tokens"),
+        buckets.iter().all(|bucket| bucket.source
+            == coqui_acp_api::usage::Source::Other("recorded".to_owned())
+            && bucket.unit == coqui_acp_api::usage::Unit::Tokens),
         "{buckets:?}"
     );
     let _ = fs::remove_dir_all(&dir);

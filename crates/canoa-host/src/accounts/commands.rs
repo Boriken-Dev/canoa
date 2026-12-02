@@ -203,6 +203,7 @@ fn state_of(accounts: &Accounts, account: &AccountConfig) -> (String, u64, Optio
 }
 
 /// One account as `list` shows it.
+#[derive(serde::Serialize)]
 pub(crate) struct Row {
     pub(crate) name: String,
     /// The id of the account provider that made the account; empty when no provider this host can build makes its kind.
@@ -234,18 +235,6 @@ pub(crate) struct Row {
     pub(crate) note: Option<String>,
     /// The network route the account's own requests leave by; `None` for the host's.
     pub(crate) route: Option<String>,
-}
-
-impl Row {
-    pub(crate) fn json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "name": self.name, "provider": self.provider, "agent": self.agent, "kind": self.kind,
-            "id": self.id, "state": self.state, "revision": self.revision, "expires_at": self.expires_at,
-            "types": self.types, "fits": self.fits, "automatic": self.automatic,
-            "warnings": self.warnings, "disabled": self.disabled, "via": self.via, "note": self.note,
-            "route": self.route,
-        })
-    }
 }
 
 /// Every account canoa.cfg names, with its state, then the automatic `local` account of each harness that has a login of its own.
@@ -365,7 +354,7 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
     let accounts = accounts_of(env.cfg())?;
     for row in rows_of(env.cfg(), &accounts) {
         let line = match format {
-            Format::Json => row.json().to_string(),
+            Format::Json => serde_json::to_string(&row).unwrap_or_default(),
             Format::Text => {
                 let said = row.via.as_deref().or(row.note.as_deref());
                 let line = format!("{} {} {} {}", row.name, row.provider, row.kind, row.state);
@@ -442,6 +431,7 @@ fn settings_of(
 }
 
 /// What a sign-in made or renewed, for the line that tells it.
+#[derive(serde::Serialize)]
 pub(crate) struct Added {
     pub(crate) name: String,
     pub(crate) provider: String,
@@ -449,14 +439,6 @@ pub(crate) struct Added {
     pub(crate) id: String,
     pub(crate) label: Option<String>,
     pub(crate) checked: bool,
-}
-
-impl Added {
-    pub(crate) fn json(&self) -> serde_json::Value {
-        serde_json::json!({"account": {
-            "name": self.name, "provider": self.provider, "kind": self.kind, "id": self.id,
-            "label": self.label, "checked": self.checked}})
-    }
 }
 
 /// What runs a sign-in: the stored accounts, the provider and the method's id, and what it made.
@@ -484,7 +466,7 @@ pub(crate) fn add(
         },
     )?;
     let line = match format {
-        Format::Json => added.json().to_string(),
+        Format::Json => serde_json::json!({"account": added}).to_string(),
         Format::Text => format!("added {name} ({})", added.kind),
     };
     env.front.print(&line).map_err(Failed::run)

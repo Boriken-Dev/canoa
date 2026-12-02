@@ -1268,6 +1268,9 @@ pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 pub(crate) mod accounts;
+mod accounts_rows;
+#[cfg(test)]
+mod accounts_rows_tests;
 #[cfg(test)]
 mod advanced_tests;
 mod agent_entries;

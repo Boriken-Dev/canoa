@@ -8,10 +8,12 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use coqui_acp_api::{HARNESS_LOGIN, LOCAL_ACCOUNT};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::accounts::Accounts;
-use super::{NOT_FOUND, REFUSED, bad, text_param};
+use super::accounts_rows::{Details, UsageAnswer, UsageParams, UsageRow};
+use super::params::{read, reply};
+use super::{NOT_FOUND, REFUSED};
 use crate::accounts::matching::Catalogs;
 use crate::config::AccountConfig;
 use crate::kind::Login;
@@ -22,7 +24,7 @@ const KEEP: Duration = Duration::from_secs(60);
 
 /// Cached per-account allowance readings (`home_dir\0usage_id -> (fetched_at, row)`), owned by [`super::Control`].
 #[derive(Debug, Default)]
-pub(super) struct Cache(Mutex<BTreeMap<String, (Instant, Value)>>);
+pub(super) struct Cache(Mutex<BTreeMap<String, (Instant, UsageRow)>>);
 
 /// `usage/read` `{"account", "harness"?}` (the account's name) -> `{"account": row}` with the row `usage/limits` lists. `local` is
 /// the login of each harness that has one, so it takes the `harness` it is read for; any other account's harness is its own.
@@ -32,12 +34,17 @@ pub(super) fn call(
     cache: &Cache,
     params: &Value,
 ) -> Result<Value, (i32, String)> {
-    let name =
-        text_param(params, "account")?.ok_or_else(|| bad("account is missing or not text"))?;
+    let UsageParams {
+        account: name,
+        harness,
+    } = read("usage/read", params)?;
+    let name = name.as_str();
     let config = accounts.config()?;
     let account = if name == LOCAL_ACCOUNT {
-        let harness = text_param(params, "harness")?.ok_or_else(|| {
-            bad("harness is missing: local is the login of each harness that has one, so say whose")
+        let harness = harness.as_deref().ok_or_else(|| {
+            super::bad(
+                "harness is missing: local is the login of each harness that has one, so say whose",
+            )
         })?;
         let catalogs = Catalogs::new(&config);
         if catalogs.local_kind(harness).is_none() {
@@ -91,19 +98,22 @@ pub(super) fn call(
             );
         }
         let keep = read.keep;
-        let row = read.row().map_err(|why| (REFUSED, why))?;
+        let row = UsageRow {
+            report: read.report,
+            details: read.account.map(|details| Details {
+                label: details.label,
+                plan: details.plan,
+            }),
+            provider: None,
+        };
         if keep && let Ok(mut held) = cache.0.lock() {
             held.insert(key, (Instant::now(), row.clone()));
         }
         row
     };
     let mut row = recorded(row, log, id.as_ref());
-    if let (Some(provider), serde_json::Value::Object(fields)) = (provider, &mut row) {
-        fields
-            .entry("provider")
-            .or_insert_with(|| serde_json::Value::String(provider));
-    }
-    Ok(json!({"account": row}))
+    row.provider = provider;
+    Ok(reply(&UsageAnswer { account: &row }))
 }
 
 /// Whether `kind` is an API key or a gateway's token, which a provider bills by use and which so has no plan to read.
@@ -121,10 +131,10 @@ fn records_tokens(kind: &str) -> bool {
 /// provider called not offered becomes one with only those buckets: what Canoa recorded is something to show even where the
 /// provider reports nothing.
 fn recorded(
-    mut row: Value,
+    mut row: UsageRow,
     log: Option<&crate::usage_log::UsageLog>,
     id: Option<&(String, bool)>,
-) -> Value {
+) -> UsageRow {
     let (Some(log), Some((id, true))) = (log, id) else {
         return row;
     };
@@ -133,26 +143,12 @@ fn recorded(
     if added.is_empty() {
         return row;
     }
-    let Some(object) = row.as_object_mut() else {
-        return row;
-    };
-    object.insert("supported".to_owned(), Value::Bool(true));
-    object.remove("unsupported_because");
-    object
-        .entry("account")
-        .or_insert_with(|| Value::String(id.clone()));
-    let observed = object
-        .get("observed_at")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    object.insert("observed_at".to_owned(), json!(observed.max(now)));
-    let mut buckets = object
-        .get("buckets")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    buckets.extend(added);
-    object.insert("buckets".to_owned(), Value::Array(buckets));
+    let report = &mut row.report;
+    report.supported = true;
+    report.unsupported_because = None;
+    report.account.get_or_insert_with(|| id.clone());
+    report.observed_at = report.observed_at.max(now);
+    report.buckets.extend(added);
     row
 }
 
@@ -182,14 +178,17 @@ mod tests {
             &spend,
             now,
         );
-        let off =
-            json!({"supported": false, "unsupported_because": "billed by use", "buckets": []});
+        let off = UsageRow {
+            report: coqui_acp_api::UsageReport::unsupported("billed by use"),
+            details: None,
+            provider: None,
+        };
         let key = Some(("id-key".to_owned(), true));
         let row = recorded(off.clone(), Some(&log), key.as_ref());
-        assert_eq!(row["supported"], true, "{row}");
-        assert!(row.get("unsupported_because").is_none(), "{row}");
-        assert_eq!(row["buckets"][0]["id"], "recorded_today", "{row}");
-        assert_eq!(row["buckets"][0]["used"], 350, "{row}");
+        assert!(row.report.supported, "{row:?}");
+        assert!(row.report.unsupported_because.is_none(), "{row:?}");
+        assert_eq!(row.report.buckets[0].id, "recorded_today", "{row:?}");
+        assert_eq!(row.report.buckets[0].used, Some(350), "{row:?}");
 
         let login = Some(("id-key".to_owned(), false));
         assert_eq!(recorded(off.clone(), Some(&log), login.as_ref()), off);
@@ -209,11 +208,17 @@ mod tests {
     fn usage_cache_is_scoped_per_control_cache_instance() {
         let first = Cache::default();
         let second = Cache::default();
-        first
-            .0
-            .lock()
-            .expect("lock")
-            .insert("k".to_owned(), (Instant::now(), json!({"supported": true})));
+        first.0.lock().expect("lock").insert(
+            "k".to_owned(),
+            (
+                Instant::now(),
+                UsageRow {
+                    report: coqui_acp_api::UsageReport::new(),
+                    details: None,
+                    provider: None,
+                },
+            ),
+        );
         assert!(first.0.lock().expect("lock").contains_key("k"));
         assert!(!second.0.lock().expect("lock").contains_key("k"));
     }
