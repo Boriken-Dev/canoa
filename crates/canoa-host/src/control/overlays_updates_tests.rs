@@ -5,8 +5,10 @@ use core::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::overlays::rows::{CheckParams, UpdatesParams};
 use super::overlays::{OverlayLimits, Overlays};
 use super::overlays_tests::{ask, change, dir, git, key, repo, source};
+use super::params::{read, reply};
 use super::*;
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -42,10 +44,10 @@ fn install(overlays: &Overlays, name: &str, source: &Value, catalog: Option<&str
         params["catalog"] = json!(label);
     }
     let who = Caller::Owner;
-    let plan = overlays.check(&who, &params, &|_| true).expect("checks");
-    overlays
-        .apply(&who, &json!({"token": plan["token"], "catalog": catalog}))
-        .expect("applies")
+    let asked: CheckParams = read("overlay/check", &params).expect("parameters");
+    let plan = overlays.check(&who, &asked, &|_| true).expect("checks");
+    let record = overlays.apply(&who, &plan.token, catalog).expect("applies");
+    reply(&record)
 }
 
 fn head(repo: &Path) -> String {
@@ -53,7 +55,12 @@ fn head(repo: &Path) -> String {
 }
 
 fn updates(overlays: &Arc<Overlays>, params: &Value) -> Value {
-    overlays.updates(params, HOUR).expect("answers")
+    let asked: UpdatesParams = read("overlay/updates", params).expect("parameters");
+    reply(
+        &overlays
+            .updates(asked.refresh == Some(true), HOUR)
+            .expect("answers"),
+    )
 }
 
 fn state<'a>(answer: &'a Value, name: &str) -> &'a str {

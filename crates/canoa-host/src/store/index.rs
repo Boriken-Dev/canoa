@@ -26,6 +26,7 @@ use crate::control::index_rows::{
     Carries, CatalogEntry, CatalogSourceRow, ExtensionFacts, FailedSourceRow, Icon, Origin,
     SourceRow,
 };
+use crate::control::overlay_rows::{CatalogReadParams, FetchParams};
 use crate::profile::OverlaySource;
 
 /// How long an index answers without asking anyone, unless `[host.store] index_ttl` says otherwise.
@@ -480,17 +481,18 @@ impl StoreIndex {
             self.write(source, &same);
             return Ok(same);
         }
-        let fetched = overlays
-            .catalog_fetch(
-                &json!({"label": source.label, "extensions": source.extensions, "repo": source.repo, "ref": source.reference, "path": source.path}),
-                &|_| true,
-            )
-            .map_err(|(_, why)| why)?;
-        let commit = fetched
-            .get("commit")
-            .and_then(Value::as_str)
-            .ok_or("the fetch named no commit")?
-            .to_owned();
+        let asked = FetchParams {
+            label: source.label.clone(),
+            repo: Some(source.repo.clone()),
+            reference: Some(source.reference.clone()),
+            path: Some(source.path.clone()),
+            extensions: Some(source.extensions),
+            ..FetchParams::default()
+        };
+        let commit = overlays
+            .catalog_fetch(&asked, &|_| true)
+            .map_err(|(_, why)| why)?
+            .commit;
         let built = self.build(overlays, source, &commit)?;
         let next = Cached {
             spec: source.spec.clone(),
@@ -1230,37 +1232,29 @@ fn read_files(
     max: u64,
     list: Option<&str>,
 ) -> Result<Files, String> {
-    let mut params = json!({"label": source.label, "extensions": source.extensions, "commit": commit, "paths": paths, "maxBytes": max});
-    if let Some(list) = list {
-        params["list"] = Value::String(list.to_owned());
-    }
-    let answer = overlays.catalog_read(&params).map_err(|(_, why)| why)?;
-    let mut files = BTreeMap::new();
-    for (path, found) in answer
-        .get("files")
-        .and_then(Value::as_object)
+    let asked = CatalogReadParams {
+        label: source.label.clone(),
+        commit: commit.to_owned(),
+        paths: paths.to_vec(),
+        max_bytes: Some(max),
+        list: list.map(str::to_owned),
+        extensions: Some(source.extensions),
+    };
+    let answer = overlays.catalog_read(&asked).map_err(|(_, why)| why)?;
+    let files = answer
+        .files
         .into_iter()
-        .flatten()
-    {
-        let entry = found.as_object().map(|found| {
-            let size = found.get("size").and_then(Value::as_u64).unwrap_or(0);
-            let data = found
-                .get("data")
-                .and_then(Value::as_str)
-                .and_then(|text| data_encoding::BASE64.decode(text.as_bytes()).ok());
-            (size, data)
-        });
-        files.insert(path.clone(), entry);
-    }
-    let dirs = answer.get("directories").map(|dirs| {
-        dirs.as_array().map(|names| {
-            names
-                .iter()
-                .filter_map(|name| name.as_str().map(str::to_owned))
-                .collect()
+        .map(|(path, found)| {
+            let entry = found.map(|found| {
+                let data = found
+                    .data
+                    .and_then(|text| data_encoding::BASE64.decode(text.as_bytes()).ok());
+                (found.size, data)
+            });
+            (path, entry)
         })
-    });
-    Ok((files, dirs))
+        .collect();
+    Ok((files, answer.directories))
 }
 
 /// The bytes the files under `dir` hold.

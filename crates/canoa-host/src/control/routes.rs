@@ -11,6 +11,12 @@ use serde_json::{Value, json};
 
 use crate::worktree::Worktrees;
 
+use super::overlays::rows::{
+    ApplyParams, CatalogReadParams, CatalogRemoveParams, CheckParams, FetchParams, InstalledParams,
+    NameParams, SaveParams, SkillNameParams, SkillSourceParams, TokenParams, UpdatesParams,
+};
+use super::params::{read, reply};
+
 use super::{
     BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, choices,
     discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify, panel_tabs,
@@ -552,49 +558,103 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         match method {
-            "overlay/installed" => self.overlays.installed(params),
-            "overlay/needs" => self.overlays.needs(params),
+            "overlay/installed" => {
+                let asked: InstalledParams = read(method, params)?;
+                Ok(reply(&self.overlays.installed(asked.name.as_deref())?))
+            }
+            "overlay/needs" => {
+                let asked: NameParams = read(method, params)?;
+                Ok(reply(&self.overlays.needs(&asked.name)?))
+            }
             "overlay/updates" => {
-                if params.get("refresh").and_then(Value::as_bool) == Some(true)
-                    && !caller.may(super::Grant::OverlayWrite)
-                {
+                let asked: UpdatesParams = read(method, params)?;
+                let refresh = asked.refresh == Some(true);
+                if refresh && !caller.may(super::Grant::OverlayWrite) {
                     return Err((
                         super::DENIED,
                         "refresh asks the sources, which takes the overlay.write grant".to_owned(),
                     ));
                 }
-                self.overlays.updates(params, self.caches.latest.ttl())
+                Ok(reply(
+                    &self.overlays.updates(refresh, self.caches.latest.ttl())?,
+                ))
             }
-            "overlay/prepare" => self.overlays.prepare(params),
-            "overlay/read" => self.overlays.read(caller, params),
-            "catalog/read" => self.overlays.catalog_read(params),
+            "overlay/prepare" => {
+                let asked: NameParams = read(method, params)?;
+                Ok(reply(&self.overlays.prepare(&asked.name)?))
+            }
+            "overlay/read" => {
+                let asked: TokenParams = read(method, params)?;
+                Ok(reply(&self.overlays.read(caller, &asked.token)?))
+            }
+            "catalog/read" => {
+                let asked: CatalogReadParams = read(method, params)?;
+                Ok(reply(&self.overlays.catalog_read(&asked)?))
+            }
             "overlay/check" => {
-                self.overlays
-                    .check_in(&self.tree_content(), caller, params, &|repo| {
-                        self.may_read_source(caller, repo)
-                    })
+                let asked: CheckParams = read(method, params)?;
+                Ok(reply(&self.overlays.check_in(
+                    &self.tree_content(),
+                    caller,
+                    &asked,
+                    &|repo| self.may_read_source(caller, repo),
+                )?))
             }
-            "overlay/apply" => self.overlays.apply(caller, params),
-            "overlay/remove" => self.overlays.remove(params),
-            "overlay/discard" => self.overlays.discard(params),
-            "catalog/fetch" => self
-                .overlays
-                .catalog_fetch(params, &|repo| self.may_read_source(caller, repo)),
-            "catalog/remove" => self.overlays.catalog_remove(params),
-            "skill/list" => self.overlays.skill_list(),
-            "skill/read" => self.overlays.skill_read(params),
-            "skill/fetch" => self
-                .overlays
-                .skill_fetch_in(&self.tree_content(), params, &|repo| {
+            "overlay/apply" => {
+                let asked: ApplyParams = read(method, params)?;
+                Ok(reply(&self.overlays.apply(
+                    caller,
+                    &asked.token,
+                    asked.catalog.as_deref(),
+                )?))
+            }
+            "overlay/remove" => {
+                let asked: NameParams = read(method, params)?;
+                Ok(reply(&self.overlays.remove(&asked.name)?))
+            }
+            "overlay/discard" => {
+                let asked: NameParams = read(method, params)?;
+                Ok(reply(&self.overlays.discard(&asked.name)?))
+            }
+            "catalog/fetch" => {
+                let asked: FetchParams = read(method, params)?;
+                Ok(reply(&self.overlays.catalog_fetch(&asked, &|repo| {
                     self.may_read_source(caller, repo)
-                }),
-            "skill/scan" => self
-                .overlays
-                .skill_scan_in(&self.tree_content(), params, &|repo| {
-                    self.may_read_source(caller, repo)
-                }),
-            "skill/save" => self.overlays.skill_save(params),
-            "skill/remove" => self.overlays.skill_remove(params),
+                })?))
+            }
+            "catalog/remove" => {
+                let asked: CatalogRemoveParams = read(method, params)?;
+                Ok(reply(&self.overlays.catalog_remove(&asked)?))
+            }
+            "skill/list" => Ok(reply(&self.overlays.skill_list()?)),
+            "skill/read" => {
+                let asked: SkillNameParams = read(method, params)?;
+                Ok(reply(&self.overlays.skill_read(&asked.name)?))
+            }
+            "skill/fetch" => {
+                let asked: SkillSourceParams = read(method, params)?;
+                Ok(reply(&self.overlays.skill_fetch_in(
+                    &self.tree_content(),
+                    &asked,
+                    &|repo| self.may_read_source(caller, repo),
+                )?))
+            }
+            "skill/scan" => {
+                let asked: SkillSourceParams = read(method, params)?;
+                Ok(reply(&self.overlays.skill_scan_in(
+                    &self.tree_content(),
+                    &asked,
+                    &|repo| self.may_read_source(caller, repo),
+                )?))
+            }
+            "skill/save" => {
+                let asked: SaveParams = read(method, params)?;
+                Ok(reply(&self.overlays.skill_save(&asked)?))
+            }
+            "skill/remove" => {
+                let asked: SkillNameParams = read(method, params)?;
+                Ok(reply(&self.overlays.skill_remove(&asked.name)?))
+            }
             "registry/fetch" => self.registry_fetch(caller, params),
             "skill/search" => self.skill_search(params),
             "store/read_ahead" => self
@@ -1013,9 +1073,9 @@ impl Control {
     /// canoa.cfg's `[store]` table as the person wrote it, or null.
     pub(crate) fn store_section(&self) -> Value {
         self.files
-            .config_get(&json!({"section": "store"}))
+            .section_value("store")
             .ok()
-            .and_then(|answer| answer.get("value").cloned())
+            .flatten()
             .unwrap_or(Value::Null)
     }
 

@@ -157,9 +157,9 @@ impl Control {
         };
         let store = self
             .files
-            .config_get(&json!({"section": "store"}))
+            .section_value("store")
             .ok()
-            .and_then(|answer| answer.get("value").cloned())
+            .flatten()
             .unwrap_or(Value::Null);
         let base = search_base(&store)?;
         let url = format!(

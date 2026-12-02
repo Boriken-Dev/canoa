@@ -11,11 +11,13 @@ use std::path::{Path, PathBuf};
 use coqui_aos::{
     Digest, Limit, Settings, read_fetched_skill, valid_overlay_name, valid_relative_path,
 };
-use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
+use super::rows::{
+    Files, Removed, SaveParams, Saved, SkillFetched, SkillRecord, SkillSourceParams, Skills,
+};
 use super::{
-    Outcome, OverlayLimits, Overlays, PoisonError, Trust, bad, refused, text_param, tree_place,
-    valid_skill_name,
+    Done, OverlayLimits, Overlays, PoisonError, Trust, bad, refused, tree_place, valid_skill_name,
 };
 use crate::content::Content;
 use crate::profile::full_commit_id;
@@ -44,8 +46,7 @@ fn limits() -> Settings {
 }
 
 /// A skill's name, which is also a path component on this host: the shape the app and the profile reader both hold it to.
-fn skill_name(params: &Value) -> Result<&str, (i32, String)> {
-    let name = text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?;
+fn skill_name(name: &str) -> Result<&str, (i32, String)> {
     if valid_skill_name(name) && valid_relative_path(name) {
         Ok(name)
     } else {
@@ -66,58 +67,37 @@ fn is_dot_json(name: &str) -> Option<&str> {
     name.strip_suffix(".json")
 }
 
-fn piece<'a>(object: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, (i32, String)> {
-    match object.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) if text.len() <= 4096 && !text.chars().any(char::is_control) => {
-            Ok(Some(text))
-        }
+/// `text`, a line of text a record may hold.
+fn piece<'a>(key: &str, text: Option<&'a str>) -> Result<Option<&'a str>, (i32, String)> {
+    match text {
+        None => Ok(None),
+        Some(text) if text.len() <= 4096 && !text.chars().any(char::is_control) => Ok(Some(text)),
         Some(_) => Err(bad(&format!("{key} is a line of text"))),
     }
 }
 
-/// The record the app keeps of an accepted skill, with only the members it reads.
-fn clean_record(object: &Map<String, Value>) -> Result<Map<String, Value>, (i32, String)> {
-    let mut out = Map::new();
-    let name = piece(object, "name")?.ok_or_else(|| bad("name is needed"))?;
-    out.insert("name".into(), name.into());
-    let source = piece(object, "source")?.ok_or_else(|| bad("source is needed"))?;
-    out.insert("source".into(), source.into());
-    let digest = piece(object, "digest")?.ok_or_else(|| bad("digest is needed"))?;
-    if Digest::parse(digest).is_err() {
+/// `record` held to what the app and the profile reader accept of one.
+fn clean_record(record: SkillRecord) -> Result<SkillRecord, (i32, String)> {
+    piece("name", Some(&record.name))?;
+    piece("source", Some(&record.source))?;
+    piece("digest", Some(&record.digest))?;
+    if Digest::parse(&record.digest).is_err() {
         return Err(bad("digest is sha256: and 64 hexadecimal digits"));
     }
-    out.insert("digest".into(), digest.into());
-    for key in ["ref", "pin", "catalog"] {
-        if let Some(text) = piece(object, key)? {
-            out.insert(key.into(), text.into());
-        }
-    }
-    if let Some(pin) = out.get("pin").and_then(Value::as_str)
+    piece("ref", record.reference.as_deref())?;
+    piece("pin", record.pin.as_deref())?;
+    piece("catalog", record.catalog.as_deref())?;
+    if let Some(pin) = &record.pin
         && Digest::parse(pin).is_err()
     {
         return Err(bad("pin is sha256: and 64 hexadecimal digits"));
     }
-    let overlays = match object.get("overlays") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(listed)) => listed.clone(),
-        Some(_) => return Err(bad("overlays is a list")),
-    };
-    if overlays.len() > MAX_NAMING
-        || overlays
-            .iter()
-            .any(|each| !each.as_str().is_some_and(valid_overlay_name))
+    if record.overlays.len() > MAX_NAMING
+        || record.overlays.iter().any(|each| !valid_overlay_name(each))
     {
         return Err(bad("overlays are overlay names"));
     }
-    out.insert("overlays".into(), Value::Array(overlays));
-    let chosen = match object.get("chosen") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(chosen)) => *chosen,
-        Some(_) => return Err(bad("chosen is true or false")),
-    };
-    out.insert("chosen".into(), chosen.into());
-    Ok(out)
+    Ok(record)
 }
 
 impl Overlays {
@@ -127,10 +107,10 @@ impl Overlays {
 
     /// `skill/list` -> `{"skills": {lower-case name: record}}`: what the app accepted, as its records say and without
     /// files. A record that names another skill than its own file does, or that cannot be read, is no skill.
-    pub(crate) fn skill_list(&self) -> Outcome {
-        let mut found = Map::new();
+    pub(crate) fn skill_list(&self) -> Done<Skills> {
+        let mut found = BTreeMap::new();
         let Ok(reader) = fs::read_dir(self.skills_dir()?) else {
-            return Ok(json!({"skills": found}));
+            return Ok(Skills { skills: found });
         };
         for entry in reader.flatten() {
             let file = entry.file_name();
@@ -147,52 +127,52 @@ impl Overlays {
             let Ok(bytes) = fs::read(&path) else {
                 continue;
             };
-            let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(&bytes) else {
+            let Ok(record) = serde_json::from_slice::<SkillRecord>(&bytes) else {
                 continue;
             };
-            let Ok(record) = clean_record(&object) else {
+            let Ok(record) = clean_record(record) else {
                 continue;
             };
-            let named = record.get("name").and_then(Value::as_str).unwrap_or("");
+            let named = record.name.as_str();
             if !(valid_skill_name(named) && valid_relative_path(named))
                 || key_of(named) != stem
                 || !(valid_skill_name(stem) && valid_relative_path(stem))
             {
                 continue;
             }
-            found.insert(stem.to_owned(), Value::Object(record));
+            found.insert(stem.to_owned(), record);
         }
-        Ok(json!({"skills": found}))
+        Ok(Skills { skills: found })
     }
 
     /// `skill/read` `{"name"}` -> `{"files": {path: base64}}`: the files kept for a skill, none when it is not a plain folder
     /// of files within what a skill may hold, which the app's digest check then refuses.
-    pub(crate) fn skill_read(&self, params: &Value) -> Outcome {
-        let name = skill_name(params)?;
+    pub(crate) fn skill_read(&self, name: &str) -> Done<Files> {
+        let name = skill_name(name)?;
         let folder = self.skills_dir()?.join(key_of(name));
-        let mut files = Map::new();
+        let mut files = BTreeMap::new();
         if plain(&folder)
             && folder.is_dir()
             && collect(&folder, &folder, &mut files, &mut 0).is_none()
         {
             files.clear();
         }
-        Ok(json!({"files": files}))
+        Ok(Files { files })
     }
 
     /// The source a request names, held to what the host fetches. Whose git settings the fetch may use is the request's `own`:
     /// a skill source is someone else's repository, so it is fetched [`Trust::Isolated`] unless the app says the person typed it
     /// themselves, which a shell would fetch with their credentials and keys.
     pub(super) fn skill_source(
-        params: &Value,
+        asked: &SkillSourceParams,
         local: &dyn Fn(&str) -> bool,
     ) -> Result<NamedSource, (i32, String)> {
-        let trust = match params.get("own") {
-            None | Some(Value::Null | Value::Bool(false)) => Trust::Isolated,
-            Some(Value::Bool(true)) => Trust::Own,
-            Some(_) => return Err(bad("own is true or false")),
+        let trust = if asked.own == Some(true) {
+            Trust::Own
+        } else {
+            Trust::Isolated
         };
-        let (uri, _spec) = tree_place(params, local)?;
+        let (uri, _spec) = tree_place(&asked.place(), local)?;
         let path = crate::content::tree::TreeSource::parse(&uri)
             .map(|place| place.path)
             .unwrap_or_default();
@@ -202,18 +182,22 @@ impl Overlays {
     /// `skill/fetch` `{"repo", "ref"?, "path"?, "own"?}` -> `{"commit", "files": {path: base64}}`: the files of the skill a git
     /// source names, one commit deep, as the source holds them: nothing under an excluded name, no link, and no more than a skill
     /// may hold. Nothing is installed or kept. `local` says whether a source on this computer may be read.
-    pub(crate) fn skill_fetch(&self, params: &Value, local: &dyn Fn(&str) -> bool) -> Outcome {
-        self.skill_fetch_in(self.content(), params, local)
+    pub(crate) fn skill_fetch(
+        &self,
+        asked: &SkillSourceParams,
+        local: &dyn Fn(&str) -> bool,
+    ) -> Done<SkillFetched> {
+        self.skill_fetch_in(self.content(), asked, local)
     }
 
     /// [`Self::skill_fetch`], reading the source through `content`.
     pub(crate) fn skill_fetch_in(
         &self,
         content: &Content,
-        params: &Value,
+        asked: &SkillSourceParams,
         local: &dyn Fn(&str) -> bool,
-    ) -> Outcome {
-        let named = Self::skill_source(params, local)?;
+    ) -> Done<SkillFetched> {
+        let named = Self::skill_source(asked, local)?;
         let limits = OverlayLimits {
             files: MAX_SKILL_FILES,
             bytes: MAX_SKILL_BYTES,
@@ -232,17 +216,17 @@ impl Overlays {
                     (code, why)
                 }
             })?;
-        let mut out = Map::new();
+        let mut out = BTreeMap::new();
         for path in tree.files.keys() {
             let bytes = tree
                 .file(path)
                 .ok_or_else(|| refused("the source did not give a file it listed"))?;
-            out.insert(
-                path.clone(),
-                Value::String(data_encoding::BASE64.encode(bytes)),
-            );
+            out.insert(path.clone(), data_encoding::BASE64.encode(bytes));
         }
-        Ok(json!({"commit": tree.commit, "files": out}))
+        Ok(SkillFetched {
+            commit: tree.commit,
+            files: out,
+        })
     }
 
     /// The commit the repository's head names, fetched one commit deep.
@@ -293,20 +277,23 @@ impl Overlays {
     /// `skill/save` `{record, "files": {path: base64}}` -> `{"saved": true}`: keeps what the app accepted. The files are
     /// checked here as the profile reader checks them: paths inside the skill's folder, within what a skill may hold, and
     /// the digest the record names. The skill's folder is replaced whole.
-    pub(crate) fn skill_save(&self, params: &Value) -> Outcome {
-        let object = params
-            .as_object()
-            .ok_or_else(|| bad("params are an object"))?;
-        let record = clean_record(object)?;
-        let name = record["name"].as_str().unwrap_or_default().to_owned();
+    pub(crate) fn skill_save(&self, asked: &SaveParams) -> Done<Saved> {
+        let record = clean_record(SkillRecord {
+            name: asked.name.clone(),
+            source: asked.source.clone(),
+            digest: asked.digest.clone(),
+            reference: asked.reference.clone(),
+            pin: asked.pin.clone(),
+            catalog: asked.catalog.clone(),
+            overlays: asked.overlays.clone().unwrap_or_default(),
+            chosen: asked.chosen.unwrap_or(false),
+        })?;
+        let name = record.name.clone();
         if !(valid_skill_name(&name) && valid_relative_path(&name)) {
             return Err(bad("that is not a skill name"));
         }
-        let digest = record["digest"].as_str().unwrap_or_default().to_owned();
-        let listed = object
-            .get("files")
-            .and_then(Value::as_object)
-            .ok_or_else(|| bad("files are an object of base64 text"))?;
+        let digest = record.digest.clone();
+        let listed = &asked.files;
         if listed.is_empty() || listed.len() > MAX_SKILL_FILES {
             return Err(refused(format!(
                 "a skill holds 1 to {MAX_SKILL_FILES} files"
@@ -319,11 +306,7 @@ impl Overlays {
                 return Err(refused("a skill file has no valid relative path"));
             }
             let data = data_encoding::BASE64
-                .decode(
-                    text.as_str()
-                        .ok_or_else(|| bad("a file is base64 text"))?
-                        .as_bytes(),
-                )
+                .decode(text.as_bytes())
                 .map_err(|_| bad("a file is base64 text"))?;
             bytes += data.len() as u64;
             if bytes > MAX_SKILL_BYTES {
@@ -361,19 +344,19 @@ impl Overlays {
         fs::rename(&staging, &target)
             .map_err(|error| refused(format!("the skill could not be placed: {error}")))?;
         let _ = fs::remove_dir_all(&old);
-        let mut text = serde_json::to_string_pretty(&Value::Object(record))
-            .map_err(|error| refused(error.to_string()))?;
+        let mut text =
+            serde_json::to_string_pretty(&record).map_err(|error| refused(error.to_string()))?;
         text.push('\n');
         crate::replace::write_file(&base.join(format!("{key}.json")), text.as_bytes(), 0o600)
             .map_err(|error| {
                 refused(format!("the skill's record could not be written: {error}"))
             })?;
-        Ok(json!({"saved": true}))
+        Ok(Saved { saved: true })
     }
 
     /// `skill/remove` `{"name"}`: the skill's record and files.
-    pub(crate) fn skill_remove(&self, params: &Value) -> Outcome {
-        let name = skill_name(params)?;
+    pub(crate) fn skill_remove(&self, name: &str) -> Done<Removed> {
+        let name = skill_name(name)?;
         let key = key_of(name);
         let base = self.skills_dir()?;
         let gate = self.gate(&format!("skill:{key}"));
@@ -393,7 +376,7 @@ impl Overlays {
             };
             done.map_err(|error| refused(format!("the skill could not be removed: {error}")))?;
         }
-        Ok(json!({"removed": true}))
+        Ok(Removed { removed: true })
     }
 }
 
@@ -422,7 +405,7 @@ fn write_skill_files(staging: &Path, files: &[(String, Vec<u8>)]) -> Result<(), 
 fn collect(
     root: &Path,
     folder: &Path,
-    out: &mut Map<String, Value>,
+    out: &mut BTreeMap<String, String>,
     bytes: &mut u64,
 ) -> Option<()> {
     for entry in fs::read_dir(folder).ok()?.flatten() {
@@ -441,7 +424,7 @@ fn collect(
             let relative = path.strip_prefix(root).ok()?.to_str()?.replace('\\', "/");
             out.insert(
                 relative,
-                Value::String(data_encoding::BASE64.encode(&fs::read(&path).ok()?)),
+                data_encoding::BASE64.encode(&fs::read(&path).ok()?),
             );
         }
     }

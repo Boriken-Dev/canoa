@@ -5,11 +5,12 @@
 use coqui_aos::{
     Case, EXCLUDED_COMPONENTS, Format, Settings, read_front_matter, valid_relative_path,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::reach::{LINK, SUBMODULE};
+use super::rows::{Scanned, ScannedSkill, SkillSourceParams};
 use super::tree::below;
-use super::{Outcome, Overlays, Trust, valid_skill_name};
+use super::{Done, Overlays, Trust, valid_skill_name};
 use crate::content::Content;
 
 /// The most entries a source's tree may list before a scan stops: a source this large names the folder to read.
@@ -72,10 +73,10 @@ impl Overlays {
     pub(crate) fn skill_scan_in(
         &self,
         content: &Content,
-        params: &Value,
+        asked: &SkillSourceParams,
         local: &dyn Fn(&str) -> bool,
-    ) -> Outcome {
-        let named = Self::skill_source(params, local)?;
+    ) -> Done<Scanned> {
+        let named = Self::skill_source(asked, local)?;
         let person = named.trust == Trust::Own;
         // The head is fixed once, so every `SKILL.md` is read at the revision the listing came from.
         let (place, revision) = super::tree::fixed(content, person, &named.uri)?;
@@ -84,12 +85,12 @@ impl Overlays {
         let found = choose_from(listed, self.skill_folders.as_deref());
         let (skills, skipped, truncated) =
             self.read_skills(content, person, &place, &named.path, found)?;
-        Ok(json!({
-            "commit": revision,
-            "skills": skills,
-            "skipped": skipped,
-            "truncated": truncated,
-        }))
+        Ok(Scanned {
+            commit: revision,
+            skills,
+            skipped,
+            truncated,
+        })
     }
 
     /// The listing of each `SKILL.md` in `found`, read at `place`: its front matter alone.
@@ -100,7 +101,7 @@ impl Overlays {
         place: &str,
         path: &str,
         found: Vec<Found>,
-    ) -> Result<(Vec<Value>, usize, bool), (i32, String)> {
+    ) -> Result<(Vec<ScannedSkill>, usize, bool), (i32, String)> {
         let truncated = found.len() > MAX_SKILLS;
         let readable: Vec<&Found> = found
             .iter()
@@ -108,7 +109,7 @@ impl Overlays {
             .take(MAX_SKILLS)
             .collect();
         let mut skipped = found.len().min(MAX_SKILLS) - readable.len();
-        let mut listed: Vec<(bool, String, Value)> = Vec::new();
+        let mut listed: Vec<(bool, String, ScannedSkill)> = Vec::new();
         for each in readable {
             let file = if each.folder.is_empty() {
                 "SKILL.md".to_owned()
@@ -136,7 +137,6 @@ impl Overlays {
                 (true, false) => each.folder.clone(),
                 (false, false) => format!("{path}/{}", each.folder),
             };
-            let mut entry = json!({"name": name, "description": description, "path": full});
             // The folder is what a skill's name has to be, as the Agent Skills specification says; a skill at the root has none.
             let folder = full.rsplit('/').next().unwrap_or_default();
             let problem = if !(valid_skill_name(&name) && valid_relative_path(&name)) {
@@ -149,14 +149,17 @@ impl Overlays {
                 None
             };
             let sound = problem.is_none();
-            if let Some(problem) = problem {
-                entry["problem"] = Value::String(problem);
-            }
+            let entry = ScannedSkill {
+                name: name.clone(),
+                description,
+                path: full,
+                problem,
+            };
             listed.push((sound, name, entry));
         }
         // Two skills of a name: the one a person can install keeps it, and else the first folder.
         listed.sort_by_key(|(sound, ..)| !sound);
-        let mut kept: Vec<(String, Value)> = Vec::new();
+        let mut kept: Vec<(String, ScannedSkill)> = Vec::new();
         for (_, name, entry) in listed {
             if kept.iter().any(|(each, _)| *each == name) {
                 skipped += 1;

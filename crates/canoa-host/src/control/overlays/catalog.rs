@@ -11,25 +11,22 @@ use std::fs;
 use std::path::Path;
 use std::sync::PoisonError;
 
-use coqui_aos::valid_relative_path;
-use serde_json::{Value, json};
-
 use crate::profile::full_commit_id;
+use coqui_aos::valid_relative_path;
 
-use super::super::{bad, text_param};
+use super::super::bad;
+use super::rows::{
+    CatalogFetched, CatalogFile, CatalogRead, CatalogReadParams, CatalogRemoveParams, FetchParams,
+    Removed,
+};
 use super::{
-    MAX_READ_BYTES, Outcome, Overlays, Trust, checked_name, git_source, is_local, refused, unique,
+    Done, MAX_READ_BYTES, Overlays, Trust, checked_name, git_source, is_local, refused, unique,
 };
 
 /// The files one `catalog/read` may ask for.
 const MAX_CATALOG_PATHS: usize = 4096;
 /// The most characters of paths one `ls-tree` is given, since Windows ends a command line at 32767.
 const PATH_BUDGET: usize = 8000;
-
-/// Whether the request is for an extensions catalog (`"extensions": true`) and not an overlay catalog.
-fn flag(params: &Value, key: &str) -> bool {
-    params.get(key).and_then(Value::as_bool).unwrap_or(false)
-}
 
 fn gate_kind(extensions: bool) -> &'static str {
     if extensions {
@@ -41,55 +38,50 @@ fn gate_kind(extensions: bool) -> &'static str {
 
 impl Overlays {
     /// `catalog/fetch` `{"label", "source"}` -> `{"commit"}`: the catalog repository at its ref, in the cache for `label`.
-    pub(crate) fn catalog_fetch(&self, params: &Value, local: &dyn Fn(&str) -> bool) -> Outcome {
-        let label =
-            checked_name(text_param(params, "label")?.ok_or_else(|| bad("label is needed"))?)?;
-        let (repo, reference, _path, _spec) = git_source(params)?;
+    pub(crate) fn catalog_fetch(
+        &self,
+        asked: &FetchParams,
+        local: &dyn Fn(&str) -> bool,
+    ) -> Done<CatalogFetched> {
+        let label = checked_name(&asked.label)?;
+        let (repo, reference, _path, _spec) = git_source(&asked.place())?;
         if is_local(&repo) && !local(&repo) {
             return Err(refused(
                 "a source on this computer must be in a folder this key may browse",
             ));
         }
-        let extensions = flag(params, "extensions");
+        let extensions = asked.extensions.unwrap_or(false);
         let gate = self.gate(&format!("{}:{label}", gate_kind(extensions)));
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
         let cache = self.catalog_cache(label, extensions)?;
         self.init_cache(&cache)?;
         let commit = self.fetch(Trust::Own, &cache, &repo, &reference)?;
-        Ok(json!({"commit": commit}))
+        Ok(CatalogFetched { commit })
     }
 
     /// `catalog/read` `{"label", "commit", "paths", "maxBytes", "list"?}` -> `{"files": {path: {"size", "data"?}|null},
     /// "directories"?}`: regular files of a fetched catalog at `commit`, looked up literally; `data` (base64) only for one of
     /// at most `maxBytes`. `list` is a directory whose subdirectories' names come back as `directories`, null for no directory.
-    pub(crate) fn catalog_read(&self, params: &Value) -> Outcome {
-        let label =
-            checked_name(text_param(params, "label")?.ok_or_else(|| bad("label is needed"))?)?;
-        let commit = text_param(params, "commit")?.ok_or_else(|| bad("commit is needed"))?;
+    pub(crate) fn catalog_read(&self, asked: &CatalogReadParams) -> Done<CatalogRead> {
+        let label = checked_name(&asked.label)?;
+        let commit = asked.commit.as_str();
         if !full_commit_id(commit) {
             return Err(bad("commit is a whole commit id"));
         }
-        let extensions = flag(params, "extensions");
-        let paths: Vec<&str> = params
-            .get("paths")
-            .and_then(Value::as_array)
-            .ok_or_else(|| bad("paths is a list"))?
-            .iter()
-            .map(|path| path.as_str().ok_or_else(|| bad("paths is a list of text")))
-            .collect::<Result<_, _>>()?;
+        let extensions = asked.extensions.unwrap_or(false);
+        let paths = &asked.paths;
         if paths.len() > MAX_CATALOG_PATHS {
             return Err(bad("too many paths"));
         }
-        let max = params
-            .get("maxBytes")
-            .and_then(Value::as_u64)
+        let max = asked
+            .max_bytes
             .unwrap_or(MAX_READ_BYTES)
             .min(MAX_READ_BYTES);
         let cache = self.catalog_cache(label, extensions)?;
         let mut found: BTreeMap<String, (String, u64)> = BTreeMap::new();
         let valid: Vec<&str> = paths
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|path| valid_relative_path(path))
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -146,25 +138,31 @@ impl Overlays {
             return Err(refused("those files hold more than one answer carries"));
         }
         let blobs = self.blobs(&cache, &wanted)?;
-        let mut files = serde_json::Map::new();
-        for path in &paths {
-            let entry = match found.get(*path) {
-                None => Value::Null,
-                Some((_, size)) if *size > max => json!({"size": size}),
+        let mut files = BTreeMap::new();
+        for path in paths {
+            let entry = match found.get(path) {
+                None => None,
+                Some((_, size)) if *size > max => Some(CatalogFile {
+                    size: *size,
+                    data: None,
+                }),
                 Some((id, size)) => {
                     let bytes = blobs
                         .get(id)
                         .ok_or_else(|| refused("git did not give a file it was asked for"))?;
-                    json!({"size": size, "data": data_encoding::BASE64.encode(bytes)})
+                    Some(CatalogFile {
+                        size: *size,
+                        data: Some(data_encoding::BASE64.encode(bytes)),
+                    })
                 }
             };
-            files.insert((*path).to_owned(), entry);
+            files.insert(path.clone(), entry);
         }
-        let mut answer = json!({"files": files});
-        if let Some(list) = text_param(params, "list")? {
-            answer["directories"] = self.catalog_directories(&cache, commit, list)?;
-        }
-        Ok(answer)
+        let directories = match asked.list.as_deref() {
+            Some(list) => Some(self.catalog_directories(&cache, commit, list)?),
+            None => None,
+        };
+        Ok(CatalogRead { files, directories })
     }
 
     /// The names of the subdirectories of the directory `list` at `commit` (the root for none), or null when there is no
@@ -174,10 +172,10 @@ impl Overlays {
         cache: &Path,
         commit: &str,
         list: &str,
-    ) -> Result<Value, (i32, String)> {
+    ) -> Result<Option<Vec<String>>, (i32, String)> {
         let folder = list.trim_end_matches('/');
         if !folder.is_empty() && !valid_relative_path(folder) {
-            return Ok(Value::Null);
+            return Ok(None);
         }
         let prefix = if folder.is_empty() {
             String::new()
@@ -207,21 +205,16 @@ impl Overlays {
             };
             any = true;
             if head.split(' ').next() == Some("040000") && !name.contains('/') {
-                names.push(Value::String(name.to_owned()));
+                names.push(name.to_owned());
             }
         }
-        Ok(if any {
-            Value::Array(names)
-        } else {
-            Value::Null
-        })
+        Ok(any.then_some(names))
     }
 
     /// `catalog/remove` `{"label"}`.
-    pub(crate) fn catalog_remove(&self, params: &Value) -> Outcome {
-        let label =
-            checked_name(text_param(params, "label")?.ok_or_else(|| bad("label is needed"))?)?;
-        let extensions = flag(params, "extensions");
+    pub(crate) fn catalog_remove(&self, asked: &CatalogRemoveParams) -> Done<Removed> {
+        let label = checked_name(&asked.label)?;
+        let extensions = asked.extensions.unwrap_or(false);
         let cache = self.catalog_cache(label, extensions)?;
         let gate = self.gate(&format!("{}:{label}", gate_kind(extensions)));
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
@@ -229,6 +222,6 @@ impl Overlays {
             fs::remove_dir_all(cache)
                 .map_err(|error| refused(format!("the catalog could not be removed: {error}")))?;
         }
-        Ok(json!({"removed": true}))
+        Ok(Removed { removed: true })
     }
 }

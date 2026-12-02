@@ -57,24 +57,6 @@ pub(crate) struct Line {
     pub(crate) runs: Option<String>,
 }
 
-impl Line {
-    /// The line as the control channel and the report give it.
-    pub(crate) fn json(&self) -> serde_json::Value {
-        let mut out = serde_json::json!({
-            "key": self.key,
-            "state": if self.met { "applied" } else { "off" },
-            "how": self.how,
-        });
-        if let Some(offer) = &self.offer {
-            out["offer"] = serde_json::json!(offer);
-        }
-        if let Some(runs) = &self.runs {
-            out["runs"] = serde_json::json!(runs);
-        }
-        out
-    }
-}
-
 /// Where programs are looked for: the `PATH` the session starts from, then the folders of the runtimes the Store installed.
 pub(crate) struct Finder {
     path: OsString,

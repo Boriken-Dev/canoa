@@ -215,13 +215,7 @@ impl crate::store::mcp::Backend for ToolsBackend {
     }
 
     fn installed(&self) -> crate::store::mcp::Installed {
-        let section = |name: &str| {
-            self.0
-                .files
-                .config_get(&json!({"section": name}))
-                .ok()
-                .and_then(|answer| answer.get("value").cloned())
-        };
+        let section = |name: &str| self.0.files.section_value(name).ok().flatten();
         let mut installed = crate::store::mcp::Installed::default();
         if let Some(Value::Object(overlays)) = section("overlays") {
             installed.overlays.extend(overlays.keys().cloned());

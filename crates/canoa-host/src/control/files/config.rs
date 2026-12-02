@@ -14,6 +14,7 @@ use canoa::config_store::{Changes, ConfigStore, Key, Op, json_of, value_of};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
+use super::super::params::reply;
 use super::{
     CHANGED, Files, GUARDED_SECTIONS, HOST, MAX_SECTION_BYTES, Outcome, REFUSED, SECTIONS, bad,
     refused, text_param,
@@ -79,11 +80,10 @@ impl Files {
     /// `config/get`: one named section of the person's own canoa.cfg, as JSON, or null when it has none.
     pub(crate) fn config_get(&self, params: &Value) -> Outcome {
         let section = section_of(params)?;
-        let table = self.own_tables()?;
-        Ok(json!({
-            "section": section,
-            "value": table.get(section).and_then(|value| serde_json::to_value(value).ok()),
-            "restart": false,
+        Ok(reply(&SectionRow {
+            section: section.to_owned(),
+            value: self.section_value(section)?,
+            restart: false,
         }))
     }
 
@@ -116,6 +116,16 @@ impl Files {
         .map_err(|error| (REFUSED, error.to_string()))
     }
 
+    /// One named section of the person's own canoa.cfg, as JSON, or none when it has none. The tree is the person's own writing and
+    /// is carried as it is.
+    pub(crate) fn section_value(&self, section: &str) -> Result<Option<Value>, (i32, String)> {
+        let section = checked_section(section)?;
+        let table = self.own_tables()?;
+        Ok(table
+            .get(section)
+            .and_then(|value| serde_json::to_value(value).ok()))
+    }
+
     /// `config/set`: replaces one named section of the person's own canoa.cfg with an object, or removes it with null. The file
     /// is written in the format it is in, after the host has read what it would hold.
     pub(crate) fn config_set(&self, params: &Value, guarded: bool) -> Outcome {
@@ -132,7 +142,7 @@ impl Files {
         change: impl FnOnce(Value) -> Result<Value, String>,
     ) -> Result<(), (i32, String)> {
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let current = self.config_get(&json!({"section": section}))?["value"].clone();
+        let current = self.section_value(section)?.unwrap_or(Value::Null);
         let next = change(current).map_err(|why| (REFUSED, why))?;
         self.config_set_held(&json!({"section": section, "value": next}), guarded)
             .map(|_| ())
@@ -414,6 +424,19 @@ fn check_connections(value: &Value) -> Result<(), (i32, String)> {
 
 fn section_of(params: &Value) -> Result<&str, (i32, String)> {
     let section = text_param(params, "section")?.ok_or_else(|| bad("section is needed"))?;
+    checked_section(section)
+}
+
+/// What `config/get` answers: the section's tree, null when the file has none.
+#[derive(Debug, serde::Serialize)]
+struct SectionRow {
+    section: String,
+    value: Option<Value>,
+    restart: bool,
+}
+
+/// `section`, when it is one a page may edit.
+fn checked_section(section: &str) -> Result<&str, (i32, String)> {
     if SECTIONS.contains(&section) {
         Ok(section)
     } else {

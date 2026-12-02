@@ -36,6 +36,7 @@ use grants::allow;
 pub(crate) use import::{Homes, IMPORT_KEY};
 use ledger::private_file;
 pub(crate) use moves::Moves;
+pub(crate) use overlays::rows as overlay_rows;
 pub(crate) use overlays::{
     Fetched, GitNode, HEAD, OverlayLimits, Overlays, Trust, valid_skill_name,
 };
@@ -1402,6 +1403,8 @@ mod overlays;
 mod overlays_content_tests;
 #[cfg(test)]
 mod overlays_isolation_tests;
+#[cfg(test)]
+mod overlays_rows_tests;
 #[cfg(test)]
 mod overlays_tests;
 #[cfg(test)]

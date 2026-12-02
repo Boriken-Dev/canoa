@@ -7,6 +7,8 @@
 
 use serde_json::{Value, json};
 
+use super::overlays::rows::SkillSourceParams;
+use super::params::reply;
 use super::{Caller, Control, NOT_FOUND, REFUSED, bad, text_param};
 use crate::store::catalogs::{self, Entry, TypeCatalogs, built_in_types, table_of};
 use crate::store::listings::{self, SkillSpec};
@@ -109,37 +111,37 @@ impl Control {
             .ok_or_else(|| bad("a skills source is written in the source field"))?;
         let spec = SkillSpec::parse(text).map_err(|why| (REFUSED, why))?;
         let own = !catalogs::is_default_skill_source(&entry.label, &spec.spec);
-        let mut asked = json!({"repo": spec.repo, "path": spec.path, "own": own});
-        if let Some(reference) = &spec.reference {
-            asked["ref"] = json!(reference);
-        }
+        let asked = SkillSourceParams {
+            repo: Some(spec.repo.clone()),
+            path: Some(spec.path.clone()),
+            reference: spec.reference.clone(),
+            own: Some(own),
+            ..SkillSourceParams::default()
+        };
         let scanned = self
             .overlays
             .skill_scan_in(&self.tree_content(), &asked, &|repo| {
                 self.may_read_source(caller, repo)
             })?;
-        let skills: Vec<Value> = scanned["skills"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let skills: Vec<Value> = scanned
+            .skills
+            .iter()
             .filter(|skill| {
-                spec.only.as_ref().is_none_or(|only| {
-                    skill["name"]
-                        .as_str()
-                        .is_some_and(|name| name.eq_ignore_ascii_case(only))
-                })
+                spec.only
+                    .as_ref()
+                    .is_none_or(|only| skill.name.eq_ignore_ascii_case(only))
             })
             .map(|skill| {
-                let mut skill = skill.clone();
+                let mut skill = reply(skill);
                 skill["source"] = json!(spec.spec);
                 skill
             })
             .collect();
         Ok(json!({
-            "commit": scanned["commit"],
+            "commit": scanned.commit,
             "skills": skills,
-            "skipped": scanned["skipped"],
-            "truncated": scanned["truncated"],
+            "skipped": scanned.skipped,
+            "truncated": scanned.truncated,
         }))
     }
 

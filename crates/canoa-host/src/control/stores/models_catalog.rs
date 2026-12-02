@@ -261,9 +261,9 @@ impl Stores {
             return made;
         };
         let store = files
-            .config_get(&json!({"section": "store"}))
+            .section_value("store")
             .ok()
-            .and_then(|answer| answer.get("value").cloned())
+            .flatten()
             .unwrap_or(Value::Null);
         let run = self.catalog_run();
         let folder = self.models_folder(type_id);

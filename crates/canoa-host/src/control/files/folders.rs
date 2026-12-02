@@ -274,9 +274,10 @@ impl Files {
 
     /// `[sessions] workspace` from the person's canoa.cfg, or the default when it has none or cannot be read.
     fn workspace_template(&self) -> String {
-        self.config_get(&json!({"section": "sessions"}))
+        self.section_value("sessions")
             .ok()
-            .and_then(|answer| answer["value"]["workspace"].as_str().map(str::to_owned))
+            .flatten()
+            .and_then(|section| section["workspace"].as_str().map(str::to_owned))
             .unwrap_or_else(default_template)
     }
 }

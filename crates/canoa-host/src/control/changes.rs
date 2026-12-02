@@ -14,6 +14,7 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
+use super::overlays::rows::{CheckParams, Checked};
 use super::{Caller, Control, Grant};
 use crate::profile::OverlaySource;
 use crate::store::mcp::{Action, Change, Detail, Prepared};
@@ -181,7 +182,7 @@ impl Control {
         match &prepared.detail {
             Some(Detail::OverlayInstall { name, .. }) => {
                 self.overlays.forget_plan(&caller, &prepared.token);
-                let _ = self.overlays.discard(&json!({"name": name}));
+                let _ = self.overlays.discard(name);
             }
             Some(Detail::ProgramInstall { provider }) => {
                 if let Ok(stores) = self.stores() {
@@ -226,16 +227,11 @@ impl Control {
                 "{CONFIG_FILE} names {key} from another source or by hand: remove it there first to let the store manage it"
             ));
         }
-        let record = self
-            .overlays
-            .installed(&json!({"name": key}))
-            .map_err(why)?;
+        let record = self.overlays.installed(Some(key)).map_err(why)?;
         let recorded = record
-            .pointer(&format!(
-                "/overlays/{}/catalog",
-                key.replace('~', "~0").replace('/', "~1")
-            ))
-            .and_then(Value::as_str);
+            .overlays
+            .get(key.as_str())
+            .and_then(|record| record.catalog.as_deref());
         let Some(recorded) = recorded else {
             return Err(format!(
                 "{CONFIG_FILE} names {key} by hand: remove it there first to let the store manage it"
@@ -273,9 +269,9 @@ impl Control {
 
     fn config_section(&self, name: &str) -> Value {
         self.files
-            .config_get(&json!({"section": name}))
+            .section_value(name)
             .ok()
-            .and_then(|answer| answer.get("value").cloned())
+            .flatten()
             .unwrap_or(Value::Null)
     }
 
@@ -315,30 +311,28 @@ impl Control {
             _ => return Err("this entry's source is not a git source the host fetches".to_owned()),
         };
         let (key, config_pin) = self.overlay_standing(name, &source, text(entry, "catalog"))?;
-        let mut params = json!({"name": name, "repo": repo, "ref": reference, "path": path});
-        if let Some(pin) = text(entry, "pin") {
-            params["pin"] = json!(pin);
-        }
-        if let Some(label) = text(entry, "catalog") {
-            params["catalog"] = json!(label);
-        }
+        let asked = CheckParams {
+            name: name.to_owned(),
+            repo: Some(repo.to_owned()),
+            reference: Some(reference.to_owned()),
+            path: Some(path.to_owned()),
+            pin: text(entry, "pin").map(str::to_owned),
+            catalog: text(entry, "catalog").map(str::to_owned),
+            ..CheckParams::default()
+        };
         let checked = self
             .overlays
-            .check_in(&self.tree_content(), caller, &params, &|repo| {
+            .check_in(&self.tree_content(), caller, &asked, &|repo| {
                 self.may_read_source(caller, repo)
             })
             .map_err(why)?;
-        let digest = text(&checked, "digest")
-            .ok_or("the host read no digest")?
-            .to_owned();
-        let token = text(&checked, "token")
-            .ok_or("the host kept no plan")?
-            .to_owned();
+        let digest = checked.digest.clone();
+        let token = checked.token.clone();
         let discard = || {
             self.overlays.forget_plan(caller, &token);
-            let _ = self.overlays.discard(&json!({"name": name}));
+            let _ = self.overlays.discard(name);
         };
-        let before = checked.get("fromDigest").and_then(Value::as_str);
+        let before = checked.from_digest.as_deref();
         if let Some(pin) = config_pin.as_deref()
             && !pin_may_move(pin, before, &digest)
         {
@@ -387,13 +381,13 @@ impl Control {
     fn overlay_lines(
         &self,
         entry: &Value,
-        checked: &Value,
+        checked: &Checked,
         spec: &str,
         name: &str,
         managed: bool,
         protected: Option<&str>,
     ) -> Vec<String> {
-        let digest = text(checked, "digest").unwrap_or_default();
+        let digest = checked.digest.as_str();
         let mut lines = vec![
             format!(
                 "{} the overlay {name}",
@@ -401,14 +395,14 @@ impl Control {
             ),
             format!("Catalog: {}", text(entry, "catalog").unwrap_or("none")),
             format!("Source: {spec}"),
-            format!("Commit: {}", text(checked, "commit").unwrap_or_default()),
+            format!("Commit: {}", checked.commit),
             format!("Tree digest: {digest}"),
             match text(entry, "pin") {
                 Some(pin) => format!("The catalog pins: {pin} (the files fetched match it)"),
                 None => "The catalog gives no pin: only the digest above is checked".to_owned(),
             },
         ];
-        if let Some(from) = text(checked, "fromDigest") {
+        if let Some(from) = checked.from_digest.as_deref() {
             lines.push(format!("Now installed: {from}"));
             if !same_digest(from, digest) {
                 lines.push(format!(
@@ -446,13 +440,10 @@ impl Control {
         lines.push(
             "Skills it names from other catalogs are not fetched by this change. It reaches sessions started after it; running ones keep what they have.".to_owned(),
         );
-        let added = names(checked.get("added"));
-        let changed = names(checked.get("changed"));
-        let removed = names(checked.get("removed"));
-        let total = checked
-            .get("files")
-            .and_then(Value::as_object)
-            .map_or(0, Map::len);
+        let added = checked.added.clone();
+        let changed = checked.changed.clone();
+        let removed = checked.removed.clone();
+        let total = checked.files.len();
         lines.push(format!(
             "Files: {} in all; {} added, {} changed, {} removed",
             total,
@@ -510,15 +501,12 @@ impl Control {
             .inspect_err(|_| {
                 self.overlays.forget_plan(caller, &prepared.token);
             })?;
-        let record = self
-            .overlays
-            .installed(&json!({"name": name}))
-            .ok()
-            .and_then(|answer| answer.pointer(&format!("/overlays/{name}")).cloned());
-        let installed_now = record
-            .as_ref()
-            .and_then(|record| text(record, "digest"))
-            .map(str::to_owned);
+        let installed_now = self.overlays.installed(Some(name)).ok().and_then(|answer| {
+            answer
+                .overlays
+                .get(name)
+                .and_then(|record| record.digest.clone())
+        });
         // The pin goes first, under the lock every write of canoa.cfg takes: if the files then fail to be placed the pin is put
         // back, and a failed write of canoa.cfg leaves the files as they were.
         let mut before: Option<(String, Option<Value>)> = None;
@@ -563,11 +551,7 @@ impl Control {
                 self.overlays.forget_plan(caller, &prepared.token);
                 why(error)
             })?;
-        let mut params = json!({"token": prepared.token});
-        if let Some(label) = catalog {
-            params["catalog"] = json!(label);
-        }
-        let record = match self.overlays.apply(caller, &params) {
+        let record = match self.overlays.apply(caller, &prepared.token, catalog) {
             Ok(record) => record,
             Err(error) => {
                 let restored = self.files.config_update("overlays", true, |current| {
@@ -597,14 +581,15 @@ impl Control {
                 return Err(message);
             }
         };
-        let installed = text(&record, "digest")
-            .unwrap_or(&prepared.digest)
-            .to_owned();
+        let installed = record
+            .digest
+            .clone()
+            .unwrap_or_else(|| prepared.digest.clone());
         tracing::info!(overlay = name, digest = %installed, "an overlay was installed by a store tool");
         Ok(json!({
             "overlay": name,
             "digest": installed,
-            "commit": record.get("commit"),
+            "commit": record.commit,
             "reaches": "sessions started from now on",
         }))
     }
@@ -623,11 +608,8 @@ impl Control {
             .as_ref()
             .and_then(|entry| text(entry, "name"))
             .unwrap_or(&change.id);
-        let answer = self
-            .overlays
-            .installed(&json!({"name": name}))
-            .map_err(why)?;
-        let Some(record) = answer.pointer(&format!("/overlays/{name}")) else {
+        let answer = self.overlays.installed(Some(name)).map_err(why)?;
+        let Some(record) = answer.overlays.get(name) else {
             return Ok(Prepared {
                 token: String::new(),
                 digest: String::new(),
@@ -638,7 +620,7 @@ impl Control {
                 protected: None,
             });
         };
-        let spec = text(record, "source").unwrap_or_default();
+        let spec = record.source.as_str();
         let source = match OverlaySource::parse_git(spec) {
             Ok(OverlaySource::Git {
                 repo,
@@ -652,16 +634,13 @@ impl Control {
             }
         };
         let (key, _) = self.overlay_standing(name, &source, None)?;
-        if key.is_none() || text(record, "catalog").is_none() {
+        if key.is_none() || record.catalog.is_none() {
             return Err(format!(
                 "{CONFIG_FILE} does not name {name} as the store installed it: the store does not remove it"
             ));
         }
-        let digest = text(record, "digest").unwrap_or_default().to_owned();
-        let files = record
-            .get("files")
-            .and_then(Value::as_object)
-            .map_or(0, Map::len);
+        let digest = record.digest.clone().unwrap_or_default();
+        let files = record.files.len();
         let protected = self.protected_place(true);
         let mut lines = vec![
             format!("Remove the overlay {name}"),
@@ -696,20 +675,18 @@ impl Control {
                 Grant::ConfigWriteSessions,
             ],
         )?;
-        let answer = self
-            .overlays
-            .installed(&json!({"name": name}))
-            .map_err(why)?;
+        let answer = self.overlays.installed(Some(name)).map_err(why)?;
         let now = answer
-            .pointer(&format!("/overlays/{name}"))
-            .and_then(|record| text(record, "digest"))
+            .overlays
+            .get(name)
+            .and_then(|record| record.digest.as_deref())
             .unwrap_or_default();
         if !same_digest(now, &prepared.digest) {
             return Err(
                 "the overlay changed since the person was shown it: nothing was removed".to_owned(),
             );
         }
-        self.overlays.remove(&json!({"name": name})).map_err(why)?;
+        self.overlays.remove(name).map_err(why)?;
         self.files
             .config_update("overlays", true, |current| {
                 let mut table = match current {

@@ -12,9 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde_json::{Map, Value, json};
-
-use super::{Outcome, Overlays, Trust, same_digest};
+use super::rows::{LookRow, Record, Updates};
+use super::{Done, Overlays, Trust, same_digest};
 use crate::profile::{OverlaySource, full_commit_id};
 
 /// The longest a look that failed waits before it is made again, whatever the time to live.
@@ -106,24 +105,15 @@ impl Look {
         })
     }
 
-    fn json(&self) -> Value {
-        let mut out = json!({
-            "state": self.state.name(),
-            "installed": self.installed,
-            "checked": self.checked,
-        });
-        if let Some(follows) = self.follows {
-            out["follows"] = json!(follows.name());
+    fn row(&self) -> LookRow {
+        LookRow {
+            state: self.state.name().to_owned(),
+            installed: self.installed.clone(),
+            checked: Some(self.checked),
+            follows: self.follows.map(|follows| follows.name().to_owned()),
+            latest: self.head.clone().filter(|_| self.state == State::Available),
+            problem: self.problem.clone(),
         }
-        if self.state == State::Available
-            && let Some(head) = &self.head
-        {
-            out["latest"] = json!(head);
-        }
-        if let Some(problem) = &self.problem {
-            out["problem"] = json!(problem);
-        }
-        out
     }
 }
 
@@ -146,11 +136,8 @@ fn now_millis() -> u64 {
 }
 
 /// What `record` names as its source and its commit.
-fn identity(record: &Value) -> Option<(&str, &str)> {
-    Some((
-        record.get("source")?.as_str()?,
-        record.get("commit")?.as_str()?,
-    ))
+fn identity(record: &Record) -> (&str, &str) {
+    (&record.source, &record.commit)
 }
 
 impl Overlays {
@@ -159,12 +146,7 @@ impl Overlays {
     /// `ttl` ago answers with no network. Anything not looked at yet, or past `ttl`, is answered as it is (`checking` for an overlay
     /// never looked at) and looked at again on a thread of its own, so a page never waits on git; `refresh: true` looks at every
     /// source now and answers when done.
-    pub(crate) fn updates(self: &Arc<Self>, params: &Value, ttl: Duration) -> Outcome {
-        let refresh = match params.get("refresh") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(on)) => *on,
-            Some(_) => return Err(super::bad("refresh is true or false")),
-        };
+    pub(crate) fn updates(self: &Arc<Self>, refresh: bool, ttl: Duration) -> Done<Updates> {
         if refresh {
             self.look_at_all(ttl, true)?;
         }
@@ -174,13 +156,11 @@ impl Overlays {
             .looks
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut found = Map::new();
+        let mut found = BTreeMap::new();
         let (mut available, mut stale, mut checking, mut refreshing) = (0_u64, false, false, false);
         let mut checked: Option<u64> = None;
         for (name, record) in &records {
-            let Some((source, installed)) = identity(record) else {
-                continue;
-            };
+            let (source, installed) = identity(record);
             match looks
                 .get(name)
                 .and_then(|look| look.for_record(source, installed))
@@ -190,13 +170,20 @@ impl Overlays {
                     stale |= look.state == State::Unreachable;
                     available += u64::from(look.state == State::Available);
                     checked = Some(checked.map_or(look.checked, |old| old.min(look.checked)));
-                    found.insert(name.clone(), look.json());
+                    found.insert(name.clone(), look.row());
                 }
                 None => {
                     checking = true;
                     found.insert(
                         name.clone(),
-                        json!({"state": "checking", "installed": installed}),
+                        LookRow {
+                            state: "checking".to_owned(),
+                            installed: installed.to_owned(),
+                            checked: None,
+                            follows: None,
+                            latest: None,
+                            problem: None,
+                        },
                     );
                 }
             }
@@ -205,14 +192,14 @@ impl Overlays {
         if !refresh && (refreshing || checking) {
             self.look_in_background(ttl);
         }
-        Ok(json!({
-            "overlays": found,
-            "available": available,
-            "checked": checked,
-            "stale": stale,
-            "refreshing": refreshing,
-            "checking": checking,
-        }))
+        Ok(Updates {
+            overlays: found,
+            available,
+            checked,
+            stale,
+            refreshing,
+            checking,
+        })
     }
 
     /// Looks, on a thread of its own, at every source whose last look is past `ttl`; one such thread at a time.
@@ -251,9 +238,7 @@ impl Overlays {
             .unwrap_or_else(PoisonError::into_inner);
         let records = self.installed_records()?;
         for (name, record) in &records {
-            let Some((source, installed)) = identity(record) else {
-                continue;
-            };
+            let (source, installed) = identity(record);
             let kept = self
                 .updates
                 .looks
@@ -282,24 +267,14 @@ impl Overlays {
         Ok(())
     }
 
-    fn installed_records(&self) -> Result<BTreeMap<String, Value>, (i32, String)> {
-        let answer = self.installed(&json!({}))?;
-        Ok(answer
-            .get("overlays")
-            .and_then(Value::as_object)
-            .map(|found| {
-                found
-                    .iter()
-                    .map(|(name, record)| (name.clone(), record.clone()))
-                    .collect()
-            })
-            .unwrap_or_default())
+    fn installed_records(&self) -> Result<BTreeMap<String, Record>, (i32, String)> {
+        Ok(self.installed(None)?.overlays)
     }
 
     /// Asks `record`'s source what its ref names now. An overlay chosen from a catalog is asked as `overlay/check` fetches it,
     /// with none of the person's git settings; one the person named is asked as they would from a shell.
-    fn look(&self, name: &str, record: &Value, prior: Option<&Look>) -> Look {
-        let (source, installed) = identity(record).unwrap_or_default();
+    fn look(&self, name: &str, record: &Record, prior: Option<&Look>) -> Look {
+        let (source, installed) = identity(record);
         let mut look = Look {
             source: source.to_owned(),
             installed: installed.to_owned(),
@@ -324,7 +299,7 @@ impl Overlays {
             look.follows = Some(Follows::Commit);
             return look;
         }
-        let trust = if record.get("catalog").is_some_and(Value::is_string) {
+        let trust = if record.catalog.is_some() {
             Trust::Isolated
         } else {
             Trust::Own
@@ -356,12 +331,12 @@ impl Overlays {
         &self,
         trust: Trust,
         name: &str,
-        record: &Value,
+        record: &Record,
         repo: &str,
         reference: &str,
         path: &str,
     ) -> State {
-        let Some(digest) = record.get("digest").and_then(Value::as_str) else {
+        let Some(digest) = record.digest.as_deref() else {
             return State::Available;
         };
         let gate = self.gate(name);

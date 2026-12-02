@@ -18,14 +18,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use canoa::network::Network;
-use coqui_aos::{TreeEntry, digest_entries, valid_overlay_name, valid_relative_path};
-use serde_json::{Value, json};
-
-use super::{Caller, REFUSED, bad, text_param};
+use super::{Caller, REFUSED, bad};
 use crate::content::Content;
 use crate::profile::OverlaySource;
 use crate::profile::prepare;
+use canoa::network::Network;
+use coqui_aos::{TreeEntry, digest_entries, valid_overlay_name, valid_relative_path};
 
 mod catalog;
 mod contents;
@@ -33,13 +31,19 @@ mod contents_rows;
 mod git;
 mod reach;
 pub(crate) use reach::{Fetched, GitNode};
+pub(crate) mod rows;
+use rows::{
+    CheckParams, Checked, Discarded, Files, Installed, NeedRow, Needs, Place, PrepareDone, Record,
+    Removed,
+};
 use tree::Tree;
 mod scan;
 mod skills;
 mod tree;
 mod updates;
 
-type Outcome = Result<Value, (i32, String)>;
+/// What a method of the overlays answers, or the refusal.
+type Done<T> = Result<T, (i32, String)>;
 
 /// Whose git settings a run may use. A source the person named themselves (an overlay or catalog in canoa.cfg, one they typed) is
 /// fetched as they would from a shell, with their credentials and ssh keys. A source someone else named (a skill an overlay
@@ -240,15 +244,14 @@ impl Overlays {
     }
 
     /// `overlay/installed` `{"name"?}` -> `{"overlays": {name: record}}`: what is installed, as its records say.
-    pub(crate) fn installed(&self, params: &Value) -> Outcome {
+    pub(crate) fn installed(&self, wanted: Option<&str>) -> Done<Installed> {
         let root = self.root()?;
-        let mut found = serde_json::Map::new();
-        let wanted = text_param(params, "name")?;
+        let mut found = BTreeMap::new();
         if let Some(name) = wanted {
             checked_name(name)?;
         }
         let Ok(reader) = fs::read_dir(root) else {
-            return Ok(json!({"overlays": found}));
+            return Ok(Installed { overlays: found });
         };
         for entry in reader.flatten() {
             let file = entry.file_name();
@@ -262,15 +265,15 @@ impl Overlays {
                 found.insert(name.to_owned(), record);
             }
         }
-        Ok(json!({"overlays": found}))
+        Ok(Installed { overlays: found })
     }
 
     /// `overlay/needs` `{"name"}` -> `{"items": [{"key", "state", "how", "offer"?}]}`: what the installed overlay needs of this
     /// computer (`runtime`, and the interpreters its scripts name), as a session would find it: on the host's `PATH`, then in the
     /// Store's runtimes. A program that is missing carries the Store runtime that installs it. Starts the programs it asks the
     /// version of, which is why a key needs `store.programs` as well.
-    pub(crate) fn needs(&self, params: &Value) -> Outcome {
-        let name = checked_name(text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?)?;
+    pub(crate) fn needs(&self, name: &str) -> Done<Needs> {
+        let name = checked_name(name)?;
         let root = self.root()?;
         let finder = crate::profile::Finder::new(
             &|variable| std::env::var(variable).ok(),
@@ -278,7 +281,9 @@ impl Overlays {
         );
         let lines = crate::profile::of_installed(root, name, coqui_aos::current_os(), &finder)
             .map_err(|why| refused(format!("{name}: {why}")))?;
-        Ok(json!({"items": lines.iter().map(crate::profile::NeedLine::json).collect::<Vec<_>>()}))
+        Ok(Needs {
+            items: lines.iter().map(NeedRow::from).collect(),
+        })
     }
 
     /// `overlay/prepare` `{"name"}` -> `{"phase": "install"|"sync"|null, "steps": [..]}`: prepares the installed overlay as the
@@ -287,13 +292,13 @@ impl Overlays {
     /// `install`, every later one `sync`. A step that fails ends it (`-32002` with the step and the end of what it printed) and
     /// leaves the record and the environment as they were. It starts programs, so a key needs `store.programs` as well as
     /// `overlay.write`; the app asks the person first, listing what `store/read_ahead` and `overlay/needs` say will run.
-    pub(crate) fn prepare(&self, params: &Value) -> Outcome {
-        let name = checked_name(text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?)?;
+    pub(crate) fn prepare(&self, name: &str) -> Done<PrepareDone> {
+        let name = checked_name(name)?;
         let root = self.root()?;
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
         let digest = record_of(root, name)
-            .and_then(|record| Some(record.get("digest")?.as_str()?.to_owned()))
+            .and_then(|record| record.digest)
             .ok_or_else(|| {
                 refused(format!(
                     "{name}: it is not installed, or its record holds no digest"
@@ -313,7 +318,12 @@ impl Overlays {
         };
         let done = prepare::run(&plan, change, &home, &finder, &[])
             .map_err(|failure| refused(format!("{name}: {failure}")))?;
-        Ok(json!({"phase": done.phase.map(coqui_aos::Phase::name), "steps": done.steps}))
+        Ok(PrepareDone {
+            phase: done
+                .phase
+                .map(|phase| coqui_aos::Phase::name(phase).to_owned()),
+            steps: done.steps,
+        })
     }
 
     /// `overlay/check` `{"name", "source", "pin"?, "catalog"?}`: fetches `source` into the cache for `name` and says what installing it
@@ -324,10 +334,10 @@ impl Overlays {
     pub(crate) fn check(
         &self,
         caller: &Caller,
-        params: &Value,
+        asked: &CheckParams,
         local: &dyn Fn(&str) -> bool,
-    ) -> Outcome {
-        self.check_in(self.content(), caller, params, local)
+    ) -> Done<Checked> {
+        self.check_in(self.content(), caller, asked, local)
     }
 
     /// [`Self::check`], reading the source through `content`.
@@ -335,17 +345,17 @@ impl Overlays {
         &self,
         content: &Content,
         caller: &Caller,
-        params: &Value,
+        asked: &CheckParams,
         local: &dyn Fn(&str) -> bool,
-    ) -> Outcome {
-        let trust = match text_param(params, "catalog")? {
+    ) -> Done<Checked> {
+        let trust = match asked.catalog.as_deref() {
             Some(label) => {
                 checked_name(label)?;
                 Trust::Isolated
             }
             None => Trust::Own,
         };
-        self.check_as(content, trust, caller, params, local)
+        self.check_as(content, trust, caller, asked, local)
     }
 
     /// [`Self::check`], fetching the source under `trust`.
@@ -354,12 +364,12 @@ impl Overlays {
         content: &Content,
         trust: Trust,
         caller: &Caller,
-        params: &Value,
+        asked: &CheckParams,
         local: &dyn Fn(&str) -> bool,
-    ) -> Outcome {
-        let name = checked_name(text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?)?;
-        let pin = pin_of(params)?;
-        let (uri, source) = tree_place(params, local)?;
+    ) -> Done<Checked> {
+        let name = checked_name(&asked.name)?;
+        let pin = pin_of(asked.pin.as_deref())?;
+        let (uri, source) = tree_place(&asked.place(), local)?;
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
         let Tree {
@@ -380,14 +390,7 @@ impl Overlays {
         let before = record_of(self.root()?, name);
         let old: BTreeMap<String, String> = before
             .as_ref()
-            .and_then(|record| record.get("files"))
-            .and_then(Value::as_object)
-            .map(|files| {
-                files
-                    .iter()
-                    .filter_map(|(path, blob)| Some((path.clone(), blob.as_str()?.to_owned())))
-                    .collect()
-            })
+            .map(|record| record.files.clone())
             .unwrap_or_default();
         let manifest = match files.get("OVERLAY.md").or_else(|| files.get("overlay.cfg")) {
             Some(blob) => contents
@@ -395,37 +398,39 @@ impl Overlays {
                 .map(|bytes| String::from_utf8_lossy(bytes).into_owned()),
             None => None,
         };
-        let added: Vec<&String> = files
+        let added: Vec<String> = files
             .keys()
             .filter(|path| !old.contains_key(*path))
+            .cloned()
             .collect();
-        let changed: Vec<&String> = files
+        let changed: Vec<String> = files
             .iter()
             .filter(|(path, blob)| old.get(*path).is_some_and(|before| before != *blob))
-            .map(|(path, _)| path)
+            .map(|(path, _)| path.clone())
             .collect();
-        let removed: Vec<&String> = old
+        let removed: Vec<String> = old
             .keys()
             .filter(|path| !files.contains_key(*path))
+            .cloned()
             .collect();
         let mut token = [0_u8; 12];
         getrandom::fill(&mut token).map_err(|_| refused("no randomness to name the plan"))?;
         let token = format!("ov-{}", data_encoding::HEXLOWER.encode(&token));
-        let answer = json!({
-            "token": token,
-            "name": name,
-            "from": before.as_ref().and_then(|r| r.get("commit")),
-            "fromSource": before.as_ref().and_then(|r| r.get("source")),
-            "fromDigest": before.as_ref().and_then(|r| r.get("digest")),
-            "commit": commit,
-            "digest": digest,
-            "files": files,
-            "skipped": skipped,
-            "added": added,
-            "changed": changed,
-            "removed": removed,
-            "manifest": manifest,
-        });
+        let answer = Checked {
+            token: token.clone(),
+            name: name.to_owned(),
+            from: before.as_ref().map(|record| record.commit.clone()),
+            from_source: before.as_ref().map(|record| record.source.clone()),
+            from_digest: before.as_ref().and_then(|record| record.digest.clone()),
+            commit: commit.clone(),
+            digest: digest.clone(),
+            files: files.clone(),
+            skipped: skipped.clone(),
+            added,
+            changed,
+            removed,
+            manifest,
+        };
         let mut plans = self.plans();
         self.expire(&mut plans);
         let owner = caller.owner().to_owned();
@@ -450,9 +455,8 @@ impl Overlays {
         Ok(answer)
     }
 
-    /// The plan `params` names, if it is this caller's and still good; kept unless `take`.
-    fn plan(&self, caller: &Caller, params: &Value, take: bool) -> Result<Plan, (i32, String)> {
-        let token = text_param(params, "token")?.ok_or_else(|| bad("token is needed"))?;
+    /// The plan held under `token`, if it is this caller's and still good; kept unless `take`.
+    fn plan(&self, caller: &Caller, token: &str, take: bool) -> Done<Plan> {
         let mut plans = self.plans();
         self.expire(&mut plans);
         let at = plans
@@ -480,39 +484,32 @@ impl Overlays {
     }
 
     /// `overlay/read` `{"token"}` -> `{"files": {path: base64}}`: the files a checked overlay holds, to show what it would do.
-    pub(crate) fn read(&self, caller: &Caller, params: &Value) -> Outcome {
-        let plan = self.plan(caller, params, false)?;
+    pub(crate) fn read(&self, caller: &Caller, token: &str) -> Done<Files> {
+        let plan = self.plan(caller, token, false)?;
         if plan.bytes > MAX_READ_BYTES {
             return Err(refused(format!(
                 "the overlay holds more than {MAX_READ_BYTES} bytes, more than one answer carries"
             )));
         }
-        let mut files = serde_json::Map::new();
+        let mut files = BTreeMap::new();
         for (path, blob) in &plan.files {
             let bytes = plan
                 .contents
                 .get(blob)
                 .ok_or_else(|| refused("the checked overlay no longer holds a file it listed"))?;
-            files.insert(
-                path.clone(),
-                Value::String(data_encoding::BASE64.encode(bytes)),
-            );
+            files.insert(path.clone(), data_encoding::BASE64.encode(bytes));
         }
-        Ok(json!({"files": files}))
+        Ok(Files { files })
     }
 
     /// The tree digest of the plan `caller` holds under `token`, left in place.
-    pub(crate) fn kept_digest(
-        &self,
-        caller: &Caller,
-        token: &str,
-    ) -> Result<String, (i32, String)> {
-        Ok(self.plan(caller, &json!({"token": token}), false)?.digest)
+    pub(crate) fn kept_digest(&self, caller: &Caller, token: &str) -> Done<String> {
+        Ok(self.plan(caller, token, false)?.digest)
     }
 
     /// Gives up the plan `caller` holds under `token`, if it holds one.
     pub(crate) fn forget_plan(&self, caller: &Caller, token: &str) {
-        let _ = self.plan(caller, &json!({"token": token}), true);
+        let _ = self.plan(caller, token, true);
     }
 
     /// Whether the app recorded a skill by this name as one the person chose.
@@ -527,17 +524,21 @@ impl Overlays {
         let Ok(bytes) = fs::read(root.join(".skills").join(format!("{key}.json"))) else {
             return false;
         };
-        serde_json::from_slice::<Value>(&bytes)
+        serde_json::from_slice::<rows::ChosenMark>(&bytes)
             .ok()
-            .and_then(|record| record.get("chosen")?.as_bool())
+            .and_then(|record| record.chosen)
             .unwrap_or(false)
     }
 
     /// `overlay/apply` `{"token", "catalog"?}`: installs exactly what the check showed, the files at its commit checked against
     /// its tree digest as they are written. The overlay's folder is replaced whole.
-    pub(crate) fn apply(&self, caller: &Caller, params: &Value) -> Outcome {
-        let plan = self.plan(caller, params, true)?;
-        let catalog = text_param(params, "catalog")?;
+    pub(crate) fn apply(
+        &self,
+        caller: &Caller,
+        token: &str,
+        catalog: Option<&str>,
+    ) -> Done<Record> {
+        let plan = self.plan(caller, token, true)?;
         if let Some(label) = catalog {
             checked_name(label)?;
         }
@@ -549,10 +550,8 @@ impl Overlays {
         let label: Option<String> = catalog.map(str::to_owned).or_else(|| {
             before
                 .as_ref()
-                .filter(|record| {
-                    record.get("source").and_then(Value::as_str) == Some(plan.source.as_str())
-                })
-                .and_then(|record| record.get("catalog")?.as_str().map(str::to_owned))
+                .filter(|record| record.source == plan.source)
+                .and_then(|record| record.catalog.clone())
         });
         let staging = root.join(format!(".staging-{name}"));
         let _ = fs::remove_dir_all(&staging);
@@ -573,17 +572,15 @@ impl Overlays {
         fs::rename(&staging, &target)
             .map_err(|error| refused(format!("the overlay could not be placed: {error}")))?;
         let _ = fs::remove_dir_all(&old);
-        let mut record = json!({
-            "source": plan.source,
-            "commit": plan.commit,
-            "digest": plan.digest,
-            "files": plan.files,
-            "skipped": plan.skipped,
-            "installed": iso_now(),
-        });
-        if let Some(label) = &label {
-            record["catalog"] = Value::String(label.clone());
-        }
+        let record = Record {
+            source: plan.source,
+            commit: plan.commit,
+            digest: Some(plan.digest),
+            files: plan.files,
+            skipped: plan.skipped,
+            installed: Some(iso_now()),
+            catalog: label,
+        };
         let bytes =
             serde_json::to_vec_pretty(&record).map_err(|error| refused(error.to_string()))?;
         crate::replace::write_file(&root.join(format!("{name}.json")), &bytes, 0o600).map_err(
@@ -650,8 +647,8 @@ impl Overlays {
     }
 
     /// `overlay/remove` `{"name"}`: what `name` installed and fetched.
-    pub(crate) fn remove(&self, params: &Value) -> Outcome {
-        let name = checked_name(text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?)?;
+    pub(crate) fn remove(&self, name: &str) -> Done<Removed> {
+        let name = checked_name(name)?;
         let root = self.root()?;
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
@@ -659,8 +656,7 @@ impl Overlays {
         // directory and record go, whether it succeeded or not.
         let home = prepare::Home::new(root);
         if home.record(name).is_some()
-            && let Some(digest) = record_of(root, name)
-                .and_then(|record| Some(record.get("digest")?.as_str()?.to_owned()))
+            && let Some(digest) = record_of(root, name).and_then(|record| record.digest)
             && let Ok(plan) =
                 prepare::Plan::of(name, &root.join(name), coqui_aos::current_os(), &digest)
         {
@@ -681,17 +677,17 @@ impl Overlays {
             fs::remove_file(&record)
                 .map_err(|error| refused(format!("the overlay could not be removed: {error}")))?;
         }
-        Ok(json!({"removed": true}))
+        Ok(Removed { removed: true })
     }
 
     /// `overlay/discard` `{"name"}`: what a check read for an overlay, which is not installed: its plans are forgotten.
-    pub(crate) fn discard(&self, params: &Value) -> Outcome {
-        let name = checked_name(text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?)?;
+    pub(crate) fn discard(&self, name: &str) -> Done<Discarded> {
+        let name = checked_name(name)?;
         self.root()?;
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
         self.plans().retain(|plan| plan.name != name);
-        Ok(json!({"discarded": true}))
+        Ok(Discarded { discarded: true })
     }
 }
 
@@ -719,11 +715,11 @@ fn checked_name(name: &str) -> Result<&str, (i32, String)> {
 /// The source `params` name: `repo`, `ref` (the default branch, [`HEAD`], when absent) and `path` (empty for the root), held to
 /// what the host fetches, and `spec`, the text canoa.cfg writes it as, which the record keeps (the canonical form when none is
 /// given).
-fn git_source(params: &Value) -> Result<(String, String, String, String), (i32, String)> {
+fn git_source(place: &Place<'_>) -> Result<(String, String, String, String), (i32, String)> {
     let wrong = || bad("repo and ref name a git source this host fetches");
-    let repo = text_param(params, "repo")?.ok_or_else(wrong)?;
-    let reference = text_param(params, "ref")?.unwrap_or(HEAD);
-    let path = text_param(params, "path")?.unwrap_or("");
+    let repo = place.repo.ok_or_else(wrong)?;
+    let reference = place.reference.unwrap_or(HEAD);
+    let path = place.path.unwrap_or("");
     let repo = repo.strip_prefix("git+").unwrap_or(repo);
     let canonical = if path.is_empty() {
         format!("git+{repo}@{reference}")
@@ -736,7 +732,7 @@ fn git_source(params: &Value) -> Result<(String, String, String, String), (i32, 
             reference,
             path,
         }) => {
-            let spec = text_param(params, "spec")?.map_or(canonical, str::to_owned);
+            let spec = place.spec.map_or(canonical, str::to_owned);
             if spec.len() > 4096 || spec.chars().any(char::is_control) {
                 return Err(bad("spec is a line of text"));
             }
@@ -746,8 +742,8 @@ fn git_source(params: &Value) -> Result<(String, String, String, String), (i32, 
     }
 }
 
-fn pin_of(params: &Value) -> Result<Option<String>, (i32, String)> {
-    match text_param(params, "pin")? {
+fn pin_of(pin: Option<&str>) -> Result<Option<String>, (i32, String)> {
+    match pin {
         None => Ok(None),
         Some(pin) if coqui_aos::Digest::parse(pin).is_ok() => Ok(Some(pin.to_owned())),
         Some(_) => Err(bad("pin is sha256: and 64 hexadecimal digits")),
@@ -761,10 +757,10 @@ fn same_digest(a: &str, b: &str) -> bool {
 /// The place `params` name and the text canoa.cfg writes it as: `uri` (any scheme the host reads), or the git source `repo`, `ref`
 /// and `path` name. A place on this computer is one `local` allows.
 fn tree_place(
-    params: &Value,
+    place: &Place<'_>,
     local: &dyn Fn(&str) -> bool,
 ) -> Result<(String, String), (i32, String)> {
-    if let Some(uri) = text_param(params, "uri")? {
+    if let Some(uri) = place.uri {
         if uri.len() > 4096 || uri.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(bad("uri is a line of text with no space in it"));
         }
@@ -784,7 +780,7 @@ fn tree_place(
         }
         return Ok((uri.to_owned(), uri.to_owned()));
     }
-    let (repo, reference, path, spec) = git_source(params)?;
+    let (repo, reference, path, spec) = git_source(place)?;
     if is_local(&repo) && !local(&repo) {
         return Err(refused(
             "a source on this computer must be in a folder this key may browse",
@@ -830,14 +826,9 @@ pub(crate) fn valid_skill_name(name: &str) -> bool {
         && !name.contains("..")
 }
 
-fn record_of(root: &Path, name: &str) -> Option<Value> {
+fn record_of(root: &Path, name: &str) -> Option<Record> {
     let bytes = fs::read(root.join(format!("{name}.json"))).ok()?;
-    let value: Value = serde_json::from_slice(&bytes).ok()?;
-    let object = value.as_object()?;
-    (object.get("source")?.is_string()
-        && object.get("commit")?.is_string()
-        && object.get("files")?.is_object())
-    .then_some(value)
+    serde_json::from_slice(&bytes).ok()
 }
 
 pub(in crate::control) use git::find_git;

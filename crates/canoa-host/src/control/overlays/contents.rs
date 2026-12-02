@@ -8,14 +8,17 @@ use coqui_aos::{
     Document, INTERPRETERS, OverlayTree, Settings, SkillOrigin, default_on, dependencies_of,
     hooks_of, read_front_matter, read_overlay, rules_of, skill_entries,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::super::params::{read, reply};
 use super::contents_rows::{
     Contents, KnowledgeRow, OverlayContents, Read, ReadAhead, ReadAheadEntry, ReadAheadParams,
     SkillContents, SkillRow, ViewRow,
 };
-use super::{Caller, Outcome, Overlays, PoisonError, Trust, bad, refused};
+use super::rows::{CheckParams, SkillSourceParams};
+use super::{Caller, Overlays, PoisonError, Trust, bad, refused};
+
+type Outcome = Result<Value, (i32, String)>;
 
 /// The most entries one call reads, so one answer and one request stay a size a link carries.
 const MAX_ENTRIES: usize = 32;
@@ -69,23 +72,19 @@ impl Overlays {
         let name = entry.name.as_str();
         let gate = self.gate(&format!("read-ahead:{name}"));
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut asked = asked_of(entry);
-        asked["name"] = json!(name);
+        let asked = CheckParams {
+            name: name.to_owned(),
+            repo: entry.repo.clone(),
+            reference: entry.reference.clone(),
+            path: entry.path.clone(),
+            ..CheckParams::default()
+        };
         let planned = self.check_as(self.content(), Trust::Isolated, caller, &asked, local)?;
-        let token = planned
-            .get("token")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let digest = planned
-            .get("digest")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let read = self.read(caller, &json!({"token": token}));
+        let (token, digest) = (planned.token, planned.digest);
+        let read = self.read(caller, &token);
         self.forget_plan(caller, &token);
-        let _ = self.discard(&json!({"name": name}));
-        let files = decoded(read?)?;
+        let _ = self.discard(name);
+        let files = decoded(&read?.files)?;
         let label = entry.label.as_deref().unwrap_or(name);
         contents_of(&files, label, os, &digest)
             .map(|contents| Contents::Overlay(Box::new(contents)))
@@ -97,8 +96,14 @@ impl Overlays {
         entry: &ReadAheadEntry,
         local: &dyn Fn(&str) -> bool,
     ) -> Result<Contents, (i32, String)> {
-        let fetched = self.skill_fetch(&asked_of(entry), local)?;
-        let files = decoded(fetched)?;
+        let asked = SkillSourceParams {
+            repo: entry.repo.clone(),
+            reference: entry.reference.clone(),
+            path: entry.path.clone(),
+            ..SkillSourceParams::default()
+        };
+        let fetched = self.skill_fetch(&asked, local)?;
+        let files = decoded(&fetched.files)?;
         let description = files
             .get("SKILL.md")
             .and_then(|bytes| description_of(bytes));
@@ -108,33 +113,14 @@ impl Overlays {
     }
 }
 
-/// What the overlay-fetching methods are asked for an entry: where it is, as they take it.
-fn asked_of(entry: &ReadAheadEntry) -> Value {
-    let mut asked = json!({});
-    for (key, value) in [
-        ("repo", &entry.repo),
-        ("ref", &entry.reference),
-        ("path", &entry.path),
-    ] {
-        if let Some(value) = value {
-            asked[key] = json!(value);
-        }
-    }
-    asked
-}
-
 /// The `files` of an answer, decoded.
-fn decoded(answer: Value) -> Result<BTreeMap<String, Vec<u8>>, (i32, String)> {
-    let files = answer
-        .get("files")
-        .and_then(Value::as_object)
-        .ok_or_else(|| refused("the host gave no files"))?;
+fn decoded(files: &BTreeMap<String, String>) -> Result<BTreeMap<String, Vec<u8>>, (i32, String)> {
     files
         .iter()
         .map(|(path, data)| {
-            let bytes = data
-                .as_str()
-                .and_then(|text| data_encoding::BASE64.decode(text.as_bytes()).ok())
+            let bytes = data_encoding::BASE64
+                .decode(data.as_bytes())
+                .ok()
                 .ok_or_else(|| refused("a file came back that is not base64"))?;
             Ok((path.clone(), bytes))
         })

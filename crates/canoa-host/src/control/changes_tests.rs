@@ -104,9 +104,9 @@ impl Rig {
     fn section(&self, name: &str) -> Value {
         self.control
             .files
-            .config_get(&json!({"section": name}))
-            .expect("config")["value"]
-            .clone()
+            .section_value(name)
+            .expect("config")
+            .unwrap_or(Value::Null)
     }
 }
 
