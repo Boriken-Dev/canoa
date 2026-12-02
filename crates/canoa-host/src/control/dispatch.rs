@@ -1118,9 +1118,35 @@ pub(super) static ROUTES: &[Route] = &[
     ),
 ];
 
+/// The name a request line calls, read without the rest of it.
+#[derive(serde::Deserialize)]
+struct Called<'a> {
+    #[serde(borrow)]
+    method: Option<&'a str>,
+}
+
 impl Control {
-    /// The answer to one request line.
+    /// The answer to one request line. A host logging at `debug` says, for each, its `method` and how long it took in `ms`.
     pub(crate) fn handle(&self, caller: &Caller, line: &[u8]) -> Option<Vec<u8>> {
+        if !tracing::enabled!(tracing::Level::DEBUG) {
+            return self.answer_line(caller, line);
+        }
+        let started = std::time::Instant::now();
+        let answer = self.answer_line(caller, line);
+        if let Some(method) = serde_json::from_slice::<Called<'_>>(line)
+            .ok()
+            .and_then(|called| called.method)
+        {
+            tracing::debug!(
+                method = %method,
+                ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "control: answered"
+            );
+        }
+        answer
+    }
+
+    fn answer_line(&self, caller: &Caller, line: &[u8]) -> Option<Vec<u8>> {
         let request: Value = match serde_json::from_slice(line) {
             Ok(request) => request,
             Err(_) => return Some(error_line(&Value::Null, NOT_JSON, "that is not JSON")),

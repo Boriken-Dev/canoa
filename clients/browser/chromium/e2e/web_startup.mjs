@@ -15,7 +15,7 @@
 //
 // CANOA_E2E_THROTTLE is `Mbit/s,round-trip ms` for DevTools' network emulation, which shapes the page's HTTP requests and not its
 // WebSocket links. The links are sealed, so their frames show only time, direction and size; a host that logs each control call
-// as a line `method=NAME ms=N` on standard error (the stock host does not) has them named and timed in `hostCalls`.
+// as a line `method=NAME ms=N` at debug level (the script asks for it) has them named and timed in `hostCalls`.
 //
 // The app draws on a canvas and has no DOM to wait on, so "usable" is read from the links: `firstHostAnswerAt` is when the host
 // first answers the page over its control link (the key proven) and `lastHostFrameAt` when the start's burst of calls ended (a
@@ -50,7 +50,7 @@ writeFileSync(path.join(work, "canoa.cfg"), [
   "office = true", "office_local = true", "",
 ].join("\n"));
 
-const env = { ...process.env, AGENTIC_PEER_HOME: home, CANOA_LOG: process.env.CANOA_E2E_LOG ?? "info" };
+const env = { ...process.env, AGENTIC_PEER_HOME: home, CANOA_LOG: process.env.CANOA_E2E_LOG ?? "info,canoa_host::control::dispatch=debug" };
 const host = spawn(hostProgram, ["serve", "--config", path.join(work, "canoa.cfg"), "--method", METHOD, "--until-stdin-closes"],
   { env, stdio: ["pipe", "pipe", "pipe"] });
 const hostLines = [];
@@ -186,7 +186,7 @@ async function collect(run, extra) {
     ms: {
       firstByte: Math.round(nav.nav?.responseStart ?? 0), domContentLoaded: Math.round(nav.nav?.dcl ?? 0), load: Math.round(nav.nav?.loadEventEnd ?? nav.nav?.load ?? 0),
       firstPaint: Math.round(nav.paint["first-paint"] ?? 0), firstContentfulPaint: Math.round(nav.paint["first-contentful-paint"] ?? 0),
-      mainJsEnd: list.find((r) => r.path.endsWith("main.dart.js"))?.end ?? null,
+      mainJsEnd: list.find((r) => /\/main\.dart(\.[0-9a-f]+)?\.js$/.test(r.path))?.end ?? null,
       wasmEnd: Math.max(0, ...list.filter((r) => r.type === "wasm").map((r) => r.end ?? 0)) || null,
       flutterView: m["flutter-view"] === undefined ? null : Math.round(m["flutter-view"]),
       firstFrame: m["first-frame"] === undefined ? null : Math.round(m["first-frame"]),
