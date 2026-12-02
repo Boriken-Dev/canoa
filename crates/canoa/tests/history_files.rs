@@ -136,3 +136,23 @@ fn the_memory_store_passes_the_search_contract() {
     db.migrate(schema::v1()).expect("schema");
     contract::run_search(&db);
 }
+
+#[test]
+fn a_setting_of_the_wrong_type_is_refused_naming_it() {
+    for (settings, word) in [
+        (r#"{"read_only":"yes"}"#, "read_only"),
+        (r#"{"path":4}"#, "path"),
+        (r#"{"nothing":1}"#, "nothing"),
+    ] {
+        let error = FilesStore
+            .open(OpenRequest::new(settings, "unused"), &canoa::reach::NoReach)
+            .map(|_| ())
+            .expect_err(settings);
+        let canoa::history_store::StoreError::Bad(why) =
+            canoa::history_store::StoreError::from(error)
+        else {
+            panic!("{settings}: not a bad setting");
+        };
+        assert!(why.contains(word), "{settings}: {why}");
+    }
+}

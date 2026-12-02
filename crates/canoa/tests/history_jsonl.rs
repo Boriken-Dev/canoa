@@ -185,3 +185,23 @@ fn a_folder_opened_read_only_refuses_every_write_and_the_provider_describes_itse
         .expect_err("a setting");
     assert!(matches!(StoreError::from(bad), StoreError::Bad(_)));
 }
+
+#[test]
+fn a_setting_of_the_wrong_type_is_refused_naming_it() {
+    for (settings, word) in [
+        (r#"{"read_only":"yes"}"#, "read_only"),
+        (r#"{"sniff_lines":"many"}"#, "sniff_lines"),
+        (r#"{"columns":{"log":{"n":3}}}"#, "n"),
+        (r#"{"columns":{"log":{"n":"decimal"}}}"#, "type"),
+        (r#"{"nothing":1}"#, "nothing"),
+    ] {
+        let error = JsonlStore
+            .open(OpenRequest::new(settings, "unused"), &canoa::reach::NoReach)
+            .map(|_| ())
+            .expect_err(settings);
+        let StoreError::Bad(why) = StoreError::from(error) else {
+            panic!("{settings}: not a bad setting");
+        };
+        assert!(why.contains(word), "{settings}: {why}");
+    }
+}

@@ -26,7 +26,6 @@ use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue};
 use coqui_acp_history::Document;
 use guatiao_intake::Form;
-use serde_json::{Map, Value};
 
 use super::memory::MemoryDb;
 use super::rows::{Source, document_text, to_rows};
@@ -46,7 +45,6 @@ pub const FOLDER: &str = "history";
 /// The settings of the store.
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, Default)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
-#[allow(dead_code, reason = "read via schema/form generation and JSON parsing")]
 struct FilesSettings {
     #[schema(title = "Folder")]
     #[form(placeholder = "history")]
@@ -372,6 +370,27 @@ fn bad(why: &str) -> ProviderError {
     StoreError::Bad(why.to_owned()).into()
 }
 
+/// The folder a store's `path` setting names: under `home` when it is relative, `default` of `home` when it names none.
+pub(super) fn folder(
+    home: &str,
+    path: Option<&str>,
+    default: &str,
+) -> Result<PathBuf, ProviderError> {
+    let home = PathBuf::from(home);
+    match path {
+        None => Ok(home.join(default)),
+        Some(path) if !path.trim().is_empty() => {
+            let path = PathBuf::from(path);
+            Ok(if path.is_absolute() {
+                path
+            } else {
+                home.join(path)
+            })
+        }
+        Some(_) => Err(bad("path is empty: leave it out for the default folder")),
+    }
+}
+
 impl HistoryStore for FilesStore {
     fn describe(&self) -> Result<StoreInfo, ProviderError> {
         let mut info = StoreInfo::new(ID, "Session files");
@@ -390,34 +409,10 @@ impl HistoryStore for FilesStore {
         request: OpenRequest,
         _reach: &dyn HostReach,
     ) -> Result<Object<dyn HistoryDb>, ProviderError> {
-        let text = if request.settings.trim().is_empty() {
-            "{}"
-        } else {
-            &request.settings
-        };
-        let map: Map<String, Value> =
-            serde_json::from_str(text).map_err(|_| bad("the settings are not a JSON object"))?;
-        if map.keys().any(|key| key != "path" && key != "read_only") {
-            return Err(bad("the session files store takes `path` and `read_only`"));
-        }
-        let home = PathBuf::from(&request.home);
-        let dir = match map.get("path") {
-            None | Some(Value::Null) => home.join(FOLDER),
-            Some(Value::String(path)) if !path.trim().is_empty() => {
-                let path = PathBuf::from(path);
-                if path.is_absolute() {
-                    path
-                } else {
-                    home.join(path)
-                }
-            }
-            Some(_) => return Err(bad("path is text")),
-        };
-        let read_only = match map.get("read_only") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(flag)) => *flag,
-            Some(_) => return Err(bad("read_only is true or false")),
-        };
+        let given: FilesSettings =
+            crate::settings::read(&request.settings).map_err(|why| bad(&why))?;
+        let dir = folder(&request.home, given.path.as_deref(), FOLDER)?;
+        let read_only = given.read_only.unwrap_or(false);
         Ok(FilesDb::open(dir, read_only, request.create)?.into_object())
     }
 }

@@ -51,7 +51,6 @@ pub const SNIFF_LINES: usize = 200;
 /// The settings of the store.
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, Default)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
-#[allow(dead_code, reason = "read via schema/form generation and JSON parsing")]
 struct JsonlSettings {
     #[schema(title = "Folder")]
     #[form(placeholder = "jsonl")]
@@ -593,72 +592,32 @@ impl HistoryStore for JsonlStore {
         request: OpenRequest,
         _reach: &dyn HostReach,
     ) -> Result<Object<dyn HistoryDb>, ProviderError> {
-        let text = if request.settings.trim().is_empty() {
-            "{}"
-        } else {
-            &request.settings
-        };
-        let map: Map<String, Value> =
-            serde_json::from_str(text).map_err(|_| bad("the settings are not a JSON object"))?;
-        if map
-            .keys()
-            .any(|key| !["path", "read_only", "sniff_lines", "columns"].contains(&key.as_str()))
-        {
-            return Err(bad(
-                "the jsonl store takes `path`, `columns`, `sniff_lines` and `read_only`",
-            ));
-        }
-        let home = PathBuf::from(&request.home);
-        let dir = match map.get("path") {
-            None | Some(Value::Null) => home.join(FOLDER),
-            Some(Value::String(path)) if !path.trim().is_empty() => {
-                let path = PathBuf::from(path);
-                if path.is_absolute() {
-                    path
-                } else {
-                    home.join(path)
-                }
-            }
-            Some(_) => return Err(bad("path is text")),
-        };
-        let read_only = match map.get("read_only") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(flag)) => *flag,
-            Some(_) => return Err(bad("read_only is true or false")),
-        };
-        let sniff_lines = match map.get("sniff_lines") {
-            None | Some(Value::Null) => SNIFF_LINES,
-            Some(value) => value
-                .as_u64()
-                .and_then(|n| usize::try_from(n).ok())
-                .filter(|n| *n > 0)
+        let given: JsonlSettings =
+            crate::settings::read(&request.settings).map_err(|why| bad(&why))?;
+        let dir = super::files::folder(&request.home, given.path.as_deref(), FOLDER)?;
+        let read_only = given.read_only.unwrap_or(false);
+        let sniff_lines = match given.sniff_lines {
+            None => SNIFF_LINES,
+            Some(lines) => usize::try_from(lines)
+                .ok()
+                .filter(|lines| *lines > 0)
                 .ok_or_else(|| bad("sniff_lines is a whole number of at least 1"))?,
         };
         let mut declared = BTreeMap::new();
-        match map.get("columns") {
-            None | Some(Value::Null) => {}
-            Some(Value::Object(tables)) => {
-                for (table, columns) in tables {
-                    let Value::Object(columns) = columns else {
-                        return Err(bad("columns names, for each table, its columns"));
-                    };
-                    if !is_valid_id_long(table) {
-                        return Err(bad("a table is 1 to 64 lower-case letters, digits and _"));
-                    }
-                    let mut list = BTreeMap::new();
-                    for (column, kind) in columns {
-                        let kind = kind.as_str().and_then(kind_named).ok_or_else(|| {
-                            bad("a column's type is text, int, real, bool, blob or json")
-                        })?;
-                        if column == LINE || column.is_empty() {
-                            return Err(bad("a column has a name, and not _line"));
-                        }
-                        list.insert(column.clone(), kind);
-                    }
-                    declared.insert(table.clone(), list);
-                }
+        for (table, columns) in given.columns.unwrap_or_default() {
+            if !is_valid_id_long(&table) {
+                return Err(bad("a table is 1 to 64 lower-case letters, digits and _"));
             }
-            Some(_) => return Err(bad("columns names, for each table, its columns")),
+            let mut list = BTreeMap::new();
+            for (column, kind) in columns {
+                let kind = kind_named(&kind)
+                    .ok_or_else(|| bad("a column's type is text, int, real, bool, blob or json"))?;
+                if column == LINE || column.is_empty() {
+                    return Err(bad("a column has a name, and not _line"));
+                }
+                list.insert(column, kind);
+            }
+            declared.insert(table, list);
         }
         Ok(JsonlDb::open(dir, read_only, request.create, sniff_lines, declared)?.into_object())
     }
