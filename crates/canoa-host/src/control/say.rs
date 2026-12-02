@@ -30,12 +30,18 @@ use canoa::speech::output::{
 use coqui_acp_api::ProcessSpawner as _;
 use coqui_acp_api::guatiao::library::{Object, Registry};
 use coqui_acp_api::guatiao::{Alloc, FromValue, ToValue};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::files::Files;
-use super::speech::{form_of, members_of, schema_of, secrets_of, text_list, valid_name};
+use super::params::{read, reply};
+use super::say_rows::{
+    AudioParams, Chunk, ConfigureParams, Removed, SayEntry, SayParams, SayType, Saved, Spoken, Stopped,
+    StopParams, VoicesAnswer, VoicesParams,
+};
+use super::speech::{form_of, members_of, schema_of, secrets_of, valid_name};
 use super::speech_offers::Lend;
-use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, text_param};
+use super::speech_rows::ProviderTable;
+use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad};
 use crate::speech_scripts::{self, ORIGIN_KEYS};
 
 /// Host-managed keys on synthesized account voice entries that are stripped from provider settings.
@@ -317,11 +323,15 @@ fn from_stores(stores: Option<&Stores>) -> Vec<(String, Value)> {
         .voice_services()
         .into_iter()
         .filter_map(|(name, provider)| {
-            let mut table = stores.voice_settings(&name)?;
-            table
-                .as_object_mut()?
-                .insert("provider".to_owned(), json!(provider));
-            Some((name, table))
+            let Value::Object(settings) = stores.voice_settings(&name)? else {
+                return None;
+            };
+            let table = ProviderTable {
+                provider: Some(provider),
+                settings,
+                ..ProviderTable::default()
+            };
+            Some((name, Value::Object(table.into_map())))
         })
         .collect()
 }
@@ -401,16 +411,26 @@ impl Say {
             lend.with_output_services(services);
         }
         match method {
-            "speech/voices" => {
-                allow(caller, Grant::Voice).and_then(|()| self.voices(files, lend, stores, params))
-            }
-            "speech/say_configure" => {
-                allow(caller, Grant::VoiceSetup).and_then(|()| self.configure(files, lend, params))
-            }
-            "speech/say" => allow(caller, Grant::Voice)
-                .and_then(|()| self.say(caller, files, lend, stores, params)),
-            "speech/audio" => allow(caller, Grant::Voice).and_then(|()| self.audio(caller, params)),
-            "speech/stop" => allow(caller, Grant::Voice).and_then(|()| self.stop(caller, params)),
+            "speech/voices" => allow(caller, Grant::Voice).and_then(|()| {
+                let asked: VoicesParams = read(method, params)?;
+                self.voices(files, lend, stores, &asked)
+            }),
+            "speech/say_configure" => allow(caller, Grant::VoiceSetup).and_then(|()| {
+                let asked: ConfigureParams = read(method, params)?;
+                self.configure(files, lend, &asked, params.get("settings"))
+            }),
+            "speech/say" => allow(caller, Grant::Voice).and_then(|()| {
+                let asked: SayParams = read(method, params)?;
+                self.say(caller, files, lend, stores, &asked)
+            }),
+            "speech/audio" => allow(caller, Grant::Voice).and_then(|()| {
+                let asked: AudioParams = read(method, params)?;
+                self.audio(caller, &asked)
+            }),
+            "speech/stop" => allow(caller, Grant::Voice).and_then(|()| {
+                let asked: StopParams = read(method, params)?;
+                self.stop(caller, &asked)
+            }),
             _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
         }
     }
@@ -436,7 +456,11 @@ impl Say {
     ) -> Result<Map<String, Value>, (i32, String)> {
         let mut all = tables(files)?;
         if !all.contains_key(SYSTEM) && cfg!(any(windows, unix)) {
-            all.insert(SYSTEM.to_owned(), json!({"provider": "speech_say_system"}));
+            let system = ProviderTable {
+                provider: Some("speech_say_system".to_owned()),
+                ..ProviderTable::default()
+            };
+            all.insert(SYSTEM.to_owned(), Value::Object(system.into_map()));
         }
         for (name, table) in (self.offered)(stores) {
             all.entry(name).or_insert(table);
@@ -486,7 +510,7 @@ impl Say {
                 && let Some(Ok(models)) = self.account_models(lend, table)
                 && !models.is_empty()
             {
-                map.insert("models".to_owned(), json!(models));
+                map.insert("models".to_owned(), Value::from(models));
             }
         }
         let (provider, code) = resolved.build(&settings)?;
@@ -544,10 +568,10 @@ impl Say {
         files: &Files,
         lend: &Lend<'_>,
         stores: Option<&Stores>,
-        params: &Value,
+        params: &VoicesParams,
     ) -> Outcome {
-        let only = text_param(params, "provider")?;
-        let language = text_param(params, "language")?;
+        let only = params.provider.as_deref();
+        let language = params.language.as_deref();
         let all = self.all_tables(files, lend, stores)?;
         if let Some(only) = only
             && !all.contains_key(only)
@@ -574,20 +598,21 @@ impl Say {
             )?);
         }
         let mut seen = BTreeSet::new();
-        let types: Vec<Value> = kinds
+        let types: Vec<SayType> = kinds
             .iter()
             .filter(|kind| seen.insert(kind.id.clone()))
-            .map(|kind| {
-                json!({
-                    "id": kind.id,
-                    "title": kind.title,
-                    "description": kind.description,
-                    "schema": kind.schema,
-                    "form": kind.form,
-                })
+            .map(|kind| SayType {
+                id: kind.id.clone(),
+                title: kind.title.clone(),
+                description: kind.description.clone(),
+                schema: kind.schema.clone(),
+                form: kind.form.clone(),
             })
             .collect();
-        Ok(json!({"types": types, "providers": listed}))
+        Ok(reply(&VoicesAnswer {
+            types,
+            providers: listed,
+        }))
     }
 
     fn entry(
@@ -597,12 +622,13 @@ impl Say {
         (name, table, written): (&str, &Value, bool),
         language: Option<&str>,
         kinds: &mut Vec<Resolved>,
-    ) -> Outcome {
-        let mut entry =
-            json!({"name": name, "provider": table.get("provider"), "builtin": !written});
-        if let Some(account) = table.get("account").and_then(Value::as_str) {
-            entry["account"] = json!(account);
-        }
+    ) -> Result<SayEntry, (i32, String)> {
+        let mut entry = SayEntry::named(
+            name,
+            table.get("provider").and_then(Value::as_str),
+            !written,
+            table.get("account").and_then(Value::as_str),
+        );
         let found = resolve_table(files, table);
         let secrets = match &found {
             Ok((resolved, _)) => secrets_of(&resolved.schema),
@@ -630,12 +656,12 @@ impl Say {
                 }
             }
         }
-        entry["settings"] = Value::Object(settings);
-        entry["secrets_set"] = json!(set);
+        entry.settings = settings;
+        entry.secrets_set = set;
         let made = match self.built(files, lend, table, false) {
             Ok((_, made)) => made,
             Err(why) => {
-                entry["problem"] = json!(why);
+                entry.problem = Some(why);
                 return Ok(entry);
             }
         };
@@ -644,40 +670,37 @@ impl Say {
         match provider.describe() {
             Ok(info) => {
                 endpoints.clone_from(&info.endpoints);
-                let described = json_of(&info)?;
-                if let (Some(into), Value::Object(from)) = (entry.as_object_mut(), described) {
-                    for (key, value) in from {
-                        into.insert(key, value);
-                    }
+                if let Value::Object(described) = json_of(&info)? {
+                    entry.info = described;
                 }
             }
             Err(error) => {
-                entry["problem"] = json!(error.to_string());
+                entry.problem = Some(error.to_string());
                 return Ok(entry);
             }
         }
         if let Some(title) = table.get("title").and_then(Value::as_str) {
-            entry["title"] = json!(title);
+            entry.info.insert("title".to_owned(), Value::from(title));
         }
         if let Ok((resolved, _)) = &found
             && members_of(&resolved.schema).contains("models")
             && let Some(Err(why)) = self.account_models(lend, table)
         {
-            entry["models_problem"] = json!(why);
+            entry.models_problem = Some(why);
         }
         match self.voices_of(name, table, provider, language, (&endpoints, stores)) {
             Ok(answer) => {
-                entry["voices"] = answer["voices"].clone();
+                entry.voices = Some(answer["voices"].clone());
                 if answer["models"]
                     .as_array()
                     .is_some_and(|each| !each.is_empty())
                 {
-                    entry["models"] = answer["models"].clone();
+                    entry.models = Some(answer["models"].clone());
                 }
             }
             Err(why) => {
-                entry["voices"] = json!([]);
-                entry["voices_problem"] = json!(why);
+                entry.voices = Some(Value::Array(Vec::new()));
+                entry.voices_problem = Some(why);
             }
         }
         Ok(entry)
@@ -748,10 +771,10 @@ impl Say {
         files: &Files,
         lend: &Lend<'_>,
         stores: Option<&Stores>,
-        params: &Value,
+        params: &SayParams,
     ) -> Outcome {
-        let name = text_param(params, "provider")?.ok_or_else(|| bad("provider is needed"))?;
-        let text = text_param(params, "text")?.ok_or_else(|| bad("text is needed"))?;
+        let name = params.provider.as_str();
+        let text = params.text.as_str();
         if text.len() > MAX_TEXT {
             return Err((
                 REFUSED,
@@ -767,18 +790,14 @@ impl Say {
             .map_err(|why| (REFUSED, format!("{name}: {why}")))?;
         let (provider, code) = (&made.provider, made.code.clone());
         let mut request = SayRequest::new(text);
-        request.voice = text_param(params, "voice")?.map(str::to_owned);
-        request.model = text_param(params, "model")?.map(str::to_owned);
-        request.style = text_param(params, "style")?.map(str::to_owned);
-        request.language = text_param(params, "language")?.map(str::to_owned);
-        request.speed = match params.get("speed") {
-            None | Some(Value::Null) => None,
-            Some(value) => Some(
-                value
-                    .as_f64()
-                    .filter(|speed| speed.is_finite() && *speed > 0.0)
-                    .ok_or_else(|| bad("speed is a number above 0, 1 being normal"))?,
-            ),
+        request.voice.clone_from(&params.voice);
+        request.model.clone_from(&params.model);
+        request.style.clone_from(&params.style);
+        request.language.clone_from(&params.language);
+        request.speed = match params.speed {
+            None => None,
+            Some(speed) if speed.is_finite() && speed > 0.0 => Some(speed),
+            Some(_) => return Err(bad("speed is a number above 0, 1 being normal")),
         };
         let owner = caller.owner().to_owned();
         let stale = {
@@ -810,11 +829,11 @@ impl Say {
                 _code: code,
             },
         );
-        Ok(json!({
-            "utterance": id,
-            "encoding": format.encoding,
-            "rate": format.rate,
-            "channels": format.channels,
+        Ok(reply(&Spoken {
+            utterance: id,
+            encoding: format.encoding,
+            rate: format.rate,
+            channels: format.channels,
         }))
     }
 
@@ -829,8 +848,8 @@ impl Say {
     }
 
     /// The utterance `id` of this caller, its idle clock restarted.
-    fn find(&self, caller: &Caller, params: &Value) -> Result<Found, (i32, String)> {
-        let id = text_param(params, "utterance")?.ok_or_else(|| bad("utterance is needed"))?;
+    fn find(&self, caller: &Caller, utterance: &str) -> Result<Found, (i32, String)> {
+        let id = utterance;
         let mut held = self.held();
         match held.get_mut(id) {
             Some(open) if caller.reaches(&open.owner) => {
@@ -843,21 +862,17 @@ impl Say {
 
     /// `speech/audio`: the next audio of the utterance, base64, waiting up to `wait_ms` for some; `done` once it is over, and
     /// `error` when it ended in a failure, after the audio it made.
-    fn audio(&self, caller: &Caller, params: &Value) -> Outcome {
-        let (id, utterance) = self.find(caller, params)?;
-        let number = |key: &str, default: u64, most: u64| -> Result<u64, (i32, String)> {
-            match params.get(key) {
-                None | Some(Value::Null) => Ok(default),
-                Some(value) => value
-                    .as_u64()
-                    .map(|n| n.min(most))
-                    .ok_or_else(|| bad(&format!("{key} is a number"))),
-            }
-        };
-        let wait = number("wait_ms", DEFAULT_WAIT_MS, MAX_WAIT_MS)?;
-        let limit = usize::try_from(number("max_bytes", DEFAULT_CHUNK as u64, MAX_CHUNK as u64)?)
-            .unwrap_or(DEFAULT_CHUNK)
-            .max(1);
+    fn audio(&self, caller: &Caller, params: &AudioParams) -> Outcome {
+        let (id, utterance) = self.find(caller, &params.utterance)?;
+        let wait = params.wait_ms.unwrap_or(DEFAULT_WAIT_MS).min(MAX_WAIT_MS);
+        let limit = usize::try_from(
+            params
+                .max_bytes
+                .unwrap_or(DEFAULT_CHUNK as u64)
+                .min(MAX_CHUNK as u64),
+        )
+        .unwrap_or(DEFAULT_CHUNK)
+        .max(1);
         let mut audio = Vec::new();
         let mut chunk = vec![0_u8; limit.min(16 * 1024)];
         let (mut done, mut failure) = (false, None);
@@ -887,30 +902,36 @@ impl Say {
             self.held().remove(&id);
             let _ = utterance.stop();
         }
-        let mut answer = json!({"audio": data_encoding::BASE64.encode(&audio), "done": done});
-        if let Some(why) = failure {
-            answer["error"] = json!(why);
-        }
-        Ok(answer)
+        Ok(reply(&Chunk {
+            audio: data_encoding::BASE64.encode(&audio),
+            done,
+            error: failure,
+        }))
     }
 
-    fn stop(&self, caller: &Caller, params: &Value) -> Outcome {
-        let (id, utterance) = self.find(caller, params)?;
+    fn stop(&self, caller: &Caller, params: &StopParams) -> Outcome {
+        let (id, utterance) = self.find(caller, &params.utterance)?;
         self.held().remove(&id);
         let _ = utterance.stop();
-        Ok(json!({}))
+        Ok(reply(&Stopped {}))
     }
 
     /// `speech/say_configure`: writes (or, with `remove`, takes out) the `[say.NAME]` table. Settings the kind's schema does not name
     /// are refused, and a secret the request leaves out or leaves empty keeps what the table had; `clear` names the ones to take out.
-    fn configure(&self, files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
-        let name = text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?;
+    fn configure(
+        &self,
+        files: &Files,
+        lend: &Lend<'_>,
+        params: &ConfigureParams,
+        given: Option<&Value>,
+    ) -> Outcome {
+        let name = params.name.as_str();
         if !valid_name(name) {
             return Err(bad(
                 "a name is letters, digits, - and _, at most 40 characters",
             ));
         }
-        if params.get("remove") == Some(&Value::Bool(true)) {
+        if params.remove == Some(true) {
             files.hidden_update(SECTION, |current| {
                 let mut map = current.as_object().cloned().unwrap_or_default();
                 map.remove(name);
@@ -924,9 +945,15 @@ impl Say {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
-            return Ok(json!({"name": name, "removed": true}));
+            return Ok(reply(&Removed {
+                name: name.to_owned(),
+                removed: true,
+            }));
         }
-        let id = text_param(params, "provider")?.ok_or_else(|| bad("provider is needed"))?;
+        let id = params
+            .provider
+            .as_deref()
+            .ok_or_else(|| bad("provider is needed"))?;
         // A provider of a table that names a library or a source of its own is found in that registry, so editing its settings keeps it.
         let existing = tables(files)?
             .get(name)
@@ -936,7 +963,7 @@ impl Say {
         let origin =
             speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
         let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
-        let settings = match params.get("settings") {
+        let settings = match given {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(map)) => map.clone(),
             Some(_) => return Err(bad("settings is an object")),
@@ -946,12 +973,15 @@ impl Say {
         if let Some(unknown) = settings.keys().find(|key| !members.contains(*key)) {
             return Err(bad(&format!("{unknown} is not a setting of {id}")));
         }
-        let clear = text_list(params, "clear")?;
+        let clear = &params.clear;
         files.hidden_update(SECTION, |current| {
             let mut map = current.as_object().cloned().unwrap_or_default();
             let before = map.get(name).cloned().unwrap_or(Value::Null);
-            let mut table = Map::new();
-            table.insert("provider".to_owned(), json!(id));
+            let mut table = ProviderTable {
+                provider: Some(id.to_owned()),
+                ..ProviderTable::default()
+            }
+            .into_map();
             for (key, value) in settings {
                 let empty = value.is_null() || value.as_str().is_some_and(str::is_empty);
                 if !(secrets.contains(&key) && empty) {
@@ -984,7 +1014,11 @@ impl Say {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
-        Ok(json!({"name": name, "provider": id, "saved": true}))
+        Ok(reply(&Saved {
+            name: name.to_owned(),
+            provider: id.to_owned(),
+            saved: true,
+        }))
     }
 }
 

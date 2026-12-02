@@ -1356,6 +1356,7 @@ mod speech;
 pub(crate) mod speech_accounts;
 #[cfg(test)]
 mod speech_lend_tests;
+mod say_rows;
 mod speech_offers;
 mod speech_rows;
 #[cfg(test)]
