@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-secrets at f406dc01cfda63502d7d6ffe776e3b6c900c7bb2, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-secrets at 6f5ae541ea43f7f4812be808e47a826649d2a051, with what it inherits written out.
 [package]
 name = "coqui-acp-secrets"
 description = "The host side of secret prompts for an Agent Client Protocol agent: a handle store, the MCP tools that request, use and show a secret, the person's approval of every use, and output scrubbing"
@@ -23,6 +23,9 @@ rustdoc-args = ["--cfg", "docsrs"]
 version = "0.22"
 default-features = false
 features = ["alloc"]
+[dependencies.coqui-acp-api]
+path = "../coqui-acp-api"
+features = ["rpc"]
 [dependencies.coqui-acp]
 path = "../coqui-acp"
 features = ["secret"]

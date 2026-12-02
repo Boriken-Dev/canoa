@@ -4415,7 +4415,7 @@
         "mode": "checkout",
         "package": "coqui_aos",
         "path": "dart",
-        "ref": "3feb2f134186d813e1bb127322a989cdf9ef4273",
+        "ref": "e922bbc4880edaf051f514a575cd3e4fd7fd30c3",
         "url": "https://github.com/Boriken-Dev/coqui-aos.git"
       },
       {
@@ -4550,7 +4550,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "96eb98f55fae2764b3827afb870c2f3d10c526b4",
+  "sourceCommit": "2c7aa393ac8c606ddd950ce9e215569c775d3d1c",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8425,7 +8425,7 @@
       "crates": 839,
       "gitSources": 26,
       "lock": "Cargo.lock",
-      "lockSha256": "d49d9e83258133f9f7e171dc8c36bb9fd48ad15edea201b94e75cbab51e3de7a"
+      "lockSha256": "0cb5e6d245a765459cae49bb57e66880e7d66aa8f4b51d3e48a8973654845723"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
