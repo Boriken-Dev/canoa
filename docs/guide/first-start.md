@@ -26,6 +26,7 @@ When everything is answered or set aside, the first start is over and {{ name }}
 
         ```toml
         [ext.proxy]
+        enabled = true
         upstream = "corp.example:8080"
         upstream_user = "svc"
         upstream_password_secret = "corp_pw"

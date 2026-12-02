@@ -59,6 +59,10 @@ pub const READY_LINE: &str = "listening on 127.0.0.1:{port}";
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct ProxySettings {
+    /// Whether the proxy runs at all. Off by default: the extension is the worked example of one that runs a process, and a host
+    /// that was not asked for a proxy declares no daemon, no need and publishes nothing.
+    #[map(default)]
+    pub enabled: bool,
     /// The program that is the proxy, found as the operating system finds a command; [`DEFAULT_PROGRAM`] when none.
     pub program: Option<String>,
     /// Arguments it is given first.
@@ -148,6 +152,9 @@ impl ExtensionContribution for ProxyExtension {
         _reach: &dyn HostReach,
     ) -> Result<Contribution, ProviderError> {
         let settings = ProxySettings::read(&request.settings)?;
+        if !settings.enabled {
+            return Ok(Contribution::new());
+        }
         let mut daemon = DaemonDecl::new(ID, DAEMON);
         daemon.title = Some("The local proxy".to_owned());
         daemon.required = settings.required;

@@ -26,6 +26,7 @@ pub struct ProxyExtension;   // an `extension_contribution`, id "proxy": declare
 pub struct ProxyDaemon;      // a `host_daemon`, id "proxy_daemon": the plan below
 
 pub struct ProxySettings {   // `[ext.proxy]`, from the person's files; an unknown key is refused by name
+    pub enabled: bool,                           // default false: until it is true the extension declares no daemon, no need and publishes nothing, so a default host runs no proxy
     pub program: Option<String>,                 // a command; `DEFAULT_PROGRAM` when none
     pub args: Vec<String>,                       // first arguments
     pub port: Option<u16>,                       // on loopback; a free one when none

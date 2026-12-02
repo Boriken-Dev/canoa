@@ -80,7 +80,7 @@ fn run(home: &Path, config: &str, args: &[&str]) -> (Result<(), Failed>, Vec<Str
 
 fn waiting() -> String {
     format!(
-        "[ext.proxy]\nupstream = \"corp.example:8080\"\nupstream_user = \"svc\"\nupstream_password_secret = \"{MISSING}\"\n"
+        "[ext.proxy]\nenabled = true\nupstream = \"corp.example:8080\"\nupstream_user = \"svc\"\nupstream_password_secret = \"{MISSING}\"\n"
     )
 }
 

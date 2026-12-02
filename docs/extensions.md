@@ -41,6 +41,7 @@ To keep a daemon off, turn its extension off as any provider: `[host.disabled]` 
 
 ```toml
 [ext.proxy]
+enabled = true                   # off unless you turn it on: a host that was not asked for a proxy runs none
 program = "canoa-proxy"          # any program that takes --listen ADDR and says "listening on 127.0.0.1:PORT"
 upstream = "proxy.corp:8080"     # optional: the tunnels go through this proxy
 upstream_user = "svc"

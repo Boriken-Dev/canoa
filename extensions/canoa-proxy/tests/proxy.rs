@@ -70,13 +70,15 @@ fn the_library_offers_the_extension_and_the_daemon_under_one_id() {
 
 #[test]
 fn it_declares_one_daemon_and_an_upstream_password_the_person_names_is_a_need() {
-    let plain = contributed(json!({}));
+    let plain = contributed(json!({"enabled": true}));
     assert_eq!(plain.daemons.len(), 1);
     assert_eq!(plain.daemons[0].name, "proxy");
     assert!(plain.daemons[0].needs.is_empty() && !plain.daemons[0].required);
     assert_eq!(plain.daemons[0].problem(), None);
 
-    let held = contributed(json!({"upstream_password_secret": "corp_pw", "required": true}));
+    let held = contributed(
+        json!({"enabled": true, "upstream_password_secret": "corp_pw", "required": true}),
+    );
     let need = &held.daemons[0].needs[0];
     assert_eq!(
         (need.kind, need.target.as_str()),
@@ -88,6 +90,21 @@ fn it_declares_one_daemon_and_an_upstream_password_the_person_names_is_a_need() 
         "the proxy cannot run without the password it is told to log in with"
     );
     assert_eq!(held.daemons[0].problem(), None);
+}
+
+#[test]
+fn until_the_person_turns_it_on_it_declares_nothing() {
+    for settings in [
+        json!({}),
+        json!({"enabled": false, "upstream_password_secret": "corp_pw", "required": true}),
+    ] {
+        let off = contributed(settings);
+        assert!(
+            off.daemons.is_empty() && off.needs.is_empty() && off.services.is_empty(),
+            "{off:?}"
+        );
+        assert!(off.env.is_empty());
+    }
 }
 
 #[test]

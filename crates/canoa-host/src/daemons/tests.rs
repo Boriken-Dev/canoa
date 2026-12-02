@@ -677,7 +677,7 @@ fn the_proxy_extension_runs_the_program_the_person_names_and_publishes_for_progr
     let mut ext = IndexMap::new();
     ext.insert(
         "proxy".to_owned(),
-        json!({"program": standin().to_string_lossy()}),
+        json!({"enabled": true, "program": standin().to_string_lossy()}),
     );
     let collected = Arc::new(Collected::collect(
         &[("proxy".to_owned(), Arc::new(registry))],
@@ -750,6 +750,7 @@ fn the_proxy_extension_stays_stopped_while_the_upstream_password_it_is_given_is_
         "proxy".to_owned(),
         json!({
             "program": standin().to_string_lossy(),
+            "enabled": true,
             "upstream": "corp:8080",
             "upstream_password_secret": "corp_pw",
         }),
@@ -853,6 +854,7 @@ fn the_first_start_asks_for_the_upstream_password_and_answering_it_starts_the_pr
         "proxy".to_owned(),
         json!({
             "program": standin().to_string_lossy(),
+            "enabled": true,
             "upstream": "corp:8080",
             "upstream_password_secret": "corp_pw",
         }),

@@ -58,7 +58,7 @@ fn an_unmet_need_is_said_before_ready_and_the_host_serves_anyway() {
     let lines = lines_until_ready(
         "unmet",
         &format!(
-            "[ext.proxy]\nupstream = \"corp.example:8080\"\nupstream_user = \"svc\"\nupstream_password_secret = \"{MISSING}\"\n"
+            "[ext.proxy]\nenabled = true\nupstream = \"corp.example:8080\"\nupstream_user = \"svc\"\nupstream_password_secret = \"{MISSING}\"\n"
         ),
     );
     let setup = lines
