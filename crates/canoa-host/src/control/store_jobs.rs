@@ -52,7 +52,7 @@ type SealerFn = Arc<dyn Fn(&str) -> Option<Asker> + Send + Sync>;
 pub(crate) enum Tell {
     Event(Event),
     /// Its row, whenever its state or its question changes.
-    Row(JobView),
+    Row(Box<JobView>),
     Done(Result<Applied, Failed>),
 }
 
@@ -359,7 +359,7 @@ impl Jobs {
                         // The key was used up by the try: the question is asked again under a new one.
                         let _ = seal(job, asker);
                         let row = job.row();
-                        job.tell(Tell::Row(row.clone()));
+                        job.tell(Tell::Row(Box::new(row.clone())));
                         drop(list);
                         self.broadcast(&row);
                         return Err((REFUSED, why));
@@ -388,7 +388,7 @@ impl Jobs {
             job.question = None;
             job.form = None;
             let row = job.row();
-            job.tell(Tell::Row(row.clone()));
+            job.tell(Tell::Row(Box::new(row.clone())));
             // The answer is never kept in the row.
             let _ = reply.send(Ok(answer));
             row
@@ -420,7 +420,7 @@ impl Jobs {
                 job.started = Some(now());
                 let run = job.run.take();
                 let row = job.row();
-                job.tell(Tell::Row(row.clone()));
+                job.tell(Tell::Row(Box::new(row.clone())));
                 (job.id.clone(), Arc::clone(&job.cancel), run, row)
             };
             let (id, cancel, run, row) = started;
@@ -564,7 +564,7 @@ impl Sink for JobSink {
             job.phase = Phase::Waiting;
             job.answer = Some(reply);
             let row = job.row();
-            job.tell(Tell::Row(row.clone()));
+            job.tell(Tell::Row(Box::new(row.clone())));
             row
         };
         self.jobs.broadcast(&row);
@@ -590,7 +590,7 @@ impl Sink for JobSink {
                         };
                         let _ = seal(job, asker);
                         let row = job.row();
-                        job.tell(Tell::Row(row.clone()));
+                        job.tell(Tell::Row(Box::new(row.clone())));
                         row
                     };
                     self.jobs.broadcast(&row);
