@@ -28,7 +28,7 @@ use super::files::Files;
 use super::params::{read, reply};
 use super::speech_accounts::{OutputServices, Services};
 use super::speech_rows::{ModelChoice, Offer, Offers, ProviderTable, Saved};
-use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, text_param};
+use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad};
 use crate::accounts::matching::Catalogs;
 use crate::config::{Config, Layers};
 use coqui_acp_api::guatiao::FromValue;
@@ -83,8 +83,8 @@ pub(super) fn call(
 }
 
 /// `table` with the model a recording asks for, when it asks for one and the provider takes a model setting.
-pub(super) fn with_model(table: &Value, params: &Value) -> Result<Value, (i32, String)> {
-    let Some(model) = text_param(params, "model")?.filter(|model| !model.is_empty()) else {
+pub(super) fn with_model(table: &Value, model: Option<&str>) -> Result<Value, (i32, String)> {
+    let Some(model) = model.filter(|model| !model.is_empty()) else {
         return Ok(table.clone());
     };
     if model.len() > 100 || model.chars().any(char::is_control) {
@@ -280,7 +280,10 @@ impl<'a> Lend<'a> {
     }
 
     /// The models of the service a recording is posted to at the address in `settings`: none for an address no library describes.
-    pub(super) fn models_at(&self, settings: &Map<String, Value>) -> Vec<Value> {
+    pub(super) fn models_at(
+        &self,
+        settings: &Map<String, Value>,
+    ) -> Vec<super::speech_accounts::SpeechModel> {
         settings
             .get("url")
             .and_then(Value::as_str)
@@ -835,17 +838,17 @@ mod tests {
     #[test]
     fn a_model_is_applied_to_an_endpoint_and_to_nothing_else() {
         let endpoint = json!({"provider": "speech_endpoint", "url": "https://stt.example/v1/audio/transcriptions", "model": "model-a"});
-        let asked = json!({"model": "model-b"});
+        let asked = Some("model-b");
         assert_eq!(
-            with_model(&endpoint, &asked).expect("applied")["model"],
+            with_model(&endpoint, asked).expect("applied")["model"],
             "model-b"
         );
         assert_eq!(
-            with_model(&endpoint, &json!({})).expect("kept")["model"],
+            with_model(&endpoint, None).expect("kept")["model"],
             "model-a"
         );
         let command = json!({"provider": "speech_command", "program": "x"});
-        assert_eq!(with_model(&command, &asked).expect("kept"), command);
-        assert!(with_model(&endpoint, &json!({"model": "bad\nname"})).is_err());
+        assert_eq!(with_model(&command, asked).expect("kept"), command);
+        assert!(with_model(&endpoint, Some("bad\nname")).is_err());
     }
 }

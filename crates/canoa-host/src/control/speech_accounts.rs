@@ -17,7 +17,8 @@ use canoa::speech::account::{AccountSpeech, AccountSpeechService};
 use canoa::speech::output::account::{AccountSpeechOutput, AccountSpeechOutputService};
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::{AccountKindInfo, EndpointSlot, MODEL_API};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::accounts::matching::Catalogs;
 use crate::config::{AccountConfig, Config};
@@ -80,6 +81,14 @@ pub(crate) struct Services {
     services: Vec<AccountSpeechService>,
 }
 
+/// One model an account's service lists for speech, as `speech/providers` rows carry it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct SpeechModel {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) capabilities: Vec<String>,
+}
+
 impl Services {
     /// The services of the libraries this build carries and, when the host has a canoa.cfg, of the ones its entries and extensions
     /// load.
@@ -115,12 +124,16 @@ impl Services {
     }
 
     /// The models of the service a recording is posted to at `url`: none for an address no library describes.
-    pub(crate) fn models_at(&self, url: &str) -> Vec<Value> {
+    pub(crate) fn models_at(&self, url: &str) -> Vec<SpeechModel> {
         self.services
             .iter()
             .filter(|service| same(&service.url, url))
             .flat_map(|service| service.models.iter())
-            .map(|model| json!({"id": model.id, "label": model.label, "capabilities": ["speech_to_text"]}))
+            .map(|model| SpeechModel {
+                id: model.id.clone(),
+                label: model.label.clone(),
+                capabilities: vec!["speech_to_text".to_owned()],
+            })
             .collect()
     }
 
@@ -366,7 +379,7 @@ mod tests {
         let described = all.services.first().expect("a carried service").clone();
         let rows = all.models_at(&described.url);
         assert_eq!(rows.len(), described.models.len());
-        assert_eq!(rows[0]["id"], described.models[0].id);
+        assert_eq!(rows[0].id, described.models[0].id);
         assert_eq!(
             all.models_at(&format!("{}/", described.url)),
             rows,

@@ -19,16 +19,20 @@ use std::time::{Duration, Instant};
 
 use canoa::speech::builtin::{EndpointSettings, EndpointSpeech};
 use canoa::speech::{
-    AudioFormat, OpenRequest, PCM_S16LE, SpeechProvider, SpeechSession, VoiceProfile,
+    AudioFormat, OpenRequest, PCM_S16LE, SpeechInfo, SpeechProvider, SpeechSession, VoiceProfile,
 };
 use coqui_acp_api::ProcessSpawner as _;
 use coqui_acp_api::guatiao::library::{Object, Registry};
-use coqui_acp_api::guatiao::{Alloc, FromValue};
-use serde_json::{Map, Value, json};
+use coqui_acp_api::guatiao::{Alloc, FromValue, Value as Given};
+use serde::Serialize;
+use serde_json::{Map, Value};
 
 use super::files::Files;
+use super::params::{read, reply};
+use super::speech_accounts::SpeechModel;
 use super::speech_offers::{self, HOST_KEYS, Lend};
-use super::{BAD_PARAMS, Caller, Grant, NOT_FOUND, REFUSED, allow, bad, text_param};
+use super::typed_wire::{Settings, Typed};
+use super::{Caller, Grant, NOT_FOUND, REFUSED, allow, bad};
 use crate::speech_scripts;
 
 type Outcome = Result<Value, (i32, String)>;
@@ -50,6 +54,139 @@ pub const MAX_OPEN: usize = 16;
 pub const IDLE: Duration = Duration::from_secs(120);
 /// The longest name of a provider.
 const MAX_NAME: usize = 40;
+
+/// What `speech/open` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct OpenParams {
+    /// The provider, a `[speech.NAME]` table.
+    provider: String,
+    /// The model to run, for a provider that has a `model` setting.
+    model: Option<String>,
+    /// The audio's encoding; 16-bit little-endian PCM when absent.
+    encoding: Option<String>,
+    /// Samples a second, 16000 when absent.
+    rate: Option<u32>,
+    /// How many channels, 1 when absent.
+    channels: Option<u8>,
+    /// The language spoken, as a BCP 47 tag.
+    language: Option<String>,
+    /// Words and names likely to be said.
+    vocabulary: Option<Vec<String>>,
+    /// What the person says of their own voice.
+    profile: Option<VoiceProfile>,
+}
+
+/// What `speech/push` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct PushParams {
+    /// A chunk of the audio, base64.
+    audio: String,
+}
+
+/// What `speech/finish` and `speech/cancel` take.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct SessionParams {
+    /// The recording `speech/open` answered.
+    session: String,
+}
+
+/// What `speech/configure` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ConfigureParams {
+    /// The name of the `[speech.NAME]` table.
+    name: String,
+    /// Takes the table out.
+    remove: Option<bool>,
+    /// The kind of provider the table is for.
+    provider: Option<String>,
+    /// The provider's own settings, which its schema names.
+    settings: Option<BTreeMap<String, Given>>,
+    /// The secrets to take out of the table.
+    #[map(default)]
+    clear: Vec<String>,
+}
+
+/// One kind of provider of `speech/providers`, with the schema and form its settings are drawn with: the kind's own description,
+/// which the settings screen draws.
+#[derive(Debug, Serialize)]
+struct KindRow {
+    id: String,
+    title: String,
+    description: String,
+    schema: Value,
+    form: Value,
+}
+
+/// One provider of `speech/providers`: the table that names it and what the provider says of itself.
+#[derive(Debug, Serialize)]
+struct ProviderRow {
+    name: String,
+    provider: Option<String>,
+    models: Vec<SpeechModel>,
+    offer: Option<String>,
+    account: Option<String>,
+    account_kind: Option<String>,
+    /// The table's settings, a secret left out.
+    settings: Settings,
+    /// The secrets the table holds, by name.
+    secrets_set: Vec<String>,
+    /// What the provider describes itself with; absent while it cannot be asked.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    info: Option<Typed<SpeechInfo>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
+}
+
+/// `speech/providers`.
+#[derive(Debug, Serialize)]
+struct ProvidersAnswer {
+    types: Vec<KindRow>,
+    providers: Vec<ProviderRow>,
+}
+
+/// `speech/open`.
+#[derive(Debug, Serialize)]
+struct Opened {
+    session: String,
+    partials: bool,
+}
+
+/// `speech/push`.
+#[derive(Debug, Serialize)]
+struct Heard {
+    partial: Option<String>,
+}
+
+/// `speech/finish`.
+#[derive(Debug, Serialize)]
+struct Finished {
+    text: String,
+    /// What else the provider knows, a map of text keys to values it chooses.
+    front_matter: Typed<Given>,
+}
+
+/// `speech/cancel`.
+#[derive(Debug, Serialize)]
+struct Cancelled {}
+
+/// `speech/configure` that took a table out.
+#[derive(Debug, Serialize)]
+struct Removed {
+    name: String,
+    removed: bool,
+}
+
+/// `speech/configure` that wrote a table.
+#[derive(Debug, Serialize)]
+struct Saved {
+    name: String,
+    provider: String,
+    saved: bool,
+}
 
 /// One kind of provider this host has.
 struct Kind {
@@ -336,7 +473,8 @@ impl Speech {
     }
 
     fn open(&self, caller: &Caller, files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
-        let name = text_param(params, "provider")?.ok_or_else(|| bad("provider is needed"))?;
+        let asked: OpenParams = read("speech/open", params)?;
+        let name = asked.provider.as_str();
         let tables = tables(files)?;
         let table = tables.get(name).ok_or_else(|| {
             (
@@ -344,11 +482,11 @@ impl Speech {
                 format!("this host has no speech provider {name}"),
             )
         })?;
-        let table = &speech_offers::with_model(table, params)?;
+        let table = &speech_offers::with_model(table, asked.model.as_deref())?;
         let made =
             built(files, table, lend, true).map_err(|why| (REFUSED, format!("{name}: {why}")))?;
         let (provider, code) = (&made.provider, made.code.clone());
-        let request = request_of(params)?;
+        let request = request_of(&asked)?;
         let owner = caller.owner().to_owned();
         let stale = {
             let mut held = self.held();
@@ -384,12 +522,16 @@ impl Speech {
                 _code: code,
             },
         );
-        Ok(json!({"session": id, "partials": info.partials}))
+        Ok(reply(&Opened {
+            session: id,
+            partials: info.partials,
+        }))
     }
 
     /// The recording `id` of this caller, its idle clock restarted.
     fn find(&self, caller: &Caller, params: &Value) -> Result<Found, (i32, String)> {
-        let id = text_param(params, "session")?.ok_or_else(|| bad("session is needed"))?;
+        let asked: SessionParams = read("speech/*", params)?;
+        let id = asked.session.as_str();
         let mut held = self.held();
         match held.get_mut(id) {
             Some(open) if caller.reaches(&open.owner) => {
@@ -401,10 +543,10 @@ impl Speech {
     }
 
     fn push(&self, caller: &Caller, params: &Value) -> Outcome {
+        let asked: PushParams = read("speech/push", params)?;
         let (id, session) = self.find(caller, params)?;
-        let text = text_param(params, "audio")?.ok_or_else(|| bad("audio is needed"))?;
         let audio = data_encoding::BASE64
-            .decode(text.as_bytes())
+            .decode(asked.audio.as_bytes())
             .map_err(|_| bad("audio is base64"))?;
         if audio.len() > MAX_CHUNK {
             return Err((
@@ -414,7 +556,9 @@ impl Speech {
         }
         // The call returns when the provider has taken the chunk; no lock is held meanwhile.
         match session.push(&audio) {
-            Ok(heard) => Ok(json!({"partial": heard.partial})),
+            Ok(heard) => Ok(reply(&Heard {
+                partial: heard.partial,
+            })),
             Err(error) => {
                 // A recording that failed is over: nothing more is started or kept for it.
                 self.held().remove(&id);
@@ -430,17 +574,17 @@ impl Speech {
         let transcript = session
             .finish()
             .map_err(|error| (REFUSED, error.to_string()))?;
-        let front_matter =
-            serde_json::to_value(guatiao_serde::Serializable::from(&transcript.front_matter))
-                .map_err(|error| (REFUSED, error.to_string()))?;
-        Ok(json!({"text": transcript.text, "front_matter": front_matter}))
+        Ok(reply(&Finished {
+            text: transcript.text,
+            front_matter: Typed(transcript.front_matter),
+        }))
     }
 
     fn cancel(&self, caller: &Caller, params: &Value) -> Outcome {
         let (id, session) = self.find(caller, params)?;
         self.held().remove(&id);
         let _ = session.cancel();
-        Ok(json!({}))
+        Ok(reply(&Cancelled {}))
     }
 }
 
@@ -466,43 +610,23 @@ pub(super) fn text_list(params: &Value, key: &str) -> Result<Vec<String>, (i32, 
 }
 
 /// What a recording opens with, from `speech/open`'s parameters: the audio's format, then the person's own hints.
-fn request_of(params: &Value) -> Result<OpenRequest, (i32, String)> {
-    let encoding = text_param(params, "encoding")?.unwrap_or(PCM_S16LE);
-    let rate = match params.get("rate") {
-        None | Some(Value::Null) => 16_000,
-        Some(value) => value
-            .as_u64()
-            .and_then(|rate| u32::try_from(rate).ok())
-            .filter(|rate| *rate > 0)
-            .ok_or_else(|| bad("rate is samples a second"))?,
+fn request_of(asked: &OpenParams) -> Result<OpenRequest, (i32, String)> {
+    let rate = match asked.rate {
+        None => 16_000,
+        Some(rate) if rate > 0 => rate,
+        Some(_) => return Err(bad("rate is samples a second")),
     };
-    let channels = match params.get("channels") {
-        None | Some(Value::Null) => 1,
-        Some(value) => value
-            .as_u64()
-            .and_then(|channels| u8::try_from(channels).ok())
-            .filter(|channels| *channels > 0)
-            .ok_or_else(|| bad("channels is a number from 1"))?,
+    let channels = match asked.channels {
+        None => 1,
+        Some(channels) if channels > 0 => channels,
+        Some(_) => return Err(bad("channels is a number from 1")),
     };
-    let mut format = AudioFormat::new(encoding, rate);
+    let mut format = AudioFormat::new(asked.encoding.as_deref().unwrap_or(PCM_S16LE), rate);
     format.channels = channels;
     let mut request = OpenRequest::new(format);
-    request.hints.language = text_param(params, "language")?.map(str::to_owned);
-    request.hints.vocabulary = text_list(params, "vocabulary")?;
-    if let Some(profile) = params.get("profile").filter(|profile| !profile.is_null()) {
-        let mut made = VoiceProfile::default();
-        made.accent = text_param(profile, "accent")?.map(str::to_owned);
-        made.voice = text_param(profile, "voice")?.map(str::to_owned);
-        if let Some(traits) = profile.get("traits").and_then(Value::as_object) {
-            for (key, value) in traits {
-                let value = value
-                    .as_str()
-                    .ok_or_else(|| (BAD_PARAMS, "a trait is text".to_owned()))?;
-                made.traits.insert(key.clone(), value.to_owned());
-            }
-        }
-        request.hints.profile = Some(made);
-    }
+    request.hints.language.clone_from(&asked.language);
+    request.hints.vocabulary = asked.vocabulary.clone().unwrap_or_default();
+    request.hints.profile.clone_from(&asked.profile);
     Ok(request)
 }
 
@@ -524,7 +648,21 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
     kinds.extend(carried_kinds());
     let mut listed = Vec::new();
     for (name, table) in tables(files)? {
-        let mut entry = json!({"name": name, "provider": table.get("provider")});
+        let mut entry = ProviderRow {
+            provider: table
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            name,
+            models: Vec::new(),
+            offer: None,
+            account: None,
+            account_kind: None,
+            settings: Settings::default(),
+            secrets_set: Vec::new(),
+            info: None,
+            problem: None,
+        };
         let found = resolve_table(files, &table);
         let secrets = match &found {
             Ok((resolved, _)) => secrets_of(&resolved.schema),
@@ -544,22 +682,16 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
                 }
             }
         }
-        entry["models"] = json!(lend.models_at(&settings));
-        entry["offer"] = table
-            .get(speech_offers::OFFER_KEY)
-            .cloned()
-            .unwrap_or(Value::Null);
-        entry["account"] = table
-            .get(speech_offers::ACCOUNT_KEY)
-            .cloned()
-            .unwrap_or(Value::Null);
-        entry["account_kind"] = table
+        entry.models = lend.models_at(&settings);
+        let text_of = |key: &str| table.get(key).and_then(Value::as_str).map(str::to_owned);
+        entry.offer = text_of(speech_offers::OFFER_KEY);
+        entry.account = text_of(speech_offers::ACCOUNT_KEY);
+        entry.account_kind = table
             .get(speech_offers::ACCOUNT_KEY)
             .and_then(Value::as_str)
-            .and_then(|account| lend.account_kind(account))
-            .map_or(Value::Null, Value::String);
-        entry["settings"] = Value::Object(settings);
-        entry["secrets_set"] = json!(set);
+            .and_then(|account| lend.account_kind(account));
+        entry.settings = settings.into();
+        entry.secrets_set = set;
         let made = found.and_then(|(resolved, origin)| {
             // A kind a table's own library or source adds is listed with the host's, so a settings screen can draw it.
             if table.get("library").is_some() || table.get("source").is_some() {
@@ -570,52 +702,45 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
         match made.map(|built| built.provider) {
             Ok(provider) => match provider.describe() {
                 Ok(info) => {
-                    entry["title"] = json!(info.title);
-                    entry["description"] = json!(info.description);
-                    entry["encodings"] = json!(info.encodings);
-                    entry["partials"] = json!(info.partials);
-                    entry["max_seconds"] = json!(info.max_seconds);
-                    entry["hints"] = json!(info.hints);
-                    entry["version"] = json!(info.version);
-                    entry["built_for"] = json!(info.built_for);
-                    if let Some(why) = lend.missing(&table) {
-                        entry["problem"] = json!(why);
-                    }
+                    entry.info = Some(Typed(info));
+                    entry.problem = lend.missing(&table);
                 }
-                Err(error) => entry["problem"] = json!(error.to_string()),
+                Err(error) => entry.problem = Some(error.to_string()),
             },
-            Err(why) => entry["problem"] = json!(why),
+            Err(why) => entry.problem = Some(why),
         }
         listed.push(entry);
     }
     let mut seen = BTreeSet::new();
-    let types: Vec<Value> = kinds
+    let types: Vec<KindRow> = kinds
         .iter()
         .filter(|kind| seen.insert(kind.id.clone()))
-        .map(|kind| {
-            json!({
-                "id": kind.id,
-                "title": kind.title,
-                "description": kind.description,
-                "schema": kind.schema,
-                "form": kind.form,
-            })
+        .map(|kind| KindRow {
+            id: kind.id.clone(),
+            title: kind.title.clone(),
+            description: kind.description.clone(),
+            schema: kind.schema.clone(),
+            form: kind.form.clone(),
         })
         .collect();
-    Ok(json!({"types": types, "providers": listed}))
+    Ok(reply(&ProvidersAnswer {
+        types,
+        providers: listed,
+    }))
 }
 
 /// `speech/configure`: writes (or, with `remove`, takes out) the `[speech.NAME]` table. Settings the kind's schema does not name
 /// are refused, and a secret the request leaves out or leaves empty keeps what the table had, so a form that never showed it
 /// does not clear it; `clear` names the ones to take out.
 fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
-    let name = text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?;
+    let asked: ConfigureParams = read("speech/configure", params)?;
+    let name = asked.name.as_str();
     if !valid_name(name) {
         return Err(bad(
             "a name is letters, digits, - and _, at most 40 characters",
         ));
     }
-    if params.get("remove") == Some(&Value::Bool(true)) {
+    if asked.remove == Some(true) {
         files.hidden_update(SECTION, |current| {
             let mut map = current.as_object().cloned().unwrap_or_default();
             map.remove(name);
@@ -625,9 +750,15 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
                 Value::Object(map)
             })
         })?;
-        return Ok(json!({"name": name, "removed": true}));
+        return Ok(reply(&Removed {
+            name: name.to_owned(),
+            removed: true,
+        }));
     }
-    let id = text_param(params, "provider")?.ok_or_else(|| bad("provider is needed"))?;
+    let id = asked
+        .provider
+        .as_deref()
+        .ok_or_else(|| bad("provider is needed"))?;
     // A provider of a table that names a library or a source of its own is found in that registry, so editing its settings keeps it.
     let existing = tables(files)?
         .get(name)
@@ -637,22 +768,18 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
     let origin =
         speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
     let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
-    let settings = match params.get("settings") {
-        None | Some(Value::Null) => Map::new(),
-        Some(Value::Object(map)) => map.clone(),
-        Some(_) => return Err(bad("settings is an object")),
-    };
+    let settings = Settings::given(asked.settings.as_ref())?.0;
     let members = members_of(&kind.schema);
     let secrets = secrets_of(&kind.schema);
     if let Some(unknown) = settings.keys().find(|key| !members.contains(*key)) {
         return Err(bad(&format!("{unknown} is not a setting of {id}")));
     }
-    let clear = text_list(params, "clear")?;
+    let clear = &asked.clear;
     files.hidden_update(SECTION, |current| {
         let mut map = current.as_object().cloned().unwrap_or_default();
         let before = map.get(name).cloned().unwrap_or(Value::Null);
         let mut table = Map::new();
-        table.insert("provider".to_owned(), json!(id));
+        table.insert("provider".to_owned(), Value::from(id));
         for (key, value) in settings {
             let empty = value.is_null() || value.as_str().is_some_and(str::is_empty);
             if !(secrets.contains(&key) && empty) {
@@ -681,5 +808,9 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
         map.insert(name.to_owned(), table);
         Ok(Value::Object(map))
     })?;
-    Ok(json!({"name": name, "provider": id, "saved": true}))
+    Ok(reply(&Saved {
+        name: name.to_owned(),
+        provider: id.to_owned(),
+        saved: true,
+    }))
 }

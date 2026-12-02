@@ -487,3 +487,102 @@ fn open_named(control: &Control, caller: &Caller, provider: &str) -> Value {
         json!({"provider": provider}),
     )
 }
+
+#[test]
+fn the_answers_keep_their_members_and_a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let tmp = dir("typed");
+    let control = control(&tmp);
+    let voice = key("sha256:aa", &[Grant::Voice]);
+    let members = |answer: &Value| -> Vec<String> {
+        answer["result"]
+            .as_object()
+            .expect("an object")
+            .keys()
+            .cloned()
+            .collect()
+    };
+    let opened = open(&control, &voice);
+    assert_eq!(members(&opened), ["session", "partials"]);
+    let session = opened["result"]["session"].as_str().expect("a session");
+    let listed = ask(&control, &voice, "speech/providers", json!({}));
+    assert_eq!(members(&listed), ["types", "providers"]);
+    let says = listed["result"]["providers"]
+        .as_array()
+        .expect("providers")
+        .iter()
+        .find(|each| each["name"] == "says")
+        .expect("the provider");
+    for member in [
+        "name",
+        "provider",
+        "models",
+        "offer",
+        "account",
+        "account_kind",
+        "settings",
+        "secrets_set",
+        "title",
+        "encodings",
+        "partials",
+        "hints",
+    ] {
+        assert!(says.get(member).is_some(), "{member} in {says}");
+    }
+    assert_eq!(says["offer"], Value::Null, "{says}");
+    let finished = ask(
+        &control,
+        &voice,
+        "speech/finish",
+        json!({"session": session}),
+    );
+    assert_eq!(members(&finished), ["text", "front_matter"]);
+    let cancelled = open(&control, &voice);
+    let cancelled = ask(
+        &control,
+        &voice,
+        "speech/cancel",
+        json!({"session": cancelled["result"]["session"]}),
+    );
+    assert_eq!(cancelled["result"], json!({}));
+
+    let setup = key("sha256:bb", &[Grant::VoiceSetup]);
+    let refused = |caller: &Caller, method: &str, params: Value, member: &str| {
+        let answer = ask(&control, caller, method, params);
+        assert_eq!(answer["error"]["code"], BAD_PARAMS, "{method}: {answer}");
+        let why = answer["error"]["message"].as_str().expect("a reason");
+        assert!(why.contains(member), "{member} in {why}");
+    };
+    refused(
+        &voice,
+        "speech/open",
+        json!({"provider": "says", "rate": "fast"}),
+        "rate",
+    );
+    refused(&voice, "speech/open", json!({"provider": 3}), "provider");
+    refused(
+        &voice,
+        "speech/open",
+        json!({"provider": "says", "vocabulary": "words"}),
+        "vocabulary",
+    );
+    refused(
+        &voice,
+        "speech/push",
+        json!({"session": "x", "audio": 3}),
+        "audio",
+    );
+    refused(&voice, "speech/finish", json!({}), "session");
+    refused(
+        &setup,
+        "speech/configure",
+        json!({"name": "x", "provider": "speech_command", "settings": "program"}),
+        "settings",
+    );
+    refused(
+        &setup,
+        "speech/configure",
+        json!({"name": "x", "remove": "yes"}),
+        "remove",
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
