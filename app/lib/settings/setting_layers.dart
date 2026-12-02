@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
+
 import '../config/canoa_config.dart';
 import 'settings_controller.dart';
 
@@ -73,7 +75,7 @@ class LayerWords extends StatelessWidget {
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
     if (layer.lockedBy case final extension?) {
       return Tooltip(
-        message: 'Set by $extension, so it cannot be changed here. Remove the extension to change it.',
+        message: context.t('settings.layer_locked', {'extension': extension}),
         child: Row(key: const Key('setting-locked'), mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.lock_outline, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
           const SizedBox(width: 4),

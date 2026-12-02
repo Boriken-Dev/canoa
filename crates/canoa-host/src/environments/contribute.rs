@@ -189,8 +189,10 @@ mod tests {
     fn the_persons_host_env_stands_above_what_an_extension_gives_in_a_place() {
         let got = alpha();
         let mut table = IndexMap::new();
-        let mut mine = HostEnv::default();
-        mine.value = Some("mine".to_owned());
+        let mine = HostEnv {
+            value: Some("mine".to_owned()),
+            ..Default::default()
+        };
         table.insert("ALPHA_VAR".to_owned(), mine);
         let set = variables(&got, &table, place("here", true), Start::Program);
         assert_eq!(
