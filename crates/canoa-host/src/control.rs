@@ -1339,6 +1339,9 @@ mod own_tests;
 pub(crate) mod panel_tabs;
 pub(super) mod params;
 mod pools;
+mod pools_rows;
+#[cfg(test)]
+mod pools_tests;
 pub(crate) mod profile_items;
 mod provider_rows;
 pub(crate) mod providers;

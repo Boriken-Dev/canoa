@@ -16,18 +16,6 @@ pub(super) fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str, Refusal>
         .ok_or_else(|| (BAD_PARAMS, format!("{key} is missing or not text")))
 }
 
-/// Reads required array-of-strings parameter `key`.
-pub(super) fn string_list(params: &Value, key: &str) -> Result<Vec<String>, Refusal> {
-    match params.get(key) {
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| item.as_str().map(str::to_owned))
-            .collect::<Option<_>>()
-            .ok_or_else(|| (BAD_PARAMS, format!("{key} is a list of names"))),
-        _ => Err((BAD_PARAMS, format!("{key} is a list of names"))),
-    }
-}
-
 /// Maps a CLI failure into a control refusal, keeping usage errors as `BAD_PARAMS`.
 pub(super) fn refusal(failed: &Failed) -> Refusal {
     (

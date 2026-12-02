@@ -2,10 +2,14 @@
 //! provide one credential standard, written as `[host.pools.NAME]`; the host's own `any-<standard>` pools are listed beside them
 //! and are in no file.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::accounts::Accounts;
-use super::params::{Refusal, refusal, string_list, text};
+use super::params::{Refusal, read, refusal, reply};
+use super::pools_rows::{
+    PoolList, PoolMade, PoolRow, PoolTurn, RemoveParams, Removed, SetAnswer, SetParams, SingleTurn,
+    SkippedRow, Turn, TurnParams,
+};
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
 use crate::accounts::commands;
 use crate::accounts::matching::Catalogs;
@@ -16,24 +20,25 @@ use coqui_acp_pool::Ask;
 use coqui_acp_pool::accounts::{AccountPool, automatic_standard};
 
 /// A pool as the control channel says it.
-pub(super) fn pool_json(pool: &AccountPool) -> Value {
-    json!({
-        "name": pool.name,
-        "standard": pool.standard,
-        "automatic": pool.automatic,
-        "accounts": pool.accounts,
-    })
+fn pool_row(pool: &AccountPool) -> PoolRow {
+    PoolRow {
+        name: pool.name.clone(),
+        standard: pool.standard.clone(),
+        automatic: pool.automatic,
+        accounts: pool.accounts.clone(),
+    }
 }
 
 /// `pools/list` `{}`: every pool, the person's own in the file's order and then the host's `any-<standard>` that hold two or more
 /// accounts, each with its standard and its accounts by name.
 pub(super) fn list(config: &Config) -> Value {
     let catalogs = Catalogs::new(config);
-    let rows: Vec<Value> = pools::listed(config, &catalogs)
-        .iter()
-        .map(pool_json)
-        .collect();
-    json!({"pools": rows})
+    reply(&PoolList {
+        pools: pools::listed(config, &catalogs)
+            .iter()
+            .map(pool_row)
+            .collect(),
+    })
 }
 
 /// `pools/set` `{"name", "standard", "accounts", "strategy"?}`: makes the pool `name`, or changes it to hold exactly those accounts, in
@@ -44,18 +49,21 @@ pub(super) fn set(
     config: &Config,
     params: &Value,
 ) -> Result<Value, Refusal> {
-    let name = text(params, "name")?;
-    let standard = text(params, "standard")?;
-    let members = string_list(params, "accounts")?;
-    let strategy = match params.get("strategy") {
-        None | Some(Value::Null) => coqui_acp_pool::Strategy::RoundRobin,
-        Some(Value::String(text)) => text
+    let SetParams {
+        name,
+        standard,
+        accounts: members,
+        strategy,
+    } = read("pools/set", params)?;
+    let name = name.as_str();
+    let strategy = match strategy {
+        None => coqui_acp_pool::Strategy::RoundRobin,
+        Some(text) => text
             .parse()
             .map_err(|error: coqui_acp_pool::UnknownStrategy| (BAD_PARAMS, error.to_string()))?,
-        Some(_) => return Err((BAD_PARAMS, "strategy is text".to_owned())),
     };
     let pool = PoolConfig {
-        standard: standard.to_owned(),
+        standard,
         accounts: members,
         strategy,
     };
@@ -79,9 +87,15 @@ pub(super) fn set(
     let catalogs = Catalogs::new(config);
     pools::check_one(config, &catalogs, name, &pool).map_err(|why| (REFUSED, why))?;
     commands::set_pool(own, name, &pool).map_err(|failed| refusal(&failed))?;
-    Ok(json!({
-        "pool": {"name": name, "standard": pool.standard, "automatic": false, "accounts": pool.accounts, "strategy": pool.strategy.name()},
-        "restart": true,
+    Ok(reply(&SetAnswer {
+        pool: PoolMade {
+            name: name.to_owned(),
+            standard: pool.standard.clone(),
+            automatic: false,
+            accounts: pool.accounts.clone(),
+            strategy: pool.strategy.name().to_owned(),
+        },
+        restart: true,
     }))
 }
 
@@ -92,7 +106,8 @@ pub(super) fn remove(
     config: &Config,
     params: &Value,
 ) -> Result<Value, Refusal> {
-    let name = text(params, "name")?;
+    let RemoveParams { name } = read("pools/remove", params)?;
+    let name = name.as_str();
     if automatic_standard(name).is_some() {
         return Err((
             REFUSED,
@@ -117,11 +132,14 @@ pub(super) fn remove(
     }
     commands::remove_table(own, &["host", "pools"], name, "pools/set")
         .map_err(|failed| refusal(&failed))?;
-    Ok(json!({"removed": true, "restart": true}))
+    Ok(reply(&Removed {
+        removed: true,
+        restart: true,
+    }))
 }
 
 /// What one account of a turn's pool was left out for.
-fn left_out(skipped: &[coqui_acp_pool::Skipped]) -> Vec<Value> {
+fn left_out(skipped: &[coqui_acp_pool::Skipped]) -> Vec<SkippedRow> {
     skipped
         .iter()
         .map(|each| {
@@ -129,7 +147,10 @@ fn left_out(skipped: &[coqui_acp_pool::Skipped]) -> Vec<Value> {
                 Some(at) => format!("{}; it refills at unix time {at}", each.reason.text()),
                 None => each.reason.text(),
             };
-            json!({"account": each.member, "why": why})
+            SkippedRow {
+                account: each.member.clone(),
+                why,
+            }
         })
         .collect()
 }
@@ -150,47 +171,30 @@ pub(super) fn turn_with(
     params: &Value,
     endpoints: &Endpoints,
 ) -> Result<Value, Refusal> {
-    let entry = text(params, "entry")?;
-    let choice = text(params, "account")?;
-    let optional = |key: &str| match params.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(text.as_str())),
-        Some(_) => Err((BAD_PARAMS, format!("{key} is text"))),
-    };
-    let model = optional("model")?;
-    let current = optional("current")?;
-    let lifetime = match optional("lifetime")? {
+    let TurnParams {
+        entry,
+        account: choice,
+        model,
+        current,
+        idle_seconds,
+        lifetime,
+        limited,
+    } = read("pools/turn", params)?;
+    let (entry, choice) = (entry.as_str(), choice.as_str());
+    let (model, current) = (model.as_deref(), current.as_deref());
+    let lifetime = match lifetime.as_deref() {
         None => coqui_acp_api::CacheLifetime::Default,
         Some(name) => crate::config::cache_lifetime_named(name).ok_or((
             BAD_PARAMS,
             "lifetime is default, off, short or long".to_owned(),
         ))?,
     };
-    let idle = match params.get("idle_seconds") {
-        None | Some(Value::Null) => None,
-        Some(seconds) => Some(std::time::Duration::from_secs(
-            seconds
-                .as_u64()
-                .ok_or((BAD_PARAMS, "idle_seconds is a number of seconds".to_owned()))?,
-        )),
-    };
-    let hits: Vec<gather::Hit> = match params.get("limited") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| {
-                Some((
-                    item.get("account")?.as_str()?.to_owned(),
-                    item.get("resets_at").and_then(Value::as_i64),
-                ))
-            })
-            .collect::<Option<_>>()
-            .ok_or((
-                BAD_PARAMS,
-                "limited is a list of {account, resets_at?}".to_owned(),
-            ))?,
-        Some(_) => return Err((BAD_PARAMS, "limited is a list".to_owned())),
-    };
+    let idle = idle_seconds.map(std::time::Duration::from_secs);
+    let hits: Vec<gather::Hit> = limited
+        .into_iter()
+        .flatten()
+        .map(|hit| (hit.account, hit.resets_at))
+        .collect();
     let config = accounts.config()?;
     let Some(source) = config.entry(entry) else {
         return Err((NOT_FOUND, format!("this host has no entry {entry}")));
@@ -251,15 +255,19 @@ pub(super) fn turn_with(
             })
             .map(|(name, _)| name.as_str())
             .collect();
-        return Ok(json!({
-            "pool": null,
-            "account": choice,
-            "moved": false,
-            "exhausted": held.is_some(),
-            "left": held.as_ref().map(coqui_acp_pool::Reason::text),
-            "refills_at": held.as_ref().and_then(coqui_acp_pool::Reason::until),
-            "alternatives": if held.is_some() { alternatives } else { Vec::new() },
-        }));
+        return Ok(reply(&Turn::Single(SingleTurn {
+            pool: None,
+            account: choice.to_owned(),
+            moved: false,
+            exhausted: held.is_some(),
+            left: held.as_ref().map(coqui_acp_pool::Reason::text),
+            refills_at: held.as_ref().and_then(coqui_acp_pool::Reason::until),
+            alternatives: if held.is_some() {
+                alternatives.into_iter().map(str::to_owned).collect()
+            } else {
+                Vec::new()
+            },
+        })));
     };
     let names: Vec<String> = pool
         .usable(true)
@@ -275,14 +283,14 @@ pub(super) fn turn_with(
     );
     let chosen =
         policy::decide(&pool.name, &names, &standings, &ask).map_err(|why| (REFUSED, why))?;
-    Ok(json!({
-        "pool": pool.name,
-        "account": chosen.member,
-        "moved": chosen.moved,
-        "why": chosen.why.name(),
-        "left": chosen.left,
-        "skipped": left_out(&chosen.skipped),
-    }))
+    Ok(reply(&Turn::Pool(PoolTurn {
+        pool: pool.name.clone(),
+        account: chosen.member,
+        moved: chosen.moved,
+        why: chosen.why.name().to_owned(),
+        left: chosen.left,
+        skipped: left_out(&chosen.skipped),
+    })))
 }
 
 /// [`turn_with`] against each provider's own endpoints.
