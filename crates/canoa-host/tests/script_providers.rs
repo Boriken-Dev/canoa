@@ -149,7 +149,6 @@ mod with_source {
         let agent = example("stdio_agent", false);
         let listing = repository().join("examples/providers/team_skills.json");
         // A program that prints the listing, on each platform's own tool.
-        let shown = quoted(&listing.to_string_lossy());
         #[cfg(windows)]
         let echo = format!(
             "[\"cmd\", \"/C\", \"type\", {}]",
@@ -157,7 +156,7 @@ mod with_source {
             quoted(&listing.to_string_lossy().replace('/', "\\"))
         );
         #[cfg(not(windows))]
-        let echo = format!("[\"cat\", {shown}]");
+        let echo = format!("[\"cat\", {}]", quoted(&listing.to_string_lossy()));
         format!(
             "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
              [host.extensions.examples]\nsource = {}\nprovider = {}\n\
