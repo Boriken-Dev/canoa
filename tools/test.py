@@ -163,6 +163,24 @@ def archive_into(db, rev, kept):
     return (kept / "guatiao").is_dir()
 
 
+def real_guatiao_node(root, environ):
+    """(Guatiao's Node binding folder, how it was found), or (None, why not). The JavaScript SDK reads its built `dist/`:
+    `GUATIAO_NODE` names the folder, else the pinned revision's own in cargo's checkout is taken when it has been built."""
+    named = environ.get("GUATIAO_NODE")
+    if named:
+        if (Path(named) / "dist").is_dir():
+            return named, "GUATIAO_NODE=%s" % named
+        return None, "GUATIAO_NODE is set to %s, which has no dist/ (build it: npm ci && npx tsc -p tsconfig.build.json there)" % named
+    rev = pinned_guatiao_rev(root)
+    if rev:
+        for checkout in sorted((cargo_home(environ) / "git" / "checkouts").glob("guatiao-*/%s" % rev[:7])):
+            folder = checkout / "bindings" / "node" / "guatiao"
+            if (folder / "dist").is_dir():
+                return str(folder), "the pinned guatiao %s, cargo's checkout" % rev[:8]
+    return None, ("Guatiao's Node binding is not built here: set GUATIAO_NODE to <guatiao>/bindings/node/guatiao after "
+                  "`npm ci && npx tsc -p tsconfig.build.json` there")
+
+
 def real_can_import(module):
     """Whether this Python can import `module`."""
     try:
@@ -347,7 +365,8 @@ class Context:
 
     def __init__(self, root, files, packages, slow, which=shutil.which, environ=None, windows=WINDOWS,
                  versions=None, has_toolchain=real_toolchain, guatiao_python=real_guatiao_python, can_import=real_can_import,
-                 pin_engine=None, pinned_sdk=None):
+                 pin_engine=None, pinned_sdk=None, guatiao_node=real_guatiao_node):
+        self.guatiao_node = guatiao_node
         self.pin_engine = pin_engine
         self.pinned_sdk = pinned_sdk
         self.guatiao_python = guatiao_python
@@ -538,11 +557,19 @@ def plan_js(ctx, why):
     for label, folder, commands in parts:
         why.append("js: %s" % label)
         skip = missing(ctx, "node", "install Node 22 or later")
+        env, check_skip = {}, skip
+        if label == "js_sdk":
+            node, how = ctx.guatiao_node(ctx.root, ctx.environ)
+            why.append("js: the JavaScript SDK reads Guatiao's Node binding from %s" % (how if node else "nowhere: " + how))
+            if node:
+                env["GUATIAO_NODE"] = node
+            else:
+                check_skip = skip or how
         if not (ctx.root / folder / "node_modules").exists():
             steps.append(Step(label + "_install", ["npm", "ci", "--no-audit", "--no-fund"], ctx.root / folder, "js", skip=skip))
         for i, argv in enumerate(commands):
             steps.append(Step(label if len(commands) == 1 else "%s_%d_%s" % (label, i + 1, argv[0] if argv[0] != "node" else "kinds"),
-                              argv, ctx.root / folder, "js", skip=skip))
+                              argv, ctx.root / folder, "js", env=env, skip=check_skip))
     return steps
 
 

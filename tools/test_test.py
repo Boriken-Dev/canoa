@@ -30,11 +30,12 @@ def opts(**kw):
 
 def ctx(root, files, which=lambda p: "/bin/" + p, environ=None, windows=False, toolchains=("1.89", "1.100"),
         guatiao_python=lambda root, environ: ("/g/src", "a stand-in"), can_import=lambda module: True, pin_engine=None,
-        pinned_sdk=None):
+        pinned_sdk=None, guatiao_node=lambda root, environ: ("/g/node", "a stand-in")):
     packages = runner.workspace_packages(META, "/w")
     return runner.Context(root, files, packages, SLOW, which=which, environ=environ or {}, windows=windows,
                           versions=runner.package_versions(META), has_toolchain=lambda v: v in toolchains,
-                          guatiao_python=guatiao_python, can_import=can_import, pin_engine=pin_engine, pinned_sdk=pinned_sdk)
+                          guatiao_python=guatiao_python, can_import=can_import, pin_engine=pin_engine, pinned_sdk=pinned_sdk,
+                          guatiao_node=guatiao_node)
 
 
 def plan(root, files, **kw):
@@ -471,6 +472,37 @@ class PinnedFlutter(unittest.TestCase):
         steps = self.steps()
         self.assertTrue(all("Flutter not found" in s.skip for s in steps))
         self.assertEqual(runner.outcome(steps[0], None), "skip")
+
+
+class JsSdk(unittest.TestCase):
+    def sdk_steps(self, **kw):
+        c = ctx(Path("/w"), ["bindings/js/canoa-sdk/src/a.ts"], **kw)
+        steps, why = runner.make_plan(c, opts(only=["js"]), Path("/w/logs"))
+        return [s for s in steps if not s.name.endswith("install")], why
+
+    def test_the_sdk_checks_are_given_the_node_binding_they_read(self):
+        steps, why = self.sdk_steps()
+        self.assertTrue(steps and all(s.env == {"GUATIAO_NODE": "/g/node"} and s.skip is None for s in steps))
+        self.assertTrue(any("from a stand-in" in w for w in why))
+
+    def test_an_unbuilt_binding_is_a_skip_saying_how_to_build_it_that_fails_only_when_asked_for(self):
+        steps, _ = self.sdk_steps(guatiao_node=lambda root, environ: (None, "Guatiao's Node binding is not built here: set GUATIAO_NODE"))
+        self.assertTrue(all("GUATIAO_NODE" in s.skip for s in steps))
+        self.assertEqual(runner.outcome(steps[0], None), "skip")
+        self.assertEqual(runner.outcome(steps[0], ["js"]), "fail")
+
+    def test_a_named_folder_needs_its_dist_and_the_unbuilt_checkout_is_not_taken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "node"
+            folder.mkdir()
+            found, how = runner.real_guatiao_node(Path(tmp), {"GUATIAO_NODE": str(folder)})
+            self.assertIsNone(found)
+            self.assertIn("no dist/", how)
+            (folder / "dist").mkdir()
+            self.assertEqual(runner.real_guatiao_node(Path(tmp), {"GUATIAO_NODE": str(folder)})[0], str(folder))
+            found, how = runner.real_guatiao_node(Path(tmp), {"CARGO_HOME": str(Path(tmp) / "none")})
+            self.assertIsNone(found)
+            self.assertIn("not built", how)
 
 
 class Output(unittest.TestCase):
