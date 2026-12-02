@@ -17,7 +17,6 @@ use canoa::connection_layer::{
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_secrets::Secrets;
-use serde_json::Value;
 
 use crate::control;
 use crate::link::{ID_PREFIX, Link, observe};
@@ -182,19 +181,6 @@ impl ConnectionLayer for SecretsLayer {
         call: ControlCall,
         _reach: &dyn HostReach,
     ) -> Result<ControlReply, ProviderError> {
-        let params: Value = if call.params.trim().is_empty() {
-            Value::Null
-        } else {
-            match serde_json::from_str(&call.params) {
-                Ok(params) => params,
-                Err(_) => {
-                    return Ok(ControlReply::refused(
-                        Refusal::BadParams,
-                        "the parameters are not JSON",
-                    ));
-                }
-            }
-        };
         let Some(layer_host) = host(&context) else {
             return Ok(ControlReply::refused(Refusal::Refused, "this host is gone"));
         };
@@ -208,11 +194,6 @@ impl ConnectionLayer for SecretsLayer {
             .person
             .as_deref()
             .and_then(|token| layer_host.person(token));
-        Ok(
-            match control::run(&vault, person.as_deref(), &call.method, &params) {
-                Ok(result) => ControlReply::ok(result.to_string()),
-                Err((why, message)) => ControlReply::refused(why, message),
-            },
-        )
+        Ok(control::run(&vault, person.as_deref(), &call))
     }
 }

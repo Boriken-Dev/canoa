@@ -1728,6 +1728,8 @@ dependencies = [
  "coqui-acp-secrets",
  "data-encoding",
  "getrandom 0.4.3",
+ "guatiao-serde",
+ "serde",
  "serde_json",
  "sha2 0.11.1",
  "tracing",

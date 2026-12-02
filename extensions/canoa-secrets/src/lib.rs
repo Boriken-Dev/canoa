@@ -20,6 +20,8 @@ mod starter;
 mod tools;
 
 #[cfg(test)]
+mod control_tests;
+#[cfg(test)]
 mod link_tests;
 #[cfg(test)]
 mod testkit;

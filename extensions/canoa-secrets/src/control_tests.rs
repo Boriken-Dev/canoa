@@ -1,0 +1,377 @@
+//! `secrets/*` as the host relays them: parameters read into structs that name the member that does not fit, the table `configure`
+//! writes, and the answers.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "tests name what they use from std"
+)]
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use canoa::connection_layer::{
+    Answer, ControlCall, Keep, Person, Refusal, Unlocking, Vault, VaultError,
+};
+use serde_json::{Map, Value, json};
+use zeroize::Zeroizing;
+
+use crate::control;
+
+/// An entry as `configure` was given it: the name, and the table or none to remove it.
+type Configured = (String, Option<Map<String, Value>>);
+
+/// What the vault was asked, and what it answers.
+#[derive(Default)]
+struct Rec {
+    configured: Mutex<Vec<Configured>>,
+    kept: Mutex<Vec<(String, String, String, String)>>,
+    unlocked: Mutex<Vec<(String, String, String)>>,
+    locked: bool,
+}
+
+impl Vault for Rec {
+    fn max_wait(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+    fn keeps(&self) -> Vec<Keep> {
+        Vec::new()
+    }
+    fn recall(&self, _: &str, _: &str) -> Option<Zeroizing<Vec<u8>>> {
+        None
+    }
+    fn remember(&self, _: Option<&str>, _: &str, _: &[u8], _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn end_session(&self, _: &str) {}
+    fn list(&self) -> Value {
+        json!({"secrets": [], "keeps": []})
+    }
+    fn providers(&self) -> Value {
+        json!({"providers": [], "entries": []})
+    }
+    fn configure(&self, name: &str, table: Option<Map<String, Value>>) -> Result<(), String> {
+        self.configured
+            .lock()
+            .expect("lock")
+            .push((name.to_owned(), table));
+        Ok(())
+    }
+    fn reveal(&self, provider: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+        Ok((provider == "vault" && name == "api-token")
+            .then(|| Zeroizing::new("tok-example-1".to_owned())))
+    }
+    fn forget(&self, _: &str, name: &str) -> Result<bool, String> {
+        Ok(name == "api-token")
+    }
+    fn set_form(&self, _: &str) -> Result<String, VaultError> {
+        Ok(r#"{"type":"object"}"#.to_owned())
+    }
+    fn set(&self, provider: &str, name: &str, value: &[u8], keep: &str) -> Result<(), String> {
+        self.kept.lock().expect("lock").push((
+            provider.to_owned(),
+            name.to_owned(),
+            String::from_utf8_lossy(value).into_owned(),
+            keep.to_owned(),
+        ));
+        Ok(())
+    }
+    fn unlock(&self, provider: &str) -> Result<Unlocking, VaultError> {
+        if self.locked {
+            Ok(Unlocking::Password(r#"{"type":"object"}"#.to_owned()))
+        } else if provider == "safe" {
+            Ok(Unlocking::Done)
+        } else {
+            Err(VaultError::NotFound(format!(
+                "{provider} is not a provider entry that can be locked"
+            )))
+        }
+    }
+    fn unlock_typed(&self, provider: &str, secret: &str, keep: &str) -> Result<(), String> {
+        self.unlocked.lock().expect("lock").push((
+            provider.to_owned(),
+            secret.to_owned(),
+            keep.to_owned(),
+        ));
+        Ok(())
+    }
+}
+
+/// A person who answers every form with `plain` and `secrets`.
+struct Answers {
+    plain: Map<String, Value>,
+    secrets: Vec<(&'static str, &'static str)>,
+}
+
+impl Person for Answers {
+    fn ask(&self, _: &str, _: &str, _: Duration) -> Result<Answer, String> {
+        Ok(Answer {
+            plain: self.plain.clone(),
+            secrets: self
+                .secrets
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), Zeroizing::new((*value).to_owned())))
+                .collect::<BTreeMap<_, _>>(),
+        })
+    }
+    fn wait(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+}
+
+fn run(
+    vault: &Arc<Rec>,
+    person: Option<&dyn Person>,
+    method: &str,
+    params: &Value,
+) -> (Option<Value>, Option<Refusal>, String) {
+    let dynamic: Arc<dyn Vault> = Arc::clone(vault) as Arc<dyn Vault>;
+    let reply = control::run(
+        &dynamic,
+        person,
+        &ControlCall::new(method, params.to_string()),
+    );
+    (
+        reply
+            .result
+            .map(|text| serde_json::from_str(&text).expect("JSON")),
+        reply.refusal,
+        reply.message.unwrap_or_default(),
+    )
+}
+
+#[test]
+fn a_wrong_typed_parameter_is_refused_naming_the_member() {
+    let vault = Arc::new(Rec::default());
+    for (method, params, member) in [
+        ("configure", json!({"name": 4, "provider": "x"}), "name"),
+        (
+            "configure",
+            json!({"name": "a", "provider": "x", "settings": 7}),
+            "settings",
+        ),
+        (
+            "configure",
+            json!({"name": "a", "provider": "x", "from": "other"}),
+            "from",
+        ),
+        ("configure", json!({"name": "a", "remove": "yes"}), "remove"),
+        (
+            "configure",
+            json!({"name": "a", "provider": "x", "unlock_with": 3}),
+            "unlock_with",
+        ),
+        ("reveal", json!({"provider": "vault", "name": 3}), "name"),
+        (
+            "forget",
+            json!({"provider": ["vault"], "name": "n"}),
+            "provider",
+        ),
+        ("unlock", json!({"provider": 9}), "provider"),
+    ] {
+        let (result, refusal, message) = run(&vault, None, method, &params);
+        assert!(result.is_none(), "{method} {params}");
+        assert_eq!(
+            refusal,
+            Some(Refusal::BadParams),
+            "{method} {params}: {message}"
+        );
+        assert!(message.contains(member), "{method} {params}: {message}");
+        assert!(message.contains(method), "{method} names itself: {message}");
+    }
+    assert!(vault.configured.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn a_name_that_is_missing_or_empty_is_text_that_was_asked_for() {
+    let vault = Arc::new(Rec::default());
+    for (method, params) in [
+        ("configure", json!({"provider": "x"})),
+        ("configure", json!({"name": "", "provider": "x"})),
+        ("configure", json!({"name": "a"})),
+        ("reveal", json!({"provider": "", "name": "n"})),
+        ("forget", json!({"name": "n"})),
+        ("unlock", json!({})),
+    ] {
+        let (_, refusal, message) = run(&vault, None, method, &params);
+        assert_eq!(refusal, Some(Refusal::BadParams), "{method} {params}");
+        assert!(message.ends_with("is text"), "{method} {params}: {message}");
+    }
+}
+
+#[test]
+fn configure_writes_the_provider_its_keep_its_settings_and_where_a_secret_is_taken_from() {
+    let vault = Arc::new(Rec::default());
+    let (result, refusal, message) = run(
+        &vault,
+        None,
+        "configure",
+        &json!({
+            "name": "work", "provider": "vault", "keep": "session",
+            "settings": {"address": "https://vault.example.test", "retries": 3},
+            "from": {"token": {"entry": "os", "name": "vault-token"}},
+            "unlock_with": "os:unlock",
+        }),
+    );
+    assert_eq!(refusal, None, "{message}");
+    assert_eq!(
+        result,
+        Some(json!({"name": "work", "saved": true, "removed": false}))
+    );
+    let configured = vault.configured.lock().expect("lock");
+    assert_eq!(configured.len(), 1);
+    assert_eq!(configured[0].0, "work");
+    assert_eq!(
+        configured[0].1,
+        json!({
+            "provider": "vault", "keep": "session",
+            "address": "https://vault.example.test", "retries": 3,
+            "from": {"token": {"entry": "os", "name": "vault-token"}},
+            "unlock_with": "os:unlock",
+        })
+        .as_object()
+        .cloned()
+    );
+    drop(configured);
+    let (result, _, _) = run(
+        &vault,
+        None,
+        "configure",
+        &json!({"name": "work", "remove": true}),
+    );
+    assert_eq!(
+        result,
+        Some(json!({"name": "work", "saved": false, "removed": true}))
+    );
+    let configured = vault.configured.lock().expect("lock");
+    assert_eq!(configured[1], ("work".to_owned(), None));
+    drop(configured);
+    run(
+        &vault,
+        None,
+        "configure",
+        &json!({"name": "bare", "provider": "os"}),
+    );
+    let configured = vault.configured.lock().expect("lock");
+    assert_eq!(
+        configured[2].1,
+        json!({"provider": "os"}).as_object().cloned(),
+        "nothing that was not given is written"
+    );
+}
+
+#[test]
+fn reveal_forget_and_the_lists_answer_what_they_always_did() {
+    let vault = Arc::new(Rec::default());
+    assert_eq!(
+        run(
+            &vault,
+            None,
+            "reveal",
+            &json!({"provider": "vault", "name": "api-token"})
+        )
+        .0,
+        Some(json!({"value": "tok-example-1"}))
+    );
+    let (result, refusal, message) = run(
+        &vault,
+        None,
+        "reveal",
+        &json!({"provider": "vault", "name": "other"}),
+    );
+    assert_eq!((result, refusal), (None, Some(Refusal::NotFound)));
+    assert_eq!(message, "vault holds no secret called other");
+    assert_eq!(
+        run(
+            &vault,
+            None,
+            "forget",
+            &json!({"provider": "vault", "name": "api-token"})
+        )
+        .0,
+        Some(json!({"forgot": true}))
+    );
+    assert_eq!(
+        run(&vault, None, "list", &json!({})).0,
+        Some(json!({"secrets": [], "keeps": []}))
+    );
+    assert_eq!(
+        run(&vault, None, "providers", &json!({})).0,
+        Some(json!({"providers": [], "entries": []}))
+    );
+    assert_eq!(
+        run(&vault, None, "nothing", &json!({})).1,
+        Some(Refusal::NoMethod)
+    );
+}
+
+#[test]
+fn set_and_unlock_keep_what_the_person_typed_as_they_chose() {
+    let vault = Arc::new(Rec::default());
+    let person = Answers {
+        plain: json!({"keep": "once"})
+            .as_object()
+            .cloned()
+            .expect("object"),
+        secrets: vec![("value", "typed-value-1"), ("secret", "typed-pass-1")],
+    };
+    assert_eq!(
+        run(
+            &vault,
+            Some(&person),
+            "set",
+            &json!({"provider": "vault", "name": "api-token"})
+        )
+        .0,
+        Some(json!({"set": true}))
+    );
+    assert_eq!(
+        vault.kept.lock().expect("lock")[0],
+        (
+            "vault".to_owned(),
+            "api-token".to_owned(),
+            "typed-value-1".to_owned(),
+            "once".to_owned()
+        )
+    );
+    assert_eq!(
+        run(
+            &vault,
+            Some(&person),
+            "unlock",
+            &json!({"provider": "safe"})
+        )
+        .0,
+        Some(json!({"unlocked": true})),
+        "an entry that opens with what the host holds asks nothing"
+    );
+    let locked = Arc::new(Rec {
+        locked: true,
+        ..Rec::default()
+    });
+    let bare = Answers {
+        plain: Map::new(),
+        secrets: vec![("secret", "typed-pass-1")],
+    };
+    assert_eq!(
+        run(&locked, Some(&bare), "unlock", &json!({"provider": "safe"})).0,
+        Some(json!({"unlocked": true}))
+    );
+    assert_eq!(
+        locked.unlocked.lock().expect("lock")[0],
+        (
+            "safe".to_owned(),
+            "typed-pass-1".to_owned(),
+            "session".to_owned()
+        ),
+        "a form that does not say is kept for the session"
+    );
+    let (_, refusal, message) = run(
+        &vault,
+        None,
+        "set",
+        &json!({"provider": "vault", "name": "n"}),
+    );
+    assert_eq!(refusal, Some(Refusal::Refused));
+    assert!(message.contains("cannot ask"), "{message}");
+}

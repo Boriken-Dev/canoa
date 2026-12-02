@@ -12,9 +12,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use canoa::connection_layer::{LayerHost, Vault};
+use canoa::jsonrpc::{Request, Response, ToolResult};
 use canoa::loopback::{self, Answer, Caller, Listener, Service};
 use coqui_acp_secrets::SessionTools;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -160,25 +162,113 @@ impl Service for Tokens {
     }
 }
 
+/// What a `tools/call` carries that the answer to a gone person needs: which tool is called.
+#[derive(Deserialize)]
+struct CalledTool {
+    name: Option<String>,
+}
+
+/// What `secret_request` is answered when no one is at the screen.
+#[derive(Serialize)]
+struct NoOnePresent<'a> {
+    status: &'a str,
+    message: &'a str,
+}
+
+/// What any other tool is answered when no one is at the screen.
+#[derive(Serialize)]
+struct NoOneError<'a> {
+    error: &'a str,
+}
+
 /// What an agent is told when it calls a tool after the connection of its person ended: for a request, the status that says no one
 /// is there; any other tool says so as an error. Anything else of the protocol is refused as for any bearer that is gone.
 fn unattended(message: &Value) -> Answer {
-    if message.get("method").and_then(Value::as_str) != Some("tools/call") {
+    let Ok(request) = serde_json::from_value::<Request<CalledTool>>(message.clone()) else {
+        return Answer::Unavailable;
+    };
+    if request.method != "tools/call" {
         return Answer::Unavailable;
     }
-    let Some(id) = message.get("id") else {
-        return Answer::Unavailable;
-    };
     let said = "No one is at the screen to answer: the person's app has gone. Go on without it, or ask again when they are back.";
-    let (text, is_error) = match message.pointer("/params/name").and_then(Value::as_str) {
-        Some("secret_request") => (
-            json!({"status": "no_one_present", "message": said}).to_string(),
-            false,
-        ),
-        _ => (json!({"error": said}).to_string(), true),
+    let requested = request
+        .params
+        .and_then(|called| called.name)
+        .is_some_and(|name| name == "secret_request");
+    let result = if requested {
+        let text = serde_json::to_string(&NoOnePresent {
+            status: "no_one_present",
+            message: said,
+        });
+        ToolResult::text(text.unwrap_or_default(), false)
+    } else {
+        let text = serde_json::to_string(&NoOneError { error: said });
+        ToolResult::text(text.unwrap_or_default(), true)
     };
-    Answer::Json(json!({
-        "jsonrpc": "2.0", "id": id,
-        "result": {"content": [{"type": "text", "text": text}], "isError": is_error},
-    }))
+    match serde_json::to_value(Response::<ToolResult>::ok(request.id, result)) {
+        Ok(json) => Answer::Json(json),
+        Err(_) => Answer::Unavailable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn answered(message: &Value) -> Value {
+        match unattended(message) {
+            Answer::Json(value) => value,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn text_of(answer: &Value) -> Value {
+        serde_json::from_str(
+            answer["result"]["content"][0]["text"]
+                .as_str()
+                .expect("text"),
+        )
+        .expect("JSON")
+    }
+
+    #[test]
+    fn a_request_is_told_no_one_is_present_and_any_other_tool_gets_an_error() {
+        let asked = answered(&json!({
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": {"name": "secret_request", "arguments": {}},
+        }));
+        assert_eq!(
+            (&asked["jsonrpc"], &asked["id"]),
+            (&json!("2.0"), &json!(7))
+        );
+        assert_eq!(asked["result"]["isError"], false);
+        assert_eq!(text_of(&asked)["status"], "no_one_present");
+        let other = answered(&json!({
+            "jsonrpc": "2.0", "id": "a", "method": "tools/call",
+            "params": {"name": "secret_use"},
+        }));
+        assert_eq!(other["id"], "a");
+        assert_eq!(other["result"]["isError"], true);
+        assert!(
+            text_of(&other)["error"]
+                .as_str()
+                .is_some_and(|said| said.contains("No one is at the screen"))
+        );
+    }
+
+    #[test]
+    fn anything_else_of_the_protocol_is_unavailable() {
+        for message in [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "secret_request"}}),
+            json!({"hello": "there"}),
+        ] {
+            assert!(
+                matches!(unattended(&message), Answer::Unavailable),
+                "{message}"
+            );
+        }
+    }
 }

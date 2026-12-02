@@ -14,12 +14,14 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["connection-layer", "loopback", "secret"] }
+canoa = { workspace = true, features = ["connection-layer", "jsonrpc", "loopback", "secret"] }
 coqui-acp = { workspace = true, features = ["secret"] }
 coqui-acp-api.workspace = true
 coqui-acp-secrets.workspace = true
 data-encoding.workspace = true
 getrandom.workspace = true
+guatiao-serde.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
