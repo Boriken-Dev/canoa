@@ -17,6 +17,8 @@ import 'fixtures/store_fixtures.dart';
 
 const _digest = '3f2a9c41d07be5a6';
 
+const _refusal = "this key has no config.read grant: add it to this key's grants under [host.control] in canoa.cfg, or mark the key as your own device (Settings, Hosting, Paired keys, or `canoa own`)";
+
 /// A host that keeps `[host.telemetry]` and answers `telemetry/catalog`, `telemetry/status`, `telemetry/test` and `config/change`.
 final class ScriptedTelemetry {
   ScriptedTelemetry({
@@ -53,7 +55,7 @@ final class ScriptedTelemetry {
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
     calls.add((method, params));
-    if (deny) throw ControlFailed(-32001, 'only the owner');
+    if (deny) throw ControlFailed(-32001, _refusal);
     switch (method) {
       case 'telemetry/catalog':
         return {
@@ -148,7 +150,7 @@ void main() {
       final settings = TelemetrySettings(ScriptedTelemetry(deny: true).call);
       await settings.load();
       expect(settings.signals, isEmpty);
-      expect(settings.problem, contains('only the person at this computer'));
+      expect(settings.problem, _refusal, reason: 'the host words, never a guess at who may');
       settings.dispose();
     });
   });

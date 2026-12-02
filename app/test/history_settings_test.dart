@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
 
+const _refusal = "this key has no config.read grant: add it to this key's grants under [host.control] in canoa.cfg, or mark the key as your own device (Settings, Hosting, Paired keys, or `canoa own`)";
+
 /// A host that keeps `[host.history]` and answers `history/stores`, `history/sessions`, `history/test`, `history/copy`,
 /// `history/delete` and `config/change`.
 final class ScriptedHistory {
@@ -43,7 +45,7 @@ final class ScriptedHistory {
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
     calls.add((method, params));
-    if (deny) throw ControlFailed(-32001, 'only the owner');
+    if (deny) throw ControlFailed(-32001, _refusal);
     switch (method) {
       case 'history/stores':
         return {
@@ -118,7 +120,7 @@ void main() {
       final settings = HistorySettings(ScriptedHistory(deny: true).call);
       await settings.load();
       expect(settings.places, isEmpty);
-      expect(settings.problem, contains('only the person at this computer'));
+      expect(settings.problem, _refusal, reason: 'the host words, never a guess at who may');
       settings.dispose();
     });
 

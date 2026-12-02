@@ -189,7 +189,7 @@ class TelemetrySettings extends ChangeNotifier {
       _problem = null;
       _loaded = true;
     } on ControlFailed catch (error) {
-      _problem = error.code == -32001 ? 'only the person at this computer may see or change this' : error.message;
+      _problem = error.message;
     } on Object catch (error) {
       _problem = '$error';
     } finally {

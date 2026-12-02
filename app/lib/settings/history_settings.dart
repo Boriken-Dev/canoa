@@ -217,7 +217,7 @@ class HistorySettings extends ChangeNotifier {
   }
 
   static String _failure(Object error) {
-    if (error is ControlFailed) return error.code == -32001 ? 'only the person at this computer may see or change this' : error.message;
+    if (error is ControlFailed) return error.message;
     return '$error';
   }
 

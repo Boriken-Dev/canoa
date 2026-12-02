@@ -282,6 +282,29 @@ void main() {
     ]);
   });
 
+  test('a key the person marked as their own device is listed so, and accepting or marking one says so to the host', () async {
+    final tool = FakeTool()
+      ..answer = (args) => switch (args.first) {
+        'peers' => const HostOutput(
+          0,
+          '{"peer":"sha256:a","state":"accepted","source":null,"own":true}\n'
+              '{"peer":"sha256:b","state":"accepted","source":null,"own":false}\n',
+          '',
+        ),
+        _ => const HostOutput(0, 'ok\n', ''),
+      };
+    final supervisor = HostSupervisor(tool);
+    expect((await supervisor.keys()).map((key) => (key.id, key.own)), [('sha256:a', true), ('sha256:b', false)]);
+    await supervisor.accept('sha256:w', own: true);
+    await supervisor.setOwn('sha256:b', true);
+    await supervisor.setOwn('sha256:a', false);
+    expect(tool.ran.skip(1), [
+      ['accept', '--own', '--', 'sha256:w'],
+      ['own', '--', 'sha256:b'],
+      ['own', '--off', '--', 'sha256:a'],
+    ]);
+  });
+
   test('pairing shows the PIN, then who paired, and cancelling ends it', () async {
     final tool = FakeTool();
     final supervisor = HostSupervisor(tool);

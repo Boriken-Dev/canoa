@@ -115,6 +115,20 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Pair'));
     await tester.pumpAndSettle();
     expect(host.ranWith('accept'), [
+      ['accept', '--own', '--', _waiting],
+    ], reason: 'pairing at this computer pairs your own device unless they say otherwise');
+  });
+
+  testWidgets('a key is paired as one that is not your own when the person unticks it', (tester) async {
+    final host = _Harness();
+    await host.show(tester);
+    await tester.tap(find.text('Pair…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('hosting-own-device')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Pair'));
+    await tester.pumpAndSettle();
+    expect(host.ranWith('accept'), [
       ['accept', '--', _waiting],
     ]);
   });

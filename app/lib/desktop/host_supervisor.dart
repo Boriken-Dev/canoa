@@ -405,8 +405,12 @@ class HostSupervisor extends ChangeNotifier {
     return [...keys.where((key) => key.accepted), ...keys.where((key) => !key.accepted)];
   }
 
-  /// Pairs a waiting key. Only a person's choice calls this: nothing is accepted by itself.
-  Future<void> accept(String id) => _command(['accept', '--', id]);
+  /// Pairs a waiting key, as one of the person's own devices when [own]. Only a person's choice calls this: nothing is accepted by
+  /// itself.
+  Future<void> accept(String id, {bool own = false}) => _command(['accept', if (own) '--own', '--', id]);
+
+  /// Marks a paired key as one of the person's own devices, or takes the mark away.
+  Future<void> setOwn(String id, bool own) => _command(['own', if (!own) '--off', '--', id]);
 
   /// Removes a key, paired or waiting. A link it holds ends within about a second.
   Future<void> revoke(String id) => _command(['revoke', '--', id]);
@@ -440,11 +444,11 @@ class HostSupervisor extends ChangeNotifier {
     return HostPairing._start(await tool.start(['pair', '--native', '--until-stdin-closes']));
   }
 
-  /// Shows a PIN a native client pairs with. One wrong try ends it.
-  Future<HostPairing> pair() async {
+  /// Shows a PIN a native client pairs with, or a browser page of the person's own when [own]. One wrong try ends it.
+  Future<HostPairing> pair({bool own = false}) async {
     final tool = this.tool;
     if (tool == null) throw const HostCommandFailed('this build carries no host');
-    return HostPairing._start(await tool.start(['pair', '--until-stdin-closes']));
+    return HostPairing._start(await tool.start(['pair', if (own) '--own', '--until-stdin-closes']));
   }
 
   Future<HostOutput> _command(List<String> args) async {

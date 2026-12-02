@@ -1464,7 +1464,7 @@ sample = 1.0                            # the fraction of sessions whose spans a
 
 An exporter is a provider of the `telemetry_exporter` kind, so an extension adds more (`library` or `source` in the
 entry). An exporter that fails or stalls never holds a session: its signals wait in a queue of their own. The host reads this when it
-starts, and only the person at this computer turns it on.
+starts, and only the person turns it on, at this computer or on a device they paired as their own.
 
 ### Where sessions are kept
 

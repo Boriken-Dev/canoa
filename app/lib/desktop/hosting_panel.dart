@@ -54,6 +54,9 @@ class _HostingPanelState extends State<HostingPanel> {
   late Future<List<HostKey>> keys = _keys();
   HostPairing? pairing;
   String? paired;
+
+  /// Whether the key a PIN pairs is one of the person's own devices.
+  bool ownPin = true;
   String? message;
   bool busy = false;
 
@@ -178,24 +181,54 @@ class _HostingPanelState extends State<HostingPanel> {
   }
 
   Future<void> _accept(HostKey key) async {
-    final sure = await _confirm(
-      title: 'Pair this key?',
-      body: [
-        const Text(
-          'Pair it only if it is exactly the id ${Brand.name} shows where you connected from, character for character. '
-          'Anyone on this computer can make a key wait here.',
+    var own = true;
+    final answer = await showSelectableDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, set) => AlertDialog(
+          title: const Text('Pair this key?'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Pair it only if it is exactly the id ${Brand.name} shows where you connected from, character for character. '
+                  'Anyone on this computer can make a key wait here.',
+                ),
+                const SizedBox(height: 12),
+                _Id(key.id),
+                if (key.from != null)
+                  Padding(padding: const EdgeInsets.only(top: 8), child: Text('It connected from ${key.from}.')),
+                CheckboxListTile(
+                  key: const Key('hosting-own-device'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: own,
+                  onChanged: (value) => set(() => own = value ?? false),
+                  title: const Text(_ownTitle),
+                  subtitle: const Text(_ownBody),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Pair')),
+          ],
         ),
-        const SizedBox(height: 12),
-        _Id(key.id),
-        if (key.from != null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text('It connected from ${key.from}.')),
-      ],
-      action: 'Pair',
+      ),
     );
-    if (sure) {
-      await _run(() => widget.supervisor.accept(key.id));
+    if (answer == true) {
+      await _run(() => widget.supervisor.accept(key.id, own: own));
       _refresh();
     }
+  }
+
+  Future<void> _setOwn(HostKey key, bool own) async {
+    await _run(() => widget.supervisor.setOwn(key.id, own));
+    _refresh();
   }
 
   Future<void> _revoke(HostKey key) async {
@@ -218,7 +251,7 @@ class _HostingPanelState extends State<HostingPanel> {
     HostPairing? started;
     await _run(() async {
       pairing?.cancel();
-      started = browser ? await widget.supervisor.pairBrowser() : await widget.supervisor.pair();
+      started = browser ? await widget.supervisor.pairBrowser() : await widget.supervisor.pair(own: ownPin);
     });
     final running = started;
     if (running == null) return;
@@ -424,11 +457,20 @@ class _HostingPanelState extends State<HostingPanel> {
   Widget _keyTile(HostKey key) => ListTile(
     contentPadding: EdgeInsets.zero,
     leading: Icon(key.accepted ? Icons.verified_user_outlined : Icons.hourglass_top),
-    title: Text(key.accepted ? 'Paired' : 'Waiting${key.from == null ? '' : ' (from ${key.from})'}'),
+    title: Text(key.accepted ? (key.own ? 'Paired: your own device' : 'Paired') : 'Waiting${key.from == null ? '' : ' (from ${key.from})'}'),
     subtitle: _Id(key.id),
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (key.accepted)
+          Tooltip(
+            message: key.own ? 'Served as this app is. Turn off to limit it to its grants.' : _ownBody,
+            child: Switch(
+              key: Key('hosting-own-${key.id}'),
+              value: key.own,
+              onChanged: busy ? null : (value) => _setOwn(key, value),
+            ),
+          ),
         if (!key.accepted) TextButton(onPressed: busy ? null : () => _accept(key), child: const Text('Pair…')),
         IconButton(
           tooltip: key.accepted ? 'Remove this key' : 'Turn this key away',
@@ -474,6 +516,15 @@ class _HostingPanelState extends State<HostingPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (paired != null) ...[const Text('Paired:'), _Id(paired!), const SizedBox(height: 8)],
+        CheckboxListTile(
+          key: const Key('hosting-own-pin'),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: ownPin,
+          onChanged: busy ? null : (value) => setState(() => ownPin = value ?? false),
+          title: const Text(_ownTitle),
+          subtitle: const Text(_ownBody),
+        ),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -494,6 +545,11 @@ class _HostingPanelState extends State<HostingPanel> {
     );
   }
 }
+
+const _ownTitle = 'This is my own device';
+const _ownBody =
+    'My browser, my phone or another computer of mine: it is served as this app is, every setting and every record, '
+    'and nothing is hidden from it. Leave it off for anything else; such a key holds only the grants canoa.cfg gives it.';
 
 /// The proof a host runs, shown beside its id, or nothing from a host that does not say.
 Widget? _method(String? method) => method == null ? null : Text(' ($method)');

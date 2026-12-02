@@ -32,7 +32,7 @@ final class _Hosting {
   final List<String> grants;
   final keys = <Map<String, Object?>>[
     {'id': _waiting, 'state': 'waiting', 'source': '127.0.0.1:50000'},
-    {'id': _paired, 'state': 'accepted'},
+    {'id': _paired, 'state': 'accepted', 'own': false},
   ];
   final asked = <(String, Map<String, Object?>)>[];
   Map<String, Object?>? table = {
@@ -87,7 +87,7 @@ final class _Link implements HostLink {
     final id = request['id'];
     _state.asked.add((method, params));
     final needs = switch (method) {
-      'host/keys' || 'host/accept' || 'host/revoke' || 'host/pair' => true,
+      'host/keys' || 'host/accept' || 'host/own' || 'host/revoke' || 'host/pair' => true,
       _ => params['section'] == 'host',
     };
     if (needs && !_state.grants.contains('hosting')) return _reply(id, code: -32001, message: 'this key has no hosting grant');
@@ -98,7 +98,13 @@ final class _Link implements HostLink {
         final key = _state.keys.where((key) => key['id'] == params['id']).firstOrNull;
         if (key == null) return _reply(id, code: -32002, message: 'no key with that id is waiting: connect with it once, then accept it');
         key['state'] = 'accepted';
-        return _reply(id, result: {'accepted': key['id']});
+        key['own'] = params['own'] == true;
+        return _reply(id, result: {'accepted': key['id'], 'own': key['own']});
+      case 'host/own':
+        final key = _state.keys.where((key) => key['id'] == params['id']).firstOrNull;
+        if (key == null) return _reply(id, code: -32002, message: 'only a paired key can be marked: pair it first');
+        key['own'] = params['own'];
+        return _reply(id, result: {'id': key['id'], 'own': key['own']});
       case 'host/revoke':
         final before = _state.keys.length;
         _state.keys.removeWhere((key) => key['id'] == params['id']);
@@ -320,6 +326,18 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await tester.pump(const Duration(seconds: 1));
     expect(state.methods('host/accept'), hasLength(1));
+    expect(state.asked.firstWhere((each) => each.$1 == 'host/accept').$2, {'id': _waiting, 'own': true}, reason: 'the person pairing their own page says so');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Paired: your own device'), findsOneWidget);
+    // The person takes the mark away from the list.
+    await tester.tap(find.byKey(Key('hosting-own-$_waiting')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(seconds: 1));
+    expect(state.asked.firstWhere((each) => each.$1 == 'host/own').$2, {'id': _waiting, 'own': false});
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Paired: your own device'), findsNothing);
 
     await tester.tap(find.text('Show a PIN'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));

@@ -673,9 +673,9 @@ class _CanoaAppState extends State<CanoaApp> {
             // A log is the host's own diagnostics: only a key that may change the host's settings reads it.
             if (_panelTabs case final kinds? when _grants?.may(HostGrants.hosting) ?? false)
               for (final kind in kinds.logs) LogSurface(kind, kinds),
-            // A page is on the host's own loopback, which a browser reaches only on the computer the host runs on: a page served by
-            // another computer's host offers none.
-            if (_panelTabs case final kinds? when widget.served == null)
+            // A page is on the host's own loopback, which a browser reaches only on the computer the host runs on: a page served to
+            // a browser on another computer offers none.
+            if (_panelTabs case final kinds? when widget.served == null || widget.served!.mode == WebMode.local)
               for (final kind in kinds.pages) PageSurface(kind),
             // The views an agent drew, each of the session it was drawn in.
             for (final (session, views, view) in store.a2uiViews()) A2uiViewSurface(session.id, views, view),

@@ -730,6 +730,18 @@ the PIN, unless `--origin` names it; a browser pairs with it by connecting once.
 A key's first use is always the person's decision: nothing is accepted automatically, and the app pairs or removes a key
 only from a dialog that shows its whole id.
 
+**Your own devices.** A browser page is another way to open the app, so a key you pair as your own device (your browser, your
+phone, another computer of yours) is served the control channel as the app on this computer is: every setting, every record and
+every method, including the ones only you may call (the recorded sessions and where they are kept, telemetry, schedules, the
+network). You say so when you pair: tick **This is my own device** in the **Pair** dialog or beside **Show a PIN** in Hosting,
+or pass `--own` to `{{ program }} accept` or `{{ program }} pair`. Every other key (a program, another person's key, a key
+that came to run tasks) keeps only the grants `{{ config_file }}` gives it under `[host.control]`. A key paired before this existed
+is not marked for you: Hosting shows a switch on each paired key, and `{{ program }} own <id>` (`--off` to take it away) does the same, because a
+paired key cannot be told apart from one you lent. `{{ program }} peers` marks your own devices, and removing a key removes
+its mark, so the same key paired again is not yours until you say so. Only your own devices can mark a key. A host that serves a portal marks keys
+in each person's own home, so a person's own keys are served that person's host and never another's.
+When a request is refused, the page says which grant the key lacks and how to give it, in the host's words.
+
 ## The web app
 
 The host can serve {{ name }}'s web build itself, so a browser on this machine opens the chat with no other web server:

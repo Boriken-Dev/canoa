@@ -64,25 +64,33 @@ final class ServedSupervisor extends HostSupervisor {
       if (listed is List<Object?>)
         for (final each in listed)
           if (each is Map<Object?, Object?> && each['id'] is String && (each['state'] == 'accepted' || each['state'] == 'waiting'))
-            HostKey(id: each['id']! as String, accepted: each['state'] == 'accepted', from: each['source'] as String?),
+            HostKey(
+              id: each['id']! as String,
+              accepted: each['state'] == 'accepted',
+              from: each['source'] as String?,
+              own: each['own'] == true,
+            ),
     ];
     return [...keys.where((key) => key.accepted), ...keys.where((key) => !key.accepted)];
   });
 
   @override
-  Future<void> accept(String id) => _asked(() => _call('host/accept', {'id': id}));
+  Future<void> accept(String id, {bool own = false}) => _asked(() => _call('host/accept', {'id': id, if (own) 'own': true}));
+
+  @override
+  Future<void> setOwn(String id, bool own) => _asked(() => _call('host/own', {'id': id, 'own': own}));
 
   @override
   Future<void> revoke(String id) => _asked(() => _call('host/revoke', {'id': id}));
 
   @override
-  Future<HostPairing> pair() => _pairing(native: false);
+  Future<HostPairing> pair({bool own = false}) => _pairing(native: false, own: own);
 
   @override
-  Future<HostPairing> pairBrowser() => _pairing(native: true);
+  Future<HostPairing> pairBrowser() => _pairing(native: true, own: false);
 
   /// `host/pair` on a link of its own, which is what ends it: the host stops showing the PIN when the link closes.
-  Future<HostPairing> _pairing({required bool native}) async {
+  Future<HostPairing> _pairing({required bool native, required bool own}) async {
     final ControlClient client;
     try {
       client = await _host.open();
@@ -104,7 +112,7 @@ final class ServedSupervisor extends HostSupervisor {
       client
           .call(
             'host/pair',
-            {if (native) 'native': true},
+            {if (native) 'native': true, if (own) 'own': true},
             ControlListener(
               onNotification: (method, params) {
                 if (method == 'host/progress' && !shown.isCompleted) shown.complete(params);

@@ -64,10 +64,14 @@ final class HostListening {
 
 /// A key in the host's trust store: paired, or waiting for a person to accept it.
 final class HostKey {
-  const HostKey({required this.id, required this.accepted, this.from});
+  const HostKey({required this.id, required this.accepted, this.from, this.own = false});
 
   final String id;
   final bool accepted;
+
+  /// Whether the person marked it as one of their own devices (their browser, their phone): the host serves it as this app is
+  /// served, every method and the person's own records.
+  final bool own;
 
   /// Where a waiting key connected from, when the host recorded it.
   final String? from;
@@ -88,6 +92,7 @@ final class HostKey {
         id: value['peer'] as String,
         accepted: state == 'accepted',
         from: value['source'] is String ? value['source'] as String : null,
+        own: value['own'] == true,
       );
     } on FormatException {
       return null;
