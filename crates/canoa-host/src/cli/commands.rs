@@ -731,7 +731,8 @@ pub(super) fn container_entry(
 }
 
 pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> {
-    let config = load(args, front)?;
+    let layers = layers_of(args, front, true)?;
+    let config = Config::load_layers(&layers).map_err(Failed::usage)?;
     for entry in &config.entries {
         let kind = match entry.kind {
             crate::EntryKind::Agent { .. } | crate::EntryKind::Harness { .. } => "agent",
@@ -748,6 +749,33 @@ pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> 
             })
             .to_string(),
             Format::Text => format!("{} {kind} {} profile: {profile}", entry.name, entry.listen),
+        };
+        print(front, &line)?;
+    }
+    // What the loaded extensions give shows in the answer: say whose each fixed value and each default is.
+    let store = crate::config_store::LayeredStore::of(&layers);
+    for note in store.contribution_notes(&crate::reach::host()) {
+        let line = match (args.format, note.enforced) {
+            (Format::Json, enforced) => serde_json::json!({
+                (if enforced { "enforced" } else { "default" }): {
+                    "path": note.path,
+                    "extension": note.extension,
+                    "title": note.title,
+                    "file_value_ignored": note.file_value_ignored,
+                },
+            })
+            .to_string(),
+            (Format::Text, true) => format!(
+                "non-default: {} is enforced by {}{}",
+                note.path,
+                note.title,
+                if note.file_value_ignored {
+                    "; the file's value is not used"
+                } else {
+                    ""
+                }
+            ),
+            (Format::Text, false) => format!("{} default from {}", note.path, note.title),
         };
         print(front, &line)?;
     }

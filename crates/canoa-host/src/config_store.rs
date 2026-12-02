@@ -327,6 +327,20 @@ pub(crate) struct LayeredStore {
     collected: Arc<Collected>,
 }
 
+/// A value an extension gives that `canoa check` reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ContributionNote {
+    /// The key, as dotted names from the top.
+    pub(crate) path: String,
+    /// The extension's id and its title.
+    pub(crate) extension: String,
+    pub(crate) title: String,
+    /// Whether the extension fixes the value (else it is a default the person's file overrides).
+    pub(crate) enforced: bool,
+    /// For an enforced value: the person's file holds a different one, which is not used.
+    pub(crate) file_value_ignored: bool,
+}
+
 impl core::fmt::Debug for LayeredStore {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("LayeredStore")
@@ -378,6 +392,69 @@ impl LayeredStore {
 
     fn info_of(layer: &ExtLayer) -> LayerInfo {
         LayerInfo::of_extension(&layer.id, &layer.label, layer.role, &layer.extension)
+    }
+
+    /// What the extensions give that shows in the configuration, for `canoa check`: each value an enforced layer fixes, whether the
+    /// person's file holds another value that is not used, and each default no file and no enforced layer overrides. The later of two
+    /// layers of one role that name a path is the one reported.
+    pub(crate) fn contribution_notes(&self, reach: &dyn HostReach) -> Vec<ContributionNote> {
+        let title = |layer: &ExtLayer| {
+            layer
+                .label
+                .strip_prefix("set by ")
+                .or_else(|| layer.label.strip_prefix("defaults of "))
+                .unwrap_or(&layer.label)
+                .to_owned()
+        };
+        let in_file = |path: &[String]| {
+            self.files
+                .as_ref()
+                .and_then(|files| files.get(Key::new(path.iter().cloned()), reach).ok())
+                .and_then(|held| held.value)
+        };
+        let above = self.above();
+        let below = self.below();
+        let mut notes = Vec::new();
+        for (index, layer) in above.iter().enumerate() {
+            for path in enforced_paths(&layer.document) {
+                if above[index + 1..]
+                    .iter()
+                    .any(|later| json_at(&later.document, &path).is_some())
+                {
+                    continue;
+                }
+                let fixed = json_at(&layer.document, &path).map(value_of);
+                let ignored = in_file(&path).is_some_and(|held| Some(&held) != fixed.as_ref());
+                notes.push(ContributionNote {
+                    path: path.join("."),
+                    extension: layer.extension.clone(),
+                    title: title(layer),
+                    enforced: true,
+                    file_value_ignored: ignored,
+                });
+            }
+        }
+        for (index, layer) in below.iter().enumerate() {
+            for path in enforced_paths(&layer.document) {
+                let overridden = in_file(&path).is_some()
+                    || below[index + 1..]
+                        .iter()
+                        .any(|later| json_at(&later.document, &path).is_some())
+                    || above
+                        .iter()
+                        .any(|fixed| conflicts(&path, &enforced_paths(&fixed.document)).is_some());
+                if !overridden {
+                    notes.push(ContributionNote {
+                        path: path.join("."),
+                        extension: layer.extension.clone(),
+                        title: title(layer),
+                        enforced: false,
+                        file_value_ignored: false,
+                    });
+                }
+            }
+        }
+        notes
     }
 
     /// The enforced layer that fixes a path `path` is on, under or above, and that path.
@@ -751,6 +828,42 @@ mod tests {
         let read = store.read(&reach).expect("read");
         assert_eq!(read.layers.len(), 6);
         assert_eq!(read.revision, store.revision(&reach).expect("revision"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn check_names_the_extension_of_each_enforced_value_and_each_default_nothing_overrides() {
+        let (store, dir, _) = layered(
+            "layered-notes",
+            "[host]
+max_message_bytes = 9999
+[host.store]
+verify_copies = true
+",
+        );
+        let notes = store.contribution_notes(&crate::reach::host());
+        let find = |path: &str| notes.iter().find(|note| note.path == path);
+        let fixed = find("host.store.verify_copies").expect("the enforced value");
+        assert!(fixed.enforced && fixed.extension == "beta" && fixed.title == "Beta");
+        assert!(
+            fixed.file_value_ignored,
+            "the file says true, the later extension says false"
+        );
+        assert_eq!(
+            notes.iter().filter(|note| note.enforced).count(),
+            1,
+            "the earlier extension's value for the same path is not reported: {notes:?}"
+        );
+        let kept = find("sessions.keep").expect("a default");
+        assert!(!kept.enforced && kept.title == "Beta", "the later default");
+        assert_eq!(
+            find("ext.alpha.endpoint").map(|note| note.title.as_str()),
+            Some("Alpha")
+        );
+        assert!(
+            find("host.max_message_bytes").is_none(),
+            "the person's file overrides that default"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
