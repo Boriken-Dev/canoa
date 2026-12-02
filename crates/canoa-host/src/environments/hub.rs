@@ -11,6 +11,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use canoa::store::protect::Protected;
+use coqui_acp_api::jsonrpc::Carried;
+use coqui_acp_api::mcp::ToolCall;
 use coqui_acp_env::intercept::Forwarder;
 use coqui_acp_env::link::{AgentTools, ToolHost, ToolOffer, ToolTransport};
 use coqui_acp_env::mcp::{Access, server_name};
@@ -78,8 +80,13 @@ impl Service for ToolServer {
         loopback::rpc(
             &server_name(access.env().name()),
             message,
-            || access.list(),
-            |name, arguments| Ok(access.call(name, arguments)),
+            || serde_json::to_value(access.list()).unwrap_or_default(),
+            |name, arguments| {
+                let arguments = serde_json::from_value::<Carried>(arguments.clone())
+                    .map_err(|_| "the arguments are not a JSON object")?;
+                serde_json::to_value(access.answer(&ToolCall::raw(name, arguments)))
+                    .map_err(|_| "the answer cannot be written")
+            },
         )
         .map_or(Answer::Accepted, Answer::Json)
     }
