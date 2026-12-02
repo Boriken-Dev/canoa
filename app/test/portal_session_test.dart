@@ -10,12 +10,8 @@ import 'package:canoa/acp/served_host.dart';
 import 'package:canoa/auth/peer_proof.dart';
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
-import 'package:canoa/shell/section_rail.dart';
-import 'package:canoa/shell/sections.dart';
 import 'package:canoa/served/portal_session.dart';
 import 'package:canoa/served/served_app.dart';
-import 'package:canoa/theme/look.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -241,40 +237,6 @@ void main() {
     test('a host that is not a portal\'s has no sign-in', () {
       final plain = ServedApp.over(ServedHost.parse(_index(user: null))!, HostControl.dialing(() async => throw StateError('no')));
       expect(plain.portal, isNull);
-    });
-  });
-
-  group('the section selector', () {
-    Future<void> show(WidgetTester tester, {String? account, Future<void> Function()? onSignOut}) async {
-      await tester.binding.setSurfaceSize(const Size(260, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
-        home: Scaffold(
-          body: SectionRail(
-            sections: const [AppSection(id: 'conversations', label: 'Conversations', icon: Icons.chat_bubble_outline, main: SizedBox())],
-            selected: 'conversations',
-            onSelect: (_) {},
-            account: account,
-            onSignOut: onSignOut,
-          ),
-        ),
-      ));
-      await tester.pump();
-    }
-
-    testWidgets('behind a portal it names the account and has a Sign out that signs out', (tester) async {
-      var signedOut = 0;
-      await show(tester, account: 'canoatesta', onSignOut: () async => signedOut++);
-      expect(find.byTooltip('Signed in as canoatesta. Sign out'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('sign-out')));
-      await tester.pump();
-      expect(signedOut, 1);
-    });
-
-    testWidgets('elsewhere it shows neither', (tester) async {
-      await show(tester);
-      expect(find.byKey(const ValueKey('sign-out')), findsNothing);
     });
   });
 

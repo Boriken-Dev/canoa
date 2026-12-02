@@ -50,7 +50,9 @@ class AppShell extends StatefulWidget {
     required this.sections,
     required this.narrow,
     this.account,
+    this.accountDetail,
     this.onSignOut,
+    this.onSwitchUser,
     this.indexWidth = 260,
     this.banner,
     this.selector = true,
@@ -67,7 +69,9 @@ class AppShell extends StatefulWidget {
   final List<AppSection> sections;
   final bool narrow;
   final String? account;
+  final String? accountDetail;
   final Future<void> Function()? onSignOut;
+  final VoidCallback? onSwitchUser;
 
   /// The index's width until the person changes it.
   final double indexWidth;
@@ -106,7 +110,9 @@ class _AppShellState extends State<AppShell> {
     selected: current.id,
     onSelect: _select,
     account: widget.account,
+    accountDetail: widget.accountDetail,
     onSignOut: widget.onSignOut,
+    onSwitchUser: widget.onSwitchUser,
     tasks: widget.tasks,
   );
 

@@ -4,6 +4,7 @@ import '../l10n/app_text.dart';
 import '../store/store_jobs.dart';
 import '../store/tasks_area.dart';
 import '../theme/look.dart';
+import 'account_corner.dart';
 import 'sections.dart';
 
 /// The vertical selector at the window's far left: an icon for each section with its name in a tooltip and for a screen reader,
@@ -16,7 +17,11 @@ class SectionRail extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.account,
+    this.accountDetail,
+    this.avatar,
     this.onSignOut,
+    this.onSwitchUser,
+    this.accountItems = const [],
     this.tasks,
   });
 
@@ -27,8 +32,23 @@ class SectionRail extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelect;
 
+  /// Who is signed in (a name or an email address), null where nobody is: the local app. The corner draws their initials.
   final String? account;
+
+  /// Where they are signed in, under their name in the account menu.
+  final String? accountDetail;
+
+  /// The person's picture, when one is known; the corner draws it in place of the initials.
+  final ImageProvider? avatar;
+
+  /// Ends the sign-in; the menu has Sign out only where this is set.
   final Future<void> Function()? onSignOut;
+
+  /// Goes to where another person signs in; the menu has Switch user only where this is set.
+  final VoidCallback? onSwitchUser;
+
+  /// More entries for the account menu, between Switch user and Sign out.
+  final List<AccountMenuItem> accountItems;
 
   /// The host's installs and updates, whose button sits at the foot once there is one to show.
   final StoreJobs? tasks;
@@ -79,18 +99,18 @@ class SectionRail extends StatelessWidget {
           const Spacer(),
           if (tasks != null) TasksButton(jobs: tasks!),
           for (final section in foot) _item(context, section),
-          if (onSignOut != null)
-            Tooltip(
-              message: account == null ? context.t('shell.sign_out') : context.t('shell.signed_in_as', {'account': account}),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: IconButton(
-                  key: const ValueKey('sign-out'),
-                  icon: const SymbolIcon('sign_out', size: 22),
-                  onPressed: onSignOut,
-                ),
-              ),
-            ),
+          AccountCorner(
+            name: account,
+            detail: accountDetail,
+            avatar: avatar,
+            items: [
+              if (onSwitchUser != null)
+                AccountMenuItem(id: 'switch', label: context.t('account.switch_user'), symbol: 'switch_user', onSelected: onSwitchUser!),
+              ...accountItems,
+              if (onSignOut != null)
+                AccountMenuItem(id: 'sign-out', label: context.t('shell.sign_out'), symbol: 'sign_out', danger: true, onSelected: () => onSignOut!()),
+            ],
+          ),
           const SizedBox(height: 8),
         ]),
       ),

@@ -1018,7 +1018,7 @@ pairing.
 The bundled web app makes these calls itself. It reads `/canoa.json`, sees `user` and knows it is behind a portal. A `401` from that
 request, from `/portal/session` or from `/portal/pair` sends the browser to `/portal/login`. Its first connection to the control
 channel is turned away, so it checks `GET /portal/session` (still signed in), posts `{"peer": ID}` to `/portal/pair` with its own key
-and connects again. The rail shows the account and a **Sign out**, which posts `/portal/logout` and returns to the sign-in form, and Settings has a
+and connects again. The foot of the rail has an account circle (the person's initials) whose menu names the account and the portal, and has **Switch user**, which opens the sign-in form, and **Sign out**, which posts `/portal/logout` and returns to the sign-in form; Settings has a
 **Sign-in** page, which only a page a portal served has (see "The person's own pages"). No
 token is in the page: the cookie is `HttpOnly`, and `fetch` and the WebSocket send it by themselves.
 

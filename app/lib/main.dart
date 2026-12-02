@@ -3770,7 +3770,7 @@ class _CanoaAppState extends State<CanoaApp> {
         builder: (context, _) => CanoaHome(
           store: store, onNewSession: _newSession, onSettings: _showSettings, onZoom: _zoom,
           onHosts: () => _showSection(HostsController.section), onLoadout: _showLoadout, onLoadouts: _showLoadouts, onReopen: _reopen, running: _running, onAttach: _attachRunning,
-          account: widget.served?.portal?.user, onSignOut: widget.served?.portal?.signOut,
+          account: widget.served?.portal?.user, accountDetail: widget.served?.portal?.base.authority, onSignOut: widget.served?.portal?.signOut, onSwitchUser: widget.served?.portal?.signedOut,
           layout: _layout, surfaces: _surfaces, settings: _settingsPage(), loadout: _loadoutPage(), loadouts: _loadoutsPage(),
           hostsIndex: _hostsIndex(), hostsPage: _hostsPage(), storeIndex: StoreIndex(selection: _storeSelection),
           loadoutsIndex: LoadoutsIndex(selection: _loadoutsSelection, config: config),

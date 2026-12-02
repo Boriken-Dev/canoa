@@ -42,7 +42,9 @@ class CanoaHome extends StatelessWidget {
     this.onLoadout,
     this.onLoadouts,
     this.account,
+    this.accountDetail,
     this.onSignOut,
+    this.onSwitchUser,
     this.onReopen,
     this.running,
     this.onAttach,
@@ -115,7 +117,9 @@ class CanoaHome extends StatelessWidget {
   final VoidCallback? onHosts;
   final VoidCallback? onLoadout, onLoadouts;
   final String? account;
+  final String? accountDetail;
   final Future<void> Function()? onSignOut;
+  final VoidCallback? onSwitchUser;
   final Future<void> Function(LedgerEntry)? onReopen;
   final RunningSessions? running;
   final Future<void> Function(RunningSession)? onAttach;
@@ -195,7 +199,9 @@ class CanoaHome extends StatelessWidget {
             layout: layout,
             narrow: narrow,
             account: account,
+            accountDetail: accountDetail,
             onSignOut: onSignOut,
+            onSwitchUser: onSwitchUser,
             indexWidth: context.look.railWidth,
             banner: localHost == null ? null : LocalHostBanner(bridge: localHost!),
             selector: !chatOnly,
