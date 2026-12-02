@@ -33,23 +33,23 @@ indexmap = { version = "2", default-features = false, features = ["std", "serde"
 # ACP messages a client sends, read to keep a program launch from reaching the agent.
 serde_json = "1"
 # The portal's sign-in: the operating system's accounts through PAM and NSS (`canoa portal`, feature `portal`).
-coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
-coqui-access-system = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
+coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
+coqui-access-system = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
 # A certificate's claims tied to a directory account by rules (the portal's `matcher`).
-coqui-access-kit = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
+coqui-access-kit = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
 # Which methods a sign-in may use, from where, and what it still needs.
-coqui-access-signin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
+coqui-access-signin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
 # A forwarded certificate's subject and fingerprint, shown when it is enrolled.
 coqui-peer-tls = { version = "=0.0.0-alpha.1", default-features = false, features = ["fields"] }
 # The portal's one-time codes are a library it loads from a path too (its tests build it); the QR code of a setup link, as an inline
 # SVG with no image codecs.
-coqui-access-totp-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
+coqui-access-totp-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # The password and certificate providers are libraries the portal loads from a path (its tests build them).
-coqui-access-mtls-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
-coqui-access-password-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
+coqui-access-mtls-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
+coqui-access-password-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
 # Passkeys (WebAuthn) are a library the portal loads from a path too (its tests build it), and the software authenticator and client that stand in for a person's device.
-coqui-access-passkey-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "e12ddabb319002031cdc9a46fadd437e370b830a" }
+coqui-access-passkey-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c" }
 # Foundry Local's Rust SDK (`canoa-foundry` feature `sdk`).
 foundry-local-sdk = "2.4"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync"] }
@@ -73,7 +73,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["s
 # The destination patterns of a profile's proxy item (a regular expression matched whole); already in the graph.
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 # Reading overlays: the Agent Overlay Specification, one implementation shared with the other consumers. Not published yet.
-coqui-aos = { git = "https://github.com/Boriken-Dev/coqui-aos", rev = "04ef6798d0021d042a220820ae62342f26433e82" }
+coqui-aos = { git = "https://github.com/Boriken-Dev/coqui-aos", rev = "45f0a352162f3b6da07afe28aa9db2cb22cc0b44" }
 # The stdio relay and the provider facade, on coqui-acp at one revision, and the bridge library, from agentic-peer. Not published yet.
 coqui-acp = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "8f2ce073ce39c93a3ee822366fc6105931bba98c" }
 coqui-acp-api = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "8f2ce073ce39c93a3ee822366fc6105931bba98c" }
