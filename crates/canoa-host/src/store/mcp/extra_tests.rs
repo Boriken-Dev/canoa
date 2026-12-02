@@ -202,7 +202,10 @@ fn a_search_through_the_tools_returns_the_standins_items_and_asks_nobody() {
     ));
     assert!(bad.contains("after is a date"), "{bad}");
     let bad = failed(&call(&url, &token, "mail_search", &json!({"limit": 1000})));
-    assert!(bad.contains("limit is a whole number up to 100"), "{bad}");
+    assert!(
+        bad.contains("limit' is not a whole number up to 100"),
+        "{bad}"
+    );
 }
 
 #[test]
