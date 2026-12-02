@@ -372,7 +372,7 @@ fn a_key_file_other_users_can_read_is_a_warning_and_one_they_cannot_is_not() {
             agents(1),
             quoted(&site().to_string_lossy())
         );
-        let (host, log) = Host::start_logged(scratch, &config, 1, &[]);
+        let (host, log) = Host::start_logged(scratch, &config, 2, &[]);
         let _ = web_url(&host);
         log_holding(&log, &[])
     };
