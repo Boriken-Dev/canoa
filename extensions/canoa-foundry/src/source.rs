@@ -225,12 +225,12 @@ fn generate(
     request: &GenerateRequest,
     host: &Object<dyn ContentHost>,
 ) -> Result<String, ProviderError> {
-    let fields: Value = serde_json::from_str(&request.fields).map_err(bad)?;
+    let fields: FoundryCatalogSettings = request.fields().map_err(bad)?;
     let revision = request
         .pin
         .clone()
         .filter(|pin| !pin.starts_with("sha256:"));
-    let catalog = if fields["post"] == true {
+    let catalog = if fields.post {
         let mut items = Vec::new();
         for (device, providers) in [
             ("cpu", &["CPU", "OpenVINO", "VitisAI"][..]),

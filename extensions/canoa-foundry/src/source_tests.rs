@@ -105,6 +105,29 @@ fn read(source: Option<String>) -> Result<String, ProviderError> {
 }
 
 #[test]
+fn fields_of_the_wrong_type_are_refused_naming_the_member() {
+    let why = FoundryCatalog
+        .generate(
+            GenerateRequest::new(
+                STORE_TYPE,
+                "mine",
+                Some(CATALOG.to_owned()),
+                r#"{"post":"yes"}"#,
+            ),
+            LocalSpawner::new().into_object(),
+            Recorded {
+                asked: Mutex::default(),
+                repeat_token: false,
+            }
+            .into_object(),
+            &canoa::reach::NoReach,
+        )
+        .expect_err("fields")
+        .to_string();
+    assert!(why.contains("post"), "{why}");
+}
+
+#[test]
 fn the_portal_query_keeps_its_filters_and_follows_the_catalog_continuation() {
     let host = Recorded {
         asked: Mutex::default(),
