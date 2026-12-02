@@ -1334,7 +1334,7 @@ mod notify_tests;
 #[cfg(test)]
 mod own_tests;
 pub(crate) mod panel_tabs;
-mod params;
+pub(super) mod params;
 mod pools;
 pub(crate) mod profile_items;
 pub(crate) mod providers;
@@ -1405,6 +1405,7 @@ mod skill_search;
 #[cfg(test)]
 mod skills_tests;
 mod store_jobs;
+pub(super) mod store_rows;
 #[cfg(test)]
 mod store_jobs_tests;
 mod stores;

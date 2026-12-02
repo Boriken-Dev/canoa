@@ -22,10 +22,14 @@ use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 use coqui_acp_harness::LocalSpawner;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::models_catalog::FromCatalogs;
 use super::{BAD_PARAMS, Failed, REFUSED, Stores, json_of, text};
+use crate::control::params::reply;
+use crate::control::store_rows::{
+    Build, ModelActed, ModelSet, ModelShown, ModelsAnswer, ProgramRow, TypeSettings,
+};
 use crate::control::files::Files;
 
 /// One `model_store` provider a Store type names.
@@ -133,12 +137,9 @@ fn failure(error: &ProviderError) -> Failed {
 
 /// What a row a type's own `model_store` listed says of its files: they are downloaded against the SHA-256 each carries, so a row whose
 /// files all have one is verified with it; any other is not.
-fn verified_of_files(files: &[ModelFile]) -> Value {
-    if !files.is_empty() && files.iter().all(|file| !file.sha256.is_empty()) {
-        json!("SHA-256")
-    } else {
-        Value::Null
-    }
+fn verified_of_files(files: &[ModelFile]) -> Option<String> {
+    (!files.is_empty() && files.iter().all(|file| !file.sha256.is_empty()))
+        .then(|| canoa::store::catalog::SHA256_NAME.to_owned())
 }
 
 impl Stores {
@@ -174,7 +175,7 @@ impl Stores {
     fn program_of(&self, type_id: &str, verified: bool) -> Option<String> {
         let stores = self.types.iter().find(|each| each.info.id == type_id)?;
         for provider in &stores.info.stores {
-            let Ok((_, store)) = self.store(&json!({"provider": provider})) else {
+            let Ok((_, store)) = self.store_named(provider) else {
                 continue;
             };
             if self
@@ -205,7 +206,7 @@ impl Stores {
     /// The type's first program store: the one that installs what its models run on.
     fn type_store(&self, type_id: &str) -> Option<(String, Arc<dyn canoa::store::ProgramStore>)> {
         let provider = self.speech_store(type_id)?;
-        let (_, store) = self.store(&json!({"provider": provider})).ok()?;
+        let (_, store) = self.store_named(&provider).ok()?;
         Some((provider, store))
     }
 
@@ -309,60 +310,77 @@ impl Stores {
         let kept = table.map(|table| files.model_settings(table));
         let mut rows = Vec::new();
         for row in &list.models {
-            let mut shown = json_of(row)?;
-            if let Some(meta) = from.meta.get(&row.id) {
-                shown["catalog"] = meta["catalog"].clone();
-            }
-            shown["verified"] = from.meta.get(&row.id).map_or_else(
-                || verified_of_files(&row.files),
-                |meta| meta["verified"].clone(),
-            );
-            shown["values"] = kept
-                .as_ref()
-                .and_then(|kept| kept.get(&row.id))
-                .cloned()
-                .unwrap_or_else(|| json!({}));
+            let Value::Object(mut shown) = json_of(row)? else {
+                return Err((REFUSED, "a model row is no object".to_owned()));
+            };
+            let meta = from.meta.get(&row.id);
             // A build of a model keeps its settings under its own id.
-            if let Some(builds) = shown.get_mut("builds").and_then(Value::as_array_mut) {
-                for build in builds {
-                    build["values"] = build
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .and_then(|id| kept.as_ref().and_then(|kept| kept.get(id)))
-                        .cloned()
-                        .unwrap_or_else(|| json!({}));
-                }
-            }
-            rows.push(shown);
+            let builds = match shown.remove("builds") {
+                Some(Value::Array(builds)) => Some(
+                    builds
+                        .into_iter()
+                        .map(|build| {
+                            let build = build.as_object().cloned().unwrap_or_default();
+                            let values = build
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .and_then(|id| kept.as_ref().and_then(|kept| kept.get(id)))
+                                .and_then(|values| values.as_object().cloned())
+                                .unwrap_or_default();
+                            Build { build, values }
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            };
+            rows.push(ModelShown {
+                row: shown,
+                catalog: meta.map(|meta| meta["catalog"].clone()),
+                verified: meta.map_or_else(
+                    || verified_of_files(&row.files),
+                    |meta| meta["verified"].as_str().map(str::to_owned),
+                ),
+                values: kept
+                    .as_ref()
+                    .and_then(|kept| kept.get(&row.id))
+                    .and_then(|values| values.as_object().cloned())
+                    .unwrap_or_default(),
+                builds,
+            });
         }
         let settings = match &held.info.settings {
-            Some(settings) => json!({
-                "help": settings.help,
-                "schema": crate::forms::json_of(&settings.schema).map_err(|why| (REFUSED, why))?,
-                "form": settings.form.as_ref().and_then(|form| crate::forms::json_of(form).ok()),
+            Some(settings) => Some(TypeSettings {
+                help: settings.help.clone(),
+                schema: crate::forms::json_of(&settings.schema).map_err(|why| (REFUSED, why))?,
+                form: settings
+                    .form
+                    .as_ref()
+                    .and_then(|form| crate::forms::json_of(form).ok()),
             }),
-            None => Value::Null,
+            None => None,
         };
-        Ok(json!({
-            "type": held.type_id,
-            "provider": held.provider,
-            "title": held.info.title,
-            "catalog": held.info.catalog,
-            "publisher": held.info.publisher,
-            "missing": held.info.missing,
-            "unavailable": list.unavailable,
-            "settings": settings,
-            "speech": held.info.speech.is_some(),
-            "program": self.type_store(&held.type_id).and_then(|(provider, store)| {
-                let title = store.describe().ok()?.title;
-                Some(json!({
-                    "provider": provider,
-                    "title": title,
-                    "installed": self.type_program_found(&held.type_id).is_some(),
-                }))
-            }),
-            "sources": from.sources,
-            "models": rows,
+        Ok(reply(&ModelsAnswer {
+            type_id: held.type_id.clone(),
+            provider: held.provider.clone(),
+            title: held.info.title.clone(),
+            catalog: held.info.catalog.clone(),
+            publisher: held.info.publisher.clone(),
+            missing: held.info.missing.clone(),
+            unavailable: list.unavailable.clone(),
+            settings,
+            speech: held.info.speech.is_some(),
+            program: self
+                .type_store(&held.type_id)
+                .and_then(|(provider, store)| {
+                    let title = store.describe().ok()?.title;
+                    Some(ProgramRow {
+                        provider,
+                        title,
+                        installed: self.type_program_found(&held.type_id).is_some(),
+                    })
+                }),
+            sources: from.sources.clone(),
+            models: rows,
         }))
     }
 
@@ -389,7 +407,7 @@ impl Stores {
         let acted = held
             .ask(|store, spawner| store.act(request, spawner, &crate::reach::host()))
             .map_err(|error| failure(&error))?;
-        Ok(json!({"ok": true, "model": model, "action": action, "note": acted.note}))
+        Ok(reply(&ModelActed::of(model, action, acted.note)))
     }
 
     /// The step `fetch_files` or `delete_files` of the row `model`: its files fetched into the models folder, or taken out of it.
@@ -471,7 +489,7 @@ impl Stores {
                     )
                     .map_err(|error| super::refusal(&error))?;
             }
-            return Ok(json!({"ok": true, "model": model, "action": action, "note": null}));
+            return Ok(reply(&ModelActed::of(model, action, None)));
         }
         let (_, store) = self.type_store(&held.type_id).ok_or_else(|| {
             (
@@ -483,7 +501,7 @@ impl Stores {
             self.programs
                 .delete_models(&*store, &removable)
                 .map_err(|error| super::refusal(&error))?;
-            return Ok(json!({"ok": true, "model": model, "action": action, "note": null}));
+            return Ok(reply(&ModelActed::of(model, action, None)));
         }
         if self.type_program(&held.type_id).is_none() {
             let program = store
@@ -508,7 +526,7 @@ impl Stores {
                 Arc::new(std::sync::atomic::AtomicBool::new(false)),
             )
             .map_err(|error| super::refusal(&error))?;
-        Ok(json!({"ok": true, "model": model, "action": action, "note": null}))
+        Ok(reply(&ModelActed::of(model, action, None)))
     }
 
     /// `store/model_setting` `{"type", "model", "values"}` -> `{"ok": true, "model", "values", "note"?}`: the values are checked
@@ -550,7 +568,12 @@ impl Stores {
             model,
             (!values.is_empty()).then_some(values.clone()),
         )?;
-        Ok(json!({"ok": true, "model": model, "values": values, "note": kept.note}))
+        Ok(reply(&ModelSet {
+            ok: true,
+            model: model.to_owned(),
+            values,
+            note: kept.note,
+        }))
     }
 
     /// The types whose models the person's speech-to-text may call, and how each says its service is called.

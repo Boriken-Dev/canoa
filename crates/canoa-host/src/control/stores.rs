@@ -15,9 +15,15 @@ use canoa::store::extension::{ExtensionType, StoreExtension};
 use canoa::store::{Action, InstallPlan, ProgramStore, StoreSettings};
 use coqui_acp_api::guatiao::{Alloc, FromValue, ToValue};
 use coqui_transport::{Channel, Failure};
-use serde_json::{Value, json};
+use canoa::jsonrpc::{Notification, Version};
+use serde_json::Value;
 
+use super::params::{read, reply};
 use super::store_jobs::{Jobs, Run, Spec, Tell};
+use super::store_rows::{
+    Applied, JobChanged, JobRow, JobRows, ListParams, Overview, OverviewRow, PlanParams, Progress,
+    Removed, Reply, RolledBack, StoreList, StoreParams, StoreRow, TypeModels, TypeRow, Types,
+};
 use super::{BAD_PARAMS, NO_METHOD, POLL, REFUSED, error_line};
 use crate::store::programs::{Event, Programs, StoreError};
 use crate::store::registry::agent_stores;
@@ -590,12 +596,12 @@ impl Stores {
 
 impl Stores {
     /// The rows of `store/list`: the Agents type's stores, or with `{"kind": "programs"}` every other program a library offers.
-    fn list_rows(&self, params: &Value) -> Result<Vec<Value>, Failed> {
+    fn list_rows(&self, params: &Value) -> Result<Vec<StoreRow>, Failed> {
         // The Agents type's stores, or with `{"kind": "programs"}` every other program a library offers: the runtimes and
         // the programs of each type a library adds, each row naming its library and, when a type claims it, the type and
         // the library's title.
-        let kind = params.get("kind").and_then(Value::as_str);
-        let programs = match kind {
+        let asked: ListParams = read("store/list", params)?;
+        let programs = match asked.kind.as_deref() {
             None | Some("agents") => false,
             Some("programs") => true,
             Some(_) => {
@@ -621,21 +627,25 @@ impl Stores {
         let listed = self.programs.list(&ids).map_err(|error| refusal(&error))?;
         let mut stores = Vec::new();
         for (each, (_, of_type)) in listed.iter().zip(&rows) {
-            let mut info = json_of(&each.info)?;
-            info["provider"] = Value::String(each.provider.clone());
+            let Value::Object(info) = json_of(&each.info)? else {
+                return Err((REFUSED, "a store described itself as no object".to_owned()));
+            };
+            let mut row = StoreRow {
+                info,
+                provider: each.provider.clone(),
+                ..StoreRow::default()
+            };
             if programs {
-                if let Some(library) = self.programs.library_of(&each.provider) {
-                    info["library"] = Value::String(library);
-                }
+                row.library = self.programs.library_of(&each.provider);
                 if let Some(of_type) = of_type {
-                    info["type"] = Value::String((*of_type).to_owned());
+                    row.of_type = Some((*of_type).to_owned());
                     // The library's own name for itself: the title of the extension that adds the type.
                     if let Some(added) = self.types.iter().find(|added| added.info.id == *of_type) {
-                        info["library_title"] = Value::String(added.extension_title.clone());
+                        row.library_title = Some(added.extension_title.clone());
                     }
                 }
             }
-            stores.push(info);
+            stores.push(row);
         }
         Ok(stores)
     }
@@ -660,26 +670,29 @@ impl Stores {
     /// as `latest` with `checked` (milliseconds since the epoch) and `stale`. Nothing asks a publisher, so one round trip shows
     /// the Store; a program with no `latest` is asked about with `store/latest`.
     fn overview(&self, params: &Value) -> Result<Value, Failed> {
-        let mut stores = self.list_rows(params)?;
-        for info in &mut stores {
-            let provider = info["provider"].as_str().unwrap_or_default().to_owned();
-            let report = self
-                .store(&json!({"provider": provider}))
-                .and_then(|(_, store)| {
-                    self.programs
-                        .report(&*store, false, None)
-                        .map_err(|error| refusal(&error))
-                        .and_then(|report| json_of(&report))
-                });
+        let mut stores = Vec::new();
+        for row in self.list_rows(params)? {
+            let provider = row.provider.clone();
+            let mut shown = OverviewRow {
+                row,
+                report: None,
+                problem: None,
+                latest: None,
+            };
+            let report = self.store_named(&provider).and_then(|(_, store)| {
+                self.programs
+                    .report(&*store, false, None)
+                    .map_err(|error| refusal(&error))
+                    .and_then(|report| json_of(&report))
+            });
             match report {
-                Ok(report) => info["report"] = report,
-                Err((_, why)) => info["problem"] = Value::String(why),
+                Ok(report) => shown.report = Some(report),
+                Err((_, why)) => shown.problem = Some(why),
             }
-            if let Some(latest) = self.caches.latest.peek(&provider, None) {
-                info["latest"] = latest;
-            }
+            shown.latest = self.caches.latest.peek(&provider, None);
+            stores.push(shown);
         }
-        Ok(json!({"stores": stores}))
+        Ok(reply(&Overview { stores }))
     }
 
     /// Lists again, on this thread, the models of each Store type whose kept list is past `[host.store] models_ttl`.
@@ -712,7 +725,7 @@ impl Stores {
     /// Asks again, on this thread, the publishers whose kept version has gone stale.
     pub(crate) fn refresh_latest(&self) {
         for (provider, channel) in self.caches.latest.stale() {
-            let Ok((_, store)) = self.store(&json!({"provider": provider})) else {
+            let Ok((_, store)) = self.store_named(&provider) else {
                 continue;
             };
             let fetch = self.asker(store, channel.clone());
@@ -765,7 +778,15 @@ impl Stores {
         &self,
         params: &Value,
     ) -> Result<(String, Arc<dyn canoa::store::ProgramStore>), Failed> {
-        let provider = text(params, "provider")?;
+        let named: StoreParams = read("store", params)?;
+        self.store_named(&named.provider)
+    }
+
+    /// The store the provider `provider` is, when this host has it.
+    fn store_named(
+        &self,
+        provider: &str,
+    ) -> Result<(String, Arc<dyn canoa::store::ProgramStore>), Failed> {
         if !self
             .providers
             .iter()
@@ -790,24 +811,29 @@ impl Stores {
         owner: Option<&str>,
     ) -> Result<Value, Failed> {
         if method == "store/extensions" {
-            let types: Vec<Value> = self
+            let types: Vec<TypeRow> = self
                 .types
                 .iter()
-                .map(|t| {
-                    json!({
-                        "id": t.info.id, "title": t.info.title, "icon": t.info.icon,
-                        "stores": t.info.stores, "extension": t.extension,
-                        "extension_title": t.extension_title, "publisher": t.publisher,
-                        "models": self.models.of(&t.info.id).map(|held| {
-                            json!({"provider": t.info.models, "title": held.info.title})
-                        }),
-                    })
+                .map(|t| TypeRow {
+                    id: t.info.id.clone(),
+                    title: t.info.title.clone(),
+                    icon: t.info.icon.clone(),
+                    stores: t.info.stores.clone(),
+                    extension: t.extension.clone(),
+                    extension_title: t.extension_title.clone(),
+                    publisher: t.publisher.clone(),
+                    models: self.models.of(&t.info.id).map(|held| TypeModels {
+                        provider: t.info.models.clone(),
+                        title: held.info.title.clone(),
+                    }),
                 })
                 .collect();
-            return Ok(json!({"types": types}));
+            return Ok(reply(&Types { types }));
         }
         if method == "store/list" {
-            return Ok(json!({"stores": self.list_rows(params)?}));
+            return Ok(reply(&StoreList {
+                stores: self.list_rows(params)?,
+            }));
         }
         if method == "store/overview" {
             return self.overview(params);
@@ -843,43 +869,48 @@ impl Stores {
                 )
             }
             "store/plan" => {
+                let asked: PlanParams = read(method, params)?;
                 let action: Action = from_json(
-                    &json!(text(params, "action")?),
+                    &Value::String(asked.action),
                     "action (install, update or uninstall)",
                 )?;
-                let optional =
-                    |key: &str| params.get(key).and_then(Value::as_str).map(str::to_owned);
-                // A plan is kept for the caller that may apply it and for no other: a read-only key's is not kept, and one
-                // caller's cannot replace or push out another one's.
-                let plan = match owner {
-                    Some(owner) => self.programs.plan_for(
-                        owner,
-                        &provider,
-                        &*store,
-                        action,
-                        optional("channel"),
-                        optional("version"),
-                    ),
-                    None => self.programs.plan_to_read(
-                        &provider,
-                        &*store,
-                        action,
-                        optional("channel"),
-                        optional("version"),
-                    ),
-                }
-                .map_err(|error| refusal(&error))?;
-                let mut shown = json_of(&plan)?;
-                if action == Action::Uninstall
-                    && let Some(note) = self.removal_note(&provider)
-                    && let Some(notices) = shown.get_mut("notices").and_then(Value::as_array_mut)
-                {
-                    notices.push(Value::String(note));
-                }
-                Ok(shown)
+                self.plan_of(
+                    (&provider, &*store),
+                    action,
+                    (asked.channel, asked.version),
+                    owner,
+                )
             }
             _ => Err((NO_METHOD, "this host has no such method".to_owned())),
         }
+    }
+
+    /// The plan of `action` for the program of `store`, kept for `owner` alone so that only the caller that may apply it can: a
+    /// read-only key's is not kept, and one caller's cannot replace or push out another one's.
+    fn plan_of(
+        &self,
+        (provider, store): (&str, &dyn canoa::store::ProgramStore),
+        action: Action,
+        (channel, version): (Option<String>, Option<String>),
+        owner: Option<&str>,
+    ) -> Result<Value, Failed> {
+        let plan = match owner {
+            Some(owner) => self
+                .programs
+                .plan_for(owner, provider, store, action, channel, version),
+            None => self
+                .programs
+                .plan_to_read(provider, store, action, channel, version),
+        }
+        .map_err(|error| refusal(&error))?;
+        let mut shown = json_of(&plan)?;
+        if action == Action::Uninstall
+            && let Some(note) = self.removal_note(provider)
+            && let Some(notices) = shown.get_mut("notices").and_then(Value::as_array_mut)
+        {
+            notices.push(Value::String(note));
+        }
+        Ok(shown)
     }
 
     /// `store/rollback` and `store/remove`.
@@ -892,13 +923,20 @@ impl Stores {
                     .programs
                     .rollback(&*store)
                     .map_err(|error| refusal(&error))?;
-                Ok(json!({"provider": provider, "version": current.version, "dir": current.dir}))
+                Ok(reply(&RolledBack {
+                    provider,
+                    version: current.version,
+                    dir: current.dir,
+                }))
             }
             "store/remove" => {
                 self.programs
                     .remove(&*store)
                     .map_err(|error| refusal(&error))?;
-                Ok(json!({"provider": provider, "removed": true}))
+                Ok(reply(&Removed {
+                    provider,
+                    removed: true,
+                }))
             }
             _ => Err((NO_METHOD, "this host has no such method".to_owned())),
         }
@@ -914,11 +952,17 @@ impl Stores {
         action: &str,
         version: Option<&str>,
     ) -> Result<Value, Failed> {
-        let mut params = json!({"provider": provider, "action": action});
-        if let Some(version) = version {
-            params["version"] = json!(version);
-        }
-        self.read("store/plan", &params, Some(owner))
+        let (provider, store) = self.store_named(provider)?;
+        let action: Action = from_json(
+            &Value::String(action.to_owned()),
+            "action (install, update or uninstall)",
+        )?;
+        self.plan_of(
+            (&provider, &*store),
+            action,
+            (None, version.map(str::to_owned)),
+            Some(owner),
+        )
     }
 
     /// The plan kept for `owner` under `token`, as it would be applied.
@@ -939,7 +983,7 @@ impl Stores {
 
     /// The version the managed copy of `provider`'s program would go back to.
     pub(crate) fn previous_version(&self, provider: &str) -> Result<Option<String>, Failed> {
-        let (_, store) = self.store(&json!({"provider": provider}))?;
+        let (_, store) = self.store_named(provider)?;
         self.programs
             .previous_version(&*store)
             .map_err(|error| refusal(&error))
@@ -947,7 +991,7 @@ impl Stores {
 
     /// The version of the copy the host manages for `provider`'s program.
     pub(crate) fn managed_version(&self, provider: &str) -> Result<Option<String>, Failed> {
-        let (_, store) = self.store(&json!({"provider": provider}))?;
+        let (_, store) = self.store_named(provider)?;
         self.programs
             .managed_version(&*store)
             .map_err(|error| refusal(&error))
@@ -956,7 +1000,7 @@ impl Stores {
     /// The start of the managed copy of `provider`'s program, once its files check out against what was recorded; `None` when the
     /// host manages no copy of it.
     pub(crate) fn managed_launch(&self, provider: &str) -> Result<Option<String>, Failed> {
-        let (_, store) = self.store(&json!({"provider": provider}))?;
+        let (_, store) = self.store_named(provider)?;
         if self
             .programs
             .managed_version(&*store)
@@ -979,7 +1023,7 @@ impl Stores {
         token: &str,
         cancel: Arc<AtomicBool>,
     ) -> Result<Value, Failed> {
-        let (provider, store) = self.store(&json!({"provider": provider}))?;
+        let (provider, store) = self.store_named(provider)?;
         let plan = self.programs.kept_plan(owner, &provider, token).ok_or((
             REFUSED,
             "this host holds no such plan any more: plan again".to_owned(),
@@ -999,19 +1043,24 @@ impl Stores {
 fn notification(request: &Value, job: &str, event: &Event) -> Vec<u8> {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let params = match event {
-        Event::Say(line) => json!({"id": id, "job": job, "text": line}),
-        Event::Progress(progress) => {
-            let mut params = json!({"id": id, "job": job, "text": progress.label});
-            if let Some(total) = progress.total.filter(|total| *total > 0) {
+        Event::Say(line) => Progress {
+            id,
+            job: job.to_owned(),
+            text: line.clone(),
+            fraction: None,
+        },
+        Event::Progress(progress) => Progress {
+            id,
+            job: job.to_owned(),
+            text: progress.label.clone(),
+            fraction: progress.total.filter(|total| *total > 0).map(|total| {
                 #[allow(clippy::cast_precision_loss, reason = "a fraction for a bar")]
                 let fraction = (progress.done as f64 / total as f64).clamp(0.0, 1.0);
-                params["fraction"] = json!(fraction);
-            }
-            params
-        }
+                fraction
+            }),
+        },
     };
-    serde_json::to_vec(&json!({"jsonrpc": "2.0", "method": "store/progress", "params": params}))
-        .unwrap_or_default()
+    serde_json::to_vec(&Notification::new("store/progress", params)).unwrap_or_default()
 }
 
 /// What `store/apply` reports when it ends.
@@ -1019,13 +1068,18 @@ fn applied(
     done: &Result<Option<crate::store::programs::Applied>, StoreError>,
 ) -> Result<Value, Failed> {
     match done {
-        Ok(Some(applied)) => Ok(json!({
-            "applied": true,
-            "version": applied.current.version,
-            "dir": applied.current.dir,
-            "lines": applied.lines,
+        Ok(Some(applied)) => Ok(reply(&Applied {
+            applied: true,
+            version: Some(applied.current.version.clone()),
+            dir: Some(applied.current.dir.clone()),
+            lines: Some(applied.lines.clone()),
         })),
-        Ok(None) => Ok(json!({"applied": false})),
+        Ok(None) => Ok(reply(&Applied {
+            applied: false,
+            version: None,
+            dir: None,
+            lines: None,
+        })),
         Err(error) => Err(refusal(error)),
     }
 }
@@ -1086,10 +1140,17 @@ impl Stores {
         params: &Value,
     ) -> Result<Value, Failed> {
         match method {
-            "store/queue" => Ok(json!({"job": self.enqueue(owner, params, None)?})),
-            "store/job_cancel" => Ok(json!({"job": self.jobs.cancel(text(params, "id")?)?})),
-            "store/job_answer" => Ok(json!({
-                "job": self.jobs.answer(text(params, "id")?, params.get("answer").unwrap_or(&Value::Null))?
+            "store/queue" => Ok(reply(&JobRow {
+                job: self.enqueue(owner, params, None)?,
+            })),
+            "store/job_cancel" => Ok(reply(&JobRow {
+                job: self.jobs.cancel(text(params, "id")?)?,
+            })),
+            "store/job_answer" => Ok(reply(&JobRow {
+                job: self.jobs.answer(
+                    text(params, "id")?,
+                    params.get("answer").unwrap_or(&Value::Null),
+                )?,
             })),
             "store/jobs" => {
                 if params
@@ -1101,7 +1162,9 @@ impl Stores {
                         "watching the jobs needs a link that can carry what they say".to_owned(),
                     ));
                 }
-                Ok(json!({"jobs": self.jobs.rows()}))
+                Ok(reply(&JobRows {
+                    jobs: self.jobs.rows(),
+                }))
             }
             _ => Err((NO_METHOD, "this host has no such method".to_owned())),
         }
@@ -1136,9 +1199,13 @@ impl Stores {
             error_line(&id, REFUSED, "the link ended; the job goes on without it")
         };
         let row_line = |row: &Value| {
-            serde_json::to_vec(
-                &json!({"jsonrpc": "2.0", "method": "store/job", "params": {"id": id, "job": row}}),
-            )
+            serde_json::to_vec(&Notification::new(
+                "store/job",
+                JobChanged {
+                    id: id.clone(),
+                    job: row.clone(),
+                },
+            ))
             .unwrap_or_default()
         };
         // The link is told which job its request became before anything else, so it can stop the job at once.
@@ -1160,10 +1227,14 @@ impl Stores {
                 Ok(Tell::Done(done)) => {
                     return match done {
                         Ok(mut result) => {
-                            result["job"] = json!(job);
-                            serde_json::to_vec(
-                                &json!({"jsonrpc": "2.0", "id": id, "result": result}),
-                            )
+                            if let Value::Object(members) = &mut result {
+                                members.insert("job".to_owned(), Value::String(job.clone()));
+                            }
+                            serde_json::to_vec(&Reply {
+                                jsonrpc: Version,
+                                id: id.clone(),
+                                result,
+                            })
                             .unwrap_or_default()
                         }
                         Err((code, message)) => error_line(&id, code, &message),
@@ -1191,6 +1262,8 @@ impl Stores {
 
 #[cfg(test)]
 mod programs_tests {
+    use serde_json::json;
+
     use super::*;
     use crate::store::runtimes::extension_store_ids;
 
@@ -1325,6 +1398,61 @@ mod programs_tests {
                 .all(|(provider, _)| !found.contains(provider)),
             "an agent's program is the agents' alone"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
+        let (stores, root) = stores("typed");
+        let refused = |method: &str, params: Value, member: &str| {
+            let (code, why) = stores.read(method, &params, None).expect_err("refused");
+            assert_eq!(code, BAD_PARAMS, "{why}");
+            assert!(why.contains(member), "{member} in {why}");
+        };
+        refused("store/list", json!({"kind": 3}), "kind");
+        refused("store/report", json!({"provider": 3}), "provider");
+        refused("store/plan", json!({"provider": "node_store"}), "action");
+        refused(
+            "store/plan",
+            json!({"provider": "node_store", "action": "install", "channel": 4}),
+            "channel",
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_types_and_the_stores_have_the_members_the_app_reads() {
+        let (stores, root) = stores("members");
+        let types = stores
+            .read("store/extensions", &json!({}), None)
+            .expect("the types");
+        let piper = types["types"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .find(|each| each["id"] == canoa_piper::STORE_TYPE)
+            .expect("piper's type");
+        for member in [
+            "id",
+            "title",
+            "icon",
+            "stores",
+            "extension",
+            "extension_title",
+            "publisher",
+            "models",
+        ] {
+            assert!(piper.get(member).is_some(), "{member} in {piper}");
+        }
+        let overview = stores
+            .read("store/overview", &json!({"kind": "programs"}), None)
+            .expect("the overview");
+        let node = row(&overview, "node_store");
+        assert!(
+            node.get("report").is_some() || node.get("problem").is_some(),
+            "a row says what was found or why not: {node}"
+        );
+        assert!(node["provider"].is_string() && node["program"].is_string());
         let _ = std::fs::remove_dir_all(&root);
     }
 

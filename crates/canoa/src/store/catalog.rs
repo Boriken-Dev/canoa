@@ -29,6 +29,9 @@ pub const RELEASES_SCHEMA: &str = include_str!("../../include/canoa.releases.sch
 /// How far a catalog's own list of files or items is read: more is refused, so a source cannot hand the host a document it cannot hold.
 const MAX_ITEMS: usize = 5000;
 
+/// How the SHA-256 algorithm is named for people, in a listing's `verified` and in [`FileCheck::algorithm`].
+pub const SHA256_NAME: &str = "SHA-256";
+
 /// What checks one file: the digest the publisher states, named by its algorithm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -50,7 +53,7 @@ impl FileCheck {
     #[must_use]
     pub const fn algorithm(&self) -> Option<&'static str> {
         match self {
-            Self::Sha256(_) => Some("SHA-256"),
+            Self::Sha256(_) => Some(SHA256_NAME),
             Self::Sha512(_) => Some("SHA-512"),
             Self::Md5(_) => Some("MD5"),
             Self::GitBlob(_) => Some("git blob id"),
