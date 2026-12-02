@@ -1285,6 +1285,19 @@ class HistoryStore(KindProtocol, Protocol, kind="history_store", floor_hash=5817
         ...
 
 
+class HostDaemon(KindProtocol, Protocol, kind="host_daemon", floor_hash=1047128566):
+    """A process the host keeps for an extension.
+
+    `plan` is a data call: it may read through `reach`, starts nothing and reaches no network.
+    """
+
+    @required
+    @fallible
+    def plan(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """What to run and what it publishes, for the person's settings now. Asked at every start."""
+        ...
+
+
 class InstanceController(KindProtocol, Protocol, kind="instance_controller", floor_hash=3861910041):
     """How the portal runs one person's host. One instance is one configuration of one provider.
 
@@ -2114,4 +2127,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

@@ -91,7 +91,21 @@
           "string",
           "null"
         ],
-        "description": "The value: for every action but [`EnvAction::Remove`]. Never a secret: a credential does not go in a layer."
+        "description": "The value as text. Never a credential: a credential is a `secret` or in a `template`."
+      },
+      "secret": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The id of a secret of the host's store, whose content is the value."
+      },
+      "template": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The value as text with `{secret:ID}` (a secret of the host's store) and `{port}` (the port a daemon announced) in it."
       },
       "scope": {
         "type": "array",
@@ -147,6 +161,142 @@
       "provider"
     ]
   },
+  "NeedKind": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "setting",
+      "secret"
+    ],
+    "x-enum-labels": {
+      "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
+      "secret": "A secret of the host's store, by its id."
+    },
+    "properties": {}
+  },
+  "Need": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Its id: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+      },
+      "title": {
+        "type": "string",
+        "description": "What a person is told it is."
+      },
+      "detail": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "More words on why it is needed."
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "setting",
+          "secret"
+        ],
+        "x-enum-labels": {
+          "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
+          "secret": "A secret of the host's store, by its id."
+        },
+        "description": "What it asks for."
+      },
+      "target": {
+        "type": "string",
+        "description": "The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`])."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "title",
+      "kind",
+      "target"
+    ]
+  },
+  "DaemonDecl": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Its name, unique among the host's daemons of this extension: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+      },
+      "provider": {
+        "type": "string",
+        "description": "The provider's id in this library, of the `host_daemon` kind."
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What a person calls it."
+      },
+      "needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Its id: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+            },
+            "title": {
+              "type": "string",
+              "description": "What a person is told it is."
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "More words on why it is needed."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "setting",
+                "secret"
+              ],
+              "x-enum-labels": {
+                "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
+                "secret": "A secret of the host's store, by its id."
+              },
+              "description": "What it asks for."
+            },
+            "target": {
+              "type": "string",
+              "description": "The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`])."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "title",
+            "kind",
+            "target"
+          ]
+        },
+        "description": "What must be in place before it starts. It stays stopped, with the first need not met as its reason, until all are.",
+        "default": []
+      },
+      "required": {
+        "type": "boolean",
+        "description": "Whether the host waits for it to be ready (at most `[host] daemon_wait_seconds`) before it serves, so the first session never runs around it.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "provider"
+    ]
+  },
   "Contribution": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -183,7 +333,21 @@
                 "string",
                 "null"
               ],
-              "description": "The value: for every action but [`EnvAction::Remove`]. Never a secret: a credential does not go in a layer."
+              "description": "The value as text. Never a credential: a credential is a `secret` or in a `template`."
+            },
+            "secret": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The id of a secret of the host's store, whose content is the value."
+            },
+            "template": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The value as text with `{secret:ID}` (a secret of the host's store) and `{port}` (the port a daemon announced) in it."
             },
             "scope": {
               "type": "array",
@@ -253,6 +417,89 @@
           ]
         },
         "description": "The host services it declares.",
+        "default": []
+      },
+      "daemons": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name, unique among the host's daemons of this extension: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+            },
+            "provider": {
+              "type": "string",
+              "description": "The provider's id in this library, of the `host_daemon` kind."
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What a person calls it."
+            },
+            "needs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Its id: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "What a person is told it is."
+                  },
+                  "detail": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "More words on why it is needed."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "setting",
+                      "secret"
+                    ],
+                    "x-enum-labels": {
+                      "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
+                      "secret": "A secret of the host's store, by its id."
+                    },
+                    "description": "What it asks for."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`])."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "target"
+                ]
+              },
+              "description": "What must be in place before it starts. It stays stopped, with the first need not met as its reason, until all are.",
+              "default": []
+            },
+            "required": {
+              "type": "boolean",
+              "description": "Whether the host waits for it to be ready (at most `[host] daemon_wait_seconds`) before it serves, so the first session never runs around it.",
+              "default": false
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "provider"
+          ]
+        },
+        "description": "The processes it has the host keep running.",
         "default": []
       }
     },

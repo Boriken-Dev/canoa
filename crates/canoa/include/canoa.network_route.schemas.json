@@ -34,6 +34,14 @@
         },
         "description": "The settings whose value is the name of a host variable (a password's), by key. The host reads those variables and hands the values over in [`OpenRequest::variables`]; a page asks for the name.",
         "default": []
+      },
+      "secret_refs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The settings whose value is the id of a secret of the host's store (a password's), by key. The host reads each secret and hands it over in [`OpenRequest::variables`] under the id; a page asks for the id, and canoa.cfg never holds the password.",
+        "default": []
       }
     },
     "additionalProperties": false,

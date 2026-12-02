@@ -1,0 +1,559 @@
+{
+  "DaemonRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The daemon's name, as its declaration gives it."
+      },
+      "os": {
+        "type": "string",
+        "description": "The operating system the host runs on (`windows`, `linux`, `macos`)."
+      },
+      "arch": {
+        "type": "string",
+        "description": "The processor architecture (`x86_64`, `aarch64`)."
+      },
+      "settings": {
+        "description": "The person's own `[ext.ID]` table of the extension that declared it, from the files alone, as a map."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "os",
+      "arch",
+      "settings"
+    ]
+  },
+  "Probe": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "immediately",
+      "tcp",
+      "line",
+      "http"
+    ],
+    "x-enum-labels": {
+      "immediately": "It is ready once started. It has no port.",
+      "tcp": "Its port accepts a connection on loopback: [`Ready::port`].",
+      "line": "It writes a line to its standard output that matches [`Ready::line`], whose `{port}` is the port it announces.",
+      "http": "A request for [`Ready::path`] on loopback at [`Ready::port`] is answered with a success."
+    },
+    "properties": {}
+  },
+  "Ready": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "probe": {
+        "type": "string",
+        "enum": [
+          "immediately",
+          "tcp",
+          "line",
+          "http"
+        ],
+        "x-enum-labels": {
+          "immediately": "It is ready once started. It has no port.",
+          "tcp": "Its port accepts a connection on loopback: [`Ready::port`].",
+          "line": "It writes a line to its standard output that matches [`Ready::line`], whose `{port}` is the port it announces.",
+          "http": "A request for [`Ready::path`] on loopback at [`Ready::port`] is answered with a success."
+        },
+        "description": "How the host finds out."
+      },
+      "port": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 65535,
+        "description": "The port, for `tcp` and `http`."
+      },
+      "line": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The line, for `line`: text in which `{port}` stands for the digits of the port, as `listening on 127.0.0.1:{port}`."
+      },
+      "path": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The path of the request, for `http`."
+      },
+      "timeout_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long it has to become ready, in seconds; 0 is [`DEFAULT_READY_SECONDS`].",
+        "default": 0
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "probe"
+    ]
+  },
+  "Restart": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "on_failure": {
+        "type": "boolean",
+        "description": "Whether a process that ends is started again."
+      },
+      "backoff_ms": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "description": "The waits before each start after a failure, in milliseconds; the last repeats. None given is [`DEFAULT_BACKOFF_MS`].",
+        "default": []
+      },
+      "max": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many failures in a row it is started again after; none is without end. At the limit it stays down, with the reason kept."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "on_failure"
+    ]
+  },
+  "DaemonPlan": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": "string",
+        "description": "The program, as the operating system finds a command."
+      },
+      "args": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Its arguments.",
+        "default": []
+      },
+      "env": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The variable's name."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "set",
+                "set_default",
+                "prepend",
+                "append",
+                "remove"
+              ],
+              "x-enum-labels": {
+                "set": "Sets it, replacing what is there.",
+                "set_default": "Sets it only when nothing above has it set, the process's own environment included.",
+                "prepend": "Puts the value's entries first in the variable, read as a list of paths; an entry already in it is not added twice.",
+                "append": "Puts the value's entries last in the variable, read as a list of paths; an entry already in it is not added twice.",
+                "remove": "Takes it out of the environment."
+              },
+              "description": "What to do to it."
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The value as text. Never a credential: a credential is a `secret` or in a `template`."
+            },
+            "secret": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The id of a secret of the host's store, whose content is the value."
+            },
+            "template": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The value as text with `{secret:ID}` (a secret of the host's store) and `{port}` (the port a daemon announced) in it."
+            },
+            "scope": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Who sees it: `all` (every program the host starts and every agent session), `agents` (every agent session), `harness:ID` (only a session of that harness, the id profile items use) or `reach` (only processes a script starts through the host's reach). None given is `all`.",
+              "default": []
+            },
+            "places": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The places it applies in: `here` (this computer), an environment's name, or `*`. None given is `here`.",
+              "default": []
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "action"
+          ]
+        },
+        "description": "What is set in its environment beside the host's own: a value may be a secret or a template.",
+        "default": []
+      },
+      "working_dir": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Its working folder; the host's when none."
+      },
+      "ready": {
+        "type": "object",
+        "properties": {
+          "probe": {
+            "type": "string",
+            "enum": [
+              "immediately",
+              "tcp",
+              "line",
+              "http"
+            ],
+            "x-enum-labels": {
+              "immediately": "It is ready once started. It has no port.",
+              "tcp": "Its port accepts a connection on loopback: [`Ready::port`].",
+              "line": "It writes a line to its standard output that matches [`Ready::line`], whose `{port}` is the port it announces.",
+              "http": "A request for [`Ready::path`] on loopback at [`Ready::port`] is answered with a success."
+            },
+            "description": "How the host finds out."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The port, for `tcp` and `http`."
+          },
+          "line": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The line, for `line`: text in which `{port}` stands for the digits of the port, as `listening on 127.0.0.1:{port}`."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of the request, for `http`."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "How long it has to become ready, in seconds; 0 is [`DEFAULT_READY_SECONDS`].",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "probe"
+        ],
+        "description": "When it is ready."
+      },
+      "restart": {
+        "type": "object",
+        "properties": {
+          "on_failure": {
+            "type": "boolean",
+            "description": "Whether a process that ends is started again."
+          },
+          "backoff_ms": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "description": "The waits before each start after a failure, in milliseconds; the last repeats. None given is [`DEFAULT_BACKOFF_MS`].",
+            "default": []
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How many failures in a row it is started again after; none is without end. At the limit it stays down, with the reason kept."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "on_failure"
+        ],
+        "description": "When it is started again."
+      },
+      "stop_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long it has to end after it is asked to (its standard input closed, and a termination signal where there is one) before the host kills its whole tree, in seconds. 0 is [`DEFAULT_STOP_SECONDS`].",
+        "default": 0
+      },
+      "generate": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The ids of the secrets the host makes, at random, in its secret store when they are not there yet, before it starts the process: a credential only the extension and the programs it publishes to ever hold.",
+        "default": []
+      },
+      "publishes": {
+        "type": "object",
+        "properties": {
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The variable's name."
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "set",
+                    "set_default",
+                    "prepend",
+                    "append",
+                    "remove"
+                  ],
+                  "x-enum-labels": {
+                    "set": "Sets it, replacing what is there.",
+                    "set_default": "Sets it only when nothing above has it set, the process's own environment included.",
+                    "prepend": "Puts the value's entries first in the variable, read as a list of paths; an entry already in it is not added twice.",
+                    "append": "Puts the value's entries last in the variable, read as a list of paths; an entry already in it is not added twice.",
+                    "remove": "Takes it out of the environment."
+                  },
+                  "description": "What to do to it."
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The value as text. Never a credential: a credential is a `secret` or in a `template`."
+                },
+                "secret": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The id of a secret of the host's store, whose content is the value."
+                },
+                "template": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The value as text with `{secret:ID}` (a secret of the host's store) and `{port}` (the port a daemon announced) in it."
+                },
+                "scope": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Who sees it: `all` (every program the host starts and every agent session), `agents` (every agent session), `harness:ID` (only a session of that harness, the id profile items use) or `reach` (only processes a script starts through the host's reach). None given is `all`.",
+                  "default": []
+                },
+                "places": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The places it applies in: `here` (this computer), an environment's name, or `*`. None given is `here`.",
+                  "default": []
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "action"
+              ]
+            },
+            "description": "The operations on environment variables.",
+            "default": []
+          },
+          "defaults": {
+            "description": "Settings below the person's canoa.cfg, as a map of tables merged as a canoa.cfg layer is."
+          },
+          "enforced": {
+            "description": "Settings above the person's canoa.cfg, in the same shape: shown read-only, and a change that touches one is refused."
+          },
+          "shared": {
+            "description": "Values other providers read, as a map: they are kept under `[ext.ID]`, in `defaults`' layer."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The name callers look it up by: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "The kind the provider serves."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The provider's id in this library."
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What a person calls it."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "kind",
+                "provider"
+              ]
+            },
+            "description": "The host services it declares.",
+            "default": []
+          },
+          "daemons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its name, unique among the host's daemons of this extension: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The provider's id in this library, of the `host_daemon` kind."
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "What a person calls it."
+                },
+                "needs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "Its id: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+                      },
+                      "title": {
+                        "type": "string",
+                        "description": "What a person is told it is."
+                      },
+                      "detail": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "More words on why it is needed."
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "setting",
+                          "secret"
+                        ],
+                        "x-enum-labels": {
+                          "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
+                          "secret": "A secret of the host's store, by its id."
+                        },
+                        "description": "What it asks for."
+                      },
+                      "target": {
+                        "type": "string",
+                        "description": "The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`])."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "title",
+                      "kind",
+                      "target"
+                    ]
+                  },
+                  "description": "What must be in place before it starts. It stays stopped, with the first need not met as its reason, until all are.",
+                  "default": []
+                },
+                "required": {
+                  "type": "boolean",
+                  "description": "Whether the host waits for it to be ready (at most `[host] daemon_wait_seconds`) before it serves, so the first session never runs around it.",
+                  "default": false
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "provider"
+              ]
+            },
+            "description": "The processes it has the host keep running.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "defaults",
+          "enforced",
+          "shared"
+        ],
+        "description": "What is in force while the process is ready: `{port}` in any text is the port it announced, `{secret:ID}` in a variable's `template` is read when a program starts. Its own `daemons` and `services` are ignored."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "program",
+      "ready",
+      "restart",
+      "publishes"
+    ]
+  }
+}

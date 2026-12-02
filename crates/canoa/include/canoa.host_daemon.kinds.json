@@ -1,0 +1,823 @@
+{
+  "kinds": [
+    {
+      "name": "host_daemon",
+      "floor_hash": 1047128566,
+      "object": false,
+      "doc": "A process the host keeps for an extension.\n\n`plan` is a data call: it may read through `reach`, starts nothing and reaches no network.",
+      "slots": [
+        {
+          "name": "plan",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What to run and what it publishes, for the person's settings now. Asked at every start."
+        }
+      ]
+    },
+    {
+      "name": "host_reach",
+      "floor_hash": 2707966333,
+      "object": true,
+      "doc": "What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends\nwith the call, and a process or terminal still running then is killed with its tree.\n\nA `place` is `\"\"` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not\nconfigured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its\ndetail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host\nadds no limit on what the person's account reaches there.",
+      "slots": [
+        {
+          "name": "scope",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Where this reach was made for."
+        },
+        {
+          "name": "places",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Every place a call may name: `here` first, then `[host.environments]` in its order."
+        },
+        {
+          "name": "spawn",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "start",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_exec_process"
+          },
+          "doc": "Starts a program in `place`. The handle is the environment's: `read`, `write`, `close_input`, `wait`, `kill`, `pid`, `signal`."
+        },
+        {
+          "name": "open_terminal",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_terminal_session"
+          },
+          "doc": "Opens a terminal in `place`."
+        },
+        {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "follow",
+              "type": "bool"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What is at `path`; with `follow` a link is followed."
+        },
+        {
+          "name": "list",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "after",
+              "type": "str"
+            },
+            {
+              "name": "max",
+              "type": "u32"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "A page of at most `max` entries of the folder at `path` (the host's `max_listing` if that is fewer), after the entry named\n`after` when it is not empty."
+        },
+        {
+          "name": "read_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The whole file, which is `invalid` past `max_bytes` (or the host's `max_buffered_bytes` if that is fewer)."
+        },
+        {
+          "name": "write_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            },
+            {
+              "name": "options",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Writes `data` as the whole file."
+        },
+        {
+          "name": "open_file",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "options",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "host_file"
+          },
+          "doc": "Opens a file for positioned reads and writes, as `options` say."
+        },
+        {
+          "name": "create_dir",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "parents",
+              "type": "bool"
+            },
+            {
+              "name": "mode",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Makes the folder at `path`, and the ones above it when `parents`."
+        },
+        {
+          "name": "remove",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "recursive",
+              "type": "bool"
+            }
+          ],
+          "doc": "Removes a file, a link or a folder; a folder that is not empty only when `recursive`."
+        },
+        {
+          "name": "rename",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "from_path",
+              "type": "str"
+            },
+            {
+              "name": "to_path",
+              "type": "str"
+            },
+            {
+              "name": "overwrite",
+              "type": "bool"
+            }
+          ],
+          "doc": "Renames within one place; a name that exists is replaced only when `overwrite`. Across places is `crosses_devices`."
+        },
+        {
+          "name": "read_link",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Where the link at `path` points."
+        },
+        {
+          "name": "symlink",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "target",
+              "type": "str"
+            },
+            {
+              "name": "link",
+              "type": "str"
+            },
+            {
+              "name": "to_directory",
+              "type": "bool"
+            }
+          ],
+          "doc": "Makes `link` a symbolic link to `target`."
+        },
+        {
+          "name": "set_times",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "accessed",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "modified",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Sets the times of `path` that are given."
+        },
+        {
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ],
+          "doc": "Sets the permission bits of `path`."
+        },
+        {
+          "name": "fetch",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "One request and its whole reply, through the route of the scope. No retry. A reply longer than `max_reply_bytes` is\n`too_large`."
+        },
+        {
+          "name": "begin",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "reach_exchange"
+          },
+          "doc": "One request whose body goes out as it is written and whose reply is read as it comes."
+        },
+        {
+          "name": "services",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the\none the host uses)."
+        },
+        {
+          "name": "service",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The host service `name`: `not_found` when no extension declares it."
+        },
+        {
+          "name": "config",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What the host's configuration holds at `path` (keys joined with `.`, as `ext.proxy.endpoint`): the value as the layers of\ncanoa.cfg and the extensions' defaults and enforced values merge it, and the layer it comes from."
+        }
+      ]
+    },
+    {
+      "name": "reach_exchange",
+      "floor_hash": 3310920596,
+      "object": true,
+      "doc": "One HTTP request in flight, from [`HostReach::begin`].",
+      "slots": [
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Gives the next bytes of the request's body, before [`finish`](Self::finish). Returns how many were taken. Without a\n`body_length` the body goes out chunked."
+        },
+        {
+          "name": "finish",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Ends the body and waits for the reply's head, skipping at most [`MAX_INTERIM`] interim answers."
+        },
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          },
+          "doc": "Reads the reply's body into `dst`, waiting at most `wait_ms` for it to begin: the count, `0` for none yet, `-1` when the\nbody ended (as the environment's `Process::read` answers)."
+        },
+        {
+          "name": "cancel",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Ends the request and drops the connection."
+        }
+      ]
+    },
+    {
+      "name": "host_exec_process",
+      "floor_hash": 3762830037,
+      "object": true,
+      "doc": "One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the\nexit from threads of its own.",
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "stream",
+              "type": "u8"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          },
+          "doc": "Reads `stream` ([`STDOUT`] or [`STDERR`]) into `dst`, waiting up to `wait_ms` for some. Answers the bytes\nread; `0` ([`READ_NONE`]) when none came in time; `-1` ([`READ_ENDED`]) when that stream has ended and nothing more will come. A source that\nmerges the two answers everything on [`STDOUT`] and ends [`STDERR`] at once.\n\n# Errors\n\n`GONE` when the source went away."
+        },
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Writes `data` to standard input. Answers the bytes taken, all of them unless the input has been closed.\n\n# Errors\n\n`GONE` when the input is closed or the source went away."
+        },
+        {
+          "name": "close_input",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Ends standard input.\n\n# Errors\n\n`GONE` when the source went away."
+        },
+        {
+          "name": "wait",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How the program ended, waiting up to `wait_ms` for it; `None` while it runs.\n\n# Errors\n\n`GONE` when the source went away."
+        },
+        {
+          "name": "kill",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Ends the program and everything it started, and answers how it ended. Calling it again answers the same.\n\n# Errors\n\nAnything the source cannot end."
+        },
+        {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The program's process id where it runs, when there is one.\n\n# Errors\n\nNever, by default."
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).\n\n# Errors\n\n`UNSUPPORTED` when the source cannot signal (it lacks `signals`)."
+        }
+      ]
+    },
+    {
+      "name": "host_file",
+      "floor_hash": 316669372,
+      "object": true,
+      "doc": "An open file. Reads and writes carry their offset, so one handle serves threads that read different places.",
+      "slots": [
+        {
+          "name": "read_at",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Reads at `offset` into `dst` and answers the bytes read; fewer than `dst` only at the end, `0` at it.\n\n# Errors\n\nA [`failure`]."
+        },
+        {
+          "name": "write_at",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Writes `data` at `offset` and answers the bytes written, all of them unless the file system is full.\n\n# Errors\n\nA [`failure`]."
+        },
+        {
+          "name": "set_len",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "len",
+              "type": "u64"
+            }
+          ],
+          "doc": "Sets the file's length, cutting it or extending it with zeros.\n\n# Errors\n\nA [`failure`]."
+        },
+        {
+          "name": "sync",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Waits until what was written is on the medium, when the source can say so.\n\n# Errors\n\nA [`failure`]; `unsupported` for a source that lacks `sync`."
+        },
+        {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The file's attributes.\n\n# Errors\n\nA [`failure`]."
+        },
+        {
+          "name": "set_modified",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "time",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "doc": "Sets the file's modification time.\n\n# Errors\n\nA [`failure`]."
+        },
+        {
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ],
+          "doc": "Sets the file's permission bits.\n\n# Errors\n\nA [`failure`] (`unsupported` where the system has no modes)."
+        }
+      ]
+    },
+    {
+      "name": "host_terminal_session",
+      "floor_hash": 1879845119,
+      "object": true,
+      "doc": "One open terminal. Every method takes `&self`: the host reads on one thread and writes on another.",
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          },
+          "doc": "Reads output into `dst`, waiting up to `wait_ms` for some. Answers the bytes read; `0` when none came in\ntime; `-1` when the terminal has ended and nothing more will come.\n\n# Errors\n\n`GONE` when the device went away."
+        },
+        {
+          "name": "write",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Types `data` at the terminal. Answers the bytes taken, all of them unless the terminal has ended.\n\n# Errors\n\n`GONE` when the device went away."
+        },
+        {
+          "name": "kill",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Ends the terminal's program and everything it started and closes the terminal. A console that starts no\nprogram has nothing to end and only lets go of its attach. Answers how the program ended.\n\n# Errors\n\nAnything the source cannot end."
+        },
+        {
+          "name": "exit",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How the program ended, `None` while it runs. A source with no program never ends it by itself.\n\n# Errors\n\n`GONE` when the device went away."
+        },
+        {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The program's process id on the host, when it has one.\n\n# Errors\n\nNever, by default."
+        },
+        {
+          "name": "resize",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "cols",
+              "type": "u16"
+            },
+            {
+              "name": "rows",
+              "type": "u16"
+            }
+          ],
+          "doc": "Changes the terminal's size to `cols` columns by `rows` rows: columns first, the other way round from\n[`crate::spawner::TerminalSize::new`], which takes rows first.\n\n# Errors\n\n`UNSUPPORTED` when the source has no size (it lacks `resize`)."
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).\n\n# Errors\n\n`UNSUPPORTED` when the source has no program to signal (it lacks `signals`)."
+        }
+      ]
+    }
+  ]
+}

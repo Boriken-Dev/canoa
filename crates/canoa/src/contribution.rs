@@ -115,7 +115,11 @@ pub enum EnvAction {
 }
 
 /// One operation on an environment variable.
-#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+///
+/// Its value is exactly one of `value` (text), `secret` (the id of a secret of the host's store) and `template` (text with
+/// `{secret:ID}` and, for what a daemon publishes, `{port}`), for every action but [`EnvAction::Remove`]. A secret is read when a
+/// process starts and never held in a layer, a document, a log or a report: [`EnvOp`]'s `Debug` leaves `value` out.
+#[derive(ToValue, FromValue, Schema, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct EnvOp {
@@ -123,8 +127,12 @@ pub struct EnvOp {
     pub name: String,
     /// What to do to it.
     pub action: EnvAction,
-    /// The value: for every action but [`EnvAction::Remove`]. Never a secret: a credential does not go in a layer.
+    /// The value as text. Never a credential: a credential is a `secret` or in a `template`.
     pub value: Option<String>,
+    /// The id of a secret of the host's store, whose content is the value.
+    pub secret: Option<String>,
+    /// The value as text with `{secret:ID}` (a secret of the host's store) and `{port}` (the port a daemon announced) in it.
+    pub template: Option<String>,
     /// Who sees it: `all` (every program the host starts and every agent session), `agents` (every agent session), `harness:ID`
     /// (only a session of that harness, the id profile items use) or `reach` (only processes a script starts through the host's
     /// reach). None given is `all`.
@@ -143,9 +151,48 @@ impl EnvOp {
             name: name.into(),
             action,
             value,
+            secret: None,
+            template: None,
             scope: Vec::new(),
             places: Vec::new(),
         }
+    }
+
+    /// `action` on `name` with the content of the secret `secret` as its value.
+    #[must_use]
+    pub fn from_secret(
+        name: impl Into<String>,
+        action: EnvAction,
+        secret: impl Into<String>,
+    ) -> Self {
+        let mut op = Self::new(name, action, None);
+        op.secret = Some(secret.into());
+        op
+    }
+
+    /// `action` on `name` with `template` as its value.
+    #[must_use]
+    pub fn from_template(
+        name: impl Into<String>,
+        action: EnvAction,
+        template: impl Into<String>,
+    ) -> Self {
+        let mut op = Self::new(name, action, None);
+        op.template = Some(template.into());
+        op
+    }
+
+    /// This operation, for the scopes `scope` names (`all`, `agents`, `harness:ID`, `reach`).
+    #[must_use]
+    pub fn scoped(mut self, scope: &[&str]) -> Self {
+        self.scope = scope.iter().map(|each| (*each).to_owned()).collect();
+        self
+    }
+
+    /// Whether its value is read from a secret or a template when a process starts, not taken as it stands.
+    #[must_use]
+    pub fn is_resolved_at_start(&self) -> bool {
+        self.secret.is_some() || self.template.is_some()
     }
 
     /// Why this operation cannot be applied, or `None` when it can.
@@ -161,16 +208,23 @@ impl EnvOp {
                 self.name
             ));
         }
-        let own = match (self.action, &self.value) {
-            (EnvAction::Remove, Some(_)) => {
-                Some(alloc::format!("removing {} takes no value", self.name))
-            }
-            (EnvAction::Remove, None) => None,
-            (_, None) => Some(alloc::format!("{} has no value", self.name)),
-            (_, Some(value)) if value.contains('\0') => {
-                Some(alloc::format!("the value of {} holds a NUL", self.name))
-            }
-            (_, Some(_)) => None,
+        let given = [
+            self.value.is_some(),
+            self.secret.is_some(),
+            self.template.is_some(),
+        ]
+        .into_iter()
+        .filter(|set| *set)
+        .count();
+        let own = match (self.action, given) {
+            (EnvAction::Remove, 0) => None,
+            (EnvAction::Remove, _) => Some(alloc::format!("removing {} takes no value", self.name)),
+            (_, 0) => Some(alloc::format!("{} has no value", self.name)),
+            (_, 1) => self.checked_value(),
+            (_, _) => Some(alloc::format!(
+                "{} gives more than one of value, secret and template",
+                self.name
+            )),
         };
         own.or_else(|| {
             self.scope
@@ -180,6 +234,186 @@ impl EnvOp {
                     alloc::format!("{} names the scope {scope:?}, which is none", self.name)
                 })
         })
+    }
+
+    /// What is wrong with the one value this operation gives, or `None`.
+    fn checked_value(&self) -> Option<String> {
+        if let Some(value) = &self.value {
+            return value
+                .contains('\0')
+                .then(|| alloc::format!("the value of {} holds a NUL", self.name));
+        }
+        if let Some(secret) = &self.secret {
+            return (!crate::setup::word(secret, MAX_SERVICE)).then(|| {
+                alloc::format!("{} names the secret {secret:?}, which is no id", self.name)
+            });
+        }
+        let template = self.template.as_deref()?;
+        if template.contains('\0') {
+            return Some(alloc::format!("the template of {} holds a NUL", self.name));
+        }
+        secret_ids(template)
+            .into_iter()
+            .find(|id| !crate::setup::word(id, MAX_SERVICE))
+            .map(|id| {
+                alloc::format!(
+                    "the template of {} names the secret {id:?}, which is no id",
+                    self.name
+                )
+            })
+    }
+}
+
+/// The value of an operation is never in `Debug`: it may be what a secret held when a process started.
+impl core::fmt::Debug for EnvOp {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("EnvOp")
+            .field("name", &self.name)
+            .field("action", &self.action)
+            .field("value", &self.value.as_ref().map(|_| ".."))
+            .field("secret", &self.secret)
+            .field("template", &self.template)
+            .field("scope", &self.scope)
+            .field("places", &self.places)
+            .finish()
+    }
+}
+
+/// The ids of the secrets `{secret:ID}` names in `text`.
+#[must_use]
+pub fn secret_ids(text: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else { break };
+        if let Some(id) = after[..close].strip_prefix("secret:") {
+            ids.push(id.to_owned());
+        }
+        rest = &after[close + 1..];
+    }
+    ids
+}
+
+/// `text` with `{port}` made `port` and each `{secret:ID}` made what `secret` answers for `ID`. Anything else in braces stays as it
+/// is. `Err` holds the id of the first secret `secret` has no value for, and the port a template needs when `port` is `None`
+/// (`"port"`).
+///
+/// # Errors
+///
+/// The id of a secret `secret` does not hold, or `port` when the template needs one and none is given.
+pub fn render(
+    text: &str,
+    port: Option<u16>,
+    secret: &mut dyn FnMut(&str) -> Option<String>,
+) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            out.push_str(&rest[open..]);
+            return Ok(out);
+        };
+        let inner = &after[..close];
+        if inner == "port" {
+            let port = port.ok_or_else(|| String::from("port"))?;
+            out.push_str(&alloc::string::ToString::to_string(&port));
+        } else if let Some(id) = inner.strip_prefix("secret:") {
+            out.push_str(&secret(id).ok_or_else(|| id.to_owned())?);
+        } else {
+            out.push('{');
+            out.push_str(inner);
+            out.push('}');
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// `value` with `{port}` made `port` in every text of it, recursively.
+pub fn fill_port(value: &mut Json, port: u16) {
+    match value {
+        Json::String(text) => {
+            if text.contains("{port}") {
+                *text = text.replace("{port}", &alloc::string::ToString::to_string(&port));
+            }
+        }
+        Json::Array(items) => items.iter_mut().for_each(|item| fill_port(item, port)),
+        Json::Object(table) => table.values_mut().for_each(|item| fill_port(item, port)),
+        _ => {}
+    }
+}
+
+/// A process an extension has the host keep for as long as the host runs: a provider of the `host_daemon` kind of its library says
+/// how to run it ([`crate::host_daemon`]).
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct DaemonDecl {
+    /// Its name, unique among the host's daemons of this extension: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`.
+    pub name: String,
+    /// The provider's id in this library, of the `host_daemon` kind.
+    pub provider: String,
+    /// What a person calls it.
+    pub title: Option<String>,
+    /// What must be in place before it starts. It stays stopped, with the first need not met as its reason, until all are.
+    #[map(default)]
+    pub needs: Vec<crate::setup::Need>,
+    /// Whether the host waits for it to be ready (at most `[host] daemon_wait_seconds`) before it serves, so the first session never
+    /// runs around it.
+    #[map(default)]
+    pub required: bool,
+}
+
+impl DaemonDecl {
+    /// The daemon `name`, which `provider` plans.
+    #[must_use]
+    pub fn new(name: impl Into<String>, provider: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            provider: provider.into(),
+            title: None,
+            needs: Vec::new(),
+            required: false,
+        }
+    }
+
+    /// This daemon, with `need` in place before it starts.
+    #[must_use]
+    pub fn needing(mut self, need: crate::setup::Need) -> Self {
+        self.needs.push(need);
+        self
+    }
+
+    /// This daemon, which the host waits for before it serves.
+    #[must_use]
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+
+    /// Why this declaration cannot be used, or `None` when it can.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        if !crate::setup::word(&self.name, MAX_SERVICE) {
+            return Some(alloc::format!(
+                "the daemon name {:?} is not 1 to {MAX_SERVICE} of a-z, 0-9, _, . and -",
+                self.name
+            ));
+        }
+        if self.provider.is_empty() {
+            return Some(alloc::format!("the daemon {} names no provider", self.name));
+        }
+        if let Some(id) = crate::setup::repeated(&self.needs).first() {
+            return Some(alloc::format!(
+                "the daemon {} lists the need {id} twice",
+                self.name
+            ));
+        }
+        self.needs.iter().find_map(crate::setup::Need::problem)
     }
 }
 
@@ -252,6 +486,9 @@ pub struct Contribution {
     /// The host services it declares.
     #[map(default)]
     pub services: Vec<ServiceDecl>,
+    /// The processes it has the host keep running.
+    #[map(default)]
+    pub daemons: Vec<DaemonDecl>,
 }
 
 impl Contribution {
@@ -265,6 +502,7 @@ impl Contribution {
             enforced: empty.clone(),
             shared: empty,
             services: Vec::new(),
+            daemons: Vec::new(),
         }
     }
 }
@@ -381,7 +619,7 @@ impl EnvOp {
 
 /// One variable an extension's operations left set (`Some`) or removed (`None`), with the value after every earlier extension's
 /// operations and its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Applied {
     /// The extension whose operations ended in this value.
     pub extension: String,
@@ -389,6 +627,17 @@ pub struct Applied {
     pub name: String,
     /// Its value, or `None` when removed.
     pub value: Option<String>,
+}
+
+/// The value may be what a secret held: `Debug` leaves it out.
+impl core::fmt::Debug for Applied {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Applied")
+            .field("extension", &self.extension)
+            .field("name", &self.name)
+            .field("value", &self.value.as_ref().map(|_| ".."))
+            .finish()
+    }
 }
 
 /// Applies the operations of `groups` (an extension's id and its operations, in the order the host loaded them) that apply on
@@ -713,6 +962,94 @@ mod tests {
             Some(Some("mine".into())),
             "the process's own value stands"
         );
+    }
+
+    #[test]
+    fn an_operation_gives_exactly_one_of_a_value_a_secret_and_a_template() {
+        assert_eq!(
+            EnvOp::from_secret("A", EnvAction::Set, "proxy_credential").problem(),
+            None
+        );
+        assert_eq!(
+            EnvOp::from_template("A", EnvAction::Set, "http://u:{secret:pw}@h:{port}").problem(),
+            None
+        );
+        let mut both = EnvOp::from_secret("A", EnvAction::Set, "pw");
+        both.value = Some("x".into());
+        assert!(both.problem().is_some());
+        let mut removing = EnvOp::from_secret("A", EnvAction::Remove, "pw");
+        assert!(removing.problem().is_some());
+        removing.secret = None;
+        assert_eq!(removing.problem(), None);
+        assert!(
+            EnvOp::from_secret("A", EnvAction::Set, "Not An Id")
+                .problem()
+                .is_some()
+        );
+        assert!(
+            EnvOp::from_template("A", EnvAction::Set, "{secret:Bad Id}")
+                .problem()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_value_is_never_in_debug() {
+        let op = EnvOp::new("A", EnvAction::Set, Some("hunter2".into()));
+        assert!(!format!("{op:?}").contains("hunter2"));
+        let applied = Applied {
+            extension: "x".into(),
+            name: "A".into(),
+            value: Some("hunter2".into()),
+        };
+        assert!(!format!("{applied:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn a_template_fills_the_port_and_the_secrets_it_names_and_leaves_other_braces() {
+        let mut lookup = |id: &str| (id == "pw").then(|| "s3cret".to_owned());
+        assert_eq!(
+            render(
+                "http://u:{secret:pw}@127.0.0.1:{port}/{x}",
+                Some(80),
+                &mut lookup
+            ),
+            Ok("http://u:s3cret@127.0.0.1:80/{x}".to_owned())
+        );
+        assert_eq!(
+            render("{secret:none}", Some(1), &mut lookup),
+            Err("none".to_owned())
+        );
+        assert_eq!(render("{port}", None, &mut lookup), Err("port".to_owned()));
+        assert_eq!(render("a {b", None, &mut lookup), Ok("a {b".to_owned()));
+        assert_eq!(
+            secret_ids("{secret:a} and {port} and {secret:b}"),
+            ["a", "b"]
+        );
+    }
+
+    #[test]
+    fn the_port_fills_every_text_of_a_document() {
+        let mut document = json!({"a": "127.0.0.1:{port}", "b": ["{port}", 1], "c": {"d": "x"}});
+        fill_port(&mut document, 8080);
+        assert_eq!(
+            document,
+            json!({"a": "127.0.0.1:8080", "b": ["8080", 1], "c": {"d": "x"}})
+        );
+    }
+
+    #[test]
+    fn a_daemon_names_a_word_a_provider_and_needs_that_are_whole() {
+        assert_eq!(DaemonDecl::new("proxy", "proxy").problem(), None);
+        assert!(DaemonDecl::new("Proxy", "p").problem().is_some());
+        assert!(DaemonDecl::new("proxy", "").problem().is_some());
+        let twice = DaemonDecl::new("proxy", "p")
+            .needing(crate::setup::Need::secret("a", "A", "x"))
+            .needing(crate::setup::Need::secret("a", "A", "x"));
+        assert!(twice.problem().is_some());
+        let broken =
+            DaemonDecl::new("proxy", "p").needing(crate::setup::Need::secret("", "A", "x"));
+        assert!(broken.problem().is_some());
     }
 
     #[test]

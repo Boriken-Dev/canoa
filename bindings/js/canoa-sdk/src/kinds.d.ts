@@ -1839,6 +1839,31 @@ export interface HistoryDbRemote extends k.RemoteBase<typeof HistoryDb> {
 export declare const HistoryDb: k.DescribedKind<HistoryDb, HistoryDbRemote, true>;
 
 /**
+ * A process the host keeps for an extension.
+ *
+ * `plan` is a data call: it may read through `reach`, starts nothing and reaches no network.
+ *
+ * The `host_daemon` kind: what a provider of it implements.
+ */
+export interface HostDaemon {
+  /** What to run and what it publishes, for the person's settings now. Asked at every start. */
+  plan(request: g.Ref, reach: HostReachRemote): unknown;
+}
+
+/** A caller's handle on a `host_daemon` table: a method per slot. */
+export interface HostDaemonRemote extends k.RemoteBase<typeof HostDaemon> {
+  /** What to run and what it publishes, for the person's settings now. Asked at every start. */
+  plan(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+}
+
+/**
+ * A process the host keeps for an extension.
+ *
+ * `plan` is a data call: it may read through `reach`, starts nothing and reaches no network.
+ */
+export declare const HostDaemon: k.DescribedKind<HostDaemon, HostDaemonRemote, false>;
+
+/**
  * How the portal runs one person's host. One instance is one configuration of one provider.
  *
  * Every method is required; a provider with nothing to answer says `UNSUPPORTED`. The portal calls a method for one person at a

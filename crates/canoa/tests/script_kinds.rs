@@ -39,7 +39,7 @@ use canoa::config_store::{
     LayerRole, Op, Snapshot, StoreInfo as ConfigStoreInfo,
 };
 use canoa::contribution::{
-    ContributeRequest, Contribution, ContributionInfo, EnvAction, EnvOp,
+    ContributeRequest, Contribution, ContributionInfo, DaemonDecl, EnvAction, EnvOp,
     ExtensionContributionVtable, ServiceDecl,
 };
 use canoa::environment::exec::{ExecSourceVtable, ProcessVtable};
@@ -54,6 +54,9 @@ use canoa::environment::{
 };
 use canoa::file_viewer::{FileViewerVtable, Shows as ViewerShows, ViewRequest, ViewerInfo};
 use canoa::gateway::{GatewayInfo, GatewayLeaseVtable, GatewayRequest, ModelGatewayVtable};
+use canoa::host_daemon::{
+    DaemonPlan, DaemonRequest, HostDaemonVtable, Probe, Ready as DaemonReady, Restart,
+};
 use canoa::instance_controller::{
     Activity, ControllerInfo, IdMap, InstanceControllerVtable, Limits, Link, LinkSecret, Listed,
     Maps, Person, Reason, RemoveStorage, Start, Started, State as InstanceState,
@@ -80,6 +83,7 @@ use canoa::secret_provider::{
     Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProviderVtable, Unlocking,
 };
 use canoa::settings_section::{SectionInfo, SettingsSectionVtable, Stored};
+use canoa::setup::{Need, NeedKind};
 use canoa::store::extension::{
     CatalogWords, DefaultCatalog, ExtensionInfo, ExtensionType, StoreExtensionVtable,
 };
@@ -795,7 +799,32 @@ fn the_committed_contribution_schemas_are_what_this_build_describes() {
             ("EnvAction", schema_of::<EnvAction>()),
             ("EnvOp", schema_of::<EnvOp>()),
             ("ServiceDecl", schema_of::<ServiceDecl>()),
+            ("NeedKind", schema_of::<NeedKind>()),
+            ("Need", schema_of::<Need>()),
+            ("DaemonDecl", schema_of::<DaemonDecl>()),
             ("Contribution", schema_of::<Contribution>()),
+        ]),
+    );
+}
+
+#[test]
+fn the_committed_host_daemon_description_is_what_this_build_describes() {
+    committed(
+        "include/canoa.host_daemon.kinds.json",
+        &document(&with_reach(&HostDaemonVtable::description())),
+    );
+}
+
+#[test]
+fn the_committed_host_daemon_schemas_are_what_this_build_describes() {
+    committed(
+        "include/canoa.host_daemon.schemas.json",
+        &schemas(vec![
+            ("DaemonRequest", schema_of::<DaemonRequest>()),
+            ("Probe", schema_of::<Probe>()),
+            ("Ready", schema_of::<DaemonReady>()),
+            ("Restart", schema_of::<Restart>()),
+            ("DaemonPlan", schema_of::<DaemonPlan>()),
         ]),
     );
 }

@@ -44,6 +44,9 @@ pub mod gateway;
 #[cfg(feature = "history-store")]
 #[cfg_attr(docsrs, doc(cfg(feature = "history-store")))]
 pub mod history_store;
+#[cfg(feature = "contribution")]
+#[cfg_attr(docsrs, doc(cfg(feature = "contribution")))]
+pub mod host_daemon;
 #[cfg(feature = "instance-controller")]
 #[cfg_attr(docsrs, doc(cfg(feature = "instance-controller")))]
 pub mod instance_controller;
@@ -85,6 +88,9 @@ pub mod settings;
 #[cfg(feature = "settings-section")]
 #[cfg_attr(docsrs, doc(cfg(feature = "settings-section")))]
 pub mod settings_section;
+#[cfg(feature = "contribution")]
+#[cfg_attr(docsrs, doc(cfg(feature = "contribution")))]
+pub mod setup;
 #[cfg(any(
     feature = "api-gateway",
     feature = "config-store",

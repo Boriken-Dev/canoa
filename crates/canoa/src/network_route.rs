@@ -55,6 +55,10 @@ pub struct RouteInfo {
     /// values over in [`OpenRequest::variables`]; a page asks for the name.
     #[map(default)]
     pub secrets: Vec<String>,
+    /// The settings whose value is the id of a secret of the host's store (a password's), by key. The host reads each secret and
+    /// hands it over in [`OpenRequest::variables`] under the id; a page asks for the id, and canoa.cfg never holds the password.
+    #[map(default)]
+    pub secret_refs: Vec<String>,
 }
 
 impl RouteInfo {
@@ -66,6 +70,7 @@ impl RouteInfo {
             description: None,
             sharing: Sharing::Shared,
             secrets: Vec::new(),
+            secret_refs: Vec::new(),
         }
     }
 
