@@ -7,7 +7,7 @@ use alloc::collections::BTreeMap;
 
 use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{Release, ReleasePlatform, ReleasesCatalog};
-use canoa::store::feed::{MEASURED, platform_key, text_of};
+use canoa::store::feed::{MEASURED, platform_key, text_or};
 use canoa::store::recipe::pinned;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
@@ -91,11 +91,11 @@ fn generate(
             "Pi installs {PACKAGE}; use {PACKAGE_SOURCE} with a tag or version"
         )));
     }
-    let fields = serde_json::from_str(&request.fields)
-        .map_err(|_| canoa::status::bad_value("the catalog fields must be a JSON object"))?;
-    let node = text_of(
-        &fields,
-        "node",
+    let fields: PiSettings = request
+        .fields()
+        .map_err(|why| canoa::status::bad_value(format!("the catalog fields: {why}")))?;
+    let node = text_or(
+        fields.node.as_deref(),
         canoa_node::NODE_ORIGIN.trim_end_matches('/'),
     );
     let pin = request

@@ -143,3 +143,47 @@ fn the_real_registry_and_node_give_a_catalog() {
     let catalog = catalog_of(&package, &node).expect("a catalog");
     assert!(!catalog.releases[0].platforms.is_empty());
 }
+
+/// A host that has nothing: a call that reached it would be a read the fields should have stopped.
+struct Nothing;
+
+impl canoa::content::ContentHost for Nothing {
+    fn stat(&self, _: &str) -> Result<canoa::content::Stat, ProviderError> {
+        panic!("unexpected stat")
+    }
+
+    fn list(&self, _: &str, _: u32) -> Result<canoa::content::Listing, ProviderError> {
+        panic!("unexpected list")
+    }
+
+    fn open_text(&self, _: &str, _: u64) -> Result<String, ProviderError> {
+        panic!("unexpected read")
+    }
+
+    fn open_json(&self, _: &str, _: u64) -> Result<String, ProviderError> {
+        panic!("unexpected read")
+    }
+
+    fn open_bytes(&self, _: &str, _: u64) -> Result<coqui_acp_api::guatiao::Bytes, ProviderError> {
+        panic!("unexpected read")
+    }
+
+    fn resolve(&self, _: &str) -> Result<canoa::content::Resolved, ProviderError> {
+        panic!("unexpected resolve")
+    }
+
+    fn child(&self, _: &str, _: &str) -> Result<String, ProviderError> {
+        panic!("unexpected child")
+    }
+}
+
+#[test]
+fn fields_of_the_wrong_type_are_refused_naming_the_member() {
+    use canoa::content::ContentHost as _;
+    let request = GenerateRequest::new("pi", "mine", None, r#"{"node":4}"#);
+    let host = Nothing.into_object();
+    let why = generate(PACKAGE_SOURCE, &request, &host)
+        .expect_err("fields")
+        .to_string();
+    assert!(why.contains("node") && why.contains("mine"), "{why}");
+}
