@@ -25,6 +25,8 @@ use coqui_acp_api::guatiao::{Provider, Status, ToValue};
 #[cfg(feature = "whispercpp")]
 use crate::WHISPERCPP;
 use crate::{CANDLE, NAME, WRITE_GGML};
+#[cfg(feature = "whispercpp")]
+use coqui_acp_api::guatiao::FromValue;
 
 /// What the speech offer says when the host keeps no models folder.
 const NO_FOLDER: &str = "this host has no folder to keep models in";
@@ -63,12 +65,26 @@ impl Runs {
     }
 }
 
+/// What the install leaves beside a GGML file: the form it was written in and what the file holds.
+#[cfg(feature = "whispercpp")]
+#[derive(ToValue, FromValue, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct GgmlRecord {
+    /// The form the file was written in (`f16`, `q8_0`).
+    pub(crate) precision: String,
+    /// The file's size in bytes.
+    pub(crate) bytes: u64,
+    /// The file's SHA-256, in lower-case hex.
+    pub(crate) sha256: String,
+}
+
 /// The form a GGML file was written in, from the record the install left beside it.
 #[cfg(feature = "whispercpp")]
 fn precision_of(folder: &Path) -> Option<String> {
     let record = std::fs::read_to_string(folder.join(canoa_whispercpp::GGML_RECORD)).ok()?;
-    let record: serde_json::Value = serde_json::from_str(&record).ok()?;
-    record.get("precision")?.as_str().map(str::to_owned)
+    canoa::typed::from_json::<GgmlRecord>(&record)
+        .ok()
+        .map(|record| record.precision)
 }
 
 /// Every way the models installed in `folder` run, by model and then engine, Candle first.
@@ -207,15 +223,15 @@ fn write_ggml(request: &ModelAct) -> Result<ModelActed, ProviderError> {
             "{model:?} is not the name of a model's folder"
         )));
     }
-    let precision = match request
+    // What the person picked in the install dialog: the id of the form chosen for each engine.
+    let picked = request
         .options
         .as_deref()
-        .and_then(|options| serde_json::from_str::<serde_json::Value>(options).ok())
         .and_then(|options| {
-            options
-                .get(WHISPERCPP)
-                .and_then(|form| form.as_str().map(str::to_owned))
-        }) {
+            serde_json::from_str::<std::collections::BTreeMap<String, String>>(options).ok()
+        })
+        .and_then(|mut options| options.remove(WHISPERCPP));
+    let precision = match picked {
         Some(name) => Precision::parse(&name).ok_or_else(|| {
             bad(format!(
                 "{name:?} is not a form whisper.cpp's file can be written in"
@@ -251,8 +267,14 @@ fn write_ggml(request: &ModelAct) -> Result<ModelActed, ProviderError> {
         .collect();
     let name = precision.suffix().trim_start_matches('-');
     let name = if name.is_empty() { "f16" } else { name };
-    let record = serde_json::json!({"precision": name, "bytes": bytes, "sha256": sha256});
-    std::fs::write(own.join(GGML_RECORD), record.to_string())
+    let record = GgmlRecord {
+        precision: name.to_owned(),
+        bytes,
+        sha256: sha256.clone(),
+    };
+    let text = canoa::typed::to_json(&record)
+        .map_err(|error| ProviderError::new(Status::GUATIAO_ERR_INTERNAL, &error))?;
+    std::fs::write(own.join(GGML_RECORD), text)
         .map_err(|error| ProviderError::new(Status::GUATIAO_ERR_INTERNAL, &error.to_string()))?;
     let mut acted = ModelActed::default();
     acted.note = Some(format!(

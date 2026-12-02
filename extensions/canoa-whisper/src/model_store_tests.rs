@@ -346,3 +346,20 @@ fn a_folder_that_is_not_a_model_names_what_is_missing_and_leaves_no_file() {
     assert!(other.to_string().contains("writing"), "{other}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[cfg(feature = "whispercpp")]
+#[test]
+fn a_record_an_earlier_install_left_is_read_and_written_back_as_it_was() {
+    let text = r#"{"precision":"q5_0","bytes":1234,"sha256":"ab12"}"#;
+    let record: GgmlRecord = canoa::typed::from_json(text).expect("an earlier record");
+    assert_eq!(record.precision, "q5_0");
+    assert_eq!(record.bytes, 1234);
+    assert_eq!(canoa::typed::to_json(&record).expect("written"), text);
+
+    let root = folder("record");
+    std::fs::create_dir_all(root.join("tiny")).expect("a model folder");
+    std::fs::write(root.join("tiny/ggml.json"), text).expect("a record");
+    assert_eq!(precision_of(&root.join("tiny")).as_deref(), Some("q5_0"));
+    std::fs::write(root.join("tiny/ggml.json"), "{}").expect("a broken record");
+    assert_eq!(precision_of(&root.join("tiny")), None);
+}
