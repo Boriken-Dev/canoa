@@ -2147,6 +2147,34 @@ const described = kindsOf({
       ]
     },
     {
+      "name": "host_daemon",
+      "floor_hash": 1047128566,
+      "object": false,
+      "slots": [
+        {
+          "name": "plan",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        }
+      ]
+    },
+    {
       "name": "instance_controller",
       "floor_hash": 3861910041,
       "object": false,
@@ -4037,6 +4065,13 @@ export const HistoryStore = described["history_store"];
 
 /** An opened store. */
 export const HistoryDb = described["history_db"];
+
+/**
+ * A process the host keeps for an extension.
+ *
+ * `plan` is a data call: it may read through `reach`, starts nothing and reaches no network.
+ */
+export const HostDaemon = described["host_daemon"];
 
 /**
  * How the portal runs one person's host. One instance is one configuration of one provider.
