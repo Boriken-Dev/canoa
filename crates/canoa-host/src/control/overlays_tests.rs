@@ -1311,3 +1311,30 @@ fn what_an_installed_overlay_needs_is_checked_on_the_host_by_a_key_that_may_star
     assert_eq!(missing["error"]["code"], REFUSED, "{missing}");
     let _ = fs::remove_dir_all(s.tmp);
 }
+
+#[test]
+fn read_ahead_refuses_a_parameter_of_the_wrong_type_naming_it() {
+    let s = setup(None, OverlayLimits::default());
+    let who = Caller::Owner;
+    for (params, member) in [
+        (json!({"entries": "all"}), "entries"),
+        (json!({"os": 3, "entries": []}), "os"),
+        (
+            json!({"entries": [{"id": "a", "kind": "overlay", "name": 4}]}),
+            "name",
+        ),
+        (
+            json!({"entries": [{"id": "a", "kind": "overlay", "name": "n", "repo": false}]}),
+            "repo",
+        ),
+    ] {
+        let refused = ask(&s.control, &who, "store/read_ahead", params);
+        assert_eq!(refused["error"]["code"], BAD_PARAMS, "{refused}");
+        let why = refused["error"]["message"].as_str().expect("a reason");
+        assert!(
+            why.contains(member) && why.contains("store/read_ahead"),
+            "{why}"
+        );
+    }
+    let _ = fs::remove_dir_all(s.tmp);
+}

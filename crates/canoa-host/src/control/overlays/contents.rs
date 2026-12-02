@@ -10,7 +10,12 @@ use coqui_aos::{
 };
 use serde_json::{Value, json};
 
-use super::{Caller, Outcome, Overlays, PoisonError, Trust, bad, refused, text_param};
+use super::super::params::{read, reply};
+use super::contents_rows::{
+    Contents, KnowledgeRow, OverlayContents, Read, ReadAhead, ReadAheadEntry, ReadAheadParams,
+    SkillContents, SkillRow, ViewRow,
+};
+use super::{Caller, Outcome, Overlays, PoisonError, Trust, bad, refused};
 
 /// The most entries one call reads, so one answer and one request stay a size a link carries.
 const MAX_ENTRIES: usize = 32;
@@ -32,50 +37,40 @@ impl Overlays {
         params: &Value,
         local: &dyn Fn(&str) -> bool,
     ) -> Outcome {
-        let os = text_param(params, "os")?.unwrap_or("linux");
-        let entries = params
-            .get("entries")
-            .and_then(Value::as_array)
-            .ok_or_else(|| bad("entries is a list"))?;
+        let ReadAheadParams { os, entries } = read("store/read_ahead", params)?;
+        let os = os.as_deref().unwrap_or("linux");
         if entries.len() > MAX_ENTRIES {
             return Err(bad(&format!("entries holds at most {MAX_ENTRIES}")));
         }
-        let mut answer = serde_json::Map::new();
-        for entry in entries {
-            let id = text_param(entry, "id")?.ok_or_else(|| bad("an entry needs an id"))?;
-            let kind = text_param(entry, "kind")?.ok_or_else(|| bad("an entry needs a kind"))?;
-            let name = text_param(entry, "name")?.ok_or_else(|| bad("an entry needs a name"))?;
-            let read = match kind {
-                "overlay" => self.read_overlay_entry(caller, entry, name, os, local),
-                "skill" => self.read_skill_entry(entry, name, local),
+        let mut answer = BTreeMap::new();
+        for entry in &entries {
+            let read = match entry.kind.as_str() {
+                "overlay" => self.read_overlay_entry(caller, entry, os, local),
+                "skill" => self.read_skill_entry(entry, local),
                 _ => Err(bad("kind is overlay or skill")),
             };
             let said = match read {
-                Ok(contents) => json!({"contents": contents}),
-                Err((_, problem)) => json!({"problem": problem}),
+                Ok(contents) => Read::Contents { contents },
+                Err((_, problem)) => Read::Problem { problem },
             };
-            answer.insert(id.to_owned(), said);
+            answer.insert(entry.id.clone(), said);
         }
-        Ok(json!({"entries": answer}))
+        Ok(reply(&ReadAhead { entries: answer }))
     }
 
     /// One overlay: fetched and checked under its name, read, then discarded. Reading the same name is one at a time.
     fn read_overlay_entry(
         &self,
         caller: &Caller,
-        entry: &Value,
-        name: &str,
+        entry: &ReadAheadEntry,
         os: &str,
         local: &dyn Fn(&str) -> bool,
-    ) -> Result<Value, (i32, String)> {
+    ) -> Result<Contents, (i32, String)> {
+        let name = entry.name.as_str();
         let gate = self.gate(&format!("read-ahead:{name}"));
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut asked = json!({"name": name});
-        for key in ["repo", "ref", "path"] {
-            if let Some(value) = entry.get(key) {
-                asked[key] = value.clone();
-            }
-        }
+        let mut asked = asked_of(entry);
+        asked["name"] = json!(name);
         let planned = self.check_as(self.content(), Trust::Isolated, caller, &asked, local)?;
         let token = planned
             .get("token")
@@ -91,37 +86,41 @@ impl Overlays {
         self.forget_plan(caller, &token);
         let _ = self.discard(&json!({"name": name}));
         let files = decoded(read?)?;
-        let label = entry_name(entry, name);
+        let label = entry.label.as_deref().unwrap_or(name);
         contents_of(&files, label, os, &digest)
+            .map(|contents| Contents::Overlay(Box::new(contents)))
     }
 
     /// One skill: its files fetched from its own source and read for the description its SKILL.md gives.
     fn read_skill_entry(
         &self,
-        entry: &Value,
-        name: &str,
+        entry: &ReadAheadEntry,
         local: &dyn Fn(&str) -> bool,
-    ) -> Result<Value, (i32, String)> {
-        let mut asked = json!({});
-        for key in ["repo", "ref", "path"] {
-            if let Some(value) = entry.get(key) {
-                asked[key] = value.clone();
-            }
-        }
-        let fetched = self.skill_fetch(&asked, local)?;
+    ) -> Result<Contents, (i32, String)> {
+        let fetched = self.skill_fetch(&asked_of(entry), local)?;
         let files = decoded(fetched)?;
         let description = files
             .get("SKILL.md")
             .and_then(|bytes| description_of(bytes));
-        Ok(json!({"skills": [skill_json(name, description)]}))
+        Ok(Contents::Skill(SkillContents {
+            skills: vec![skill_row(&entry.name, description)],
+        }))
     }
 }
 
-fn entry_name<'a>(entry: &'a Value, fallback: &'a str) -> &'a str {
-    entry
-        .get("label")
-        .and_then(Value::as_str)
-        .unwrap_or(fallback)
+/// What the overlay-fetching methods are asked for an entry: where it is, as they take it.
+fn asked_of(entry: &ReadAheadEntry) -> Value {
+    let mut asked = json!({});
+    for (key, value) in [
+        ("repo", &entry.repo),
+        ("ref", &entry.reference),
+        ("path", &entry.path),
+    ] {
+        if let Some(value) = value {
+            asked[key] = json!(value);
+        }
+    }
+    asked
 }
 
 /// The `files` of an answer, decoded.
@@ -144,7 +143,7 @@ fn decoded(answer: Value) -> Result<BTreeMap<String, Vec<u8>>, (i32, String)> {
 
 /// The files of the overlay's views and their catalogs, `surfaces/NAME.json` and `catalogs/NAME.json`, as `{path, text}`. The app
 /// reads them; nothing here does.
-fn views_of(files: &BTreeMap<String, Vec<u8>>) -> Vec<Value> {
+fn views_of(files: &BTreeMap<String, Vec<u8>>) -> Vec<ViewRow> {
     files
         .iter()
         .filter(|(path, bytes)| {
@@ -156,16 +155,19 @@ fn views_of(files: &BTreeMap<String, Vec<u8>>) -> Vec<Value> {
         })
         .filter_map(|(path, bytes)| {
             let text = std::str::from_utf8(bytes).ok()?;
-            Some(json!({"path": path, "text": text}))
+            Some(ViewRow {
+                path: path.clone(),
+                text: text.to_owned(),
+            })
         })
         .take(MAX_VIEW_FILES)
         .collect()
 }
 
-fn skill_json(name: &str, description: Option<String>) -> Value {
-    match description {
-        Some(text) => json!({"name": name, "description": text}),
-        None => json!({"name": name}),
+fn skill_row(name: &str, description: Option<String>) -> SkillRow {
+    SkillRow {
+        name: name.to_owned(),
+        description,
     }
 }
 
@@ -243,7 +245,7 @@ fn contents_of(
     name: &str,
     os: &str,
     digest: &str,
-) -> Result<Value, (i32, String)> {
+) -> Result<OverlayContents, (i32, String)> {
     let mut tree = OverlayTree::from_paths(files.keys().cloned());
     for (path, bytes) in files {
         tree = tree.with_bytes(path, bytes.clone());
@@ -374,28 +376,33 @@ fn contents_of(
         );
     }
 
-    let skill_values: Vec<Value> = skills
+    let skills_listed: Vec<SkillRow> = skills
         .iter()
-        .map(|(skill, description)| skill_json(skill, description.clone()))
+        .map(|(skill, description)| skill_row(skill, description.clone()))
         .collect();
-    let mut contents = json!({
-        "skills": skill_values,
-        "rules": rules,
-        "context": context,
-        "knowledge": knowledge.iter().map(|path| json!({"path": path, "served": served})).collect::<Vec<_>>(),
-        "hooks": hooks,
-        "env_scripts": scripts,
-        "setup": setup,
-        "mcp_servers": mcp,
-        "bin": bin,
-        "requirements": requirements,
-        "views": views_of(files),
-        "generated": !has_manifest,
-        "digest": digest,
-        "issues": issues,
-    });
+    let mut contents = OverlayContents {
+        skills: skills_listed,
+        rules,
+        context,
+        knowledge: knowledge
+            .into_iter()
+            .map(|path| KnowledgeRow { path, served })
+            .collect(),
+        hooks,
+        env_scripts: scripts,
+        setup,
+        mcp_servers: mcp,
+        bin,
+        requirements,
+        views: views_of(files),
+        generated: !has_manifest,
+        digest: digest.to_owned(),
+        issues,
+        manifest: None,
+        prepares: None,
+    };
     if !has_manifest {
-        contents["manifest"] = Value::String(generated_manifest(name, &skills));
+        contents.manifest = Some(generated_manifest(name, &skills));
     }
     // What installing it would run, for the person to read before saying yes.
     if has_manifest
@@ -403,7 +410,7 @@ fn contents_of(
     {
         let lines = plan.lines();
         if !lines.is_empty() {
-            contents["prepares"] = json!(lines);
+            contents.prepares = Some(lines);
         }
     }
     Ok(contents)
@@ -426,7 +433,10 @@ mod views_tests {
         let listed = views_of(&files);
         assert_eq!(
             listed,
-            vec![json!({"path": "surfaces/ok.json", "text": "{}"})]
+            vec![ViewRow {
+                path: "surfaces/ok.json".to_owned(),
+                text: "{}".to_owned(),
+            }]
         );
 
         let many: BTreeMap<String, Vec<u8>> = (0..MAX_VIEW_FILES + 5)

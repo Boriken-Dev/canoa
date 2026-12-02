@@ -29,6 +29,7 @@ use crate::profile::prepare;
 
 mod catalog;
 mod contents;
+mod contents_rows;
 mod git;
 mod reach;
 pub(crate) use reach::{Fetched, GitNode};
