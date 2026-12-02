@@ -149,7 +149,6 @@ fn the_default_catalog_registers_a_source_the_host_can_read() {
         "it follows the repository's default branch"
     );
     assert_eq!(default.snapshot, None, "no list is shipped");
-    assert_eq!(default.provider, "read");
     assert_eq!(default.generator.as_deref(), Some(SOURCE));
     assert_eq!(default.source.as_deref(), Some("hf://rhasspy/piper-voices"));
     let info = PiperVoices.describe().expect("described");

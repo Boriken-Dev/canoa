@@ -2,15 +2,15 @@
 //!
 //! The call is the generic endpoint provider's. What is OpenAI's is the address and what its service lists now: the models the
 //! account's key can call (the host lists them from `GET /v1/models` and hands them in `models`) and the voices and end dates its
-//! API description gives, which `voices` reads through the host's fetch. Nothing here names a model or a voice, and none is
+//! API description gives, which `voices` reads through the host's content registry. Nothing here names a model or a voice, and none is
 //! refused: the call takes any voice string and any model the key can use, and OpenAI's own error says when a pair does not work.
 
+use canoa::content::ContentHost;
 use canoa::reach::HostReach;
 use canoa::speech::builtin::{EndpointSay, EndpointSaySettings};
 use canoa::speech::output::{
     Choice, OutputInfo, SayRequest, SpeechOutput, SpeechUtterance, Voice, VoiceList, VoiceQuery,
 };
-use canoa::store::source::SourceFetch;
 use coqui_acp_api::ProcessSpawner;
 use guatiao::library::{Object, ProviderError};
 use guatiao::{FromValue, Schema, Secret, ToValue};
@@ -144,11 +144,11 @@ impl SpeechOutput for OpenAiVoices {
         &self,
         query: VoiceQuery,
         spawner: Object<dyn ProcessSpawner>,
-        fetch: Object<dyn SourceFetch>,
+        content: Object<dyn ContentHost>,
         _reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError> {
         drop(spawner);
-        let document = fetch.get_json(description::DESCRIPTION, description::MOST)?;
+        let document = content.open_json(description::DESCRIPTION, description::MOST)?;
         let speech = description::read(&document).map_err(canoa::status::bad_value)?;
         let voices = speech
             .voices
@@ -194,7 +194,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::thread;
 
-    use guatiao::Status;
+    use canoa::content::{Listing, NoContent, Resolved, Stat};
+    use guatiao::{Bytes, Status};
 
     use super::*;
     use crate::description::tests::RECORDED;
@@ -213,43 +214,63 @@ mod tests {
         coqui_acp_harness::LocalSpawner::new().into_object()
     }
 
-    /// The host's fetch with OpenAI's description recorded, or with nothing reachable; it notes what it was asked.
+    /// The host with OpenAI's description recorded, or with nothing reachable; it notes what it was asked.
     struct Recorded {
         answer: Result<&'static str, &'static str>,
         asked: Arc<Mutex<Vec<String>>>,
     }
 
-    impl SourceFetch for Recorded {
-        fn get_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
-            self.asked.lock().expect("lock").push(url.to_owned());
+    impl ContentHost for Recorded {
+        fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+            NoContent.stat(uri)
+        }
+
+        fn list(&self, uri: &str, max: u32) -> Result<Listing, ProviderError> {
+            NoContent.list(uri, max)
+        }
+
+        fn open_text(&self, uri: &str, _max: u64) -> Result<String, ProviderError> {
+            self.asked.lock().expect("lock").push(uri.to_owned());
             match self.answer {
-                Ok(text) if url == description::DESCRIPTION => Ok(text.to_owned()),
+                Ok(text) if uri == description::DESCRIPTION => Ok(text.to_owned()),
                 Ok(_) => Err(ProviderError::new(
                     Status::GUATIAO_ERR_UNSUPPORTED,
-                    format!("no such address: {url}").as_str(),
+                    format!("no such address: {uri}").as_str(),
                 )),
                 Err(why) => Err(ProviderError::new(Status::GUATIAO_ERR_INTERNAL, why)),
             }
         }
 
-        fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-            self.get_text(url, max)
+        fn open_json(&self, uri: &str, max: u64) -> Result<String, ProviderError> {
+            self.open_text(uri, max)
+        }
+
+        fn open_bytes(&self, uri: &str, max: u64) -> Result<Bytes, ProviderError> {
+            NoContent.open_bytes(uri, max)
+        }
+
+        fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+            NoContent.resolve(uri)
+        }
+
+        fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+            NoContent.child(base, name)
         }
     }
 
     fn recorded(
         answer: Result<&'static str, &'static str>,
-    ) -> (Object<dyn SourceFetch>, Arc<Mutex<Vec<String>>>) {
+    ) -> (Object<dyn ContentHost>, Arc<Mutex<Vec<String>>>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let fetch = Recorded {
+        let content = Recorded {
             answer,
             asked: Arc::clone(&asked),
         };
-        (fetch.into_object(), asked)
+        (content.into_object(), asked)
     }
 
     #[test]
-    fn the_voices_and_the_end_dates_come_from_the_description_read_through_the_hosts_fetch() {
+    fn the_voices_and_the_end_dates_come_from_the_description_read_through_the_hosts_content() {
         let provider = OpenAiVoices::from(settings(&[
             "tts-1",
             "gpt-4o-mini-tts-2025-12-15",
@@ -297,7 +318,7 @@ mod tests {
         assert_eq!(*asked.lock().expect("lock"), [description::DESCRIPTION]);
     }
 
-    fn provider_error(settings: OpenAiVoiceSettings, fetch: Object<dyn SourceFetch>) -> String {
+    fn provider_error(settings: OpenAiVoiceSettings, fetch: Object<dyn ContentHost>) -> String {
         OpenAiVoices::from(settings)
             .voices(
                 VoiceQuery::default(),
@@ -415,9 +436,17 @@ mod tests {
     /// The real description at OpenAI's repository, through `curl`.
     struct Live;
 
-    impl SourceFetch for Live {
-        fn get_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
-            assert_eq!(url, description::DESCRIPTION);
+    impl ContentHost for Live {
+        fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+            NoContent.stat(uri)
+        }
+
+        fn list(&self, uri: &str, max: u32) -> Result<Listing, ProviderError> {
+            NoContent.list(uri, max)
+        }
+
+        fn open_text(&self, uri: &str, _max: u64) -> Result<String, ProviderError> {
+            assert_eq!(uri, description::DESCRIPTION);
             let out = std::process::Command::new("curl")
                 .args([
                     "-sfL",
@@ -427,12 +456,24 @@ mod tests {
                 ])
                 .output()
                 .expect("curl runs");
-            assert!(out.status.success(), "{url} could not be fetched");
+            assert!(out.status.success(), "{uri} could not be fetched");
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         }
 
-        fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-            self.get_text(url, max)
+        fn open_json(&self, uri: &str, max: u64) -> Result<String, ProviderError> {
+            self.open_text(uri, max)
+        }
+
+        fn open_bytes(&self, uri: &str, max: u64) -> Result<Bytes, ProviderError> {
+            NoContent.open_bytes(uri, max)
+        }
+
+        fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+            NoContent.resolve(uri)
+        }
+
+        fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+            NoContent.child(base, name)
         }
     }
 

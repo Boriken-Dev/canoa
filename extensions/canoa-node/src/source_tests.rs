@@ -1,8 +1,9 @@
-use canoa::content::CatalogGeneratorProvider as _;
+use canoa::content::{CatalogGeneratorProvider as _, Listing, NoContent, Resolved, Stat};
 use canoa::store::catalog::{FileCheck, parse_releases};
 use canoa::store::feed::FixedReleases;
 use canoa::store::recipe::Recipe;
 use canoa::store::{Check, Platform};
+use guatiao::Bytes;
 
 use super::*;
 use crate::NodeRecipe;
@@ -161,8 +162,8 @@ struct Recorded {
     lts: String,
 }
 
-impl SourceFetch for Recorded {
-    fn get_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
+impl ContentHost for Recorded {
+    fn open_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
         match url {
             "https://nodejs.org/dist/index.json" => Ok(INDEX.to_owned()),
             "https://nodejs.org/dist/v26.13.1/SHASUMS256.txt.asc" => Ok(self.lts.clone()),
@@ -175,8 +176,28 @@ impl SourceFetch for Recorded {
         }
     }
 
-    fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.get_text(url, max)
+    fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+        NoContent.stat(uri)
+    }
+
+    fn list(&self, uri: &str, max: u32) -> Result<Listing, ProviderError> {
+        NoContent.list(uri, max)
+    }
+
+    fn open_json(&self, uri: &str, max: u64) -> Result<String, ProviderError> {
+        self.open_text(uri, max)
+    }
+
+    fn open_bytes(&self, uri: &str, max: u64) -> Result<Bytes, ProviderError> {
+        NoContent.open_bytes(uri, max)
+    }
+
+    fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+        NoContent.resolve(uri)
+    }
+
+    fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+        NoContent.child(base, name)
     }
 }
 
@@ -186,7 +207,7 @@ fn the_checksums_are_read_from_the_signed_text_and_the_catalog_says_who_signed_i
         lts: LTS_SIGNED.to_owned(),
     }
     .into_object();
-    let catalog = read_catalog(ORIGIN, &fetch, &[]).expect("a signed catalog");
+    let catalog = content_catalog(ORIGIN, &fetch, &[]).expect("a signed catalog");
     assert_eq!(
         catalog.signed,
         Some((
@@ -211,7 +232,7 @@ fn checksums_whose_signature_fails_or_is_by_a_key_the_entry_did_not_name_are_ref
         1,
     );
     let fetch = Recorded { lts: edited }.into_object();
-    let refused = read_catalog(ORIGIN, &fetch, &[]).expect_err("an edited list");
+    let refused = content_catalog(ORIGIN, &fetch, &[]).expect_err("an edited list");
     assert!(
         refused.message().contains("signature is refused"),
         "{refused:?}"
@@ -221,7 +242,7 @@ fn checksums_whose_signature_fails_or_is_by_a_key_the_entry_did_not_name_are_ref
     }
     .into_object();
     let demanded = vec!["DD792F5973C6DE52C432CBDAC77ABFA00DDBF2B7".to_owned()];
-    let refused = read_catalog(ORIGIN, &fetch, &demanded).expect_err("another key demanded");
+    let refused = content_catalog(ORIGIN, &fetch, &demanded).expect_err("another key demanded");
     assert!(
         refused.message().contains("none of the keys"),
         "{refused:?}"
@@ -234,7 +255,7 @@ fn checksums_whose_signature_fails_or_is_by_a_key_the_entry_did_not_name_are_ref
         .join("\n");
     let fetch = Recorded { lts: plain }.into_object();
     assert!(
-        read_catalog(ORIGIN, &fetch, &[]).is_err(),
+        content_catalog(ORIGIN, &fetch, &[]).is_err(),
         "unsigned text is not taken"
     );
 }

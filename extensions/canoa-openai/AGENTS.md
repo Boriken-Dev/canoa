@@ -34,7 +34,7 @@ pub struct OpenAiVoiceSettings { pub api_key: Option<Secret<String>>, pub model:
 
 pub mod description {                   // OpenAI's API description, read for speech
     pub const DESCRIPTION: &str;        // https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.json
-    pub const REPOSITORY: &str;         // https://raw.githubusercontent.com/openai/openai-openapi/: the place the fetch is declared to reach (any branch or tag)
+    pub const REPOSITORY: &str;         // https://raw.githubusercontent.com/openai/openai-openapi/: the place the content host is declared to reach (any branch or tag)
     pub struct Speech { pub voices: Vec<String>, pub shutdowns: BTreeMap<String, String> }   // shutdowns: model id to YYYY-MM-DD
     pub fn read(document: &str) -> Result<Speech, String>;
 }
@@ -59,7 +59,7 @@ form. Sign-in makes no network call. The account store holds the key, and the ac
 `OpenAiVoices` is `canoa`'s generic endpoint provider (`EndpointSay`) over OpenAI's address. It names no model and no voice, and refuses none:
 
 - **Models** are the ones the account's key lists. The host asks the account's `sdk_provider` (`openai_sdk`, below) for `GET /v1/models` and writes the ids it says can turn text into speech into the `models` setting of the account's offer (`openai:NAME`), kept five minutes. `GET /v1/models` marks nothing (an id, a date, an owner), so the one rule that says which are speech models is `rule`'s id pattern (`tts-*` and `*-tts*`). A request that names no model uses `model`, else the first the key lists. A model not in the list is still sent.
-- **Voices** are read when the host lists them: `voices` asks the host's fetch for `description::DESCRIPTION` (`github://openai/openai-openapi/openapi.json?ref=main`, within the repository declared in `OutputInfo::endpoints`) and takes every string `CreateSpeechRequest`'s `voice` enumerates, following its `$ref`s (`VoiceIdsShared` first, then the few the call takes besides). The host keeps the answer for `[host.store] source_ttl`. The same read gives each model's announced shutdown date (`x-openai-enum-deprecations` of `CreateSpeechRequest`'s `model`), shown beside the model: `tts-1 (ends 2027-01-06)`.
+- **Voices** are read when the host lists them: `voices` asks the host's content registry for `description::DESCRIPTION` (`github://openai/openai-openapi/openapi.json?ref=main`, within the repository declared in `OutputInfo::endpoints`) and takes every string `CreateSpeechRequest`'s `voice` enumerates, following its `$ref`s (`VoiceIdsShared` first, then the few the call takes besides). The host keeps the answer for `[host.content] ttl`. The same read gives each model's announced shutdown date (`x-openai-enum-deprecations` of `CreateSpeechRequest`'s `model`), shown beside the model: `tts-1 (ends 2027-01-06)`.
 - **A voice typed by name is accepted**, and so is a pair OpenAI may not take. The call takes any string (custom voice ids too), and which voices work with which model is prose in OpenAI's documentation, not in its API description, so no restriction is encoded: `say` sends what was asked and OpenAI's own error (the first 300 bytes of its body) is the answer a person sees. Settings, Voice has a Voice by name field for it.
 - **Offline, or the description out of reach**: `voices` fails with the reason, the host lists no voices and says why (`voices_problem`), and a typed voice still speaks.
 

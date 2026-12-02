@@ -15,7 +15,6 @@ use canoa::store::catalog::{
 use canoa::store::feed::{MOST_DOCUMENT, platform_key};
 use canoa::store::openpgp;
 use canoa::store::recipe::{pinned, sha256_from_sums};
-use canoa::store::source::SourceFetch;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
@@ -164,20 +163,6 @@ pub fn signed(
         )));
     }
     Ok((who, text))
-}
-
-/// The catalog of the releases `origin` serves, read through `fetch`: what a source of Node's own and one that builds on a Node
-/// release (Pi's) both read.
-///
-/// # Errors
-///
-/// What the fetch refuses, or why the index or the checksums name no release.
-pub fn read_catalog(
-    origin: &str,
-    fetch: &Object<dyn SourceFetch>,
-    demanded: &[String],
-) -> Result<ReleasesCatalog, ProviderError> {
-    signed_catalog(origin, demanded, |uri, max| fetch.get_text(uri, max))
 }
 
 /// Read the signed Node.js index and checksums through the content registry.

@@ -46,8 +46,7 @@ mod source;
 
 pub use npm::NpmSource;
 pub use source::{
-    CHANNELS, KEYS, NodeReleases, NodeSettings, SOURCE, catalog_of, content_catalog, heads,
-    read_catalog, signed,
+    CHANNELS, KEYS, NodeReleases, NodeSettings, SOURCE, catalog_of, content_catalog, heads, signed,
 };
 
 /// Node.js.

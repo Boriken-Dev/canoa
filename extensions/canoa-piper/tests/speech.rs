@@ -15,16 +15,15 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use canoa::content::{ContentHost, NoContent};
 use canoa::speech::AudioFormat;
 use canoa::speech::output::{
     READ_TIMED_OUT, SayRequest, SpeechOutput, SpeechUtterance, VoiceQuery,
 };
-use canoa::store::source::SourceFetch;
 use canoa_piper::{PiperSettings, PiperSpeech};
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_harness::LocalSpawner;
-use guatiao::Status;
-use guatiao::library::{Object, ProviderError};
+use guatiao::library::Object;
 
 fn standin() -> String {
     let mut path = std::env::current_exe().expect("this test's path");
@@ -43,24 +42,8 @@ fn spawner() -> Object<dyn ProcessSpawner> {
     LocalSpawner::new().into_object()
 }
 
-/// A fetch for a provider that reads no document: any address is refused.
-struct NoFetch;
-
-impl SourceFetch for NoFetch {
-    fn get_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
-        Err(ProviderError::new(
-            Status::GUATIAO_ERR_UNSUPPORTED,
-            format!("no document is read: {url}").as_str(),
-        ))
-    }
-
-    fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.get_text(url, max)
-    }
-}
-
-fn no_fetch() -> Object<dyn SourceFetch> {
-    NoFetch.into_object()
+fn no_fetch() -> Object<dyn ContentHost> {
+    NoContent.into_object()
 }
 
 /// Every byte an utterance answers, read in small pieces; its error when it ends in one.
