@@ -235,10 +235,9 @@ void main() {
     });
 
     test('the app reads none of it when a table is unreadable: no config, a fixed sentence, and nothing to write against', () async {
-      final link = _Link((method, params) => {
-        'section': params['section'],
-        'value': params['section'] == 'permissions' ? {'default_mode': 'a_value_this_build_does_not_know'} : null,
-      });
+      final link = _Link(
+        (method, params) => _configGet(params, (section) => section == 'permissions' ? {'default_mode': 'a_value_this_build_does_not_know'} : null),
+      );
       final app = ServedApp.over(_host(), HostControl.dialing(() async => link));
       expect(await app.loadConfig(), isNull);
       expect(app.configLoaded, isFalse);
