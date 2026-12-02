@@ -432,8 +432,9 @@ def plan_rust(ctx, opts, why):
             return steps, names
         selection = [a for n in names for a in ("-p", n)]
     absent = missing(ctx, "cargo", "install Rust")
-    if (names is None or "canoa-host" in names) and not (ctx.environ.get("CANOA_DEPS") or ctx.environ.get("CANOA_OFFICE_JS_DIR") or ctx.environ.get("CANOA_OFFICE_JS")):
-        why.append("rust: CANOA_DEPS is not set: building canoa-host needs a checkout of the deps branch "
+    if (names is None or "canoa-host" in names) and office_js_unset(ctx.environ):
+        why.append("rust: CANOA_DEPS is not set, so canoa-host builds with CANOA_OFFICE_JS=cdn (Office.js named by Microsoft's address, "
+                   "none carried); set CANOA_DEPS to a checkout of the deps branch to carry it "
                    "(python tools/dev.py setup writes it to .env; python tools/build.py deps path adds one)")
     jobs = ["--jobs", str(opts.jobs)] if opts.jobs else []
     skip = ([] if opts.slow else ["--skip=%s" % s for s in ctx.slow.rust])
@@ -631,8 +632,17 @@ def make_plan(ctx, opts, logdir):
     return steps, why
 
 
+def office_js_unset(environ):
+    """Whether nothing says where canoa-host's build finds Office.js: its build script stops with no deps checkout and no choice."""
+    return not (environ.get("CANOA_DEPS") or environ.get("CANOA_OFFICE_JS_DIR") or environ.get("CANOA_OFFICE_JS"))
+
+
 def step_env(ctx, step):
     env = dict(ctx.environ)
+    env["PYTHONUTF8"] = "1"  # a child that prints a non-ASCII character must not die on the console's code page
+    env["PYTHONIOENCODING"] = "utf-8"
+    if office_js_unset(env):
+        env["CANOA_OFFICE_JS"] = "cdn"
     if not env.get("CANOA_WEB_DIST"):
         env["CANOA_WEB_DIST"] = str(ctx.root / "crates" / "canoa-host" / "tests" / "site")
     env.update(step.env)
@@ -812,7 +822,17 @@ def pinned_install(environ):
     return str(sdk) if sdk.exists() else None
 
 
+def utf8_output():
+    """This program's own output in UTF-8 whatever the console's code page: a character it cannot show becomes `?`."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv=None, git=real_git, metadata=real_metadata):
+    utf8_output()
     opts = parse_args(sys.argv[1:] if argv is None else argv)
     slow_path = ROOT / SLOW_FILE
     slow = parse_slow(slow_path.read_text(encoding="utf-8")) if slow_path.exists() else Slow()

@@ -114,7 +114,7 @@ class Rust(unittest.TestCase):
 
     def test_the_host_without_a_deps_checkout_says_so(self):
         _, why = plan(self.root, ["crates/canoa-host/src/a.rs"], only=["rust"])
-        self.assertTrue(any("CANOA_DEPS is not set" in w for w in why))
+        self.assertTrue(any("CANOA_DEPS is not set" in w and "CANOA_OFFICE_JS=cdn" in w for w in why))
         _, why = plan(self.root, ["crates/lone/src/a.rs"], only=["rust"])
         self.assertFalse(any("CANOA_DEPS" in w for w in why))
 
@@ -473,6 +473,41 @@ class PinnedFlutter(unittest.TestCase):
         self.assertEqual(runner.outcome(steps[0], None), "skip")
 
 
+class Output(unittest.TestCase):
+    """What a step is run with, and how the runner prints."""
+
+    def step_env(self, environ):
+        c = ctx(Path("/w"), [], environ=environ)
+        return runner.step_env(c, runner.Step("x", ["x"], "/w", "rust"))
+
+    def test_with_no_deps_checkout_and_no_choice_the_host_builds_with_the_office_js_address(self):
+        self.assertEqual(self.step_env({})["CANOA_OFFICE_JS"], "cdn")
+
+    def test_a_deps_checkout_or_a_choice_is_left_alone(self):
+        self.assertNotIn("CANOA_OFFICE_JS", self.step_env({"CANOA_DEPS": "/d"}))
+        self.assertEqual(self.step_env({"CANOA_OFFICE_JS": "dir"})["CANOA_OFFICE_JS"], "dir")
+        self.assertNotIn("CANOA_OFFICE_JS", self.step_env({"CANOA_OFFICE_JS_DIR": "/o"}))
+
+    def test_children_print_utf8(self):
+        env = self.step_env({})
+        self.assertEqual((env["PYTHONUTF8"], env["PYTHONIOENCODING"]), ("1", "utf-8"))
+
+    def test_the_runner_prints_what_the_console_cannot_show(self):
+        import io
+        raw = io.BytesIO()
+        old = sys.stdout
+        wrapper = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        sys.stdout = wrapper
+        try:
+            runner.utf8_output()
+            print("Boh\u00edo \u2014 \u4e2d")
+            wrapper.flush()
+            wrapper.detach()
+        finally:
+            sys.stdout = old
+        self.assertEqual(raw.getvalue().decode("utf-8").strip(), "Boh\u00edo \u2014 \u4e2d")
+
+
 class Fake:
     """A process that ends at `end` (a clock time) and writes a line to the log at each time in `writes`."""
 
@@ -588,7 +623,7 @@ class Support(unittest.TestCase):
         self.assertTrue(runner.step_env(ctx("/w", []), step)["CANOA_WEB_DIST"].replace("\\", "/").endswith("crates/canoa-host/tests/site"))
         c = ctx("/w", [], environ={"CANOA_WEB_DIST": "/mine"})
         self.assertEqual(runner.step_env(c, step)["CANOA_WEB_DIST"], "/mine")
-        self.assertNotIn("CANOA_OFFICE_JS", runner.step_env(ctx("/w", []), step))
+        self.assertNotIn("CANOA_OFFICE_JS", runner.step_env(ctx("/w", [], environ={"CANOA_DEPS": "/d"}), step))
 
     def test_failing_lines_prefer_the_errors_and_fall_back_to_the_tail(self):
         self.assertEqual(runner.failing_lines("ok\nerror[E0308]: x\nok\ntest a ... FAILED\n"), ["error[E0308]: x", "test a ... FAILED"])
