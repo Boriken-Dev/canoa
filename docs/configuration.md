@@ -1416,6 +1416,28 @@ own, or one it names), a log whose latest lines the provider answers, or a page 
 Opening Logs and an extension's logs needs the key to hold `hosting`. A page's tab names its address and has a button that opens it in
 your browser; {{ name }} embeds no web view, and a page on a host that runs on another computer is not offered, since its loopback is not yours.
 
+### What extensions give the host
+
+An extension can give the host more than providers, and none of it is written in your {{ config_file }}:
+
+- **Settings below yours.** An extension's *defaults* are a layer under the installed, system and your own files: a value you write overrides it, and Settings says "default from EXTENSION" on the row. Taking your value out leaves the default showing.
+- **Settings above yours.** An extension's *enforced* values are a layer over your files, for an administrator or an extension that cannot work otherwise. Settings shows the row locked with the extension's name ("set by EXTENSION"), and a change to it, to a key under it or to a table above it is refused naming the extension. Removing the extension removes the setting. A value your file holds for the same key is shown as overridden. When two extensions fix one key, the one loaded later wins and the host logs both names.
+- **Values extensions share.** `[ext.ID]` is the table of the extension `ID`: what you write there is what the extension is asked with, what it shares is read by other extensions and providers (`host_reach.config("ext.ID.key")`), and your own value overrides its default.
+- **What decides which libraries load is yours alone.** An extension cannot set `[host.extensions]`, `[host.providers]`, `[host.disabled]` or the `library`, `source`, `source_settings` and `import_search` of an entry; the host leaves them out of what it gives and says so in its log. A contribution the host cannot read is left out whole and your files are read as they are.
+- **Variables for the programs the host starts.** An extension's variables (set, set if unset, put paths first, put paths last, remove) are below everything you write: a program that names a variable itself keeps it, an agent session's `[profile.env]` and the profile's other layers stand above them, and the profile report says "extension NAME" for one that came from an extension. `[host.env.NAME]` is yours for the programs the host starts (not agent sessions, which have `[profile.env]`): one of `value = "text"`, `from_env = "NAME"`, `from_file = "path"`, `remove = true`, or `prepend = "paths"` and `append = "paths"` (separated by `;` on Windows and `:` elsewhere; a path already in the list is not added twice). A program started with a clean environment gets none of it.
+- **Host services.** An extension can offer a provider of any kind to every other extension under a name, made once when the host first needs it. When two extensions declare one name, the first loaded is used and the host logs both; `[host.service_providers]` with `NAME = "PROVIDER_ID"` chooses the other.
+
+```toml
+[ext.proxy]
+mode = "direct"            # what the extension is asked with
+
+[host.env.NODE_OPTIONS]
+append = "--no-warnings"
+
+[host.service_providers]
+mail_directory = "work_directory"
+```
+
 ### Telemetry
 
 {{ name }} can send traces, metrics and events about itself and its sessions to a place you name, and it does nothing of the kind until you ask:

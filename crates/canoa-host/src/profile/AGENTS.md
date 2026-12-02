@@ -38,8 +38,8 @@ pub const MAX_ENV_NAME: usize = 128;
 pub const MAX_SECRET_FILE: u64 = 1024 * 1024;
 pub fn full_commit_id(reference: &str) -> bool   // 40 or 64 lower-case hex digits
 
-#[non_exhaustive] pub enum LayerKind { BuiltIn, Overlay, User, Project, Agent, Session }   // Copy, Ord: lowest first
-pub const fn LayerKind::as_str(self) -> &'static str      // "built-in", "overlay", "user", "project", "agent", "session"
+#[non_exhaustive] pub enum LayerKind { Extension, BuiltIn, Overlay, User, Project, Agent, Session }   // Copy, Ord: lowest first
+pub const fn LayerKind::as_str(self) -> &'static str      // "extension", "built-in", "overlay", "user", "project", "agent", "session"
 pub const fn LayerKind::is_confined(self) -> bool         // Overlay and Project
 pub struct LayerId { pub kind: LayerKind, pub name: String }   // Display: "user", "overlay:team", "agent:Claude"
 pub fn LayerId::new(kind: LayerKind, name: impl Into<String>) -> LayerId
