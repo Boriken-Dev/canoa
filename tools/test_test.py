@@ -28,10 +28,12 @@ def opts(**kw):
     return argparse.Namespace(**base)
 
 
-def ctx(root, files, which=lambda p: "/bin/" + p, environ=None, windows=False, toolchains=("1.89", "1.100")):
+def ctx(root, files, which=lambda p: "/bin/" + p, environ=None, windows=False, toolchains=("1.89", "1.100"),
+        guatiao_python=lambda root, environ: ("/g/src", "a stand-in"), can_import=lambda module: True):
     packages = runner.workspace_packages(META, "/w")
     return runner.Context(root, files, packages, SLOW, which=which, environ=environ or {}, windows=windows,
-                          versions=runner.package_versions(META), has_toolchain=lambda v: v in toolchains)
+                          versions=runner.package_versions(META), has_toolchain=lambda v: v in toolchains,
+                          guatiao_python=guatiao_python, can_import=can_import)
 
 
 def plan(root, files, **kw):
@@ -264,6 +266,147 @@ class Parts(unittest.TestCase):
         self.assertEqual({s.group for s in steps}, {"docs", "py"})
         steps, _ = plan(self.root, files, only=["py"])
         self.assertEqual({s.group for s in steps}, {"py"})
+
+
+class Environment(unittest.TestCase):
+    """What a step is given so that it does not depend on the machine: Guatiao's Python package, mkdocs and the SDK's dart."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / "tools").mkdir()
+
+    def kinds(self, **kw):
+        c = ctx(self.root, ["bindings/python/canoa-sdk/tools/write_kinds.py"], **kw)
+        steps, why = runner.make_plan(c, opts(only=["py"]), self.root / "logs")
+        return next(s for s in steps if s.name == "py_sdk_kinds"), why
+
+    def test_the_kinds_check_finds_guatiaos_python_package_and_the_plan_says_where_from(self):
+        step, why = self.kinds(environ={"PYTHONPATH": "/more"})
+        self.assertEqual(step.env["PYTHONPATH"], "/g/src" + runner.os.pathsep + "/more")
+        self.assertIsNone(step.skip)
+        self.assertTrue(any("from a stand-in" in w for w in why), why)
+
+    def test_the_kinds_check_without_the_package_is_a_skip_that_fails_only_when_asked_for(self):
+        step, why = self.kinds(guatiao_python=lambda root, environ: (None, "guatiao 9c3c1d53 is in no cargo checkout"))
+        self.assertIn("no cargo checkout", step.skip)
+        self.assertEqual(runner.outcome(step, None), "skip")
+        self.assertEqual(runner.outcome(step, ["py"]), "fail")
+        self.assertTrue(any("nowhere" in w for w in why))
+
+    def write_manifest(self, rev="9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"):
+        (self.root / "Cargo.toml").write_text(
+            '[workspace.dependencies]\nguatiao-serde = { git = "https://x/guatiao", rev = "0000000000", default-features = false }\n'
+            'guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "%s", features = ["load"] }\n' % rev, encoding="utf-8")
+
+    def test_the_pinned_revision_is_the_one_of_the_guatiao_line(self):
+        self.write_manifest()
+        self.assertEqual(runner.pinned_guatiao_rev(self.root), "9c3c1d53b5b4ce96c78367e87783c51ae255fd8f")
+
+    def test_guatiao_python_src_wins_and_is_checked(self):
+        self.write_manifest()
+        src = self.root / "g"
+        (src / "guatiao").mkdir(parents=True)
+        found, how = runner.real_guatiao_python(self.root, {"GUATIAO_PYTHON_SRC": str(src)})
+        self.assertEqual(found, str(src))
+        self.assertIn("GUATIAO_PYTHON_SRC", how)
+        found, how = runner.real_guatiao_python(self.root, {"GUATIAO_PYTHON_SRC": str(self.root / "nope")})
+        self.assertIsNone(found)
+        self.assertIn("has no guatiao/ package", how)
+
+    def test_the_pinned_revision_is_read_from_cargos_checkout(self):
+        self.write_manifest()
+        home = self.root / "cargo"
+        package = home / "git" / "checkouts" / "guatiao-abc" / "9c3c1d5" / runner.GUATIAO_SRC / "guatiao"
+        package.mkdir(parents=True)
+        found, how = runner.real_guatiao_python(self.root, {"CARGO_HOME": str(home)})
+        self.assertEqual(Path(found), package.parent)
+        self.assertIn("9c3c1d53", how)
+
+    def test_the_pinned_revision_is_archived_from_cargos_database(self):
+        import shutil
+        import subprocess
+        if shutil.which("git") is None:
+            self.skipTest("git not found")
+        work = self.root / "work"
+        (work / runner.GUATIAO_SRC / "guatiao").mkdir(parents=True)
+        (work / runner.GUATIAO_SRC / "guatiao" / "__init__.py").write_text("", encoding="utf-8")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(work)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+        rev = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        self.write_manifest(rev)
+        home = self.root / "cargo"
+        (home / "git" / "db").mkdir(parents=True)
+        subprocess.run(["git", "clone", "-q", "--bare", str(work), str(home / "git" / "db" / "guatiao-abc")], check=True)
+        environ = {"CARGO_HOME": str(home), "CARGO_TARGET_DIR": str(self.root / "target")}
+        found, how = runner.real_guatiao_python(self.root, environ)
+        self.assertTrue((Path(found) / "guatiao" / "__init__.py").is_file(), (found, how))
+        self.assertIn("git archive", how)
+        again, how = runner.real_guatiao_python(self.root, environ)
+        self.assertEqual(again, found)
+        self.assertIn("kept in", how)
+
+    def test_no_pin_and_no_variable_says_what_to_set(self):
+        found, how = runner.real_guatiao_python(self.root, {})
+        self.assertIsNone(found)
+        self.assertIn("GUATIAO_PYTHON_SRC", how)
+
+    def docs(self, only=None, **kw):
+        c = ctx(self.root, ["docs/index.md"], **kw)
+        steps, _ = runner.make_plan(c, opts(only=only), self.root / "logs")
+        return steps
+
+    def test_docs_without_an_importable_mkdocs_skip_with_how_to_install_it_unless_asked_for(self):
+        steps = self.docs(can_import=lambda module: False)
+        self.assertEqual(names(steps), ["mkdocs", "docs_brand"])
+        for step in steps:
+            self.assertIn("pip install mkdocs-material", step.skip)
+            self.assertIn("cannot be imported", step.skip)
+            self.assertEqual(runner.outcome(step, None), "skip")
+            self.assertEqual(runner.outcome(step, ["docs"]), "fail")
+        self.assertTrue(all(s.skip is None for s in self.docs()))
+
+    def test_a_missing_mkdocs_program_is_the_same_skip(self):
+        steps = self.docs(which=lambda p: None)
+        self.assertTrue(all("mkdocs not found" in s.skip for s in steps))
+
+    def flutter_sdk(self, dart=True):
+        sdk = self.root / "sdk"
+        (sdk / "bin").mkdir(parents=True)
+        (sdk / "bin" / "flutter").write_text("", encoding="utf-8")
+        if dart:
+            (sdk / "bin" / "cache" / "dart-sdk" / "bin").mkdir(parents=True)
+            (sdk / "bin" / "cache" / "dart-sdk" / "bin" / "dart").write_text("", encoding="utf-8")
+        app_tree(self.root)
+        return sdk
+
+    def flutter_tests(self, environ, which=lambda p: None):
+        c = ctx(self.root, ["app/lib/a.dart"], which=which, environ=environ)
+        steps, _ = runner.make_plan(c, opts(only=["flutter"]), self.root / "logs")
+        return [s for s in steps if s.name.startswith("flutter_test_")]
+
+    def test_flutter_tests_use_the_sdks_own_dart_when_none_is_named(self):
+        sdk = self.flutter_sdk()
+        tests = self.flutter_tests({"FLUTTER_ROOT": str(sdk)})
+        self.assertTrue(tests)
+        for step in tests:
+            self.assertEqual(Path(step.env["CANOA_TEST_DART"]), sdk / "bin" / "cache" / "dart-sdk" / "bin" / "dart")
+
+    def test_the_dart_is_found_from_flutter_on_the_path_too(self):
+        sdk = self.flutter_sdk()
+        tests = self.flutter_tests({}, which=lambda p: str(sdk / "bin" / "flutter"))
+        self.assertTrue(tests[0].env["CANOA_TEST_DART"].endswith("dart"))
+
+    def test_a_dart_the_person_named_is_left_alone_and_an_sdk_without_one_names_none(self):
+        sdk = self.flutter_sdk()
+        tests = self.flutter_tests({"FLUTTER_ROOT": str(sdk), "CANOA_TEST_DART": "/mine/dart"})
+        self.assertNotIn("CANOA_TEST_DART", tests[0].env)
+        (sdk / "bin" / "cache" / "dart-sdk" / "bin" / "dart").unlink()
+        tests = self.flutter_tests({"FLUTTER_ROOT": str(sdk)})
+        self.assertNotIn("CANOA_TEST_DART", tests[0].env)
 
 
 class Fake:

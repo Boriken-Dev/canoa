@@ -16,6 +16,11 @@ untracked files) and runs:
   py       the Python SDK's `write_kinds.py --check` and the unit tests of the Python tools that changed;
   docs     `mkdocs build --strict` and the docs tests, when docs/, mkdocs.yml or the brand changed.
 
+The Python SDK's check imports Guatiao's Python package: it is read from GUATIAO_PYTHON_SRC (the folder holding `guatiao/`,
+`bindings/python/guatiao/src` of a checkout) when set, else from the revision Cargo.toml pins (cargo's own checkout of it, or a
+`git archive` of it from cargo's database, extracted under target/guatiao-python/); the plan says which. The docs steps are
+skipped, with a line, when `mkdocs` cannot be imported, unless `--only docs` was given: then they fail.
+
 `--all` runs every package and test. The slow and timing-bound tests of tools/slow_tests.txt are skipped unless `--slow`.
 `--list` prints the plan and why each package or file is in it, and runs nothing. Each step's whole output is kept
 under target/test-logs/<time>/ and only its failing lines are printed. A step that prints nothing for `--hang-minutes` (default 20,
@@ -23,19 +28,22 @@ under target/test-logs/<time>/ and only its failing lines are printed. A step th
 A step whose program is missing (Flutter, Node, mkdocs, cargo) is skipped with a line saying so, unless its group was
 named with `--only`, where it fails.
 
-Environment: CANOA_WEB_DIST is set to crates/canoa-host/tests/site when unset; CANOA_DEPS, FLUTTER_ROOT and
-CARGO_TARGET_DIR are honoured. Standard library only, Python 3.9 or newer.
+Environment: CANOA_WEB_DIST is set to crates/canoa-host/tests/site when unset, and CANOA_TEST_DART to the Flutter SDK's own
+dart (bin/cache/dart-sdk/bin/dart) for the Flutter tests when unset, so they never take another `dart` from PATH; CANOA_DEPS,
+FLUTTER_ROOT, GUATIAO_PYTHON_SRC and CARGO_TARGET_DIR are honoured. Standard library only, Python 3.9 or newer.
 """
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -92,6 +100,72 @@ def parse_slow(text):
         else:
             slow.rust.append(entry)
     return slow
+
+
+# --- Guatiao's Python package ------------------------------------------------------------------------------------------
+
+GUATIAO_REV = re.compile(r'^guatiao\s*=\s*\{[^}]*\brev\s*=\s*"([0-9a-f]{7,40})"', re.M)
+GUATIAO_SRC = "bindings/python/guatiao/src"
+
+
+def pinned_guatiao_rev(root):
+    """The revision of Guatiao that the root Cargo.toml pins, or None."""
+    manifest = Path(root) / "Cargo.toml"
+    found = GUATIAO_REV.search(manifest.read_text(encoding="utf-8")) if manifest.exists() else None
+    return found.group(1) if found else None
+
+
+def cargo_home(environ):
+    return Path(environ.get("CARGO_HOME") or Path.home() / ".cargo")
+
+
+def real_guatiao_python(root, environ):
+    """(the folder to put on PYTHONPATH, how it was found), or (None, why not). `GUATIAO_PYTHON_SRC` wins; else the pinned revision
+    from cargo's checkout of it, or a `git archive` of it from cargo's database, kept under target/guatiao-python/<rev>."""
+    named = environ.get("GUATIAO_PYTHON_SRC")
+    if named:
+        if (Path(named) / "guatiao").is_dir():
+            return named, "GUATIAO_PYTHON_SRC=%s" % named
+        return None, "GUATIAO_PYTHON_SRC is set to %s, which has no guatiao/ package" % named
+    rev = pinned_guatiao_rev(root)
+    if not rev:
+        return None, "Cargo.toml pins no guatiao revision (set GUATIAO_PYTHON_SRC to <guatiao>/%s)" % GUATIAO_SRC
+    git = cargo_home(environ) / "git"
+    for checkout in sorted((git / "checkouts").glob("guatiao-*/%s" % rev[:7])):
+        if (checkout / GUATIAO_SRC / "guatiao").is_dir():
+            return str(checkout / GUATIAO_SRC), "the pinned guatiao %s, cargo's checkout" % rev[:8]
+    kept = Path(environ.get("CARGO_TARGET_DIR") or Path(root) / "target") / "guatiao-python" / rev
+    if (kept / "guatiao").is_dir():
+        return str(kept), "the pinned guatiao %s, a git archive kept in %s" % (rev[:8], kept)
+    for db in sorted((git / "db").glob("guatiao-*")):
+        if archive_into(db, rev, kept):
+            return str(kept), "the pinned guatiao %s, a git archive from %s" % (rev[:8], db)
+    return None, ("guatiao %s is in no cargo checkout or database here: build once so cargo fetches it, or set "
+                  "GUATIAO_PYTHON_SRC to <guatiao>/%s" % (rev[:8], GUATIAO_SRC))
+
+
+def archive_into(db, rev, kept):
+    """Extracts bindings/python/guatiao/src of `rev` from the bare repository `db` into `kept`; whether it is there after."""
+    done = subprocess.run(["git", "--git-dir", str(db), "archive", "--format=tar", "%s:%s" % (rev, GUATIAO_SRC)],
+                          capture_output=True)
+    if done.returncode != 0:
+        return False
+    kept.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tar:
+        for member in tar.getmembers():
+            target = (kept / member.name).resolve()
+            if member.isfile() and kept.resolve() in target.parents:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(tar.extractfile(member).read())
+    return (kept / "guatiao").is_dir()
+
+
+def real_can_import(module):
+    """Whether this Python can import `module`."""
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
 
 
 # --- What changed ---------------------------------------------------------------------------------------------------
@@ -269,7 +343,9 @@ class Context:
     """What planning reads: the tree, the changed files (None means everything) and what is installed."""
 
     def __init__(self, root, files, packages, slow, which=shutil.which, environ=None, windows=WINDOWS,
-                 versions=None, has_toolchain=real_toolchain):
+                 versions=None, has_toolchain=real_toolchain, guatiao_python=real_guatiao_python, can_import=real_can_import):
+        self.guatiao_python = guatiao_python
+        self.can_import = can_import
         self.versions = dict(versions or {})
         self.has_toolchain = has_toolchain
         self.root = Path(root)
@@ -297,6 +373,13 @@ def flutter_program(ctx):
         return None, "FLUTTER_ROOT is set to %s, which has no bin/flutter" % root
     found = ctx.which("flutter")
     return (found, None) if found else (None, "Flutter not found (set FLUTTER_ROOT or put flutter on PATH)")
+
+
+def flutter_dart(ctx, program):
+    """The `dart` inside the Flutter SDK that `program` (its bin/flutter) belongs to, or None when it is not there."""
+    root = Path(ctx.environ["FLUTTER_ROOT"]) if ctx.environ.get("FLUTTER_ROOT") else Path(program).resolve().parent.parent
+    dart = root / "bin" / "cache" / "dart-sdk" / "bin" / ("dart.exe" if ctx.windows else "dart")
+    return str(dart) if dart.exists() else None
 
 
 def target_dir(ctx):
@@ -379,11 +462,15 @@ def plan_flutter(ctx, opts, why, rust_has_examples):
         if dropped:
             why.append("flutter: slow test files left out (use --slow): %s" % ", ".join(sorted(Path(t).name for t in dropped)))
     prog = flutter or "flutter"
+    dart = flutter_dart(ctx, prog)
     steps = []
     if not (app / ".dart_tool" / "package_config.json").exists():
         steps.append(Step("flutter_pub", [prog, "pub", "get", "--enforce-lockfile"], app, "flutter", skip=skip))
     steps.append(Step("flutter_analyze", [prog, "analyze", "--no-pub"], app, "flutter", skip=skip))
     env = {}
+    if dart and not ctx.environ.get("CANOA_TEST_DART"):
+        env["CANOA_TEST_DART"] = dart
+        why.append("flutter: CANOA_TEST_DART is the SDK's own dart, %s" % dart)
     if any("host" in Path(t).name for t in tests):
         exe = target_dir(ctx) / "debug" / ("canoa.exe" if ctx.windows else "canoa")
         env["CANOA_TEST_HOST"] = str(exe)
@@ -456,8 +543,13 @@ def python_tests(ctx, why):
 def plan_py(ctx, why):
     steps = []
     if ctx.files is None or ctx.under("bindings/python/") or any(KINDS_JSON.match(f) for f in ctx.files):
-        why.append("py: the Python SDK's kinds check")
-        steps.append(Step("py_sdk_kinds", [sys.executable, "tools/write_kinds.py", "--check"], ctx.root / "bindings/python/canoa-sdk", "py"))
+        src, how = ctx.guatiao_python(ctx.root, ctx.environ)
+        why.append("py: the Python SDK's kinds check, with Guatiao's Python package from %s" % (how if src else "nowhere: " + how))
+        env = {}
+        if src:
+            env["PYTHONPATH"] = os.pathsep.join([src] + ([ctx.environ["PYTHONPATH"]] if ctx.environ.get("PYTHONPATH") else []))
+        steps.append(Step("py_sdk_kinds", [sys.executable, "tools/write_kinds.py", "--check"], ctx.root / "bindings/python/canoa-sdk",
+                          "py", env=env, skip=None if src else "Guatiao's Python package not found: " + how))
     for folder, module in python_tests(ctx, why):
         if module == "test_docs_brand":
             continue  # a docs test: it needs mkdocs
@@ -472,7 +564,10 @@ def plan_docs(ctx, opts, why, logdir):
         why.append("docs: docs/, mkdocs.yml and the brand did not change")
         return []
     why.append("docs: mkdocs build --strict and tools/test_docs_brand.py")
-    skip = missing(ctx, "mkdocs", "pip install mkdocs and its plugins")
+    install = "pip install mkdocs-material==9.6.22, which .github/workflows/docs.yml installs"
+    skip = missing(ctx, "mkdocs", install)
+    if not skip and not ctx.can_import("mkdocs"):
+        skip = "mkdocs cannot be imported by %s (%s)" % (sys.executable, install)
     # The brand test imports mkdocs, which lives in the Python that installed the mkdocs on PATH.
     return [Step("mkdocs", ["mkdocs", "build", "--strict", "-d", logdir / "site"], ctx.root, "docs", skip=skip),
             Step("docs_brand", [sys.executable, "-m", "unittest", "test_docs_brand"], ctx.root / "tools", "docs", skip=skip)]
