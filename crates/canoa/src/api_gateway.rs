@@ -22,8 +22,10 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder};
-use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue, Value as GValue};
+use coqui_acp_api::guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder, SchemaRef};
+use coqui_acp_api::guatiao::{
+    FromValue, Map as GMap, Provider, Schema, ToValue, TryAsMut, Value as GValue,
+};
 use coqui_acp_api::standard::{ANTHROPIC_API, OPENAI_API, is_standard, well_known};
 use coqui_acp_api::{
     AccountKeeper, AccountKindInfo, AccountModelsQuery, AccountOffer, AccountProvider,
@@ -175,8 +177,19 @@ pub fn value(json: &Value) -> coqui_acp_api::guatiao::Value {
 /// Never: the schema is one field.
 #[must_use]
 pub fn key_form(title: &str, what: &str) -> LoginForm {
-    let field = FieldBuilder::new(CREDENTIAL, KindBuilder::string())
-        .title("Key")
+    secret_form(title, CREDENTIAL, "Key", what)
+}
+
+/// The form a sign-in asks the person to fill for one secret: a field named `name`, titled `label` and described by `what`, which
+/// the answer holds sealed in [`LoginAnswer::secrets`] under `name`.
+///
+/// # Panics
+///
+/// Never: the schema is one field.
+#[must_use]
+pub fn secret_form(title: &str, name: &str, label: &str, what: &str) -> LoginForm {
+    let field = FieldBuilder::new(name, KindBuilder::string())
+        .title(label)
         .description(what)
         .sensitive()
         .required();
@@ -580,12 +593,37 @@ impl Settings {
     }
 }
 
-/// `schema` with the property `property` marked by the annotation `note`, which a host reads.
-fn annotated(schema: &GValue, property: &str, note: &str) -> GValue {
-    let mut json =
-        serde_json::to_value(guatiao_serde::Serializable::from(schema)).expect("a schema is JSON");
-    json["properties"][property][note] = Value::Bool(true);
-    guatiao_serde::from_serde(json).expect("JSON is a value")
+/// `schema` with the property `property` marked by the annotation `note`, which a host reads back with
+/// [`marked_property`]. The derive has no attribute for an annotation of its own, so the mark is set on the schema the derive wrote,
+/// as a member of the property's own table.
+///
+/// # Errors
+///
+/// `property` is not a property of `schema`.
+pub fn mark(mut schema: GValue, property: &str, note: &str) -> Result<GValue, Error> {
+    let slot = TryAsMut::<GMap>::try_as_mut(&mut schema)
+        .and_then(|root| root.get_mut("properties"))
+        .and_then(|properties| TryAsMut::<GMap>::try_as_mut(properties))
+        .and_then(|properties| properties.get_mut(property))
+        .and_then(|field| TryAsMut::<GMap>::try_as_mut(field))
+        .ok_or_else(|| Error::Shape(format!("the schema has no property {property}")))?;
+    slot.try_set(note, GValue::from(true))
+        .map_err(|error| Error::Shape(error.to_string()))?;
+    Ok(schema)
+}
+
+/// The name of the property of `schema` that carries the annotation `note`, when one does.
+#[must_use]
+pub fn marked_property(schema: &GValue, note: &str) -> Option<String> {
+    SchemaRef::new(schema)?
+        .fields()
+        .find(|field| {
+            field
+                .extra(note)
+                .and_then(|mark| bool::from_value(mark).ok())
+                == Some(true)
+        })
+        .map(|field| field.key().to_owned())
 }
 
 /// The schema of the account's settings, and of its key: the standards property is marked `"x-provides": true`, the table of
@@ -597,8 +635,8 @@ fn annotated(schema: &GValue, property: &str, note: &str) -> GValue {
 #[must_use]
 pub fn settings_schema() -> GValue {
     let schema = Form::schema().expect("a derived schema builds");
-    let schema = annotated(&schema, STANDARDS, PROVIDES_NOTE);
-    annotated(&schema, BY_STANDARD, BY_STANDARD_NOTE)
+    let schema = mark(schema, STANDARDS, PROVIDES_NOTE).expect("the settings have the standards");
+    mark(schema, BY_STANDARD, BY_STANDARD_NOTE).expect("the settings have the table of standards")
 }
 
 /// What the sign-in asks before it runs: the address and the standards, as text.

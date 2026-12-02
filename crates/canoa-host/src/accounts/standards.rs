@@ -29,21 +29,15 @@ use crate::config::Settings;
 use crate::provider::map_of;
 
 /// The annotation of a property of a kind's settings schema that makes the property the account's standards.
-pub(crate) const PROVIDES: &str = "x-provides";
+pub(crate) const PROVIDES: &str = canoa::api_gateway::PROVIDES_NOTE;
 
 /// The annotation of a property that holds, for each standard the account provides, the address and the credential key a program
 /// that applies the account as that standard is given.
-pub(crate) const BY_STANDARD: &str = "x-by-standard";
+pub(crate) const BY_STANDARD: &str = canoa::api_gateway::BY_STANDARD_NOTE;
 
 /// The name of the property of `info`'s settings that carries the annotation `note`.
 fn annotated(info: &AccountKindInfo, note: &str) -> Option<String> {
-    let schema = guatiao_serde::adapt::from_value::<serde_json::Value>(&info.settings).ok()?;
-    schema
-        .get("properties")?
-        .as_object()?
-        .iter()
-        .find(|(_, field)| field.get(note).and_then(serde_json::Value::as_bool) == Some(true))
-        .map(|(name, _)| name.clone())
+    canoa::api_gateway::marked_property(&info.settings, note)
 }
 
 /// The property of `info`'s settings whose value picks the standards, and what each value picks.

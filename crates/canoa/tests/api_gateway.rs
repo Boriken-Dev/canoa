@@ -654,3 +654,56 @@ fn an_account_provides_the_standards_it_names_and_refuses_another_kind() {
     let bad_id = provides(coqui_acp_api::AccountRef::new("", ACCOUNT_KIND)).expect_err("no id");
     assert_eq!(bad_id.status, Status::GUATIAO_ERR_BAD_VALUE);
 }
+
+#[test]
+fn the_annotations_of_the_settings_schema_are_read_back_by_the_property_they_mark() {
+    let schema = api_gateway::settings_schema();
+    assert_eq!(
+        api_gateway::marked_property(&schema, api_gateway::PROVIDES_NOTE).as_deref(),
+        Some("standards")
+    );
+    assert_eq!(
+        api_gateway::marked_property(&schema, api_gateway::BY_STANDARD_NOTE).as_deref(),
+        Some("by_standard")
+    );
+    assert_eq!(api_gateway::marked_property(&schema, "x-other"), None);
+    let plain = <Settings as coqui_acp_api::guatiao::Schema>::schema().expect("a derived schema");
+    assert_eq!(
+        api_gateway::marked_property(&plain, api_gateway::PROVIDES_NOTE),
+        None,
+        "the derive alone marks nothing"
+    );
+}
+
+#[test]
+fn marking_a_property_the_schema_lacks_is_refused() {
+    let plain = <Settings as coqui_acp_api::guatiao::Schema>::schema().expect("a derived schema");
+    let refused = api_gateway::mark(plain.clone(), "no_such", "x-provides").expect_err("refused");
+    assert!(refused.to_string().contains("no_such"), "{refused}");
+    let marked = api_gateway::mark(plain, "base_url", "x-note").expect("marked");
+    assert_eq!(
+        api_gateway::marked_property(&marked, "x-note").as_deref(),
+        Some("base_url")
+    );
+}
+
+#[test]
+fn a_secret_form_is_one_required_secret_field_under_the_name_given() {
+    use coqui_acp_api::guatiao::schema::SchemaRef;
+    let form = api_gateway::secret_form("Sign in", "code", "Code", "the code shown");
+    let schema = SchemaRef::new(&form.schema).expect("a schema");
+    let fields: Vec<_> = schema.fields().collect();
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].key(), "code");
+    assert!(fields[0].is_sensitive() && fields[0].is_required());
+    assert_eq!(fields[0].description(), "the code shown");
+    // The key form is the same form under the credential's name.
+    let key = api_gateway::key_form("Sign in", "your key");
+    let key = SchemaRef::new(&key.schema).expect("a schema");
+    assert_eq!(
+        key.fields()
+            .map(|field| field.key().to_owned())
+            .collect::<Vec<_>>(),
+        [CREDENTIAL]
+    );
+}
