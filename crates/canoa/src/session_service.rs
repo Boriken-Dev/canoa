@@ -92,11 +92,9 @@ impl ToolInfo {
         name: impl Into<String>,
         description: impl Into<String>,
     ) -> Result<Self, String> {
-        Ok(Self::new(
-            name,
-            description,
-            crate::typed::schema_json::<A>()?,
-        ))
+        let tool = coqui_acp_api::mcp::ToolInfo::taking::<A>(name, description)?;
+        let schema = serde_json::to_string(&tool.input_schema).map_err(|why| why.to_string())?;
+        Ok(Self::new(tool.name, tool.description, schema))
     }
 }
 

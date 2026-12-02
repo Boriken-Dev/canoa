@@ -6,7 +6,7 @@
 
 use alloc::string::{String, ToString};
 
-use guatiao::{FromValue, Schema, ToValue};
+use guatiao::{FromValue, ToValue};
 
 /// Reads `text`, the text of a JSON value, as a `T`.
 ///
@@ -41,17 +41,6 @@ pub fn from_object<T: FromValue>(text: &str) -> Result<T, String> {
 pub fn to_json<T: ToValue>(value: &T) -> Result<String, String> {
     let value = value.to_value().map_err(|why| why.to_string())?;
     serde_json::to_string(&guatiao_serde::Serializable::from(&value)).map_err(|why| why.to_string())
-}
-
-/// The JSON Schema of `T`, as JSON text: what a tool's `input_schema` and an API's body description hold.
-///
-/// # Errors
-///
-/// When `T`'s schema cannot be written.
-pub fn schema_json<T: Schema>() -> Result<String, String> {
-    let schema = T::schema().map_err(|why| why.to_string())?;
-    serde_json::to_string(&guatiao_serde::Serializable::from(&schema))
-        .map_err(|why| why.to_string())
 }
 
 #[cfg(test)]
@@ -114,13 +103,5 @@ mod tests {
             from_object::<Vec<String>>("[]").unwrap(),
             Vec::<String>::new()
         );
-    }
-
-    #[test]
-    fn a_schema_is_a_json_schema_of_an_object() {
-        let schema: serde_json::Value =
-            serde_json::from_str(&schema_json::<Sample>().unwrap()).unwrap();
-        assert_eq!(schema["type"], "object");
-        assert!(schema["properties"]["name"].is_object());
     }
 }
