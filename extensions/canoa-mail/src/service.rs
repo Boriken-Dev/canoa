@@ -6,21 +6,24 @@
     reason = "files and locks are std's"
 )]
 
+use canoa::jsonrpc::ToolResult;
 use canoa::reach::HostReach;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use crate::mail_backend::MailError;
+use crate::mail_backend::{BackendInfo, MailError};
 use canoa::session_service::{
     Context, ControlCall, ControlReply, Outcome, Refusal, Resume, ServiceHost, ServiceInfo,
     SessionService, SkillFile, ToolCall,
 };
 use canoa::settings_section::{Collection, SectionInfo, SettingsSection};
 use coqui_acp_api::guatiao::library::ProviderError;
-use coqui_acp_api::guatiao::{Map as GuatiaoMap, Provider, Value as GuatiaoValue};
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use coqui_acp_api::guatiao::{
+    FromValue, Map as GuatiaoMap, Provider, ToValue, Value as GuatiaoValue,
+};
+use guatiao_serde::Serde;
+use serde_json::{Map, Value};
 
-use crate::accounts::{self, Failed, NewAccount};
+use crate::accounts::{self, Failed, NewAccount, Row};
 use crate::config::{MailConfig, SERVICE};
 use crate::mailboxes::{BackendCatalog, Mailboxes, Opened, open_account};
 use crate::tools::{self, MailTools, SERVER_NAME, SKILL_NAME};
@@ -66,7 +69,7 @@ impl SessionService for MailService {
     fn describe(&self) -> Result<ServiceInfo, ProviderError> {
         let mut info = ServiceInfo::new(SERVICE, "Mail");
         info.server = Some(SERVER_NAME.to_owned());
-        info.tools = MailTools::infos();
+        info.tools = MailTools::infos().map_err(|why| ProviderError::from(MailError::Bad(why)))?;
         info.skill = Some(SKILL_NAME.to_owned());
         info.skill_files = tools::skill_files()
             .into_iter()
@@ -88,9 +91,8 @@ impl SessionService for MailService {
         call: ToolCall,
         _reach: &dyn HostReach,
     ) -> Result<Outcome, ProviderError> {
-        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         Ok(match self.boxes(&context) {
-            Ok(boxes) => MailTools::new(boxes).call(&call.tool, &args),
+            Ok(boxes) => MailTools::new(boxes).call(&call),
             Err(why) => failed_call(&why),
         })
     }
@@ -113,36 +115,23 @@ impl SessionService for MailService {
         call: ControlCall,
         _reach: &dyn HostReach,
     ) -> Result<ControlReply, ProviderError> {
-        let params: Value = if call.params.trim().is_empty() {
-            Value::Null
-        } else {
-            match serde_json::from_str(&call.params) {
-                Ok(params) => params,
-                Err(_) => {
-                    return Ok(ControlReply::refused(
-                        Refusal::BadParams,
-                        "the parameters are not JSON",
-                    ));
-                }
-            }
-        };
         let host = host_of(&context)?;
-        Ok(match self.run(&host, &context, &call.method, &params) {
-            Ok(result) => ControlReply::ok(result.to_string()),
-            Err((why, message)) => ControlReply::refused(why, message),
+        Ok(match self.run(&host, &context, &call) {
+            Ok(reply) | Err(reply) => reply,
         })
     }
 }
 
-type Refused = (Refusal, String);
+/// A control method's refusal, as the reply that says it.
+type Refused = ControlReply;
 
 fn failed_call(why: &str) -> Outcome {
     let text = tools::clean(why, 600, false);
-    Outcome::done(json!({"content": [{"type": "text", "text": text}], "isError": true}).to_string())
+    Outcome::done(ToolResult::text(text, true).to_text())
 }
 
 fn refusal(failed: &Failed) -> Refused {
-    (
+    ControlReply::refused(
         if failed.usage {
             Refusal::BadParams
         } else {
@@ -152,74 +141,151 @@ fn refusal(failed: &Failed) -> Refused {
     )
 }
 
-fn text<'a>(params: &'a Value, name: &str) -> Result<&'a str, Refused> {
-    params
-        .get(name)
-        .and_then(Value::as_str)
-        .map(str::trim)
+fn bad(why: impl Into<String>) -> Refused {
+    ControlReply::refused(Refusal::BadParams, why)
+}
+
+fn refused(why: impl Into<String>) -> Refused {
+    ControlReply::refused(Refusal::Refused, why)
+}
+
+/// A parameter that names an account: text that is not blank, trimmed.
+fn named(value: Option<String>) -> Result<String, Refused> {
+    value
+        .map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty())
-        .ok_or_else(|| (Refusal::BadParams, format!("{name} is a string")))
+        .ok_or_else(|| bad("name is a string"))
+}
+
+/// What `mail/accounts` takes: nothing.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct NoParams {}
+
+/// What `mail/test` and `mail/remove` take.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct NameParams {
+    name: Option<String>,
+}
+
+/// What `mail/allow_send` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct AllowParams {
+    name: Option<String>,
+    allow: Option<bool>,
+}
+
+/// What `mail/add` takes: the account's members, and its backend's settings given under `settings` or beside them.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct AddParams {
+    name: Option<String>,
+    backend: Option<String>,
+    id: Option<String>,
+    password_env: Option<String>,
+    timeout_secs: Option<u64>,
+    settings: Option<Serde<Map<String, Value>>>,
+    /// Every member of the call: those that are not the account's own are settings of its backend.
+    #[map(flatten)]
+    beside: Serde<Map<String, Value>>,
+}
+
+/// The members of `mail/add`'s call that are the account's own, and so are not settings of its backend.
+const ACCOUNT_MEMBERS: [&str; 6] = [
+    "name",
+    "backend",
+    "id",
+    "password_env",
+    "timeout_secs",
+    "settings",
+];
+
+/// What `mail/accounts` answers.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct AccountsReply {
+    accounts: Vec<Row>,
+    backends: Vec<BackendInfo>,
+    tools: bool,
+}
+
+/// What `mail/add` answers.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct AddReply {
+    account: Option<Row>,
+}
+
+/// What `mail/test` answers: the sign-in worked and the mailbox has folders, or it did not and why.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct TestReply {
+    ok: bool,
+    folders: Option<u64>,
+    message: Option<String>,
+    problem: Option<String>,
+}
+
+/// What `mail/allow_send` answers.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct AllowReply {
+    allowed: bool,
+    ok: bool,
+    problem: Option<String>,
+}
+
+/// What `mail/remove` answers.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct RemoveReply {
+    removed: bool,
+}
+
+fn not_called(name: &str) -> Refused {
+    ControlReply::refused(
+        Refusal::NotFound,
+        format!("no mail account is called {name}"),
+    )
 }
 
 impl MailService {
-    /// Answers one of the four methods: `accounts`, `add`, `test`, `remove`.
+    /// Answers one of the methods: `accounts`, `add`, `test`, `allow_send`, `remove`.
     fn run(
         &self,
         host: &Arc<dyn ServiceHost>,
         context: &Context,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, Refused> {
+        call: &ControlCall,
+    ) -> Result<ControlReply, Refused> {
         let _one = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
-        let config = config_of(&**host).map_err(|why| (Refusal::Refused, why))?;
-        match method {
+        let config = config_of(&**host).map_err(refused)?;
+        match call.method.as_str() {
             "accounts" => {
+                call.params::<NoParams>()?;
                 let catalog = BackendCatalog::of(&**host);
-                let rows: Vec<Value> = accounts::rows(&config, &catalog, &**host)
-                    .iter()
-                    .map(accounts::Row::json)
-                    .collect();
-                Ok(json!({
-                    "accounts": rows,
-                    "backends": accounts::backends_json(&catalog),
-                    "tools": config.tools != Some(false),
+                Ok(ControlReply::ok_with(&AccountsReply {
+                    accounts: accounts::rows(&config, &catalog, &**host),
+                    backends: accounts::backends(&catalog),
+                    tools: config.tools != Some(false),
                 }))
             }
             "add" => {
-                #[derive(Deserialize)]
-                struct Params {
-                    #[serde(default)]
-                    name: Option<String>,
-                    #[serde(default)]
-                    backend: Option<String>,
-                    #[serde(default)]
-                    id: Option<String>,
-                    #[serde(default)]
-                    password_env: Option<String>,
-                    #[serde(default)]
-                    timeout_secs: Option<u64>,
-                    #[serde(default)]
-                    settings: Option<Map<String, Value>>,
-                    #[serde(flatten)]
-                    extra: Map<String, Value>,
-                }
-                let parsed: Params = serde_json::from_value(params.clone()).map_err(|_| {
-                    (
-                        Refusal::BadParams,
-                        "name and backend are strings".to_owned(),
-                    )
-                })?;
+                let parsed: AddParams = call.params()?;
                 let name = parsed
                     .name
                     .filter(|s| !s.trim().is_empty())
-                    .ok_or_else(|| (Refusal::BadParams, "name is a string".to_owned()))?;
+                    .ok_or_else(|| bad("name is a string"))?;
                 let backend = parsed
                     .backend
                     .filter(|s| !s.trim().is_empty())
-                    .ok_or_else(|| (Refusal::BadParams, "backend is a string".to_owned()))?;
-                let mut settings = parsed.settings.unwrap_or_default();
-                for (k, v) in parsed.extra {
-                    settings.entry(k).or_insert(v);
+                    .ok_or_else(|| bad("backend is a string"))?;
+                let mut settings = parsed.settings.map(|s| s.0).unwrap_or_default();
+                for (k, v) in parsed.beside.0 {
+                    if !ACCOUNT_MEMBERS.contains(&k.as_str()) {
+                        settings.entry(k).or_insert(v);
+                    }
                 }
                 let new = NewAccount {
                     backend,
@@ -232,74 +298,72 @@ impl MailService {
                 accounts::add(&**host, &config, &catalog, &name, &new)
                     .map_err(|failed| refusal(&failed))?;
                 opened().forget(&context.host);
-                let config = config_of(&**host).map_err(|why| (Refusal::Refused, why))?;
-                let row = accounts::rows(&config, &catalog, &**host)
+                let config = config_of(&**host).map_err(refused)?;
+                let account = accounts::rows(&config, &catalog, &**host)
                     .into_iter()
-                    .find(|row| row.name == name)
-                    .map_or(Value::Null, |row| row.json());
-                Ok(json!({"account": row}))
+                    .find(|row| row.name == name);
+                Ok(ControlReply::ok_with(&AddReply { account }))
             }
             "test" => {
-                let name = text(params, "name")?;
-                let account = config.accounts.get(name).ok_or_else(|| {
-                    (
-                        Refusal::NotFound,
-                        format!("no mail account is called {name}"),
-                    )
-                })?;
+                let name = named(call.params::<NameParams>()?.name)?;
+                let account = config
+                    .accounts
+                    .get(&name)
+                    .ok_or_else(|| not_called(&name))?;
                 let catalog = BackendCatalog::of(&**host);
                 let outcome = open_account(&catalog, account, &**host)
                     .and_then(|backend| backend.folders().map_err(MailError::from));
-                Ok(match outcome {
-                    Ok(folders) => json!({
-                        "ok": true,
-                        "folders": folders.len(),
-                        "message": match folders.len() {
+                Ok(ControlReply::ok_with(&match outcome {
+                    Ok(folders) => TestReply {
+                        ok: true,
+                        folders: Some(u64::try_from(folders.len()).unwrap_or(u64::MAX)),
+                        message: Some(match folders.len() {
                             1 => "Signed in. 1 folder.".to_owned(),
                             count => format!("Signed in. {count} folders."),
-                        },
-                    }),
-                    Err(error) => json!({
-                        "ok": false,
-                        "problem": tools::clean(&error.to_string(), 600, false),
-                    }),
-                })
+                        }),
+                        problem: None,
+                    },
+                    Err(error) => TestReply {
+                        ok: false,
+                        folders: None,
+                        message: None,
+                        problem: Some(tools::clean(&error.to_string(), 600, false)),
+                    },
+                }))
             }
             "allow_send" => {
-                let name = text(params, "name")?;
-                let allow = params.get("allow").and_then(Value::as_bool).unwrap_or(true);
+                let params: AllowParams = call.params()?;
+                let name = named(params.name)?;
+                let allow = params.allow.unwrap_or(true);
                 let catalog = BackendCatalog::of(&**host);
-                accounts::allow_send(&**host, &config, &catalog, name, allow)
+                accounts::allow_send(&**host, &config, &catalog, &name, allow)
                     .map_err(|failed| refusal(&failed))?;
                 // The mailbox is opened again with the new sign-in, which asks for the permission and so shows at once whether it was given.
                 opened().forget(&context.host);
-                let config = config_of(&**host).map_err(|why| (Refusal::Refused, why))?;
-                let account = config.accounts.get(name).ok_or_else(|| {
-                    (
-                        Refusal::NotFound,
-                        format!("no mail account is called {name}"),
-                    )
-                })?;
+                let config = config_of(&**host).map_err(refused)?;
+                let account = config
+                    .accounts
+                    .get(&name)
+                    .ok_or_else(|| not_called(&name))?;
                 let outcome = open_account(&catalog, account, &**host)
                     .and_then(|backend| backend.folders().map_err(MailError::from));
-                Ok(match outcome {
-                    Ok(_) => json!({"allowed": allow, "ok": true}),
-                    Err(error) => json!({
-                        "allowed": allow,
-                        "ok": false,
-                        "problem": tools::clean(&error.to_string(), 600, false),
-                    }),
-                })
+                Ok(ControlReply::ok_with(&AllowReply {
+                    allowed: allow,
+                    ok: outcome.is_ok(),
+                    problem: outcome
+                        .err()
+                        .map(|error| tools::clean(&error.to_string(), 600, false)),
+                }))
             }
             "remove" => {
-                accounts::remove(&**host, &config, text(params, "name")?)
-                    .map_err(|failed| refusal(&failed))?;
+                let name = named(call.params::<NameParams>()?.name)?;
+                accounts::remove(&**host, &config, &name).map_err(|failed| refusal(&failed))?;
                 opened().forget(&context.host);
-                Ok(json!({"removed": true}))
+                Ok(ControlReply::ok_with(&RemoveReply { removed: true }))
             }
-            _ => Err((
+            _ => Err(ControlReply::refused(
                 Refusal::NotFound,
-                "this service has no such method".to_owned(),
+                "this service has no such method",
             )),
         }
     }

@@ -308,9 +308,9 @@ fn the_notifier_describes_the_account_and_the_addresses_it_takes() {
     assert_eq!(info.problem(), None);
     assert_eq!(info.id, "mail");
     assert!(!info.replies);
-    let schema = crate::forms::json_of(info.schema.as_ref().expect("a schema")).expect("JSON");
-    assert!(schema["properties"]["account"].is_object());
-    assert_eq!(schema["properties"]["to"]["type"], "array");
+    let schema = info.schema.as_ref().expect("a schema");
+    assert!(crate::forms::takes(schema, "account"));
+    assert!(crate::forms::takes(schema, "to"));
 }
 
 #[test]

@@ -235,8 +235,7 @@ impl BackendCatalog {
     pub(crate) fn secret_field(info: &BackendInfo) -> String {
         info.schema
             .as_ref()
-            .and_then(|schema| forms::json_of(schema).ok())
-            .and_then(|schema| forms::secrets_of(&schema).into_iter().next())
+            .and_then(|schema| forms::secrets_of(schema).into_iter().next())
             .unwrap_or_else(|| PASSWORD_KEY.to_owned())
     }
 }
@@ -463,8 +462,7 @@ pub(crate) fn non_secret_settings(
 ) -> Map<String, Value> {
     let secrets = info
         .and_then(|info| info.schema.as_ref())
-        .and_then(|schema| forms::json_of(schema).ok())
-        .map(|schema| forms::secrets_of(&schema))
+        .map(forms::secrets_of)
         .unwrap_or_default();
     settings
         .iter()

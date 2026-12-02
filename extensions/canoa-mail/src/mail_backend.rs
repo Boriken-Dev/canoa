@@ -18,7 +18,6 @@ use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, Secret, Status, ToValue, Value};
 use guatiao_intake::Screen;
-use serde_json::{Map as JsonMap, Value as JsonValue, json};
 
 /// The name of the `mail_backend` kind.
 pub const KIND: &str = "mail_backend";
@@ -276,18 +275,6 @@ pub struct Person {
     pub address: String,
 }
 
-impl Person {
-    /// Serializes as a JSON object, omitting `name` if empty.
-    #[must_use]
-    pub fn json(&self) -> JsonValue {
-        if self.name.is_empty() {
-            json!({"address": self.address})
-        } else {
-            json!({"name": self.name, "address": self.address})
-        }
-    }
-}
-
 /// One message in a folder, search result or conversation.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
@@ -382,24 +369,6 @@ pub struct Folder {
     pub total: Option<u64>,
     /// Unread message count when reported.
     pub unread: Option<u64>,
-}
-
-impl Folder {
-    /// JSON representation shown by `mail_list`.
-    #[must_use]
-    pub fn json(&self) -> JsonValue {
-        let mut map = JsonMap::new();
-        map.insert("id".into(), json!(self.id));
-        map.insert("name".into(), json!(self.name));
-        map.insert("path".into(), json!(self.path));
-        if let Some(total) = self.total {
-            map.insert("total".into(), json!(total));
-        }
-        if let Some(unread) = self.unread {
-            map.insert("unread".into(), json!(unread));
-        }
-        JsonValue::Object(map)
-    }
 }
 
 /// Search filters for [`Mailbox::search`].

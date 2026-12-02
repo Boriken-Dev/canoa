@@ -209,7 +209,7 @@ fn list_shows_the_state_of_each_account_and_never_a_password() {
     );
     let shown: String = rows
         .iter()
-        .map(|row| row.json().to_string())
+        .map(|row| canoa::typed::to_json(row).expect("written"))
         .collect::<Vec<_>>()
         .join("\n");
     assert!(!shown.contains("s3cret-list"), "{shown}");

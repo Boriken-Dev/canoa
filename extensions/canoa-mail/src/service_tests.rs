@@ -327,3 +327,107 @@ fn the_mail_section_is_a_collection_over_the_services_own_methods() {
         ("accounts", "backends", "backend")
     );
 }
+
+#[test]
+fn a_tool_call_with_a_wrong_typed_argument_is_answered_as_an_error_that_names_it() {
+    let world = world();
+    let outcome = MailService
+        .call(
+            world.registration.context(),
+            ToolCall::new("mail_search", json!({"limit": "many"}).to_string()),
+            &canoa::reach::NoReach,
+        )
+        .expect("answers");
+    let answer: Value = serde_json::from_str(&outcome.result.expect("a result")).expect("JSON");
+    assert_eq!(answer["isError"], true, "{answer}");
+    let text = answer["content"][0]["text"].as_str().expect("text");
+    assert!(
+        text.contains("the arguments of mail_search") && text.contains("limit"),
+        "{text}"
+    );
+}
+
+/// The answer a tool gave `call`, the text of its one block read as JSON.
+fn answer_of(world: &World, tool: &str, args: &Value) -> Value {
+    let outcome = MailService
+        .call(
+            world.registration.context(),
+            ToolCall::new(tool, args.to_string()),
+            &canoa::reach::NoReach,
+        )
+        .expect("answers");
+    let answer: Value = serde_json::from_str(&outcome.result.expect("a result")).expect("JSON");
+    assert_eq!(answer["isError"], false, "{tool}: {answer}");
+    serde_json::from_str(answer["content"][0]["text"].as_str().expect("text")).expect("JSON")
+}
+
+/// The member names of a JSON object, sorted.
+fn keys_of(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+#[test]
+fn each_tool_answers_the_members_it_always_did() {
+    let standin = Standin::start(Mailbox::sample(), Some(("EXAMPLE\\me", "s3cret")));
+    let world = world();
+    world
+        .control("add", exchange(&standin, "work", "s3cret"))
+        .expect("adds");
+    let listed = answer_of(&world, "mail_list", &json!({}));
+    assert_eq!(keys_of(&listed), ["accounts", "note"]);
+    assert_eq!(
+        keys_of(&listed["accounts"][0]),
+        ["backend", "folders", "name"]
+    );
+    assert_eq!(
+        keys_of(&listed["accounts"][0]["folders"][0]),
+        ["messages", "path", "unread"]
+    );
+    let found = answer_of(&world, "mail_search", &json!({"limit": 2}));
+    assert_eq!(keys_of(&found), ["more", "note", "results", "total"]);
+    assert_eq!(found["results"].as_array().map(Vec::len), Some(2));
+    let row = &found["results"][0];
+    assert_eq!(
+        keys_of(row),
+        [
+            "flagged",
+            "from",
+            "has_attachments",
+            "id",
+            "preview",
+            "received",
+            "subject",
+            "to",
+            "unread"
+        ]
+    );
+    assert_eq!(keys_of(&row["from"]), ["address", "name"]);
+    let id = row["id"].as_str().expect("an id").to_owned();
+    let read = answer_of(&world, "mail_read", &json!({"id": id}));
+    for member in ["attachments", "body", "message_id", "truncated", "subject"] {
+        assert!(read.get(member).is_some(), "{member}: {read}");
+    }
+    let thread = answer_of(&world, "mail_read", &json!({"id": id, "thread": true}));
+    assert_eq!(keys_of(&thread), ["note", "older_not_shown", "thread"]);
+    assert!(thread["thread"][0].get("body").is_some());
+    let related = answer_of(&world, "mail_related", &json!({"id": id}));
+    assert_eq!(keys_of(&related), ["note", "results", "to"]);
+    assert!(related["results"][0]["related_by"].is_array());
+    let draft = answer_of(
+        &world,
+        "mail_draft",
+        &json!({"to": "a@example.test", "subject": "s", "body": "b"}),
+    );
+    assert_eq!(keys_of(&draft), ["draft", "note", "saved", "sent", "where"]);
+    assert_eq!(
+        (&draft["saved"], &draft["sent"]),
+        (&json!(true), &json!(false))
+    );
+}

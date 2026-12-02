@@ -16,8 +16,12 @@ mod notifier;
 mod service;
 #[cfg(test)]
 mod service_tests;
+mod shapes;
 #[cfg(test)]
 mod testkit;
+mod tool_data;
+#[cfg(test)]
+mod tool_data_tests;
 mod tools;
 
 pub use notifier::MailNotifier;

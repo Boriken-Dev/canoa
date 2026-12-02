@@ -8,7 +8,8 @@
 
 use crate::mail_backend::{BackendInfo, ValidateRequest};
 use canoa::session_service::ServiceHost;
-use serde::Serialize;
+use coqui_acp_api::guatiao::ToValue;
+use guatiao_serde::Serde;
 use serde_json::{Map, Value, json};
 use zeroize::Zeroize as _;
 
@@ -107,6 +108,19 @@ fn setting_value(value: &Value) -> Result<Option<Value>, String> {
     }
 }
 
+/// `[host.services.mail.accounts.NAME]`: the table of canoa.cfg that holds an account. The backend's own settings stand beside the
+/// members this service reads.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct AccountTable {
+    backend: String,
+    id: Option<String>,
+    password_env: Option<String>,
+    timeout_secs: Option<u64>,
+    #[map(flatten)]
+    settings: Serde<Map<String, Value>>,
+}
+
 /// `account` as the table of canoa.cfg that holds it.
 fn block_of(
     backend: &str,
@@ -114,27 +128,23 @@ fn block_of(
     password_env: Option<&str>,
     timeout_secs: Option<u64>,
     settings: &Map<String, Value>,
-) -> Result<Value, Failed> {
-    let mut table = Map::new();
-    table.insert("backend".to_owned(), json!(backend));
-    if let Some(id) = id {
-        table.insert("id".to_owned(), json!(id));
-    }
-    if let Some(env) = password_env {
-        table.insert("password_env".to_owned(), json!(env));
-    }
-    if let Some(secs) = timeout_secs {
-        table.insert("timeout_secs".to_owned(), json!(secs));
-    }
+) -> Result<AccountTable, Failed> {
+    let mut kept = Map::new();
     for (k, v) in settings {
         if let Some(val) = setting_value(v).map_err(Failed::usage)? {
-            table.insert(k.clone(), val);
+            kept.insert(k.clone(), val);
         }
     }
-    Ok(Value::Object(table))
+    Ok(AccountTable {
+        backend: backend.to_owned(),
+        id: id.map(str::to_owned),
+        password_env: password_env.map(str::to_owned),
+        timeout_secs,
+        settings: Serde::from(kept),
+    })
 }
 
-fn block_of_account(account: &MailAccount) -> Result<Value, Failed> {
+fn block_of_account(account: &MailAccount) -> Result<AccountTable, Failed> {
     block_of(
         &account.backend,
         account.id.as_deref(),
@@ -144,8 +154,15 @@ fn block_of_account(account: &MailAccount) -> Result<Value, Failed> {
     )
 }
 
-fn set_account(host: &dyn ServiceHost, name: &str, block: Option<&Value>) -> Result<(), Failed> {
-    let text = block.map(Value::to_string);
+fn set_account(
+    host: &dyn ServiceHost,
+    name: &str,
+    block: Option<&AccountTable>,
+) -> Result<(), Failed> {
+    let text = block
+        .map(canoa::typed::to_json)
+        .transpose()
+        .map_err(Failed::run)?;
     host.set_config(SERVICE, &["accounts", name], text.as_deref())
         .map_err(Failed::run)
 }
@@ -297,8 +314,7 @@ pub(crate) fn allow_send(
     let takes = catalog
         .get(&account.backend)
         .and_then(|entry| entry.info.schema.as_ref())
-        .and_then(|schema| crate::forms::json_of(schema).ok())
-        .is_some_and(|schema| schema["properties"].get("send").is_some());
+        .is_some_and(|schema| forms::takes(schema, "send"));
     if !takes {
         return Err(Failed::usage(format!(
             "the backend {} needs no permission to send: it sends as it signs in",
@@ -371,28 +387,24 @@ pub(crate) fn state_of(
 }
 
 /// One account as `mail/accounts` shows it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(crate) struct Row {
     pub(crate) name: String,
     pub(crate) backend: String,
     pub(crate) backend_title: String,
     pub(crate) state: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[map(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) details: Vec<String>,
-    #[serde(skip_serializing_if = "Map::is_empty")]
-    pub(crate) settings: Map<String, Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[map(default, skip_serializing_if = "no_settings")]
+    pub(crate) settings: Serde<Map<String, Value>>,
     pub(crate) server: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) email: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) user: Option<String>,
 }
 
-impl Row {
-    pub(crate) fn json(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
-    }
+fn no_settings(settings: &Serde<Map<String, Value>>) -> bool {
+    settings.is_empty()
 }
 
 /// The accounts of `config`, each as it is listed.
@@ -447,30 +459,13 @@ pub(crate) fn rows(
                     .and_then(Value::as_str)
                     .map(str::to_owned),
                 user: clean.get("user").and_then(Value::as_str).map(str::to_owned),
-                settings: clean,
+                settings: Serde::from(clean),
             }
         })
         .collect()
 }
 
-/// JSON descriptions of all available `mail_backend` providers.
-pub(crate) fn backends_json(catalog: &BackendCatalog) -> Vec<Value> {
-    let described = |value: &Option<_>| match value {
-        Some(value) => forms::json_of(value).unwrap_or(Value::Null),
-        None => Value::Null,
-    };
-    catalog
-        .list()
-        .into_iter()
-        .map(|info| {
-            json!({
-                "id": info.id,
-                "title": info.title,
-                "description": info.description,
-                "no_secret_state": info.no_secret_state,
-                "schema": described(&info.schema),
-                "form": described(&info.form),
-            })
-        })
-        .collect()
+/// The `mail_backend` providers on offer, as `mail/accounts` lists them.
+pub(crate) fn backends(catalog: &BackendCatalog) -> Vec<BackendInfo> {
+    catalog.list().into_iter().cloned().collect()
 }
