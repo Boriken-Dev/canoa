@@ -209,14 +209,14 @@ class _HostingPanelState extends State<HostingPanel> {
                   value: own,
                   onChanged: (value) => set(() => own = value ?? false),
                   title: const Text(_ownTitle),
-                  subtitle: const Text(_ownBody),
+                  subtitle: Text(_ownBody),
                 ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Pair')),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('common.cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.t('hosting.pair_confirm'))),
           ],
         ),
       ),
@@ -524,7 +524,7 @@ class _HostingPanelState extends State<HostingPanel> {
           value: ownPin,
           onChanged: busy ? null : (value) => setState(() => ownPin = value ?? false),
           title: const Text(_ownTitle),
-          subtitle: const Text(_ownBody),
+          subtitle: Text(_ownBody),
         ),
         Wrap(
           spacing: 8,
@@ -548,9 +548,9 @@ class _HostingPanelState extends State<HostingPanel> {
 }
 
 const _ownTitle = 'This is my own device';
-const _ownBody =
+final _ownBody =
     'My browser, my phone or another computer of mine: it is served as this app is, every setting and every record, '
-    'and nothing is hidden from it. Leave it off for anything else; such a key holds only the grants canoa.cfg gives it.';
+    'and nothing is hidden from it. Leave it off for anything else; such a key holds only the grants ${Brand.configFile} gives it.';
 
 /// The proof a host runs, shown beside its id, or nothing from a host that does not say.
 Widget? _method(String? method) => method == null ? null : Text(' ($method)');
