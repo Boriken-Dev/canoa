@@ -264,7 +264,7 @@ pub(crate) struct JobView {
 /// The answer of `store/apply` to the request `id`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Reply {
-    pub jsonrpc: canoa::jsonrpc::Version,
+    pub jsonrpc: coqui_acp_api::jsonrpc::Version,
     pub id: Value,
     pub result: Applied,
 }

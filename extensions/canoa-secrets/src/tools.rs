@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use canoa::connection_layer::{LayerHost, Vault};
-use canoa::jsonrpc::{Request, Response, ToolResult};
 use canoa::loopback::{self, Answer, Caller, Listener, Service};
+use coqui_acp_api::jsonrpc::{Request, Response};
+use coqui_acp_api::mcp::ToolResult;
 use coqui_acp_secrets::SessionTools;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -200,10 +201,10 @@ fn unattended(message: &Value) -> Answer {
             status: "no_one_present",
             message: said,
         });
-        ToolResult::text(text.unwrap_or_default(), false)
+        ToolResult::text(text.unwrap_or_default())
     } else {
         let text = serde_json::to_string(&NoOneError { error: said });
-        ToolResult::text(text.unwrap_or_default(), true)
+        ToolResult::refused(text.unwrap_or_default())
     };
     match serde_json::to_value(Response::<ToolResult>::ok(request.id, result)) {
         Ok(json) => Answer::Json(json),

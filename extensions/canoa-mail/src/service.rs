@@ -6,8 +6,8 @@
     reason = "files and locks are std's"
 )]
 
-use canoa::jsonrpc::ToolResult;
 use canoa::reach::HostReach;
+use coqui_acp_api::mcp::ToolResult;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::mail_backend::{BackendInfo, MailError};
@@ -127,7 +127,7 @@ type Refused = ControlReply;
 
 fn failed_call(why: &str) -> Outcome {
     let text = tools::clean(why, 600, false);
-    Outcome::done(ToolResult::text(text, true).to_text())
+    Outcome::answered(&ToolResult::refused(text))
 }
 
 fn refusal(failed: &Failed) -> Refused {

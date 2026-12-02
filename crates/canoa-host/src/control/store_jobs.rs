@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use canoa::jsonrpc::Notification;
+use coqui_acp_api::jsonrpc::Notification;
 use coqui_acp_api::{LoginAnswer, LoginForm};
 use serde_json::Value;
 

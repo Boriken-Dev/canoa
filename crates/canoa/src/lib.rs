@@ -128,9 +128,6 @@ pub mod setup;
 )]
 pub mod status;
 
-#[cfg(feature = "jsonrpc")]
-#[cfg_attr(docsrs, doc(cfg(feature = "jsonrpc")))]
-pub mod jsonrpc;
 #[cfg(feature = "network")]
 #[cfg_attr(docsrs, doc(cfg(feature = "network")))]
 pub mod network;

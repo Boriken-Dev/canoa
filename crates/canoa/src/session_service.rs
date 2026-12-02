@@ -373,6 +373,12 @@ impl Outcome {
         }
     }
 
+    /// A finished call that answered `result`, an MCP tool result written as the JSON text the slot holds.
+    #[must_use]
+    pub fn answered(result: &coqui_acp_api::mcp::ToolResult) -> Self {
+        Self::done(serde_json::to_string(result).unwrap_or_default())
+    }
+
     /// A call that waits for the person to answer `question`.
     #[must_use]
     pub fn asking(question: Question) -> Self {

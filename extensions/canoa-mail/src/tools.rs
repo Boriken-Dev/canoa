@@ -15,10 +15,10 @@
 
 use std::collections::BTreeMap;
 
-use canoa::jsonrpc::ToolResult;
 use canoa::session_service::{Answer, Outcome, Question, ToolCall, ToolInfo};
 use canoa::typed;
 use coqui_acp_api::guatiao::ToValue;
+use coqui_acp_api::mcp::ToolResult;
 use sha2::{Digest as _, Sha256};
 
 use crate::mail_backend::{
@@ -156,17 +156,20 @@ fn done<R: ToValue>(answer: Result<R, String>) -> Outcome {
             reply: &reply,
             note: NOTE,
         }) {
-            Ok(text) => ToolResult::text(text, false),
-            Err(why) => ToolResult::text(format!("the answer cannot be written: {why}"), true),
+            Ok(text) => ToolResult::text(text),
+            Err(why) => ToolResult::refused(format!("the answer cannot be written: {why}")),
         },
         Err(why) => return failed(&why),
     };
-    Outcome::done(result.to_text())
+    Outcome::answered(&result)
 }
 
 /// `tools/call`'s answer for a call that failed: why, and the note.
 fn failed(why: &str) -> Outcome {
-    Outcome::done(ToolResult::text(format!("{} {NOTE}", clean(why, 600, false)), true).to_text())
+    Outcome::answered(&ToolResult::refused(format!(
+        "{} {NOTE}",
+        clean(why, 600, false)
+    )))
 }
 
 /// The files of the built-in skill, by path.

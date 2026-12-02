@@ -11,10 +11,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use canoa::jsonrpc::{Notification, Version};
 use canoa::store::extension::{ExtensionType, StoreExtension};
 use canoa::store::{Action, InstallPlan, ProgramStore, StoreSettings};
 use coqui_acp_api::guatiao::{Alloc, FromValue, ToValue};
+use coqui_acp_api::jsonrpc::{Notification, Version};
 use coqui_transport::{Channel, Failure};
 use serde_json::Value;
 

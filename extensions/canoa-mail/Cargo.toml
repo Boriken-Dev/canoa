@@ -14,8 +14,8 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["jsonrpc", "notifier", "session-service", "settings-section", "store", "network"] }
-coqui-acp-api.workspace = true
+canoa = { workspace = true, features = ["notifier", "session-service", "settings-section", "store", "network"] }
+coqui-acp-api = { workspace = true, features = ["rpc"] }
 data-encoding.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
