@@ -1,5 +1,6 @@
 // Update all while the host restarts: the restart an update asks for waits until the host has no job left, a link that ends is not a
-// failed update, and a job the host lost in a restart is judged by where the program is now. The host is scripted (test/fixtures/store_link.dart).
+// failed update, a job the host lost in a restart is judged by where the program is now, and the screen can be minimized into the
+// tasks area while the run goes on. The host is scripted (test/fixtures/store_link.dart).
 @Timeout(Duration(minutes: 2))
 library;
 
@@ -9,7 +10,11 @@ import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/store/programs.dart';
 import 'package:canoa/store/store_jobs.dart';
 import 'package:canoa/store/store_update_all.dart';
+import 'package:canoa/store/store_update_all_view.dart';
+import 'package:canoa/store/tasks_area.dart';
+import 'package:canoa/theme/look.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/store_link.dart';
 
@@ -60,6 +65,14 @@ Future<void> _until(bool Function() done, {String? why}) async {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   expect(done(), isTrue, reason: why);
+}
+
+Future<void> _pumpUntil(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 100 && !done(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(done(), isTrue);
 }
 
 void main() {
@@ -150,5 +163,66 @@ void main() {
       final run = await restarted(null, () async => 'still at 1.0.0');
       expect(run.failed.single.reason, 'still at 1.0.0');
     });
+  });
+
+  testWidgets('Minimize puts Update all in the tasks area, the jobs go on, and opening it again shows where it is', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final gate = Completer<void>();
+    final host = _host()..onApply = (apply) async {
+      await gate.future;
+      return {'applied': true, 'version': apply.job.version, 'dir': '/programs/x'};
+    };
+    final app = _App(host);
+    addTearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      await tester.runAsync(() async => app.dispose());
+    });
+    await tester.runAsync(app.programs.refresh);
+    await tester.pumpWidget(MaterialApp(
+      theme: themeFor(LookId.canoa, Brightness.dark),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Column(children: [
+            TasksButton(jobs: app.jobs),
+            TextButton(
+              key: const Key('open'),
+              onPressed: () => unawaited(showUpdateAll(context, [app.candidate('one_store'), app.candidate('two_store')], jobs: app.jobs)),
+              child: const Text('open'),
+            ),
+          ]),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open')));
+    await _pumpUntil(tester, () => tester.any(find.byKey(const Key('update-all-confirm'))));
+    await _pumpUntil(tester, () => tester.widget<FilledButton>(find.byKey(const Key('update-all-confirm'))).onPressed != null);
+    await tester.tap(find.byKey(const Key('update-all-confirm')));
+    await _pumpUntil(tester, () => tester.any(find.byKey(const Key('update-all-minimize'))));
+    await _pumpUntil(tester, () => app.jobs.jobs.length == 2 && app.jobs.jobs.first.running);
+
+    await tester.tap(find.byKey(const Key('update-all-minimize')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('update-all')), findsNothing, reason: 'the screen is away');
+    expect(host.params['store/job_cancel'], isNull, reason: 'minimizing stops nothing');
+    expect(app.jobs.jobs.map((job) => job.state), ['running', 'queued']);
+
+    await tester.tap(find.byKey(const Key('tasks-button')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('task-update-all')), findsOneWidget, reason: 'listed beside the jobs');
+    expect(find.byKey(Key('task-${app.jobs.jobs.first.id}')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('task-update-all-open')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('update-all')), findsOneWidget);
+    expect(find.text('Updating 1 of 2'), findsOneWidget, reason: 'the current state, not where it was minimized');
+
+    gate.complete();
+    await _pumpUntil(tester, () => tester.any(find.byKey(const Key('update-all-summary'))));
+    expect(find.text('All 2 are updated.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('update-all-close')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(app.jobs.minimizedUpdateAll, isNull);
   });
 }

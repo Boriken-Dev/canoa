@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../acp/link_secret.dart' show LinkSecretIdentity;
 import '../desktop/control_client.dart';
 import 'programs.dart' show ProgramAsk, ProgramRun;
+import 'store_update_all.dart' show UpdateAllRun;
 
 // The Store's jobs as the host keeps them: an install, update or removal the host carries out on its own, in a queue, whether or not
 // the dialog that started it is open, or this app. The host is the one place that knows them all: this reads `store/jobs`, hears of
@@ -149,6 +150,23 @@ class StoreJobs extends ChangeNotifier {
 
   /// The jobs that ended and were not dismissed, the newest first.
   List<StoreJob> get ended => [for (final job in jobs.reversed) if (!job.active) job];
+
+  /// The Update all run its dialog was minimized from, which goes on while it is here and which the tasks panel opens again.
+  UpdateAllRun? get minimizedUpdateAll => _minimized;
+  UpdateAllRun? _minimized;
+
+  /// Keeps [run] here while its dialog is minimized, so the tasks area can open it again; it leaves when the run ends and is closed.
+  void minimizeUpdateAll(UpdateAllRun run) {
+    _minimized = run;
+    notifyListeners();
+  }
+
+  /// Lets go of the minimized run, once it is over.
+  void releaseUpdateAll(UpdateAllRun run) {
+    if (!identical(_minimized, run)) return;
+    _minimized = null;
+    notifyListeners();
+  }
 
   int _holds = 0;
   final _idleListeners = <void Function()>[];

@@ -8,6 +8,8 @@ import '../selectable.dart';
 import 'job_question.dart';
 import 'programs_view.dart' show ProgressDialog;
 import 'store_jobs.dart';
+import 'store_update_all.dart' show UpdateAllRun, UpdatePhase;
+import 'store_update_all_view.dart' show openUpdateAll;
 
 // Where an install, update or removal goes once its dialog is minimized: a button at the foot of the section rail that counts what is
 // running or waiting, and the panel it opens, listing the host's jobs with their progress, a way back into each and Stop or Cancel.
@@ -44,7 +46,7 @@ class _TasksButtonState extends State<TasksButton> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: jobs,
     builder: (context, _) {
-      if (jobs.jobs.isEmpty) return const SizedBox.shrink();
+      if (jobs.jobs.isEmpty && jobs.minimizedUpdateAll == null) return const SizedBox.shrink();
       final active = jobs.active;
       final running = active.where((job) => job.running).firstOrNull;
       final asking = active.any((job) => job.waiting);
@@ -95,19 +97,79 @@ class _TasksPanel extends StatelessWidget {
     listenable: jobs,
     builder: (context, _) {
       final shown = [...jobs.active, ...jobs.ended];
+      final updateAll = jobs.minimizedUpdateAll;
       return AlertDialog(
         key: const Key('tasks-panel'),
         title: Text(context.t('tasks.title')),
         content: SizedBox(
           width: 460,
-          child: shown.isEmpty
+          child: shown.isEmpty && updateAll == null
               ? Text(context.t('tasks.empty'), key: const Key('tasks-empty'))
-              : SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [for (final job in shown) _TaskRow(jobs: jobs, job: job, outer: outer)])),
+              : SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    if (updateAll != null) _UpdateAllRow(jobs: jobs, run: updateAll, outer: outer),
+                    for (final job in shown) _TaskRow(jobs: jobs, job: job, outer: outer),
+                  ]),
+                ),
         ),
         actions: [
           if (jobs.ended.isNotEmpty) TextButton(key: const Key('tasks-clear'), onPressed: jobs.dismissEnded, child: Text(context.t('tasks.dismiss_all'))),
           TextButton(key: const Key('tasks-close'), onPressed: () => Navigator.pop(context), child: Text(context.t('tasks.close'))),
         ],
+      );
+    },
+  );
+}
+
+/// The Update all whose screen was minimized: how far it is, and a way back to it.
+class _UpdateAllRow extends StatelessWidget {
+  const _UpdateAllRow({required this.jobs, required this.run, required this.outer});
+
+  final StoreJobs jobs;
+  final UpdateAllRun run;
+  final BuildContext outer;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: run,
+    builder: (context, _) {
+      final ended = run.phase == UpdatePhase.ended;
+      return Padding(
+        key: const Key('task-update-all'),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.t('store.update_all'), style: Theme.of(context).textTheme.titleSmall),
+              Text(
+                ended
+                    ? context.t('store.update_all_summary', {'done': run.updated, 'failed': run.failed.length, 'skipped': run.notRun})
+                    : context.t('store.update_all_running', {'done': (run.finished + 1).clamp(1, run.total), 'total': run.total}),
+                key: const Key('task-update-all-state'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (!ended) const Padding(padding: EdgeInsets.only(top: 4), child: LinearProgressIndicator()),
+            ]),
+          ),
+          TextButton(
+            key: const Key('task-update-all-open'),
+            onPressed: () {
+              Navigator.pop(context);
+              unawaited(openUpdateAll(outer, run, jobs));
+            },
+            child: Text(context.t('tasks.open')),
+          ),
+          if (ended)
+            IconButton(
+              key: const Key('task-update-all-dismiss'),
+              tooltip: context.t('tasks.dismiss'),
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: () {
+                jobs.releaseUpdateAll(run);
+                run.dispose();
+              },
+            ),
+        ]),
       );
     },
   );

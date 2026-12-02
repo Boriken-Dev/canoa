@@ -10,16 +10,38 @@ import 'store_update_all.dart';
 
 /// Plans [candidates] together and shows every plan at once; on the person's yes the items are applied one after another, with
 /// the count and each item's progress, and a summary that names each failure and offers to run only those again. Closes when the
-/// person does; nothing is applied before they confirm.
+/// person does; nothing is applied before they confirm. While it runs, Minimize puts it in the tasks area (when the page has one)
+/// and the run goes on: the host carries the jobs out whether or not the screen is open, and the tasks panel opens it again.
 Future<void> showUpdateAll(BuildContext context, List<UpdateCandidate> candidates, {StoreJobs? jobs}) async {
   jobs?.start();
   final run = UpdateAllRun(candidates, jobs: jobs);
   unawaited(run.plan());
-  try {
-    await showSelectableDialog<void>(context: context, barrierDismissible: false, builder: (_) => UpdateAllDialog(run: run));
-  } finally {
-    run.dispose();
+  await openUpdateAll(context, run, jobs);
+}
+
+/// Shows [run] and, when it is minimized while it still works, keeps it in [jobs] for the tasks panel to open again; otherwise
+/// the run is finished with when the screen closes.
+Future<void> openUpdateAll(BuildContext context, UpdateAllRun run, StoreJobs? jobs) async {
+  jobs?.releaseUpdateAll(run);
+  var minimized = false;
+  await showSelectableDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialog) => UpdateAllDialog(
+      run: run,
+      onMinimize: jobs == null
+          ? null
+          : () {
+              minimized = true;
+              Navigator.pop(dialog);
+            },
+    ),
+  );
+  if (minimized && jobs != null) {
+    jobs.minimizeUpdateAll(run);
+    return;
   }
+  run.dispose();
 }
 
 /// The Update all button of a Store page, the same on every page: enabled with how many items hold an update, and otherwise
@@ -51,9 +73,12 @@ class UpdateAllButton extends StatelessWidget {
 
 /// The dialog of one [UpdateAllRun], through its four phases: planning, the combined plan, running and the summary.
 class UpdateAllDialog extends StatelessWidget {
-  const UpdateAllDialog({super.key, required this.run});
+  const UpdateAllDialog({super.key, required this.run, this.onMinimize});
 
   final UpdateAllRun run;
+
+  /// Puts the screen away while the run goes on; null where there is no tasks area to open it from.
+  final VoidCallback? onMinimize;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -146,6 +171,8 @@ class UpdateAllDialog extends StatelessWidget {
         ];
       case UpdatePhase.running:
         return [
+          if (onMinimize != null)
+            TextButton(key: const Key('update-all-minimize'), onPressed: onMinimize, child: Text(text('store.job_minimize'))),
           TextButton(
             key: const Key('update-all-stop'),
             onPressed: run.stopping ? null : run.stop,
