@@ -95,8 +95,8 @@ packages:
     dependency: "direct main"
     description:
       path: dart
-      ref: "45f0a352162f3b6da07afe28aa9db2cb22cc0b44"
-      resolved-ref: "45f0a352162f3b6da07afe28aa9db2cb22cc0b44"
+      ref: "3feb2f134186d813e1bb127322a989cdf9ef4273"
+      resolved-ref: "3feb2f134186d813e1bb127322a989cdf9ef4273"
       url: "https://github.com/Boriken-Dev/coqui-aos.git"
     source: git
     version: "0.0.0-alpha.0"
