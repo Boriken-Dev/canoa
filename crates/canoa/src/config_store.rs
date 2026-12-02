@@ -26,7 +26,7 @@ pub const KIND: &str = "config_store";
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct LayerInfo {
-    /// Its id, which [`Layer`] and [`Held`] name it by: 1 to 64 letters, digits, `-`, `_` and `.`.
+    /// Its id, which [`Layer`] and [`Held`] name it by: 1 to 64 letters, digits, `-`, `_`, `.` and `:`.
     pub id: String,
     /// What the person is told it is ("the installed canoa.cfg", "your canoa.cfg").
     pub label: String,
@@ -162,8 +162,8 @@ pub fn id_problem(id: &str) -> Option<String> {
         && id.len() <= 64
         && id
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
-    (!ok).then(|| alloc::format!("the layer id {id:?} is not 1 to 64 letters, digits, -, _ and ."))
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'));
+    (!ok).then(|| alloc::format!("the layer id {id:?} is not 1 to 64 letters, digits, -, _, . and :"))
 }
 
 /// One layer's tables, from [`ConfigStore::read`].
