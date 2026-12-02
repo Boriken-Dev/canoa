@@ -1125,9 +1125,21 @@ fn options_says_why_a_source_cannot_list_and_whether_anyone_is_signed_in() {
         );
 
         let out = options_with(&args, &scratch, &[("STANDIN_SIGNED_OUT", "1")]);
-        assert_eq!(out["known"], true, "{harness}: {out}");
         assert_eq!(out["signed_out"], true, "{harness}: {out}");
-        assert_eq!(out["models"][0]["id"], "standin-small", "{harness}: {out}");
+        if harness == "claude" {
+            // Claude Code's own list with nobody signed in is its built-in picker, which is no account's models.
+            assert_eq!(out["known"], false, "{harness}: {out}");
+            assert_eq!(out["models"], json!([]), "{harness}: {out}");
+            assert!(
+                out["unknown_because"]
+                    .as_str()
+                    .is_some_and(|why| why.contains("nobody is signed in")),
+                "{harness}: {out}"
+            );
+        } else {
+            assert_eq!(out["known"], true, "{harness}: {out}");
+            assert_eq!(out["models"][0]["id"], "standin-small", "{harness}: {out}");
+        }
     }
 }
 

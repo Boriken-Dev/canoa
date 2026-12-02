@@ -73,7 +73,10 @@ impl Fixture {
             &fixture.config,
             cfg.replace(
                 "account_settings = { renew_poll_ms = 100 }",
-                "accounts = [\"work\"]\naccount_settings = { renew_poll_ms = 100 }",
+                &format!(
+                    "accounts = [\"work\"]\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"{}\" }}",
+                    model_api()
+                ),
             ),
         )
         .expect("the entry offers the account");
@@ -353,9 +356,47 @@ fn a_start_names_the_account_and_a_model_it_lists_and_any_other_is_refused_namin
     .expect("served");
 }
 
+/// A loopback stand-in for Anthropic's `GET /v1/models`, answering every request with the one model the stand-in Claude Code
+/// resolves its `standin-small` to. It lives as long as the test process.
+fn model_api() -> &'static str {
+    static ADDRESS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ADDRESS.get_or_init(serve_model_api)
+}
+
+fn serve_model_api() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = format!("http://{}", listener.local_addr().expect("its address"));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut bytes = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                match std::io::Read::read(&mut stream, &mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let body = json!({
+                "data": [{"id": "claude-standin-1-2", "type": "model", "display_name": "Standin 1.2"}],
+                "has_more": false,
+                "last_id": "claude-standin-1-2",
+            })
+            .to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    address
+}
+
 /// A fixture whose Claude entry offers the pool `both`, of the accounts `work` and `work2`, which are logins the stand-in made.
 fn with_a_pool(accounts: &str) -> Fixture {
     let fixture = Fixture::unlisted();
+    let models = model_api();
     let added = fixture.canoa(
         &[
             "accounts",
@@ -377,7 +418,7 @@ fn with_a_pool(accounts: &str) -> Fixture {
             cfg.replace(
                 "account_settings = { renew_poll_ms = 100 }",
                 &format!(
-                    "accounts = [{accounts}]\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"http://127.0.0.1:9\" }}"
+                    "accounts = [{accounts}]\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"{models}\" }}"
                 ),
             )
         ),
