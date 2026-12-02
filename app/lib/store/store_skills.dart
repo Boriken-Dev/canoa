@@ -361,8 +361,8 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
   /// What reads the generated catalog [label], in the person's words: the program, or the extension's source.
   String _generatedBy(String label) {
     final spec = c.config.catalogSpecs('skills')[label];
-    final titled = spec == null ? null : c.typeOf('skills')?.sources.where((each) => each.id == spec.provider).firstOrNull?.title;
-    return 'read by ${titled ?? spec?.provider ?? 'a source'} lists';
+    final titled = spec?.generator == null ? null : c.typeOf('skills')?.generators.where((each) => each.id == spec!.generator).firstOrNull?.title;
+    return 'made by ${titled ?? spec?.generator ?? 'a generator'} lists';
   }
 
   /// The skills a program or an extension lists for [label]: each names where it is, and installing one reads that source, shows

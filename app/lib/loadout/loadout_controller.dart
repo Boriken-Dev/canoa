@@ -359,16 +359,17 @@ class LoadoutController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds the catalog [label] of the Store type [type], read by [provider] from [fields]. The type's own reader checks a source the
-  /// `read` provider reads; any other provider's fields are checked against what its form needs. Gives why it cannot be added, or
-  /// null. The label is optional: a catalog gets one from where it reads.
-  Future<String?> addCatalogOf(String type, String label, String provider, Map<String, Object?> fields, {bool generator = false}) async {
-    final reads = provider == readProvider && !generator;
-    final source = reads || generator ? '${fields['source'] ?? ''}'.trim() : null;
+  /// Adds the catalog [label] of the Store type [type]: the document at the `source` of [fields], or, with [generator], the
+  /// catalog the generator [id] makes from [fields]. The type's own reader checks a document; a generator's fields are checked
+  /// against what its form needs. Gives why it cannot be added, or null. The label is optional: a catalog gets one from where it
+  /// reads.
+  Future<String?> addCatalogOf(String type, String label, String id, Map<String, Object?> fields, {bool generator = false}) async {
+    final reads = !generator;
+    final source = '${fields['source'] ?? ''}'.trim();
     var name = label.trim();
-    if (name.isEmpty) name = source != null && source.isNotEmpty ? catalogLabelFor(source) : provider;
+    if (name.isEmpty) name = source.isNotEmpty ? catalogLabelFor(source) : id;
     if (reads) {
-      if (source == null || source.isEmpty) return 'Name a source';
+      if (source.isEmpty) return 'Name a source';
       switch (type) {
         case 'skills':
           return addSkillSource(source);
@@ -382,8 +383,8 @@ class LoadoutController extends ChangeNotifier {
     final CanoaConfig changed;
     try {
       changed = type == 'overlays' && reads
-          ? config.withCatalog(name, source!)
-          : config.withCatalogOf(type, name, generator ? CatalogSpec.generated(provider, fields) : CatalogSpec(provider, fields));
+          ? config.withCatalog(name, source)
+          : config.withCatalogOf(type, name, CatalogSpec(generator ? id : null, fields));
     } on FormatException catch (error) {
       return error.message.replaceFirst('${Brand.configFile}: ', '');
     }

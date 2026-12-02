@@ -23,7 +23,7 @@ final class ScriptedCatalogs {
     'overlays': {'team': 'https://example.org/o.git@main#catalog.toml'},
   };
 
-  static const _acme = {'label': 'acme', 'provider': 'whisper_hf', 'fields': <String, Object?>{'repo': 'acme/models'}, 'pin': '5359861c'};
+  static const _acme = {'label': 'acme', 'generator': 'whisper_hf', 'fields': <String, Object?>{'repo': 'acme/models'}, 'pin': '5359861c'};
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
     calls.add((method, params));
@@ -55,9 +55,8 @@ final class ScriptedCatalogs {
     'format': null,
     if (schemes.isNotEmpty) 'schemes': schemes,
     'catalogs': _merge('overlays', [
-      {'label': 'boriken', 'provider': 'read', 'fields': {'source': 'https://example.org/boriken.git@main#catalog.toml'}, 'source': 'https://example.org/boriken.git@main#catalog.toml'},
+      {'label': 'boriken', 'generator': null, 'fields': {'source': 'https://example.org/boriken.git@main#catalog.toml'}, 'source': 'https://example.org/boriken.git@main#catalog.toml'},
     ], format: false),
-    'sources': [_read],
   };
 
   Map<String, Object?> _whisper() => {
@@ -66,20 +65,7 @@ final class ScriptedCatalogs {
     'words': {'noun': 'source', 'plural': 'sources', 'lists': 'models'},
     'format': 'canoa.models/1',
     'catalogs': _merge('whisper', [_acme], format: true),
-    'sources': [_read, _hub],
-    'generators': [_listing],
-  };
-
-  static const _read = {
-    'id': 'read',
-    'title': 'Read an address or a file',
-    'schema': {
-      'type': 'object',
-      'required': ['source'],
-      'properties': {
-        'source': {'type': 'string', 'title': 'Source'},
-      },
-    },
+    'generators': [_listing, _hub],
   };
 
   static const _listing = {
@@ -98,6 +84,7 @@ final class ScriptedCatalogs {
   static const _hub = {
     'id': 'whisper_hf',
     'title': 'A Hugging Face repository',
+    'source': 'absent',
     'extension': 'whisper',
     'schema': {
       'type': 'object',
@@ -136,13 +123,11 @@ final class ScriptedCatalogs {
   }
 
   Map<String, Object?> _row(String label, Object? value, String origin, {required bool format}) {
-    final table = value is Map ? value.cast<String, Object?>() : {'provider': 'read', 'source': value};
-    final provider = table['provider'] as String? ?? 'read';
-    final fields = {for (final MapEntry(:key, :value) in table.entries) if (!{'provider', 'generator', 'pin', 'ttl', 'keys'}.contains(key)) key: value};
+    final table = value is Map ? value.cast<String, Object?>() : {'source': value};
+    final fields = {for (final MapEntry(:key, :value) in table.entries) if (!{'generator', 'pin', 'ttl', 'keys'}.contains(key)) key: value};
     return {
       'label': label,
-      'provider': provider,
-      if (table['generator'] != null) 'generator': table['generator'],
+      'generator': table['generator'],
       'fields': fields,
       if (fields['source'] != null) 'source': fields['source'],
       'default': false,

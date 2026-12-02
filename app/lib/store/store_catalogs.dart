@@ -7,7 +7,6 @@ import '../brand.dart';
 import '../l10n/app_text.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 
-import '../config/catalog_specs.dart';
 import '../forms/schema_fields.dart';
 import '../loadout/loadout_controller.dart';
 import '../settings/setting_layers.dart' show SettingNote;
@@ -193,8 +192,8 @@ class CatalogRowTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final provider = row.spec?.generator ?? row.spec?.provider;
-    final titled = provider == null ? null : c.typeOf(type)?.forms.where((source) => source.id == provider).firstOrNull?.title;
+    final generator = row.spec?.generator;
+    final titled = generator == null ? null : c.typeOf(type)?.forms.where((source) => source.generator && source.id == generator).firstOrNull?.title;
     return ListTile(
       key: Key('store-catalog-${row.label}'),
       contentPadding: EdgeInsets.zero,
@@ -202,7 +201,7 @@ class CatalogRowTile extends StatelessWidget {
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text([
           if (row.shown.isNotEmpty) row.shown,
-          if (provider != null && provider != readProvider) '${row.spec?.generator != null ? 'Made by' : 'Read by'} ${titled ?? provider}',
+          if (generator != null) 'Made by ${titled ?? generator}',
           ?row.problem,
         ].map(oneLine).join('\n')),
         SettingNote(
@@ -239,19 +238,6 @@ class AddCatalogForm extends StatefulWidget {
   State<AddCatalogForm> createState() => _AddCatalogFormState();
 }
 
-/// The `read` provider's form, for a host that has not said what it offers: an address or a file.
-const _readForm = CatalogSourceForm(
-  id: readProvider,
-  title: 'Read an address or a file',
-  schema: {
-    'type': 'object',
-    'required': ['source'],
-    'properties': {
-      'source': {'type': 'string', 'title': 'Source'},
-    },
-  },
-);
-
 class _AddCatalogFormState extends State<AddCatalogForm> {
   final label = TextEditingController();
   /// What each source's form holds, by the source's id, and which generation of its fields is shown: a new one clears them.
@@ -266,12 +252,9 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
     super.dispose();
   }
 
-  List<CatalogSourceForm> get offered {
-    final given = widget.controller.typeOf(widget.type)?.forms ?? const [];
-    return given.isEmpty ? const [_readForm] : given;
-  }
+  List<CatalogSourceForm> get offered => widget.controller.typeOf(widget.type)?.forms ?? const [CatalogSourceForm.document];
 
-  /// What tells a generator from a provider of the same id.
+  /// What tells a generator from the document form.
   static String idOf(CatalogSourceForm form) => form.generator ? 'generator:${form.id}' : form.id;
 
   CatalogSourceForm get form => offered.where((each) => idOf(each) == chosen).firstOrNull ?? offered.first;
@@ -340,7 +323,7 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
         form: form.form,
         values: held[idOf(form)] ?? const {},
         idPrefix: 'store-${form.id}',
-        keys: form.id == readProvider || form.generator ? const {'source': 'store-catalog-source'} : const {},
+        keys: const {'source': 'store-catalog-source'},
         unsetEntry: true,
         onValues: (values) => held[idOf(form)] = values,
         onSubmitted: () => unawaited(_add()),

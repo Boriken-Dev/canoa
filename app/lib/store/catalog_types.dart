@@ -24,9 +24,23 @@ final class CatalogWords {
   static const generic = CatalogWords(noun: 'catalog', plural: 'catalogs', lists: 'entries');
 }
 
-/// A catalog source the host offers a type: the form it asks for, a guatiao schema and the guatiao-intake form that shows it.
+/// A way to make an entry the host offers a type: the document at an address (the first), or a catalog generator, with the form it
+/// asks for, a guatiao schema and the guatiao-intake form that shows it.
 final class CatalogSourceForm {
   const CatalogSourceForm({required this.id, required this.title, this.help, this.extension, this.schema = const {}, this.form = const {}, this.generator = false});
+
+  /// The entry that is the document at an address or a path: the type's own reader reads it.
+  static const document = CatalogSourceForm(
+    id: 'read',
+    title: 'Read an address or a file',
+    schema: {
+      'type': 'object',
+      'required': ['source'],
+      'properties': {
+        'source': {'type': 'string', 'title': 'Source'},
+      },
+    },
+  );
 
   factory CatalogSourceForm.fromAnswer(Map<Object?, Object?> each) => CatalogSourceForm(
     id: '${each['id']}',
@@ -65,7 +79,7 @@ final class CatalogSourceForm {
     );
   }
 
-  /// Whether it is a `catalog_generator` (its entry says `generator`) and not a `catalog_source` provider (`provider`).
+  /// Whether it is a `catalog_generator` (its entry says `generator`) and not the document at an address.
   final bool generator;
 
   final String id, title;
@@ -136,7 +150,7 @@ final class CatalogRow {
       ? ''
       : spec!.generator != null
       ? (spec!.source ?? '').trim()
-      : (spec!.source ?? '${spec!.provider}: ${spec!.fields.values.map((v) => v is List ? v.join(' ') : '$v').join(', ')}');
+      : (spec!.source ?? spec!.fields.values.map((v) => v is List ? v.join(' ') : '$v').join(', '));
 }
 
 /// One Store type that reads catalogs.
@@ -150,7 +164,6 @@ final class CatalogType {
     this.skillsSearchDefault,
     this.format,
     this.rows = const [],
-    this.sources = const [],
     this.generators = const [],
     this.schemes = const [],
   });
@@ -175,8 +188,8 @@ final class CatalogType {
               label: '${row['label']}',
               spec: row['generator'] is String
                   ? CatalogSpec.generated('${row['generator']}', {for (final MapEntry(:key, :value) in ((row['fields'] as Map?) ?? const {}).entries) '$key': value})
-                  : row['provider'] is String
-                  ? CatalogSpec('${row['provider']}', {for (final MapEntry(:key, :value) in ((row['fields'] as Map?) ?? const {}).entries) '$key': value})
+                  : row['fields'] is Map
+                  ? CatalogSpec(null, {for (final MapEntry(:key, :value) in (row['fields']! as Map).entries) '$key': value})
                   : null,
               isDefault: row['default'] == true,
               fixed: row['fixed'] == true,
@@ -191,7 +204,6 @@ final class CatalogType {
               hasSnapshot: row['snapshot'] == true,
             ),
       ],
-      sources: [for (final source in each['sources'] as List<Object?>? ?? const []) if (source is Map<Object?, Object?>) CatalogSourceForm.fromAnswer(source)],
       generators: [for (final one in each['generators'] as List<Object?>? ?? const []) if (one is Map<Object?, Object?>) CatalogSourceForm.generatorFromAnswer(one)],
       schemes: [
         for (final one in each['schemes'] as List<Object?>? ?? const [])
@@ -214,19 +226,11 @@ final class CatalogType {
   final String? format;
   final List<CatalogRow> rows;
 
-  /// The catalog sources that serve the type, the one that reads what the type reads itself first.
-  final List<CatalogSourceForm> sources;
-
   /// The catalog generators that serve the type.
   final List<CatalogSourceForm> generators;
 
-  /// Everything an entry can be made with: the source that reads the document (first), the generators, then the providers of
-  /// extensions that have not moved to a generator.
-  List<CatalogSourceForm> get forms => [
-    ...sources.where((each) => each.id == readProvider),
-    ...generators,
-    ...sources.where((each) => each.id != readProvider),
-  ];
+  /// Everything an entry can be made with: the document at an address (first), then the generators.
+  List<CatalogSourceForm> get forms => [CatalogSourceForm.document, ...generators];
 
   /// The URI schemes a source of this type may be written in, as the host serves them now.
   final List<OfferedScheme> schemes;

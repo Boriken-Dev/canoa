@@ -34,9 +34,9 @@ void main() {
     expect(spec.source, 'hf://a/b?ref=main');
     expect(spec.toRaw(), {'generator': 'whisper_hf', 'source': 'hf://a/b?ref=main', 'include': '*.bin'});
     expect(spec, CatalogSpec.parse('x', spec.toRaw()));
-    expect(spec, isNot(const CatalogSpec('whisper_hf', {'source': 'hf://a/b?ref=main', 'include': '*.bin'})));
+    expect(spec, const CatalogSpec('whisper_hf', {'source': 'hf://a/b?ref=main', 'include': '*.bin'}));
+    expect(spec, isNot(const CatalogSpec(null, {'source': 'hf://a/b?ref=main', 'include': '*.bin'})));
     expect(CatalogSpec.parse('x', 'D:/m.json').isDocument, isTrue);
-    expect(() => CatalogSpec.parse('x', {'generator': 'g', 'provider': 'p'}), throwsFormatException);
     expect(() => CatalogSpec.parse('x', {'generator': 3}), throwsFormatException);
   });
 

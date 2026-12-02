@@ -16,23 +16,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
-const _everywhere = {
-  'id': 'read',
-  'title': 'Read an address or a file',
-  'types': <String>[],
-  'schema': {
-    'type': 'object',
-    'required': ['source'],
-    'properties': {
-      'source': {'type': 'string', 'title': 'Source'},
-    },
-  },
-  'form': <String, Object?>{},
-};
-
 const _command = {
   'id': 'command',
   'title': 'Run a program',
+  'source': 'absent',
   'types': <String>[],
   'schema': {
     'type': 'object',
@@ -46,9 +33,10 @@ const _command = {
   'form': <String, Object?>{},
 };
 
-/// A source an extension adds, which serves only the Skills type.
+/// A generator an extension adds, which serves only the Skills type.
 const _standin = {
   'id': 'standin',
+  'source': 'absent',
   'title': 'A stand-in',
   'extension': 'standin_ext',
   'types': ['skills'],
@@ -91,12 +79,12 @@ Map<String, Object?> _answer(CanoaConfig config) => {
         'catalogs': [
           if (defaultLabel != null &&
               !((config.catalogTable(id) as Map?)?.keys.any((key) => '$key'.toLowerCase() == defaultLabel) ?? false))
-            {'label': defaultLabel, 'provider': 'read', 'fields': {'source': defaultSource}, 'source': defaultSource, 'default': true},
+            {'label': defaultLabel, 'generator': null, 'fields': {'source': defaultSource}, 'source': defaultSource, 'default': true},
           for (final MapEntry(:key, :value) in config.catalogSpecs(id).entries)
-            {'label': key, 'provider': value.provider, 'fields': value.fields, if (value.source != null) 'source': value.source, 'default': false},
+            {'label': key, 'generator': value.generator, 'fields': value.fields, if (value.source != null) 'source': value.source, 'default': false},
         ],
-        'sources': [
-          for (final source in [_everywhere, _command, _standin])
+        'generators': [
+          for (final source in [_command, _standin])
             if ((source['types']! as List).isEmpty || (source['types']! as List).contains(id)) source,
         ],
       },
@@ -153,25 +141,25 @@ void main() {
     });
 
     test('a type an extension adds keeps its catalogs in the same shape, and the file keeps them', () {
-      final echoes = config.withCatalogOf('echoes', 'loud', const CatalogSpec('standin', {'team': 'a', 'seats': 3}));
-      expect(echoes.catalogSpecs('echoes')['loud'], const CatalogSpec('standin', {'team': 'a', 'seats': 3}));
+      final echoes = config.withCatalogOf('echoes', 'loud', const CatalogSpec.generated('standin', {'team': 'a', 'seats': 3}));
+      expect(echoes.catalogSpecs('echoes')['loud'], const CatalogSpec.generated('standin', {'team': 'a', 'seats': 3}));
       final read = CanoaConfig.parse(echoes.encode());
-      expect(read.catalogSpecs('echoes')['loud']!.provider, 'standin');
+      expect(read.catalogSpecs('echoes')['loud']!.generator, 'standin');
       expect(read.catalogSpecs('echoes')['loud']!.fields, {'team': 'a', 'seats': 3});
       expect(read.catalogSpecs('overlays').keys, ['team']);
     });
 
-    test('a string is the read provider, and a table names its provider and the fields of its form', () {
+    test('a string is the document, and a table names its generator and the fields of its form', () {
       final c = CanoaConfig.parse('''
 [store.overlays.catalogs]
 boriken = false
 plain = "git+https://example.invalid/a.git!/c.toml?ref=main"
-made = { provider = "command", command = ["gen", "--all"], timeout = 5 }
-named = { provider = "read", source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
+made = { generator = "command", command = ["gen", "--all"], timeout = 5 }
+named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
 ''');
       final specs = c.catalogSpecs('overlays');
-      expect(specs['plain']!.provider, readProvider);
-      expect(specs['made']!.provider, 'command');
+      expect(specs['plain']!.isDocument, isTrue);
+      expect(specs['made']!.generator, 'command');
       expect(specs['made']!.fields, {'command': ['gen', '--all'], 'timeout': 5});
       expect(specs['named']!.source, 'git+https://example.invalid/b.git!/c.toml?ref=main');
       expect(c.catalogs.keys, ['plain', 'named'], reason: 'what a program makes is no git source to read');
@@ -196,7 +184,7 @@ named = { provider = "read", source = "git+https://example.invalid/b.git!/c.toml
     test('a table that is no catalog says where', () {
       for (final text in [
         '[store.overlays.catalogs]\nteam = 3\n',
-        '[store.overlays.catalogs]\nteam = { provider = 7 }\n',
+        '[store.overlays.catalogs]\nteam = { generator = 7 }\n',
         '[store.skills.catalogs]\n"two words" = "o/r"\n',
         '[store.echoes.catalogs]\nloud = true\n',
       ]) {
@@ -306,11 +294,11 @@ named = { provider = "read", source = "git+https://example.invalid/b.git!/c.toml
         return titles.toSet().toList();
       }
 
-      expect(await offered(), ['read', 'command']);
+      expect(await offered(), ['read', 'generator:command']);
       await open(tester, 'skills');
-      expect(await offered(), ['read', 'command', 'standin']);
+      expect(await offered(), ['read', 'generator:command', 'generator:standin']);
       await open(tester, 'mcps');
-      expect(await offered(), ['read', 'command'], reason: 'a program can generate any catalog; the stand-in serves Skills only');
+      expect(await offered(), ['read', 'generator:command'], reason: 'a program can generate any catalog; the stand-in serves Skills only');
     });
 
     testWidgets("a source's form is made of the fields it described, and what is filled in is kept under its type", (tester) async {
@@ -339,10 +327,10 @@ named = { provider = "read", source = "git+https://example.invalid/b.git!/c.toml
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
       final added = stored.catalogSpecs('skills')['standin']!;
-      expect(added.provider, 'standin');
+      expect(added.generator, 'standin');
       expect(added.fields, {'team': 'platform', 'seats': 12});
       expect(stored.catalogSpecs('overlays').keys, ['team']);
-      expect(find.textContaining('Read by A stand-in'), findsOneWidget);
+      expect(find.textContaining('Made by A stand-in'), findsOneWidget);
     });
 
     testWidgets('a yes or no and a choice are menus, a sensitive field is masked, and what is filled in is written to canoa.cfg as typed', (tester) async {
@@ -383,7 +371,7 @@ named = { provider = "read", source = "git+https://example.invalid/b.git!/c.toml
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
       final made = stored.catalogSpecs('overlays')['made']!;
-      expect(made.provider, 'command');
+      expect(made.generator, 'command');
       expect(made.fields, {'command': ['python', 'gen.py', '--all'], 'timeout': 5});
       expect(CanoaConfig.parse(stored.encode()).catalogSpecs('overlays')['made']!.fields['command'], ['python', 'gen.py', '--all']);
       expect(stored.catalogSpecs('skills').keys, ['mine']);
@@ -415,7 +403,7 @@ named = { provider = "read", source = "git+https://example.invalid/b.git!/c.toml
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
       final made = stored.catalogSpecs('overlays')['command']!;
-      expect(made.provider, 'command');
+      expect(made.generator, 'command');
       expect(made.fields['command'], ['python gen.py']);
     });
 

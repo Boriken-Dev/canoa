@@ -107,7 +107,7 @@ class CatalogSources extends ChangeNotifier {
   /// [spec] reading [source] in place of what it read.
   static CatalogSpec _with(CatalogSpec spec, String source) {
     final fields = {...spec.fields, 'source': source};
-    return spec.generator != null ? CatalogSpec.generated(spec.generator!, fields) : CatalogSpec(spec.provider, fields);
+    return CatalogSpec(spec.generator, fields);
   }
 
   /// Makes the catalog [label] of [type] what [entry] says: `false` turns it off, a string or a table replaces or adds it, and null
@@ -361,9 +361,9 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
   };
   late String? _chosen = widget.replacing?.spec == null ? null : _idOfSpec(widget.replacing!.spec!);
 
-  /// What tells a generator from a provider of the same id.
+  /// What tells a generator from the document form.
   static String _idOf(CatalogSourceForm form) => form.generator ? 'generator:${form.id}' : form.id;
-  static String _idOfSpec(CatalogSpec spec) => spec.generator != null ? 'generator:${spec.generator}' : spec.provider;
+  static String _idOfSpec(CatalogSpec spec) => spec.generator != null ? 'generator:${spec.generator}' : CatalogSourceForm.document.id;
   String? _problem;
   var _saving = false;
   var _generation = 0;
@@ -415,19 +415,7 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
     super.dispose();
   }
 
-  static const _read = CatalogSourceForm(
-    id: readProvider,
-    title: readProvider,
-    schema: {
-      'type': 'object',
-      'required': ['source'],
-      'properties': {
-        'source': {'type': 'string', 'title': 'Source'},
-      },
-    },
-  );
-
-  List<CatalogSourceForm> get _offered => widget.type.forms.isEmpty ? const [_read] : widget.type.forms;
+  List<CatalogSourceForm> get _offered => widget.type.forms;
   CatalogSourceForm get _form => _offered.where((each) => _idOf(each) == _chosen).firstOrNull ?? _offered.first;
 
   Future<void> _save() async {
@@ -454,11 +442,11 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
       }
     }
     final pin = _pin.text.trim();
-    final document = form.id == readProvider && !form.generator;
+    final document = !form.generator;
     final bare = document && pin.isEmpty && kept.length == 1 && kept['source'] is String;
     final entry = bare
         ? kept['source']
-        : <String, Object?>{if (form.generator) 'generator': form.id else 'provider': form.id, ...kept, if (pin.isNotEmpty) 'pin': pin};
+        : <String, Object?>{if (form.generator) 'generator': form.id, ...kept, if (pin.isNotEmpty) 'pin': pin};
     setState(() {
       _saving = true;
       _problem = null;
@@ -510,7 +498,7 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
               form: form.form,
               values: _held[_idOf(form)] ?? const {},
               idPrefix: 'catalog-entry-${form.id}',
-              keys: form.id == readProvider || form.generator ? const {'source': 'catalog-entry-source'} : const {},
+              keys: const {'source': 'catalog-entry-source'},
               unsetEntry: true,
               onValues: (values) => setState(() => _held[_idOf(form)] = values),
               onSubmitted: () => unawaited(_save()),

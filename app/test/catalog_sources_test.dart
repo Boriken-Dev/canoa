@@ -27,7 +27,7 @@ void main() {
 
   group('the controller', () {
     test('reads each type with the origin and pin of every catalog', () async {
-      final host = ScriptedCatalogs()..table['whisper'] = {'mine': {'provider': 'whisper_hf', 'repo': 'me/models', 'pin': '9d8c7b6a5f4e3d2c1b0a99887766554433221100'}};
+      final host = ScriptedCatalogs()..table['whisper'] = {'mine': {'generator': 'whisper_hf', 'repo': 'me/models', 'pin': '9d8c7b6a5f4e3d2c1b0a99887766554433221100'}};
       final sources = _sources(host);
       await sources.load();
       expect(sources.types.map((type) => type.id), ['overlays', 'whisper']);
@@ -37,10 +37,10 @@ void main() {
       expect((acme.label, acme.origin, acme.enabled, acme.pin, acme.trust, acme.from), ('acme', 'default', true, '5359861c', 'pinned', 'snapshot'));
       expect(acme.hasSnapshot, isTrue);
       final mine = whisper.rows.last;
-      expect((mine.origin, mine.trust, mine.spec?.provider), ('added', 'pinned', 'whisper_hf'));
-      expect(whisper.generators.map((each) => (each.id, each.generator)), [('models_listing', true)]);
-      expect(whisper.forms.map((each) => each.id), ['read', 'models_listing', 'whisper_hf'], reason: 'the document first, then generators, then providers not yet moved');
-      expect(whisper.generators.single.schema['required'], ['source'], reason: 'a generator that reads a source asks for it first');
+      expect((mine.origin, mine.trust, mine.spec?.generator), ('added', 'pinned', 'whisper_hf'));
+      expect(whisper.generators.map((each) => (each.id, each.generator)), [('models_listing', true), ('whisper_hf', true)]);
+      expect(whisper.forms.map((each) => each.id), ['read', 'models_listing', 'whisper_hf'], reason: 'the document first, then the generators');
+      expect(whisper.generators.first.schema['required'], ['source'], reason: 'a generator that reads a source asks for it first');
       expect(sources.types.first.format, isNull);
       expect(sources.types.first.rows.first.trust, isNull, reason: 'a type the host reads itself has no trust to say');
       sources.dispose();
@@ -190,7 +190,7 @@ void main() {
       expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2, {
         'type': 'whisper',
         'label': 'acme',
-        'entry': {'provider': 'whisper_hf', 'repo': 'myorg/whisper.cpp-models', 'pin': '0f3c9d1a5b7e2c4d6f8091a2b3c4d5e6f7a8b9c0'},
+        'entry': {'generator': 'whisper_hf', 'repo': 'myorg/whisper.cpp-models', 'pin': '0f3c9d1a5b7e2c4d6f8091a2b3c4d5e6f7a8b9c0'},
       });
       expect(find.byKey(const Key('catalog-entry-dialog')), findsNothing);
       expect(find.descendant(of: _tile('whisper', 'acme'), matching: find.text('replaced')), findsOneWidget);
@@ -292,7 +292,7 @@ void main() {
       final sources = _sources(host);
       await sources.load();
       final at = DateTime(2026, 6, 15, 9, 5).millisecondsSinceEpoch;
-      final row = CatalogRow(label: 'read-one', spec: const CatalogSpec('read', {'source': 'x'}), origin: 'added', trust: 'pinned', fetched: at, from: 'cache');
+      final row = CatalogRow(label: 'read-one', spec: CatalogSpec.read('x'), origin: 'added', trust: 'pinned', fetched: at, from: 'cache');
       final type = CatalogType(id: 'whisper', title: 'Whisper', words: const CatalogWords(noun: 'source', plural: 'sources', lists: 'models'), format: 'canoa.models/1', rows: [row]);
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: _Shown(sources: _Fixed([type])))));
       await tester.pumpAndSettle();
@@ -305,8 +305,8 @@ void main() {
     testWidgets('golden at $label width', (tester) async {
       final host = ScriptedCatalogs()
         ..table['whisper'] = {
-          'mine': {'provider': 'whisper_hf', 'repo': 'me/models', 'pin': '9d8c7b6a5f4e3d2c1b0a99887766554433221100'},
-          'mirror': {'provider': 'whisper_hf', 'repo': 'corp/whisper-mirror'},
+          'mine': {'generator': 'whisper_hf', 'repo': 'me/models', 'pin': '9d8c7b6a5f4e3d2c1b0a99887766554433221100'},
+          'mirror': {'generator': 'whisper_hf', 'repo': 'corp/whisper-mirror'},
         }
         ..table['overlays'] = {'boriken': false, 'team': 'git+https://example.org/o.git!/catalog.toml?ref=main'};
       final sources = _sources(host);
