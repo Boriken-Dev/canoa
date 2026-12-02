@@ -522,6 +522,8 @@ struct State {
     host_env: Arc<IndexMap<String, HostEnv>>,
 }
 
+/// What this process last read of the loaded libraries' contributions, and of `[host.env]`: one for the process, since a program is
+/// started from any thread.
 static CURRENT: RwLock<Option<State>> = RwLock::new(None);
 
 #[cfg(test)]

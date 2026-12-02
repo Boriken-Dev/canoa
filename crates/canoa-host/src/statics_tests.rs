@@ -20,6 +20,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ("reach/lend.rs", "static INSTALLED:"),
     // Test builds only: what the stand-in providers saw of the reach they were lent
     ("reach/seen.rs", "static SEEN:"),
+    // What the loaded libraries contribute and `[host.env]`, read when canoa.cfg is read and the libraries or `[ext.ID]` change
+    ("contributions.rs", "static CURRENT:"),
+    // The files canoa.cfg was last read from, which a provider's `host_reach.config` read goes through
+    ("contributions.rs", "static LAYERS:"),
     // What `[host.disabled]` leaves off, set once when the host starts
     ("disabled.rs", "static CURRENT:"),
     // Config serialization lock across file reads/rewrites

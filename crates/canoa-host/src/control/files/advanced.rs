@@ -620,6 +620,21 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
 #[cfg(test)]
 pub(crate) const OWNED: &[(&str, &str, &str)] = &[
     (
+        "(top level)",
+        "ext",
+        "each extension's own table, whose keys the extension names and the host passes on whole: no generic page can list them",
+    ),
+    (
+        "host",
+        "env",
+        "written in canoa.cfg: a variable's one of six forms (value, from_env, from_file, remove, prepend, append), which no page offers yet",
+    ),
+    (
+        "host",
+        "service_providers",
+        "written in canoa.cfg: which provider answers a host service name two extensions declare, which no page offers yet",
+    ),
+    (
         "host",
         "network",
         "the table moved to [network]: the host refuses one that is still here, naming it, so no setting is dropped unseen",
