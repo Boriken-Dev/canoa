@@ -9,10 +9,15 @@
 
 use std::time::Instant;
 
-use canoa::config_store::{Changes, ConfigStore, Op, value_of};
-use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
-use super::params::{Refusal, text};
+use canoa::config_store::{Changes, ConfigStore, Op, value_of};
+use coqui_acp_api::guatiao::{FromValue, Value as Given};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::params::{Refusal, read, reply};
+use super::typed_wire::Settings;
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
 use crate::config::{Config, DIRECT_ROUTE, SYSTEM_ROUTE};
 use crate::network::routes::{self, RouteCatalog};
@@ -51,19 +56,166 @@ fn profiles_using(config: &Config, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Where each route is used: `{host, accounts[], profiles[]}`.
-fn uses_of(config: &Config, name: &str) -> Value {
-    let accounts: Vec<&String> = config
-        .accounts
-        .iter()
-        .filter(|(_, account)| account.route.as_deref() == Some(name))
-        .map(|(account, _)| account)
-        .collect();
-    json!({
-        "host": config.network.default_route() == name,
-        "accounts": accounts,
-        "profiles": profiles_using(config, name),
-    })
+/// What `routes/remove` and `routes/default` take.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct NameParams {
+    /// The route.
+    name: String,
+}
+
+/// What `routes/set` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct SetParams {
+    /// The route to make or change.
+    name: String,
+    /// The provider of the `network_route` kind that serves it.
+    provider: String,
+    /// The provider's own settings, which it judges before anything is written.
+    settings: Option<BTreeMap<String, Given>>,
+}
+
+/// What `accounts/set_route` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct AccountRouteParams {
+    /// The account.
+    account: String,
+    /// The route its own requests leave by; absent or null takes it back to the host's.
+    route: Option<String>,
+}
+
+/// What `routes/test` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct TestParams {
+    /// The route to open.
+    name: String,
+    /// The address to reach through it; the first of `[network] endpoints` when absent or empty.
+    url: Option<String>,
+}
+
+/// Where a route is used.
+#[derive(Debug, Serialize)]
+struct Uses {
+    host: bool,
+    accounts: Vec<String>,
+    profiles: Vec<String>,
+}
+
+/// One route of `routes/list`.
+#[derive(Debug, Serialize)]
+struct RouteRow {
+    name: String,
+    provider: String,
+    title: Option<String>,
+    default: bool,
+    builtin: bool,
+    sharing: Option<String>,
+    settings: Option<Settings>,
+    uses: Uses,
+    leases: usize,
+    state: Option<String>,
+    problems: Vec<String>,
+}
+
+/// `routes/list`.
+#[derive(Debug, Serialize)]
+struct RouteList {
+    routes: Vec<RouteRow>,
+    default: String,
+}
+
+/// One provider of `routes/offers`: what a route is made from.
+#[derive(Debug, Serialize)]
+struct OfferRow {
+    provider: String,
+    origin: String,
+    title: String,
+    description: Option<String>,
+    sharing: String,
+    secrets: Vec<String>,
+    /// The settings' JSON Schema and its form: the provider's own description of them, which a page draws.
+    schema: Option<Value>,
+    form: Option<Value>,
+}
+
+/// `routes/offers`.
+#[derive(Debug, Serialize)]
+struct Offers {
+    offers: Vec<OfferRow>,
+}
+
+/// The route `routes/set` made.
+#[derive(Debug, Serialize)]
+struct Made {
+    name: String,
+    provider: String,
+}
+
+/// `routes/set`.
+#[derive(Debug, Serialize)]
+struct SetAnswer {
+    route: Made,
+    restart: bool,
+}
+
+/// `routes/remove`.
+#[derive(Debug, Serialize)]
+struct Removed {
+    removed: bool,
+    restart: bool,
+}
+
+/// `routes/default`.
+#[derive(Debug, Serialize)]
+struct DefaultAnswer {
+    default: String,
+    restart: bool,
+}
+
+/// `accounts/set_route`.
+#[derive(Debug, Serialize)]
+struct AccountRouted {
+    account: String,
+    route: Option<String>,
+    restart: bool,
+}
+
+/// `routes/test`: how the route reached the address, or why it did not.
+#[derive(Debug, Serialize)]
+struct Tried {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    /// The proxies chosen, or `direct`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    via: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    direct: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    millis: Option<u64>,
+    /// What went wrong, in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
+    /// What kind of failure opening the route was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
+}
+
+/// Where each route is used.
+fn uses_of(config: &Config, name: &str) -> Uses {
+    Uses {
+        host: config.network.default_route() == name,
+        accounts: config
+            .accounts
+            .iter()
+            .filter(|(_, account)| account.route.as_deref() == Some(name))
+            .map(|(account, _)| account.clone())
+            .collect(),
+        profiles: profiles_using(config, name),
+    }
 }
 
 /// `routes/list` `{}`: the routes of this host, `system` and `direct` first, each with its provider, whether it is the host's, where
@@ -71,53 +223,58 @@ fn uses_of(config: &Config, name: &str) -> Value {
 pub(super) fn list(config: &Config) -> Value {
     let catalog = RouteCatalog::of(config);
     let providers = catalog.list();
-    let rows: Vec<Value> = routes::names(config)
-        .into_iter()
-        .map(|name| {
-            let provider = config
-                .network
-                .routes
-                .get(&name)
-                .map_or(name.as_str(), |route| route.provider.as_str());
-            let listed = providers.iter().find(|each| each.id == provider);
-            let standing = routes::standing(&catalog, config, &name);
-            json!({
-                "name": name,
-                "provider": provider,
-                "title": listed.map(|each| each.info.title.clone()),
-                "default": config.network.default_route() == name,
-                "builtin": name == SYSTEM_ROUTE || name == DIRECT_ROUTE,
-                "sharing": listed.map(|each| format!("{:?}", each.info.sharing)),
-                "settings": config.network.routes.get(&name).map(|route| route.settings.clone()),
-                "uses": uses_of(config, &name),
-                "leases": standing.leases,
-                "state": standing.status,
-                "problems": standing.problems,
+    let routes =
+        routes::names(config)
+            .into_iter()
+            .map(|name| {
+                let provider = config
+                    .network
+                    .routes
+                    .get(&name)
+                    .map_or(name.as_str(), |route| route.provider.as_str())
+                    .to_owned();
+                let listed = providers.iter().find(|each| each.id == provider);
+                let standing = routes::standing(&catalog, config, &name);
+                RouteRow {
+                    title: listed.map(|each| each.info.title.clone()),
+                    default: config.network.default_route() == name,
+                    builtin: name == SYSTEM_ROUTE || name == DIRECT_ROUTE,
+                    sharing: listed.map(|each| format!("{:?}", each.info.sharing)),
+                    settings: config.network.routes.get(&name).map(|route| {
+                        Settings(route.settings.as_object().cloned().unwrap_or_default())
+                    }),
+                    uses: uses_of(config, &name),
+                    leases: standing.leases,
+                    state: standing.status,
+                    problems: standing.problems,
+                    provider,
+                    name,
+                }
             })
-        })
-        .collect();
-    json!({"routes": rows, "default": config.network.default_route()})
+            .collect();
+    reply(&RouteList {
+        routes,
+        default: config.network.default_route().to_owned(),
+    })
 }
 
 /// `routes/offers` `{}`: the providers of the kind, each with its schema and form, from which a route is made.
 pub(super) fn offers(config: &Config) -> Value {
-    let rows: Vec<Value> = RouteCatalog::of(config)
+    let offers = RouteCatalog::of(config)
         .list()
         .into_iter()
-        .map(|each| {
-            json!({
-                "provider": each.id,
-                "origin": each.origin,
-                "title": each.info.title,
-                "description": each.info.description,
-                "sharing": format!("{:?}", each.info.sharing),
-                "secrets": each.info.secrets,
-                "schema": each.schema,
-                "form": each.form,
-            })
+        .map(|each| OfferRow {
+            provider: each.id,
+            origin: each.origin,
+            title: each.info.title.clone(),
+            description: each.info.description.clone(),
+            sharing: format!("{:?}", each.info.sharing),
+            secrets: each.info.secrets.clone(),
+            schema: each.schema,
+            form: each.form,
         })
         .collect();
-    json!({"offers": rows})
+    reply(&Offers { offers })
 }
 
 /// `routes/set` `{"name", "provider", "settings"?}`: makes the route `name`, or changes it. The provider judges the settings first, and
@@ -127,8 +284,12 @@ pub(super) fn set(
     config: &Config,
     params: &Value,
 ) -> Result<Value, Refusal> {
-    let name = text(params, "name")?;
-    let provider = text(params, "provider")?;
+    let SetParams {
+        name,
+        provider,
+        settings,
+    } = read("routes/set", params)?;
+    let (name, provider) = (name.as_str(), provider.as_str());
     if let Some(why) = canoa::config_store::id_problem(name) {
         return Err((BAD_PARAMS, why));
     }
@@ -140,11 +301,7 @@ pub(super) fn set(
             ),
         ));
     }
-    let settings = match params.get("settings") {
-        None | Some(Value::Null) => Value::Object(Map::new()),
-        Some(settings @ Value::Object(_)) => settings.clone(),
-        Some(_) => return Err((BAD_PARAMS, "settings is an object".to_owned())),
-    };
+    let settings = Value::Object(Settings::given(settings.as_ref())?.0);
     let catalog = RouteCatalog::of(config);
     let problems = routes::problems_of(&catalog, config, provider, &settings);
     if !problems.is_empty() {
@@ -155,7 +312,13 @@ pub(super) fn set(
         store,
         vec![Op::set(["network", "routes", name], value_of(&body))],
     )?;
-    Ok(json!({"route": {"name": name, "provider": provider}, "restart": true}))
+    Ok(reply(&SetAnswer {
+        route: Made {
+            name: name.to_owned(),
+            provider: provider.to_owned(),
+        },
+        restart: true,
+    }))
 }
 
 /// `routes/remove` `{"name"}`: refused while it is the host's route or an account or profile names it, saying where.
@@ -164,7 +327,8 @@ pub(super) fn remove(
     config: &Config,
     params: &Value,
 ) -> Result<Value, Refusal> {
-    let name = text(params, "name")?;
+    let NameParams { name } = read("routes/remove", params)?;
+    let name = name.as_str();
     if name == SYSTEM_ROUTE || name == DIRECT_ROUTE {
         return Err((REFUSED, format!("{name} is a route every host has")));
     }
@@ -172,22 +336,23 @@ pub(super) fn remove(
         return Err((NOT_FOUND, format!("no route called {name}")));
     }
     let uses = uses_of(config, name);
-    if uses["host"] == true {
+    if uses.host {
         return Err((
             REFUSED,
             format!("{name} is the host's route: make another the default first"),
         ));
     }
-    let accounts = uses["accounts"].as_array().cloned().unwrap_or_default();
-    if let Some(account) = accounts.first().and_then(Value::as_str) {
+    if let Some(account) = uses.accounts.first() {
         return Err((REFUSED, format!("the account {account} uses {name}")));
     }
-    let profiles = uses["profiles"].as_array().cloned().unwrap_or_default();
-    if let Some(profile) = profiles.first().and_then(Value::as_str) {
+    if let Some(profile) = uses.profiles.first() {
         return Err((REFUSED, format!("the profile {profile} uses {name}")));
     }
     write(store, vec![Op::remove(["network", "routes", name])])?;
-    Ok(json!({"removed": true, "restart": true}))
+    Ok(reply(&Removed {
+        removed: true,
+        restart: true,
+    }))
 }
 
 /// `routes/default` `{"name"}`: the route the host's own traffic leaves by.
@@ -196,15 +361,18 @@ pub(super) fn make_default(
     config: &Config,
     params: &Value,
 ) -> Result<Value, Refusal> {
-    let name = text(params, "name")?;
-    if !has(config, name) {
+    let NameParams { name } = read("routes/default", params)?;
+    if !has(config, &name) {
         return Err((NOT_FOUND, format!("no route called {name}")));
     }
     write(
         store,
         vec![Op::set(["network", "route"], value_of(&json!(name)))],
     )?;
-    Ok(json!({"default": name, "restart": true}))
+    Ok(reply(&DefaultAnswer {
+        default: name,
+        restart: true,
+    }))
 }
 
 /// `accounts/set_route` `{"account", "route"?}`: the route the account's own requests leave by; absent or null takes it back to the
@@ -214,35 +382,37 @@ pub(super) fn set_account_route(
     config: &Config,
     params: &Value,
 ) -> Result<Value, Refusal> {
-    let account = text(params, "account")?;
-    if !config.accounts.contains_key(account) {
+    let AccountRouteParams { account, route } = read("accounts/set_route", params)?;
+    if !config.accounts.contains_key(&account) {
         return Err((NOT_FOUND, format!("no account called {account}")));
     }
-    let key = ["host", "accounts", account, "route"];
-    match params.get("route") {
-        None | Some(Value::Null) => write(store, vec![Op::remove(key)])?,
-        Some(Value::String(route)) => {
+    let key = ["host", "accounts", account.as_str(), "route"];
+    match &route {
+        None => write(store, vec![Op::remove(key)])?,
+        Some(route) => {
             if !has(config, route) {
                 return Err((NOT_FOUND, format!("no route called {route}")));
             }
             write(store, vec![Op::set(key, value_of(&json!(route)))])?;
         }
-        Some(_) => return Err((BAD_PARAMS, "route is a name".to_owned())),
     }
-    Ok(
-        json!({"account": account, "route": params.get("route").cloned().unwrap_or(Value::Null), "restart": true}),
-    )
+    Ok(reply(&AccountRouted {
+        account,
+        route,
+        restart: true,
+    }))
 }
 
 /// `routes/test` `{"name", "url"?}`: opens the route and says how it would reach `url` (the first of `[network] endpoints` when
 /// absent): the proxy chosen, the time, and the failure in words.
 pub(super) fn test(config: &Config, params: &Value) -> Result<Value, Refusal> {
-    let name = text(params, "name")?;
+    let TestParams { name, url } = read("routes/test", params)?;
+    let name = name.as_str();
     if !has(config, name) {
         return Err((NOT_FOUND, format!("no route called {name}")));
     }
-    let url = match params.get("url").and_then(Value::as_str) {
-        Some(url) if !url.is_empty() => url.to_owned(),
+    let url = match url {
+        Some(url) if !url.is_empty() => url,
         _ => config.network.endpoints.first().cloned().ok_or((
             BAD_PARAMS,
             "url names an address to try: the host has no `endpoints` to default to".to_owned(),
@@ -252,27 +422,45 @@ pub(super) fn test(config: &Config, params: &Value) -> Result<Value, Refusal> {
     let network = match routes::network(Some(name)) {
         Ok(network) => network,
         Err(failure) => {
-            return Ok(
-                json!({"ok": false, "why": failure.to_string(), "kind": format!("{:?}", failure.kind)}),
-            );
+            return Ok(reply(&Tried {
+                ok: false,
+                url: None,
+                via: None,
+                direct: None,
+                millis: None,
+                why: Some(failure.to_string()),
+                kind: Some(format!("{:?}", failure.kind)),
+            }));
         }
     };
     let chosen = network.resolver().lookup(&url);
     let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    Ok(match chosen {
-        Ok(found) => json!({
-            "ok": true,
-            "url": url,
-            "via": found
-                .iter()
-                .map(|route| match route {
-                    canoa::network::ProxyRoute::Proxy(proxy) => proxy.to_string(),
-                    _ => "direct".to_owned(),
-                })
-                .collect::<Vec<_>>(),
-            "direct": network.goes_direct(&url),
-            "millis": millis,
-        }),
-        Err(error) => json!({"ok": false, "url": url, "why": error.to_string(), "millis": millis}),
-    })
+    Ok(reply(&match chosen {
+        Ok(found) => Tried {
+            ok: true,
+            via: Some(
+                found
+                    .iter()
+                    .map(|route| match route {
+                        canoa::network::ProxyRoute::Proxy(proxy) => proxy.to_string(),
+                        _ => "direct".to_owned(),
+                    })
+                    .collect(),
+            ),
+            direct: Some(network.goes_direct(&url)),
+            millis: Some(millis),
+            url: Some(url),
+            why: None,
+            kind: None,
+        },
+        Err(error) => Tried {
+            ok: false,
+            url: Some(url),
+            via: None,
+            direct: None,
+            millis: Some(millis),
+            why: Some(error.to_string()),
+            kind: None,
+        },
+    }))
 }

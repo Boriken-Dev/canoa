@@ -186,3 +186,108 @@ fn a_route_is_tried_against_an_address_the_caller_names() {
     assert_eq!(tried["ok"], true, "{tried}");
     assert_eq!(tried["direct"], true, "{tried}");
 }
+
+#[test]
+fn the_answers_keep_their_members() {
+    let home = Home::new("routes-members");
+    let config = home.config();
+    let listed = list(&config);
+    let system = row(&listed, "system");
+    let mut members: Vec<&str> = system
+        .as_object()
+        .expect("a row")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    members.sort_unstable();
+    assert_eq!(
+        members,
+        [
+            "builtin", "default", "leases", "name", "problems", "provider", "settings", "sharing",
+            "state", "title", "uses"
+        ]
+    );
+    assert_eq!(
+        row(&listed, "system")["uses"]
+            .as_object()
+            .expect("uses")
+            .keys()
+            .collect::<Vec<_>>(),
+        ["host", "accounts", "profiles"]
+    );
+    let tried = test(
+        &config,
+        &json!({"name": "direct", "url": "http://127.0.0.1:9/"}),
+    )
+    .expect("answers");
+    let mut tried: Vec<&str> = tried
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    tried.sort_unstable();
+    assert_eq!(tried, ["direct", "millis", "ok", "url", "via"]);
+    let routed = set_account_route(
+        &home.store(),
+        &config,
+        &json!({"account": "work", "route": null}),
+    )
+    .expect("takes it back");
+    assert_eq!(
+        routed,
+        json!({"account": "work", "route": null, "restart": true})
+    );
+    assert_eq!(
+        make_default(&home.store(), &config, &json!({"name": "direct"})).expect("default"),
+        json!({"default": "direct", "restart": true})
+    );
+}
+
+#[test]
+fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let home = Home::new("routes-types");
+    let config = home.config();
+    let before = home.text();
+    for (why, member) in [
+        (
+            set(
+                &home.store(),
+                &config,
+                &json!({"name": "a", "provider": "manual", "settings": 5}),
+            )
+            .expect_err("refused"),
+            "settings",
+        ),
+        (
+            set(
+                &home.store(),
+                &config,
+                &json!({"name": 3, "provider": "manual"}),
+            )
+            .expect_err("refused"),
+            "name",
+        ),
+        (
+            remove(&home.store(), &config, &json!({})).expect_err("refused"),
+            "name",
+        ),
+        (
+            set_account_route(
+                &home.store(),
+                &config,
+                &json!({"account": "work", "route": 7}),
+            )
+            .expect_err("refused"),
+            "route",
+        ),
+        (
+            test(&config, &json!({"name": "direct", "url": 9})).expect_err("refused"),
+            "url",
+        ),
+    ] {
+        assert_eq!(why.0, BAD_PARAMS, "{member}: {}", why.1);
+        assert!(why.1.contains(member), "{member} in {}", why.1);
+    }
+    assert_eq!(home.text(), before, "a refusal writes nothing");
+}
