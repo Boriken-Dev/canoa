@@ -886,9 +886,6 @@ cwd = "C:/work/catalogs"                                              # optional
 timeout = 60                                                          # optional: seconds it may run
 ```
 
-An entry may instead name a `provider`, a `catalog_source` of an extension that has not moved to a generator yet; it names a
-generator or a provider, never both.
-
 #### Defaults, replacing, adding and turning off
 
 A type's catalogs are its **defaults** (what the extension that adds the type registers, such as a pinned list of models it ships a copy of), then
@@ -973,24 +970,25 @@ catalog_generator = ["command"]          # entries that name this generator show
 mail_backend = ["ews"]                   # the mail service leaves this backend out; its other backends stay
 ```
 
-A provider that is off is not listed or started (account makers, harnesses, program stores, Store types, catalog sources, session services,
+A provider that is off is not listed or started (account makers, harnesses, program stores, Store types, content sources, catalog generators, session services,
 settings sections, panel tabs, profile items, secret providers, the speech kinds the scripts offer, and the mail backends the mail service loads). The accounts of an account provider
 that is off stay in {{ config_file }}, are shown as off in Settings, Accounts and `accounts/list` (`disabled`), and are back when it is turned on.
 The host reads `[host]` when it starts; a kind or an id no library offers is a warning that lists the ones it knows, not a refusal.
 Settings, Providers lists every registered provider by kind with a switch that writes this table (`providers/switch`).
 
-Each source describes itself to the Store: its name, the types it serves (or all of them) and the form it asks for (a schema, and how to show it), which is what
-Store settings shows when you add a catalog to a type. Two come with {{ name }}, as scripts the host carries. **`read`** reads what the type reads itself: a git source
-(overlays and extensions), `owner/repo`, a git URL or a folder (skills), a registry's address (MCP servers). **`command`** runs a
+Each generator describes itself to the Store: its name, the types it serves (or all of them) and the form it asks for (a schema, and how to show it), which is what
+Store settings shows when you add a catalog to a type. An entry with no generator is the document at its `source`, and the host reads it
+for the type: a git source (overlays and extensions), `owner/repo`, a git URL or a folder (skills), a registry's address (MCP servers).
+**`command`** comes with {{ name }}: it runs a
 program you name, as you and with your environment, each time the catalog is refreshed, and takes its standard output (or the file named
 by `file`, in the folder it ran in) as the catalog in the type's own format, read exactly as a fetched one is. It serves every type;
-a source an extension adds says in its description which types it serves (none listed means all), and Store settings offers it only
+a generator an extension adds says in its description which types it serves (none listed means all), and Store settings offers it only
 under those. A program that fails, runs past its time, prints nothing or prints more than 4 MiB leaves an overlays or extensions catalog as
 the last good run made it, and shows why, with the end of what it wrote on its error stream; for Skills and MCP servers, which are read
-when you open the page, it shows the same reason and lists nothing. An extension adds sources by offering `catalog_source` providers in
+when you open the page, it shows the same reason and lists nothing. An extension adds generators by offering `catalog_generator` providers in
 its library.
 
-What a source that is not `read` prints is the type's own format:
+What a generator prints is the type's own format:
 
 | Type | Format of the text |
 | --- | --- |
@@ -999,12 +997,12 @@ What a source that is not `read` prints is the type's own format:
 | `skills` | a skills listing: JSON, `{"skills": [{"name", "description"?, "source", "path"?, "ref"?}]}`. `source` is where the skill is, written as a [skill source](#skill-sources) is (`owner/repo`, a git URL, a folder); `path` is the skill's folder from the repository's root when the source does not name it; `ref` pins a branch, tag or commit. Installing one reads the source it names, shows what was found and asks first, as for any skill source, and fetches it with none of your git settings, credentials or keys. An entry with no name or source, or a second of a name, is left out and counted; one whose name or source is not valid is listed with why it cannot be installed. At most 1024 are listed |
 | `mcps` | a page of the MCP Registry's list shape: JSON, `{"servers": [{"server": {...}, "_meta": {...}}], "metadata": {"nextCursor"}}`, each `server` a `server.json`. An item that names nothing or that the registry marks as not its latest version is left out, and a search narrows the rest by name, title and description. The servers are the source's claim, as any registry's are |
 
-`read` is also what the type reads itself, and the host reads it for every type the same way: the Skills type scans the repository or
+A source with no generator is read by the host for every type the same way: the Skills type scans the repository or
 folder for `SKILL.md` as `npx skills` does, and the MCP servers type reads a registry's list endpoint (`<address>/v0.1/servers`) or a
 git file in that list shape. The MCP servers type always offers the official registry, `registry.modelcontextprotocol.io`, first under
 the label `official`: it cannot be removed or replaced, and no label of yours may take its name.
 
-Naming a source other than `read`, in a file a page writes through the host, takes the `hosting` grant: choosing one starts a program as
+Naming a generator, in a file a page writes through the host, takes the `hosting` grant: choosing one starts a program as
 you or code an extension supplied, so it is the same trust as naming a library.
 
 ### Secrets

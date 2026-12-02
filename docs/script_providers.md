@@ -1,6 +1,6 @@
 # Providers written as scripts
 
-Most of what {{ name }} offers a person is a **provider** of a kind: a secret provider, a profile item, a catalog source, a page of Settings,
+Most of what {{ name }} offers a person is a **provider** of a kind: a secret provider, a profile item, a catalog generator, a page of Settings,
 a tab of the panel, a Store type, a speech engine, an agent's description. A provider does not have to be Rust. It can be a few lines of
 JavaScript or Python that subclass a base class of the {{ name }} SDK, and the same files run on Windows, Linux and macOS with nothing to build.
 A script is shared between hosts as the files it is.
@@ -12,7 +12,6 @@ A script is shared between hosts as the files it is.
 | `store_extension`, `program_store`, `model_store` | a Store type, a program the Store installs, and the models it lists | `StoreExtension`, `ProgramStore`, `ModelStore` |
 | `secret_provider` | somewhere a secret comes from; a provider that holds its secrets behind a password also answers `lock` and `unlock` (both optional) | `SecretProvider`, `FormSecretProvider`, `SystemStoreSecretProvider` |
 | `profile_item` | one thing a profile may set | `ProfileItem`, `SettingProfileItem`, `EnvProfileItem`, `NetworkProfileItem` |
-| `catalog_source` | where a Store type's catalog comes from | `CatalogSource`, `CommandCatalogSource`, `ReadCatalogSource` |
 | `content_source` | a file or a folder by URI, for the schemes it serves (read-only) | `ContentSource` |
 | `catalog_generator` | what makes a catalog from what a source holds | `CatalogGenerator` |
 | `settings_section` | a page, or a group on a page, of Settings | `SettingsSection` |
@@ -35,14 +34,14 @@ which the Store's Programs list installs. Nothing {{ name }} ships depends on it
 
 A script has no files, network or programs of its own. It is handed what it may use:
 
-- a **spawner**, for a secret provider, a catalog source, a program store and a speech engine: it starts a program as the person
-  (`spawn`) and, for a catalog source, reads a file anywhere the person's account can (`readFile` in JavaScript, `read_file` in Python,
+- a **spawner**, for a secret provider, a catalog generator, a program store and a speech engine: it starts a program as the person
+  (`spawn`) and, for a catalog generator, reads a file anywhere the person's account can (`readFile` in JavaScript, `read_file` in Python,
   by an absolute path). Every program a script runs starts through it, and the script destroys it when the call ends.
 - **tools**, for a program store: a checked download and a safe unpack.
 - a **reach**, the last argument of every slot a provider answers after `describe`: the host's own view of what it lets a library reach
   (programs, terminals and files of this computer or of an environment, and HTTP through the route the call's scope selected), lent for
-  the call only. The Python SDK keeps it for the call, so a slot need not name it (`read(self, request, spawner, fetch)`; one that does
-  name it, `read(self, request, spawner, fetch, reach)`, is handed it too), and `host()`, `env()` and `canoa_sdk.http` use it. A function
+  the call only. The Python SDK keeps it for the call, so a slot need not name it (`generate(self, request, spawner, host)`; one that does
+  name it, `generate(self, request, spawner, host, reach)`, is handed it too), and `host()`, `env()` and `canoa_sdk.http` use it. A function
   in JavaScript may ignore it, since it takes no more arguments than it names; the JavaScript SDK does not read from it yet.
 
 ### Files, programs and the network from Python
@@ -54,20 +53,21 @@ name, the one the session runs in), each a [`hostctl`](https://github.com/jose-p
 program you read from and write to (on a terminal with `terminal=True` where the place has one), and `info()` says what the place is.
 
 ```python
-from canoa_sdk import CatalogSource, env, fields_of, http
+from canoa_sdk import CatalogGenerator, env, fields_json, http
 
-class Listing(CatalogSource):
-    source = "listing"
+class Listing(CatalogGenerator):
+    generator = "listing"
     title = "A listing"
     types = ["skills"]
+    reads = "absent"
 
-    def read(self, request, spawner, fetch):
-        spawner.destroy(); fetch.destroy()
-        file = env().path(fields_of(request)["path"])          # the session's environment
+    def generate(self, request, spawner, host):
+        spawner.destroy(); host.destroy()
+        file = env().path(fields_json(request)["path"])        # the session's environment
         if file.is_file():
             return file.read_text(encoding="utf-8")
         with http.client() as client:                          # through the host's network
-            return client.request("GET", fields_of(request)["mirror"]).read().decode()
+            return client.request("GET", fields_json(request)["mirror"]).read().decode()
 ```
 
 `http.client()` is `pathapi`'s `HTTPClient` and `http.syshttp_client()` and `http.fetch()` are `syshttp`'s, each over a transport that sends
@@ -115,7 +115,7 @@ paths = ["."]
 
 The module is the library and every class it exports that extends a base class is a provider. A library imports the SDK by a relative
 path, since QuickJS resolves nothing else, so a package carries the SDK modules it imports beside it (`sdk/profile.js`, `sdk/kinds.js`,
-`sdk/model.js`; the speech and catalog source classes also `sdk/wait.js`, which lets the host's other calls through while a program runs). The same provider in Python:
+`sdk/model.js`; the speech classes also `sdk/wait.js`, which lets the host's other calls through while a program runs). The same provider in Python:
 
 ```python
 # region_ui.py
@@ -215,6 +215,6 @@ sitting at.
 ## What ships as scripts
 
 {{ name }}'s own Bitwarden secret provider, the identity and proxy profile items (the proxy itself is the host's, the item only says which
-network its values ask for) and the command and read catalog sources are packages of JavaScript written with these classes, carried in the
+network its values ask for) are packages of JavaScript written with these classes, carried in the
 host and offered as an extension's would be. What needs the operating system or the host's own machinery stays Rust: the system
 credential store, the proxy and its TLS handling, the agents' adapters and the Store's installers.

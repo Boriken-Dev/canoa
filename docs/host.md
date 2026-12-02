@@ -640,7 +640,7 @@ verifier and client certificate), by the route of the call's scope:
 | `session:ID` | the network the session's own requests use, else the host's | the environment the session runs in, else this computer |
 
 A library is lent the reach of the scope of the call it answers: the session a permission request is about (an approver), the account a
-gateway or an SDK opened with its key serves, and the host for everything else (catalog sources, content, model stores, secrets, speech,
+gateway or an SDK opened with its key serves, and the host for everything else (catalog generators, content, model stores, secrets, speech,
 notifiers, telemetry, settings, panel tabs, file viewers, profile items, history and configuration stores, instance controllers, usage
 readers, mail backends, session services and connection layers).
 
