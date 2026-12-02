@@ -45,7 +45,7 @@ export class TeamSource extends CatalogGenerator {
   static generator = 'team';
   static title = "A team's list";
   static types = ['skills'];
-  static reads = 'absent';
+  /** @type {'required' | 'optional' | 'absent'} */ static reads = 'absent';
   static values = {
     type: 'object',
     additionalProperties: false,
