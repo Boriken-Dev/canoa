@@ -19,6 +19,8 @@ const int maxSecretFile = 1024 * 1024;
 
 /// Where a layer comes from, lowest first.
 enum LayerKind {
+  /// What an extension gives (its environment variables), below everything else; the layer's name is the extension's id.
+  contributed('extension'),
   builtIn('built-in'),
   overlay('overlay'),
   user('user'),

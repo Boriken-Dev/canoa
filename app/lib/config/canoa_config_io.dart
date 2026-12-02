@@ -90,6 +90,9 @@ Future<CanoaConfig?> loadDesktopConfig({HostTool? tool, ConfigFiles? files}) asy
     final data = {for (final MapEntry(:key, :value) in ((layer['document'] as Map?) ?? const {}).entries) '$key': value};
     if (layer['writable'] == true) {
       own = data;
+    } else if (layer['role'] == 'enforced') {
+      // What an extension fixes stands above the person's file: the host refuses a change that touches it and says whose it is.
+      continue;
     } else {
       below.add((origin: _originOf('${layer['id']}'), data: data));
     }
