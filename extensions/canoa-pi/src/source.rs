@@ -91,9 +91,9 @@ fn generate(
             "Pi installs {PACKAGE}; use {PACKAGE_SOURCE} with a tag or version"
         )));
     }
-    let fields: PiSettings = request
-        .fields()
-        .map_err(|why| canoa::status::bad_value(format!("the catalog fields: {why}")))?;
+    let fields: PiSettings = request.fields().map_err(|why| {
+        canoa::status::bad_value(format!("the fields of {}: {why}", request.label))
+    })?;
     let node = text_or(
         fields.node.as_deref(),
         canoa_node::NODE_ORIGIN.trim_end_matches('/'),
