@@ -81,6 +81,23 @@ impl ToolInfo {
             input_schema: input_schema.into(),
         }
     }
+
+    /// A tool called `name` that `description` says, taking the arguments `A` holds: its JSON Schema is `A`'s, so the schema the
+    /// agent is told and the struct [`ToolCall::arguments`] reads are one.
+    ///
+    /// # Errors
+    ///
+    /// When `A`'s schema cannot be written.
+    pub fn taking<A: Schema>(
+        name: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Result<Self, String> {
+        Ok(Self::new(
+            name,
+            description,
+            crate::typed::schema_json::<A>()?,
+        ))
+    }
 }
 
 /// What a service is and what it gives a session, from [`SessionService::describe`].
@@ -250,6 +267,16 @@ impl ToolCall {
             arguments: arguments.into(),
         }
     }
+
+    /// The arguments read as the struct `A` the tool takes; blank arguments are an object with no members.
+    ///
+    /// # Errors
+    ///
+    /// Why they do not fit, naming the member, in words the agent can act on.
+    pub fn arguments<A: FromValue>(&self) -> Result<A, String> {
+        crate::typed::from_object(&self.arguments)
+            .map_err(|why| alloc::format!("the arguments of {}: {why}", self.tool))
+    }
 }
 
 /// What the person answered to a question a tool put.
@@ -384,6 +411,20 @@ impl ControlCall {
             params: params.into(),
         }
     }
+
+    /// The parameters read as the struct `P` the method takes; blank parameters are an object with no members.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal::BadParams`] reply that names the member that does not fit, to answer the call with.
+    pub fn params<P: FromValue>(&self) -> Result<P, ControlReply> {
+        crate::typed::from_object(&self.params).map_err(|why| {
+            ControlReply::refused(
+                Refusal::BadParams,
+                alloc::format!("the parameters of {}: {why}", self.method),
+            )
+        })
+    }
 }
 
 /// Why a control method did not answer.
@@ -419,6 +460,18 @@ impl ControlReply {
             result: Some(result.into()),
             refusal: None,
             message: None,
+        }
+    }
+
+    /// An answer, `result` written as JSON; a result that cannot be written is a [`Refusal::Refused`] that says so.
+    #[must_use]
+    pub fn ok_with<R: ToValue>(result: &R) -> Self {
+        match crate::typed::to_json(result) {
+            Ok(text) => Self::ok(text),
+            Err(why) => Self::refused(
+                Refusal::Refused,
+                alloc::format!("the answer cannot be written: {why}"),
+            ),
         }
     }
 
@@ -541,6 +594,34 @@ pub trait ServiceHost: Send + Sync {
     fn new_id(&self) -> Result<String, String>;
 }
 
+impl dyn ServiceHost + '_ {
+    /// The table of canoa.cfg that is `service`'s own, read as the struct `C` that describes it (a member the file leaves out takes
+    /// the field's default); the empty table when the file has none.
+    ///
+    /// # Errors
+    ///
+    /// Why canoa.cfg cannot be read, or the member of the table that does not fit `C`.
+    pub fn config_as<C: FromValue>(&self, service: &str) -> Result<C, String> {
+        crate::typed::from_object(&self.config(service)?)
+            .map_err(|why| alloc::format!("[host.services.{service}]: {why}"))
+    }
+
+    /// [`ServiceHost::set_config`] with `table` written from the struct that describes it.
+    ///
+    /// # Errors
+    ///
+    /// Why `table` cannot be written, or canoa.cfg cannot be changed; nothing is then.
+    pub fn set_config_as<C: ToValue>(
+        &self,
+        service: &str,
+        path: &[&str],
+        table: Option<&C>,
+    ) -> Result<(), String> {
+        let text = table.map(crate::typed::to_json).transpose()?;
+        self.set_config(service, path, text.as_deref())
+    }
+}
+
 type Hosts = std::sync::Mutex<alloc::collections::BTreeMap<String, Arc<dyn ServiceHost>>>;
 
 static HOSTS: Hosts = std::sync::Mutex::new(alloc::collections::BTreeMap::new());
@@ -593,6 +674,52 @@ pub fn host(context: &Context) -> Option<Arc<dyn ServiceHost>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(ToValue, FromValue, Schema, Debug, PartialEq)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    struct Find {
+        /// What to look for.
+        text: String,
+        /// How many at most.
+        limit: Option<u64>,
+    }
+
+    #[test]
+    fn a_tool_takes_the_arguments_of_a_struct_and_reads_them_back() {
+        let tool = ToolInfo::taking::<Find>("find", "Finds.").unwrap();
+        let schema: serde_json::Value = serde_json::from_str(&tool.input_schema).unwrap();
+        assert_eq!(schema["type"], "object");
+        assert!(schema["properties"]["text"].is_object());
+        let call = ToolCall::new("find", r#"{"text":"a","limit":3}"#);
+        assert_eq!(
+            call.arguments::<Find>().unwrap(),
+            Find {
+                text: "a".into(),
+                limit: Some(3)
+            }
+        );
+    }
+
+    #[test]
+    fn arguments_that_do_not_fit_say_which_member() {
+        let why = ToolCall::new("find", r#"{"text":"a","limit":"many"}"#)
+            .arguments::<Find>()
+            .unwrap_err();
+        assert!(why.contains("find") && why.contains("limit"), "{why}");
+    }
+
+    #[test]
+    fn a_control_call_and_reply_are_typed() {
+        let call = ControlCall::new("find", r#"{"text":5}"#);
+        let reply = call.params::<Find>().unwrap_err();
+        assert_eq!(reply.refusal, Some(Refusal::BadParams));
+        assert!(reply.message.unwrap().contains("text"));
+        let ok = ControlReply::ok_with(&Find {
+            text: "a".into(),
+            limit: None,
+        });
+        assert!(ok.result.unwrap().contains("\"text\""));
+    }
 
     fn tool() -> ToolInfo {
         ToolInfo::new("mail_list", "Lists.", "{\"type\":\"object\"}")

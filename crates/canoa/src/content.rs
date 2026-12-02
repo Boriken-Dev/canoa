@@ -1033,6 +1033,15 @@ pub struct GenerateRequest {
 }
 
 impl GenerateRequest {
+    /// What the form's fields hold, read as the struct `F` given to the source's form; a field left empty takes the field's default.
+    ///
+    /// # Errors
+    ///
+    /// Why the fields do not fit `F`, naming the member.
+    pub fn fields<F: FromValue>(&self) -> Result<F, String> {
+        crate::typed::from_object(&self.fields)
+    }
+
     /// A generation of the catalog `label` of the type `kind`.
     #[must_use]
     pub fn new(
@@ -1120,6 +1129,28 @@ macro_rules! catalog_generator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fields_of_a_generation_read_as_the_struct_of_the_form() {
+        #[derive(FromValue, Schema, Debug, PartialEq)]
+        #[map(crate = ::coqui_acp_api::guatiao)]
+        struct Fields {
+            /// The folder.
+            folder: String,
+            /// How deep.
+            depth: Option<u32>,
+        }
+        let mut request = GenerateRequest::new("kind", "label", None, r#"{"folder":"a"}"#);
+        assert_eq!(
+            request.fields::<Fields>().unwrap(),
+            Fields {
+                folder: "a".into(),
+                depth: None
+            }
+        );
+        request.fields = r#"{"folder":"a","depth":"deep"}"#.into();
+        assert!(request.fields::<Fields>().unwrap_err().contains("depth"));
+    }
 
     #[test]
     fn a_scheme_is_two_or_more_characters_and_a_drive_letter_is_none() {

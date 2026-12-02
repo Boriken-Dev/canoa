@@ -19,17 +19,17 @@ workspace = true
 
 [features]
 # The `program_store` kind: how a program is found, checked for updates and installed into a folder the host owns.
-store = ["reach", "dep:coqui-acp-api", "dep:data-encoding", "dep:serde_json", "dep:guatiao", "dep:guatiao-intake", "dep:sha2", "dep:sha1", "dep:rsa", "dep:ed25519-dalek"]
+store = ["typed", "reach", "dep:coqui-acp-api", "dep:data-encoding", "dep:serde_json", "dep:guatiao", "dep:guatiao-intake", "dep:sha2", "dep:sha1", "dep:rsa", "dep:ed25519-dalek"]
 # The `agent_vendor` kind: who an agent's vendor is and how it is shown.
 vendor = ["dep:coqui-acp-api"]
 # The `usage_reader` kind: how an agent's own quota is read, which the host asks for.
 usage = ["reach", "dep:coqui-acp-api"]
 # The `profile_item` kind: one thing a profile may set, and what it does to a session.
-profile-item = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:regex"]
+profile-item = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:regex"]
 # The `secret_provider` kind: somewhere a secret comes from and goes to (the person's form, the system's store, a password manager).
 secret = ["reach", "dep:guatiao", "dep:coqui-acp-api"]
 # The `content_source` and `catalog_generator` kinds: a file or a tree obtained by URI, with the schemes providers register, and what turns it into a catalog.
-content = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde", "dep:serde_json", "dep:percent-encoding"]
+content = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde", "dep:serde_json", "dep:percent-encoding"]
 # The `config_store` kind: where the host's configuration lives (canoa.cfg's layers, or another store).
 config-store = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
 # The `extension_contribution` kind: what an extension gives the host besides providers (environment variables, default and enforced settings, shared values, host services).
@@ -37,7 +37,7 @@ contribution = ["config-store"]
 # The `instance_controller` kind: how the portal runs one person's host (the system's service manager, a container engine, a cluster).
 instance-controller = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:serde_json"]
 # The settings_section kind: a page, or a group on a page, of the application Settings.
-settings-section = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake"]
+settings-section = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake"]
 # The `approver` kind: somewhere an agent's permission request can be answered from (a rule, a phone).
 approver = ["reach", "dep:coqui-acp-api", "dep:guatiao"]
 # The `telemetry_exporter` kind: somewhere the host's traces, metrics and events go when the person turned that on, and OTLP's JSON for them.
@@ -47,15 +47,15 @@ panel-tab = ["reach", "dep:coqui-acp-api", "dep:guatiao"]
 # The `file_viewer` kind: a way to show a file of some type in the application Files surface (an A2UI surface or a sealed page).
 file-viewer = ["reach", "dep:coqui-acp-api", "dep:guatiao"]
 # The `history_store` kind: where recorded conversations and the list of them are kept (SQLite, memory, or an extension's store).
-history-store = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde_json", "dep:data-encoding", "dep:coqui-acp-history", "dep:time", "dep:sha2"]
+history-store = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde_json", "dep:data-encoding", "dep:coqui-acp-history", "dep:time", "dep:sha2"]
 # The `notifier` kind: somewhere a notice about what happened on the host is sent (the desktop, a phone, an inbox).
-notifier = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake"]
+notifier = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake"]
 # The `session_service` kind: something a library runs for the sessions of a host and hands to them (an MCP server of its tools, its control methods).
-session-service = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:serde_json"]
+session-service = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:serde_json"]
 # The `connection_layer` kind: something a library puts between a client and the agent of a connection (the secrets an agent may ask for), and what it reaches of its host.
-connection-layer = ["reach", "dep:coqui-acp", "dep:coqui-acp-api", "dep:guatiao", "dep:serde_json", "dep:zeroize"]
+connection-layer = ["typed", "reach", "dep:coqui-acp", "dep:coqui-acp-api", "dep:guatiao", "dep:serde_json", "dep:zeroize"]
 # The `sdk_provider` kind: a vendor's client for an account type (chat, embeddings, rerank), over HTTP the host lends, and the built-in `server`.
-sdk = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde_json"]
+sdk = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde_json"]
 # The `speech_provider` kind: audio streamed in, text and front matter out.
 speech = ["store", "dep:guatiao", "dep:coqui-acp-api"]
 # The two providers that ship with it: a program the person names, and a speech-to-text HTTP endpoint the person names.
@@ -65,7 +65,7 @@ loopback = ["dep:httparse", "dep:serde_json", "dep:sha2", "dep:rustix"]
 # The `environment` kind: a place an agent works (a remote host, a machine over SSH, a container), which hands out the spawner programs start through and serves files.
 environment = ["dep:coqui-acp-api", "dep:agentic-host"]
 # The `host_reach` kind: what the host lets a provider reach (programs, terminals and files of this computer or an environment, and HTTP through the call's route), lent for one call.
-reach = ["environment", "network"]
+reach = ["typed", "environment", "network"]
 # The `model_gateway` kind: a local model served to an agent, over the OpenAI or Anthropic API, for the session of an account.
 gateway = ["reach", "dep:coqui-acp-api"]
 # The account kind of an address that speaks one or several credential standards (an API gateway or proxy: an address, a key and the
@@ -76,6 +76,11 @@ api-gateway = ["network", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-serde
 network = ["dep:coqui-syshttp", "dep:data-encoding", "dep:ureq", "dep:rustls", "dep:tracing", "dep:url"]
 # The `network_route` kind: how traffic leaves this computer (the system's choice, direct, a typed proxy, a PAC script, a program, or an extension's own), set for the host, an account or a profile's sessions.
 network-route = ["network", "dep:coqui-acp-api", "dep:guatiao"]
+
+# Text to and from the derived structs of a kind's slots (settings, parameters, arguments), and the refusal that names the member.
+typed = ["dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
+# A JSON-RPC 2.0 message as a struct.
+jsonrpc = ["dep:serde", "dep:serde_json"]
 
 [dependencies]
 coqui-acp = { workspace = true, optional = true, features = ["secret"] }

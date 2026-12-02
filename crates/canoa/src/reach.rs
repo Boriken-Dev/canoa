@@ -215,6 +215,23 @@ impl ConfigHeld {
         Self { json, layer }
     }
 
+    /// The value read as the struct `C` that describes it, or `None` when no layer names the path.
+    ///
+    /// # Errors
+    ///
+    /// The member of the value that does not fit `C`, and the layer it comes from.
+    pub fn value<C: FromValue>(&self) -> Result<Option<C>, String> {
+        let Some(json) = &self.json else {
+            return Ok(None);
+        };
+        crate::typed::from_json(json)
+            .map(Some)
+            .map_err(|why| match &self.layer {
+                Some(layer) => alloc::format!("{why} (from {layer})"),
+                None => why,
+            })
+    }
+
     /// Nothing held.
     #[must_use]
     pub const fn none() -> Self {
@@ -520,6 +537,22 @@ pub trait HostReach: Send + Sync {
     fn config(&self, path: &str) -> Result<ConfigHeld, ProviderError>;
 }
 
+impl dyn HostReach + '_ {
+    /// What the host's configuration holds at `path`, read as the struct `C` that describes it, or `None` when no layer names it.
+    ///
+    /// # Errors
+    ///
+    /// The host's own refusal, or `bad_value` naming the member that does not fit `C`.
+    pub fn config_as<C: FromValue>(&self, path: &str) -> Result<Option<C>, ProviderError> {
+        self.config(path)?.value().map_err(|why| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                &alloc::format!("the setting {path}: {why}"),
+            )
+        })
+    }
+}
+
 /// One HTTP request in flight, from [`HostReach::begin`].
 #[coqui_acp_api::guatiao::kind(object, name = "reach_exchange", crate = ::coqui_acp_api::guatiao)]
 pub trait ReachExchange: Send + Sync {
@@ -704,6 +737,31 @@ impl HostReach for NoReach {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(ToValue, FromValue, Schema, Debug, PartialEq)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    struct Proxy {
+        /// Where it is.
+        endpoint: String,
+    }
+
+    #[test]
+    fn a_held_value_is_read_as_a_struct_and_a_wrong_one_names_the_member_and_layer() {
+        let held = ConfigHeld::new(
+            Some(r#"{"endpoint":"http://x"}"#.into()),
+            Some("own".into()),
+        );
+        assert_eq!(
+            held.value::<Proxy>().unwrap(),
+            Some(Proxy {
+                endpoint: "http://x".into()
+            })
+        );
+        assert_eq!(ConfigHeld::none().value::<Proxy>().unwrap(), None);
+        let wrong = ConfigHeld::new(Some(r#"{"endpoint":3}"#.into()), Some("own".into()));
+        let why = wrong.value::<Proxy>().unwrap_err();
+        assert!(why.contains("endpoint") && why.contains("own"), "{why}");
+    }
 
     #[test]
     fn a_request_starts_with_the_defaults() {

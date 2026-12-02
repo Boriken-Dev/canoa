@@ -201,6 +201,20 @@ impl ControlCall {
             person: None,
         }
     }
+
+    /// The parameters read as the struct `P` the method takes; blank parameters are an object with no members.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal::BadParams`] reply that names the member that does not fit, to answer the call with.
+    pub fn params<P: FromValue>(&self) -> Result<P, ControlReply> {
+        crate::typed::from_object(&self.params).map_err(|why| {
+            ControlReply::refused(
+                Refusal::BadParams,
+                alloc::format!("the parameters of {}: {why}", self.method),
+            )
+        })
+    }
 }
 
 /// Why a control method did not answer.
@@ -238,6 +252,18 @@ impl ControlReply {
             result: Some(result.into()),
             refusal: None,
             message: None,
+        }
+    }
+
+    /// An answer, `result` written as JSON; a result that cannot be written is a [`Refusal::Refused`] that says so.
+    #[must_use]
+    pub fn ok_with<R: ToValue>(result: &R) -> Self {
+        match crate::typed::to_json(result) {
+            Ok(text) => Self::ok(text),
+            Err(why) => Self::refused(
+                Refusal::Refused,
+                alloc::format!("the answer cannot be written: {why}"),
+            ),
         }
     }
 
@@ -743,6 +769,54 @@ mod tests {
         }
         assert!(LayerInfo::new("a", " ", "prefix-").problem().is_some());
         assert!(LayerInfo::new("a", "A", "ab").problem().is_some());
+    }
+
+    #[derive(ToValue, FromValue, Schema, Debug, PartialEq)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    struct Forget {
+        /// Which one.
+        id: String,
+        /// Whether to ask first.
+        ask: Option<bool>,
+    }
+
+    #[test]
+    fn a_call_reads_its_parameters_as_the_struct_the_method_takes() {
+        let call = ControlCall::new("forget", r#"{"id":"k1","ask":true}"#);
+        assert_eq!(
+            call.params::<Forget>().unwrap(),
+            Forget {
+                id: "k1".into(),
+                ask: Some(true)
+            }
+        );
+    }
+
+    #[test]
+    fn parameters_that_do_not_fit_are_a_bad_params_reply_naming_the_member() {
+        let reply = ControlCall::new("forget", r#"{"id":4}"#)
+            .params::<Forget>()
+            .unwrap_err();
+        assert_eq!(reply.refusal, Some(Refusal::BadParams));
+        let message = reply.message.unwrap();
+        assert!(
+            message.contains("forget") && message.contains("id"),
+            "{message}"
+        );
+        let blank = ControlCall::new("forget", "")
+            .params::<Forget>()
+            .unwrap_err();
+        assert!(blank.message.unwrap().contains("id"));
+    }
+
+    #[test]
+    fn a_reply_is_written_from_a_struct() {
+        let reply = ControlReply::ok_with(&Forget {
+            id: "k1".into(),
+            ask: None,
+        });
+        let json: serde_json::Value = serde_json::from_str(&reply.result.unwrap()).unwrap();
+        assert_eq!(json["id"], "k1");
     }
 
     fn strings(values: &[&str]) -> Vec<String> {

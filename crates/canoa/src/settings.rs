@@ -6,7 +6,7 @@ use alloc::string::String;
 
 use guatiao::library::ProviderError;
 use guatiao::schema::SchemaRef;
-use guatiao::{Alloc, Schema, Status, Value};
+use guatiao::{Alloc, FromValue, Schema, Status, Value};
 use guatiao_intake::{FormRef, Screen};
 
 /// The schema and the form of the values `S` holds.
@@ -21,6 +21,17 @@ pub fn describe<S: Schema + Screen>() -> Result<(Value, Value), ProviderError> {
     let schema = S::schema().map_err(|why| wrong(&why))?;
     let form = S::form(Alloc::rust()).map_err(|why| wrong(&why))?;
     Ok((schema, form))
+}
+
+/// The settings a provider was handed, as the struct `S` that describes them: the one whose schema and form [`describe`] writes, so
+/// what the person was asked and what the provider reads cannot drift apart.
+///
+/// # Errors
+///
+/// Why `text` is not JSON, or which setting does not fit `S` and how (`topic: no value`, `timeout is a string where an integer was
+/// needed`).
+pub fn read<S: FromValue>(text: &str) -> Result<S, String> {
+    crate::typed::from_json(text)
 }
 
 /// Why `schema` and `form` cannot be offered, or `None` when they can: a schema is a schema, a form needs one, and the form names
