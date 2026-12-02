@@ -26,6 +26,7 @@ import 'package:canoa/worktree/worktree.dart';
 import 'package:canoa/workspace/site_meta.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 // Absolute, since the provider's library is named in a canoa.cfg written to a temporary directory and read from there.
@@ -115,12 +116,11 @@ ${Platform.isWindows ? _sharedEntry(dir) : ''}
       environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
-    final lines = process.stdout.transform(utf8.decoder).transform(const LineSplitter());
     final urls = <String, String>{};
     String? peer;
     String? method;
-    await for (final line in lines.take(Platform.isWindows ? 8 : 7).timeout(const Duration(seconds: 30))) {
-      final entry = jsonDecode(line) as Map<String, dynamic>;
+    for (final entry in await readServeLines(process)) {
+      if (entry['name'] == null) continue;
       urls[entry['name'] as String] = entry['url'] as String;
       peer = entry['peer'] as String;
       method = entry['method'] as String;

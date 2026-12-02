@@ -17,6 +17,7 @@ import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
@@ -77,12 +78,7 @@ shared = true
     final bridges = <WebPeerBridge>[];
     final clients = <VerifiedAgent>[];
     try {
-      final first = await process.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .first
-          .timeout(const Duration(seconds: 30));
-      final served = jsonDecode(first) as Map<String, dynamic>;
+      final served = (await readServeLines(process)).first;
       final url = served['url'] as String, peer = served['peer'] as String;
       final method = PeerMethod.parse(served['method'] as String);
       final one = _App(await WebPeerBridge.start()), two = _App(await WebPeerBridge.start());

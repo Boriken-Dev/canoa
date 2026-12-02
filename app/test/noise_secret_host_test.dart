@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
 import 'fixtures/secret_host.dart' show identity, schema;
+import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
@@ -63,8 +64,7 @@ void main() {
       environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
     );
     host.stderr.transform(utf8.decoder).listen(stderr.write);
-    final line = await host.stdout.transform(utf8.decoder).transform(const LineSplitter()).first.timeout(const Duration(seconds: 30));
-    final entry = jsonDecode(line) as Map<String, dynamic>;
+    final entry = (await readServeLines(host)).first;
     expect(entry['method'], 'noise');
     url = entry['url'] as String;
     hostId = entry['peer'] as String;

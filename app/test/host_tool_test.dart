@@ -23,6 +23,7 @@ import 'package:canoa/auth/peer_proof.dart';
 import 'package:canoa/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
@@ -84,9 +85,7 @@ void main() {
     );
     host = started;
     started.stderr.transform(utf8.decoder).listen(stderr.write);
-    final lines = started.stdout.transform(utf8.decoder).transform(const LineSplitter());
-    await for (final line in lines.timeout(const Duration(seconds: 30))) {
-      final listed = jsonDecode(line) as Map<String, dynamic>;
+    for (final listed in await readServeLines(started)) {
       if (listed['name'] == entry) {
         if (_realConfig == null) expect(listed['kind'], 'tool');
         url = listed['url'] as String;

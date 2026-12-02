@@ -17,6 +17,7 @@ import 'package:canoa/auth/peer_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
@@ -51,8 +52,7 @@ listen = ${jsonEncode(listen)}
     final home = '${dir.path}/home';
     final process = await Process.start(_hostBinary!, ['serve', '--config', config.path], environment: {'AGENTIC_PEER_HOME': home});
     process.stderr.transform(utf8.decoder).listen(stderr.write);
-    final lines = process.stdout.transform(utf8.decoder).transform(const LineSplitter());
-    final entry = jsonDecode(await lines.first.timeout(const Duration(seconds: 30))) as Map<String, dynamic>;
+    final entry = (await readServeLines(process)).first;
     final host = LimitedHost._(
       process,
       dir,

@@ -22,6 +22,7 @@ import 'package:coqui_transport_web/coqui_transport_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
@@ -86,12 +87,10 @@ listen = ${jsonEncode(claudeListen)}
       },
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
-    final lines = process.stdout.transform(utf8.decoder).transform(const LineSplitter());
-    final urls = <String, Map<String, dynamic>>{};
-    await for (final line in lines.take(3).timeout(const Duration(seconds: 30))) {
-      final entry = jsonDecode(line) as Map<String, dynamic>;
-      urls[entry['name'] as String] = entry;
-    }
+    final urls = <String, Map<String, dynamic>>{
+      for (final entry in await readServeLines(process))
+        if (entry['name'] != null) entry['name'] as String: entry,
+    };
     final scripted = urls['scripted']!;
     return PipedHost._(
       process,
