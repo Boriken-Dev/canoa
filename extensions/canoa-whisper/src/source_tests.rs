@@ -92,6 +92,14 @@ fn read(fields: &str) -> (Result<String, ProviderError>, Vec<String>) {
     ))
 }
 
+#[test]
+fn fields_of_the_wrong_type_are_refused_naming_the_member() {
+    let (answer, asked) = read(r#"{"include":"*tiny"}"#);
+    let why = answer.expect_err("fields").to_string();
+    assert!(why.contains("include") && why.contains("openai"), "{why}");
+    assert!(asked.is_empty(), "nothing was read: {asked:?}");
+}
+
 const RECORDED: &str = "{\"include\":[\"*tiny\",\"*tiny.en\",\"*base\",\"*turbo\"]}";
 
 #[test]

@@ -17,7 +17,6 @@ use canoa::store::extension::DefaultCatalog;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, Status, ToValue};
 use guatiao_intake::Form;
-use serde_json::Value;
 
 use crate::{CANDLE, NAME};
 #[cfg(feature = "whispercpp")]
@@ -100,21 +99,12 @@ fn generate(
             models.push(model);
         }
     } else {
-        let fields: Value = serde_json::from_str(&request.fields)
-            .map_err(|_| bad(format!("the fields of {} are not JSON", request.label)))?;
-        let patterns = |name: &str| -> Vec<String> {
-            fields[name]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        };
+        let fields: WhisperHfSettings = request
+            .fields()
+            .map_err(|why| bad(format!("the fields of {}: {why}", request.label)))?;
         let listing = host.open_json(source, MOST_LISTING)?;
         let repositories =
-            catalog::repositories(&listing, &patterns("include"), &patterns("exclude"))
-                .map_err(bad)?;
+            catalog::repositories(&listing, &fields.include, &fields.exclude).map_err(bad)?;
         for repository in repositories {
             let Some((owner, name)) = repository.split_once('/') else {
                 continue;
