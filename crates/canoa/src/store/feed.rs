@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
@@ -22,33 +22,25 @@ use super::source::{ReadRequest, SourceFetch};
 pub const MOST_DOCUMENT: u64 = 8 << 20;
 
 impl ReadRequest {
-    /// What the entry's form holds, as a JSON object.
+    /// What the entry's form holds, read as the struct `F` given to the source's form; a field left empty takes the field's default.
     ///
     /// # Errors
     ///
-    /// `GUATIAO_ERR_BAD_VALUE` when the fields are not a JSON object.
-    pub fn values(&self) -> Result<Map<String, Value>, ProviderError> {
-        match serde_json::from_str(&self.fields) {
-            Ok(Value::Object(map)) => Ok(map),
-            _ => Err(crate::status::bad_value(format!(
-                "the fields of the catalog {} are not a JSON object",
-                self.label
-            ))),
-        }
+    /// `GUATIAO_ERR_BAD_VALUE` naming the member that does not fit `F`.
+    pub fn fields<F: FromValue>(&self) -> Result<F, ProviderError> {
+        crate::typed::from_object(&self.fields).map_err(|why| {
+            crate::status::bad_value(format!("the fields of the catalog {}: {why}", self.label))
+        })
     }
 }
 
-/// The text of `name` among `values`, or `default` when the form left it empty.
+/// The address `value` holds without its trailing `/`, or `default` when the form left it empty.
 #[must_use]
-pub fn text_of(values: &Map<String, Value>, name: &str, default: &str) -> String {
-    values
-        .get(name)
-        .and_then(Value::as_str)
-        .filter(|text| !text.trim().is_empty())
-        .map_or_else(
-            || default.to_owned(),
-            |text| text.trim_end_matches('/').to_owned(),
-        )
+pub fn text_or(value: Option<&str>, default: &str) -> String {
+    value.filter(|text| !text.trim().is_empty()).map_or_else(
+        || default.to_owned(),
+        |text| text.trim_end_matches('/').to_owned(),
+    )
 }
 
 /// A JSON document, read through the host's fetch.
