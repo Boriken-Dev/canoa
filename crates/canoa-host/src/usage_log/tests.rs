@@ -12,6 +12,16 @@ use super::*;
 const NOW: i64 = 1_794_830_400;
 const DAY: i64 = SECONDS_A_DAY;
 
+impl UsageLog {
+    /// `usage/summary` of `params` as the control channel reads them, answered as the JSON it carries.
+    fn summary_json(&self, params: &Value) -> Result<Value, String> {
+        let value = guatiao_serde::from_serde(params.clone()).map_err(|why| why.to_string())?;
+        let asked = SummaryParams::from_value(&value).map_err(|why| why.to_string())?;
+        self.summary(&asked)
+            .map(|summary| serde_json::to_value(summary).expect("encodes"))
+    }
+}
+
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("canoa-usage-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -163,7 +173,7 @@ fn the_summary_groups_by_day_and_by_account_and_filters() {
     log.record(&turn("home", "s2"), &spend("s2", 7, 1, None), NOW + 70);
     log.record(&turn("work", "s3"), &spend("s3", 11, 2, None), NOW - DAY);
     let by_day = log
-        .summary(&json!({"from": NOW - 2 * DAY, "to": NOW + DAY, "group_by": "day"}))
+        .summary_json(&json!({"from": NOW - 2 * DAY, "to": NOW + DAY, "group_by": "day"}))
         .expect("answers");
     assert_eq!(by_day["timezone"], "UTC");
     let groups = by_day["groups"].as_array().expect("groups");
@@ -176,7 +186,7 @@ fn the_summary_groups_by_day_and_by_account_and_filters() {
     assert_eq!(groups[1]["records"], 3);
     assert_eq!(by_day["total"]["input"], 168);
     let by_account = log
-        .summary(&json!({"group_by": "account"}))
+        .summary_json(&json!({"group_by": "account"}))
         .expect("answers");
     let groups = by_account["groups"].as_array().expect("groups");
     let home = groups
@@ -195,20 +205,20 @@ fn the_summary_groups_by_day_and_by_account_and_filters() {
     assert_eq!(work["input"], 161);
     assert_eq!(work["cost_micro_usd"], 1_500);
     let only_home = log
-        .summary(&json!({"group_by": "session", "account": "home"}))
+        .summary_json(&json!({"group_by": "session", "account": "home"}))
         .expect("answers");
     assert_eq!(only_home["groups"].as_array().map(Vec::len), Some(1));
     let none_of_it = log
-        .summary(&json!({"provider": "codex", "host": "elsewhere"}))
+        .summary_json(&json!({"provider": "codex", "host": "elsewhere"}))
         .expect("answers");
     assert_eq!(none_of_it["groups"], json!([]));
     // The end of the range is exclusive.
     let before = log
-        .summary(&json!({"from": 0, "to": NOW, "group_by": "account"}))
+        .summary_json(&json!({"from": 0, "to": NOW, "group_by": "account"}))
         .expect("answers");
     assert_eq!(before["total"]["input"], 11);
-    assert!(log.summary(&json!({"group_by": "host"})).is_err());
-    assert!(log.summary(&json!({"from": "yesterday"})).is_err());
+    assert!(log.summary_json(&json!({"group_by": "host"})).is_err());
+    assert!(log.summary_json(&json!({"from": "yesterday"})).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -225,16 +235,16 @@ fn the_summary_can_be_narrowed_to_one_model_or_one_session() {
     log.record(&turn("work", "s1"), &report, NOW);
     log.record(&turn("work", "s2"), &spend("s2", 5, 1, None), NOW + 5);
     let haiku_only = log
-        .summary(&json!({"group_by": "session", "model": "haiku"}))
+        .summary_json(&json!({"group_by": "session", "model": "haiku"}))
         .expect("answers");
     assert_eq!(haiku_only["total"]["input"], 10, "{haiku_only}");
     assert_eq!(haiku_only["total"]["sessions"], 1);
     let one = log
-        .summary(&json!({"group_by": "model", "session": "s2"}))
+        .summary_json(&json!({"group_by": "model", "session": "s2"}))
         .expect("answers");
     assert_eq!(one["total"]["input"], 5, "{one}");
     assert_eq!(one["total"]["sessions"], 1);
-    assert!(log.summary(&json!({"model": 3})).is_err());
+    assert!(log.summary_json(&json!({"model": 3})).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -266,7 +276,9 @@ fn a_turn_a_role_served_is_written_under_the_role_and_summed_by_it() {
     let rows = lines(&dir, "2026-11.jsonl");
     assert_eq!(rows[0]["role"], "planner", "{rows:?}");
     assert!(rows[3].get("role").is_none(), "{rows:?}");
-    let by_role = log.summary(&json!({"group_by": "role"})).expect("answers");
+    let by_role = log
+        .summary_json(&json!({"group_by": "role"}))
+        .expect("answers");
     let group = |key: Value| {
         by_role["groups"]
             .as_array()
@@ -282,10 +294,10 @@ fn a_turn_a_role_served_is_written_under_the_role_and_summed_by_it() {
     assert_eq!(group(Value::Null)["input"], 3, "a session no role served");
     // Narrowed to one role, and by profile as well.
     let only = log
-        .summary(&json!({"group_by": "day", "role": "planner"}))
+        .summary_json(&json!({"group_by": "day", "role": "planner"}))
         .expect("answers");
     assert_eq!(only["total"]["input"], 150, "{only}");
-    assert!(log.summary(&json!({"role": 4})).is_err());
+    assert!(log.summary_json(&json!({"role": 4})).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -369,7 +381,9 @@ fn a_parent_and_its_two_children_sum_once_and_each_child_names_its_parent() {
     assert!(rows[0].get("parent_session_id").is_none());
     assert_eq!(rows[1]["parent_session_id"], "parent");
     assert_eq!(rows[2]["parent_session_id"], "parent");
-    let summary = log.summary(&json!({"from": NOW - 10})).expect("a summary");
+    let summary = log
+        .summary_json(&json!({"from": NOW - 10}))
+        .expect("a summary");
     assert_eq!(summary["total"]["input"], 1170);
     assert_eq!(summary["total"]["output"], 140);
     assert_eq!(summary["total"]["sessions"], 3);
@@ -392,17 +406,21 @@ fn a_sessions_own_figures_leave_out_the_ones_it_started_and_absent_counters_stay
         &spend("child", 7, 0, None),
         NOW + 1,
     );
+    let used = |account: &str, session: &str| {
+        log.session_usage(account, session)
+            .map(|used| serde_json::to_value(used).expect("encodes"))
+    };
     assert_eq!(
-        log.session_usage("work", "parent"),
+        used("work", "parent"),
         Some(json!({"records": 1, "sessions": 1, "input": 1000, "output": 100}))
     );
     assert_eq!(
-        log.session_usage("helper", "child"),
+        used("helper", "child"),
         Some(json!({"records": 1, "sessions": 1, "input": 7}))
     );
     // Another account's session of the same id, and a session that reported nothing, have no figures.
-    assert_eq!(log.session_usage("work", "child"), None);
-    assert_eq!(log.session_usage("work", "none"), None);
+    assert_eq!(used("work", "child"), None);
+    assert_eq!(used("work", "none"), None);
 }
 
 #[test]
@@ -450,6 +468,74 @@ fn a_usage_file_is_replaced_whole_with_nothing_beside_it_and_keeps_its_mode() {
         proof::set_mode(&dir.join("totals.json"), 0o640);
         log.replace("totals.json", b"three");
         assert_eq!(proof::mode(&dir.join("totals.json")), 0o640);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_summary_has_the_members_the_app_reads_and_a_counter_no_line_has_is_left_out() {
+    let dir = folder("members");
+    let log = UsageLog::open(dir.clone(), 400, NOW);
+    log.record(&turn("work", "s1"), &spend("s1", 100, 10, Some(1_000)), NOW);
+    log.record(&turn("home", "s2"), &spend("s2", 7, 1, None), NOW + 70);
+    let answer = log
+        .summary_json(&json!({"group_by": "account", "host": "elsewhere"}))
+        .expect("answers");
+    let keys = |value: &Value| {
+        let mut found: Vec<String> = value
+            .as_object()
+            .expect("an object")
+            .keys()
+            .cloned()
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    assert_eq!(
+        keys(&answer),
+        ["from", "group_by", "groups", "timezone", "to", "total"]
+    );
+    assert_eq!(answer["from"], 0);
+    assert_eq!(answer["to"], i64::MAX);
+    assert_eq!(
+        keys(&answer["total"]),
+        ["cost_micro_usd", "input", "output", "records", "sessions"]
+    );
+    let groups = answer["groups"].as_array().expect("groups");
+    let home = groups
+        .iter()
+        .find(|group| group["key"] == "home")
+        .expect("home");
+    assert_eq!(
+        keys(home),
+        ["input", "key", "output", "records", "sessions"],
+        "no cost: no member"
+    );
+    let work = groups
+        .iter()
+        .find(|group| group["key"] == "work")
+        .expect("work");
+    assert_eq!(
+        keys(work),
+        [
+            "cost_micro_usd",
+            "input",
+            "key",
+            "output",
+            "records",
+            "sessions"
+        ]
+    );
+    // A parameter of the wrong type is refused naming it.
+    for (params, member) in [
+        (json!({"from": "yesterday"}), "from"),
+        (json!({"to": true}), "to"),
+        (json!({"group_by": 2}), "group_by"),
+        (json!({"account": []}), "account"),
+        (json!({"host": 1}), "host"),
+    ] {
+        let why = log.summary_json(&params).expect_err("refused");
+        assert!(why.contains(member), "{member} in {why}");
     }
     let _ = fs::remove_dir_all(&dir);
 }

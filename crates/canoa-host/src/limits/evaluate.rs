@@ -11,7 +11,7 @@ use coqui_acp_api::usage::{Bucket, Coverage, Refill, Status};
 use serde_json::{Value, json};
 
 use crate::config::{LimitConfig, LimitFigure, LimitScope, LimitWindow};
-use crate::usage_log::UsageLog;
+use crate::usage_log::{SummaryParams, UsageLog};
 
 /// Where a limit stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,40 +223,41 @@ fn recorded(
 ) -> Reading {
     let kind = if money { "usd" } else { "tokens" };
     let (start, end) = window.bounds(now);
-    let mut ask = json!({"group_by": "account"});
+    let mut ask = SummaryParams {
+        group_by: Some("account".to_owned()),
+        ..SummaryParams::default()
+    };
     match &limit.scope {
         LimitScope::Everyone => {}
         LimitScope::Account(account) => match table.account_id(account) {
-            Some(id) => ask["account"] = json!(id),
+            Some(id) => ask.account = Some(id),
             None => {
                 return unmeasured(name, limit, kind, format!("no account called {account}"));
             }
         },
-        LimitScope::Profile(profile) => ask["profile"] = json!(profile),
+        LimitScope::Profile(profile) => ask.profile = Some(profile.clone()),
     }
-    let mut in_window = ask.clone();
-    in_window["from"] = json!(start);
-    in_window["to"] = json!(end);
+    let in_window = SummaryParams {
+        from: Some(start),
+        to: Some(end),
+        ..ask.clone()
+    };
     let total = match log.summary(&in_window) {
-        Ok(summary) => summary["total"].clone(),
+        Ok(summary) => summary.total,
         Err(why) => {
             tracing::warn!("limit {name}: the usage log could not be read: {why}");
             return unmeasured(name, limit, kind, why);
         }
     };
-    let count = |key: &str| total.get(key).and_then(Value::as_u64);
     let used = if money {
-        match count("cost_micro_usd") {
+        match total.cost_micro_usd {
             Some(cost) => cost,
             None => {
                 // Nothing in this window carries a cost: that is 0 only for a scope that has spent nothing, and no measure for one
                 // whose agent never reports it.
-                let ever = log
-                    .summary(&ask)
-                    .map(|summary| summary["total"].clone())
-                    .unwrap_or(Value::Null);
-                let ever_spent = ever.get("records").and_then(Value::as_u64).unwrap_or(0) > 0;
-                if ever_spent && ever.get("cost_micro_usd").is_none() {
+                let ever = log.summary(&ask).map(|summary| summary.total).ok();
+                let ever_spent = ever.as_ref().is_some_and(|ever| ever.records > 0);
+                if ever_spent && ever.is_some_and(|ever| ever.cost_micro_usd.is_none()) {
                     let why = if matches!(limit.scope, LimitScope::Account(_)) {
                         "this account reports no cost"
                     } else {
@@ -271,9 +272,10 @@ fn recorded(
             }
         }
     } else {
-        count("input")
+        total
+            .input
             .unwrap_or(0)
-            .saturating_add(count("output").unwrap_or(0))
+            .saturating_add(total.output.unwrap_or(0))
     };
     let permille = permille_of(used, amount);
     Reading {

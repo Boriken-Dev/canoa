@@ -631,7 +631,12 @@ impl Control {
             .as_ref()
             .ok_or((REFUSED, "this host keeps no usage records".to_owned()))?;
         match method {
-            "usage/summary" => log.summary(params).map_err(|what| bad(&what)),
+            "usage/summary" => {
+                let asked: crate::usage_log::SummaryParams = params::read(method, params)?;
+                log.summary(&asked)
+                    .map(|summary| params::reply(&summary))
+                    .map_err(|what| bad(&what))
+            }
             _ => {
                 let mut answer = log.limits();
                 self.fill_limit_providers(&mut answer);

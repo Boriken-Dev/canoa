@@ -398,6 +398,7 @@ impl delegate::Host for DelegationHost {
         self.usage
             .as_ref()?
             .session_usage(scope.account_id()?, session)
+            .and_then(|used| serde_json::to_value(used).ok())
     }
 
     fn max_message(&self) -> usize {

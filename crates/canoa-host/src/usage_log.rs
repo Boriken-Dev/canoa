@@ -23,6 +23,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use coqui_acp_api::guatiao::FromValue;
 use coqui_acp_api::{Spend, UsageReport};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -469,7 +470,7 @@ impl UsageLog {
     /// What one session of `account` has spent so far, over every model it ran, as the running totals the log keeps. A counter
     /// the agent never moved is absent; `None` when the session spent nothing the agent reported. A session's own figures only:
     /// the sessions it started are counted in theirs.
-    pub(crate) fn session_usage(&self, account: &str, session: &str) -> Option<Value> {
+    pub(crate) fn session_usage(&self, account: &str, session: &str) -> Option<Counted> {
         let state = lock(&self.state);
         let mut sum = Sum::default();
         for ((who, id, _), (totals, _)) in &state.seen {
@@ -493,18 +494,18 @@ impl UsageLog {
                 cost_micro_usd: totals.cost_micro_usd.filter(|cost| *cost > 0),
             });
         }
-        let object = sum.json(None);
+        let counted = sum.totals();
         // A sum with no counter is a session that reported none.
         [
-            "input",
-            "output",
-            "cache_read",
-            "cache_write",
-            "cost_micro_usd",
+            counted.input,
+            counted.output,
+            counted.cache_read,
+            counted.cache_write,
+            counted.cost_micro_usd,
         ]
         .iter()
-        .any(|name| object.get(*name).is_some())
-        .then_some(object)
+        .any(Option::is_some)
+        .then_some(counted)
     }
 
     /// `usage/limits`: the allowances last reported for each account.
@@ -522,15 +523,22 @@ impl UsageLog {
     ) -> Vec<coqui_acp_api::usage::Bucket> {
         use coqui_acp_api::usage::{Bucket, Coverage, Refill, Source, Status, Unit};
         const DAY: i64 = 86_400;
-        let tokens = |group: &Value| {
-            let count = |name: &str| group.get(name).and_then(Value::as_u64).unwrap_or(0);
-            count("input").saturating_add(count("output"))
+        let tokens = |group: &Counted| {
+            group
+                .input
+                .unwrap_or(0)
+                .saturating_add(group.output.unwrap_or(0))
         };
         let today = now - now.rem_euclid(DAY);
         let month = now - 30 * DAY;
         let ask = |from: i64, group_by: &str| {
-            self.summary(&json!({"account": account, "from": from, "group_by": group_by}))
-                .unwrap_or(Value::Null)
+            self.summary(&SummaryParams {
+                account: Some(account.to_owned()),
+                from: Some(from),
+                group_by: Some(group_by.to_owned()),
+                ..SummaryParams::default()
+            })
+            .ok()
         };
         let make = |id: String, label: String, used: u64, models: Coverage, refill: Refill| {
             let mut bucket = Bucket::new(id);
@@ -546,11 +554,13 @@ impl UsageLog {
         };
         let mut out = Vec::new();
         let by_model = ask(month, "model");
-        let in_month = tokens(&by_model["total"]);
+        let in_month = by_model
+            .as_ref()
+            .map_or(0, |by_model| tokens(&by_model.total));
         if in_month == 0 {
             return out;
         }
-        let in_day = tokens(&ask(today, "account")["total"]);
+        let in_day = ask(today, "account").map_or(0, |by_day| tokens(&by_day.total));
         out.push(make(
             "recorded_today".to_owned(),
             "Recorded by Canoa today (UTC)".to_owned(),
@@ -568,11 +578,10 @@ impl UsageLog {
             Coverage::All,
             Refill::Unknown,
         ));
-        let mut models: Vec<(String, u64)> = by_model["groups"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|group| Some((group["key"].as_str()?.to_owned(), tokens(group))))
+        let mut models: Vec<(String, u64)> = by_model
+            .iter()
+            .flat_map(|by_model| &by_model.groups)
+            .filter_map(|group| Some((group.key.clone()?, tokens(&group.totals))))
             .filter(|(_, used)| *used > 0)
             .collect();
         models.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -593,21 +602,10 @@ impl UsageLog {
     /// `usage/summary`: the lines with `from <= time < to`, for the account, provider, model, session, profile and role asked, summed by `group_by`
     /// (`day` in UTC, `account`, `provider`, `model`, `session`, `profile` or `role`). A group's counters are absent when no line in it has them.
     /// The host the figures came from is the client's to name, so `host` is read and let go.
-    pub(crate) fn summary(&self, params: &Value) -> Result<Value, String> {
-        let number = |key: &str, default: i64| match params.get(key) {
-            None | Some(Value::Null) => Ok(default),
-            Some(value) => value
-                .as_i64()
-                .ok_or_else(|| format!("{key} is a Unix time in seconds")),
-        };
-        let text = |key: &str| match params.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(text)) => Ok(Some(text.as_str())),
-            Some(_) => Err(format!("{key} is a string")),
-        };
-        let from = number("from", 0)?;
-        let to = number("to", i64::MAX)?;
-        let group_by = text("group_by")?.unwrap_or("day");
+    pub(crate) fn summary(&self, asked: &SummaryParams) -> Result<Summary, String> {
+        let from = asked.from.unwrap_or(0);
+        let to = asked.to.unwrap_or(i64::MAX);
+        let group_by = asked.group_by.as_deref().unwrap_or("day");
         if ![
             "day", "account", "provider", "model", "session", "profile", "role",
         ]
@@ -617,10 +615,9 @@ impl UsageLog {
                 "group_by is day, account, provider, model, session, profile or role".to_owned(),
             );
         }
-        let (account, provider) = (text("account")?, text("provider")?);
-        let (model, session) = (text("model")?, text("session")?);
-        let (profile, role) = (text("profile")?, text("role")?);
-        text("host")?;
+        let (account, provider) = (asked.account.as_deref(), asked.provider.as_deref());
+        let (model, session) = (asked.model.as_deref(), asked.session.as_deref());
+        let (profile, role) = (asked.profile.as_deref(), asked.role.as_deref());
         let mut groups: BTreeMap<Option<String>, Sum> = BTreeMap::new();
         let mut total = Sum::default();
         for name in self.month_files() {
@@ -660,17 +657,20 @@ impl UsageLog {
                 total.add(&row);
             }
         }
-        Ok(json!({
-            "from": from,
-            "to": to,
-            "group_by": group_by,
-            "timezone": "UTC",
-            "total": total.json(None),
-            "groups": groups
+        Ok(Summary {
+            from,
+            to,
+            group_by: group_by.to_owned(),
+            timezone: "UTC",
+            total: total.totals(),
+            groups: groups
                 .into_iter()
-                .map(|(key, sum)| sum.json(Some(key)))
-                .collect::<Vec<_>>(),
-        }))
+                .map(|(key, sum)| Group {
+                    key,
+                    totals: sum.totals(),
+                })
+                .collect(),
+        })
     }
 }
 
@@ -687,6 +687,63 @@ fn seen_json(state: &State) -> Vec<u8> {
         })
         .collect();
     serde_json::to_vec(&seen).unwrap_or_default()
+}
+
+/// What `usage/summary` takes.
+#[derive(FromValue, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct SummaryParams {
+    /// The first second counted, as Unix seconds; the start of time when absent.
+    pub from: Option<i64>,
+    /// The first second not counted; the end of time when absent.
+    pub to: Option<i64>,
+    /// `day` (in UTC, the default), `account`, `provider`, `model`, `session`, `profile` or `role`.
+    pub group_by: Option<String>,
+    pub account: Option<String>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub session: Option<String>,
+    pub profile: Option<String>,
+    pub role: Option<String>,
+    /// The host the figures came from, which the client names and the log does not filter by.
+    pub host: Option<String>,
+}
+
+/// What a group of lines added up to; a counter no line of the group has is left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct Counted {
+    pub records: u64,
+    pub sessions: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_micro_usd: Option<u64>,
+}
+
+/// One group of `usage/summary`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct Group {
+    /// What the group is of; null for the lines that name no such thing.
+    pub key: Option<String>,
+    #[serde(flatten)]
+    pub totals: Counted,
+}
+
+/// `usage/summary`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct Summary {
+    pub from: i64,
+    pub to: i64,
+    pub group_by: String,
+    pub timezone: &'static str,
+    pub total: Counted,
+    pub groups: Vec<Group>,
 }
 
 /// A group's sum.
@@ -717,26 +774,17 @@ impl Sum {
         plus(&mut self.cost_micro_usd, row.cost_micro_usd);
     }
 
-    /// The sum as a JSON object; `key` is `Some` for a group (and then `null` when the line names no such thing).
-    fn json(&self, key: Option<Option<String>>) -> Value {
-        let mut object = serde_json::Map::new();
-        if let Some(key) = key {
-            object.insert("key".to_owned(), key.map_or(Value::Null, Value::String));
+    /// The sum as the counters `usage/summary` answers.
+    fn totals(&self) -> Counted {
+        Counted {
+            records: self.records,
+            sessions: self.sessions.len(),
+            input: self.input,
+            output: self.output,
+            cache_read: self.cache_read,
+            cache_write: self.cache_write,
+            cost_micro_usd: self.cost_micro_usd,
         }
-        object.insert("records".to_owned(), json!(self.records));
-        object.insert("sessions".to_owned(), json!(self.sessions.len()));
-        for (name, value) in [
-            ("input", self.input),
-            ("output", self.output),
-            ("cache_read", self.cache_read),
-            ("cache_write", self.cache_write),
-            ("cost_micro_usd", self.cost_micro_usd),
-        ] {
-            if let Some(value) = value {
-                object.insert(name.to_owned(), json!(value));
-            }
-        }
-        Value::Object(object)
     }
 }
 
