@@ -46,6 +46,7 @@ use crate::worktree::Worktrees;
 mod accounts;
 mod admission;
 mod bind;
+pub(crate) use bind::with_page_control;
 mod connection;
 mod door;
 mod kept;

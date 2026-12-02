@@ -5,6 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use canoa::brand::CONFIG_FILE;
+use core::net::SocketAddr;
 use core::sync::atomic::AtomicBool;
 use std::ffi::OsString;
 use std::sync::Mutex;
@@ -30,7 +31,9 @@ use super::{
 use crate::accounts::Accounts;
 use crate::accounts::matching::Catalogs;
 use crate::client_tools;
-use crate::config::{Config, Entry, EntryKind, ImportSearch, Listen, Origin, Settings};
+use crate::config::{
+    Config, ControlConfig, Entry, EntryKind, ImportSearch, Listen, Origin, Settings,
+};
 use crate::control;
 use crate::delegate::{self, Delegation};
 use crate::history;
@@ -811,6 +814,32 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
     Ok(())
 }
 
+/// `config` with the control channel on a loopback address when the host serves the web app and `[host.control]` names none, so
+/// the page of a key the person marked as their own reaches it with no setting. The channel is restricted: a key that is not
+/// the person's own device and holds no grant under `[host.control]` is turned away as on any other address.
+pub(crate) fn with_page_control(config: &Config) -> Option<Config> {
+    if config
+        .control
+        .as_ref()
+        .is_some_and(|control| control.listen.is_some())
+    {
+        return None;
+    }
+    let mut config = config.clone();
+    let mut control = config.control.take().unwrap_or(ControlConfig {
+        listen: None,
+        grants: indexmap::IndexMap::new(),
+        max_records: control::DEFAULT_MAX_RECORDS,
+        max_record_bytes: control::DEFAULT_MAX_RECORD_BYTES,
+        max_upload_bytes: control::DEFAULT_MAX_UPLOAD_BYTES,
+        max_upload_total_bytes: control::DEFAULT_MAX_UPLOAD_TOTAL,
+        max_uploads: control::DEFAULT_MAX_UPLOADS,
+    });
+    control.listen = Some(Listen::Address(SocketAddr::from(([127, 0, 0, 1], 0))));
+    config.control = Some(control);
+    Some(config)
+}
+
 fn bind_control_entry(state: &mut BindState<'_>) -> Result<(), ServeError> {
     let Some(settings) = &state.config.control else {
         return Ok(());
@@ -1161,7 +1190,13 @@ impl Serving {
                 adapted = crate::portal_link::adapt(config, sockets)?;
                 &adapted
             }
-            None => config,
+            None => match config.web.as_ref().and_then(|_| with_page_control(config)) {
+                Some(served) => {
+                    adapted = served;
+                    &adapted
+                }
+                None => config,
+            },
         };
         if let Some(home) = &options.state_dir {
             crate::scripts::use_home(home);

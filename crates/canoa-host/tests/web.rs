@@ -82,7 +82,7 @@ fn serve_web_serves_a_directory_and_lists_its_entries() {
     let site = site();
     let host = Host::start_with(
         &agents(2),
-        2,
+        3,
         &[
             "--web",
             &site.to_string_lossy(),
@@ -137,6 +137,11 @@ fn serve_web_serves_a_directory_and_lists_its_entries() {
                 "agent".to_owned(),
                 host.url("echo1").to_owned()
             ),
+            (
+                "@control".to_owned(),
+                "control".to_owned(),
+                host.url("@control").to_owned()
+            ),
         ]
     );
 }
@@ -151,7 +156,7 @@ fn the_web_table_serves_a_directory_named_from_canoa_cfg() {
         "{}[host.web]\ndir = \"site\"\nlisten = \"127.0.0.1:0\"\n",
         agents(1)
     );
-    let host = Host::start_in(scratch, &config, 1, &[]);
+    let host = Host::start_in(scratch, &config, 2, &[]);
     let url = web_url(&host);
     assert!(url.starts_with("http://127.0.0.1:"), "{url}");
     assert_eq!(
@@ -250,7 +255,7 @@ fn without_the_feature_there_is_no_site_built_in() {
 fn with_the_feature_the_site_built_in_is_served() {
     let host = Host::start_with(
         &agents(1),
-        1,
+        2,
         &["--web", "--web-listen", "127.0.0.1:0"],
         &[],
     );
@@ -276,7 +281,7 @@ fn https_serves_the_site_with_the_certificate_given() {
         agents(1),
         quoted(&site().to_string_lossy())
     );
-    let host = Host::start_in(scratch, &config, 1, &[]);
+    let host = Host::start_in(scratch, &config, 2, &[]);
     let url = web_url(&host);
     let authority = url
         .strip_prefix("https://")
@@ -408,10 +413,10 @@ fn the_control_channel_is_listed_for_the_page_only_when_it_listens() {
     assert_eq!(control["name"], "@control");
     assert_eq!(control["url"], host.url("@control"));
 
-    // With no control address, nothing is listed for it.
+    // With no control address the host gives one on loopback: only a key the person marked as their own reaches it.
     let bare = Host::start_with(
         &agents(1),
-        1,
+        2,
         &[
             "--web",
             &site.to_string_lossy(),
@@ -422,12 +427,56 @@ fn the_control_channel_is_listed_for_the_page_only_when_it_listens() {
     );
     let url = web_url(&bare);
     let listed: Value = serde_json::from_slice(&get(&url, "/canoa.json").1).expect("JSON");
+    let control = listed["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .find(|entry| entry["kind"] == "control")
+        .expect("the control channel is listed for the page with no setting");
+    assert_eq!(control["url"], bare.url("@control"));
     assert!(
-        listed["entries"]
-            .as_array()
-            .expect("entries")
-            .iter()
-            .all(|entry| entry["kind"] != "control")
+        control["url"]
+            .as_str()
+            .expect("a url")
+            .starts_with("ws://127.0.0.1:"),
+        "{control}"
+    );
+}
+
+#[test]
+fn a_page_of_a_key_marked_as_own_reaches_the_control_channel_the_web_app_brings_and_another_key_does_not()
+ {
+    let site = site();
+    let (mine, other) = (support::key(), support::key());
+    let host = Host::start_with(
+        &agents(1),
+        2,
+        &[
+            "--web",
+            &site.to_string_lossy(),
+            "--web-listen",
+            "127.0.0.1:0",
+        ],
+        &[],
+    );
+    host.pair(&mine);
+    host.pair(&other);
+    let ask = |who: &cabuya::auth::Identity| {
+        support::with_link(host.url("@control"), who, host.peer, |rpc| {
+            rpc.request("history/stores", serde_json::json!({}))
+                .map(|_| ())
+                .map_err(|error| format!("{error:?}"))
+        })
+    };
+    // Paired and not marked: no grant is written anywhere, so the channel turns the key away.
+    assert!(!matches!(ask(&mine), Ok(Ok(()))), "not yet own");
+    let marked = host.command(&["own", &mine.peer_id().to_string()]);
+    assert!(marked.status.success(), "{marked:?}");
+    let served = ask(&mine);
+    assert!(matches!(served, Ok(Ok(()))), "{served:?}");
+    assert!(
+        !matches!(ask(&other), Ok(Ok(()))),
+        "a paired key that is not own is turned away"
     );
 }
 
