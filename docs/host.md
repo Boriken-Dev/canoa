@@ -791,8 +791,17 @@ What it serves and refuses:
   on another machine needs a proxy carrying those as well.
 - **Limits**: connections at once and from one address, how long a connection lasts, the size and time of a request,
   requests per connection, how long a write may stall, each a setting of `[host.web]` with a default; one above
-  the default is logged as configuration. A file whose name holds a hash is cached for a year, any other file is checked
-  each time.
+  the default is logged as configuration. A file whose name holds a hash, or whose folder is named for a build, is cached for
+  a year and never asked about again; any other file is checked each time (answered 304 while it is unchanged). The app's
+  build names `main.dart.js` and the engine's `canvaskit/` that way, so a returning browser makes no request for the two
+  largest parts of the page, and a new build is a new name.
+- **Compression.** The app's build writes a gzip form beside each large file the page loads (`main.dart.js.gz`,
+  `canvaskit.wasm.gz`, the fonts), and a brotli form (`.br`) too where the build machine has the `brotli` module. The host
+  sends the form the request's `Accept-Encoding` takes (brotli before gzip) with `Content-Encoding` and
+  `Vary: Accept-Encoding`, each form with a tag of its own, from `[host.web] dir` and from the site built into the program;
+  a file with no such form, or a request that takes none, is answered as it is. A form older than its file, or no smaller, is
+  never sent. This is the host's own work: behind a reverse proxy the proxy passes the encoded answer through, and
+  needs no setting to compress the site. The page's start is about 14 MB uncompressed, 5 MB in gzip and about 4.3 MB in brotli.
 
 **On a machine others use**, the browser keeps the page's key under the page's origin, `http://127.0.0.1:7800` by
 default. While the host is not running, anyone on the machine can listen on that port and serve a page of their own in
