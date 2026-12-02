@@ -42,6 +42,11 @@ pub struct ManualSettings {
     #[schema(section = "login", title = "Password variable")]
     #[form(placeholder = "PROXY_PASSWORD")]
     pub password_env: Option<String>,
+    /// The id of the secret of the host's store that holds that login's password: the password itself is never in canoa.cfg, and
+    /// an extension that runs the proxy names the secret it made.
+    #[schema(section = "login", title = "Password secret")]
+    #[form(placeholder = "proxy_credential")]
+    pub password_secret: Option<String>,
     /// Whether a proxy that asks for Negotiate or NTLM is answered with the logon session.
     #[schema(advanced, section = "login", title = "Answer Negotiate login")]
     pub negotiate: Option<bool>,
@@ -96,6 +101,7 @@ impl ManualRoute {
         self.settings
             .password_env
             .as_deref()
+            .or(self.settings.password_secret.as_deref())
             .and_then(|name| request.variable(name))
             .map(str::to_owned)
     }
@@ -113,10 +119,20 @@ impl ManualRoute {
         if settings.user.as_deref().is_some_and(str::is_empty) {
             problems.push("user is empty".to_owned());
         }
+        if settings.password_env.is_some() && settings.password_secret.is_some() {
+            problems.push("name password_env or password_secret, not both".to_owned());
+        }
         match (&settings.user, &settings.password_env) {
             (None, Some(_)) => problems.push("password_env goes with user".to_owned()),
             (Some(_), Some(name)) if request.variable(name).is_none() => problems.push(format!(
                 "password_env names {name}, a variable that is not set"
+            )),
+            _ => {}
+        }
+        match (&settings.user, &settings.password_secret) {
+            (None, Some(_)) => problems.push("password_secret goes with user".to_owned()),
+            (Some(_), Some(id)) if request.variable(id).is_none() => problems.push(format!(
+                "password_secret names {id}, a secret the host's store does not hold"
             )),
             _ => {}
         }
@@ -132,6 +148,7 @@ impl NetworkRoute for ManualRoute {
                 .to_owned(),
         );
         info.secrets = vec!["password_env".to_owned()];
+        info.secret_refs = vec!["password_secret".to_owned()];
         Ok(info)
     }
 

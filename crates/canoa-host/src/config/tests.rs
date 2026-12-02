@@ -2845,6 +2845,17 @@ fn the_longest_message_is_a_setting_with_no_ceiling_of_its_own() {
 }
 
 #[test]
+fn the_wait_for_required_daemons_is_a_setting_with_a_default_and_zero_serves_at_once() {
+    let program = "[host.agents.a]\nprogram = \"x\"\n";
+    assert_eq!(parse(program).expect("parses").daemon_wait_seconds, 30);
+    let set = format!("[host]\ndaemon_wait_seconds = 90\n{program}");
+    assert_eq!(parse(&set).expect("parses").daemon_wait_seconds, 90);
+    let none = format!("[host]\ndaemon_wait_seconds = 0\n{program}");
+    assert_eq!(parse(&none).expect("parses").daemon_wait_seconds, 0);
+    assert_eq!(Config::default().daemon_wait_seconds, 30);
+}
+
+#[test]
 fn a_config_made_by_default_takes_messages_of_the_default_size() {
     assert_eq!(
         Config::default().max_message_bytes,

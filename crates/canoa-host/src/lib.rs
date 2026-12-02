@@ -21,6 +21,7 @@ pub mod container_entry;
 mod content;
 mod contributions;
 pub mod control;
+mod daemons;
 mod delegate;
 mod descriptions;
 pub mod disabled;
@@ -81,6 +82,7 @@ mod speech_scripts;
 #[cfg(test)]
 mod statics_tests;
 pub mod store;
+mod stored_secrets;
 mod telemetry;
 mod terminal;
 #[cfg(test)]

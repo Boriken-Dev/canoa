@@ -20,9 +20,10 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use canoa::config_store::{LayerRole, json_of, value_of};
 use canoa::contribution::{
-    Applied, ContributeRequest, EnvAction, EnvOp, ExtensionContribution, ServiceDecl, Surface,
-    apply_env, enforced_paths, strip_protected,
+    Applied, ContributeRequest, DaemonDecl, EnvAction, EnvOp, ExtensionContribution, ServiceDecl,
+    Surface, apply_env, enforced_paths, render, secret_ids, strip_protected,
 };
+use canoa::host_daemon::HostDaemon;
 use canoa::reach::ServiceOffer;
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::guatiao::library::kind::Kind;
@@ -43,7 +44,48 @@ struct Entry {
     defaults: Json,
     enforced: Json,
     services: Vec<ServiceDecl>,
+    daemons: Vec<DaemonDecl>,
+    /// The person's own `[ext.ID]`, which its daemons are planned for.
+    settings: Json,
     registry: Arc<Registry>,
+}
+
+/// What a ready daemon publishes: a layer of defaults and of enforced values and the variables, while it is ready.
+#[derive(Debug, Clone)]
+pub(crate) struct Published {
+    /// The extension that declared the daemon.
+    pub(crate) extension: String,
+    /// Its title, which the layers' labels name.
+    pub(crate) title: String,
+    /// The daemon's name.
+    pub(crate) daemon: String,
+    pub(crate) env: Vec<EnvOp>,
+    /// With the daemon's shared values under `ext.ID`.
+    pub(crate) defaults: Json,
+    pub(crate) enforced: Json,
+}
+
+/// A daemon the host runs, as the extension declared it.
+pub(crate) struct DaemonSpec {
+    pub(crate) extension: String,
+    pub(crate) title: String,
+    pub(crate) decl: DaemonDecl,
+    /// The person's own `[ext.ID]`.
+    pub(crate) settings: Json,
+    /// The library's registry, whose `host_daemon` provider of `decl.provider` plans it.
+    pub(crate) registry: Arc<Registry>,
+}
+
+impl DaemonSpec {
+    /// `EXTENSION/NAME`: what the daemon is called in logs, states and the layers it publishes.
+    pub(crate) fn key(&self) -> String {
+        format!("{}/{}", self.extension, self.decl.name)
+    }
+
+    /// What changes when the daemon must be started anew: its declaration and the person's settings for it.
+    pub(crate) fn fingerprint(&self) -> String {
+        format!("{:?}|{}", self.decl, self.settings)
+    }
 }
 
 /// One layer an extension gives the configuration.
@@ -72,6 +114,8 @@ pub(crate) struct Collected {
     digest: String,
     /// The services made so far, by name: an `Arc<K>` of the kind each was asked for as.
     made: Mutex<BTreeMap<String, Box<dyn Any + Send + Sync>>>,
+    /// What the ready daemons publish, by `EXTENSION/NAME`: layers after every extension's own while the daemon is ready.
+    dynamic: RwLock<BTreeMap<String, Published>>,
 }
 
 impl core::fmt::Debug for Collected {
@@ -115,6 +159,7 @@ impl Collected {
             services: Vec::new(),
             digest: String::new(),
             made: Mutex::new(BTreeMap::new()),
+            dynamic: RwLock::new(BTreeMap::new()),
         }
     }
 
@@ -159,41 +204,117 @@ impl Collected {
             services,
             digest,
             made: Mutex::new(BTreeMap::new()),
+            dynamic: RwLock::new(BTreeMap::new()),
         }
     }
 
-    /// A token that moves when what is contributed does.
-    pub(crate) fn digest(&self) -> &str {
-        &self.digest
+    /// A token that moves when what is contributed does, what a ready daemon publishes included.
+    pub(crate) fn digest(&self) -> String {
+        let dynamic = self.dynamic.read().unwrap_or_else(PoisonError::into_inner);
+        if dynamic.is_empty() {
+            return self.digest.clone();
+        }
+        let mut hash = Sha256::new();
+        hash.update(self.digest.as_bytes());
+        for (key, each) in dynamic.iter() {
+            hash.update(key.as_bytes());
+            hash.update(each.defaults.to_string().as_bytes());
+            hash.update(each.enforced.to_string().as_bytes());
+            hash.update(env_text(&each.env).as_bytes());
+        }
+        data_encoding::HEXLOWER.encode(&hash.finalize())
     }
 
-    /// The layers of `role`, lowest first, in the order the extensions were loaded.
-    pub(crate) fn layers(&self, role: LayerRole) -> Vec<ExtLayer> {
+    /// Puts what the daemon `key` publishes in force, or takes it out for `None`: the layers are read again where the
+    /// [`Collected::digest`] is.
+    pub(crate) fn publish(&self, key: &str, published: Option<Published>) {
+        let mut dynamic = self.dynamic.write().unwrap_or_else(PoisonError::into_inner);
+        match published {
+            Some(published) => {
+                dynamic.insert(key.to_owned(), published);
+            }
+            None => {
+                dynamic.remove(key);
+            }
+        }
+    }
+
+    /// The daemons the extensions declare, in the order the extensions were loaded.
+    pub(crate) fn daemons(&self) -> Vec<DaemonSpec> {
         self.entries
             .iter()
-            .filter_map(|entry| {
-                let (document, prefix, label) = match role {
-                    LayerRole::Defaults => (&entry.defaults, "ext-defaults", "defaults of"),
-                    LayerRole::Enforced => (&entry.enforced, "ext-enforced", "set by"),
-                    _ => return None,
-                };
-                (!empty(document)).then(|| ExtLayer {
-                    id: format!("{prefix}:{}", entry.id),
-                    label: format!("{label} {}", entry.title),
+            .flat_map(|entry| {
+                entry.daemons.iter().map(|decl| DaemonSpec {
                     extension: entry.id.clone(),
-                    role,
-                    document: document.clone(),
+                    title: entry.title.clone(),
+                    decl: decl.clone(),
+                    settings: entry.settings.clone(),
+                    registry: Arc::clone(&entry.registry),
                 })
             })
             .collect()
     }
 
-    /// The environment operations of each extension, in load order, with the extension's id.
+    /// The layers of `role`, lowest first, in the order the extensions were loaded.
+    pub(crate) fn layers(&self, role: LayerRole) -> Vec<ExtLayer> {
+        let (prefix, label) = match role {
+            LayerRole::Defaults => ("ext-defaults", "defaults of"),
+            LayerRole::Enforced => ("ext-enforced", "set by"),
+            _ => return Vec::new(),
+        };
+        let own = self.entries.iter().filter_map(|entry| {
+            let document = match role {
+                LayerRole::Defaults => &entry.defaults,
+                _ => &entry.enforced,
+            };
+            (!empty(document)).then(|| ExtLayer {
+                id: format!("{prefix}:{}", entry.id),
+                label: format!("{label} {}", entry.title),
+                extension: entry.id.clone(),
+                role,
+                document: document.clone(),
+            })
+        });
+        let dynamic = self.dynamic.read().unwrap_or_else(PoisonError::into_inner);
+        let published: Vec<ExtLayer> = dynamic
+            .values()
+            .filter_map(|each| {
+                let document = match role {
+                    LayerRole::Defaults => &each.defaults,
+                    _ => &each.enforced,
+                };
+                (!empty(document)).then(|| ExtLayer {
+                    id: format!("{prefix}:{}.{}", each.extension, each.daemon),
+                    label: format!("{label} {} ({})", each.title, each.daemon),
+                    extension: each.extension.clone(),
+                    role,
+                    document: document.clone(),
+                })
+            })
+            .collect();
+        own.chain(published).collect()
+    }
+
+    /// The environment operations of each extension, in load order, with the extension's id, and after them each ready daemon's.
+    /// A secret or a template stands in its operation's value as the text it is (`{secret:ID}` for a secret): what makes it a value
+    /// is [`start_value`], when a process starts, so nothing here reads the store or holds a secret.
     pub(crate) fn env_groups(&self) -> Vec<(String, Vec<EnvOp>)> {
-        self.entries
+        let own = self
+            .entries
             .iter()
             .filter(|entry| !entry.env.is_empty())
-            .map(|entry| (entry.id.clone(), entry.env.clone()))
+            .map(|entry| (entry.id.clone(), entry.env.clone()));
+        let dynamic = self.dynamic.read().unwrap_or_else(PoisonError::into_inner);
+        let published = dynamic
+            .values()
+            .filter(|each| !each.env.is_empty())
+            .map(|each| (each.extension.clone(), each.env.clone()));
+        own.chain(published)
+            .map(|(extension, ops)| {
+                let ops = ops.into_iter().map(marked).collect();
+                (extension, ops)
+            })
+            .filter(|(_, ops): &(String, Vec<EnvOp>)| !ops.is_empty())
             .collect()
     }
 
@@ -297,16 +418,110 @@ impl Collected {
                     layers.len() - 1
                 }
             };
-            layers[at].profile.env.insert(
-                name,
-                match value {
-                    Some(value) => Change::Set(EnvValue::Value(value)),
-                    None => Change::Remove,
-                },
-            );
+            let change = match value {
+                Some(value) if names_a_secret(&value) => {
+                    // A credential is read when the session starts, and the report shows the text with its secrets' ids.
+                    if let Some(id) = secret_ids(&value)
+                        .into_iter()
+                        .find(|id| crate::stored_secrets::get(id).is_none())
+                    {
+                        tracing::warn!(
+                            extension = extension.as_str(),
+                            variable = name.as_str(),
+                            "a variable is left out: the secret {id} it needs is not in the store"
+                        );
+                        continue;
+                    }
+                    Change::Set(EnvValue::Template(value))
+                }
+                Some(value) => Change::Set(EnvValue::Value(value)),
+                None => Change::Remove,
+            };
+            layers[at].profile.env.insert(name, change);
         }
         layers
     }
+}
+
+/// `op` with a secret or a template as its value's text, `{secret:ID}` for a secret.
+fn marked(mut op: EnvOp) -> EnvOp {
+    if let Some(id) = op.secret.take() {
+        op.value = Some(format!("{{secret:{id}}}"));
+    } else if let Some(template) = op.template.take() {
+        op.value = Some(template);
+    }
+    op
+}
+
+/// Whether `value` names a secret of the host's store, which is read when a process starts.
+pub(crate) fn names_a_secret(value: &str) -> bool {
+    !secret_ids(value).is_empty()
+}
+
+/// The text a variable has when a process starts: `value` with each `{secret:ID}` made what the host's store holds. `None` when a
+/// secret it names is not there, with the log naming the variable and the secret's id, never a value.
+pub(crate) fn start_value(extension: &str, name: &str, value: &str) -> Option<String> {
+    if !names_a_secret(value) {
+        return Some(value.to_owned());
+    }
+    let mut lacking = String::new();
+    let text = render(value, None, &mut |id| {
+        let found = crate::stored_secrets::get(id);
+        if found.is_none() {
+            lacking = id.to_owned();
+        }
+        found.map(|held| held.to_string())
+    });
+    match text {
+        Ok(text) => Some(text),
+        Err(_) => {
+            tracing::warn!(
+                extension,
+                variable = name,
+                "a variable is left out: the secret {lacking} it needs is not in the store"
+            );
+            None
+        }
+    }
+}
+
+/// What an operation says, as text a digest is made from: a secret by its id.
+fn env_text(ops: &[EnvOp]) -> String {
+    use core::fmt::Write as _;
+    let mut text = String::new();
+    for op in ops {
+        let _ = writeln!(
+            text,
+            "{}\u{0}{:?}\u{0}{:?}\u{0}{:?}\u{0}{:?}\u{0}{:?}\u{0}{:?}",
+            op.name, op.action, op.value, op.secret, op.template, op.scope, op.places
+        );
+    }
+    text
+}
+
+/// The defaults and the enforced layer a contribution gives: the person's `[ext.ID]` holds `shared` in the defaults, and
+/// what the host may not take from a contribution, or cannot read as canoa.cfg, is left out with the log's word for it.
+pub(crate) fn documents_of(
+    extension: &str,
+    defaults: &coqui_acp_api::guatiao::Value,
+    shared: &coqui_acp_api::guatiao::Value,
+    enforced: &coqui_acp_api::guatiao::Value,
+) -> (Json, Json) {
+    let mut defaults = layer_of(extension, "defaults", defaults);
+    let shared = json_of(shared).unwrap_or(Json::Null);
+    if !empty(&shared) {
+        let mut under = Map::new();
+        under.insert(
+            "ext".to_owned(),
+            Json::Object(Map::from_iter([(extension.to_owned(), shared)])),
+        );
+        deep_merge(&mut defaults, &Json::Object(under));
+    }
+    let enforced = layer_of(extension, "enforced", enforced);
+    (
+        checked(extension, "defaults", defaults),
+        checked(extension, "enforced", enforced),
+    )
 }
 
 fn read_one(
@@ -359,21 +574,18 @@ fn read_one(
         .into_iter()
         .filter(|decl| declared_ok(&info.id, decl, registry))
         .collect();
-    let mut defaults = layer_of(&info.id, "defaults", &contributed.defaults);
-    let shared = json_of(&contributed.shared).unwrap_or(Json::Null);
-    if !empty(&shared) {
-        let mut under = Map::new();
-        under.insert(
-            "ext".to_owned(),
-            Json::Object(Map::from_iter([(info.id.clone(), shared)])),
-        );
-        deep_merge(&mut defaults, &Json::Object(under));
-    }
-    let enforced = layer_of(&info.id, "enforced", &contributed.enforced);
-    let (defaults, enforced) = (
-        checked(&info.id, "defaults", defaults),
-        checked(&info.id, "enforced", enforced),
+    let (defaults, enforced) = documents_of(
+        &info.id,
+        &contributed.defaults,
+        &contributed.shared,
+        &contributed.enforced,
     );
+    let mut daemons: Vec<DaemonDecl> = Vec::new();
+    for decl in contributed.daemons {
+        if daemon_ok(&info.id, &decl, registry, &daemons) {
+            daemons.push(decl);
+        }
+    }
     Some(Entry {
         id: info.id,
         title: info.title,
@@ -382,6 +594,8 @@ fn read_one(
         defaults,
         enforced,
         services,
+        daemons,
+        settings: own,
         registry: Arc::clone(registry),
     })
 }
@@ -431,6 +645,40 @@ fn declared_ok(extension: &str, decl: &ServiceDecl, registry: &Registry) -> bool
             decl.name,
             decl.provider,
             decl.kind
+        );
+    }
+    serves
+}
+
+/// Whether the daemon `decl` can be used: a name no other daemon of the extension has, and a provider of this extension's library
+/// that serves `host_daemon`.
+pub(crate) fn daemon_ok(
+    extension: &str,
+    decl: &DaemonDecl,
+    registry: &Registry,
+    held: &[DaemonDecl],
+) -> bool {
+    if let Some(problem) = decl.problem() {
+        tracing::warn!(extension, "a daemon is left out: {problem}");
+        return false;
+    }
+    if held.iter().any(|each| each.name == decl.name) {
+        tracing::warn!(
+            extension,
+            "the daemon {} is declared twice: the first stays",
+            decl.name
+        );
+        return false;
+    }
+    let serves = registry
+        .offers::<dyn HostDaemon>()
+        .any(|offer| offer.id() == decl.provider);
+    if !serves {
+        tracing::warn!(
+            extension,
+            "the daemon {} is left out: no provider {} serves host_daemon",
+            decl.name,
+            decl.provider
         );
     }
     serves
@@ -507,7 +755,9 @@ fn digest_of(entries: &[Entry], services: &[Service]) -> String {
         hash.update(entry.id.as_bytes());
         hash.update(entry.defaults.to_string().as_bytes());
         hash.update(entry.enforced.to_string().as_bytes());
-        hash.update(format!("{:?}", entry.env).as_bytes());
+        hash.update(env_text(&entry.env).as_bytes());
+        hash.update(format!("{:?}", entry.daemons).as_bytes());
+        hash.update(entry.settings.to_string().as_bytes());
     }
     for service in services {
         hash.update(format!("{:?}", service.offer).as_bytes());

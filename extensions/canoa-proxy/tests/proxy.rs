@@ -1,0 +1,276 @@
+//! The extension as a host reads it: what it declares, what its plan says to run and publish, and the program it ships running as
+//! that plan has it run.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "a test names what it uses from std"
+)]
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use canoa::config_store::{json_of, value_of};
+use canoa::contribution::{ContributeRequest, EnvAction, ExtensionContribution};
+use canoa::host_daemon::{DaemonRequest, HostDaemon, Probe, port_in};
+use canoa::setup::NeedKind;
+use canoa_proxy::{
+    CREDENTIAL, CREDENTIAL_VARIABLE, ProxyDaemon, ProxyExtension, READY_LINE, ROUTE,
+    UPSTREAM_PASSWORD_VARIABLE,
+};
+use coqui_acp_api::guatiao::library::Registry;
+use serde_json::json;
+
+fn reach() -> impl canoa::reach::HostReach {
+    canoa::reach::NoReach
+}
+
+fn contributed(settings: serde_json::Value) -> canoa::contribution::Contribution {
+    ProxyExtension
+        .contribute(
+            ContributeRequest::new("linux", "x86_64", value_of(&settings)),
+            &reach(),
+        )
+        .expect("contributes")
+}
+
+fn planned(settings: serde_json::Value) -> canoa::host_daemon::DaemonPlan {
+    ProxyDaemon
+        .plan(
+            DaemonRequest::new("proxy", "linux", "x86_64", value_of(&settings)),
+            &reach(),
+        )
+        .expect("plans")
+}
+
+#[test]
+fn the_library_offers_the_extension_and_the_daemon_under_one_id() {
+    let mut registry = Registry::new(canoa::brand::PROGRAM, "0");
+    assert!(
+        registry
+            .register_local(canoa_proxy::LIBRARY, canoa_proxy::library)
+            .expect("registers")
+            .loaded()
+            .is_some()
+    );
+    let registry = Arc::new(registry);
+    assert!(
+        registry
+            .offers::<dyn ExtensionContribution>()
+            .any(|offer| offer.id() == "proxy")
+    );
+    assert!(
+        registry
+            .offers::<dyn HostDaemon>()
+            .any(|offer| offer.id() == "proxy_daemon")
+    );
+}
+
+#[test]
+fn it_declares_one_daemon_and_an_upstream_password_the_person_names_is_a_need() {
+    let plain = contributed(json!({}));
+    assert_eq!(plain.daemons.len(), 1);
+    assert_eq!(plain.daemons[0].name, "proxy");
+    assert!(plain.daemons[0].needs.is_empty() && !plain.daemons[0].required);
+    assert_eq!(plain.daemons[0].problem(), None);
+
+    let held = contributed(json!({"upstream_password_secret": "corp_pw", "required": true}));
+    let need = &held.daemons[0].needs[0];
+    assert_eq!(
+        (need.kind, need.target.as_str()),
+        (NeedKind::Secret, "corp_pw")
+    );
+    assert!(held.daemons[0].required);
+    assert_eq!(held.daemons[0].problem(), None);
+}
+
+#[test]
+fn a_setting_it_does_not_know_is_refused_by_name() {
+    let error = ProxyExtension
+        .contribute(
+            ContributeRequest::new("linux", "x86_64", value_of(&json!({"prot": 1}))),
+            &reach(),
+        )
+        .expect_err("a typo");
+    assert!(error.to_string().contains("prot"), "{error}");
+}
+
+#[test]
+fn the_plan_runs_the_persons_program_with_secrets_as_references_and_announces_by_a_line() {
+    let plan = planned(json!({
+        "program": "tinyproxy",
+        "args": ["-d"],
+        "port": 3128,
+        "upstream": "corp:8080",
+        "upstream_user": "svc",
+        "upstream_password_secret": "corp_pw",
+    }));
+    assert_eq!(plan.problem(), None);
+    assert_eq!(plan.program, "tinyproxy");
+    assert_eq!(
+        plan.args,
+        [
+            "-d",
+            "--listen",
+            "127.0.0.1:3128",
+            "--upstream",
+            "corp:8080",
+            "--upstream-user",
+            "svc"
+        ]
+    );
+    assert_eq!(plan.generate, [CREDENTIAL]);
+    let secrets: Vec<(&str, &str)> = plan
+        .env
+        .iter()
+        .map(|op| (op.name.as_str(), op.secret.as_deref().expect("a secret")))
+        .collect();
+    assert_eq!(
+        secrets,
+        [
+            (CREDENTIAL_VARIABLE, CREDENTIAL),
+            (UPSTREAM_PASSWORD_VARIABLE, "corp_pw")
+        ]
+    );
+    assert!(
+        plan.env.iter().all(|op| op.value.is_none()),
+        "no value written out"
+    );
+    assert_eq!(plan.ready.probe, Probe::Line);
+    assert_eq!(plan.ready.line.as_deref(), Some(READY_LINE));
+    assert_eq!(planned(json!({})).program, canoa_proxy::DEFAULT_PROGRAM);
+    assert_eq!(planned(json!({})).args, ["--listen", "127.0.0.1:0"]);
+}
+
+#[test]
+fn what_it_publishes_names_the_port_and_the_credential_by_reference_only() {
+    let plan = planned(json!({}));
+    let published = &plan.publishes;
+    let https = published
+        .env
+        .iter()
+        .find(|op| op.name == "HTTPS_PROXY")
+        .expect("HTTPS_PROXY");
+    assert_eq!(https.action, EnvAction::Set);
+    assert_eq!(
+        https.template.as_deref(),
+        Some("http://canoa:{secret:proxy_credential}@127.0.0.1:{port}")
+    );
+    assert!(https.value.is_none() && https.problem().is_none());
+    let no_proxy = published
+        .env
+        .iter()
+        .find(|op| op.name == "NO_PROXY")
+        .expect("NO_PROXY");
+    assert_eq!(
+        no_proxy.action,
+        EnvAction::SetDefault,
+        "the person's own list stands"
+    );
+    let defaults = json_of(&published.defaults).expect("JSON");
+    assert_eq!(
+        defaults["network"]["routes"][ROUTE],
+        json!({
+            "provider": "manual",
+            "settings": {
+                "https_proxy": "127.0.0.1:{port}",
+                "user": "canoa",
+                "password_secret": "proxy_credential",
+            },
+        })
+    );
+    let shared = json_of(&published.shared).expect("JSON");
+    assert_eq!(
+        shared,
+        json!({
+            "endpoint": "127.0.0.1:{port}",
+            "user": "canoa",
+            "credential": {"secret": "proxy_credential"},
+        })
+    );
+    let everything = format!("{published:?}");
+    assert!(
+        !everything.to_lowercase().contains("password\":"),
+        "{everything}"
+    );
+}
+
+fn example() -> PathBuf {
+    let tests = std::env::current_exe().expect("a path");
+    let profile = tests
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("examples").is_dir())
+        .expect("a test binary is under target/<profile>");
+    let path = profile
+        .join("examples")
+        .join(format!("standin{}", std::env::consts::EXE_SUFFIX));
+    assert!(
+        path.exists(),
+        "{} is built by `cargo build -p canoa-proxy --example standin`",
+        path.display()
+    );
+    path
+}
+
+fn echo() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+    let port = listener.local_addr().expect("address").port();
+    std::thread::spawn(move || {
+        for connection in listener.incoming() {
+            let Ok(mut stream) = connection else { return };
+            std::thread::spawn(move || {
+                let mut buffer = [0_u8; 64];
+                while let Ok(read) = stream.read(&mut buffer) {
+                    if read == 0 || stream.write_all(&buffer[..read]).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+#[test]
+fn the_program_it_ships_listens_as_the_plan_says_serves_the_credential_and_ends_with_its_input() {
+    let plan = planned(json!({}));
+    let mut child = Command::new(example())
+        .args(&plan.args)
+        .env(CREDENTIAL_VARIABLE, "s3cret-from-the-store")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("starts");
+    let mut out = BufReader::new(child.stdout.take().expect("piped"));
+    let mut line = String::new();
+    out.read_line(&mut line).expect("a line");
+    let proxy = port_in(plan.ready.line.as_deref().expect("a line"), &line).expect("a port");
+
+    let target = format!("127.0.0.1:{}", echo());
+    let mut stream = TcpStream::connect(("127.0.0.1", proxy)).expect("connects");
+    let login = data_encoding::BASE64.encode(b"canoa:s3cret-from-the-store");
+    write!(
+        stream,
+        "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nProxy-Authorization: Basic {login}\r\n\r\n"
+    )
+    .expect("writes");
+    let mut reader = BufReader::new(stream.try_clone().expect("clones"));
+    let mut status = String::new();
+    reader.read_line(&mut status).expect("a status");
+    assert!(status.contains("200"), "{status}");
+    reader
+        .read_line(&mut String::new())
+        .expect("the blank line");
+    stream.write_all(b"ping").expect("tunnel write");
+    let mut echoed = [0_u8; 4];
+    reader.read_exact(&mut echoed).expect("tunnel read");
+    assert_eq!(&echoed, b"ping");
+
+    // The host closes its input when it stops, or dies.
+    drop(child.stdin.take());
+    let ended = child.wait().expect("ends");
+    assert!(ended.success(), "{ended:?}");
+}

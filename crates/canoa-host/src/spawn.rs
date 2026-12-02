@@ -298,7 +298,12 @@ impl Command {
                     .iter()
                     .any(|(key, _)| same_name(&key.to_string_lossy(), name))
             })
-            .map(|(name, value)| (OsString::from(name), value.map(OsString::from)))
+            .filter_map(|(name, value)| match value {
+                None => Some((OsString::from(name), None)),
+                // A secret in a value is read now, from the host's store.
+                Some(text) => crate::contributions::start_value("the host", &name, &text)
+                    .map(|text| (OsString::from(name), Some(OsString::from(text)))),
+            })
             .collect();
         self.env.splice(0..0, first);
     }

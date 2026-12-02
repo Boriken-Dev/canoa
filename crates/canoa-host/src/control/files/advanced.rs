@@ -83,6 +83,7 @@ pub(crate) const TABLES: &[Table] = &[
             ("origins", Lines),
             ("shell", Text),
             ("max_message_bytes", Int),
+            ("daemon_wait_seconds", Int),
         ],
     },
     Table {

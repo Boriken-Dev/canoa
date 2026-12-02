@@ -122,6 +122,9 @@ pub enum EnvValue {
     /// AOS path additions to a list variable: each directory, relative to the overlay's root, and whether it is
     /// appended rather than prepended.
     Paths(Vec<(String, bool)>),
+    /// Text with `{secret:ID}` in it, each read from the host's store when a session starts: what an extension gives every
+    /// session when it holds a credential. The report shows the text, which names secrets by id and holds none.
+    Template(String),
 }
 
 impl fmt::Debug for EnvValue {
@@ -134,6 +137,7 @@ impl fmt::Debug for EnvValue {
             Self::Path(path) => write!(f, "Path({path:?})"),
             Self::Reference { reference, .. } => write!(f, "Reference({reference:?})"),
             Self::Paths(paths) => write!(f, "Paths({paths:?})"),
+            Self::Template(text) => write!(f, "Template({text:?})"),
         }
     }
 }
@@ -1314,6 +1318,7 @@ fn env_json(value: &EnvValue) -> Value {
             reference,
             optional,
         } => json!({"reference": reference, "optional": optional}),
+        EnvValue::Template(text) => json!({"template": text}),
         EnvValue::Paths(paths) => json!({
             "paths": paths
                 .iter()
@@ -1388,6 +1393,11 @@ pub fn resolve(
     };
     match value {
         EnvValue::Value(text) => Ok(Secret(text.clone())),
+        EnvValue::Template(text) => canoa::contribution::render(text, None, &mut |id| {
+            crate::stored_secrets::get(id).map(|held| held.to_string())
+        })
+        .map(Secret)
+        .map_err(|_| fail("a secret it names is not in the host's store")),
         EnvValue::FromEnv(name) => lookup(name)
             .map(Secret)
             .ok_or_else(|| fail("the variable it names is not set")),

@@ -1244,13 +1244,16 @@ impl Serving {
         )));
         let method = bind_proof(identity, &store, options)?;
         let accounts = bind_accounts_and_boxes(config, options)?;
-        let services = Arc::new(crate::services::Services::new(Arc::new(
-            crate::services::HostServices::new(
-                config,
-                options.account_layers.clone(),
-                options.state_dir.clone(),
-            ),
-        )));
+        let host_services = Arc::new(crate::services::HostServices::new(
+            config,
+            options.account_layers.clone(),
+            options.state_dir.clone(),
+        ));
+        // The secrets extensions and settings name by id are the ones this host's store holds, and the daemons the loaded libraries
+        // declare start now that they are loaded.
+        crate::stored_secrets::install(host_services.clone());
+        let daemons = crate::daemons::Supervisor::of_host(host_services.clone());
+        let services = Arc::new(crate::services::Services::new(host_services));
         let usage_log = options.state_dir.as_ref().map(|home| {
             Arc::new(crate::usage_log::UsageLog::open(
                 crate::usage_log::dir_of(home),
@@ -1376,6 +1379,8 @@ impl Serving {
         .with_notices(Arc::clone(&notices));
         let mut serving = Self {
             shared: Arc::new(Shared {
+                daemons,
+                daemon_wait: core::time::Duration::from_secs(config.daemon_wait_seconds),
                 roles: Arc::clone(&state.roles),
                 services: Arc::clone(&services),
                 telemetry,

@@ -14,6 +14,9 @@ use crate::profile::Profile;
 
 /// The longest ACP message, as one line, either way on a connection, when `[host] max_message_bytes` does not say.
 pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+/// How long the host waits for the daemons that are `required` to be ready before it serves, when `[host] daemon_wait_seconds`
+/// does not say.
+pub const DEFAULT_DAEMON_WAIT_SECONDS: u64 = 30;
 /// Connections an entry serves at once when the file does not say.
 pub const DEFAULT_MAX_PEERS: usize = 4;
 /// Sessions one connection to a provider may hold when the file does not say.
@@ -63,6 +66,9 @@ pub struct Config {
     /// `[host] max_message_bytes`: the longest ACP message, as one line, either way on a connection (a prompt carrying an
     /// attachment is one message). There is no ceiling here: a message over it is refused with this setting named.
     pub max_message_bytes: usize,
+    /// `[host] daemon_wait_seconds`: the longest the host waits for the daemons extensions declare `required` to be ready before it
+    /// serves. A daemon not ready by then is left to come up while the host serves; 0 serves at once.
+    pub daemon_wait_seconds: u64,
     /// `[settings.power] keep_awake`: whether the host keeps this computer from idle-sleeping while an agent turn runs; `false`
     /// unless set. The Power group of Settings writes it.
     pub keep_awake: bool,
@@ -170,6 +176,7 @@ impl Default for Config {
             shell: Default::default(),
             openers: Default::default(),
             max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
+            daemon_wait_seconds: DEFAULT_DAEMON_WAIT_SECONDS,
             keep_awake: false,
             environments: Default::default(),
             telemetry: Default::default(),

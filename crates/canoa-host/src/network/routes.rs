@@ -139,13 +139,25 @@ fn failure(route: &str, kind: FailureKind, why: impl Into<String>) -> RouteFailu
     }
 }
 
-/// The host variables a route's settings name, as its provider's `secrets` say, that are set.
+/// The host variables a route's settings name, as its provider's `secrets` say, that are set, and the secrets of the host's store
+/// its `secret_refs` name, that the store holds (under the secret's id).
 fn variables_of(info: &RouteInfo, settings: &Value) -> Vec<HostVariable> {
-    info.secrets
+    let named = info
+        .secrets
         .iter()
         .filter_map(|key| settings.get(key)?.as_str())
-        .filter_map(|name| Some(HostVariable::new(name, std::env::var(name).ok()?)))
-        .collect()
+        .filter_map(|name| Some(HostVariable::new(name, std::env::var(name).ok()?)));
+    let stored = info
+        .secret_refs
+        .iter()
+        .filter_map(|key| settings.get(key)?.as_str())
+        .filter_map(|id| {
+            Some(HostVariable::new(
+                id,
+                crate::stored_secrets::get(id)?.as_str(),
+            ))
+        });
+    named.chain(stored).collect()
 }
 
 /// What the lease of a route is, as the pool keys it: equal keys are one lease.

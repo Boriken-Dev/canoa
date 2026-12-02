@@ -90,7 +90,14 @@ pub(crate) fn from_groups(
             None => last.push((name, value)),
         }
     }
-    last
+    // A secret in a value is read now, from the host's store; a variable whose secret is not there is left out.
+    last.into_iter()
+        .filter_map(|(name, value)| match value {
+            None => Some((name, None)),
+            Some(text) => crate::contributions::start_value("the host", &name, &text)
+                .map(|text| (name, Some(text))),
+        })
+        .collect()
 }
 
 /// [`variables`] from what this process holds.

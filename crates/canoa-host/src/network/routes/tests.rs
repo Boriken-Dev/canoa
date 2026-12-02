@@ -112,6 +112,52 @@ fn a_manual_route_sends_a_request_through_its_proxy_with_its_login() {
 }
 
 #[test]
+fn a_manual_route_logs_in_with_a_password_the_hosts_store_holds_and_fails_naming_the_secret_when_it_does_not()
+ {
+    let world = behind("stored");
+    let text = format!(
+        "[network.routes.corp]\nprovider = \"manual\"\n\
+         settings = {{ all_proxy = \"http://{}\", no_proxy = [], user = \"{USER}\", password_secret = \"corp_proxy_pw\", ca_file = \"{}\" }}\n",
+        world.proxy.addr, world.ca_file
+    );
+    let state = state(&world.dir, &text);
+    let lacking = held(&state, "corp", "host")
+        .map(|_| ())
+        .expect_err("the store holds no such secret");
+    assert!(lacking.why.contains("corp_proxy_pw"), "{}", lacking.why);
+    assert!(!lacking.why.contains(&password()), "{}", lacking.why);
+    let _named = crate::stored_secrets::naming(crate::stored_secrets::Memory::of(&[(
+        "corp_proxy_pw",
+        &password(),
+    )]));
+    let held = held(&state, "corp", "host").expect("opens with the password from the store");
+    assert_eq!(get(Arc::clone(&held.network)), Ok("hello".to_owned()));
+    assert_eq!(
+        world.proxy.allowed(USER, &password()),
+        [format!("{NAME}:443")]
+    );
+}
+
+#[test]
+fn a_route_names_a_password_variable_or_a_stored_secret_and_not_both() {
+    let world = behind("both");
+    let text = format!(
+        "[network.routes.corp]\nprovider = \"manual\"\n\
+         settings = {{ all_proxy = \"http://{}\", user = \"{USER}\", password_env = \"CARGO_PKG_NAME\", password_secret = \"corp_proxy_pw\" }}\n",
+        world.proxy.addr
+    );
+    let state = state(&world.dir, &text);
+    let _named = crate::stored_secrets::naming(crate::stored_secrets::Memory::of(&[(
+        "corp_proxy_pw",
+        &password(),
+    )]));
+    let both = held(&state, "corp", "host")
+        .map(|_| ())
+        .expect_err("two passwords");
+    assert!(both.why.contains("not both"), "{}", both.why);
+}
+
+#[test]
 fn the_host_and_an_account_leave_by_their_own_routes() {
     let world = behind("account");
     let text = format!(

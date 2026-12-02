@@ -1414,6 +1414,7 @@ dependencies = [
  "canoa-pi",
  "canoa-piper",
  "canoa-powershell",
+ "canoa-proxy",
  "canoa-python",
  "canoa-secrets",
  "canoa-sqlite",
@@ -1693,6 +1694,16 @@ version = "0.0.0-alpha.0"
 dependencies = [
  "canoa",
  "coqui-acp-api",
+ "serde_json",
+]
+
+[[package]]
+name = "canoa-proxy"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "data-encoding",
  "serde_json",
 ]
 

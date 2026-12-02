@@ -1,0 +1,28 @@
+[package]
+name = "canoa-proxy"
+description = "A local proxy for Canoa: a host daemon that runs a loopback CONNECT proxy, keeps its credential in the host's secret store and tells every program and the host's own traffic to use it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["canoa", "proxy", "daemon"]
+categories = ["development-tools"]
+exclude = [".*", "*.local.*"]
+# Canoa itself is not published yet.
+publish = false
+
+[dependencies]
+canoa = { workspace = true, features = ["contribution"] }
+coqui-acp-api.workspace = true
+data-encoding.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[example]]
+name = "standin"
+
+[lints]
+workspace = true

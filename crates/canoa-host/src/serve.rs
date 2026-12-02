@@ -195,6 +195,10 @@ struct Served {
 
 /// What every connection shares.
 struct Shared {
+    /// The processes extensions have the host keep, ended with it.
+    daemons: Arc<crate::daemons::Supervisor>,
+    /// The longest `run` waits for the daemons extensions declare required before it serves.
+    daemon_wait: core::time::Duration,
     method: Proof,
     /// The sessions roles serve, moved to the next member when a turn of one ends out of usage.
     roles: Arc<crate::roles::Hub>,
@@ -532,6 +536,8 @@ impl Stopper {
             delegation.stop();
         }
         self.stop_agents();
+        // The daemons go last: an agent that was using what they publish has ended.
+        self.0.daemons.stop();
     }
 
     /// Ends every agent process running, with what each started, the processes kept warm ahead of a session among them, and every
@@ -709,6 +715,14 @@ impl Serving {
     /// thread of its own, so a slow peer holds up nobody. It returns with every listener closed and every agent ended.
     pub fn run(self) {
         let stopper = self.stopper();
+        let late = self.shared.daemons.wait_required(self.shared.daemon_wait);
+        if !late.is_empty() {
+            tracing::warn!(
+                "serving without {}: not ready after {} seconds",
+                late.join(", "),
+                self.shared.daemon_wait.as_secs()
+            );
+        }
         self.start_warm();
         let nothing = self.listeners.is_empty();
         let door = self.door.map(|door| {

@@ -295,13 +295,12 @@ pub fn secret_ids(text: &str) -> Vec<String> {
     ids
 }
 
-/// `text` with `{port}` made `port` and each `{secret:ID}` made what `secret` answers for `ID`. Anything else in braces stays as it
-/// is. `Err` holds the id of the first secret `secret` has no value for, and the port a template needs when `port` is `None`
-/// (`"port"`).
+/// `text` with `{port}` made `port` (left as it is when none is given) and each `{secret:ID}` made what `secret` answers for `ID`.
+/// Anything else in braces stays as it is.
 ///
 /// # Errors
 ///
-/// The id of a secret `secret` does not hold, or `port` when the template needs one and none is given.
+/// The id of the first secret `secret` has no value for.
 pub fn render(
     text: &str,
     port: Option<u16>,
@@ -318,8 +317,10 @@ pub fn render(
         };
         let inner = &after[..close];
         if inner == "port" {
-            let port = port.ok_or_else(|| String::from("port"))?;
-            out.push_str(&alloc::string::ToString::to_string(&port));
+            match port {
+                Some(port) => out.push_str(&alloc::string::ToString::to_string(&port)),
+                None => out.push_str("{port}"),
+            }
         } else if let Some(id) = inner.strip_prefix("secret:") {
             out.push_str(&secret(id).ok_or_else(|| id.to_owned())?);
         } else {
@@ -1020,7 +1021,7 @@ mod tests {
             render("{secret:none}", Some(1), &mut lookup),
             Err("none".to_owned())
         );
-        assert_eq!(render("{port}", None, &mut lookup), Err("port".to_owned()));
+        assert_eq!(render("{port}", None, &mut lookup), Ok("{port}".to_owned()));
         assert_eq!(render("a {b", None, &mut lookup), Ok("a {b".to_owned()));
         assert_eq!(
             secret_ids("{secret:a} and {port} and {secret:b}"),

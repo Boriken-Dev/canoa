@@ -251,6 +251,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: canoa_proxy::LIBRARY,
+        library: canoa_proxy::library,
+        helper: None,
+    },
+    Included {
         // The OpenAI API-key account provider, SDK and speech services share a library.
         name: canoa_openai::LIBRARY,
         library: canoa_openai::library,

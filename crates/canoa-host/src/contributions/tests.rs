@@ -193,6 +193,66 @@ pub(crate) fn collected(
 }
 
 #[test]
+fn a_secret_is_text_until_a_process_starts_and_then_the_store_says_what_it_is() {
+    let by_id = marked(EnvOp::from_secret("A", EnvAction::Set, "pw"));
+    assert_eq!(by_id.value.as_deref(), Some("{secret:pw}"));
+    assert!(by_id.secret.is_none() && by_id.template.is_none());
+    let templated = marked(EnvOp::from_template(
+        "A",
+        EnvAction::Set,
+        "u:{secret:pw}@h:{port}",
+    ));
+    assert_eq!(templated.value.as_deref(), Some("u:{secret:pw}@h:{port}"));
+    assert!(names_a_secret("u:{secret:pw}") && !names_a_secret("{plain} {port}"));
+
+    let book = crate::stored_secrets::Memory::of(&[("pw", "s3cret")]);
+    let _named = crate::stored_secrets::naming(book);
+    assert_eq!(
+        start_value("x", "A", "u:{secret:pw}@h").as_deref(),
+        Some("u:s3cret@h")
+    );
+    assert_eq!(
+        start_value("x", "A", "{\"json\": 1} {port}").as_deref(),
+        Some("{\"json\": 1} {port}"),
+        "braces that name no secret are the value's own"
+    );
+    assert_eq!(
+        start_value("x", "A", "{secret:none}"),
+        None,
+        "a variable whose secret the store lacks is left out"
+    );
+}
+
+#[test]
+fn a_digest_moves_when_a_published_layer_comes_and_goes() {
+    let got = collected(&IndexMap::new(), &IndexMap::new());
+    let before = got.digest();
+    let published = Published {
+        extension: "alpha".to_owned(),
+        title: "Alpha".to_owned(),
+        daemon: "d".to_owned(),
+        env: vec![EnvOp::new("P", EnvAction::Set, Some("1".into()))],
+        defaults: json!({"ext": {"alpha": {"endpoint": "127.0.0.1:1"}}}),
+        enforced: json!({}),
+    };
+    got.publish("alpha/d", Some(published));
+    assert_ne!(got.digest(), before);
+    let ids: Vec<String> = got
+        .layers(LayerRole::Defaults)
+        .into_iter()
+        .map(|layer| layer.id)
+        .collect();
+    assert_eq!(ids.last().map(String::as_str), Some("ext-defaults:alpha.d"));
+    assert!(
+        got.env_groups()
+            .iter()
+            .any(|(extension, ops)| extension == "alpha" && ops.iter().any(|op| op.name == "P"))
+    );
+    got.publish("alpha/d", None);
+    assert_eq!(got.digest(), before);
+}
+
+#[test]
 fn each_extension_gives_a_defaults_and_an_enforced_layer_with_its_shared_values_under_its_id() {
     let mut settings = IndexMap::new();
     settings.insert("alpha".to_owned(), json!({"flag": true}));
