@@ -35,8 +35,13 @@ pub(crate) struct Offered {
 }
 
 impl Offered {
-    /// Delivers `notice` with `settings`, which is JSON text.
-    pub(crate) fn send(&self, settings: String, notice: Notice) -> Result<Delivery, String> {
+    /// Delivers `notice` with `settings`, which is JSON text, and the handle of the host's session services.
+    pub(crate) fn send(
+        &self,
+        settings: String,
+        services: Option<String>,
+        notice: Notice,
+    ) -> Result<Delivery, String> {
         let offer = self
             .registry
             .offer::<dyn Notifier>(&self.key)
@@ -46,7 +51,10 @@ impl Offered {
             .default_instance()
             .ok_or_else(|| format!("{} needs settings", self.key))?;
         instance
-            .send(SendRequest::new(settings, notice), &crate::reach::host())
+            .send(
+                SendRequest::new(settings, notice).with_services(services),
+                &crate::reach::host(),
+            )
             .map_err(|error| NotifierError::from(error).to_string())
     }
 
@@ -54,6 +62,7 @@ impl Offered {
     pub(crate) fn reply(
         &self,
         settings: String,
+        services: Option<String>,
         delivery: String,
         wait_ms: u64,
     ) -> Result<Option<Reply>, String> {
@@ -67,14 +76,19 @@ impl Offered {
             .ok_or_else(|| format!("{} needs settings", self.key))?;
         instance
             .reply(
-                ReplyRequest::new(settings, delivery, wait_ms),
+                ReplyRequest::new(settings, delivery, wait_ms).with_services(services),
                 &crate::reach::host(),
             )
             .map_err(|error| NotifierError::from(error).to_string())
     }
 
     /// Takes the delivery `delivery` away from where it was shown.
-    pub(crate) fn withdraw(&self, settings: String, delivery: String) -> Result<(), String> {
+    pub(crate) fn withdraw(
+        &self,
+        settings: String,
+        services: Option<String>,
+        delivery: String,
+    ) -> Result<(), String> {
         let offer = self
             .registry
             .offer::<dyn Notifier>(&self.key)
@@ -85,7 +99,7 @@ impl Offered {
             .ok_or_else(|| format!("{} needs settings", self.key))?;
         instance
             .withdraw(
-                WithdrawRequest::new(settings, delivery),
+                WithdrawRequest::new(settings, delivery).with_services(services),
                 &crate::reach::host(),
             )
             .map_err(|error| NotifierError::from(error).to_string())

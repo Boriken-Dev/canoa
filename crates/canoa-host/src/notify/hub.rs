@@ -19,9 +19,6 @@ use super::directory::{BUILT_IN, Directory, Offered};
 use super::events;
 use super::words::{self, Facts};
 
-/// The key under which a provider is handed the handle of its host's session services (`canoa::session_service::host`).
-pub(crate) const SERVICES_KEY: &str = "_services";
-
 /// How many `(event, session, request)` triples are remembered to tell one request's notice from its repeat.
 const REMEMBERED: usize = 1024;
 
@@ -228,40 +225,31 @@ impl Hub {
         Some(std::thread::spawn(move || hub.deliver(&notice, &except)))
     }
 
-    /// `settings` as the text a provider of `offered` is sent: with the handle of this host's session services under
-    /// [`SERVICES_KEY`], as every notice is.
-    pub(crate) fn settings_text(
-        &self,
-        offered: &Offered,
-        mut settings: serde_json::Map<String, Value>,
-    ) -> String {
-        if offered.origin != BUILT_IN
-            && let Some(services) = &self.services
-        {
-            settings.insert(SERVICES_KEY.to_owned(), Value::from(services.as_str()));
-        }
-        Value::Object(settings).to_string()
+    /// The handle of this host's session services, which a provider is handed with every request (`canoa::session_service::host`).
+    pub(crate) fn services(&self) -> Option<String> {
+        self.services.clone()
     }
 
     /// Delivers `notice` through `offered`: the host's own provider (the windows) is told by the host that owns the windows.
     ///
-    /// A provider is handed, besides its settings, the handle of this host's session services under [`SERVICES_KEY`], which it may use
-    /// to reach what they hold.
+    /// A provider is handed, besides its settings, the handle of this host's session services, which it may use to reach what they
+    /// hold.
     fn dispatch(
         links: &Links,
         services: Option<&str>,
         offered: &Offered,
-        mut settings: serde_json::Map<String, Value>,
+        settings: serde_json::Map<String, Value>,
         notice: Notice,
     ) -> Result<(), String> {
         if offered.origin == BUILT_IN {
             return super::desktop::push(links, &notice);
         }
-        if let Some(services) = services {
-            settings.insert(SERVICES_KEY.to_owned(), Value::from(services));
-        }
         offered
-            .send(Value::Object(settings).to_string(), notice)
+            .send(
+                Value::Object(settings).to_string(),
+                services.map(str::to_owned),
+                notice,
+            )
             .map(|_| ())
     }
 

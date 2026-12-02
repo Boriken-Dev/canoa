@@ -159,11 +159,10 @@ fn send(
     registration: &canoa::session_service::Registration,
     settings: Value,
 ) -> Result<(), NotifierError> {
-    let mut settings = settings;
-    settings["_services"] = json!(registration.context().host);
     MailNotifier
         .send(
-            SendRequest::new(settings.to_string(), notice()),
+            SendRequest::new(settings.to_string(), notice())
+                .with_services(Some(registration.context().host)),
             &canoa::reach::NoReach,
         )
         .map(drop)
@@ -256,6 +255,24 @@ fn settings_that_do_not_fit_are_refused_before_anything_is_sent() {
 }
 
 #[test]
+fn a_setting_of_the_wrong_type_is_refused_naming_it() {
+    let (_host, registration) = world("typed");
+    for (settings, word) in [
+        (json!({"account": 3, "to": ["a@x.test"]}), "account"),
+        (json!({"account": "work", "to": 5}), "to"),
+        (json!({"account": "work", "to": [4]}), "to"),
+        (json!({"account": "work"}), "to"),
+    ] {
+        let why = send(&registration, settings.clone()).expect_err("refused");
+        assert!(
+            matches!(&why, NotifierError::Bad(text) if text.contains(word)),
+            "{settings}: {why:?}"
+        );
+    }
+    assert!(sent("typed").is_empty());
+}
+
+#[test]
 fn a_host_that_is_gone_or_a_request_with_no_host_is_unavailable() {
     let (_host, registration) = world("gone");
     let handle = registration.context().host;
@@ -263,9 +280,10 @@ fn a_host_that_is_gone_or_a_request_with_no_host_is_unavailable() {
     let why = MailNotifier
         .send(
             SendRequest::new(
-                json!({"account": "work", "to": ["a@x.test"], "_services": handle}).to_string(),
+                json!({"account": "work", "to": ["a@x.test"]}).to_string(),
                 notice(),
-            ),
+            )
+            .with_services(Some(handle)),
             &canoa::reach::NoReach,
         )
         .map_err(NotifierError::from)
@@ -355,16 +373,16 @@ fn a_message_carries_the_notices_title_and_words_and_nothing_else_it_was_handed(
         "CANARY-label",
     )];
     notice.reply = Some(canoa::notifier::ReplyTo::new("CANARY-nonce"));
-    let mut settings = json!({
+    let settings = json!({
         "account": "work",
         "to": ["me@example.test"],
         "token": "CANARY-secret",
         "prompt": "CANARY-prompt",
     });
-    settings["_services"] = json!(registration.context().host);
     MailNotifier
         .send(
-            SendRequest::new(settings.to_string(), notice),
+            SendRequest::new(settings.to_string(), notice)
+                .with_services(Some(registration.context().host)),
             &canoa::reach::NoReach,
         )
         .expect("sends");

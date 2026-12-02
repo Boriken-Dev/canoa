@@ -36,6 +36,8 @@ struct Sent {
     provider: String,
     /// The settings it was delivered with, as JSON text.
     settings: String,
+    /// The handle of the host's session services it was delivered with.
+    services: Option<String>,
     delivery: String,
     nonce: String,
 }
@@ -126,13 +128,18 @@ impl Approver for Notified {
             )));
         }
         let nonce = nonce()?;
-        let settings = self.hub.settings_text(offered, resolved.settings);
+        let settings = serde_json::Value::Object(resolved.settings).to_string();
+        let services = self.hub.services();
         let delivery = offered
-            .send(settings.clone(), self.notice_of(&request, &nonce))
+            .send(
+                settings.clone(),
+                services.clone(),
+                self.notice_of(&request, &nonce),
+            )
             .map_err(problem)?;
         if !delivery.replies {
             // Nothing can come back: take the notice away rather than leave a button that does nothing.
-            if let Err(why) = offered.withdraw(settings, delivery.id) {
+            if let Err(why) = offered.withdraw(settings, services, delivery.id) {
                 tracing::warn!(
                     notifier = self.notifier,
                     "a notice was not taken away: {why}"
@@ -149,6 +156,7 @@ impl Approver for Notified {
                 directory: Arc::clone(&directory),
                 provider: offered.info.id.clone(),
                 settings,
+                services,
                 delivery: delivery.id,
                 nonce,
             },
@@ -170,16 +178,22 @@ impl Approver for Notified {
                 Arc::clone(&held.directory),
                 held.provider.clone(),
                 held.settings.clone(),
+                held.services.clone(),
                 held.delivery.clone(),
                 held.nonce.clone(),
             )
         };
-        let (directory, provider, settings, delivery, nonce) = held;
+        let (directory, provider, settings, services, delivery, nonce) = held;
         let offered = directory
             .provider(&provider)
             .ok_or_else(|| problem("the notifier is no longer offered"))?;
         let Some(reply) = offered
-            .reply(settings.clone(), delivery.clone(), wait.wait_ms)
+            .reply(
+                settings.clone(),
+                services.clone(),
+                delivery.clone(),
+                wait.wait_ms,
+            )
             .map_err(problem)?
         else {
             return Ok(Answer::waiting(wait.ticket));
@@ -206,7 +220,7 @@ impl Approver for Notified {
         if self.sent().remove(&wait.ticket).is_none() {
             return Ok(Answer::abstain("this request was already answered"));
         }
-        if let Err(why) = offered.withdraw(settings, delivery) {
+        if let Err(why) = offered.withdraw(settings, services, delivery) {
             tracing::debug!(notifier = self.notifier, "a notice was not cleared: {why}");
         }
         Ok(answer.noted("answered on the phone"))
@@ -220,7 +234,7 @@ impl Approver for Notified {
             return Ok(());
         };
         offered
-            .withdraw(held.settings, held.delivery)
+            .withdraw(held.settings, held.services, held.delivery)
             .map_err(problem)
     }
 }

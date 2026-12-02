@@ -58,18 +58,10 @@ impl Notifier for Recorder {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((topic_of(&request.settings), request.notice.clone()));
-        let handle = serde_json::from_str::<Value>(&request.settings)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("_services")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            });
         HANDLES
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((topic_of(&request.settings), handle));
+            .push((topic_of(&request.settings), request.services.clone()));
         Ok(Delivery::new(request.notice.id))
     }
 }

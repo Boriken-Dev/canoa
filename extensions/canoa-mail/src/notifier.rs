@@ -16,24 +16,42 @@ use canoa::session_service::Context;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status, ToValue};
 use guatiao_intake::Form;
-use serde_json::Value;
 
 use crate::config::{MailConfig, SERVICE};
 use crate::mailboxes::Mailboxes;
 
-/// The key under which the host tells a notifier the handle of its session services.
-const SERVICES_KEY: &str = "_services";
+/// How `to` is read: a list of addresses, or one text with the addresses divided by commas, semicolons or lines. It is described as
+/// the list.
+mod recipients {
+    use coqui_acp_api::guatiao::schema::KindBuilder;
+    use coqui_acp_api::guatiao::{Alloc, FromValue, MapError, Schema, ToValue, Value, ValueError};
+
+    pub(super) fn to_value_in(addresses: &Vec<String>, alloc: Alloc) -> Result<Value, ValueError> {
+        addresses.to_value_in(alloc)
+    }
+
+    pub(super) fn from_value(value: &Value) -> Result<Vec<String>, MapError> {
+        match String::from_value(value) {
+            Ok(text) => Ok(text.split([',', ';', '\n']).map(str::to_owned).collect()),
+            Err(_) => Vec::<String>::from_value(value),
+        }
+    }
+
+    pub(super) fn kind(alloc: Alloc) -> KindBuilder {
+        Vec::<String>::kind(alloc)
+    }
+}
 
 /// What the notifier's entry holds.
 #[derive(ToValue, FromValue, Schema, Form)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-#[allow(dead_code, reason = "only its description is read")]
 struct MailNotifierSettings {
     /// A name in `[host.services.mail.accounts]`.
     #[schema(title = "Mail account")]
     account: String,
     /// Where notices go, as addresses.
     #[schema(title = "Send to")]
+    #[map(with = recipients)]
     to: Vec<String>,
 }
 
@@ -61,19 +79,10 @@ fn address_problem(address: &str) -> Option<&'static str> {
     }
 }
 
-/// The addresses of the settings: a list of text, or one text with the addresses divided by commas, semicolons or lines.
-fn addresses_of(settings: &Value) -> Result<Vec<String>, NotifierError> {
-    let listed: Vec<String> = match settings.get("to") {
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect(),
-        Some(Value::String(text)) => text.split([',', ';', '\n']).map(str::to_owned).collect(),
-        _ => Vec::new(),
-    };
+/// The addresses the settings list, trimmed and checked.
+fn addresses_of(listed: &[String]) -> Result<Vec<String>, NotifierError> {
     let addresses: Vec<String> = listed
-        .into_iter()
+        .iter()
         .map(|address| address.trim().to_owned())
         .filter(|address| !address.is_empty())
         .collect();
@@ -104,15 +113,13 @@ fn failure(error: ProviderError) -> NotifierError {
 /// Sends `notice` through the account the settings name, to the addresses they list.
 fn send_through(
     mailboxes: &Mailboxes,
-    settings: &Value,
+    settings: &MailNotifierSettings,
     notice: &Notice,
 ) -> Result<(), NotifierError> {
-    let account = settings
-        .get("account")
-        .and_then(Value::as_str)
+    let account = Some(settings.account.as_str())
         .filter(|account| !account.is_empty())
         .ok_or_else(|| NotifierError::Bad("account names no mail account".to_owned()))?;
-    let to = addresses_of(settings)?;
+    let to = addresses_of(&settings.to)?;
     let mailbox = mailboxes.backend(account).map_err(|error| match error {
         MailError::Bad(why) => NotifierError::Bad(why),
         other => failure(other.into()),
@@ -144,11 +151,11 @@ impl Notifier for MailNotifier {
         request: SendRequest,
         _reach: &dyn HostReach,
     ) -> Result<Delivery, ProviderError> {
-        let settings: Value = serde_json::from_str(&request.settings)
-            .map_err(|_| NotifierError::Bad("the settings are not JSON".to_owned()))?;
-        let handle = settings
-            .get(SERVICES_KEY)
-            .and_then(Value::as_str)
+        let settings: MailNotifierSettings =
+            canoa::settings::read(&request.settings).map_err(NotifierError::Bad)?;
+        let handle = request
+            .services
+            .as_deref()
             .ok_or_else(|| NotifierError::Unavailable("no mail service is running".to_owned()))?;
         let context = Context::new(handle);
         let host = canoa::session_service::host(&context)
