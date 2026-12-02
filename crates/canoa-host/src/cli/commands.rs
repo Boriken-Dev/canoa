@@ -500,10 +500,11 @@ fn pair_at(
                 Failed::run(format!("the key is paired, but marking it failed: {error}"))
             })?;
     }
-    print(
-        front,
-        &serde_json::json!({ "paired": peer, "own": own }).to_string(),
-    )
+    let mut line = serde_json::json!({ "paired": peer });
+    if own {
+        line["own"] = serde_json::Value::Bool(true);
+    }
+    print(front, &line.to_string())
 }
 
 /// `pair --native`: the same PIN pairing, on a pipe in the home that only the extension's native host reaches, for this user.
@@ -525,6 +526,10 @@ pub(super) fn pair_native(
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the command line's flags, each its own"
+)]
 pub(super) fn pair(
     listen: SocketAddr,
     own: bool,

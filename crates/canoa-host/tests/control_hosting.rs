@@ -267,3 +267,49 @@ fn a_key_with_hosting_edits_the_host_table_and_is_told_what_is_wrong_in_the_host
         "the control table stays: {text}"
     );
 }
+
+#[test]
+fn a_key_the_person_marked_as_their_own_device_is_served_as_the_app_is_and_another_key_is_not() {
+    let (lent, mine) = (key(), key());
+    // Neither key is named under [host.control]: the mark is what lets the second reach the channel, as the app does.
+    let host = Host::start(
+        &control_config(&lent.peer_id().to_string(), &key().peer_id().to_string()),
+        1,
+    );
+    host.pair(&lent);
+    host.pair(&mine);
+    let refused = call(&host, &lent, "history/stores", json!({}));
+    assert_eq!(refused["error"]["code"], -32001, "{refused}");
+    let words = refused["error"]["message"].as_str().expect("words");
+    assert!(words.contains("canoa own"), "{words}");
+    let before = call(&host, &mine, "host/grants", json!({}));
+    assert!(before.get("error").is_some(), "{before}");
+
+    let marked = host.command(&["own", &mine.peer_id().to_string()]);
+    assert!(marked.status.success(), "{marked:?}");
+    let peers = host.command(&["peers", "--format", "json"]);
+    let text = String::from_utf8_lossy(&peers.stdout).into_owned();
+    let line = text
+        .lines()
+        .find(|line| line.contains(&mine.peer_id().to_string()))
+        .expect("listed");
+    assert!(line.contains("\"own\":true"), "{text}");
+    let granted = call(&host, &mine, "host/grants", json!({}));
+    assert!(
+        granted["result"]["grants"]
+            .as_array()
+            .is_some_and(|names| names.len() > 20),
+        "{granted}"
+    );
+    let served = call(&host, &mine, "history/stores", json!({}));
+    assert_ne!(served["error"]["code"], -32001, "{served}");
+    // The lent key still holds what canoa.cfg gave it, and the mark does not reach it.
+    let still = call(&host, &lent, "history/stores", json!({}));
+    assert_eq!(still["error"]["code"], -32001, "{still}");
+
+    // Taking the mark away puts the key back where it was.
+    let off = host.command(&["own", "--off", &mine.peer_id().to_string()]);
+    assert!(off.status.success(), "{off:?}");
+    let after = call(&host, &mine, "host/grants", json!({}));
+    assert!(after.get("error").is_some(), "{after}");
+}
