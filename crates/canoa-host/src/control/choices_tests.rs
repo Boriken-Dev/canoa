@@ -10,6 +10,7 @@ fn key(id: &str) -> Caller {
     Caller::Peer {
         id: id.to_owned(),
         grants: Default::default(),
+        own: false,
     }
 }
 

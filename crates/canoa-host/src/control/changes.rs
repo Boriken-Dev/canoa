@@ -37,6 +37,7 @@ fn caller_of(session: &str, grants: &BTreeSet<Grant>) -> Caller {
     Caller::Peer {
         id: format!("{OWNER_PREFIX}{session}"),
         grants: grants.clone(),
+        own: false,
     }
 }
 

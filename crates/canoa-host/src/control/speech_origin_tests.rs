@@ -48,6 +48,7 @@ fn person() -> Caller {
     Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: [Grant::Voice, Grant::VoiceSetup].into_iter().collect(),
+        own: false,
     }
 }
 

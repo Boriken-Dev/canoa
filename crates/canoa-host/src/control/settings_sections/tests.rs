@@ -434,6 +434,7 @@ fn listing_needs_the_grant_that_reads_the_configuration_and_saving_the_one_that_
         let caller = Caller::Peer {
             id: "sha256:aa".to_owned(),
             grants: grants.iter().copied().collect(),
+            own: false,
         };
         let line = serde_json::to_vec(
             &json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),

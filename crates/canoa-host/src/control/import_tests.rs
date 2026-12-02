@@ -437,6 +437,7 @@ fn bad_requests_and_keys_are_refused() {
         ]
         .into_iter()
         .collect(),
+        own: false,
     };
     for method in ["history/importable", "history/import", "history/imported"] {
         let answer = ask(

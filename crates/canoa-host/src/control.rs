@@ -476,6 +476,13 @@ impl Control {
         self
     }
 
+    /// The keys the person marked as their own devices, in the home the pairing names.
+    fn own_keys(&self) -> Option<crate::own::OwnKeys> {
+        self.pairing
+            .as_ref()
+            .map(|pairing| crate::own::OwnKeys::at(&pairing.home))
+    }
+
     /// The trust store `host/keys`, `host/accept` and `host/revoke` answer from.
     fn keys_store(&self) -> Result<&Arc<TrustStore>, (i32, String)> {
         self.trust.as_ref().ok_or((
@@ -507,6 +514,9 @@ impl Control {
         let removed = trust
             .remove(&peer)
             .map_err(|_| (REFUSED, "the key could not be removed".to_owned()))?;
+        if let Some(own) = self.own_keys() {
+            let _ = own.set(id, false);
+        }
         Ok(json!({ "removed": removed }))
     }
 
@@ -1309,6 +1319,8 @@ mod network_routes_tests;
 pub(crate) mod notify;
 #[cfg(test)]
 mod notify_tests;
+#[cfg(test)]
+mod own_tests;
 pub(crate) mod panel_tabs;
 mod params;
 mod pools;

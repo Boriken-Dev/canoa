@@ -108,9 +108,10 @@ canoa layers [--config FILE] [--format text|json]
 canoa control [--config FILE] REQUEST          # REQUEST is one JSON-RPC line, or @FILE holding it
 canoa id [--method noise|webcrypto [--force]] [--identity FILE]
 canoa peers [--format text|json]
-canoa accept PEER
+canoa accept PEER [--own]
+canoa own PEER [--off]                 # marks a paired key as one of the person's own devices (served as the app is), or takes the mark away
 canoa revoke PEER
-canoa pair [--listen ADDR [--origin ORIGIN] | --native] [--timeout-seconds N] [--until-stdin-closes] [--method noise|webcrypto [--force]]
+canoa pair [--listen ADDR [--origin ORIGIN] [--own] | --native] [--timeout-seconds N] [--until-stdin-closes] [--method noise|webcrypto [--force]]
 canoa pair --join URL [--pin-file FILE] [--ca-file FILE] [--timeout-seconds N] [--method noise|webcrypto]
 canoa serve --program [--identity FILE (--allow PEER... | --allow-store DIR) | --paired] [--listen ADDR] [--tls-identity FILE | --tls-short-lived] [--webtransport-port PORT]
                       [--origin URL]... [--permit NET]... [--deny NET]... [--linger SECONDS ...] [--service TOKEN=PROGRAM]... [--forward] [--mcp-offers] [--advertise LABEL] -- PROGRAM ARGS...
@@ -266,6 +267,7 @@ A setting is a key of canoa.cfg, read and written through the configuration stor
 | `ledger.json` | the session list of an older version, read once when it is brought in | history |
 | `origins.json` | the extension origins the native host admitted | a record of pairing, read back at start |
 | `admitted.json` | the page keys the Office add-in admitted | a record of pairing, read back at start |
+| `own_keys.json` | the paired keys the person marked as their own devices (`canoa own`, `--own`, `host/own`), which the control channel serves as the app in this process; each connection reads it, so a mark applies at once | a record of pairing the person made |
 | `ca.pem`, `client.pem`, `session-ca.pem`, `session-roots.pem` | what one session's proxy made | per session, removed with it |
 | `session-proxy.url` | the address and credentials of the proxy one session runs, beside its CA files, for tools outside the session | per session, removed with it |
 | `daemon.json` | Foundry Local's own record of its service | another program's file |

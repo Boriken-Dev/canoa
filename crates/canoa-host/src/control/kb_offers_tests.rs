@@ -156,6 +156,7 @@ fn only_a_key_with_the_accounts_grant_asks_and_a_host_that_keeps_none_refuses() 
     let key = Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: Default::default(),
+        own: false,
     };
     assert_eq!(
         call(None, None, &key, "kb/offers", &json!({}))
@@ -166,6 +167,7 @@ fn only_a_key_with_the_accounts_grant_asks_and_a_host_that_keeps_none_refuses() 
     let holding = Caller::Peer {
         id: "sha256:bb".to_owned(),
         grants: [Grant::Accounts].into_iter().collect(),
+        own: false,
     };
     assert_eq!(
         call(None, None, &holding, "kb/test", &json!({}))

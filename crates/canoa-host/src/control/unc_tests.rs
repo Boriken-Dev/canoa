@@ -325,6 +325,7 @@ fn an_overlay_dir_on_a_share_is_read_and_named_plain() {
     let reader = Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: [Grant::OverlayRead].into_iter().collect(),
+        own: false,
     };
     let ask_as = |method: &str, params: Value| {
         let line = serde_json::to_vec(

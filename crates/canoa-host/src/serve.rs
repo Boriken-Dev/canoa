@@ -120,6 +120,9 @@ enum Run {
         grants: IndexMap<PeerId, BTreeSet<control::Grant>>,
         /// Every paired key gets these grants whatever `grants` says.
         everyone: Option<BTreeSet<control::Grant>>,
+        /// Whether a key the person marked as their own device is served as this process is. Not on the extension's door, which
+        /// has the policy of `[host.native] control` for whatever key reaches it.
+        own_keys: bool,
     },
     /// `@tools`: where a program offers its tools to this host's sessions, for the keys that hold `tools.provide`. Only the
     /// native door and this process open it.
@@ -236,6 +239,8 @@ struct Shared {
     /// The keys of pages this host's own web server admitted (`[host.web] office_local`).
     admitted: Arc<Mutex<BTreeSet<PeerId>>>,
     page_grants: BTreeSet<control::Grant>,
+    /// The keys the person paired as their own devices, kept in the home; none without a home.
+    own_keys: Option<crate::own::OwnKeys>,
     /// Where the add-in on this computer keeps what it needs between runs (its secret, the keys it admitted); none without a home.
     office_dir: Option<PathBuf>,
     /// The sessions kept for more than one connection.
@@ -263,7 +268,7 @@ impl Shared {
     fn store_grants(&self, peer: &PeerId, task: bool) -> Option<BTreeSet<control::Grant>> {
         if task {
             None
-        } else if *peer == self.method.peer_id() {
+        } else if *peer == self.method.peer_id() || self.is_own(peer) {
             Some(control::Grant::all().into_iter().collect())
         } else if let Some(everyone) = &self.control_everyone {
             Some(everyone.clone())
@@ -276,6 +281,13 @@ impl Shared {
             }
             grants
         }
+    }
+
+    /// Whether the person marked `peer` as one of their own devices.
+    fn is_own(&self, peer: &PeerId) -> bool {
+        self.own_keys
+            .as_ref()
+            .is_some_and(|own| own.contains(&peer.to_string()))
     }
 
     /// Whether the host's own web server admitted `peer` as the key of the page it serves.
@@ -358,6 +370,7 @@ impl Shared {
     fn allows(&self, peer: &PeerId, served: &Served) -> bool {
         !served.restricted
             || (matches!(served.run, Run::Control { .. }) && self.is_admitted(peer))
+            || (matches!(served.run, Run::Control { own_keys: true, .. }) && self.is_own(peer))
             || self
                 .registry
                 .resolve(

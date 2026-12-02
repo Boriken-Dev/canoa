@@ -88,6 +88,7 @@ fn the_list_is_read_with_the_grant_that_reads_the_configuration() {
         let caller = Caller::Peer {
             id: "sha256:aa".to_owned(),
             grants: grants.iter().copied().collect(),
+            own: false,
         };
         let line = serde_json::to_vec(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "profile_items/list", "params": {}}))
             .expect("encodes");

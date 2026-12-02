@@ -390,15 +390,17 @@ impl Control {
 
     pub(super) fn r_hosting(
         &self,
-        _: &Caller,
+        caller: &Caller,
         method: &str,
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         let store = self.keys_store()?;
+        let own = self.own_keys();
         match method {
-            "host/keys" => hosting::keys(store),
-            "host/accept" => hosting::accept(store, params),
-            _ => hosting::revoke(store, params),
+            "host/keys" => hosting::keys(store, own.as_ref()),
+            "host/accept" => hosting::accept(caller, store, own.as_ref(), params),
+            "host/own" => hosting::set_own(store, own.as_ref(), params),
+            _ => hosting::revoke(store, own.as_ref(), params),
         }
     }
 
@@ -1052,7 +1054,7 @@ impl Control {
     /// `registry/fetch`: the person running the host reads any registry; a key reads the official one and those canoa.cfg lists.
     fn registry_fetch(&self, caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {
         let bases = match caller {
-            Caller::Owner => None,
+            Caller::Owner | Caller::Peer { own: true, .. } => None,
             Caller::Peer { .. } => Some(registry::listed_bases(&self.store_section())),
         };
         self.registry.fetch(params, bases.as_deref())
@@ -1065,7 +1067,7 @@ impl Control {
             return error_line(id, code, &message);
         }
         let roots = match caller {
-            Caller::Owner => whole_machine(),
+            Caller::Owner | Caller::Peer { own: true, .. } => whole_machine(),
             Caller::Peer { id: key, .. } => self
                 .entries
                 .iter()
@@ -1082,7 +1084,7 @@ impl Control {
         asked["method"] = Value::String(format!("_canoa/{method}"));
         let bytes = serde_json::to_vec(&asked).unwrap_or_default();
         let rule = Worktrees::new(roots, true).with_limits(self.worktrees);
-        let rule = if matches!(caller, Caller::Owner) {
+        let rule = if caller.is_owner() {
             rule.for_person()
         } else {
             rule
@@ -1128,7 +1130,7 @@ fn path_sets_telemetry_switch(path: Option<&Value>, value: Option<&Value>) -> bo
 
 /// Turning export on and accepting the list of what is recorded are the person's own, on their own link: a paired key is refused.
 pub(super) fn guard_telemetry_switch(caller: &Caller, params: &Value) -> Result<(), (i32, String)> {
-    if matches!(caller, Caller::Owner) {
+    if caller.is_owner() {
         return Ok(());
     }
     let touches = path_sets_telemetry_switch(params.get("path"), params.get("value"))
@@ -1142,8 +1144,10 @@ pub(super) fn guard_telemetry_switch(caller: &Caller, params: &Value) -> Result<
     if touches {
         return Err((
             DENIED,
-            "only the person running this host turns telemetry export on or accepts what it records"
-                .to_owned(),
+            format!(
+                "only the person running this host turns telemetry export on or accepts what it records{}",
+                super::grants::NOT_OWN_KEY
+            ),
         ));
     }
     Ok(())
@@ -1151,5 +1155,5 @@ pub(super) fn guard_telemetry_switch(caller: &Caller, params: &Value) -> Result<
 
 fn owner_section<'a>(caller: &Caller, params: &'a Value) -> Option<&'a str> {
     let section = params.get("section").and_then(Value::as_str)?;
-    (matches!(caller, Caller::Owner) && files::OWNER_SECTIONS.contains(&section)).then_some(section)
+    (caller.is_owner() && files::OWNER_SECTIONS.contains(&section)).then_some(section)
 }

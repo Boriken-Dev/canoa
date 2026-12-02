@@ -51,6 +51,7 @@ pub mod native;
 mod network;
 mod notify;
 pub mod options;
+pub mod own;
 mod pair_run;
 mod panel_tabs;
 pub mod peers;

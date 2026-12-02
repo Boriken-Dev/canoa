@@ -859,6 +859,7 @@ fn bind_control_entry(state: &mut BindState<'_>) -> Result<(), ServeError> {
                         .filter(|grant| *grant != control::Grant::Discover)
                         .collect()
                 }),
+                own_keys: true,
             },
             running: Gate::new(crate::config::DEFAULT_MAX_PEERS),
             keep: None,
@@ -1401,6 +1402,10 @@ impl Serving {
                     _ => BTreeSet::new(),
                 })),
                 page_grants: page_grants(config, &services),
+                own_keys: options
+                    .state_dir
+                    .as_ref()
+                    .map(|dir| crate::own::OwnKeys::at(dir)),
                 office_dir,
                 method,
                 store,
@@ -1533,6 +1538,7 @@ impl Serving {
             run: Run::Control {
                 grants: IndexMap::new(),
                 everyone: Some(config.native.control.clone()),
+                own_keys: false,
             },
             running: Gate::new(crate::config::DEFAULT_MAX_PEERS),
             keep: None,

@@ -351,6 +351,7 @@ fn the_places_are_the_persons_alone() {
         grants: [Grant::LedgerRead, Grant::LedgerWrite, Grant::Worktree]
             .into_iter()
             .collect(),
+        own: false,
     };
     for method in [
         "history/stores",

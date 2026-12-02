@@ -18,6 +18,7 @@ fn key() -> Caller {
     Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: Grant::all().into_iter().collect(),
+        own: false,
     }
 }
 

@@ -22,6 +22,7 @@ fn peer(id: &str, grants: &[Grant]) -> Caller {
     Caller::Peer {
         id: id.to_owned(),
         grants: grants.iter().copied().collect(),
+        own: false,
     }
 }
 

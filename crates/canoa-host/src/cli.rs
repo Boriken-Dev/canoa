@@ -216,6 +216,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         ),
         Command::Pair {
             listen,
+            own,
             timeout_seconds,
             until_stdin_closes,
             origins,
@@ -224,6 +225,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
             ..
         } => commands::pair(
             listen,
+            own,
             Duration::from_secs(timeout_seconds),
             until_stdin_closes,
             origins,
@@ -247,13 +249,46 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
             bridge::agent_guard(pid);
             Ok(())
         }
-        Command::Accept { peer } => {
-            let id =
-                peers::accept(&store(&home_of(front)?)?, &peer).map_err(commands::peers_failure)?;
+        Command::Accept { peer, own } => {
+            let home = home_of(front)?;
+            let id = peers::accept(&store(&home)?, &peer).map_err(commands::peers_failure)?;
+            if own {
+                crate::own::OwnKeys::at(home.dir())
+                    .set(&id.to_string(), true)
+                    .map_err(Failed::run)?;
+                return commands::print(
+                    front,
+                    &format!("accepted {id} as one of your own devices"),
+                );
+            }
             commands::print(front, &format!("accepted {id}"))
         }
+        Command::Own { peer, off } => {
+            let home = home_of(front)?;
+            let id: coqui_peer_webcrypto::PeerId = peer
+                .trim()
+                .parse()
+                .map_err(|_| Failed::usage("that is not a peer id"))?;
+            if !off && !store(&home)?.is_accepted(&id) {
+                return Err(Failed::usage(
+                    "only a paired key can be marked: pair it first",
+                ));
+            }
+            crate::own::OwnKeys::at(home.dir())
+                .set(&id.to_string(), !off)
+                .map_err(Failed::run)?;
+            commands::print(
+                front,
+                &format!(
+                    "{id} is {} one of your own devices",
+                    if off { "no longer" } else { "now" }
+                ),
+            )
+        }
         Command::Revoke { peer } => {
-            if peers::revoke(&store(&home_of(front)?)?, &peer).map_err(commands::peers_failure)? {
+            let home = home_of(front)?;
+            let _ = crate::own::OwnKeys::at(home.dir()).set(peer.trim(), false);
+            if peers::revoke(&store(&home)?, &peer).map_err(commands::peers_failure)? {
                 commands::print(front, "removed")
             } else {
                 Err(Failed::run("the trust store does not know that key"))

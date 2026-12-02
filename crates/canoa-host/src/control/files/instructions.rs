@@ -300,6 +300,7 @@ mod tests {
         let key = |grants: &[Grant]| Caller::Peer {
             id: "sha256:aa".to_owned(),
             grants: grants.iter().copied().collect(),
+            own: false,
         };
         let browsing = key(&[Grant::Folders]);
         let refused = files.instructions_of(

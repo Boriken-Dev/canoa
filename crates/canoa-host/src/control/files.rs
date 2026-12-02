@@ -229,7 +229,7 @@ impl Files {
     /// the key may use, each resolved and no longer than they are.
     fn roots_of(&self, caller: &Caller, with_home: bool) -> Vec<PathBuf> {
         let wanted: Vec<PathBuf> = match caller {
-            Caller::Owner => whole_machine(),
+            Caller::Owner | Caller::Peer { own: true, .. } => whole_machine(),
             Caller::Peer { id, .. } => self
                 .home
                 .iter()
@@ -288,7 +288,9 @@ impl Files {
         let path = super::overlays::local_path(repo);
         // The person running the host names any place their account reaches, a network share included; a key only a working root.
         let resolved = match caller {
-            Caller::Owner => fs::canonicalize(&path).map(plain).ok(),
+            Caller::Owner | Caller::Peer { own: true, .. } => {
+                fs::canonicalize(&path).map(plain).ok()
+            }
             Caller::Peer { .. } => {
                 confined(&path.to_string_lossy(), &self.roots_of(caller, false)).ok()
             }

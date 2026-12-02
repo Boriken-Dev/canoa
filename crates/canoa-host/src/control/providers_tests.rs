@@ -446,6 +446,7 @@ fn the_control_method_lists_only_the_loaded_agents_to_a_reader_of_the_config() {
     let reader = super::Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: [super::Grant::ConfigRead].into_iter().collect(),
+        own: false,
     };
     let answer: Value =
         serde_json::from_slice(&control.handle(&reader, &line).expect("answered")).expect("JSON");
@@ -471,6 +472,7 @@ fn the_control_method_lists_only_the_loaded_agents_to_a_reader_of_the_config() {
     let other = super::Caller::Peer {
         id: "sha256:bb".to_owned(),
         grants: [super::Grant::LedgerRead].into_iter().collect(),
+        own: false,
     };
     let refused: Value =
         serde_json::from_slice(&control.handle(&other, &line).expect("answered")).expect("JSON");

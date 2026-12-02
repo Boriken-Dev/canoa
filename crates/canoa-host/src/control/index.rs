@@ -158,6 +158,7 @@ impl crate::store::mcp::Backend for ToolsBackend {
         let caller = Caller::Peer {
             id: crate::store::mcp::SERVER_NAME.to_owned(),
             grants: grants.clone(),
+            own: false,
         };
         // An agent that asks again and again must not make the host fetch again and again.
         self.0

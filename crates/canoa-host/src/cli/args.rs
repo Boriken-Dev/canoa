@@ -192,6 +192,18 @@ pub(super) enum Command {
     Accept {
         /// The key's peer id.
         peer: String,
+        /// Pair it as one of your own devices: it is served the control channel as the app on this computer is. Without it the
+        /// key holds only what `[host.control]` grants it.
+        #[arg(long)]
+        own: bool,
+    },
+    /// Mark a paired key as one of your own devices (a browser, a phone), or with --off take the mark away.
+    Own {
+        /// The key's peer id.
+        peer: String,
+        /// Take the mark away.
+        #[arg(long)]
+        off: bool,
     },
     /// Remove a key, paired or waiting; a link it holds ends within about a second.
     Revoke {
@@ -204,6 +216,10 @@ pub(super) enum Command {
         /// The address to wait on; loopback unless you say otherwise.
         #[arg(long, default_value = "127.0.0.1:0")]
         listen: SocketAddr,
+        /// Pair the key as one of your own devices (your browser, your phone): it is served the control channel as the app on this
+        /// computer is. Without it the key holds only what `[host.control]` grants it.
+        #[arg(long, conflicts_with_all = ["native", "join"])]
+        own: bool,
         /// How long to wait for the PIN to be used.
         #[arg(long, default_value_t = 300)]
         timeout_seconds: u64,

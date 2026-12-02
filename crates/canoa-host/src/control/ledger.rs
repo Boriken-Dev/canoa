@@ -198,11 +198,11 @@ impl Control {
         };
         let after = text_param(params, "after")?;
         // What a key put is the key's, never the app's own: the app reads only its own records unless it asks for all.
-        let all = matches!(caller, Caller::Owner) && params.get("all") == Some(&Value::Bool(true));
+        let all = caller.is_owner() && params.get("all") == Some(&Value::Bool(true));
         let db = self.lock();
         let mut mine = Vec::new();
         if !all {
-            mine.push(Cond::eq("owner", Cell::text(caller.owner())));
+            mine.push(Cond::eq("owner", Cell::text(caller.records_owner())));
         }
         // Newest first; the id breaks a tie so a page boundary is the same every time.
         let mut filter = vec![mine.clone()];
@@ -286,7 +286,7 @@ impl Control {
             return Err((DENIED, "that record belongs to another key".to_owned()));
         }
         // Each owner has a quota of its own, and a key cannot take the room kept for the app.
-        let owner = caller.owner();
+        let owner = caller.records_owner();
         let by_owner = db
             .aggregate(Aggregate {
                 table: TABLE.to_owned(),
@@ -313,7 +313,7 @@ impl Control {
                 owned += number("bytes");
             }
         }
-        let cap = if matches!(caller, Caller::Owner) {
+        let cap = if caller.is_owner() {
             TOTAL_BYTES
         } else {
             TOTAL_BYTES - OWNER_RESERVE
@@ -380,10 +380,10 @@ impl Control {
     pub(super) fn clear(&self, caller: &Caller) -> Result<Value, (i32, String)> {
         allow(caller, Grant::LedgerWrite)?;
         let db = self.lock();
-        let filter = if matches!(caller, Caller::Owner) {
+        let filter = if caller.is_owner() {
             Vec::new()
         } else {
-            all_of(vec![Cond::eq("owner", Cell::text(caller.owner()))])
+            all_of(vec![Cond::eq("owner", Cell::text(caller.records_owner()))])
         };
         let written = db
             .write(Write {

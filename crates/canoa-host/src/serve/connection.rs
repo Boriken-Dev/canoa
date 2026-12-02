@@ -413,7 +413,11 @@ fn dispatch_non_agent<C: Channel>(
             give_provider(shared, served, channel, peer, (program, args), line);
             true
         }
-        Run::Control { grants, everyone } => {
+        Run::Control {
+            grants,
+            everyone,
+            own_keys,
+        } => {
             let grants = if let Some(everyone) = everyone {
                 everyone.clone()
             } else {
@@ -427,9 +431,11 @@ fn dispatch_non_agent<C: Channel>(
                 }
                 own
             };
+            let own = *own_keys && shared.is_own(peer);
             let caller = control::Caller::Peer {
                 id: peer.to_string(),
                 grants,
+                own,
             };
             control::serve(&shared.control, &caller, channel);
             true

@@ -577,6 +577,7 @@ fn a_key_that_may_only_read_the_store_cannot_run_a_types_program_or_set_a_model_
     let caller = Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: [Grant::StoreRead].into_iter().collect(),
+        own: false,
     };
     for method in ["store/models", "store/model", "store/model_setting"] {
         let line = serde_json::to_vec(&json!({

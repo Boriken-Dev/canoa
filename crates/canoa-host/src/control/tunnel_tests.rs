@@ -154,6 +154,7 @@ fn a_key_is_refused_and_a_url_that_is_not_http_is_not_a_request() {
     let key = Caller::Peer {
         id: "key".to_owned(),
         grants: BTreeSet::new(),
+        own: false,
     };
     let denied = ask(
         &control,

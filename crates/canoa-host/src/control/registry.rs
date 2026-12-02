@@ -151,7 +151,7 @@ impl Registry {
             .as_ref()
             .ok_or_else(|| (REFUSED, "this host keeps no cache".to_owned()))?;
         Ok(match caller {
-            Caller::Owner => root.join("owner"),
+            Caller::Owner | Caller::Peer { own: true, .. } => root.join("owner"),
             Caller::Peer { id, .. } => root.join(format!("key-{}", file_safe(id, 80))),
         })
     }

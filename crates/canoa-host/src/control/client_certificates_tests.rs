@@ -122,12 +122,14 @@ fn a_key_that_may_not_write_the_configuration_is_not_told_which_certificates_the
     let reader = Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: [Grant::ConfigRead].into_iter().collect(),
+        own: false,
     };
     let answer = ask(&control, &reader, "network/client_certificates", json!({}));
     assert!(answer.get("error").is_some(), "{answer}");
     let writer = Caller::Peer {
         id: "sha256:bb".to_owned(),
         grants: [Grant::ConfigWrite].into_iter().collect(),
+        own: false,
     };
     let answer = ask(&control, &writer, "network/client_certificates", json!({}));
     assert!(answer.get("result").is_some(), "{answer}");

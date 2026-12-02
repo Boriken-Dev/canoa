@@ -7,6 +7,7 @@
 
 use serde_json::{Value, json};
 
+use super::grants::NOT_OWN_KEY;
 use super::{Caller, Control, DENIED, Grant, NO_METHOD, NOT_JSON, REFUSED, allow, error_line};
 
 #[derive(Clone, Copy)]
@@ -45,10 +46,13 @@ impl Access {
                     Ok(())
                 }
             }
-            Self::Owner(message) => match caller {
-                Caller::Owner => Ok(()),
-                Caller::Peer { .. } => Err((DENIED, message.to_owned())),
-            },
+            Self::Owner(message) => {
+                if caller.is_owner() {
+                    Ok(())
+                } else {
+                    Err((DENIED, format!("{message}{NOT_OWN_KEY}")))
+                }
+            }
         }
     }
 
@@ -94,6 +98,7 @@ const fn raw(method: &'static str, access: Access, handler: RawHandler) -> Route
     }
 }
 
+const OWNER_KEYS_MSG: &str = "only the person's own devices say which keys are the person's own";
 const OWNER_NETWORK_MSG: &str =
     "only the person running this host sends requests through its network";
 const OWNER_PUBLISH_MSG: &str = "only the person running this host commits, pushes or opens a pull request with their own git and gh";
@@ -375,6 +380,11 @@ pub(super) static ROUTES: &[Route] = &[
     rpc(
         "host/accept",
         Access::Require(Grant::Hosting),
+        Control::r_hosting,
+    ),
+    rpc(
+        "host/own",
+        Access::Owner(OWNER_KEYS_MSG),
         Control::r_hosting,
     ),
     rpc(

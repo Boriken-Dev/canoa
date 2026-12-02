@@ -23,7 +23,7 @@ fn built_in(name: &str) -> Option<&'static str> {
 
 /// Whether `caller` may start a session on the entry `name` of `config`.
 fn reaches(caller: &Caller, config: &Config, name: &str, portal: bool) -> bool {
-    let Caller::Peer { id, .. } = caller else {
+    let Caller::Peer { id, own: false, .. } = caller else {
         return true;
     };
     match config.entry(name) {

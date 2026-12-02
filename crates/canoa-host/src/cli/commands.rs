@@ -460,6 +460,7 @@ pub(super) fn native_host(origin: &str, front: &dyn Front) -> Result<(), Failed>
 /// Runs `door` to its end for `canoa pair`: prints what is shown, then `{"paired"}`.
 fn pair_at(
     door: crate::pair_run::Door,
+    own: bool,
     timeout: Duration,
     until_stdin_closes: bool,
     method: MethodArg,
@@ -492,7 +493,17 @@ fn pair_at(
         crate::pair_run::Fail::Usage(why) => Failed::usage(why),
         crate::pair_run::Fail::Run(why) => Failed::run(why),
     })?;
-    print(front, &serde_json::json!({ "paired": peer }).to_string())
+    if own {
+        crate::own::OwnKeys::at(home.dir())
+            .set(&peer, true)
+            .map_err(|error| {
+                Failed::run(format!("the key is paired, but marking it failed: {error}"))
+            })?;
+    }
+    print(
+        front,
+        &serde_json::json!({ "paired": peer, "own": own }).to_string(),
+    )
 }
 
 /// `pair --native`: the same PIN pairing, on a pipe in the home that only the extension's native host reaches, for this user.
@@ -505,6 +516,7 @@ pub(super) fn pair_native(
 ) -> Result<(), Failed> {
     pair_at(
         crate::pair_run::Door::Native,
+        false,
         timeout,
         until_stdin_closes,
         method,
@@ -515,6 +527,7 @@ pub(super) fn pair_native(
 
 pub(super) fn pair(
     listen: SocketAddr,
+    own: bool,
     timeout: Duration,
     until_stdin_closes: bool,
     origins: Vec<String>,
@@ -536,6 +549,7 @@ pub(super) fn pair(
             listen,
             origin: origins.into_iter().next(),
         },
+        own,
         timeout,
         until_stdin_closes,
         method,
@@ -840,7 +854,10 @@ pub(super) fn options(args: &OptionsArgs, front: &dyn Front) -> Result<(), Faile
 }
 
 pub(super) fn list_peers(format: Format, front: &dyn Front) -> Result<(), Failed> {
-    for peer in peers::list(&store(&home_of(front)?)?).map_err(Failed::run)? {
+    let home = home_of(front)?;
+    let marked = crate::own::OwnKeys::at(home.dir()).list();
+    for peer in peers::list(&store(&home)?).map_err(Failed::run)? {
+        let own = marked.contains(&peer.id.to_string());
         let (state, source) = match peer.state {
             PeerState::Accepted => ("accepted", None),
             PeerState::Waiting { source } => ("waiting", source),
@@ -850,10 +867,12 @@ pub(super) fn list_peers(format: Format, front: &dyn Front) -> Result<(), Failed
                 "peer": peer.id.to_string(),
                 "state": state,
                 "source": source.map(|source| source.to_string()),
+                "own": own,
             })
             .to_string(),
             Format::Text => match source {
                 Some(source) => format!("{state} {} from {source}", peer.id),
+                None if own => format!("{state} {} (own device)", peer.id),
                 None => format!("{state} {}", peer.id),
             },
         };

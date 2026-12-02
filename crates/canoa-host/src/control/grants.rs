@@ -367,8 +367,13 @@ impl Grant {
 pub(crate) enum Caller {
     /// This process: every method, every record.
     Owner,
-    /// A paired key, with the grants canoa.cfg gives it.
-    Peer { id: String, grants: BTreeSet<Grant> },
+    /// A paired key, with the grants canoa.cfg gives it. `own` is a key the person paired as their own device: it is served as
+    /// this process is, every method and the person's own records, with its id kept for what is sealed to the key that asked.
+    Peer {
+        id: String,
+        grants: BTreeSet<Grant>,
+        own: bool,
+    },
 }
 
 impl Caller {
@@ -388,6 +393,15 @@ impl Caller {
         }
     }
 
+    /// What a ledger record this caller puts is owned by: the person's own devices keep the person's records, so the session list
+    /// the app shows is the one a page of theirs shows. [`Caller::owner`] still names the key, which is where a sealed answer goes.
+    pub(super) fn records_owner(&self) -> &str {
+        match self {
+            Self::Owner | Self::Peer { own: true, .. } => OWNER,
+            Self::Peer { id, .. } => id,
+        }
+    }
+
     /// `host/grants`: the names of what this caller may do beyond the ledger, so an application shows only what it can use.
     pub(super) fn grants_json(&self) -> Value {
         let names: Vec<&str> = Grant::all()
@@ -400,24 +414,38 @@ impl Caller {
 
     pub(super) fn may(&self, grant: Grant) -> bool {
         match self {
-            Self::Owner => true,
+            Self::Owner | Self::Peer { own: true, .. } => true,
             Self::Peer { grants, .. } => grants.contains(&grant),
         }
+    }
+
+    /// Whether this is the person: the application in this process, or a key the person paired as their own device.
+    pub(super) const fn is_owner(&self) -> bool {
+        matches!(self, Self::Owner | Self::Peer { own: true, .. })
     }
 
     /// Whether this caller sees and changes a record owned by `owner`.
     pub(super) fn reaches(&self, owner: &str) -> bool {
         match self {
-            Self::Owner => true,
+            Self::Owner | Self::Peer { own: true, .. } => true,
             Self::Peer { id, .. } => id == owner,
         }
     }
 }
 
+/// What a refused key is told besides what it asked for: the access is the person's alone, and how the person gives it.
+pub(super) const NOT_OWN_KEY: &str = ". This key is not marked as one of the person's own devices: mark it in Settings, Hosting, Paired keys (or run `canoa own` with its id) on the person's computer";
+
 pub(super) fn allow(caller: &Caller, grant: Grant) -> Result<(), (i32, String)> {
     if caller.may(grant) {
         Ok(())
     } else {
-        Err((DENIED, format!("this key has no {} grant", grant.as_str())))
+        Err((
+            DENIED,
+            format!(
+                "this key has no {} grant: add it to this key's grants under [host.control] in canoa.cfg, or mark the key as your own device (Settings, Hosting, Paired keys, or `canoa own`)",
+                grant.as_str()
+            ),
+        ))
     }
 }

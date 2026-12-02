@@ -422,9 +422,15 @@ impl delegate::Host for DelegationHost {
         let shared = self.shared.upgrade()?;
         let caller = match who {
             Principal::Owner => control::Caller::Owner,
-            Principal::Key(peer) | Principal::Remote(peer) => control::Caller::Peer {
+            Principal::Key(peer) => control::Caller::Peer {
                 id: peer.to_string(),
                 grants: BTreeSet::new(),
+                own: shared.is_own(peer),
+            },
+            Principal::Remote(peer) => control::Caller::Peer {
+                id: peer.to_string(),
+                grants: BTreeSet::new(),
+                own: false,
             },
         };
         shared.control.delegation_choices(&caller, source, account)

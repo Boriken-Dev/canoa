@@ -18,7 +18,8 @@ use coqui_peer_webcrypto::TrustStore;
 use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
-use super::{Caller, REFUSED, bad, error_line, text_param};
+use super::{Caller, DENIED, REFUSED, bad, error_line, text_param};
+use crate::own::OwnKeys;
 use crate::pair_run::{Door, Fail, Run};
 use crate::peers::{self, PeerState, PeersError};
 
@@ -59,13 +60,18 @@ fn peer_failure(error: &PeersError) -> (i32, String) {
     }
 }
 
-/// `host/keys`: every key the trust store holds, paired first.
-pub(crate) fn keys(store: &TrustStore) -> Outcome {
+/// `host/keys`: every key the trust store holds, paired first, each with whether the person marked it as their own device.
+pub(crate) fn keys(store: &TrustStore, own: Option<&OwnKeys>) -> Outcome {
     let listed = peers::list(store).map_err(|error| peer_failure(&error))?;
+    let marked = own.map(OwnKeys::list).unwrap_or_default();
     let keys: Vec<Value> = listed
         .iter()
         .map(|peer| match peer.state {
-            PeerState::Accepted => json!({"id": peer.id.to_string(), "state": "accepted"}),
+            PeerState::Accepted => json!({
+                "id": peer.id.to_string(),
+                "state": "accepted",
+                "own": marked.contains(&peer.id.to_string()),
+            }),
             PeerState::Waiting { source } => json!({
                 "id": peer.id.to_string(),
                 "state": "waiting",
@@ -76,17 +82,81 @@ pub(crate) fn keys(store: &TrustStore) -> Outcome {
     Ok(json!({ "keys": keys }))
 }
 
-/// `host/accept` `{id}`: pairs a waiting key. Only a person's choice calls this: nothing is accepted by itself.
-pub(crate) fn accept(store: &TrustStore, params: &Value) -> Outcome {
-    let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
-    let accepted = peers::accept(store, id).map_err(|error| peer_failure(&error))?;
-    Ok(json!({"accepted": accepted.to_string()}))
+/// Whether the request marks the key as the person's own device (`own`, default false), which only the person may say: a key
+/// that holds `hosting` and is not the person's own cannot make itself or another key the person's.
+fn own_of(caller: &Caller, params: &Value) -> Result<bool, (i32, String)> {
+    let own = match params.get("own") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(own)) => *own,
+        Some(_) => return Err(bad("own is true or false")),
+    };
+    if own && !caller.is_owner() {
+        return Err((
+            DENIED,
+            format!(
+                "only the person's own devices mark a key as one{}",
+                super::grants::NOT_OWN_KEY
+            ),
+        ));
+    }
+    Ok(own)
 }
 
-/// `host/revoke` `{id}`: removes a key, paired or waiting; a link it holds ends within about a second.
-pub(crate) fn revoke(store: &TrustStore, params: &Value) -> Outcome {
+/// Marks or unmarks `id` in the home's record; a host with no home keeps none.
+fn mark(own: Option<&OwnKeys>, id: &str, marked: bool) -> Result<(), (i32, String)> {
+    match own {
+        Some(own) => own
+            .set(id, marked)
+            .map_err(|error| (REFUSED, format!("the mark could not be kept: {error}"))),
+        None if marked => Err((
+            REFUSED,
+            "this host keeps no home to record the mark in".to_owned(),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// `host/accept` `{id, own?}`: pairs a waiting key, and with `own` as the person's own device. Only a person's choice calls
+/// this: nothing is accepted by itself.
+pub(crate) fn accept(
+    caller: &Caller,
+    store: &TrustStore,
+    own: Option<&OwnKeys>,
+    params: &Value,
+) -> Outcome {
+    let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
+    let marked = own_of(caller, params)?;
+    let accepted = peers::accept(store, id).map_err(|error| peer_failure(&error))?;
+    if marked {
+        mark(own, &accepted.to_string(), true)?;
+    }
+    Ok(json!({"accepted": accepted.to_string(), "own": marked}))
+}
+
+/// `host/own` `{id, own}`: marks a paired key as the person's own device, or takes the mark away. The person's alone.
+pub(crate) fn set_own(store: &TrustStore, own: Option<&OwnKeys>, params: &Value) -> Outcome {
+    let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
+    let Some(Value::Bool(marked)) = params.get("own") else {
+        return Err(bad("own is true or false"));
+    };
+    let id: coqui_peer_webcrypto::PeerId = id.trim().parse().map_err(|_| bad("id is a peer id"))?;
+    if *marked && !store.is_accepted(&id) {
+        return Err((
+            REFUSED,
+            "only a paired key can be marked: pair it first".to_owned(),
+        ));
+    }
+    mark(own, &id.to_string(), *marked)?;
+    Ok(json!({"id": id.to_string(), "own": *marked}))
+}
+
+/// `host/revoke` `{id}`: removes a key, paired or waiting, and with it the mark; a link it holds ends within about a second.
+pub(crate) fn revoke(store: &TrustStore, own: Option<&OwnKeys>, params: &Value) -> Outcome {
     let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
     let removed = peers::revoke(store, id).map_err(|error| peer_failure(&error))?;
+    if let Some(own) = own {
+        let _ = own.set(id.trim(), false);
+    }
     Ok(json!({ "removed": removed }))
 }
 
@@ -94,9 +164,11 @@ pub(crate) fn revoke(store: &TrustStore, params: &Value) -> Outcome {
 struct Asked {
     door: Door,
     timeout: Duration,
+    own: bool,
 }
 
-fn asked(params: &Value) -> Result<Asked, (i32, String)> {
+fn asked(caller: &Caller, params: &Value) -> Result<Asked, (i32, String)> {
+    let own = own_of(caller, params)?;
     let native = match params.get("native") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(native)) => *native,
@@ -129,6 +201,7 @@ fn asked(params: &Value) -> Result<Asked, (i32, String)> {
     Ok(Asked {
         door,
         timeout: Duration::from_secs(timeout),
+        own,
     })
 }
 
@@ -165,7 +238,7 @@ pub(crate) fn pair<C: Channel>(
         let (Some(setup), Some(store)) = (setup, store) else {
             return Err((REFUSED, "this host cannot pair by PIN".to_owned()));
         };
-        let asked = asked(&params)?;
+        let asked = asked(caller, &params)?;
         if running.0.fetch_add(1, Ordering::SeqCst) >= MAX_PAIRINGS {
             running.0.fetch_sub(1, Ordering::SeqCst);
             return Err((
@@ -181,7 +254,8 @@ pub(crate) fn pair<C: Channel>(
         Ok(started) => started,
         Err((code, message)) => return error_line(&id, code, &message),
     };
-    let cancelled = Arc::new(AtomicBool::new(false));
+    let (cancelled, mark_own) = (Arc::new(AtomicBool::new(false)), asked.own);
+    let own_keys = OwnKeys::at(&setup.home);
     let (out, events) = mpsc::channel();
     let worker = {
         let (cancelled, out) = (Arc::clone(&cancelled), out.clone());
@@ -210,6 +284,9 @@ pub(crate) fn pair<C: Channel>(
                 }
             }
             Ok(Out::Done(Ok(peer))) => {
+                if mark_own && let Err((code, why)) = mark(Some(&own_keys), &peer, true) {
+                    break error_line(&id, code, &why);
+                }
                 break serde_json::to_vec(
                     &json!({"jsonrpc": "2.0", "id": id, "result": {"paired": peer}}),
                 )

@@ -19,6 +19,7 @@ fn peer() -> Caller {
     Caller::Peer {
         id: "key".to_owned(),
         grants: BTreeSet::new(),
+        own: false,
     }
 }
 
