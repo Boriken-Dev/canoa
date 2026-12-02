@@ -165,7 +165,7 @@ impl Control {
     }
 
     fn extension_answers(&self, refresh: bool) -> Vec<Answer> {
-        self.index.use_sources(self.catalog_sources());
+        self.index.use_sources(self.content_sources());
         self.index.catalogs_spaced(
             &self.overlays,
             &self.extension_rows(),

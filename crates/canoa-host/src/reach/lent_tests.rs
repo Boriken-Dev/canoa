@@ -35,9 +35,12 @@ fn a_settings_section_is_lent_a_reach_of_the_hosts_scope() {
 }
 
 #[test]
-fn a_catalog_source_is_lent_a_reach_of_the_hosts_scope() {
+fn a_catalog_generator_is_lent_a_reach_of_the_hosts_scope() {
     let sources = crate::store::sources::tests::with_standin();
-    let request = canoa::store::source::ReadRequest::new("skills", "team", "{}");
-    sources.read("standin", request).expect("read");
-    seen::assert_host("catalog_source");
+    let request = canoa::content::GenerateRequest::new("skills", "team", None, "{}");
+    sources
+        .content()
+        .generate("standin", request, &[])
+        .expect("generated");
+    seen::assert_host("catalog_generator");
 }

@@ -48,7 +48,7 @@ pub(crate) struct PlatformRow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct CatalogInfo {
     pub label: String,
-    pub provider: String,
+    pub generator: Option<String>,
     pub origin: String,
     pub trust: Option<String>,
     pub pin: Option<String>,
@@ -106,7 +106,7 @@ pub(crate) struct ModelsView {
     #[serde(rename = "type")]
     pub type_id: String,
     pub label: String,
-    pub provider: String,
+    pub generator: Option<String>,
     pub format: String,
     pub revision: Option<String>,
     pub catalog: CatalogInfo,
@@ -119,7 +119,7 @@ pub(crate) struct ReleasesView {
     #[serde(rename = "type")]
     pub type_id: String,
     pub label: String,
-    pub provider: String,
+    pub generator: Option<String>,
     pub format: String,
     pub channels: BTreeMap<String, String>,
     pub signed: Option<Signed>,

@@ -117,7 +117,7 @@ fn a_catalog_is_replaced_added_turned_off_and_taken_out_through_the_host_and_the
         &Caller::Owner,
         "overlays",
         "team",
-        json!({"provider": "read", "source": "git+https://example.org/t.git!/c.toml?ref=main", "pin": "abc", "ttl": 60}),
+        json!({"source": "git+https://example.org/t.git!/c.toml?ref=main", "pin": "abc", "ttl": 60}),
     );
     let team = row(&added, "team");
     assert_eq!(team["origin"], "added");
@@ -157,7 +157,7 @@ fn a_catalog_set_is_refused_for_what_the_host_would_refuse_and_for_the_hosts_own
         &Caller::Owner,
         "skills",
         "x",
-        json!({"provider": "read", "source": "a", "ttl": "soon"}),
+        json!({"source": "a", "ttl": "soon"}),
     );
     assert!(bad_key["error"].is_object(), "{bad_key}");
     let number = set(&control, &Caller::Owner, "skills", "x", json!(3));
@@ -175,7 +175,7 @@ fn a_key_without_hosting_sets_a_plain_catalog_but_not_one_that_runs_a_program() 
         &writer,
         "skills",
         "made",
-        json!({"provider": "command", "command": ["gen"]}),
+        json!({"generator": "command", "command": ["gen"]}),
     );
     assert_eq!(refused["error"]["code"], DENIED, "{refused}");
     let plain = set(&control, &writer, "skills", "mine", json!("owner/repo"));

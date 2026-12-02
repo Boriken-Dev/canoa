@@ -1,5 +1,5 @@
 //! `store/catalogs`: for each Store type that reads catalogs, what it calls them, the catalogs canoa.cfg lists under it and the
-//! catalog sources whose form can add one. Each type answers from its own table, `[store.<type>.catalogs]`, so a catalog added
+//! catalog generators whose form can add one. Each type answers from its own table, `[store.<type>.catalogs]`, so a catalog added
 //! under one type is never listed under another.
 
 use serde_json::{Value, json};
@@ -12,9 +12,9 @@ type Outcome = Result<Value, (i32, String)>;
 
 impl Control {
     /// `store/catalogs` `{"type"?: string}` -> `{"schema": 1, "types": [{"type", "title", "words": {"noun", "plural", "lists"},
-    /// "default"?: {"label", "source"}, "format"?, "catalogs": [{"label", "provider", "fields", "source"?, "default", "origin", "enabled", "pin"?, "ttl"?, "keys"?, "endpoints"?, "trust"? (`pinned`), "snapshot"?, "fetched"?, "from"?, "problem"?}],
-    /// "sources": [{"id", "title", "help"?, "extension"?, "types", "schema"?, "form"?}]}]}`, the schema and the form a guatiao schema and a
-    /// guatiao-intake form document. With `type` only that type is answered.
+    /// "default"?: {"label", "source"}, "format"?, "catalogs": [{"label", "generator"?, "fields", "source"?, "default", "origin", "enabled", "pin"?, "ttl"?, "keys"?, "endpoints"?, "trust"? (`pinned`), "snapshot"?, "fetched"?, "from"?, "problem"?}],
+    /// "generators": [{"id", "title", "help"?, "extension"?, "types", "source", "grammar"?, "schema"?, "form"?}], "schemes": [...]}]}`, the
+    /// schema and the form a guatiao schema and a guatiao-intake form document. With `type` only that type is answered.
     /// Needs `overlay.read`, as the catalogs it lists do.
     pub(super) fn store_catalogs(&self, caller: &Caller, params: &Value) -> Outcome {
         if !caller.may(Grant::OverlayRead) {
@@ -35,7 +35,7 @@ impl Control {
             kinds.extend(stores.catalog_types());
             run = Some(stores.catalog_run());
         }
-        let sources = self.catalog_sources();
+        let sources = self.content_sources();
         let mut types = Vec::new();
         for kind in kinds
             .iter()
@@ -61,27 +61,6 @@ fn answer_for(
     sources: &crate::store::sources::Sources,
     run: Option<&Run>,
 ) -> Value {
-    let offered: Vec<Value> = sources
-        .list()
-        .filter(|(info, _)| info.serves(&kind.id))
-        .map(|(info, extension)| {
-            json!({
-                "id": info.id,
-                "title": info.title,
-                "help": info.help,
-                "extension": extension,
-                "types": info.types,
-                "schema": info.schema.as_ref().and_then(|schema| crate::forms::json_of(schema).ok()),
-                "form": info.form.as_ref().and_then(|form| crate::forms::json_of(form).ok()),
-            })
-        })
-        .collect();
-    let mut offered = offered;
-    // The one that reads what the type reads itself is first, then the rest as their ids sort.
-    offered.sort_by_key(|each| {
-        let id = each["id"].as_str().unwrap_or_default().to_owned();
-        (id != crate::store::catalogs::READ, id)
-    });
     let generators: Vec<Value> = sources
         .content()
         .generators()
@@ -122,7 +101,6 @@ fn answer_for(
                 row
             })
             .collect::<Vec<_>>(),
-        "sources": offered,
         "generators": generators,
         "schemes": readable_schemes(kind, sources),
     });
@@ -132,7 +110,7 @@ fn answer_for(
     row
 }
 
-/// The URI schemes a source of `kind` may be written in: the ones this host serves now (a provider turned off offers none) that
+/// The URI schemes a source of `kind` may be written in: the ones this host serves now (a source turned off offers none) that
 /// the type reads. Overlays, skills and extensions are read out of a git repository; any other type reads a document from any
 /// scheme.
 fn readable_schemes(kind: &TypeCatalogs, sources: &crate::store::sources::Sources) -> Vec<Value> {

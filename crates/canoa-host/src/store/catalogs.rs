@@ -4,7 +4,7 @@
 //! A label's value is a source (a bare string: the URI of the catalog document, or of what a generator makes it from), a table with
 //! a `source` and, optionally, a `generator` and the fields its form asks for, or `false`, which turns a default catalog off. The
 //! host keeps six keys of a table for itself, which no generator's form may use: `source`, `generator`, `pin`, `ttl`, `keys` and
-//! `endpoints`. A table may instead name a `provider`, a `catalog_source` of an extension not yet converted. One reader serves every
+//! `endpoints`. One reader serves every
 //! type, so a catalog written under one type is never listed under another.
 //!
 //! A type's catalogs are its defaults (what its extension registers, in the order registered), then canoa.cfg's entries by label:
@@ -35,7 +35,6 @@ pub(crate) struct CatalogTableSchema {
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 struct CatalogEntryHeader {
-    provider: Option<String>,
     generator: Option<String>,
 }
 
@@ -45,12 +44,8 @@ pub(crate) fn schema() -> Result<GuatiaoValue, ValueError> {
     <CatalogTableSchema as Schema>::schema()
 }
 
-/// The provider id of an entry that names neither a provider nor a generator: its source is read as a document the way the Store
-/// type reads one.
-pub(crate) const READ: &str = "read";
-
-/// The keys of a catalog's table that the host owns besides `provider`: `source` stays among the entry's fields, since what reads
-/// a document reads it from there.
+/// The keys of a catalog's table that the host owns: `source` stays among the entry's fields, since what reads a document reads it
+/// from there.
 const HOST_KEYS: [&str; 5] = ["generator", "pin", "ttl", "keys", "endpoints"];
 
 /// Where a catalog of a type comes from.
@@ -78,17 +73,15 @@ impl Origin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub(crate) label: String,
-    /// The `catalog_source` provider that reads it, [`READ`] for an entry that names none.
-    pub(crate) provider: String,
     /// The `catalog_generator` that makes the catalog from `source`, when it names one.
     pub(crate) generator: Option<String>,
-    /// What the form holds: the table's keys but `provider`, `generator` and the host's own, `source` among them.
+    /// What the form holds: the table's keys but `generator` and the host's own, `source` among them.
     pub(crate) fields: Map<String, Value>,
-    /// What fixes its answer: a revision the provider understands, or `sha256:<hex>` of the catalog's text.
+    /// What fixes its answer: a revision the source understands, or `sha256:<hex>` of the catalog's text.
     pub(crate) pin: Option<String>,
     /// Seconds before it is read again, in place of `[host.content] ttl`.
     pub(crate) ttl: Option<u64>,
-    /// The publisher key fingerprints it demands a signature from, in place of its provider's.
+    /// The publisher key fingerprints it demands a signature from, in place of its generator's.
     pub(crate) keys: Vec<String>,
     /// Further `https` origins or prefixes its files may be downloaded from, beyond the ones its type names: a person who wrote
     /// one has said where the files are, and what is fetched is checked by its digest.
@@ -106,29 +99,24 @@ impl Entry {
         self.fields.get("source").and_then(Value::as_str)
     }
 
-    /// Whether the entry's source is itself the catalog: no generator and no provider make it from something.
+    /// Whether the entry's source is itself the catalog: no generator makes it from something.
     pub(crate) fn is_document(&self) -> bool {
-        self.provider == READ && self.generator.is_none()
+        self.generator.is_none()
     }
 
-    /// What makes the catalog, for a message: the generator, the provider, or the word for a document.
+    /// What makes the catalog, for a message: the generator, or the word for a document.
     pub(crate) fn maker(&self) -> &str {
-        self.generator.as_deref().unwrap_or(&self.provider)
+        self.generator.as_deref().unwrap_or("the document")
     }
 
-    /// An entry a generator or a provider makes, from what an index kept of it.
-    pub(crate) fn made(
-        label: &str,
-        provider: &str,
-        generator: Option<String>,
-        fields: Map<String, Value>,
-    ) -> Self {
-        let mut entry = Self::of(label, provider, fields, Origin::Added);
+    /// An entry a generator makes, from what an index kept of it.
+    pub(crate) fn made(label: &str, generator: Option<String>, fields: Map<String, Value>) -> Self {
+        let mut entry = Self::of(label, fields, Origin::Added);
         entry.generator = generator;
         entry
     }
 
-    /// One text that differs whenever the provider, a field or a host key does, so an index can tell that canoa.cfg now says another
+    /// One text that differs whenever the generator, a field or a host key does, so an index can tell that canoa.cfg now says another
     /// thing.
     pub(crate) fn spec(&self) -> String {
         if self.is_document()
@@ -141,8 +129,7 @@ impl Entry {
         }
         let sorted: alloc::collections::BTreeMap<_, _> = self.fields.iter().collect();
         format!(
-            "{}:{}:{}:{}:{}:{}",
-            self.provider,
+            "{}:{}:{}:{}:{}",
             self.generator.as_deref().unwrap_or_default(),
             serde_json::to_string(&sorted).unwrap_or_default(),
             self.pin.as_deref().unwrap_or_default(),
@@ -151,20 +138,18 @@ impl Entry {
         )
     }
 
-    /// An entry that reads `source` with the `read` provider.
+    /// An entry that is the document at `source`.
     fn reading(label: &str, source: &str, origin: Origin) -> Self {
         Self::of(
             label,
-            READ,
             Map::from_iter([("source".to_owned(), json!(source))]),
             origin,
         )
     }
 
-    fn of(label: &str, provider: &str, fields: Map<String, Value>, origin: Origin) -> Self {
+    fn of(label: &str, fields: Map<String, Value>, origin: Origin) -> Self {
         Self {
             label: label.to_owned(),
-            provider: provider.to_owned(),
             generator: None,
             fields,
             pin: None,
@@ -179,12 +164,7 @@ impl Entry {
 
     /// The catalog a type's default says.
     fn from_default(default: &Default) -> Self {
-        let mut entry = Self::of(
-            &default.label,
-            &default.provider,
-            default.fields.clone(),
-            Origin::Default,
-        );
+        let mut entry = Self::of(&default.label, default.fields.clone(), Origin::Default);
         entry.generator.clone_from(&default.generator);
         entry.pin.clone_from(&default.pin);
         entry.snapshot.clone_from(&default.snapshot);
@@ -205,7 +185,6 @@ impl Entry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Default {
     pub(crate) label: String,
-    pub(crate) provider: String,
     pub(crate) generator: Option<String>,
     pub(crate) fields: Map<String, Value>,
     pub(crate) pin: Option<String>,
@@ -213,11 +192,10 @@ pub(crate) struct Default {
 }
 
 impl Default {
-    /// A default read by the `read` provider from `source`.
+    /// A default that is the document at `source`.
     fn reading(label: &str, source: &str) -> Self {
         Self {
             label: label.to_owned(),
-            provider: READ.to_owned(),
             generator: None,
             fields: Map::from_iter([("source".to_owned(), json!(source))]),
             pin: None,
@@ -245,7 +223,6 @@ impl Default {
         }
         Ok(Self {
             label: each.label.clone(),
-            provider: each.provider.clone(),
             generator: each.generator.clone(),
             fields,
             pin: each.pin.clone(),
@@ -273,7 +250,7 @@ pub(crate) fn read(table: &Value) -> Vec<Parsed> {
         .collect()
 }
 
-/// As [`read`], with a label set to `false` listed as an entry that is off (the `read` provider, no fields).
+/// As [`read`], with a label set to `false` listed as an entry that is off (no fields).
 pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
     let Some(table) = table.as_object() else {
         return Vec::new();
@@ -290,7 +267,7 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
             }
             match value {
                 Value::Bool(false) => {
-                    let mut off = Entry::of(label, READ, Map::new(), Origin::Added);
+                    let mut off = Entry::of(label, Map::new(), Origin::Added);
                     off.enabled = false;
                     Ok(off)
                 }
@@ -299,21 +276,16 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
                     let gval = match guatiao_serde::from_serde(Value::Object(table.clone())) {
                         Ok(value) => value,
                         Err(_) => {
-                            return Err(problem("provider is the id of a source provider"));
+                            return Err(problem("generator is the id of a catalog generator"));
                         }
                     };
                     let header = match CatalogEntryHeader::from_value(&gval) {
                         Ok(header) => header,
                         Err(_) => {
                             return Err(problem(
-                                "provider and generator are the ids of a source provider and of a catalog generator",
+                                "generator is the id of a catalog generator",
                             ));
                         }
-                    };
-                    let provider = match header.provider {
-                        None => READ.to_owned(),
-                        Some(id) if !id.is_empty() => id,
-                        Some(_) => return Err(problem("provider is the id of a source provider")),
                     };
                     let generator = match header.generator {
                         None => None,
@@ -324,11 +296,6 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
                             ));
                         }
                     };
-                    if generator.is_some() && provider != READ {
-                        return Err(problem(
-                            "an entry names a generator or a provider, not both",
-                        ));
-                    }
                     match table.get("source") {
                         None | Some(Value::Null) => {}
                         Some(Value::String(source)) if canoa::content::holds_password(source) => {
@@ -341,10 +308,10 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
                     }
                     let fields = table
                         .iter()
-                        .filter(|(key, _)| *key != "provider" && !HOST_KEYS.contains(&key.as_str()))
+                        .filter(|(key, _)| !HOST_KEYS.contains(&key.as_str()))
                         .map(|(key, field)| (key.clone(), field.clone()))
                         .collect();
-                    let mut entry = Entry::of(label, &provider, fields, Origin::Added);
+                    let mut entry = Entry::of(label, fields, Origin::Added);
                     entry.generator = generator;
                     entry.pin = match table.get("pin") {
                         None | Some(Value::Null) => None,
@@ -393,15 +360,15 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
                     Ok(entry)
                 }
                 _ => Err(problem(
-                    "It is a source, or a table naming a provider and its fields, or false",
+                    "It is a source, or a table naming a generator and its fields, or false",
                 )),
             }
         })
         .collect()
 }
 
-/// Whether `wanted`, a `[store]` table to write, names a catalog of a provider other than `read` that `current`, the `[store]`
-/// table now, does not hold the same.
+/// Whether `wanted`, a `[store]` table to write, names a catalog made by a generator that `current`, the `[store]` table now, does
+/// not hold the same.
 pub(crate) fn names_new_source(current: &Value, wanted: &Value) -> bool {
     let Some(kinds) = wanted.as_object() else {
         return false;
@@ -412,12 +379,8 @@ pub(crate) fn names_new_source(current: &Value, wanted: &Value) -> bool {
             .is_some_and(|catalogs| {
                 catalogs.iter().any(|(label, entry)| {
                     let other = entry
-                        .get("provider")
-                        .and_then(Value::as_str)
-                        .is_some_and(|provider| provider != READ)
-                        || entry
-                            .get("generator")
-                            .is_some_and(|generator| !generator.is_null());
+                        .get("generator")
+                        .is_some_and(|generator| !generator.is_null());
                     other && table_of(current, kind).get(label) != Some(entry)
                 })
             })
@@ -604,7 +567,7 @@ pub(crate) fn find(kind: &TypeCatalogs, table: &Value, label: &str) -> Result<En
     Err(format!("{} has no catalog {label:?}", kind.title))
 }
 
-/// What the Store says of one catalog's entry: its provider and fields as canoa.cfg has them, where it comes from, whether it is on,
+/// What the Store says of one catalog's entry: its generator and fields as canoa.cfg has them, where it comes from, whether it is on,
 /// and the keys the host keeps for it.
 pub(crate) fn row_of(kind: &TypeCatalogs, merged: &Merged) -> Value {
     let entry = match &merged.parsed {
@@ -615,7 +578,6 @@ pub(crate) fn row_of(kind: &TypeCatalogs, merged: &Merged) -> Value {
     };
     let mut row = json!({
         "label": entry.label,
-        "provider": entry.provider,
         "generator": entry.generator,
         "fields": entry.fields,
         "default": entry.origin == Origin::Default,
@@ -647,7 +609,7 @@ pub(crate) fn row_of(kind: &TypeCatalogs, merged: &Merged) -> Value {
     row
 }
 
-/// One type's rows for the Store: the fixed catalog, then the defaults and canoa.cfg's own, each with the provider and fields as
+/// One type's rows for the Store: the fixed catalog, then the defaults and canoa.cfg's own, each with the generator and fields as
 /// canoa.cfg has them. A default turned off with `false` is listed, off; a row that is no catalog says why.
 pub(crate) fn rows_of(kind: &TypeCatalogs, table: &Value) -> Vec<Value> {
     merge(kind, table)

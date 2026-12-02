@@ -1,8 +1,8 @@
-//! `store/catalog`: the entries of one catalog of the Skills or MCP servers type, read by the `catalog_source` provider canoa.cfg
-//! names for it. The place a catalog is read from is always canoa.cfg's, never the caller's: a key names a label.
+//! `store/catalog`: the entries of one catalog of the Skills or MCP servers type, read from the source (and by the
+//! generator) canoa.cfg names for it. The place a catalog is read from is always canoa.cfg's, never the caller's: a key names a label.
 //!
-//! `read` is the type's own reader (a place git fetches and scans for `SKILL.md`; a registry's address or a git file of its list
-//! shape); any other provider, a program or an extension's, answers with text in the form the type documents, and the host
+//! A source with no generator is read by the type's own reader (a place git fetches and scans for `SKILL.md`; a registry's address or
+//! a git file of its list shape); a generator, a program or an extension's, answers with text in the form the type documents, and the host
 //! reads that as data.
 
 use serde_json::{Value, json};
@@ -18,12 +18,12 @@ type Failure = (i32, String);
 type Outcome = Result<Value, Failure>;
 
 impl Control {
-    /// `store/catalog` `{"type": "skills" | "mcps", "label", "search"?, "cursor"?}` -> for Skills `{"type", "label", "provider",
+    /// `store/catalog` `{"type": "skills" | "mcps", "label", "search"?, "cursor"?}` -> for Skills `{"type", "label", "generator",
     /// "commit"?, "skills": [{"name", "description", "source", "path", "ref"?, "problem"?}], "skipped", "truncated"}`, where `source`,
     /// `ref` and `path` say where the skill is and `commit` is the one a scan of the source read; for MCP servers `{"type",
-    /// "label", "provider", "servers": [{"server", "_meta"?}], "metadata": {"nextCursor"}}`, the registry's list shape, narrowed
-    /// to `search`. Overlays and extensions are read through `store/index`. A catalog that is not `read` runs its provider each
-    /// time; a failure is the provider's reason. Needs `overlay.write`, as `skill/scan` and `registry/fetch` do.
+    /// "label", "generator", "servers": [{"server", "_meta"?}], "metadata": {"nextCursor"}}`, the registry's list shape, narrowed
+    /// to `search`. Overlays and extensions are read through `store/index`. A catalog a generator makes runs it each
+    /// time; a failure is the generator's reason. Needs `overlay.write`, as `skill/scan` and `registry/fetch` do.
     pub(super) fn store_catalog(&self, caller: &Caller, params: &Value) -> Outcome {
         let id = text_param(params, "type")?.ok_or_else(|| bad("type is needed"))?;
         let label = text_param(params, "label")?.ok_or_else(|| bad("label is needed"))?;
@@ -49,12 +49,8 @@ impl Control {
                 .catalog_run()
                 .read(&scope, &entry, refresh)
                 .map_err(|why| (REFUSED, why))?;
-            return crate::store::catalog_view::view(&scope, &entry, &reading).map_err(|why| {
-                (
-                    REFUSED,
-                    format!("{} gave no catalog: {why}", entry.provider),
-                )
-            });
+            return crate::store::catalog_view::view(&scope, &entry, &reading)
+                .map_err(|why| (REFUSED, format!("{} gave no catalog: {why}", entry.maker())));
         }
         let kind: TypeCatalogs = match id {
             "skills" | "mcps" => built_in_types()
@@ -100,7 +96,6 @@ impl Control {
             };
             answer["type"] = json!(id);
             answer["label"] = json!(entry.label);
-            answer["provider"] = json!(entry.provider);
             answer["generator"] = json!(entry.generator);
             Ok(answer)
         })
@@ -161,7 +156,7 @@ impl Control {
             .ok_or_else(|| bad("a registry is written in the source field"))?;
         // The address is canoa.cfg's, so any key may ask for it: it is the person's own choice of registry.
         let person = entry.origin != catalogs::Origin::Default;
-        let sources = self.catalog_sources();
+        let sources = self.content_sources();
         let content = sources.content();
         let lower = source.to_ascii_lowercase();
         let address = if !(lower.starts_with("https://") || lower.starts_with("http://")) {
@@ -229,7 +224,7 @@ impl Control {
             .map_err(|why| (REFUSED, format!("The registry gave no list: {why}")))
     }
 
-    /// A catalog a provider other than `read` answers: a program the person named, or an extension's source.
+    /// A catalog a generator makes: a program the person named, or an extension's generator.
     fn read_provided(
         &self,
         kind: &TypeCatalogs,
@@ -237,7 +232,7 @@ impl Control {
         search: &str,
     ) -> Result<Value, Failure> {
         let text = self
-            .catalog_sources()
+            .content_sources()
             .make(kind.id.as_str(), entry)
             .map_err(|why| (REFUSED, why))?;
         if kind.id == "skills" {

@@ -1019,8 +1019,8 @@ impl Control {
             .unwrap_or(Value::Null)
     }
 
-    /// A key that does not hold `hosting` may not write a `[store]` that names a catalog source other than `read` it did not find
-    /// there: `command` runs a program as the person and an extension's source is code the host loaded, so choosing one is the
+    /// A key that does not hold `hosting` may not write a `[store]` that names a catalog generator it did not find
+    /// there: `command` runs a program as the person and an extension's generator is code the host loaded, so choosing one is the
     /// same trust as naming a library.
     fn guard_sources(&self, caller: &Caller, params: &Value) -> Result<(), (i32, String)> {
         if caller.may(Grant::Hosting)
@@ -1032,14 +1032,15 @@ impl Control {
         if crate::store::catalogs::names_new_source(&self.store_section(), wanted) {
             return Err((
                 DENIED,
-                "a catalog that runs a program or reads through an extension's source takes the hosting grant".to_owned(),
+                "a catalog made by a generator, which may run a program, takes the hosting grant"
+                    .to_owned(),
             ));
         }
         Ok(())
     }
 
-    /// The catalog sources this host offers: the built-in ones, and those of the extensions it loaded.
-    pub(crate) fn catalog_sources(&self) -> crate::store::sources::Sources {
+    /// The content sources and generators this host offers: the built-in ones, and those of the extensions it loaded.
+    pub(crate) fn content_sources(&self) -> crate::store::sources::Sources {
         self.stores().map_or_else(
             |_| crate::store::sources::Sources::built_in(),
             Stores::sources,
@@ -1049,7 +1050,7 @@ impl Control {
     /// The registry a tree of files is read through: the schemes the host's extensions register as well as the built-in ones, with
     /// the `git+` schemes fetching as the overlay store does.
     pub(crate) fn tree_content(&self) -> crate::content::Content {
-        self.catalog_sources()
+        self.content_sources()
             .content()
             .clone()
             .git_through(&self.overlays)

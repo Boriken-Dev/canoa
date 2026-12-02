@@ -172,12 +172,12 @@ fn a_program_generates_a_skills_catalog_and_a_failing_one_says_why() {
     let (folder, cwd) = folder_of(&rig);
     std::fs::write(folder.join("skills.json"), LISTING).expect("listing");
     let control = rig.control(&format!(
-        "[store.skills.catalogs.made]\nprovider = \"command\"\ncommand = {}\ncwd = \"{cwd}\"\n",
+        "[store.skills.catalogs.made]\ngenerator = \"command\"\ncommand = {}\ncwd = \"{cwd}\"\n",
         show("skills.json")
     ));
     let answer = rig.catalog(&control, "skills", "made", json!({}));
     assert_eq!(names(&answer, "skills"), ["pdf", "lint"], "{answer}");
-    assert_eq!(answer["result"]["provider"], "command");
+    assert_eq!(answer["result"]["generator"], "command");
     assert_eq!(answer["result"]["label"], "made");
     assert_eq!(answer["result"]["type"], "skills");
     assert_eq!(answer["result"]["commit"], Value::Null);
@@ -218,7 +218,7 @@ fn a_program_generates_an_mcp_registry_list_which_a_search_narrows() {
     let (folder, cwd) = folder_of(&rig);
     std::fs::write(folder.join("servers.json"), PAGE).expect("page");
     let control = rig.control(&format!(
-        "[store.mcps.catalogs.corp]\nprovider = \"command\"\ncommand = {}\ncwd = \"{cwd}\"\n",
+        "[store.mcps.catalogs.corp]\ngenerator = \"command\"\ncommand = {}\ncwd = \"{cwd}\"\n",
         show("servers.json")
     ));
     let all = rig.catalog(&control, "mcps", "corp", json!({}));
@@ -238,17 +238,17 @@ fn a_program_generates_an_mcp_registry_list_which_a_search_narrows() {
 }
 
 #[test]
-fn an_extensions_source_serves_the_types_its_description_lists_and_no_other() {
+fn an_extensions_generator_serves_the_types_its_description_lists_and_no_other() {
     let rig = Rig::new("read-extension");
     let control = rig.control(
-        "[store.skills.catalogs.theirs]\nprovider = \"lister\"\n\n\
-         [store.mcps.catalogs.theirs]\nprovider = \"lister\"\n\n\
-         [store.mcps.catalogs.skillsonly]\nprovider = \"standin\"\nteam = \"a\"\n",
+        "[store.skills.catalogs.theirs]\ngenerator = \"lister\"\n\n\
+         [store.mcps.catalogs.theirs]\ngenerator = \"lister\"\n\n\
+         [store.mcps.catalogs.skillsonly]\ngenerator = \"standin\"\nteam = \"a\"\n",
     );
     standin_down("theirs", false);
     let skills = rig.catalog(&control, "skills", "theirs", json!({}));
     assert_eq!(names(&skills, "skills"), ["from-extension"], "{skills}");
-    assert_eq!(skills["result"]["provider"], "lister");
+    assert_eq!(skills["result"]["generator"], "lister");
     let servers = rig.catalog(&control, "mcps", "theirs", json!({}));
     assert_eq!(names(&servers, "servers"), ["io.example/ext"], "{servers}");
 
@@ -303,7 +303,7 @@ fn the_read_source_scans_a_repository_for_its_skills() {
     let all = rig.catalog(&control, "skills", "mine", json!({}));
     assert_eq!(names(&all, "skills"), ["docx", "pdf"], "{all}");
     assert_eq!(all["result"]["commit"].as_str().map(str::len), Some(40));
-    assert_eq!(all["result"]["provider"], "read");
+    assert_eq!(all["result"]["generator"], Value::Null);
     assert_eq!(all["result"]["skills"][0]["source"], url);
     assert_eq!(all["result"]["skills"][0]["path"], "skills/docx");
 }

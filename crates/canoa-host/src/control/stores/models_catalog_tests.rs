@@ -122,7 +122,10 @@ impl StoreExtension for Extension {
         kind.catalogs = Some(
             CatalogWords::new("source", "sources", "models")
                 .in_format("canoa.models/1")
-                .registering([DefaultCatalog::new("acme", "read").pinned("r1", snapshot())]),
+                .registering([
+                    DefaultCatalog::new("acme", "https://feed.example/acme.json")
+                        .pinned("r1", snapshot()),
+                ]),
         );
         Ok(ExtensionInfo::new("Stand", "Acme", vec![kind]))
     }
@@ -421,7 +424,7 @@ fn a_file_outside_the_places_the_type_downloads_from_is_refused_until_an_entry_n
         ]})
         .to_string(),
     );
-    host.catalogs(&json!({"mirror": {"provider": "read", "source": mirrored.clone()}}));
+    host.catalogs(&json!({"mirror": {"source": mirrored.clone()}}));
     let refused = host
         .act("mirrored", "fetch_files")
         .expect_err("not one of the type's places");
@@ -431,10 +434,8 @@ fn a_file_outside_the_places_the_type_downloads_from_is_refused_until_an_entry_n
     );
     assert!(!host.root.join("shelf/stand/models/m.bin").exists());
 
-    host.catalogs(
-        &json!({"mirror": {"provider": "read", "source": mirrored.clone(),
-        "endpoints": ["https://mirror.example/models/"]}}),
-    );
+    host.catalogs(&json!({"mirror": {"source": mirrored.clone(),
+        "endpoints": ["https://mirror.example/models/"]}}));
     assert_eq!(
         host.list()["sources"][1]["endpoints"],
         json!(["https://mirror.example/models/"])

@@ -707,7 +707,7 @@ impl Say {
     }
 
     /// What `provider` has now, `{voices, models}`, from what was listed lately when the table is the same. A provider that declares
-    /// `endpoints` reads documents through the host's fetch, and its answer is kept as long as a catalog read through a source is
+    /// `endpoints` reads documents through the host's content registry, and its answer is kept as long as a catalog read through a source is
     /// (`[host.content] ttl`); the others are asked again after a short while.
     fn voices_of(
         &self,
@@ -719,14 +719,14 @@ impl Say {
     ) -> Result<Value, String> {
         let key = format!("{name}\u{0}{}", language.unwrap_or(""));
         let (fetch, kept_for) = match stores {
-            Some(stores) => stores.fetch_of(endpoints.to_vec()),
+            Some(stores) => stores.content_host_of(endpoints),
             None => {
                 let mut sources = crate::store::sources::Sources::default();
                 if let Some(registry) = carried() {
                     let _ = sources.add(None, registry);
                 }
                 (
-                    sources.fetch_of(endpoints.to_vec()),
+                    sources.host_of(endpoints),
                     crate::store::catalog_run::DEFAULT_SOURCE_TTL,
                 )
             }

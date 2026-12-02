@@ -296,7 +296,7 @@ fn a_refresh_asked_as_soon_as_another_ended_asks_the_source_again() {
     let overlays = Arc::new(Overlays::new(None, OverlayLimits::default()));
     let index = Arc::new(StoreIndex::new(None, Duration::from_secs(3600), 1 << 20));
     index.use_sources(with_standin());
-    let rows = parse_sources(&json!({"again": {"provider": "everywhere"}}));
+    let rows = parse_sources(&json!({"again": {"generator": "everywhere"}}));
     for round in 0..400 {
         standin_down("again", false);
         let worked = index.catalogs(&overlays, &rows, true).pop().expect("one");

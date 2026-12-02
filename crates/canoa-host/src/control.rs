@@ -1116,7 +1116,7 @@ impl Control {
                 let _ = self.store_catalog(&Caller::Owner, &request);
             }
         }
-        self.index.use_sources(self.catalog_sources());
+        self.index.use_sources(self.content_sources());
         self.index.keep_fresh(
             &self.overlays,
             &crate::store::index::catalog_rows(crate::store::catalogs::table_of(

@@ -330,7 +330,7 @@ pub(crate) fn listed_bases(store: &Value) -> Vec<String> {
     crate::store::catalogs::rows_of(&mcps, crate::store::catalogs::table_of(store, "mcps"))
         .into_iter()
         .filter(|row| row["enabled"] != false)
-        .filter(|row| row["provider"].as_str() == Some(crate::store::catalogs::READ))
+        .filter(|row| row["generator"].is_null())
         .filter_map(|row| row["source"].as_str().map(str::to_owned))
         .filter(|address| address.starts_with("https://") || address.starts_with("http://"))
         .collect()

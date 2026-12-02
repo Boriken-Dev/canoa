@@ -50,7 +50,7 @@ impl Control {
         if catalogs {
             let store = self.store_section();
             let rows = catalog_rows(crate::store::catalogs::table_of(&store, "overlays"));
-            self.index.use_sources(self.catalog_sources());
+            self.index.use_sources(self.content_sources());
             for (row, answer) in
                 rows.iter().zip(
                     self.index

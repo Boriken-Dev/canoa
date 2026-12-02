@@ -52,8 +52,10 @@ impl Recipe for Feed {
         info.catalogs = Some(
             CatalogWords::new("source", "sources", "releases")
                 .in_format("canoa.releases/1")
-                .registering([DefaultCatalog::new("acme", "read")
-                    .pinned("2.0.0", releases(&["2.0.0", "1.0.0"], "2.0.0"))]),
+                .registering([
+                    DefaultCatalog::new("acme", "https://feed.example/acme.json")
+                        .pinned("2.0.0", releases(&["2.0.0", "1.0.0"], "2.0.0")),
+                ]),
         );
         info
     }

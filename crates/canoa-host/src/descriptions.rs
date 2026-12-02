@@ -32,7 +32,6 @@ use canoa::speech::output::{SpeechOutputVtable, SpeechUtteranceVtable};
 use canoa::speech::{SpeechProviderVtable, SpeechSessionVtable};
 use canoa::store::extension::StoreExtensionVtable;
 use canoa::store::models::ModelStoreVtable;
-use canoa::store::source::{CatalogSourceProviderVtable, SourceFetchVtable};
 use canoa::store::{InstallPrompterVtable, InstallToolsVtable, ProgramStoreVtable};
 use canoa::telemetry::TelemetryExporterVtable;
 use canoa::usage_reader::{ProcessMembersVtable, UsageReaderVtable, UsageReadingVtable};
@@ -53,8 +52,6 @@ pub(crate) fn document() -> String {
         ModelStoreVtable::description(),
         SecretProviderVtable::description(),
         ProfileItemVtable::description(),
-        CatalogSourceProviderVtable::description(),
-        SourceFetchVtable::description(),
         ContentSourceProviderVtable::description(),
         ContentHostVtable::description(),
         CatalogGeneratorProviderVtable::description(),
@@ -152,7 +149,6 @@ mod tests {
             "store_extension",
             "secret_provider",
             "profile_item",
-            "catalog_source",
             "content_source",
             "content_host",
             "catalog_generator",

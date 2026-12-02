@@ -90,7 +90,7 @@ impl Control {
     pub(super) fn content_stat(&self, params: &Value) -> Outcome {
         let uri = uri_of(params)?;
         let stat = self
-            .catalog_sources()
+            .content_sources()
             .content()
             .stat(uri, true)
             .map_err(|why| refused(&why))?;
@@ -108,7 +108,7 @@ impl Control {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let listing = self
-            .catalog_sources()
+            .content_sources()
             .content()
             .list_page(uri, true, max, cursor)
             .map_err(|why| refused(&why))?;
@@ -132,7 +132,7 @@ impl Control {
             .get("refresh")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let sources = self.catalog_sources();
+        let sources = self.content_sources();
         let content = sources.content();
         let read = content
             .read_cached(uri, true, content.most_bytes(), refresh)
@@ -156,7 +156,7 @@ impl Control {
     pub(super) fn content_resolve(&self, params: &Value) -> Outcome {
         let uri = uri_of(params)?;
         let resolved = self
-            .catalog_sources()
+            .content_sources()
             .content()
             .resolve(uri, true)
             .map_err(|why| refused(&why))?;
@@ -170,7 +170,7 @@ impl Control {
     /// `content/cache` `{"clear"?}` -> `{"entries", "bytes", "max_bytes", "cleared"?}`: what the content cache keeps; `clear: true`
     /// forgets it all first. Needs `hosting`.
     pub(super) fn content_cache(&self, params: &Value) -> Outcome {
-        let sources = self.catalog_sources();
+        let sources = self.content_sources();
         let content = sources.content();
         let cleared = params
             .get("clear")

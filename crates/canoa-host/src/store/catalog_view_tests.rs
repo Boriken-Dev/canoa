@@ -49,14 +49,14 @@ fn models() -> String {
 
 #[test]
 fn every_item_says_the_catalog_it_came_from_and_which_algorithm_checks_its_files() {
-    let mine = entry(json!({"mine": {"provider": "hub"}}));
+    let mine = entry(json!({"mine": {"generator": "hub"}}));
     let shown = view(&kind("canoa.models/1"), &mine, &reading(models())).expect("a view");
     assert_eq!(shown["revision"], "r1");
     let items = shown["items"].as_array().expect("items");
     assert_eq!(items.len(), 3);
     for item in items {
         assert_eq!(item["catalog"]["label"], "mine");
-        assert_eq!(item["catalog"]["provider"], "hub");
+        assert_eq!(item["catalog"]["generator"], "hub");
         assert_eq!(item["catalog"]["origin"], "added");
         assert_eq!(item["catalog"]["revision"], "r1");
     }
@@ -74,7 +74,7 @@ fn every_item_says_the_catalog_it_came_from_and_which_algorithm_checks_its_files
 
 #[test]
 fn a_pinned_catalog_says_so() {
-    let mut mine = entry(json!({"mine": {"provider": "hub"}}));
+    let mut mine = entry(json!({"mine": {"generator": "hub"}}));
     mine.pin = Some("abc".to_owned());
     let shown = view(&kind("canoa.models/1"), &mine, &reading(models())).expect("a view");
     assert_eq!(shown["catalog"]["trust"], "pinned");
@@ -89,7 +89,7 @@ fn a_releases_catalog_lists_each_version_with_its_platforms_and_how_each_is_chec
             {"uri": "https://x.example/p", "path": "p"}]}}},
     ], "signed": {"by": "5A3F", "over": "manifest.json"}})
     .to_string();
-    let mut mirror = entry(json!({"internal": {"provider": "rel"}}));
+    let mut mirror = entry(json!({"internal": {"generator": "rel"}}));
     mirror.origin = Origin::Replaced;
     let shown = view(&kind("canoa.releases/1"), &mirror, &reading(text)).expect("a view");
     assert_eq!(shown["channels"], json!({"stable": "1.0.1"}));
@@ -113,7 +113,7 @@ fn a_releases_catalog_lists_each_version_with_its_platforms_and_how_each_is_chec
 
 #[test]
 fn a_text_of_the_wrong_format_or_a_scope_with_none_is_no_view() {
-    let mine = entry(json!({"mine": {"provider": "hub"}}));
+    let mine = entry(json!({"mine": {"generator": "hub"}}));
     assert!(view(&kind("canoa.releases/1"), &mine, &reading(models())).is_err());
     let mut plain = kind("canoa.models/1");
     plain.format = None;

@@ -1,6 +1,6 @@
 //! Providers written with the Canoa SDK in Python and in JavaScript, loaded by the host from the examples under `examples/providers`
 //! through Guatiao's sources: an `agent_vendor` the host lists as an agent, a `store_extension` that adds a Store type, one
-//! library that serves a `profile_item`, a `settings_section`, a `panel_tab` and `catalog_source`s the host lists and reads, and a
+//! library that serves a `profile_item`, a `settings_section`, a `panel_tab` and `catalog_generator`s the host lists and reads, and a
 //! `usage_reader` the host reads an agent's quota through. Each
 //! language builds its source from Cargo's checkout of Guatiao at the workspace's revision: Python against the interpreter
 //! `CANOA_TEST_PYTHON` names (a Python 3.9 or later with its shared library), JavaScript with a C compiler for QuickJS
@@ -162,9 +162,8 @@ mod with_source {
             "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
              [host.extensions.examples]\nsource = {}\nprovider = {}\n\
              [host.extensions.examples.source_settings]\n{settings}\n\
-             [store.skills.catalogs.mine]\nprovider = \"team\"\nteam = \"core\"\n\n\
-             [store.skills.catalogs.echoed]\nprovider = \"echo_command\"\ncommand = {echo}\n\n\
-             [store.skills.catalogs.filed]\nprovider = \"echo_read\"\nsource = {shown}\n\n\
+             [store.skills.catalogs.mine]\ngenerator = \"team\"\nteam = \"core\"\n\n\
+             [store.skills.catalogs.echoed]\ngenerator = \"command\"\ncommand = {echo}\n\n\
              [store.skills.catalogs.generated]\ngenerator = \"team_listing\"\nsource = \"team://core\"\n",
             quoted(&agent.to_string_lossy()),
             quoted(&source.to_string_lossy()),
@@ -272,8 +271,8 @@ mod with_source {
             .collect()
     }
 
-    /// What the host does when a Python provider reaches through it: a catalog source whose entry names a program, a folder and an
-    /// address, and whose read runs the program, writes and lists a file in the folder, GETs the address and asks for an
+    /// What the host does when a Python provider reaches through it: a catalog generator whose entry names a program, a folder and an
+    /// address, and whose generate runs the program, writes and lists a file in the folder, GETs the address and asks for an
     /// environment that does not exist, whose error says `unknown`.
     pub fn check_reach(
         source: &Path,
@@ -294,7 +293,7 @@ mod with_source {
                 "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
                  [host.extensions.examples]\nsource = {}\nprovider = {}\n\
                  [host.extensions.examples.source_settings]\n{settings}\n\
-                 [store.skills.catalogs.probe]\nprovider = {}\nprogram = {}\nfolder = {}\nurl = {}\n",
+                 [store.skills.catalogs.probe]\ngenerator = {}\nprogram = {}\nfolder = {}\nurl = {}\n",
                 quoted(&agent.to_string_lossy()),
                 quoted(&source.to_string_lossy()),
                 quoted(provider),
@@ -496,8 +495,8 @@ mod with_source {
             "the path is not given to a viewer: {drawn}"
         );
         let _ = std::fs::remove_dir_all(&folder);
-        // The sources the library offers answer a Skills catalog: its own, then the SDK's command and read sources, which run a
-        // program and read a file through the spawner the host hands them.
+        // The generators the library offers answer a Skills catalog: its own, then the host's command generator, which runs a
+        // program through the spawner the host hands it.
         let skills = |id: u64, label: &str| {
             let (listed, _) = ask(
                 &link,
@@ -509,14 +508,11 @@ mod with_source {
             listed
         };
         let mine = skills(7, "mine");
-        assert_eq!(mine["provider"], "team", "{mine}");
+        assert_eq!(mine["generator"], "team", "{mine}");
         assert_eq!(mine["skills"][0]["name"], "from-core", "{mine}");
         let echoed = skills(8, "echoed");
-        assert_eq!(echoed["provider"], "echo_command", "{echoed}");
+        assert_eq!(echoed["generator"], "command", "{echoed}");
         assert_eq!(echoed["skills"][0]["name"], "from-file", "{echoed}");
-        let filed = skills(9, "filed");
-        assert_eq!(filed["provider"], "echo_read", "{filed}");
-        assert_eq!(filed["skills"][0]["name"], "from-file", "{filed}");
         // The scheme and the generator the library adds: the generator reads `team://core/skills.json` through the host, which asks the
         // scheme's provider for it.
         let generated = skills(10, "generated");

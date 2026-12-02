@@ -157,31 +157,31 @@ fn a_catalog_written_under_one_type_is_not_listed_under_another() {
 }
 
 #[test]
-fn a_source_is_offered_in_the_forms_of_the_types_it_serves_with_the_fields_it_describes() {
-    let rig = Rig::new("catalog-types-sources");
+fn a_generator_is_offered_in_the_forms_of_the_types_it_serves_with_the_fields_it_describes() {
+    let rig = Rig::new("catalog-types-generators");
     let control = rig.control("", true);
     let answer = ask(&control, &Caller::Owner, "store/catalogs", json!({}));
-    let sources = |kind: &str| -> Vec<String> {
+    let generators = |kind: &str| -> Vec<String> {
         answer["result"]["types"]
             .as_array()
             .expect("types")
             .iter()
             .find(|each| each["type"] == kind)
-            .expect("type")["sources"]
+            .expect("type")["generators"]
             .as_array()
-            .expect("sources")
+            .expect("generators")
             .iter()
             .map(|each| each["id"].as_str().expect("id").to_owned())
             .collect()
     };
     assert_eq!(
-        sources("skills"),
-        ["read", "command", "everywhere", "lister", "standin"],
+        generators("skills"),
+        ["command", "everywhere", "lister", "standin"],
         "{answer}"
     );
-    assert_eq!(sources("overlays"), ["read", "command", "everywhere"]);
-    assert_eq!(sources("mcps"), ["read", "command", "everywhere", "lister"]);
-    assert_eq!(sources("extensions"), ["read", "command", "everywhere"]);
+    assert_eq!(generators("overlays"), ["command", "everywhere"]);
+    assert_eq!(generators("mcps"), ["command", "everywhere", "lister"]);
+    assert_eq!(generators("extensions"), ["command", "everywhere"]);
 
     let skills = answer["result"]["types"]
         .as_array()
@@ -189,7 +189,7 @@ fn a_source_is_offered_in_the_forms_of_the_types_it_serves_with_the_fields_it_de
         .iter()
         .find(|each| each["type"] == "skills")
         .expect("skills");
-    let standin = &skills["sources"][4];
+    let standin = &skills["generators"][3];
     assert_eq!(standin["extension"], "standin_ext");
     let schema = &standin["schema"];
     assert_eq!(schema["required"], json!(["team"]));
@@ -205,11 +205,11 @@ fn a_source_is_offered_in_the_forms_of_the_types_it_serves_with_the_fields_it_de
     );
     assert!(
         standin["form"].is_object(),
-        "the form the source declares: {standin}"
+        "the form the generator declares: {standin}"
     );
     assert!(
-        skills["sources"][0]["schema"].is_object(),
-        "read asks for its source"
+        skills["generators"][0]["schema"].is_object(),
+        "command asks for its program"
     );
 }
 
@@ -239,7 +239,7 @@ fn a_program_generates_a_catalog_the_type_lists_and_a_failing_one_keeps_the_last
     let cwd = folder.to_string_lossy().replace('\\', "/");
     let control = rig.control(
         &format!(
-            "[store.overlays.catalogs]\nboriken = false\n\n[store.overlays.catalogs.made]\nprovider = \"command\"\ncommand = {SHOW}\ncwd = \"{cwd}\"\n"
+            "[store.overlays.catalogs]\nboriken = false\n\n[store.overlays.catalogs.made]\ngenerator = \"command\"\ncommand = {SHOW}\ncwd = \"{cwd}\"\n"
         ),
         false,
     );
@@ -248,7 +248,7 @@ fn a_program_generates_a_catalog_the_type_lists_and_a_failing_one_keeps_the_last
     assert_eq!(made_names(&first), ["alpha"], "{first}");
     let source = &first["result"]["sources"][0];
     assert_eq!(source["label"], "made");
-    assert_eq!(source["provider"], "command");
+    assert_eq!(source["generator"], "command");
     assert_eq!(source["type"], "overlays");
     assert_eq!(source["name"], "Made by a script");
     assert!(source.get("problem").is_none(), "{source}");
@@ -275,17 +275,17 @@ fn a_program_generates_a_catalog_the_type_lists_and_a_failing_one_keeps_the_last
 }
 
 #[test]
-fn an_extensions_source_generates_a_catalog_the_same_way_and_keeps_the_last_good_on_failure() {
-    let rig = Rig::new("catalog-extension-source");
+fn an_extensions_generator_makes_a_catalog_the_same_way_and_keeps_the_last_good_on_failure() {
+    let rig = Rig::new("catalog-extension-generator");
     let control = rig.control(
-        "[store.overlays.catalogs]\nboriken = false\n\n[store.overlays.catalogs.ours]\nprovider = \"everywhere\"\n",
+        "[store.overlays.catalogs]\nboriken = false\n\n[store.overlays.catalogs.ours]\ngenerator = \"everywhere\"\n",
         true,
     );
     standin_down("ours", false);
     let refresh = json!({"refresh": true});
     let first = ask(&control, &Caller::Owner, "store/index", refresh.clone());
     assert_eq!(made_names(&first), ["made"], "{first}");
-    assert_eq!(first["result"]["sources"][0]["provider"], "everywhere");
+    assert_eq!(first["result"]["sources"][0]["generator"], "everywhere");
     assert_eq!(first["result"]["sources"][0]["name"], "From ours");
 
     standin_down("ours", true);
@@ -301,10 +301,10 @@ fn an_extensions_source_generates_a_catalog_the_same_way_and_keeps_the_last_good
 }
 
 #[test]
-fn a_catalog_naming_a_provider_this_host_does_not_offer_says_so_and_lists_nothing() {
-    let rig = Rig::new("catalog-no-provider");
+fn a_catalog_naming_a_generator_this_host_does_not_offer_says_so_and_lists_nothing() {
+    let rig = Rig::new("catalog-no-generator");
     let control = rig.control(
-        "[store.overlays.catalogs]\nboriken = false\n\n[store.overlays.catalogs.lost]\nprovider = \"nobody\"\n",
+        "[store.overlays.catalogs]\nboriken = false\n\n[store.overlays.catalogs.lost]\ngenerator = \"nobody\"\n",
         false,
     );
     let listed = ask(
@@ -317,7 +317,7 @@ fn a_catalog_naming_a_provider_this_host_does_not_offer_says_so_and_lists_nothin
     assert!(
         listed["result"]["sources"][0]["problem"]
             .as_str()
-            .is_some_and(|why| why.contains("no catalog source")),
+            .is_some_and(|why| why.contains("no catalog generator")),
         "{listed}"
     );
 }
@@ -329,7 +329,7 @@ fn a_key_without_hosting_cannot_name_a_source_that_runs_something_but_may_write_
     let writer = key("sha256:aa", &[Grant::ConfigWrite, Grant::ConfigRead]);
     let program = json!({"section": "store", "value": {"overlays": {"catalogs": {
         "boriken": false,
-        "made": {"provider": "command", "command": ["gen"]},
+        "made": {"generator": "command", "command": ["gen"]},
     }}}});
     for method in ["config/set", "config/check"] {
         let refused = ask(&control, &writer, method, program.clone());

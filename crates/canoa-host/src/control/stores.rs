@@ -320,16 +320,16 @@ impl Stores {
         }
     }
 
-    /// A fetch that reaches `endpoints` and nothing else, through the client and proxy the Store's own reads use, and how long what
+    /// What a provider that reads documents is handed: the content registry, reaching `endpoints` and nothing else, and how long what
     /// it reads is kept (`[host.content] ttl`).
-    pub(crate) fn fetch_of(
+    pub(crate) fn content_host_of(
         &self,
-        endpoints: Vec<String>,
+        endpoints: &[String],
     ) -> (
-        coqui_acp_api::guatiao::library::Object<dyn canoa::store::source::SourceFetch>,
+        coqui_acp_api::guatiao::library::Object<dyn canoa::content::ContentHost>,
         Duration,
     ) {
-        (self.sources.fetch_of(endpoints), self.caches.source_ttl)
+        (self.sources.host_of(endpoints), self.caches.source_ttl)
     }
 
     /// Forgets what the models pages and the catalogs' entries listed, since canoa.cfg's catalogs changed.
@@ -1308,14 +1308,14 @@ mod programs_tests {
     }
 
     #[test]
-    fn every_catalog_a_scope_offers_names_a_source_this_host_has() {
+    fn every_catalog_a_scope_offers_names_a_generator_this_host_has() {
         let (stores, root) = stores("sources");
         let sources = stores.sources();
         let mut checked = 0;
         for scope in stores.catalog_types() {
             for default in &scope.defaults {
-                match &default.generator {
-                    Some(generator) => assert!(
+                if let Some(generator) = &default.generator {
+                    assert!(
                         sources
                             .content()
                             .generators()
@@ -1323,14 +1323,7 @@ mod programs_tests {
                         "the catalog {:?} of {:?} names the generator {generator:?}, which this host does not offer",
                         default.label,
                         scope.id
-                    ),
-                    None => assert!(
-                        sources.info(&default.provider).is_some(),
-                        "the catalog {:?} of {:?} names the source {:?}, which this host does not offer",
-                        default.label,
-                        scope.id,
-                        default.provider
-                    ),
+                    );
                 }
                 checked += 1;
             }

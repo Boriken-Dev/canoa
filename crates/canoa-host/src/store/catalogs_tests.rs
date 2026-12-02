@@ -19,11 +19,11 @@ fn a_registered_generator_default_keeps_both_its_source_and_settings() {
 }
 
 #[test]
-fn a_string_is_read_by_the_read_provider_and_a_table_names_its_provider_and_fields() {
+fn a_string_is_the_document_and_a_table_names_its_generator_and_fields() {
     let table = json!({
         "plain": "git+https://example.org/o.git!/catalog.toml?ref=main",
-        "full": {"provider": "read", "source": "git+https://example.org/p.git!/c.toml?ref=main"},
-        "made": {"provider": "command", "command": ["gen", "--all"], "timeout": 5},
+        "full": {"source": "git+https://example.org/p.git!/c.toml?ref=main"},
+        "made": {"generator": "command", "command": ["gen", "--all"], "timeout": 5},
         "bare": {"source": "git+https://example.org/b.git!/c.toml?ref=main"},
         "off": false,
     });
@@ -38,15 +38,18 @@ fn a_string_is_read_by_the_read_provider_and_a_table_names_its_provider_and_fiel
         ["plain", "full", "made", "bare"],
         "in the file's order, and false lists nothing"
     );
-    assert_eq!(entries[3].provider, READ, "a table naming none is read");
+    assert!(
+        entries[3].is_document(),
+        "a table naming no generator is a document"
+    );
     assert_eq!(
         entries[0].source(),
         Some("git+https://example.org/o.git!/catalog.toml?ref=main")
     );
-    assert_eq!(entries[2].provider, "command");
+    assert_eq!(entries[2].generator.as_deref(), Some("command"));
     assert_eq!(entries[2].fields["command"], json!(["gen", "--all"]));
     assert_eq!(entries[2].fields["timeout"], json!(5));
-    assert!(!entries[2].fields.contains_key("provider"));
+    assert!(!entries[2].fields.contains_key("generator"));
 }
 
 #[test]
@@ -56,7 +59,7 @@ fn what_is_no_catalog_says_why_and_the_others_stay() {
         "Team": "git+https://example.org/t.git!/c.toml?ref=main",
         "team": "git+https://example.org/u.git!/c.toml?ref=main",
         "number": 3,
-        "odd": {"provider": 7},
+        "odd": {"generator": 7},
         "good": "git+https://example.org/g.git!/c.toml?ref=main",
     });
     let parsed = read(&table);
@@ -78,21 +81,21 @@ fn what_is_no_catalog_says_why_and_the_others_stay() {
 #[test]
 fn only_a_source_the_file_does_not_already_hold_counts_as_new() {
     let now = json!({"overlays": {"catalogs": {
-        "made": {"provider": "command", "command": ["gen"]},
+        "made": {"generator": "command", "command": ["gen"]},
         "plain": "git+https://example.org/o.git!/c.toml?ref=main",
     }}});
     // The same table written back, with a plain catalog added: nothing new runs.
     let same = json!({"overlays": {"catalogs": {
-        "made": {"provider": "command", "command": ["gen"]},
+        "made": {"generator": "command", "command": ["gen"]},
         "plain": "git+https://example.org/o.git!/c.toml?ref=main",
-        "more": {"provider": "read", "source": "git+https://example.org/m.git!/c.toml?ref=main"},
+        "more": {"source": "git+https://example.org/m.git!/c.toml?ref=main"},
         "text": "owner/repo",
     }}, "skills": {"catalogs": {"mine": "owner/repo"}}, "contents_ttl_seconds": 5});
     assert!(!names_new_source(&now, &same));
     let changed =
-        json!({"overlays": {"catalogs": {"made": {"provider": "command", "command": ["other"]}}}});
+        json!({"overlays": {"catalogs": {"made": {"generator": "command", "command": ["other"]}}}});
     assert!(names_new_source(&now, &changed));
-    let added = json!({"skills": {"catalogs": {"mine": {"provider": "everywhere"}}}});
+    let added = json!({"skills": {"catalogs": {"mine": {"generator": "everywhere"}}}});
     assert!(names_new_source(&now, &added));
     assert!(!names_new_source(&now, &Value::Null));
 }
@@ -197,10 +200,9 @@ fn scope(defaults: &[(&str, &str)]) -> TypeCatalogs {
         lists: "models".to_owned(),
         defaults: defaults
             .iter()
-            .map(|(label, provider)| Default {
+            .map(|(label, generator)| Default {
                 label: (*label).to_owned(),
-                provider: (*provider).to_owned(),
-                generator: None,
+                generator: Some((*generator).to_owned()),
                 fields: Map::new(),
                 pin: Some("5359861c".to_owned()),
                 snapshot: None,
@@ -236,8 +238,8 @@ fn an_extensions_defaults_come_first_then_an_entry_replaces_by_label_adds_or_tur
         ]
     );
     let table = json!({
-        "mine": {"provider": "whisper_hf", "repo": "me/models"},
-        "Local": {"provider": "read", "source": "D:/models.json"},
+        "mine": {"generator": "whisper_hf", "repo": "me/models"},
+        "Local": {"source": "D:/models.json"},
         "ggerganov": false,
     });
     assert_eq!(
@@ -250,8 +252,8 @@ fn an_extensions_defaults_come_first_then_an_entry_replaces_by_label_adds_or_tur
         "the defaults keep their places, a replacement takes the place of its default, a new label follows"
     );
     let rows = rows_of(&kind, &table);
-    assert_eq!(
-        rows[1]["provider"], "read",
+    assert!(
+        rows[1]["generator"].is_null(),
         "an entry replaces its default whole"
     );
     assert_eq!(rows[1]["fields"], json!({"source": "D:/models.json"}));
@@ -274,20 +276,20 @@ fn a_catalog_that_is_off_or_no_catalog_is_not_found_and_says_why() {
     assert!(find(&kind, &json!({"ggerganov": false}), "other").is_err());
     let found = find(&kind, &Value::Null, "ggerganov").expect("the default");
     assert_eq!(
-        (found.provider.as_str(), found.origin),
-        ("whisper_hf", Origin::Default)
+        (found.generator.as_deref(), found.origin),
+        (Some("whisper_hf"), Origin::Default)
     );
-    let bad = find(&kind, &json!({"ggerganov": {"provider": 7}}), "ggerganov");
+    let bad = find(&kind, &json!({"ggerganov": {"generator": 7}}), "ggerganov");
     assert!(
-        bad.is_err_and(|why| why.contains("provider")),
+        bad.is_err_and(|why| why.contains("generator")),
         "an entry that is no catalog takes its default's place and says why"
     );
 }
 
 #[test]
-fn the_hosts_keys_are_read_apart_from_the_providers_fields() {
+fn the_hosts_keys_are_read_apart_from_the_generators_fields() {
     let table = json!({"mirror": {
-        "provider": "codex_releases", "origin": "https://mirror.example",
+        "generator": "codex_releases", "origin": "https://mirror.example",
         "pin": "sha256:1e0c", "ttl": 90, "keys": ["5A3F"],
     }});
     let entry = read(&table).remove(0).expect("valid");
@@ -312,7 +314,7 @@ fn the_hosts_keys_are_read_apart_from_the_providers_fields() {
         let parsed = read(&json!({"x": bad}));
         assert!(parsed[0].is_err(), "{parsed:?}");
     }
-    let plain = read(&json!({"a": {"provider": "x"}}))
+    let plain = read(&json!({"a": {"generator": "x"}}))
         .remove(0)
         .expect("valid");
     assert_eq!(plain.trust(), None);
@@ -336,12 +338,11 @@ fn the_types_fixed_catalog_cannot_be_replaced_or_turned_off() {
 }
 
 #[test]
-fn a_generator_makes_a_catalog_from_a_source_and_an_entry_never_names_a_provider_too() {
+fn a_generator_makes_a_catalog_from_a_source() {
     let table = json!({
         "made": {"generator": "command", "command": ["gen"], "timeout": 5},
         "mirror": {"generator": "codex_releases", "source": "https://mirror.example/openai/", "pin": "abc"},
         "plain": "D:/models/whisper.json",
-        "both": {"generator": "command", "provider": "command"},
         "odd": {"generator": 7},
         "shout": {"generator": "Bad Name"},
         "secret": {"source": "https://user:hunter2@example.org/x.json"},
@@ -356,7 +357,6 @@ fn a_generator_makes_a_catalog_from_a_source_and_an_entry_never_names_a_provider
     };
     let made = entry("made");
     assert_eq!(made.generator.as_deref(), Some("command"));
-    assert_eq!(made.provider, READ);
     assert!(!made.is_document());
     assert_eq!(made.maker(), "command");
     assert!(!made.fields.contains_key("generator"));
@@ -375,7 +375,6 @@ fn a_generator_makes_a_catalog_from_a_source_and_an_entry_never_names_a_provider
             .map(|(_, why)| why.clone())
             .unwrap_or_else(|| panic!("{label} is no catalog"))
     };
-    assert!(why("both").contains("not both"));
     assert!(why("odd").contains("generator"));
     assert!(why("shout").contains("lower-case"));
     assert!(why("secret").contains("password"));

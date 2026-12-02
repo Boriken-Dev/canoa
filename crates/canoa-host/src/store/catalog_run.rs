@@ -1,10 +1,10 @@
 //! Reading a catalog of a type whose catalogs answer in one of the host's formats (`canoa.models/1`, `canoa.releases/1`): through the
-//! entry's source provider, kept on disk beside `latest.json` so that opening the Store asks nobody and a first run with no network
+//! entry's source and generator, kept on disk beside `latest.json` so that opening the Store asks nobody and a first run with no network
 //! still shows what a pinned default ships.
 //!
 //! An answer comes from, in this order: the file kept for the entry while it is fresh (a pinned entry's never goes stale); the
-//! snapshot a pinned default ships; the provider, whose text is then checked as a document of the format (and against a
-//! `pin = "sha256:..."`) before it is kept. A provider that fails leaves the last kept text in place, with the reason beside it.
+//! snapshot a pinned default ships; the source or its generator, whose text is then checked as a document of the format (and against a
+//! `pin = "sha256:..."`) before it is kept. A source that fails leaves the last kept text in place, with the reason beside it.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -21,7 +21,7 @@ use sha2::{Digest as _, Sha256};
 use super::catalogs::{Entry, Origin, TypeCatalogs};
 use super::sources::Sources;
 
-/// How long a catalog answers without asking its source, unless `[host.store] source_ttl` says otherwise.
+/// How long a catalog answers without asking its source, unless `[host.content] ttl` says otherwise.
 pub const DEFAULT_SOURCE_TTL: Duration = Duration::from_secs(60 * 60);
 
 /// The form of the file kept for a catalog.
@@ -47,7 +47,7 @@ pub(crate) struct Reading {
 pub(crate) struct Run {
     /// `<home>/store`, where `latest.json` is: none keeps nothing on disk.
     pub(crate) dir: Option<PathBuf>,
-    /// `[host.store] source_ttl`.
+    /// `[host.content] ttl`.
     pub(crate) ttl: Duration,
     pub(crate) sources: Sources,
 }

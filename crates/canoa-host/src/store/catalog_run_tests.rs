@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use canoa::store::source::{CatalogSourceProvider, ReadRequest, SourceFetch, SourceInfo};
+use canoa::content::{
+    CatalogGeneratorProvider, ContentHost, GenerateRequest, GeneratorInfo, SourceUse,
+};
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
@@ -46,21 +48,23 @@ fn down(label: &str, is_down: bool) {
     }
 }
 
-/// A source that answers what the test set for the label, and counts its reads.
+/// A generator that answers what the test set for the label, and counts its reads.
 #[derive(Default, Provider)]
-#[provider(CatalogSourceProvider, id = "models_standin", crate = ::coqui_acp_api::guatiao)]
+#[provider(CatalogGeneratorProvider, id = "models_standin", crate = ::coqui_acp_api::guatiao)]
 struct Standin;
 
-impl CatalogSourceProvider for Standin {
-    fn describe(&self) -> Result<SourceInfo, ProviderError> {
-        Ok(SourceInfo::new("models_standin", "A stand-in"))
+impl CatalogGeneratorProvider for Standin {
+    fn describe(&self) -> Result<GeneratorInfo, ProviderError> {
+        let mut info = GeneratorInfo::new("models_standin", "A stand-in");
+        info.source = SourceUse::Absent;
+        Ok(info)
     }
 
-    fn read(
+    fn generate(
         &self,
-        request: ReadRequest,
+        request: GenerateRequest,
         _spawner: Object<dyn ProcessSpawner>,
-        _fetch: Object<dyn SourceFetch>,
+        _host: Object<dyn ContentHost>,
         _reach: &dyn HostReach,
     ) -> Result<String, ProviderError> {
         *ASKED
@@ -84,33 +88,37 @@ impl CatalogSourceProvider for Standin {
     }
 }
 
-/// A source that reads the document its entry names, through the fetch it is handed, and says what it got.
+/// A generator that reads the document its entry's source names (or its own hub's), through the host it is handed, and says what
+/// it got.
 #[derive(Default, Provider)]
-#[provider(CatalogSourceProvider, id = "hub_standin", crate = ::coqui_acp_api::guatiao)]
+#[provider(CatalogGeneratorProvider, id = "hub_standin", crate = ::coqui_acp_api::guatiao)]
 struct Hub;
 
-impl CatalogSourceProvider for Hub {
-    fn describe(&self) -> Result<SourceInfo, ProviderError> {
-        Ok(SourceInfo::new("hub_standin", "A hub").fetching(["https://hub.example/api/"]))
+impl CatalogGeneratorProvider for Hub {
+    fn describe(&self) -> Result<GeneratorInfo, ProviderError> {
+        let mut info = GeneratorInfo::new("hub_standin", "A hub");
+        info.source = SourceUse::Optional;
+        info.endpoints = vec!["https://hub.example/api/".to_owned()];
+        Ok(info)
     }
 
-    fn read(
+    fn generate(
         &self,
-        request: ReadRequest,
+        request: GenerateRequest,
         _spawner: Object<dyn ProcessSpawner>,
-        fetch: Object<dyn SourceFetch>,
+        host: Object<dyn ContentHost>,
         _reach: &dyn HostReach,
     ) -> Result<String, ProviderError> {
         let fields: Value = serde_json::from_str(&request.fields).unwrap_or(Value::Null);
         let url = if fields["reach"] == "elsewhere" {
             "https://elsewhere.example/models.json".to_owned()
         } else {
-            fields["url"]
-                .as_str()
-                .unwrap_or("https://hub.example/api/models.json")
-                .to_owned()
+            request
+                .source
+                .clone()
+                .unwrap_or_else(|| "https://hub.example/api/models.json".to_owned())
         };
-        fetch.get_text(&url, 1 << 20)
+        host.open_text(&url, 1 << 20)
     }
 }
 
@@ -189,8 +197,8 @@ fn kind() -> TypeCatalogs {
     }
 }
 
-fn entry(label: &str, provider: &str) -> Entry {
-    let table = json!({label: {"provider": provider}});
+fn entry(label: &str, generator: &str) -> Entry {
+    let table = json!({label: {"generator": generator}});
     let merged = merge(&kind(), &table);
     merged
         .into_iter()
@@ -388,9 +396,9 @@ fn a_source_fetches_only_from_its_endpoints_and_the_address_its_entry_names() {
     );
 
     let mut table = Map::new();
-    table.insert("provider".to_owned(), json!("hub_standin"));
+    table.insert("generator".to_owned(), json!("hub_standin"));
     table.insert(
-        "url".to_owned(),
+        "source".to_owned(),
         json!("https://mirror.example/own/models.json"),
     );
     let mirror = merge(&kind(), &json!({"mirror": Value::Object(table)}))
@@ -408,7 +416,7 @@ fn a_source_fetches_only_from_its_endpoints_and_the_address_its_entry_names() {
     // An address that is neither the source's own nor written into the entry is out of reach, and nothing is asked of it.
     let stray = merge(
         &kind(),
-        &json!({"stray": {"provider": "hub_standin", "reach": "elsewhere"}}),
+        &json!({"stray": {"generator": "hub_standin", "reach": "elsewhere"}}),
     )
     .into_iter()
     .find_map(|each| each.parsed.ok())

@@ -32,7 +32,7 @@ use canoa::content::{
 };
 use coqui_acp_api::ProcessSpawner as _;
 use coqui_acp_api::guatiao::Status;
-use coqui_acp_api::guatiao::library::{ProviderError, Registry};
+use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
 use coqui_acp_harness::LocalSpawner;
 
 use crate::store::sources::{Fetching, Reach};
@@ -883,6 +883,15 @@ impl Content {
             provider.resolve(Self::target(uri, person), &crate::reach::host())
         })?
         .into_result()
+    }
+
+    /// What a provider that reads documents is handed: the registry, reaching `endpoints` and nothing else.
+    pub(crate) fn host_for(&self, endpoints: &[String]) -> Object<dyn ContentHost> {
+        let places = endpoints
+            .iter()
+            .map(|each| reading::Place::declared(each))
+            .collect();
+        ContentHost::into_object(reading::HostReach::new(self.clone(), places))
     }
 
     /// The catalog `id` makes from the source and endpoints named by the entry or generator.

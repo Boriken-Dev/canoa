@@ -6,7 +6,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{Caller, Control, DENIED, Grant, REFUSED, bad, text_param};
-use crate::store::catalogs::{self, READ};
+use crate::store::catalogs;
 
 type Outcome = Result<Value, (i32, String)>;
 
@@ -20,9 +20,9 @@ impl Control {
 
     /// `store/catalog_set` `{"type", "label", "entry"}` -> `{"ok": true, "type", "label", "catalogs": [row, ...]}`, where `entry` is
     /// what `[store.<type>.catalogs.<label>]` becomes: `false` turns the catalog of that label off (a default stays listed, off),
-    /// a string or a table (`{provider?, ...fields, pin?, ttl?, keys?, endpoints?}`) replaces the default of that label or adds one,
-    /// and null takes the entry out of canoa.cfg (a default of that label is on again). A catalog that runs a program, or reads
-    /// through an extension's source, takes the `hosting` grant, as writing it with `config/set` does. Needs `config.write`.
+    /// a string or a table (`{generator?, ...fields, pin?, ttl?, keys?, endpoints?}`) replaces the default of that label or adds one,
+    /// and null takes the entry out of canoa.cfg (a default of that label is on again). A catalog made by a generator (a program the
+    /// person names, or an extension's) takes the `hosting` grant, as writing it with `config/set` does. Needs `config.write`.
     pub(super) fn store_catalog_set(&self, caller: &Caller, params: &Value) -> Outcome {
         let kind = text_param(params, "type")?.ok_or_else(|| bad("type is needed"))?;
         let label = text_param(params, "label")?.ok_or_else(|| bad("label is needed"))?;
@@ -32,7 +32,7 @@ impl Control {
             Value::Null | Value::Bool(false) | Value::String(_) | Value::Object(_)
         ) {
             return Err(bad(
-                "entry is false, a source, a table naming a provider and its fields, or null",
+                "entry is false, a source, a table naming a generator and its fields, or null",
             ));
         }
         let scopes = {
@@ -61,17 +61,13 @@ impl Control {
             ));
         }
         if !caller.may(Grant::Hosting)
-            && (entry
-                .get("provider")
-                .and_then(Value::as_str)
-                .is_some_and(|provider| provider != READ)
-                || entry
-                    .get("generator")
-                    .is_some_and(|generator| !generator.is_null()))
+            && entry
+                .get("generator")
+                .is_some_and(|generator| !generator.is_null())
         {
             return Err((
                 DENIED,
-                "a catalog that runs a program, or is made by a generator or an extension's source, takes the hosting grant"
+                "a catalog that is made by a generator, which may run a program, takes the hosting grant"
                     .to_owned(),
             ));
         }

@@ -1,18 +1,13 @@
-//! The `catalog_source` providers this host offers: the two that ship with it (`read` and `command`, scripts written with the Canoa
-//! SDK) and those the extensions of canoa.cfg add, all found the same way, through a Guatiao registry.
-//!
-//! `read` names a place the Store type reads itself (a git source, an address or a file), so the host's own reader for the type does
-//! the reading and the provider only describes the form. `command` runs a program the person named and takes what it prints. Both
-//! run through the spawner each `read` is handed: the person's own reach, with no other way to start a program or open a file.
+//! What the host reads catalogs and documents with: the content registry (`content_source` and `catalog_generator` providers) and the
+//! client it reaches the network through, and the spawner the host lends a provider.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
     reason = "files and processes are std's"
 )]
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use canoa::store::source::{CatalogSourceProvider, KIND, ReadRequest, SourceFetch, SourceInfo};
 use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
 use coqui_acp_api::guatiao::{Secret, Status};
 use coqui_acp_api::{
@@ -20,46 +15,9 @@ use coqui_acp_api::{
 };
 use coqui_acp_harness::LocalSpawner;
 
-use crate::scripts::Bundle;
 use crate::store::tools::{HttpTransport, LocalTools, ToolsLimits, Transport};
 
-/// The sources that ship in the host, with the SDK modules they import.
-static BUNDLE: Bundle = Bundle {
-    name: "catalog-sources",
-    libraries: &["catalog_sources"],
-    files: &[
-        (
-            "catalog_sources/sources.js",
-            include_str!("../../extensions/catalog_sources/sources.js"),
-        ),
-        (
-            "catalog_sources/package.json",
-            include_str!("../../extensions/catalog_sources/package.json"),
-        ),
-        (
-            "catalog_sources/canoa_catalog_sources.guatiao",
-            include_str!("../../extensions/catalog_sources/canoa_catalog_sources.guatiao"),
-        ),
-        (
-            "catalog_sources/sdk/source.js",
-            include_str!("../../extensions/sdk/source.js"),
-        ),
-        (
-            "catalog_sources/sdk/kinds.js",
-            include_str!("../../extensions/sdk/kinds.js"),
-        ),
-        (
-            "catalog_sources/sdk/model.js",
-            include_str!("../../extensions/sdk/model.js"),
-        ),
-        (
-            "catalog_sources/sdk/wait.js",
-            include_str!("../../extensions/sdk/wait.js"),
-        ),
-    ],
-};
-
-/// The spawner a source's `read` (or a model store's methods) is handed: this machine's, with the person's own reach, so a provider
+/// The spawner a catalog generator (or a model store's methods) is handed: this machine's, with the person's own reach, so a provider
 /// runs a program as the person and reads a file anywhere their account can. It writes and removes nothing.
 pub(crate) struct Reach(pub(crate) LocalSpawner);
 
@@ -142,7 +100,7 @@ impl ProcessSpawner for Reach {
     }
 }
 
-/// What a source's `fetch` reaches the network with: the host's own client, so the system's proxy and the operating system's
+/// What the content sources reach the network with: the host's own client, so the system's proxy and the operating system's
 /// certificate verifier apply, and the limits `[host.store]` sets for what is only read.
 #[derive(Clone, Debug)]
 pub(crate) struct Fetching {
@@ -185,160 +143,35 @@ impl Fetching {
     pub(crate) fn tools(&self, endpoints: Vec<String>) -> LocalTools {
         LocalTools::new(Arc::clone(&self.transport), endpoints).limits(self.limits.clone())
     }
-
-    /// The object a source's `read` is handed: it reaches `endpoints` and nothing else.
-    fn object(&self, endpoints: Vec<String>) -> Object<dyn SourceFetch> {
-        Fetch {
-            tools: LocalTools::new(Arc::clone(&self.transport), endpoints)
-                .limits(self.limits.clone()),
-        }
-        .into_object()
-    }
 }
 
-/// [`SourceFetch`] over the host's checked fetch of a document.
-struct Fetch {
-    tools: LocalTools,
-}
-
-impl SourceFetch for Fetch {
-    fn get_text(&self, url: &str, max_bytes: u64) -> Result<String, ProviderError> {
-        use canoa::store::InstallTools as _;
-        self.tools.fetch_text(url, max_bytes)
-    }
-
-    fn get_json(&self, url: &str, max_bytes: u64) -> Result<String, ProviderError> {
-        let text = self.get_text(url, max_bytes)?;
-        serde_json::from_str::<serde_json::Value>(&text)
-            .map_err(|_| refused(Status::GUATIAO_ERR_BAD_VALUE, format!("{url} is not JSON")))?;
-        Ok(text)
-    }
-}
-
-/// The places a source may fetch from for one entry: the ones its description declares, and the `https` addresses the entry's own
-/// values hold, which the person wrote into canoa.cfg.
-fn reach(info: &SourceInfo, fields: &str) -> Vec<String> {
-    let mut places = info.endpoints.clone();
-    if let Ok(serde_json::Value::Object(values)) = serde_json::from_str(fields) {
-        for value in values.values() {
-            if let Some(text) = value.as_str()
-                && let Some(rest) = text.strip_prefix("https://")
-                && !rest.is_empty()
-                && !places.iter().any(|each| each == text)
-            {
-                places.push(text.to_owned());
-            }
-        }
-    }
-    places
-}
-
-/// One provider this host offers.
-#[derive(Clone)]
-struct Held {
-    registry: Arc<Registry>,
-    /// The extension that brought it, none for a built-in one.
-    extension: Option<String>,
-    info: SourceInfo,
-}
-
-/// Every `catalog_source` provider this host offers: the built-in ones first, then each extension's in the order loaded.
-#[derive(Clone, Default)]
+/// The content sources and catalog generators this host offers, and the client they read through.
+#[derive(Clone, Default, Debug)]
 pub(crate) struct Sources {
-    held: Vec<Held>,
     fetching: Fetching,
     /// The content sources and catalog generators, which read through the same client.
     content: crate::content::Content,
 }
 
-impl core::fmt::Debug for Sources {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_list()
-            .entries(self.held.iter().map(|each| &each.info.id))
-            .finish()
-    }
-}
-
 impl Sources {
-    /// The providers that ship with this host: scripts it carries, found like any extension's. The registry is made once for each
-    /// place the bundled files are kept.
+    /// The providers that ship with this host: the content sources and generators it carries.
     pub(crate) fn built_in() -> Self {
-        static MADE: Mutex<Vec<(std::path::PathBuf, Sources)>> = Mutex::new(Vec::new());
-        let home = crate::scripts::root();
-        let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, sources)) = made.iter().find(|(place, _)| *place == home) {
-            return sources.clone();
-        }
-        let sources = {
-            let mut sources = Self::default();
-            match BUNDLE.registry(&home) {
-                Ok(registry) => {
-                    if let Err(why) = sources.add(None, Arc::new(registry)) {
-                        tracing::warn!("the built-in catalog sources were refused: {why}");
-                    }
-                }
-                Err(why) => tracing::warn!("the built-in catalog sources are not offered: {why}"),
-            }
-            sources
-        };
-        made.push((home, sources.clone()));
-        sources
+        Self::default()
     }
 
-    /// Takes every `catalog_source` provider of `registry`, brought by the extension `extension` or built in. Nothing is taken
-    /// when one is refused, or has an id another already has.
+    /// Takes the content sources and catalog generators of `registry`, brought by the extension `extension` or built in.
     pub(crate) fn add(
         &mut self,
         extension: Option<&str>,
         registry: Arc<Registry>,
     ) -> Result<(), String> {
         self.content.add(extension, &registry);
-        let mut found = Vec::new();
-        for provider in registry.providers(KIND) {
-            let id = provider.id().to_owned();
-            if crate::disabled::off::<dyn CatalogSourceProvider>(&id) {
-                continue;
-            }
-            let offer = registry
-                .offer::<dyn CatalogSourceProvider>(&id)
-                .ok_or_else(|| format!("no provider {id}"))?
-                .map_err(|_| format!("{id} is not a catalog_source"))?;
-            let info = offer
-                .default_instance()
-                .ok_or_else(|| format!("{id} needs settings"))?
-                .describe()
-                .map_err(|error| error.to_string())?;
-            if info.id != id {
-                return Err(format!("{id} describes itself as {}", info.id));
-            }
-            if let Some(problem) = info.problem() {
-                return Err(problem);
-            }
-            if self
-                .held
-                .iter()
-                .map(|each| &each.info)
-                .chain(found.iter().map(|each: &Held| &each.info))
-                .any(|taken| taken.id == info.id)
-            {
-                return Err(format!("the source {id:?} is already offered"));
-            }
-            found.push(Held {
-                registry: Arc::clone(&registry),
-                extension: extension.map(str::to_owned),
-                info,
-            });
-        }
-        self.held.extend(found);
         Ok(())
     }
 
-    /// A fetch that reaches `endpoints` and nothing else, as one a source's `read` is handed.
-    pub(crate) fn fetch_of(&self, endpoints: Vec<String>) -> Object<dyn SourceFetch> {
-        Fetch {
-            tools: self.fetching.tools(endpoints).through(self.content.clone()),
-        }
-        .into_object()
+    /// What a provider that reads documents is handed: the registry, reaching `endpoints` and nothing else.
+    pub(crate) fn host_of(&self, endpoints: &[String]) -> Object<dyn canoa::content::ContentHost> {
+        self.content.host_for(endpoints)
     }
 
     #[cfg(test)]
@@ -380,87 +213,36 @@ impl Sources {
         self
     }
 
-    /// Each provider and the extension that brought it.
-    pub(crate) fn list(&self) -> impl Iterator<Item = (&SourceInfo, Option<&str>)> {
-        self.held
-            .iter()
-            .map(|each| (&each.info, each.extension.as_deref()))
-    }
-
-    /// What the provider `id` describes, if this host offers it.
-    #[cfg(test)]
-    pub(crate) fn info(&self, id: &str) -> Option<&SourceInfo> {
-        self.held
-            .iter()
-            .map(|each| &each.info)
-            .find(|info| info.id == id)
-    }
-
-    /// The text of the catalog `entry` of the type `kind`, which a generator or a provider makes (an entry whose source is the
-    /// catalog is read by [`content`](Self::content)).
+    /// The text of the catalog `entry` of the type `kind`, which its generator makes (an entry whose source is the catalog is read
+    /// by [`content`](Self::content)).
     ///
     /// # Errors
     ///
-    /// Why the generator or provider gave no catalog.
+    /// Why the generator gave no catalog.
     pub(crate) fn make(
         &self,
         kind: &str,
         entry: &crate::store::catalogs::Entry,
     ) -> Result<String, String> {
-        if let Some(generator) = &entry.generator {
-            let mut fields = entry.fields.clone();
-            let source = fields
-                .remove("source")
-                .and_then(|source| source.as_str().map(str::to_owned));
-            let mut request = canoa::content::GenerateRequest::new(
-                kind,
-                entry.label.as_str(),
-                source,
-                serde_json::Value::Object(fields).to_string(),
-            );
-            request.pin.clone_from(&entry.pin);
-            request.keys.clone_from(&entry.keys);
-            return self.content.generate(generator, request, &entry.endpoints);
-        }
-        let mut request = ReadRequest::new(
+        let Some(generator) = &entry.generator else {
+            return Err(format!(
+                "the catalog {} names no generator to make it",
+                entry.label
+            ));
+        };
+        let mut fields = entry.fields.clone();
+        let source = fields
+            .remove("source")
+            .and_then(|source| source.as_str().map(str::to_owned));
+        let mut request = canoa::content::GenerateRequest::new(
             kind,
             entry.label.as_str(),
-            serde_json::Value::Object(entry.fields.clone()).to_string(),
-        )
-        .signed_by(entry.keys.iter().cloned());
-        if let Some(pin) = &entry.pin {
-            request = request.pinned(pin.as_str());
-        }
-        self.read(&entry.provider, request)
-    }
-
-    /// The catalog the provider `id` answers with for `request`, or why it gave none.
-    pub(crate) fn read(&self, id: &str, request: ReadRequest) -> Result<String, String> {
-        let held = self
-            .held
-            .iter()
-            .find(|each| each.info.id == id)
-            .ok_or_else(|| format!("this host has no catalog source {id:?}"))?;
-        if !held.info.serves(&request.kind) {
-            return Err(format!(
-                "the source {id:?} does not serve the type {:?}",
-                request.kind
-            ));
-        }
-        let fetch = self.fetching.object(reach(&held.info, &request.fields));
-        held.registry
-            .offer::<dyn CatalogSourceProvider>(id)
-            .ok_or_else(|| format!("no provider {id}"))?
-            .map_err(|_| format!("{id} is not a catalog_source"))?
-            .default_instance()
-            .ok_or_else(|| format!("{id} needs settings"))?
-            .read(
-                request,
-                Reach(LocalSpawner::new()).into_object(),
-                fetch,
-                &crate::reach::host(),
-            )
-            .map_err(|error| error.to_string())
+            source,
+            serde_json::Value::Object(fields).to_string(),
+        );
+        request.pin.clone_from(&entry.pin);
+        request.keys.clone_from(&entry.keys);
+        self.content.generate(generator, request, &entry.endpoints)
     }
 }
 

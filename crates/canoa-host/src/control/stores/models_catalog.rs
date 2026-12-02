@@ -155,7 +155,10 @@ fn row_of(
     row.engines = engines_of(item, folder, done);
     row.facts.push(Fact::new(
         "Catalog",
-        format!("{} ({})", entry.label, entry.provider),
+        entry.generator.as_deref().map_or_else(
+            || entry.label.clone(),
+            |generator| format!("{} ({generator})", entry.label),
+        ),
     ));
     if let Some(license) = &item.license {
         row.facts.push(Fact::new("License", license.clone()));
@@ -277,7 +280,7 @@ impl Stores {
             };
             let mut status = json!({
                 "label": entry.label,
-                "provider": entry.provider,
+                "generator": entry.generator,
                 "origin": entry.origin.word(),
                 "enabled": entry.enabled,
                 "trust": entry.trust(),

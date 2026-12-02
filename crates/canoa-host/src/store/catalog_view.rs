@@ -41,7 +41,7 @@ fn file_row(file: &CatalogFile) -> FileRow {
     }
 }
 
-/// Which catalog an item came from and how it was read: the label, its provider, whether it is the type's own, what it is pinned at,
+/// Which catalog an item came from and how it was read: the label, its generator, whether it is the type's own, what it is pinned at,
 /// the revision the source read, and whether that is a fresh answer.
 pub(crate) fn catalog_info(
     entry: &Entry,
@@ -50,7 +50,7 @@ pub(crate) fn catalog_info(
 ) -> CatalogInfo {
     CatalogInfo {
         label: entry.label.clone(),
-        provider: entry.provider.clone(),
+        generator: entry.generator.clone(),
         origin: entry.origin.word().to_owned(),
         trust: entry.trust().map(str::to_owned),
         pin: entry.pin.clone(),
@@ -137,7 +137,7 @@ pub(crate) fn view(kind: &TypeCatalogs, entry: &Entry, reading: &Reading) -> Res
             Ok(reply(&ModelsView {
                 type_id: kind.id.clone(),
                 label: entry.label.clone(),
-                provider: entry.provider.clone(),
+                generator: entry.generator.clone(),
                 format: MODELS_FORMAT.to_owned(),
                 revision: catalog.revision.clone(),
                 items: catalog
@@ -154,7 +154,7 @@ pub(crate) fn view(kind: &TypeCatalogs, entry: &Entry, reading: &Reading) -> Res
             Ok(reply(&ReleasesView {
                 type_id: kind.id.clone(),
                 label: entry.label.clone(),
-                provider: entry.provider.clone(),
+                generator: entry.generator.clone(),
                 format: RELEASES_FORMAT.to_owned(),
                 channels: catalog.channels.clone(),
                 signed: catalog.signed.as_ref().map(|(by, over)| Signed {

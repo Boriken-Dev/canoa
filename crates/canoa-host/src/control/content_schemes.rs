@@ -13,7 +13,7 @@ impl Control {
     /// "schema"?, "form"?}], "refused": [{"kind", "id", "extension"?, "why"}]}`. A provider `[host.disabled]` turns off stays
     /// listed with `state` `off`. Needs `config.read`.
     pub(super) fn content_schemes(&self, _params: &Value) -> Outcome {
-        let sources = self.catalog_sources();
+        let sources = self.content_sources();
         let content = sources.content();
         let schemes: Vec<Value> = content
             .schemes()

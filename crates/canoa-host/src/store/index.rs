@@ -52,11 +52,9 @@ pub(crate) struct CatalogSource {
     /// Whether the file is an extensions catalog (`[store.extensions.catalogs]`) and not an overlay catalog
     /// (`[store.overlays.catalogs]`).
     pub(crate) extensions: bool,
-    /// The `catalog_source` provider that reads it; `repo`, `reference` and `path` name a git source only for `read`.
-    pub(crate) provider: String,
     /// The `catalog_generator` that makes it from `source`, when the entry names one.
     pub(crate) generator: Option<String>,
-    /// What the provider's or generator's form holds, `source` among it.
+    /// What the generator's form holds, `source` among it.
     pub(crate) fields: serde_json::Map<String, Value>,
 }
 
@@ -143,7 +141,6 @@ fn parse_table(section: &Value, extensions: bool) -> Vec<Row> {
                     reference: String::new(),
                     path: String::new(),
                     extensions,
-                    provider: entry.provider.clone(),
                     generator: entry.generator.clone(),
                     fields: entry.fields.clone(),
                 });
@@ -166,7 +163,6 @@ fn parse_table(section: &Value, extensions: bool) -> Vec<Row> {
                     .unwrap_or_else(|| crate::control::HEAD.to_owned()),
                 path: tree.path,
                 extensions,
-                provider: entry.provider.clone(),
                 generator: None,
                 fields: entry.fields.clone(),
             })
@@ -462,7 +458,7 @@ impl StoreIndex {
         prior: Option<&Cached>,
         attempt: u64,
     ) -> Result<Cached, String> {
-        if source.generator.is_some() || source.provider != super::catalogs::READ {
+        if source.generator.is_some() {
             return self.refresh_read(source, prior, attempt);
         }
         let revision = overlays
@@ -506,7 +502,7 @@ impl StoreIndex {
         Ok(next)
     }
 
-    /// Asks the catalog's provider for its text, on every refresh, and indexes it as a fetched catalog is. A provider that fails
+    /// Asks the catalog's generator for its text, on every refresh, and indexes it as a fetched catalog is. A generator that fails
     /// leaves the last good index as it was (the caller keeps it) and says why.
     fn refresh_read(
         &self,
@@ -524,7 +520,6 @@ impl StoreIndex {
         };
         let entry = super::catalogs::Entry::made(
             source.label.as_str(),
-            source.provider.as_str(),
             source.generator.clone(),
             source.fields.clone(),
         );
@@ -1288,7 +1283,7 @@ fn answer_of(source: &CatalogSource, cached: &Cached, stale: bool, refreshing: b
         "kind": if source.extensions { "extension_catalog" } else { "catalog" },
         "type": if source.extensions { "extensions" } else { "overlays" },
         "label": source.label,
-        "provider": source.provider,
+        "generator": source.generator,
         "spec": source.spec,
         "commit": cached.commit,
         "checked": cached.checked,
