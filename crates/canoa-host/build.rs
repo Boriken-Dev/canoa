@@ -127,6 +127,9 @@ fn office_js_folder() -> PathBuf {
     folder
 }
 
+/// The suffixes of the forms the app's build writes a file in, and the `Content-Encoding` each is sent under.
+const CODINGS: [(&str, &str); 2] = [(".br", "br"), (".gz", "gzip")];
+
 /// Writes `web_site.rs` in `OUT_DIR`: every file under `CANOA_WEB_DIST`, by its path under it with `/` between segments,
 /// in byte order, with its bytes and an entity tag of its contents.
 fn build_in_site() {
@@ -152,14 +155,41 @@ fn build_in_site() {
     files.sort();
     let mut out = String::from("&[\n");
     for (path, file) in &files {
+        // `NAME.br` and `NAME.gz`, which the app's build writes beside a file, are that file's other forms, not files to serve.
+        if CODINGS.iter().any(|(suffix, _)| {
+            path.strip_suffix(suffix)
+                .is_some_and(|stem| files.iter().any(|(each, _)| each == stem))
+        }) {
+            continue;
+        }
         let bytes = std::fs::read(file)
             .unwrap_or_else(|_| refuse("a file under CANOA_WEB_DIST cannot be read"));
         let file = file
             .to_str()
             .unwrap_or_else(|| refuse("a path under CANOA_WEB_DIST is not Unicode"));
+        let mut coded = String::new();
+        for (suffix, token) in CODINGS {
+            let name = format!("{path}{suffix}");
+            let Some((_, beside)) = files.iter().find(|(each, _)| *each == name) else {
+                continue;
+            };
+            let smaller = std::fs::read(beside)
+                .unwrap_or_else(|_| refuse("a file under CANOA_WEB_DIST cannot be read"));
+            if smaller.len() >= bytes.len() {
+                continue;
+            }
+            let beside = beside
+                .to_str()
+                .unwrap_or_else(|| refuse("a path under CANOA_WEB_DIST is not Unicode"));
+            let _ = write!(
+                coded,
+                "({token:?}, include_bytes!({beside:?}), \"\\\"{:016x}\\\"\"),",
+                fnv1a(&smaller)
+            );
+        }
         let _ = writeln!(
             out,
-            "    ({path:?}, include_bytes!({file:?}), \"\\\"{:016x}\\\"\"),",
+            "    ({path:?}, include_bytes!({file:?}), \"\\\"{:016x}\\\"\", &[{coded}]),",
             fnv1a(&bytes)
         );
     }

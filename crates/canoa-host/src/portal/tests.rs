@@ -2014,6 +2014,52 @@ fn the_site_behind_the_sign_in_is_kept_private_and_asked_about_with_its_tag() {
     assert_eq!(anonymous.status, 303);
 }
 
+#[test]
+fn a_file_the_build_coded_is_sent_in_that_coding_behind_the_sign_in_and_the_index_never_is() {
+    use std::io::Write as _;
+    let rig = rig(|_| {}, 0);
+    let code = "function start() { return 1; }\n".repeat(300);
+    let gzip = |bytes: &[u8]| {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    };
+    let coded = gzip(code.as_bytes());
+    for name in ["main.3f9a1b2c.js", "index.html"] {
+        std::fs::write(rig.root.join(name), &code).unwrap();
+        std::fs::write(rig.root.join(format!("{name}.gz")), &coded).unwrap();
+    }
+    let cookie = signed_in(&rig, "canoatesta");
+    let with = |path: &str, encoding: &str| {
+        let mut headers = vec![("Cookie", cookie.clone())];
+        if !encoding.is_empty() {
+            headers.push(("Accept-Encoding", encoding.to_owned()));
+        }
+        call(rig.addr, "GET", path, &headers, "")
+    };
+    let answered = with("/main.3f9a1b2c.js", "gzip, br");
+    assert_eq!(answered.status, 200);
+    assert_eq!(answered.header("content-encoding"), Some("gzip"));
+    assert_eq!(answered.header("vary"), Some("Accept-Encoding"));
+    assert_eq!(
+        answered.header("cache-control"),
+        Some("private, max-age=31536000, immutable")
+    );
+    assert_eq!(
+        answered.header("content-length"),
+        Some(coded.len().to_string().as_str())
+    );
+    let plain = with("/main.3f9a1b2c.js", "");
+    assert_eq!(plain.header("content-encoding"), None);
+    assert_eq!(plain.header("vary"), Some("Accept-Encoding"));
+    assert_eq!(plain.body, code);
+    assert_ne!(answered.header("etag"), plain.header("etag"));
+    let index = with("/", "gzip");
+    assert_eq!(index.status, 200);
+    assert_eq!(index.header("content-encoding"), None);
+    assert_eq!(index.body, code);
+}
+
 /// A certificate sign-in as the proxy makes it, carrying `cert` in the header the portal reads, on the Unix socket.
 fn cert_login(rig: &Rig, cert: Option<&str>, forwarded: &str) -> Answer {
     let to = To::Unix(rig.sock.clone());

@@ -1081,7 +1081,7 @@ fn the_built_in_site_is_every_file_of_the_directory_it_was_built_from() {
         BUILT.windows(2).all(|pair| pair[0].0 < pair[1].0),
         "in order"
     );
-    for (path, bytes, _) in BUILT {
+    for (path, bytes, _, _) in BUILT {
         let on_disk = std::fs::read(dist.join(path)).expect("each file is in the directory");
         assert_eq!(*bytes, on_disk.as_slice(), "{path}");
         let reply = get(address, &format!("/{path}"));
@@ -1843,4 +1843,175 @@ fn the_app_page_the_task_pane_frames_finds_the_hosts_list_beside_itself() {
     // Only with the add-in on: otherwise that path is no more than the site's, which has no such file.
     let (_site, off) = office_site("beside-off", false, &[]);
     assert_eq!(get(off, "/office/app/canoa.json").status, 404);
+}
+
+/// `GET path` with the extra headers, `Connection: close`.
+fn get_with(address: SocketAddr, path: &str, extra: &[(&str, &str)]) -> Reply {
+    let mut request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
+    for (name, value) in extra {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    request.push_str("\r\n");
+    replies(address, request.as_bytes())
+        .into_iter()
+        .next()
+        .expect("an answer")
+}
+
+fn gzipped(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    encoder.write_all(bytes).expect("it compresses");
+    encoder.finish().expect("it finishes")
+}
+
+#[test]
+fn accept_encoding_takes_a_coding_only_when_it_names_it_or_a_wildcard_with_a_quality() {
+    use super::assets::accepts_for_test as accepts;
+    assert!(accepts("gzip", "gzip"));
+    assert!(accepts("deflate, gzip;q=0.5, br", "gzip"));
+    assert!(accepts("GZIP", "gzip"));
+    assert!(accepts("*", "br"));
+    assert!(accepts("gzip;q=0, *", "br"));
+    assert!(!accepts("gzip;q=0", "gzip"));
+    assert!(!accepts("gzip;q=0, *", "gzip"));
+    assert!(!accepts("identity", "gzip"));
+    assert!(!accepts("", "gzip"));
+}
+
+#[test]
+fn a_file_the_build_coded_is_sent_in_the_coding_the_browser_takes_and_never_otherwise() {
+    let outside = Outside::new("coding");
+    let site = outside.site();
+    let code = "function start() { return 'a script that compresses well'; }\n".repeat(200);
+    std::fs::write(site.join("main.dart.js"), &code).expect("a script");
+    std::fs::write(site.join("main.dart.js.gz"), gzipped(code.as_bytes())).expect("its gzip");
+    std::fs::write(site.join("plain.js"), &code).expect("a script with no other form");
+    let address = running(&loopback(&site), &[]);
+
+    let raw = get(address, "/main.dart.js");
+    assert_eq!(raw.status, 200);
+    assert_eq!(raw.body, code.as_bytes());
+    assert!(!raw.headers.contains_key("content-encoding"));
+    assert_eq!(raw.headers["vary"], "Accept-Encoding");
+
+    let coded = get_with(
+        address,
+        "/main.dart.js",
+        &[("Accept-Encoding", "gzip, deflate")],
+    );
+    assert_eq!(coded.status, 200);
+    assert_eq!(coded.headers["content-encoding"], "gzip");
+    assert_eq!(coded.headers["vary"], "Accept-Encoding");
+    assert_eq!(
+        coded.headers["content-type"],
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(
+        coded.headers["content-length"],
+        coded.body.len().to_string()
+    );
+    assert!(coded.body.len() < code.len() / 4, "{}", coded.body.len());
+    let mut plain = String::new();
+    std::io::Read::read_to_string(
+        &mut flate2::read::GzDecoder::new(coded.body.as_slice()),
+        &mut plain,
+    )
+    .expect("a gzip of the script");
+    assert_eq!(plain, code);
+    // Each form has its own tag, so one never answers for the other.
+    assert_ne!(coded.headers["etag"], raw.headers["etag"]);
+
+    for refused in ["gzip;q=0", "identity", "br"] {
+        let again = get_with(address, "/main.dart.js", &[("Accept-Encoding", refused)]);
+        assert_eq!(again.body, code.as_bytes(), "{refused}");
+        assert!(!again.headers.contains_key("content-encoding"), "{refused}");
+    }
+
+    // A file with no coded form is not marked as one that varies.
+    let alone = get_with(address, "/plain.js", &[("Accept-Encoding", "gzip")]);
+    assert_eq!(alone.body, code.as_bytes());
+    assert!(!alone.headers.contains_key("content-encoding"));
+    assert!(!alone.headers.contains_key("vary"));
+
+    // The tag of the coded form is the one a browser holding it asks about.
+    let tag = coded.headers["etag"].clone();
+    let unchanged = get_with(
+        address,
+        "/main.dart.js",
+        &[("Accept-Encoding", "gzip"), ("If-None-Match", &tag)],
+    );
+    assert_eq!(unchanged.status, 304);
+    assert_eq!(unchanged.headers["etag"], tag);
+    // The raw form's tag does not answer for the coded one.
+    let other = get_with(
+        address,
+        "/main.dart.js",
+        &[
+            ("Accept-Encoding", "gzip"),
+            ("If-None-Match", &raw.headers["etag"]),
+        ],
+    );
+    assert_eq!(other.status, 200);
+}
+
+#[test]
+fn brotli_is_chosen_over_gzip_when_both_are_taken_and_written() {
+    let outside = Outside::new("brotli");
+    let site = outside.site();
+    let code = "0123456789abcdef".repeat(400);
+    std::fs::write(site.join("a.wasm"), &code).expect("a module");
+    std::fs::write(site.join("a.wasm.gz"), gzipped(code.as_bytes())).expect("its gzip");
+    std::fs::write(site.join("a.wasm.br"), b"stand-in for brotli bytes").expect("its brotli");
+    let address = running(&loopback(&site), &[]);
+    let both = get_with(address, "/a.wasm", &[("Accept-Encoding", "gzip, br")]);
+    assert_eq!(both.headers["content-encoding"], "br");
+    assert_eq!(both.body, b"stand-in for brotli bytes");
+    let only = get_with(address, "/a.wasm", &[("Accept-Encoding", "gzip")]);
+    assert_eq!(only.headers["content-encoding"], "gzip");
+    let wild = get_with(address, "/a.wasm", &[("Accept-Encoding", "*")]);
+    assert_eq!(wild.headers["content-encoding"], "br");
+}
+
+#[test]
+fn a_coded_file_older_than_its_original_or_no_smaller_is_never_sent() {
+    let outside = Outside::new("stale-coding");
+    let site = outside.site();
+    let code = "x".repeat(4000);
+    std::fs::write(site.join("old.js.gz"), gzipped(code.as_bytes())).expect("a gzip");
+    // The original is written after its gzip, as when the script was rebuilt and the gzip left behind.
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::write(site.join("old.js"), &code).expect("a script");
+    std::fs::write(site.join("big.js"), "tiny").expect("a script");
+    std::fs::write(site.join("big.js.gz"), gzipped(&[b'y'; 4000])).expect("a larger gzip");
+    let address = running(&loopback(&site), &[]);
+    for path in ["/old.js", "/big.js"] {
+        let answered = get_with(address, path, &[("Accept-Encoding", "gzip")]);
+        assert_eq!(answered.status, 200, "{path}");
+        assert!(!answered.headers.contains_key("content-encoding"), "{path}");
+        assert!(!answered.headers.contains_key("vary"), "{path}");
+    }
+}
+
+#[test]
+fn a_coded_form_keeps_the_caching_of_its_file() {
+    let outside = Outside::new("coded-caching");
+    let site = outside.site();
+    let code = "z".repeat(4000);
+    for name in ["main.dart.3f9a1b2c.js", "flutter_bootstrap.js"] {
+        std::fs::write(site.join(name), &code).expect("a script");
+        std::fs::write(site.join(format!("{name}.gz")), gzipped(code.as_bytes())).expect("a gzip");
+    }
+    let address = running(&loopback(&site), &[]);
+    for (path, cache) in [
+        (
+            "/main.dart.3f9a1b2c.js",
+            "public, max-age=31536000, immutable",
+        ),
+        ("/flutter_bootstrap.js", "no-cache"),
+    ] {
+        let answered = get_with(address, path, &[("Accept-Encoding", "gzip")]);
+        assert_eq!(answered.headers["content-encoding"], "gzip", "{path}");
+        assert_eq!(answered.headers["cache-control"], cache, "{path}");
+    }
 }

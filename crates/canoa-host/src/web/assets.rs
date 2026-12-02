@@ -19,10 +19,19 @@ use std::time::SystemTime;
 
 use super::{Site, WebError};
 
-/// The site built in by the `web` feature: each file's path under the site, its bytes and its entity tag, by path.
+/// One file of the site built in: its path, its bytes, its entity tag and the content codings it was also made in (`gzip` or
+/// `br`, each with the coded bytes and their own tag).
 #[cfg(feature = "web")]
-pub(super) static BUILT: &[(&str, &[u8], &str)] =
-    include!(concat!(env!("OUT_DIR"), "/web_site.rs"));
+pub(super) type BuiltFile = (
+    &'static str,
+    &'static [u8],
+    &'static str,
+    &'static [(&'static str, &'static [u8], &'static str)],
+);
+
+/// The site built in by the `web` feature, by path.
+#[cfg(feature = "web")]
+pub(super) static BUILT: &[BuiltFile] = include!(concat!(env!("OUT_DIR"), "/web_site.rs"));
 
 /// Tags already worked out: a file's length and modification time, and the tag of its contents. A file whose length or
 /// time moved is read again.
@@ -49,6 +58,41 @@ impl Body {
     }
 }
 
+/// A content coding a file may be sent in, which the build wrote beside it: `main.dart.js.br`, `main.dart.js.gz`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Coding {
+    Brotli,
+    Gzip,
+}
+
+impl Coding {
+    /// In the order a browser is given them when it takes both: the smaller first.
+    const PREFERRED: [Self; 2] = [Self::Brotli, Self::Gzip];
+
+    /// The `Content-Encoding` and `Accept-Encoding` token.
+    pub(crate) const fn token(self) -> &'static str {
+        match self {
+            Self::Brotli => "br",
+            Self::Gzip => "gzip",
+        }
+    }
+
+    /// The suffix of the file written beside the original.
+    const fn suffix(self) -> &'static str {
+        match self {
+            Self::Brotli => ".br",
+            Self::Gzip => ".gz",
+        }
+    }
+}
+
+/// A file's bytes in a content coding, with the strong tag of those bytes.
+pub(crate) struct Variant {
+    pub(crate) coding: Coding,
+    pub(crate) body: Body,
+    pub(crate) tag: String,
+}
+
 /// A file found in the site.
 pub(crate) struct Found {
     pub(crate) body: Body,
@@ -56,6 +100,68 @@ pub(crate) struct Found {
     pub(crate) tag: String,
     /// When the file last changed; a site built in has no such time.
     pub(crate) modified: Option<SystemTime>,
+    /// The file made smaller by the build, in each coding it was written in.
+    pub(crate) variants: Vec<Variant>,
+    /// Whether the answer depends on `Accept-Encoding`: the file has variants.
+    pub(crate) varies: bool,
+    /// The coding the body is in, once [`Found::negotiate`] chose a variant.
+    pub(crate) coded: Option<Coding>,
+}
+
+impl Found {
+    /// A file with no other form.
+    pub(crate) fn plain(body: Body, tag: String, modified: Option<SystemTime>) -> Self {
+        Self {
+            body,
+            tag,
+            modified,
+            variants: Vec::new(),
+            varies: false,
+            coded: None,
+        }
+    }
+
+    /// The file in the coding the request's `Accept-Encoding` takes, brotli before gzip, when the build wrote one; the file as it
+    /// is otherwise. The tag is the coded bytes' own, so a browser's copy of one form never answers for the other.
+    pub(crate) fn negotiate(mut self, accept: Option<&str>) -> Self {
+        let Some(accept) = accept else { return self };
+        for coding in Coding::PREFERRED {
+            if !accepts(accept, coding.token()) {
+                continue;
+            }
+            if let Some(at) = self.variants.iter().position(|each| each.coding == coding) {
+                let variant = self.variants.swap_remove(at);
+                self.body = variant.body;
+                self.tag = variant.tag;
+                self.coded = Some(coding);
+                break;
+            }
+        }
+        self
+    }
+}
+
+/// Whether an `Accept-Encoding` value takes `token`: named with a quality above zero, else by `*` with one.
+fn accepts(header: &str, token: &str) -> bool {
+    let (mut named, mut any) = (None, None);
+    for part in header.split(',') {
+        let mut fields = part.split(';');
+        let name = fields.next().unwrap_or_default().trim();
+        let quality = fields
+            .find_map(|field| {
+                let field = field.trim();
+                field
+                    .strip_prefix("q=")
+                    .or_else(|| field.strip_prefix("Q="))
+            })
+            .map_or(1.0, |value| value.trim().parse::<f32>().unwrap_or(1.0));
+        if name.eq_ignore_ascii_case(token) {
+            named = Some(quality > 0.0);
+        } else if name == "*" {
+            any = Some(quality > 0.0);
+        }
+    }
+    named.or(any).unwrap_or(false)
 }
 
 pub(crate) enum Lookup {
@@ -278,6 +384,12 @@ pub(crate) fn validators(file: &Found, cache: String, name: &str) -> Vec<(&'stat
         ("Cache-Control", cache),
         ("ETag", file.tag.clone()),
     ];
+    if let Some(coding) = file.coded {
+        headers.push(("Content-Encoding", coding.token().to_owned()));
+    }
+    if file.varies {
+        headers.push(("Vary", "Accept-Encoding".to_owned()));
+    }
     if let Some(time) = file.modified {
         headers.push(("Last-Modified", http_date(time)));
     }
@@ -371,14 +483,24 @@ pub(super) fn lookup(site: &Site, segments: &[String]) -> Lookup {
         #[cfg(feature = "web")]
         Site::BuiltIn => {
             let path = segments.join("/");
-            match BUILT.binary_search_by(|(each, _, _)| (*each).cmp(path.as_str())) {
+            match BUILT.binary_search_by(|(each, _, _, _)| (*each).cmp(path.as_str())) {
                 Ok(at) => {
-                    let (_, bytes, tag) = BUILT[at];
-                    Lookup::Found(Found {
-                        body: Body::Bytes(bytes),
-                        tag: tag.to_owned(),
-                        modified: None,
-                    })
+                    let (_, bytes, tag, coded) = BUILT[at];
+                    let mut found = Found::plain(Body::Bytes(bytes), tag.to_owned(), None);
+                    for (coding, bytes, tag) in coded {
+                        if let Some(coding) = Coding::PREFERRED
+                            .into_iter()
+                            .find(|each| each.token() == *coding)
+                        {
+                            found.variants.push(Variant {
+                                coding,
+                                body: Body::Bytes(bytes),
+                                tag: (*tag).to_owned(),
+                            });
+                        }
+                    }
+                    found.varies = !found.variants.is_empty();
+                    Lookup::Found(found)
                 }
                 Err(_) => Lookup::Missing,
             }
@@ -426,11 +548,51 @@ pub(crate) fn lookup_dir(root: &Path, segments: &[String]) -> Lookup {
     let Some(tag) = content_tag(&real, length, nanos) else {
         return Lookup::Missing;
     };
-    Lookup::Found(Found {
-        body: Body::File(file, length),
-        tag,
-        modified,
-    })
+    let mut found = Found::plain(Body::File(file, length), tag, modified);
+    found.variants = variants(root, &real, length, modified);
+    found.varies = !found.variants.is_empty();
+    Lookup::Found(found)
+}
+
+/// The forms of the file at `real` the build wrote beside it (`NAME.br`, `NAME.gz`): each a file inside `root`, smaller than the
+/// original and not older than it, so a coded copy left from an earlier build is never sent for a newer file.
+fn variants(root: &Path, real: &Path, length: u64, modified: Option<SystemTime>) -> Vec<Variant> {
+    let mut found = Vec::new();
+    for coding in Coding::PREFERRED {
+        let mut name = real.as_os_str().to_owned();
+        name.push(coding.suffix());
+        let Ok(beside) = std::fs::canonicalize(PathBuf::from(name)) else {
+            continue;
+        };
+        if !beside.starts_with(root) {
+            continue;
+        }
+        let Ok(file) = File::open(&beside) else {
+            continue;
+        };
+        let Ok(metadata) = file.metadata() else {
+            continue;
+        };
+        let changed = metadata.modified().ok();
+        if !metadata.is_file()
+            || metadata.len() >= length
+            || matches!((modified, changed), (Some(original), Some(coded)) if coded < original)
+        {
+            continue;
+        }
+        let nanos = changed
+            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_nanos());
+        let Some(tag) = content_tag(&beside, metadata.len(), nanos) else {
+            continue;
+        };
+        found.push(Variant {
+            coding,
+            body: Body::File(file, metadata.len()),
+            tag,
+        });
+    }
+    found
 }
 
 /// The strong tag of the contents of the file at `real`: the first 128 bits of their SHA-256, read once while the file's
@@ -461,4 +623,10 @@ fn content_tag(real: &Path, length: u64, nanos: u128) -> Option<String> {
         .unwrap_or_else(PoisonError::into_inner)
         .insert(real.to_path_buf(), (length, nanos, tag.clone()));
     Some(tag)
+}
+
+/// [`accepts`], for the tests of this module's neighbours.
+#[cfg(test)]
+pub(super) fn accepts_for_test(header: &str, token: &str) -> bool {
+    accepts(header, token)
 }

@@ -1686,6 +1686,12 @@ fn site_file(
         return Response::refusal(404);
     };
     let name = name.unwrap_or_else(|| "index.html".to_owned());
+    // The page is read whole below a mount, so it is never sent in a coding of the build's.
+    let found = if name == "index.html" {
+        found
+    } else {
+        found.negotiate(request.header("accept-encoding"))
+    };
     // The rest of the site is behind the sign-in, so no shared cache may keep it.
     let caching = if public {
         "no-cache".to_owned()

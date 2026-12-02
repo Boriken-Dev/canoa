@@ -187,6 +187,7 @@ pub(super) fn answer(
         return (Answer::refusal(404), head);
     };
     let name = name.unwrap_or("index.html");
+    let file = file.negotiate(header(request, "accept-encoding"));
     let cache = cache_control(&segments, name, shared.limits.immutable_age, false);
     let mut headers = validators(&file, cache, name);
     headers.extend(own);
