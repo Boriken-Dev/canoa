@@ -191,7 +191,7 @@ peers = [${jsonEncode(browserId)}]
   test("the host's events and notifiers are read as the Notifications page reads them, a route is written through the host, and a notice is pushed", () async {
     final host = ControlNotificationsHost(control);
     final listed = await host.list();
-    expect(listed.events.map((each) => each.id), ['permission', 'question', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated']);
+    expect(listed.events.map((each) => each.id), ['permission', 'question', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated', 'setup_changed']);
     expect(listed.events.firstWhere((each) => each.id == 'finished').notifiers, ['desktop']);
     expect(listed.events.firstWhere((each) => each.id == 'host_restarted').notifiers, isEmpty);
     expect(listed.notifiers.first.name, 'desktop');

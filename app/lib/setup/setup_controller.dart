@@ -176,6 +176,12 @@ class SetupController extends ChangeNotifier {
     _timer = Timer.periodic(every, (_) => unawaited(refresh()));
   }
 
+  /// Stops reading the state on a timer; [refresh] still reads it once when asked.
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
   /// Answers [need] with [values] (`{'value': ...}` for one value). True when the host took it; false with [problem] its words.
   Future<bool> submit(SetupNeed need, Map<String, Object?> values) async {
     return _answer('setup/submit', {'need': need.id, 'values': values});

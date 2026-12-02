@@ -143,6 +143,24 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('the gate reads the host again while it stands and stops when it goes', (tester) async {
+    final host = _Host('needed', [_need('proxy.upstream_password')]);
+    final controller = await _controller(host);
+    await tester.pumpWidget(_app(SetupGate(controller: controller, child: const Text('home'))));
+    final reads = host.calls.where((call) => call.$1 == 'setup/state').length;
+    expect(reads, greaterThan(1), reason: 'the first read, and the one the gate starts with');
+    host.needs = [for (final need in host.needs) {...need, 'state': 'met'}];
+    host.phase = 'ready';
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump();
+    expect(find.byKey(const Key('setup-banner')), findsNothing, reason: 'what the host says now is what is shown');
+    await tester.pumpWidget(const SizedBox.shrink());
+    final after = host.calls.length;
+    await tester.pump(const Duration(seconds: 20));
+    expect(host.calls.length, after, reason: 'it reads no more once the gate is gone');
+    controller.dispose();
+  });
+
   testWidgets('a person who would rather do it later gets the home, with the banner while it waits', (tester) async {
     final host = _Host('first_start', [_need('proxy.upstream_password')]);
     final controller = await _controller(host);

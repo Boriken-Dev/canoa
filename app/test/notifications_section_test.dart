@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/settings_fixture.dart';
 
-const _events = ['permission', 'question', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated'];
+const _events = ['permission', 'question', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated', 'setup_changed'];
 
 final class _Host implements NotificationsHost {
   _Host() {

@@ -368,6 +368,34 @@ class SetupGate extends StatefulWidget {
 
 class _SetupGateState extends State<SetupGate> {
   bool _later = false;
+  SetupController? _watching;
+
+  /// The host's state is read while the gate stands: at once, and again every few seconds.
+  void _watch() {
+    final controller = widget.controller;
+    if (identical(controller, _watching)) return;
+    _watching?.stop();
+    _watching = controller;
+    controller?.watch();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _watch();
+  }
+
+  @override
+  void didUpdateWidget(SetupGate old) {
+    super.didUpdateWidget(old);
+    _watch();
+  }
+
+  @override
+  void dispose() {
+    _watching?.stop();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
