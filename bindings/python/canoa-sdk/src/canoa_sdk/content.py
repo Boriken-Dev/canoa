@@ -6,7 +6,7 @@ class Team(ContentSource):
     title = "A team's files"
     schemes = [scheme("team", "The team's files", "team://name/path")]
 
-    def open(self, request, reach):
+    def open(self, request):
         uri = fields_of(request)["target"]["uri"]
         return opened_inline(stat_file(), read_somehow(uri))
 
@@ -16,7 +16,7 @@ class TeamSkills(CatalogGenerator):
     title = "A team's skills"
     types = ["skills"]
 
-    def generate(self, request, spawner, host, reach):
+    def generate(self, request, spawner, host):
         try:
             return host.open_text(host.child(request_of(request)["source"], "skills.json"), 1 << 20)
         finally:

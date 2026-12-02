@@ -6,7 +6,7 @@ class Team(CatalogSource):
     title = "A team's list"
     types = ["skills"]
 
-    def read(self, request, spawner, fetch, reach):
+    def read(self, request, spawner, fetch):
         spawner.destroy()
         fetch.destroy()
         return json.dumps({"skills": []})

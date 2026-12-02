@@ -5,7 +5,7 @@ class LocalModels(ModelGateway):
     kind = "local-models"
     vendor = "local"
 
-    def open(self, request, spawner, reach):
+    def open(self, request, spawner):
         spawner.destroy()
         return LocalLease()
 ```

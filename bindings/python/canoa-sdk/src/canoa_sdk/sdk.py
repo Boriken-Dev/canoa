@@ -3,7 +3,7 @@
 ```python
 class VendorClient(SdkProvider):
     def describe(self): return {"title": "Vendor client"}
-    def open(self, request, http, reach): return VendorSdk(http)
+    def open(self, request, http): return VendorSdk(http)
 ```
 
 `describe` answers what the client is and implements, with nothing run and no connection opened. `open` returns a `kinds.Sdk`

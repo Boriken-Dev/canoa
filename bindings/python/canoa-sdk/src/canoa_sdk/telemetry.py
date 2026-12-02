@@ -8,7 +8,7 @@ class LineExporter(TelemetryExporter):
     def __init__(self, folder: str) -> None:
         self.folder = folder
 
-    def export(self, batch, reach):
+    def export(self, batch):
         ...  # deliver it, or raise Gone to have the host try again, BadValue to have it drop the batch
 ```
 

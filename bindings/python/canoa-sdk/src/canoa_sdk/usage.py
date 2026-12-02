@@ -5,7 +5,7 @@ class QuillUsage(UsageReader):
     reader = "quill"
     bucket_prefix = "quill:"
 
-    def open(self, members, reach):
+    def open(self, members):
         return QuillReading(members)
 
 

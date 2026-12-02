@@ -59,5 +59,5 @@ class ListedUsage(UsageReader):
     settle_ms = 100
     cache_ms = 100
 
-    def open(self, members: Any, reach: Any) -> Listed:
+    def open(self, members: Any) -> Listed:  # type: ignore[override]
         return Listed(members)

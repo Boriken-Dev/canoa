@@ -5,7 +5,7 @@ class Vault(SecretProvider):
     title = "Vault"
     can_list = True
 
-    def get(self, request, spawner, reach):
+    def get(self, request, spawner):
         return Held("hunter2").to_data() if name_of(request) == "demo" else Held().to_data()
 ```
 
