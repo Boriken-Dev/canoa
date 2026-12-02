@@ -1,4 +1,4 @@
-# coqui-access/providers/access/passkey at 02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c, with what it inherits written out.
+# coqui-access/providers/access/passkey at 6125fecffa76416742a7f7e951d0d3d7a100a29f, with what it inherits written out.
 [package]
 name = "coqui-access-passkey"
 description = "Passkeys (WebAuthn) as a sign-in: registration through the Accounts kind, the challenge through the Challenger kind and the signed answer through the Authenticator kind"
@@ -24,7 +24,7 @@ git = "https://github.com/Boriken-Dev/coqui-peer"
 rev = "be72492c89a5a657deb8027aee3c6db27ac14b2f"
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
+rev = "2f78cff38fe7c98a8f5262df6db7056b9ee33e25"
 default-features = false
 [dependencies.serde_json]
 version = "1"

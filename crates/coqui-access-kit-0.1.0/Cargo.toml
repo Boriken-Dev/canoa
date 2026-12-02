@@ -1,4 +1,4 @@
-# coqui-access/crates/coqui-access-kit at 02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c, with what it inherits written out.
+# coqui-access/crates/coqui-access-kit at 6125fecffa76416742a7f7e951d0d3d7a100a29f, with what it inherits written out.
 [package]
 name = "coqui-access-kit"
 description = "Building blocks for access providers: typed tables, key and password hashing, generated secrets and private atomic files"
@@ -30,7 +30,7 @@ version = "2.11"
 version = "0.4"
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
+rev = "2f78cff38fe7c98a8f5262df6db7056b9ee33e25"
 default-features = false
 optional = true
 [dependencies.moka]
@@ -60,7 +60,7 @@ cache = ["dep:moka"]
 [dev-dependencies]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "9c3c1d53b5b4ce96c78367e87783c51ae255fd8f"
+rev = "2f78cff38fe7c98a8f5262df6db7056b9ee33e25"
 default-features = false
 features = ["json"]
 [dev-dependencies.serde_json]

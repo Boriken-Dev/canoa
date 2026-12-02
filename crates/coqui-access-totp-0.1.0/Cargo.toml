@@ -1,4 +1,4 @@
-# coqui-access/providers/access/totp at 02dce4a827ff72a17f9b678d2fc1ed54eb99dc4c, with what it inherits written out.
+# coqui-access/providers/access/totp at 6125fecffa76416742a7f7e951d0d3d7a100a29f, with what it inherits written out.
 [package]
 name = "coqui-access-totp"
 description = "One-time codes (TOTP, RFC 6238) as a second factor, with enrolment, recovery codes and reset through the Accounts kind"
