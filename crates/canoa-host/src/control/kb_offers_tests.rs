@@ -176,3 +176,19 @@ fn only_a_key_with_the_accounts_grant_asks_and_a_host_that_keeps_none_refuses() 
         REFUSED
     );
 }
+
+#[test]
+fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let one = StandIn::new("one", &[Operation::Embed]);
+    let assist = service(vec![one], &config(""));
+    let (code, why) = test(&assist, &json!({"role": "embedder", "model": 3})).expect_err("refused");
+    assert_eq!(code, super::BAD_PARAMS);
+    assert!(why.contains("model"), "{why}");
+    let (code, why) = test(&assist, &json!({"model": "m"})).expect_err("a role is needed");
+    assert_eq!(code, super::BAD_PARAMS);
+    assert!(why.contains("role"), "{why}");
+    let config = config("");
+    let (code, why) = offers(&assist, &config, &json!({"offer": 7})).expect_err("refused");
+    assert_eq!(code, super::BAD_PARAMS);
+    assert!(why.contains("offer"), "{why}");
+}

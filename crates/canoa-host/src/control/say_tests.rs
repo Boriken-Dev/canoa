@@ -897,3 +897,65 @@ fn a_document_out_of_reach_leaves_the_voice_list_empty_with_the_reason() {
     let why = openai["voices_problem"].as_str().expect("a reason");
     assert!(why.contains("the network is down"), "{why}");
 }
+
+#[test]
+fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let tmp = dir("typed");
+    let control = control(&tmp);
+    let voice = key("sha256:aa", &[Grant::Voice]);
+    let refused = |method: &str, params: Value, member: &str| {
+        let answer = ask(&control, &voice, method, params);
+        assert_eq!(answer["error"]["code"], BAD_PARAMS, "{answer}");
+        let why = answer["error"]["message"].as_str().expect("a reason");
+        assert!(why.contains(member), "{member} in {why}");
+    };
+    refused(
+        "speech/say",
+        json!({"provider": "says", "text": "x", "speed": "fast"}),
+        "speed",
+    );
+    refused("speech/say", json!({"provider": "says"}), "text");
+    refused("speech/voices", json!({"language": 3}), "language");
+    refused("speech/audio", json!({"utterance": 3}), "utterance");
+    refused("speech/stop", json!({}), "utterance");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_stop_answers_an_empty_object_and_a_provider_entry_keeps_its_members() {
+    let tmp = dir("members");
+    let control = control(&tmp);
+    let voice = key("sha256:aa", &[Grant::Voice]);
+    let opened = say(&control, &voice, json!({"provider": "says", "text": "hi"}));
+    let result = &opened["result"];
+    let mut members: Vec<&str> = result
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    members.sort_unstable();
+    assert_eq!(members, ["channels", "encoding", "rate", "utterance"]);
+    let stopped = ask(
+        &control,
+        &voice,
+        "speech/stop",
+        json!({"utterance": result["utterance"]}),
+    );
+    assert_eq!(stopped["result"], json!({}), "{stopped}");
+    let listed = ask(&control, &voice, "speech/voices", json!({"provider": "says"}));
+    let says = provider(&listed, "says");
+    for member in [
+        "name",
+        "provider",
+        "builtin",
+        "settings",
+        "secrets_set",
+        "voices",
+        "title",
+    ] {
+        assert!(says.get(member).is_some(), "{member} in {says}");
+    }
+    assert!(says.get("problem").is_none(), "{says}");
+    let _ = fs::remove_dir_all(&tmp);
+}
