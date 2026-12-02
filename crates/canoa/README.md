@@ -48,6 +48,7 @@ Not published (`publish = false`). A default build has no dependencies. Cargo fe
 | `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api`, `guatiao`, `guatiao-serde`, `serde_json`, `percent-encoding`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
+| `contribution` | `canoa::contribution` | the `extension_contribution` kind: environment variables, default and enforced settings, shared values and host services an extension gives the host (implies `config-store`) |
 | `reach` | `canoa::reach` | the `host_reach` kind: places (this computer, an environment) for programs, terminals and files, and HTTP through the call's route, lent to a provider for one call (implies `environment`, `network`) |
 
 ## Quick start

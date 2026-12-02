@@ -163,7 +163,9 @@ pub fn id_problem(id: &str) -> Option<String> {
         && id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'));
-    (!ok).then(|| alloc::format!("the layer id {id:?} is not 1 to 64 letters, digits, -, _, . and :"))
+    (!ok).then(|| {
+        alloc::format!("the layer id {id:?} is not 1 to 64 letters, digits, -, _, . and :")
+    })
 }
 
 /// One layer's tables, from [`ConfigStore::read`].
