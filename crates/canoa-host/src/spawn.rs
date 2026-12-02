@@ -200,6 +200,7 @@ impl Command {
     ///
     /// The operating system could not start it, or the host's own process starter could not.
     pub fn spawn(&mut self) -> io::Result<Child> {
+        self.put_contributions();
         self.put_runtimes_on_path(&crate::sources::program_dirs());
         self.put_proxy_variables();
         #[cfg(unix)]
@@ -244,6 +245,62 @@ impl Command {
             stdout,
             stderr,
         })
+    }
+
+    /// Gives the process the variables the loaded extensions contribute, then the person's `[host.env]`, below everything the caller
+    /// set: a variable the caller named is the caller's, whatever an extension says. A process started with no environment of the
+    /// host's (`env_clear`) gets none of it.
+    fn put_contributions(&mut self) {
+        self.put_contributions_from(
+            &crate::contributions::current(),
+            &crate::contributions::host_env(),
+        );
+    }
+
+    fn put_contributions_from(
+        &mut self,
+        collected: &crate::contributions::Collected,
+        host_env: &indexmap::IndexMap<String, crate::config::HostEnv>,
+    ) {
+        if self.clear_env {
+            return;
+        }
+        let mut groups = collected.env_groups();
+        let own = crate::contributions::host_env_ops(host_env);
+        if !own.is_empty() {
+            groups.push(("host.env".to_owned(), own));
+        }
+        if groups.is_empty() {
+            return;
+        }
+        let applied = canoa::contribution::apply_env(
+            &groups,
+            canoa::contribution::Surface::Program,
+            cfg!(windows),
+            &|name| std::env::var(name).ok(),
+        );
+        // What each extension left is the whole variable as the ones before it left it, so the last word on a name is the value.
+        let mut last: Vec<(String, Option<String>)> = Vec::new();
+        for each in applied {
+            match last
+                .iter_mut()
+                .find(|(name, _)| same_name(name, &each.name))
+            {
+                Some(held) => *held = (each.name, each.value),
+                None => last.push((each.name, each.value)),
+            }
+        }
+        let first: Vec<(OsString, Option<OsString>)> = last
+            .into_iter()
+            .filter(|(name, _)| {
+                !self
+                    .env
+                    .iter()
+                    .any(|(key, _)| same_name(&key.to_string_lossy(), name))
+            })
+            .map(|(name, value)| (OsString::from(name), value.map(OsString::from)))
+            .collect();
+        self.env.splice(0..0, first);
     }
 
     /// Adds the folders of the runtimes the Store installed (`dirs`) to the end of the `PATH` the process starts with, so a
@@ -452,6 +509,15 @@ pub(crate) fn retry_busy<T>(
         }
     }
     start()
+}
+
+/// Whether two names are one variable: where the system's names ignore case, as Windows' do, they are.
+fn same_name(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
 }
 
 fn own(how: &Stdio) -> io::Result<std::process::Stdio> {
@@ -840,6 +906,103 @@ mod tests {
         assert!(cleared.empty_spellings("HTTPS_PROXY", &empty).is_empty());
         cleared.env("https_proxy", "");
         assert_eq!(cleared.empty_spellings("HTTPS_PROXY", &none), spelled);
+    }
+
+    /// What `command` would start with for `name`: the last word its list says (`Some(None)` is a removal).
+    fn word(command: &Command, name: &str) -> Option<Option<String>> {
+        command
+            .env
+            .iter()
+            .rev()
+            .find(|(key, _)| key.to_string_lossy() == name)
+            .map(|(_, value)| {
+                value
+                    .as_ref()
+                    .map(|value| value.to_string_lossy().into_owned())
+            })
+    }
+
+    #[test]
+    fn a_variable_an_extension_gives_reaches_a_command_but_not_one_started_clear_and_the_callers_own_wins()
+     {
+        let collected = crate::contributions::tests::collected(
+            &indexmap::IndexMap::new(),
+            &indexmap::IndexMap::new(),
+        );
+        let none = indexmap::IndexMap::new();
+        let mut plain = Command::new("tool");
+        plain.put_contributions_from(&collected, &none);
+        assert_eq!(
+            word(&plain, "ALPHA_VAR"),
+            Some(Some("from-alpha".to_owned()))
+        );
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        let list = word(&plain, "ALPHA_LIST").flatten().expect("the list");
+        assert!(
+            list.starts_with(&format!("/beta{sep}/alpha")),
+            "the later extension's entry goes in front of the earlier one's: {list}"
+        );
+        assert_eq!(
+            word(&plain, "ALPHA_AGENT"),
+            None,
+            "a variable for agent sessions is not for a program"
+        );
+        assert_eq!(word(&plain, "BETA_CLAUDE"), None);
+
+        let mut cleared = Command::new("tool");
+        cleared.env_clear();
+        cleared.put_contributions_from(&collected, &none);
+        assert_eq!(
+            word(&cleared, "ALPHA_VAR"),
+            None,
+            "a command started clear gets none of it"
+        );
+        assert!(cleared.env.is_empty());
+
+        let mut own = Command::new("tool");
+        own.env("ALPHA_VAR", "mine").env_remove("ALPHA_LIST");
+        own.put_contributions_from(&collected, &none);
+        assert_eq!(
+            word(&own, "ALPHA_VAR"),
+            Some(Some("mine".to_owned())),
+            "the caller's word is the last"
+        );
+        assert_eq!(word(&own, "ALPHA_LIST"), Some(None));
+    }
+
+    #[test]
+    fn the_persons_host_env_stands_above_what_an_extension_gives() {
+        use crate::config::HostEnv;
+        let collected = crate::contributions::tests::collected(
+            &indexmap::IndexMap::new(),
+            &indexmap::IndexMap::new(),
+        );
+        let mut table = indexmap::IndexMap::new();
+        table.insert(
+            "ALPHA_VAR".to_owned(),
+            HostEnv {
+                value: Some("person".to_owned()),
+                ..HostEnv::default()
+            },
+        );
+        table.insert(
+            "ALPHA_LIST".to_owned(),
+            HostEnv {
+                prepend: Some("/mine".to_owned()),
+                ..HostEnv::default()
+            },
+        );
+        let mut command = Command::new("tool");
+        command.put_contributions_from(&collected, &table);
+        assert_eq!(word(&command, "ALPHA_VAR"), Some(Some("person".to_owned())));
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        assert!(
+            word(&command, "ALPHA_LIST")
+                .flatten()
+                .expect("list")
+                .starts_with(&format!("/mine{sep}/beta")),
+            "the person's paths go first"
+        );
     }
 
     #[test]

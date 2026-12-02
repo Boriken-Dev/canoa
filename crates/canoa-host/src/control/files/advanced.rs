@@ -774,6 +774,8 @@ impl Files {
                     "label": layer.label,
                     "origin": layer.origin,
                     "writable": layer.writable,
+                    "role": layer.role.as_str(),
+                    "extension": layer.extension,
                     "document": document,
                 })
             })

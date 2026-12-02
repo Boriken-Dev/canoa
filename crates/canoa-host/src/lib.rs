@@ -19,6 +19,7 @@ mod config_store;
 #[cfg(unix)]
 pub mod container_entry;
 mod content;
+mod contributions;
 pub mod control;
 mod delegate;
 mod descriptions;

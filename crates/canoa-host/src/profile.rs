@@ -26,6 +26,9 @@ pub const MAX_SECRET_FILE: u64 = 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum LayerKind {
+    /// What an extension contributes (`canoa::contribution`): its environment variables, below everything else, Canoa's own
+    /// defaults included. The layer's name is the extension's id.
+    Extension,
     /// Canoa's own defaults: standard access, and nothing else.
     BuiltIn,
     /// A named overlay, from a git source or a local directory.
@@ -41,10 +44,11 @@ pub enum LayerKind {
 }
 
 impl LayerKind {
-    /// The kind as the view writes it: `built-in`, `overlay`, `user`, `project`, `agent` or `session`.
+    /// The kind as the view writes it: `extension`, `built-in`, `overlay`, `user`, `project`, `agent` or `session`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Extension => "extension",
             Self::BuiltIn => "built-in",
             Self::Overlay => "overlay",
             Self::User => "user",

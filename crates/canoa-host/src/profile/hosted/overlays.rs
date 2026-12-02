@@ -535,6 +535,14 @@ pub(super) fn layers_of(
             },
         ),
     );
+    // What extensions give the environment is below even that: the person's own words and every overlay's stand above it.
+    for (at, layer) in crate::contributions::current()
+        .profile_layers(harness)
+        .into_iter()
+        .enumerate()
+    {
+        layers.insert(at, layer);
+    }
     let mut own = host.profile.clone();
     for name in chosen.keys() {
         // An entry the person wrote in `[profile.skills]` for the name is theirs and stays.

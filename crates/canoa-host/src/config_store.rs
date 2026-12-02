@@ -12,11 +12,13 @@
 use canoa::brand::CONFIG_FILE;
 use canoa::reach::HostReach;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use canoa::config_store::{
-    Changed, Changes, ConfigStore, Held, Key, Layer, LayerInfo, Snapshot, StoreInfo, json_of,
-    path_problem, value_of,
+    Changed, Changes, ConfigStore, Held, Key, Layer, LayerInfo, LayerRole, Snapshot, StoreInfo,
+    json_of, path_problem, value_of,
 };
+use canoa::contribution::{conflicts, enforced_paths};
 use canoa::status::{bad_value, changed, internal};
 use coqui_acp_api::guatiao::library::ProviderError;
 use sha2::{Digest as _, Sha256};
@@ -24,6 +26,7 @@ use sha2::{Digest as _, Sha256};
 use crate::accounts::commands::{Change, check_cfg, config_writes, edit_cfg, read_cfg};
 use crate::cli::Failed;
 use crate::config::Layers;
+use crate::contributions::{Collected, ExtLayer};
 
 struct FileLayer {
     id: String,
@@ -317,6 +320,181 @@ impl ConfigStore for FileStore {
     }
 }
 
+/// canoa.cfg's files with the layers the loaded extensions give: each extension's defaults below the files and its enforced values
+/// above them, read-only. A change is made in the person's own file, and refused when it touches what an extension enforces.
+pub(crate) struct LayeredStore {
+    files: Option<FileStore>,
+    collected: Arc<Collected>,
+}
+
+impl core::fmt::Debug for LayeredStore {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LayeredStore")
+            .field("files", &self.files)
+            .finish_non_exhaustive()
+    }
+}
+
+fn json_at<'a>(document: &'a serde_json::Value, path: &[String]) -> Option<&'a serde_json::Value> {
+    path.iter()
+        .try_fold(document, |here, key| here.as_object()?.get(key))
+}
+
+impl LayeredStore {
+    /// `files` with what `collected` gives.
+    pub(crate) fn new(files: FileStore, collected: Arc<Collected>) -> Self {
+        Self {
+            files: Some(files),
+            collected,
+        }
+    }
+
+    /// What the extensions give and no file: it answers `get` and nothing that reads or writes the files.
+    pub(crate) fn without_files(collected: Arc<Collected>) -> Self {
+        Self {
+            files: None,
+            collected,
+        }
+    }
+
+    fn files(&self) -> Result<&FileStore, ProviderError> {
+        self.files
+            .as_ref()
+            .ok_or_else(|| canoa::status::unsupported("this store has no files"))
+    }
+
+    /// The files of `layers` with what the extensions loaded in this process give.
+    pub(crate) fn of(layers: &Layers) -> Self {
+        Self::new(FileStore::of(layers), crate::contributions::current())
+    }
+
+    fn below(&self) -> Vec<ExtLayer> {
+        self.collected.layers(LayerRole::Defaults)
+    }
+
+    fn above(&self) -> Vec<ExtLayer> {
+        self.collected.layers(LayerRole::Enforced)
+    }
+
+    fn info_of(layer: &ExtLayer) -> LayerInfo {
+        LayerInfo::of_extension(&layer.id, &layer.label, layer.role, &layer.extension)
+    }
+
+    /// The enforced layer that fixes a path `path` is on, under or above, and that path.
+    fn enforced_against(&self, path: &[String]) -> Option<(ExtLayer, Vec<String>)> {
+        self.above().into_iter().rev().find_map(|layer| {
+            let fixed = enforced_paths(&layer.document);
+            conflicts(path, &fixed).map(|hit| {
+                let hit = hit.to_vec();
+                (layer, hit)
+            })
+        })
+    }
+}
+
+impl ConfigStore for LayeredStore {
+    fn describe(&self) -> Result<StoreInfo, ProviderError> {
+        let mut info = self.files()?.describe()?;
+        let mut layers: Vec<LayerInfo> = self.below().iter().map(Self::info_of).collect();
+        layers.append(&mut info.layers);
+        layers.extend(self.above().iter().map(Self::info_of));
+        info.layers = layers;
+        Ok(info)
+    }
+
+    fn read(&self, reach: &dyn HostReach) -> Result<Snapshot, ProviderError> {
+        let mut snapshot = self.files()?.read(reach)?;
+        let mut layers: Vec<Layer> = self
+            .below()
+            .iter()
+            .map(|layer| Layer::new(&layer.id, value_of(&layer.document)))
+            .collect();
+        layers.append(&mut snapshot.layers);
+        layers.extend(
+            self.above()
+                .iter()
+                .map(|layer| Layer::new(&layer.id, value_of(&layer.document))),
+        );
+        snapshot.layers = layers;
+        snapshot.revision = self.revision(reach)?;
+        Ok(snapshot)
+    }
+
+    fn get(&self, key: Key, reach: &dyn HostReach) -> Result<Held, ProviderError> {
+        if let Some(problem) = path_problem(&key.path) {
+            return Err(bad_value(problem));
+        }
+        let held = |layer: &ExtLayer| {
+            json_at(&layer.document, &key.path).map(|found| Held::of(value_of(found), &layer.id))
+        };
+        if let Some(found) = self.above().iter().rev().find_map(held) {
+            return Ok(found);
+        }
+        let own = match &self.files {
+            Some(files) => files.get(key.clone(), reach)?,
+            None => Held::none(),
+        };
+        if own.value.is_some() {
+            return Ok(own);
+        }
+        Ok(self
+            .below()
+            .iter()
+            .rev()
+            .find_map(held)
+            .unwrap_or_else(Held::none))
+    }
+
+    fn change(&self, changes: Changes, reach: &dyn HostReach) -> Result<Changed, ProviderError> {
+        for op in &changes.ops {
+            if let Some((layer, fixed)) = self.enforced_against(&op.path) {
+                let title = layer.label.strip_prefix("set by ").unwrap_or(&layer.label);
+                return Err(bad_value(format!(
+                    "{} is set by {title} and cannot be changed here{}",
+                    fixed.join("."),
+                    if fixed == op.path {
+                        String::new()
+                    } else {
+                        format!(" ({} would change it)", op.path.join("."))
+                    }
+                )));
+            }
+            if op.value.is_none()
+                && self
+                    .files()?
+                    .get(Key::new(op.path.iter().cloned()), reach)?
+                    .value
+                    .is_none()
+                && let Some(layer) = self
+                    .below()
+                    .into_iter()
+                    .rev()
+                    .find(|layer| json_at(&layer.document, &op.path).is_some())
+            {
+                return Err(bad_value(format!(
+                    "{} is a default of {}: set a value to override it",
+                    op.path.join("."),
+                    layer
+                        .label
+                        .strip_prefix("defaults of ")
+                        .unwrap_or(&layer.label)
+                )));
+            }
+        }
+        let mut done = self.files()?.change(changes, reach)?;
+        done.revision = self.revision(reach)?;
+        Ok(done)
+    }
+
+    fn revision(&self, reach: &dyn HostReach) -> Result<String, ProviderError> {
+        let files = self.files()?.revision(reach)?;
+        let mut hash = Sha256::new();
+        hash.update(files.as_bytes());
+        hash.update(self.collected.digest().as_bytes());
+        Ok(data_encoding::HEXLOWER.encode(&hash.finalize()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,6 +660,182 @@ mod tests {
         );
         std::fs::write(&own, "[host.agents.a]\nprogram = \"x\"\n").expect("write");
         assert_eq!(crate::Config::load(&own).expect("read").entries.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn layered(name: &str, own_text: &str) -> (LayeredStore, PathBuf, PathBuf) {
+        let dir = dir(name);
+        let file = dir.join("canoa.cfg");
+        std::fs::write(&file, own_text).expect("write");
+        let collected = Arc::new(crate::contributions::tests::collected(
+            &indexmap::IndexMap::new(),
+            &indexmap::IndexMap::new(),
+        ));
+        let store = LayeredStore::new(FileStore::at(&file), collected);
+        (store, dir, file)
+    }
+
+    #[test]
+    fn extension_defaults_sit_below_the_files_and_enforced_values_above_them() {
+        let (store, dir, _) = layered(
+            "layered-read",
+            "[host]\nmax_message_bytes = 9999\n[host.store]\nverify_copies = true\n",
+        );
+        let reach = crate::reach::host();
+        let layer_of = |path: &[&str]| {
+            store
+                .get(Key::new(path.iter().copied()), &reach)
+                .expect("get")
+                .layer
+        };
+        assert_eq!(
+            layer_of(&["host", "max_message_bytes"]).as_deref(),
+            Some("own")
+        );
+        assert_eq!(
+            layer_of(&["host", "store", "verify_copies"]).as_deref(),
+            Some("ext-enforced:beta"),
+            "an enforced value is above the file, and the later extension is above the earlier"
+        );
+        assert_eq!(
+            layer_of(&["sessions", "keep"]).as_deref(),
+            Some("ext-defaults:beta")
+        );
+        assert_eq!(
+            layer_of(&["ext", "alpha", "endpoint"]).as_deref(),
+            Some("ext-defaults:alpha")
+        );
+        assert_eq!(layer_of(&["nowhere"]), None);
+
+        let config = crate::Config::from_store(&store).expect("the host reads the layers");
+        assert_eq!(
+            config.max_message_bytes, 9999,
+            "the file's value beats the default"
+        );
+        assert_eq!(
+            config.store.verify_copies,
+            Some(false),
+            "the enforced value beats the file's"
+        );
+        assert_eq!(
+            config.ext["alpha"]["endpoint"], "127.0.0.1:9",
+            "a shared value is read through the same layers"
+        );
+
+        let info = store.describe().expect("describe");
+        assert_eq!(info.problem(), None, "{:?}", info.layers);
+        let shown: Vec<(&str, &str, Option<&str>)> = info
+            .layers
+            .iter()
+            .map(|layer| {
+                (
+                    layer.id.as_str(),
+                    layer.role.as_str(),
+                    layer.extension.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("ext-defaults:alpha", "defaults", Some("alpha")),
+                ("ext-defaults:beta", "defaults", Some("beta")),
+                ("ext-defaults:gamma", "defaults", Some("gamma")),
+                ("own", "file", None),
+                ("ext-enforced:alpha", "enforced", Some("alpha")),
+                ("ext-enforced:beta", "enforced", Some("beta")),
+            ]
+        );
+        assert_eq!(info.writable(), Some("own"));
+        assert!(!info.layers[0].writable && !info.layers[5].writable);
+        let read = store.read(&reach).expect("read");
+        assert_eq!(read.layers.len(), 6);
+        assert_eq!(read.revision, store.revision(&reach).expect("revision"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_change_on_under_or_above_an_enforced_path_is_refused_naming_the_extension_and_a_sibling_is_made()
+     {
+        let (store, dir, file) = layered("layered-refuse", "[desktop]\nstart_hidden = true\n");
+        let reach = crate::reach::host();
+        let set = |path: &[&str], value: serde_json::Value| {
+            store.change(
+                Changes::of(vec![Op::set(
+                    path.iter().copied(),
+                    canoa::config_store::value_of(&value),
+                )]),
+                &reach,
+            )
+        };
+        for (path, value) in [
+            (
+                vec!["host", "store", "verify_copies"],
+                serde_json::json!(true),
+            ),
+            (
+                vec!["host", "store"],
+                serde_json::json!({"verify_copies": true}),
+            ),
+            (vec!["host"], serde_json::json!({"max_message_bytes": 7})),
+            (
+                vec!["host", "store", "verify_copies", "deeper"],
+                serde_json::json!(1),
+            ),
+        ] {
+            let refused = set(&path, value).expect_err(&path.join("."));
+            let why = refused.to_string();
+            assert!(
+                why.contains("host.store.verify_copies") && why.contains("Beta"),
+                "{path:?}: {why}"
+            );
+        }
+        let removed = store
+            .change(Changes::of(vec![Op::remove(["host", "store"])]), &reach)
+            .expect_err("a removal above an enforced value");
+        assert!(removed.to_string().contains("Beta"), "{removed}");
+        let before = std::fs::read_to_string(&file).expect("read");
+        assert_eq!(
+            before, "[desktop]\nstart_hidden = true\n",
+            "nothing was written"
+        );
+
+        // What no extension fixes is the person's: a sibling of the enforced key, and a value that overrides a default.
+        set(&["host", "max_message_bytes"], serde_json::json!(7)).expect("a sibling");
+        set(&["sessions", "keep"], serde_json::json!(3)).expect("override a default");
+        let text = std::fs::read_to_string(&file).expect("read");
+        assert!(
+            text.contains("max_message_bytes = 7") && text.contains("keep = 3"),
+            "{text}"
+        );
+        assert!(!text.contains("verify_copies"));
+
+        // A value only a defaults layer holds is shown, not hidden: taking it out of the person's file leaves it, so it is refused.
+        let (store, dir_two, _) = layered("layered-defaults", "[desktop]\nstart_hidden = true\n");
+        let hidden = store
+            .change(Changes::of(vec![Op::remove(["sessions", "keep"])]), &reach)
+            .expect_err("a default cannot be removed");
+        assert!(hidden.to_string().contains("default of Beta"), "{hidden}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir_two);
+    }
+
+    #[test]
+    fn the_revision_moves_when_what_the_extensions_give_does() {
+        let (store, dir, _) = layered("layered-revision", "[desktop]\nstart_hidden = true\n");
+        let reach = crate::reach::host();
+        let one = store.revision(&reach).expect("revision");
+        let mut settings = indexmap::IndexMap::new();
+        settings.insert("alpha".to_owned(), serde_json::json!({"flag": true}));
+        let other = LayeredStore::new(
+            FileStore::at(&dir.join("canoa.cfg")),
+            Arc::new(crate::contributions::tests::collected(
+                &settings,
+                &indexmap::IndexMap::new(),
+            )),
+        );
+        assert_ne!(one, other.revision(&reach).expect("revision"));
+        assert_eq!(one, store.revision(&reach).expect("again"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

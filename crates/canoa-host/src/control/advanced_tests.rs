@@ -401,6 +401,76 @@ fn the_page_methods_and_the_advanced_ones_work_over_a_store_that_is_no_file() {
 }
 
 #[test]
+fn the_layers_an_extension_gives_say_their_role_and_owner_and_a_change_to_what_one_enforces_is_refused()
+ {
+    let rig = Rig::new("advanced-extension-layers");
+    std::fs::write(&rig.config, "[desktop]\nstart_hidden = true\n").expect("own");
+    let collected = Arc::new(crate::contributions::tests::collected(
+        &indexmap::IndexMap::new(),
+        &indexmap::IndexMap::new(),
+    ));
+    let layers = crate::config::Layers::only(rig.config.clone());
+    let files = Files::new(
+        None,
+        Vec::new(),
+        Some(rig.config.clone()),
+        None,
+        UploadLimits::default(),
+    )
+    .with_store(Arc::new(crate::config_store::LayeredStore::new(
+        crate::config_store::FileStore::of(&layers),
+        collected,
+    )));
+    let control = control_with(files);
+    let read = ask(&control, &hosting(), "config/layers", json!({}));
+    let found = read["result"]["layers"].as_array().expect("layers");
+    let roles: Vec<(&str, &str, Option<&str>)> = found
+        .iter()
+        .map(|layer| {
+            (
+                layer["id"].as_str().expect("id"),
+                layer["role"].as_str().expect("role"),
+                layer["extension"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            ("ext-defaults:alpha", "defaults", Some("alpha")),
+            ("ext-defaults:beta", "defaults", Some("beta")),
+            ("ext-defaults:gamma", "defaults", Some("gamma")),
+            ("own", "file", None),
+            ("ext-enforced:alpha", "enforced", Some("alpha")),
+            ("ext-enforced:beta", "enforced", Some("beta")),
+        ],
+        "{read}"
+    );
+    assert_eq!(found[4]["document"]["host"]["store"]["verify_copies"], true);
+    assert_eq!(found[3]["writable"], true);
+
+    let refused = ask(
+        &control,
+        &hosting(),
+        "config/change",
+        json!({"ops": [{"path": ["host", "store"], "value": {"verify_copies": true}}]}),
+    );
+    let why = refused["error"]["message"].as_str().expect("a reason");
+    assert!(
+        why.contains("host.store.verify_copies") && why.contains("Beta"),
+        "{refused}"
+    );
+    assert_eq!(rig.text(), "[desktop]\nstart_hidden = true\n");
+    let made = ask(
+        &control,
+        &hosting(),
+        "config/change",
+        json!({"ops": [{"path": ["sessions", "keep"], "value": 4}]}),
+    );
+    assert!(made["result"]["revision"].is_string(), "{made}");
+}
+
+#[test]
 fn the_layers_are_read_and_ops_are_made_in_the_own_layer_through_the_store() {
     let rig = Rig::new("advanced-config-change");
     let low = rig.tmp.join("cfg").join("installed.cfg");

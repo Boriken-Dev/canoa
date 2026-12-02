@@ -327,7 +327,7 @@ fn bind_notices(
 ) -> (Arc<crate::notify::Hub>, Option<crate::notify::run::Record>) {
     let store: Option<Arc<dyn canoa::config_store::ConfigStore>> =
         match (&options.account_layers, &options.config_file) {
-            (Some(layers), _) => Some(Arc::new(crate::config_store::FileStore::of(layers))),
+            (Some(layers), _) => Some(Arc::new(crate::config_store::LayeredStore::of(layers))),
             (None, Some(file)) => Some(Arc::new(crate::config_store::FileStore::at(file))),
             (None, None) => None,
         };

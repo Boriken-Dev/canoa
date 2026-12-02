@@ -1,0 +1,719 @@
+//! What the loaded libraries contribute to the host (`canoa::contribution`): the environment variables every program gets, the
+//! settings below and above the person's canoa.cfg, the values extensions share under `[ext.ID]`, and the host services they declare.
+//!
+//! The host reads every `extension_contribution` provider once its libraries are loaded ([`Collected::collect`]) and keeps the result
+//! for the process ([`ensure`] builds it again when the libraries or the person's `[ext.ID]` change). A contribution that fails, names
+//! what it may not, or is not the shape of canoa.cfg is dropped with a warning and the files alone are read: a contribution never
+//! makes canoa.cfg unreadable.
+//!
+//! The layers are applied by [`crate::config_store::LayeredStore`], the environment by [`crate::spawn::Command`] and the profile's
+//! `extension` layers, and a service is made at the first lookup ([`Collected::service`]) and kept until the process ends.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "locks and the process environment are std's"
+)]
+
+use std::any::Any;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+
+use canoa::config_store::{LayerRole, json_of, value_of};
+use canoa::contribution::{
+    Applied, ContributeRequest, EnvAction, EnvOp, ExtensionContribution, ServiceDecl, Surface,
+    apply_env, enforced_paths, strip_protected,
+};
+use canoa::reach::ServiceOffer;
+use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::library::kind::Kind;
+use indexmap::IndexMap;
+use serde_json::{Map, Value as Json};
+use sha2::{Digest as _, Sha256};
+
+use crate::config::{Config, HostEnv};
+use crate::profile::{Change, EnvValue, Layer, LayerId, LayerKind, Profile};
+
+/// What one extension contributes, as the host read it.
+struct Entry {
+    id: String,
+    title: String,
+    origin: String,
+    env: Vec<EnvOp>,
+    /// The extension's defaults, with its shared values under `ext.ID`.
+    defaults: Json,
+    enforced: Json,
+    services: Vec<ServiceDecl>,
+    registry: Arc<Registry>,
+}
+
+/// One layer an extension gives the configuration.
+#[derive(Debug, Clone)]
+pub(crate) struct ExtLayer {
+    /// `ext-defaults:ID` or `ext-enforced:ID`.
+    pub(crate) id: String,
+    /// What the person is told it is.
+    pub(crate) label: String,
+    /// The extension's id.
+    pub(crate) extension: String,
+    pub(crate) role: LayerRole,
+    pub(crate) document: Json,
+}
+
+/// A service name and where it is made.
+struct Service {
+    offer: ServiceOffer,
+    entry: usize,
+}
+
+/// Everything the loaded libraries contribute, in the order the libraries were loaded.
+pub(crate) struct Collected {
+    entries: Vec<Entry>,
+    services: Vec<Service>,
+    digest: String,
+    /// The services made so far, by name: an `Arc<K>` of the kind each was asked for as.
+    made: Mutex<BTreeMap<String, Box<dyn Any + Send + Sync>>>,
+}
+
+impl core::fmt::Debug for Collected {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Collected")
+            .field(
+                "extensions",
+                &self.entries.iter().map(|each| &each.id).collect::<Vec<_>>(),
+            )
+            .field("services", &self.services.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// `a` with `b` merged in: tables merge key by key, anything else is replaced.
+fn deep_merge(a: &mut Json, b: &Json) {
+    match (a, b) {
+        (Json::Object(a), Json::Object(b)) => {
+            for (key, value) in b {
+                match a.get_mut(key) {
+                    Some(held) => deep_merge(held, value),
+                    None => {
+                        a.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        (a, b) => *a = b.clone(),
+    }
+}
+
+fn empty(document: &Json) -> bool {
+    document.as_object().is_none_or(Map::is_empty)
+}
+
+impl Collected {
+    /// Nothing contributed.
+    pub(crate) fn none() -> Self {
+        Self {
+            entries: Vec::new(),
+            services: Vec::new(),
+            digest: String::new(),
+            made: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    /// Reads every `extension_contribution` provider of `registries` (each with the name of the origin that loaded it) that
+    /// `disabled` leaves on, in the order given. `settings` is the person's `[ext.ID]` from the files alone, and `choice` is
+    /// `[host.service_providers]`.
+    pub(crate) fn collect(
+        registries: &[(String, Arc<Registry>)],
+        disabled: &crate::disabled::Disabled,
+        settings: &IndexMap<String, Json>,
+        choice: &IndexMap<String, String>,
+    ) -> Self {
+        let mut entries: Vec<Entry> = Vec::new();
+        for (origin, registry) in registries {
+            for offer in registry.offers::<dyn ExtensionContribution>() {
+                if disabled.is_off(<dyn ExtensionContribution as Kind>::NAME, offer.id()) {
+                    continue;
+                }
+                let Some(provider) = offer.default_instance() else {
+                    continue;
+                };
+                let Some(entry) = read_one(origin, registry, offer.id(), provider, settings) else {
+                    continue;
+                };
+                if let Some(first) = entries.iter().find(|each| each.id == entry.id) {
+                    tracing::warn!(
+                        extension = entry.id,
+                        "its contribution is left out: {} already contributes as {}",
+                        first.origin,
+                        first.id
+                    );
+                    continue;
+                }
+                entries.push(entry);
+            }
+        }
+        warn_enforced_overlaps(&entries);
+        let services = choose_services(&entries, choice);
+        let digest = digest_of(&entries, &services);
+        Self {
+            entries,
+            services,
+            digest,
+            made: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    /// A token that moves when what is contributed does.
+    pub(crate) fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    /// The layers of `role`, lowest first, in the order the extensions were loaded.
+    pub(crate) fn layers(&self, role: LayerRole) -> Vec<ExtLayer> {
+        self.entries
+            .iter()
+            .filter_map(|entry| {
+                let (document, prefix, label) = match role {
+                    LayerRole::Defaults => (&entry.defaults, "ext-defaults", "defaults of"),
+                    LayerRole::Enforced => (&entry.enforced, "ext-enforced", "set by"),
+                    _ => return None,
+                };
+                (!empty(document)).then(|| ExtLayer {
+                    id: format!("{prefix}:{}", entry.id),
+                    label: format!("{label} {}", entry.title),
+                    extension: entry.id.clone(),
+                    role,
+                    document: document.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// The environment operations of each extension, in load order, with the extension's id.
+    pub(crate) fn env_groups(&self) -> Vec<(String, Vec<EnvOp>)> {
+        self.entries
+            .iter()
+            .filter(|entry| !entry.env.is_empty())
+            .map(|entry| (entry.id.clone(), entry.env.clone()))
+            .collect()
+    }
+
+    /// The host services, as the host uses them: each name once.
+    pub(crate) fn services(&self) -> Vec<ServiceOffer> {
+        self.services
+            .iter()
+            .map(|each| each.offer.clone())
+            .collect()
+    }
+
+    /// The host service `name`.
+    pub(crate) fn service_offer(&self, name: &str) -> Option<ServiceOffer> {
+        self.services
+            .iter()
+            .find(|each| each.offer.name == name)
+            .map(|each| each.offer.clone())
+    }
+
+    /// The service `name` as a provider of `K`, made at the first lookup from the provider's default instance and kept.
+    ///
+    /// # Errors
+    ///
+    /// Why there is no such service, it is not a `K`, or it could not be made.
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the lookup a Rust provider of the host makes once an extension declares a service it uses"
+        )
+    )]
+    pub(crate) fn service<K: ?Sized + Kind + Send + Sync + 'static>(
+        &self,
+        name: &str,
+    ) -> Result<Arc<K>, String> {
+        let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = made.get(name) {
+            return held
+                .downcast_ref::<Arc<K>>()
+                .cloned()
+                .ok_or_else(|| format!("the service {name} is not a {}", K::NAME));
+        }
+        let found = self
+            .services
+            .iter()
+            .find(|each| each.offer.name == name)
+            .ok_or_else(|| format!("no service {name}"))?;
+        let entry = &self.entries[found.entry];
+        let offer = entry
+            .registry
+            .offers::<K>()
+            .find(|each| each.id() == found.offer.provider)
+            .ok_or_else(|| {
+                format!(
+                    "the service {name}'s provider {} is not a {}",
+                    found.offer.provider,
+                    K::NAME
+                )
+            })?;
+        // A provider that only builds instances from a configuration has no default instance to share: the kind's own code makes
+        // one from `[ext.ID.services.NAME]` (`Offer::instantiate`), which a caller that names the kind does.
+        let made_one: Arc<K> = offer.shared().ok_or_else(|| {
+            format!(
+                "the service {name} is built from [ext.{}.services.{name}] and has no instance to share",
+                entry.id
+            )
+        })?;
+        made.insert(name.to_owned(), Box::new(Arc::clone(&made_one)));
+        Ok(made_one)
+    }
+
+    /// The layers a profile of an agent session starts from, below the built-in one: for each extension with variables for this
+    /// session, one `extension` layer holding them as that extension and the ones before it leave them. `harness` is the AOS
+    /// harness id of the agent, when known.
+    pub(crate) fn profile_layers(&self, harness: Option<&str>) -> Vec<Layer> {
+        let groups = self.env_groups();
+        if groups.is_empty() {
+            return Vec::new();
+        }
+        let applied = apply_env(
+            &groups,
+            Surface::Agent { harness },
+            cfg!(windows),
+            &|name| std::env::var(name).ok(),
+        );
+        let mut layers: Vec<Layer> = Vec::new();
+        for Applied {
+            extension,
+            name,
+            value,
+        } in applied
+        {
+            let at = match layers.iter().position(|layer| layer.id.name == extension) {
+                Some(at) => at,
+                None => {
+                    layers.push(Layer::new(
+                        LayerId::new(LayerKind::Extension, extension.clone()),
+                        None,
+                        Profile::default(),
+                    ));
+                    layers.len() - 1
+                }
+            };
+            layers[at].profile.env.insert(
+                name,
+                match value {
+                    Some(value) => Change::Set(EnvValue::Value(value)),
+                    None => Change::Remove,
+                },
+            );
+        }
+        layers
+    }
+}
+
+fn read_one(
+    origin: &str,
+    registry: &Arc<Registry>,
+    provider_id: &str,
+    provider: &dyn ExtensionContribution,
+    settings: &IndexMap<String, Json>,
+) -> Option<Entry> {
+    let info = match provider.describe() {
+        Ok(info) => info,
+        Err(why) => {
+            tracing::warn!(provider = provider_id, "its description is not used: {why}");
+            return None;
+        }
+    };
+    if let Some(problem) = info.problem() {
+        tracing::warn!(
+            provider = provider_id,
+            "its description is not used: {problem}"
+        );
+        return None;
+    }
+    let own = settings
+        .get(&info.id)
+        .cloned()
+        .unwrap_or_else(|| Json::Object(Map::new()));
+    let request =
+        ContributeRequest::new(std::env::consts::OS, std::env::consts::ARCH, value_of(&own));
+    let contributed = match provider.contribute(request, &crate::reach::host()) {
+        Ok(contributed) => contributed,
+        Err(why) => {
+            tracing::warn!(extension = info.id, "its contribution is left out: {why}");
+            return None;
+        }
+    };
+    let env: Vec<EnvOp> = contributed
+        .env
+        .into_iter()
+        .filter(|op| match op.problem() {
+            Some(problem) => {
+                tracing::warn!(extension = info.id, "a variable is left out: {problem}");
+                false
+            }
+            None => true,
+        })
+        .collect();
+    let services: Vec<ServiceDecl> = contributed
+        .services
+        .into_iter()
+        .filter(|decl| declared_ok(&info.id, decl, registry))
+        .collect();
+    let mut defaults = layer_of(&info.id, "defaults", &contributed.defaults);
+    let shared = json_of(&contributed.shared).unwrap_or(Json::Null);
+    if !empty(&shared) {
+        let mut under = Map::new();
+        under.insert(
+            "ext".to_owned(),
+            Json::Object(Map::from_iter([(info.id.clone(), shared)])),
+        );
+        deep_merge(&mut defaults, &Json::Object(under));
+    }
+    let enforced = layer_of(&info.id, "enforced", &contributed.enforced);
+    let (defaults, enforced) = (
+        checked(&info.id, "defaults", defaults),
+        checked(&info.id, "enforced", enforced),
+    );
+    Some(Entry {
+        id: info.id,
+        title: info.title,
+        origin: origin.to_owned(),
+        env,
+        defaults,
+        enforced,
+        services,
+        registry: Arc::clone(registry),
+    })
+}
+
+/// `document` when canoa.cfg's reader accepts it as a layer, else nothing, with the reader's words in the log.
+fn checked(extension: &str, what: &str, document: Json) -> Json {
+    match crate::config::check_layer_document(&document) {
+        Ok(()) => document,
+        Err(why) => {
+            tracing::warn!(extension, "its {what} are left out: {why}");
+            Json::Object(Map::new())
+        }
+    }
+}
+
+/// The document of one layer an extension gave, without what it may not say.
+fn layer_of(extension: &str, what: &str, value: &coqui_acp_api::guatiao::Value) -> Json {
+    let mut document = json_of(value).unwrap_or(Json::Null);
+    if !document.is_object() {
+        if !document.is_null() {
+            tracing::warn!(extension, "its {what} are not a table and are left out");
+        }
+        return Json::Object(Map::new());
+    }
+    for path in strip_protected(&mut document) {
+        tracing::warn!(
+            extension,
+            "{path} is left out of its {what}: it decides which libraries load"
+        );
+    }
+    document
+}
+
+/// Whether the service `decl` can be used: a name that is a word, and a provider of this extension's library that serves the kind.
+fn declared_ok(extension: &str, decl: &ServiceDecl, registry: &Registry) -> bool {
+    if let Some(problem) = decl.problem() {
+        tracing::warn!(extension, "a service is left out: {problem}");
+        return false;
+    }
+    let serves = registry
+        .providers_of(&decl.provider)
+        .any(|provider| provider.supports(&decl.kind));
+    if !serves {
+        tracing::warn!(
+            extension,
+            "the service {} is left out: no provider {} serves {}",
+            decl.name,
+            decl.provider,
+            decl.kind
+        );
+    }
+    serves
+}
+
+fn warn_enforced_overlaps(entries: &[Entry]) {
+    for (at, later) in entries.iter().enumerate() {
+        let fixed = enforced_paths(&later.enforced);
+        for earlier in &entries[..at] {
+            for path in enforced_paths(&earlier.enforced) {
+                if canoa::contribution::conflicts(&path, &fixed).is_some() {
+                    tracing::warn!(
+                        "{} is set by {} and by {}: the later one wins",
+                        path.join("."),
+                        earlier.id,
+                        later.id
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// One service per name: the first declared, unless `[host.service_providers]` names another's provider. A name two extensions
+/// declare is warned about, naming both.
+fn choose_services(entries: &[Entry], choice: &IndexMap<String, String>) -> Vec<Service> {
+    let mut chosen: Vec<Service> = Vec::new();
+    for (at, entry) in entries.iter().enumerate() {
+        for decl in &entry.services {
+            let mut offer = ServiceOffer::new(&decl.name, &decl.kind, &decl.provider, &entry.id);
+            offer.title.clone_from(&decl.title);
+            match chosen.iter().position(|each| each.offer.name == decl.name) {
+                None => chosen.push(Service { offer, entry: at }),
+                Some(held) => {
+                    let wanted = choice.get(&decl.name);
+                    let takes = wanted == Some(&decl.provider)
+                        && wanted != Some(&chosen[held].offer.provider);
+                    tracing::warn!(
+                        service = decl.name,
+                        "declared by {} and by {}: {} is used",
+                        chosen[held].offer.extension,
+                        entry.id,
+                        if takes {
+                            &entry.id
+                        } else {
+                            &chosen[held].offer.extension
+                        }
+                    );
+                    if takes {
+                        chosen[held] = Service { offer, entry: at };
+                    }
+                }
+            }
+        }
+    }
+    for (name, provider) in choice {
+        if !chosen.iter().any(|each| &each.offer.name == name) {
+            tracing::warn!("[host.service_providers] names {name}, which no extension declares");
+        } else if !chosen
+            .iter()
+            .any(|each| &each.offer.name == name && &each.offer.provider == provider)
+        {
+            tracing::warn!(
+                "[host.service_providers] {name} names {provider}, which does not declare it"
+            );
+        }
+    }
+    chosen
+}
+
+fn digest_of(entries: &[Entry], services: &[Service]) -> String {
+    let mut hash = Sha256::new();
+    for entry in entries {
+        hash.update(entry.id.as_bytes());
+        hash.update(entry.defaults.to_string().as_bytes());
+        hash.update(entry.enforced.to_string().as_bytes());
+        hash.update(format!("{:?}", entry.env).as_bytes());
+    }
+    for service in services {
+        hash.update(format!("{:?}", service.offer).as_bytes());
+    }
+    data_encoding::HEXLOWER.encode(&hash.finalize())
+}
+
+/// What the host holds for this process: the contributions read, and `[host.env]`.
+struct State {
+    key: String,
+    collected: Arc<Collected>,
+    host_env: Arc<IndexMap<String, HostEnv>>,
+}
+
+static CURRENT: RwLock<Option<State>> = RwLock::new(None);
+
+#[cfg(test)]
+std::thread_local! {
+    /// What a test names for its own thread, which `current` answers before the process's.
+    static NAMED: core::cell::RefCell<Option<Arc<Collected>>> = const { core::cell::RefCell::new(None) };
+}
+
+/// Makes `collected` what the calling thread's test is contributed, until the guard drops.
+#[cfg(test)]
+pub(crate) fn naming(collected: Arc<Collected>) -> NamedGuard {
+    NAMED.with(|named| *named.borrow_mut() = Some(collected));
+    NamedGuard
+}
+
+#[cfg(test)]
+pub(crate) struct NamedGuard;
+
+#[cfg(test)]
+impl Drop for NamedGuard {
+    fn drop(&mut self) {
+        NAMED.with(|named| *named.borrow_mut() = None);
+    }
+}
+
+/// What the loaded libraries contribute now; nothing before [`ensure`] has read them.
+pub(crate) fn current() -> Arc<Collected> {
+    #[cfg(test)]
+    if let Some(named) = NAMED.with(|named| named.borrow().clone()) {
+        return named;
+    }
+    CURRENT
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map_or_else(
+            || Arc::new(Collected::none()),
+            |state| Arc::clone(&state.collected),
+        )
+}
+
+/// `[host.env]` of the configuration this process last read.
+pub(crate) fn host_env() -> Arc<IndexMap<String, HostEnv>> {
+    CURRENT
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map_or_else(
+            || Arc::new(IndexMap::new()),
+            |state| Arc::clone(&state.host_env),
+        )
+}
+
+/// What names the libraries and the person's settings a contribution is read from: when it changes, the contributions are read
+/// again.
+fn key_of(config: &Config) -> String {
+    let mut hash = Sha256::new();
+    hash.update(format!("{:?}", config.entries).as_bytes());
+    hash.update(format!("{:?}", config.extensions).as_bytes());
+    hash.update(format!("{:?}", config.notifications).as_bytes());
+    hash.update(format!("{:?}", config.history).as_bytes());
+    hash.update(format!("{:?}", config.disabled).as_bytes());
+    hash.update(format!("{:?}", config.ext).as_bytes());
+    hash.update(format!("{:?}", config.service_providers).as_bytes());
+    hash.update(format!("{:?}", config.env).as_bytes());
+    data_encoding::HEXLOWER.encode(&hash.finalize())
+}
+
+/// What `config`'s libraries contribute, read when it differs from what was read last (the libraries or the person's `[ext.ID]`
+/// changed) and kept for the process. `config` is the person's files alone.
+pub(crate) fn ensure(config: &Config) -> Arc<Collected> {
+    let key = key_of(config);
+    if let Some(state) = CURRENT
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .filter(|state| state.key == key)
+    {
+        return Arc::clone(&state.collected);
+    }
+    let registries = crate::control::providers::loaded(config);
+    let collected = Arc::new(Collected::collect(
+        &registries,
+        &config.disabled,
+        &config.ext,
+        &config.service_providers,
+    ));
+    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = Some(State {
+        key,
+        collected: Arc::clone(&collected),
+        host_env: Arc::new(config.env.clone()),
+    });
+    collected
+}
+
+/// The files this process last read canoa.cfg from, which a provider's `config` read goes through.
+static LAYERS: RwLock<Option<crate::config::Layers>> = RwLock::new(None);
+
+/// Remembers `layers` as canoa.cfg's files.
+pub(crate) fn note_layers(layers: &crate::config::Layers) {
+    let mut held = LAYERS.write().unwrap_or_else(PoisonError::into_inner);
+    if held.as_ref() != Some(layers) {
+        *held = Some(layers.clone());
+    }
+}
+
+fn noted_layers() -> Option<crate::config::Layers> {
+    // A test that names its own contributions reads no file another test left noted.
+    #[cfg(test)]
+    if NAMED.with(|named| named.borrow().is_some()) {
+        return None;
+    }
+    LAYERS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// What the host's configuration holds at `path` (keys joined with `.`): the highest of the extensions' enforced layers, the files
+/// and the extensions' defaults, with the layer it comes from.
+pub(crate) fn config_at(path: &str) -> Result<canoa::reach::ConfigHeld, String> {
+    use canoa::config_store::{ConfigStore as _, Key};
+    let keys: Vec<String> = path.split('.').map(str::to_owned).collect();
+    if let Some(problem) = canoa::config_store::path_problem(&keys) {
+        return Err(problem);
+    }
+    let reach = crate::reach::host();
+    let layers = noted_layers();
+    let held = match &layers {
+        Some(layers) => crate::config_store::LayeredStore::of(layers).get(Key::new(keys), &reach),
+        None => {
+            crate::config_store::LayeredStore::without_files(current()).get(Key::new(keys), &reach)
+        }
+    }
+    .map_err(|error| error.to_string())?;
+    Ok(canoa::reach::ConfigHeld::new(
+        held.value
+            .as_ref()
+            .and_then(json_of)
+            .map(|value| value.to_string()),
+        held.layer,
+    ))
+}
+
+/// The operations `[host.env]` stands for, as the group of the person's own: a value, a variable of the host's, the contents of a
+/// file, a removal, or paths put first or last. What cannot be read leaves its variable alone, with a warning.
+pub(crate) fn host_env_ops(table: &IndexMap<String, HostEnv>) -> Vec<EnvOp> {
+    let mut ops = Vec::new();
+    for (name, each) in table {
+        let set = |value: String| EnvOp::new(name.as_str(), EnvAction::Set, Some(value));
+        if let Some(value) = &each.value {
+            ops.push(set(value.clone()));
+        } else if let Some(from) = &each.from_env {
+            match std::env::var(from) {
+                Ok(value) => ops.push(set(value)),
+                Err(_) => {
+                    tracing::warn!("[host.env.{name}] {from} is not set: {name} is left alone")
+                }
+            }
+        } else if let Some(file) = &each.from_file {
+            match std::fs::read_to_string(file) {
+                Ok(text) => ops.push(set(text
+                    .strip_suffix('\n')
+                    .map(|rest| rest.strip_suffix('\r').unwrap_or(rest))
+                    .unwrap_or(&text)
+                    .to_owned())),
+                Err(error) => {
+                    tracing::warn!(
+                        "[host.env.{name}] {file} cannot be read ({error}): {name} is left alone"
+                    );
+                }
+            }
+        } else if each.remove {
+            ops.push(EnvOp::new(name.as_str(), EnvAction::Remove, None));
+        }
+        if let Some(paths) = &each.prepend {
+            ops.push(EnvOp::new(
+                name.as_str(),
+                EnvAction::Prepend,
+                Some(paths.clone()),
+            ));
+        }
+        if let Some(paths) = &each.append {
+            ops.push(EnvOp::new(
+                name.as_str(),
+                EnvAction::Append,
+                Some(paths.clone()),
+            ));
+        }
+    }
+    ops
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

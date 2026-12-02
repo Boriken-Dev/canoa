@@ -670,6 +670,8 @@ pub(super) fn layers(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed>
 /// `control`: one request of the control channel, answered as the owner over canoa.cfg's files through the configuration store.
 pub(super) fn control(args: &super::args::ControlArgs, front: &dyn Front) -> Result<(), Failed> {
     let layers = layers_of(&args.config, front, false)?;
+    // Reads canoa.cfg once, which reads what the loaded libraries contribute, so the store below has their layers.
+    let _ = Config::load_layers(&layers);
     let request = match args.request.strip_prefix('@') {
         Some(file) => std::fs::read_to_string(file)
             .map_err(|error| Failed::usage(format!("{file}: {error}")))?,
@@ -682,7 +684,7 @@ pub(super) fn control(args: &super::args::ControlArgs, front: &dyn Front) -> Res
         None,
         crate::control::UploadLimits::default(),
     )
-    .with_store(Arc::new(crate::config_store::FileStore::of(&layers)));
+    .with_store(Arc::new(crate::config_store::LayeredStore::of(&layers)));
     let control = crate::control::Control::open(
         None,
         crate::control::DEFAULT_MAX_RECORDS,

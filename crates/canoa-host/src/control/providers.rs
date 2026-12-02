@@ -26,6 +26,20 @@ pub(crate) struct Cell {
     loaded: OnceLock<LoadedRegistries>,
 }
 
+impl Cell {
+    /// A cell holding the registries this one has opened, so a configuration made from the same libraries does not open them again.
+    pub(crate) fn shared_with(&self) -> Self {
+        let own = Self::default();
+        if let Some(found) = self.libraries.get() {
+            let _ = own.libraries.set(Arc::clone(found));
+        }
+        if let Some(found) = self.loaded.get() {
+            let _ = own.loaded.set(Arc::clone(found));
+        }
+        own
+    }
+}
+
 impl Clone for Cell {
     fn clone(&self) -> Self {
         Self::default()

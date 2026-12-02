@@ -77,7 +77,7 @@ pub use types::{
     DEFAULT_EXEC_SECONDS, DEFAULT_HOOK_HANDLERS, DEFAULT_HOOK_READ_MS, DEFAULT_HOOK_SECONDS,
     DEFAULT_MAX_PREPARED, DEFAULT_MAX_TOOL_SESSIONS, DEFAULT_OUTPUT_BYTES,
     DEFAULT_PREPARED_SECONDS, DEFAULT_SCROLLBACK_BYTES, DEFAULT_TELEMETRY_BATCH_SECONDS,
-    DEFAULT_TELEMETRY_QUEUE, DEFAULT_TELEMETRY_STOP_WAIT_SECONDS, EnvironmentConfig,
+    DEFAULT_TELEMETRY_QUEUE, DEFAULT_TELEMETRY_STOP_WAIT_SECONDS, EnvironmentConfig, HostEnv,
     TELEMETRY_SAMPLE_ALL, TelemetryConfig, TelemetryExporterConfig,
 };
 
@@ -134,6 +134,7 @@ impl Config {
     /// [`ConfigError::Read`] for the person's own file when no layer exists, [`ConfigError::Parse`] naming the file of a
     /// layer that is malformed, and as [`Config::from_str_in`].
     pub fn load_layers(layers: &Layers) -> Result<Self, ConfigError> {
+        crate::contributions::note_layers(layers);
         let store = crate::config_store::FileStore::of(layers);
         if !store.any_present() {
             return Err(ConfigError::Read {
@@ -141,7 +142,30 @@ impl Config {
                 source: std::io::Error::from(std::io::ErrorKind::NotFound),
             });
         }
-        Self::from_store(&store)
+        let files = Self::from_store(&store)?;
+        // What the loaded libraries contribute joins below and above the files. The files are read first, so a contribution that
+        // is refused leaves what the person wrote readable.
+        let collected = crate::contributions::ensure(&files);
+        if collected
+            .layers(canoa::config_store::LayerRole::Defaults)
+            .is_empty()
+            && collected
+                .layers(canoa::config_store::LayerRole::Enforced)
+                .is_empty()
+        {
+            return Ok(files);
+        }
+        match Self::from_store(&crate::config_store::LayeredStore::new(store, collected)) {
+            Ok(mut layered) => {
+                // The libraries are the files' (a contribution names none), already opened for the contributions.
+                layered.providers = files.providers.shared_with();
+                Ok(layered)
+            }
+            Err(error) => {
+                tracing::warn!("what extensions contribute is left out: {error}");
+                Ok(files)
+            }
+        }
     }
 
     /// Reads the configuration a [`canoa::config_store::ConfigStore`] holds: each layer on its own first, so that a refusal
@@ -226,7 +250,18 @@ impl Config {
         let notifications = notifications::notifications_of(raw.notifications.take(), base)?;
         approvers_notifiers_exist(raw.permissions.as_ref(), &notifications)?;
         let schedules = schedules_of(&raw.schedules)?;
+        let ext = ext_of(core::mem::take(&mut raw.ext))?;
+        let (env, service_providers) = match raw.host.as_mut() {
+            Some(host) => (
+                host_env_of(core::mem::take(&mut host.env), base)?,
+                service_providers_of(core::mem::take(&mut host.service_providers))?,
+            ),
+            None => (IndexMap::new(), IndexMap::new()),
+        };
         let mut config = Self::from_raw_tables(raw, base)?;
+        config.ext = ext;
+        config.env = env;
+        config.service_providers = service_providers;
         config.assist = assist;
         config.notifications = notifications;
         config.schedules = schedules;
@@ -354,6 +389,9 @@ impl Config {
             delegate: sub.delegate,
             skill_pins: top.skill_pins,
             extensions,
+            ext: IndexMap::new(),
+            env: IndexMap::new(),
+            service_providers: IndexMap::new(),
             makers: crate::makers::Cell::default(),
             providers: crate::control::providers::Cell::default(),
         })
@@ -364,6 +402,120 @@ impl Config {
     pub fn entry(&self, name: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.name == name)
     }
+}
+
+/// Whether `document` is a layer of canoa.cfg this host reads, in the reader's words when it is not.
+///
+/// # Errors
+///
+/// Why the document is not one.
+pub(crate) fn check_layer_document(document: &serde_json::Value) -> Result<(), String> {
+    let table: toml::Value =
+        serde::Deserialize::deserialize(document.clone()).map_err(|error| error.to_string())?;
+    let text = toml::to_string(&table).map_err(|error| error.to_string())?;
+    read_raw(text.as_bytes(), Some(CONFIG_FILE))
+        .map(|_| ())
+        .map_err(|error| config_error(&error, None).to_string())
+}
+
+/// `[ext.ID]`: each id is an extension id (the key its `extension_contribution` provider names) and each value is a table.
+fn ext_of(
+    tables: IndexMap<String, toml::Value>,
+) -> Result<IndexMap<String, serde_json::Value>, ConfigError> {
+    let mut out = IndexMap::new();
+    for (id, table) in tables {
+        let ok = !id.is_empty()
+            && id.len() <= canoa::contribution::MAX_ID
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
+        if !ok || !table.is_table() {
+            return Err(ConfigError::Invalid {
+                entry: None,
+                what: format!(
+                    "[ext.{id}] the id is 1 to {} lower-case letters, digits and _, and holds a table",
+                    canoa::contribution::MAX_ID
+                ),
+            });
+        }
+        let json = serde_json::to_value(&table).map_err(|error| ConfigError::Invalid {
+            entry: None,
+            what: format!("[ext.{id}] {error}"),
+        })?;
+        out.insert(id, json);
+    }
+    Ok(out)
+}
+
+/// `[host.env.NAME]`: one of `value`, `from_env`, `from_file`, `remove = true`, or `prepend` and `append`.
+fn host_env_of(
+    tables: IndexMap<String, raw::RawHostEnv>,
+    base: &Path,
+) -> Result<IndexMap<String, HostEnv>, ConfigError> {
+    let directory = directory_of(base);
+    let mut out = IndexMap::new();
+    for (name, raw) in tables {
+        let refuse = |what: &str| ConfigError::Invalid {
+            entry: None,
+            what: format!("[host.env.{name}] {what}"),
+        };
+        if name.is_empty() || name.contains(['=', '\0']) || name.chars().any(char::is_whitespace) {
+            return Err(refuse("the name is not a variable name"));
+        }
+        let remove = raw.remove == Some(true);
+        let whole = [
+            raw.value.is_some(),
+            raw.from_env.is_some(),
+            raw.from_file.is_some(),
+            remove,
+        ]
+        .into_iter()
+        .filter(|set| *set)
+        .count();
+        let lists = raw.prepend.is_some() || raw.append.is_some();
+        if whole + usize::from(lists) != 1 {
+            return Err(refuse(
+                "takes exactly one of value, from_env, from_file, remove = true, or prepend and append",
+            ));
+        }
+        let from_file = raw.from_file.map(|file| {
+            let file = Path::new(&file);
+            if file.is_absolute() {
+                file.to_owned()
+            } else {
+                directory.join(file)
+            }
+            .display()
+            .to_string()
+        });
+        out.insert(
+            name,
+            HostEnv {
+                value: raw.value,
+                from_env: raw.from_env,
+                from_file,
+                remove,
+                prepend: raw.prepend,
+                append: raw.append,
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// `[host.service_providers]`: a service name and the id of the provider that answers it.
+fn service_providers_of(
+    names: IndexMap<String, String>,
+) -> Result<IndexMap<String, String>, ConfigError> {
+    for (name, provider) in &names {
+        if provider.is_empty() || name.is_empty() {
+            return Err(ConfigError::Invalid {
+                entry: None,
+                what: format!("[host.service_providers] {name} names no provider"),
+            });
+        }
+    }
+    Ok(names)
 }
 
 /// `[project_trust]`: a directory and the SHA-256 of its project profile as the person trusted it, in hex.

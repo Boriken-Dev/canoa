@@ -121,10 +121,36 @@ pub struct Config {
     pub skill_pins: BTreeMap<String, String>,
     /// `[host.extensions.NAME]`: the `store_extension` providers that add types to the Store, in the file's order.
     pub extensions: Vec<Extension>,
+    /// `[ext.ID]` as JSON, by extension id: the person's settings for an extension, and the values it shares.
+    pub ext: IndexMap<String, serde_json::Value>,
+    /// `[host.env.NAME]`, in the file's order: the person's own environment for the programs the host starts, above what an extension
+    /// contributes.
+    pub env: IndexMap<String, HostEnv>,
+    /// `[host.service_providers]`: for a host service name that two extensions declare, the id of the provider the person chose.
+    pub service_providers: IndexMap<String, String>,
     /// The account makers the libraries this config names offer, found when first asked for.
     pub(crate) makers: crate::makers::Cell,
     /// Opened provider registries for this config, cached on first read.
     pub(crate) providers: crate::control::providers::Cell,
+}
+
+/// One `[host.env.NAME]`: what the person does to a variable of the programs the host starts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HostEnv {
+    /// Sets it to this text.
+    pub value: Option<String>,
+    /// Sets it to the host's own variable of this name, when that is set.
+    pub from_env: Option<String>,
+    /// Sets it to the contents of this file (absolute: a relative path is taken from the file's directory), without one final line
+    /// break.
+    pub from_file: Option<String>,
+    /// Takes it out of the environment.
+    pub remove: bool,
+    /// Puts these paths first in the variable.
+    pub prepend: Option<String>,
+    /// Puts these paths last in the variable.
+    pub append: Option<String>,
 }
 
 /// Serves nothing, with every setting at its default.
@@ -170,6 +196,9 @@ impl Default for Config {
             local_profiles: Default::default(),
             skill_pins: Default::default(),
             extensions: Default::default(),
+            ext: IndexMap::new(),
+            env: IndexMap::new(),
+            service_providers: IndexMap::new(),
             makers: Default::default(),
             providers: Default::default(),
         }

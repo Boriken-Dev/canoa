@@ -182,6 +182,9 @@ pub(super) struct RawFile {
     /// `[schedules.ID]`: the prompts the host runs on a schedule.
     #[serde(default)]
     pub(super) schedules: IndexMap<String, RawSchedule>,
+    /// `[ext.ID]`: the person's settings for an extension, and the values it shares.
+    #[serde(default)]
+    pub(super) ext: IndexMap<String, toml::Value>,
 }
 
 /// `[notifications]`: `notifiers`, and every other key is an event's list of notifier names, which the reader checks against the
@@ -299,6 +302,24 @@ pub(super) struct RawHost {
     #[serde(default)]
     pub(super) environments: IndexMap<String, RawEnvironment>,
     pub(super) telemetry: Option<RawTelemetry>,
+    /// `[host.env.NAME]`: the person's own environment for the programs the host starts.
+    #[serde(default)]
+    pub(super) env: IndexMap<String, RawHostEnv>,
+    /// `[host.service_providers]`: which provider answers a host service name two extensions declare.
+    #[serde(default)]
+    pub(super) service_providers: IndexMap<String, String>,
+}
+
+/// `[host.env.NAME]`: one of `value`, `from_env`, `from_file` and `remove = true`, or `prepend` and `append` (each a list of paths).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawHostEnv {
+    pub(super) value: Option<String>,
+    pub(super) from_env: Option<String>,
+    pub(super) from_file: Option<String>,
+    pub(super) remove: Option<bool>,
+    pub(super) prepend: Option<String>,
+    pub(super) append: Option<String>,
 }
 
 /// `[host.telemetry]`.

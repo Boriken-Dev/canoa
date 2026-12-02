@@ -3130,3 +3130,45 @@ fn a_pool_takes_the_least_recent_strategy() {
         coqui_acp_pool::Strategy::LeastRecent
     );
 }
+
+#[test]
+fn ext_tables_host_env_and_the_services_the_person_chose_are_read_and_the_wrong_shapes_are_refused()
+{
+    let none = parse("").expect("parses");
+    assert!(none.ext.is_empty() && none.env.is_empty() && none.service_providers.is_empty());
+    let config = parse(
+        "[ext.proxy]\nendpoint = \"127.0.0.1:9\"\n[ext.proxy.services.hub]\nx = 1\n\
+         [host.env.PLAIN]\nvalue = \"1\"\n[host.env.GONE]\nremove = true\n[host.env.PATHS]\nprepend = \"/a\"\nappend = \"/b\"\n\
+         [host.env.FROM_FILE]\nfrom_file = \"token.txt\"\n[host.service_providers]\nhub = \"other_tab\"\n",
+    )
+    .expect("parses");
+    assert_eq!(config.ext["proxy"]["endpoint"], "127.0.0.1:9");
+    assert_eq!(config.ext["proxy"]["services"]["hub"]["x"], 1);
+    assert_eq!(config.env["PLAIN"].value.as_deref(), Some("1"));
+    assert!(config.env["GONE"].remove);
+    assert_eq!(config.env["PATHS"].prepend.as_deref(), Some("/a"));
+    assert_eq!(config.env["PATHS"].append.as_deref(), Some("/b"));
+    assert!(
+        std::path::Path::new(
+            config.env["FROM_FILE"]
+                .from_file
+                .as_deref()
+                .expect("a file")
+        )
+        .is_absolute(),
+        "a relative file is taken from the file's directory"
+    );
+    assert_eq!(config.service_providers["hub"], "other_tab");
+
+    for bad in [
+        "[ext.Bad-Id]\nx = 1\n",
+        "[ext]\nproxy = 1\n",
+        "[host.env.A]\nvalue = \"1\"\nremove = true\n",
+        "[host.env.A]\n",
+        "[host.env.A]\nvalue = \"1\"\nprepend = \"/a\"\n",
+        "[host.env.\"A B\"]\nvalue = \"1\"\n",
+        "[host.service_providers]\nhub = \"\"\n",
+    ] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+}

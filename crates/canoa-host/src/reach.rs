@@ -191,6 +191,69 @@ impl Reach {
     }
 }
 
+/// Gives a program a script starts in `placed` the variables the loaded extensions contribute for it (scopes `all` and `reach`, in a
+/// place their `places` name), below the ones the call set. A list a contribution would put paths in is left alone in a place that is
+/// not this computer: its own value is not known here.
+fn put_contributions(placed: &Placed, start: &mut ExecStart) {
+    if start.clear_env {
+        return;
+    }
+    let local = placed.info.local;
+    let mut groups = crate::contributions::current().env_groups();
+    if !local {
+        for (_, ops) in &mut groups {
+            ops.retain(|op| {
+                !matches!(
+                    op.action,
+                    canoa::contribution::EnvAction::Prepend
+                        | canoa::contribution::EnvAction::Append
+                )
+            });
+        }
+    }
+    if groups.iter().all(|(_, ops)| ops.is_empty()) {
+        return;
+    }
+    let windows = placed.info.paths == "windows";
+    let applied = canoa::contribution::apply_env(
+        &groups,
+        canoa::contribution::Surface::Reach {
+            place: &placed.name,
+        },
+        windows,
+        &|name| {
+            if local {
+                std::env::var(name).ok()
+            } else {
+                None
+            }
+        },
+    );
+    let same = |a: &str, b: &str| {
+        if windows {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    };
+    let mut last: Vec<(String, Option<String>)> = Vec::new();
+    for each in applied {
+        match last.iter_mut().find(|(name, _)| same(name, &each.name)) {
+            Some(held) => *held = (each.name, each.value),
+            None => last.push((each.name, each.value)),
+        }
+    }
+    let first: Vec<_> = last
+        .into_iter()
+        .filter(|(name, _)| !start.env.iter().any(|set| same(&set.name, name)))
+        .map(|(name, value)| match value {
+            Some(value) => agentic_host::model::EnvVar::set(name, value),
+            None => agentic_host::model::EnvVar::remove(name),
+        })
+        .collect();
+    start.env.splice(0..0, first);
+}
+
 /// A part of an environment a call needs.
 #[derive(Clone, Copy)]
 enum Part {
@@ -252,9 +315,14 @@ impl HostReach for Reach {
             .collect())
     }
 
-    fn spawn(&self, place: &str, start: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
+    fn spawn(
+        &self,
+        place: &str,
+        mut start: ExecStart,
+    ) -> Result<Object<dyn Process>, ProviderError> {
         let placed = self.place(place)?;
         Self::part(&placed, Part::Exec)?;
+        put_contributions(&placed, &mut start);
         let slot = self.shared.acquire()?;
         let process = placed.env.provider().start(start)?;
         Ok(track::process(&self.shared, process, slot))
@@ -407,20 +475,19 @@ impl HostReach for Reach {
 
     fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError> {
         self.shared.live()?;
-        Ok(Vec::new())
+        Ok(crate::contributions::current().services())
     }
 
     fn service(&self, name: &str) -> Result<ServiceOffer, ProviderError> {
         self.shared.live()?;
-        Err(files::failure(
-            word::NOT_FOUND,
-            &format!("no service {name}"),
-        ))
+        crate::contributions::current()
+            .service_offer(name)
+            .ok_or_else(|| files::failure(word::NOT_FOUND, &format!("no service {name}")))
     }
 
-    fn config(&self, _path: &str) -> Result<ConfigHeld, ProviderError> {
+    fn config(&self, path: &str) -> Result<ConfigHeld, ProviderError> {
         self.shared.live()?;
-        Ok(ConfigHeld::none())
+        crate::contributions::config_at(path).map_err(|why| files::failure(word::INVALID, &why))
     }
 }
 

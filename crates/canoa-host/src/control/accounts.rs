@@ -341,19 +341,19 @@ impl Accounts {
             }
             "accounts/entries" => Ok(json!({"entries": entries_of(&config, self.portal)})),
             "accounts/offer" => offer(
-                &crate::config_store::FileStore::of(&self.layers),
+                &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
                 self.portal,
                 params,
             ),
             "pools/list" => Ok(super::pools::list(&config)),
             "pools/set" => super::pools::set(
-                &crate::config_store::FileStore::of(&self.layers),
+                &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
                 params,
             ),
             "pools/remove" => super::pools::remove(
-                &crate::config_store::FileStore::of(&self.layers),
+                &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
                 params,
             ),
@@ -362,22 +362,22 @@ impl Accounts {
             "routes/offers" => Ok(super::network_routes::offers(&config)),
             "routes/test" => super::network_routes::test(&config, params),
             "routes/set" => super::network_routes::set(
-                &crate::config_store::FileStore::of(&self.layers),
+                &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
                 params,
             ),
             "routes/remove" => super::network_routes::remove(
-                &crate::config_store::FileStore::of(&self.layers),
+                &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
                 params,
             ),
             "routes/default" => super::network_routes::make_default(
-                &crate::config_store::FileStore::of(&self.layers),
+                &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
                 params,
             ),
             "accounts/set_route" => super::network_routes::set_account_route(
-                &crate::config_store::FileStore::of(&self.layers),
+                &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
                 params,
             ),

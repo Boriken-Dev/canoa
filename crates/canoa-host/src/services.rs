@@ -109,7 +109,7 @@ impl ServiceHost for HostServices {
                 let mut at = vec!["host", "services", service];
                 at.extend_from_slice(path);
                 set_table(
-                    &crate::config_store::FileStore::of(layers),
+                    &crate::config_store::LayeredStore::of(layers),
                     &at,
                     table.as_ref(),
                 )

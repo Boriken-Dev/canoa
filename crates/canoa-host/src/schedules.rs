@@ -438,14 +438,14 @@ impl Schedules {
                     Some(toml::Value::Table(table)) => table,
                     _ => return Err((Refused::BadParams, "task is not a table".to_owned())),
                 };
-                let store = crate::config_store::FileStore::of(&self.layers);
+                let store = crate::config_store::LayeredStore::of(&self.layers);
                 crate::accounts::commands::set_table(&store, &["schedules", id], Some(&table))
                     .map_err(|failed| (Refused::Failed, failed.why))?;
                 Ok(json!({"id": id}))
             }
             "schedules/remove" => {
                 let id = id()?;
-                let store = crate::config_store::FileStore::of(&self.layers);
+                let store = crate::config_store::LayeredStore::of(&self.layers);
                 crate::accounts::commands::set_table(&store, &["schedules", id], None)
                     .map_err(|failed| (Refused::NotFound, failed.why))?;
                 let mut inner = lock(&self.inner);
