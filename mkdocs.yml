@@ -39,6 +39,7 @@ nav:
       - The Store: guide/store.md
       - Accounts: guide/accounts.md
       - Settings: guide/settings.md
+      - The first start: guide/first-start.md
       - The browser extension: guide/browser-extension.md
       - The Office add-in: guide/office-addin.md
       - The web app and the portal: guide/web-and-portal.md

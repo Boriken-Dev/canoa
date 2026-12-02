@@ -63,12 +63,42 @@ required = false
 A route reads a password from the host's store with `password_secret` in place of `password_env`: the password is never in
 {{ config_file }} or in a variable of the host's own.
 
+## What must be in place first: setup
+
+A need is how an extension (or Canoa) says "this cannot start until that exists": a setting of {{ config_file }}, a secret in the
+host's store, a secret store to unlock, an account to sign in. An extension states the needs of a daemon on its declaration and
+its own on its contribution; Canoa states the ones it has (a locked secret store). The host asks again whenever the files, the
+secret store, an account or a daemon changes, and a need the person met by hand disappears by itself.
+
+What a need blocks stays stopped, with the need as the reason, and nothing unrelated waits: a session does not wait on a proxy that
+is not marked required. The person answers in whichever way is at hand, and every way shows the same data:
+
+- **The first start**, a screen like the one a new computer shows: a page for each owner, each need drawn from its own schema and
+  form, a secret typed in a password field. A person who would rather do it later leaves it, and what waits stays stopped.
+- **Setup needed**, a banner on the home page and a page with the same fields, and a row in Settings, About.
+- **`{{ program }} setup`**, which lists what is not in place and exits 1 while something that cannot run without it is missing,
+  `{{ program }} setup NEED` to answer one (a secret is typed with no echo or read as a line of standard input) and `{{ program }} setup --skip NEED`.
+- **`{{ program }} serve`** prints `{"setup": {"phase": ..., "unmet": [...]}}` before it says it is ready (when something is unmet) and logs each unmet need once,
+  so a host with no screen says what it waits for; the web app of the host answers the same way as the window does.
+
+A need that is not `required` may be left alone (`[setup] skipped`); `[setup] done = true` records that the first start is over.
+The host also fires the `setup_changed` event, so a phone or a mail notifier can say "Setup needed: the upstream proxy's
+password" (see Notifications in {{ config_file }}).
+
+A secret goes from the field to the host over the same sealed link as everything else, into the host's secret store, and no
+further: it is not written to {{ config_file }}, echoed back, logged or put in an error. A key may answer needs only when it holds
+`services.setup`; the window's own link and the page of the host's own web server hold it, and any other key learns only that a
+need exists and what it is called.
+
 ## Writing one
 
 - Declare the daemon in `contribute` with `DaemonDecl::new(NAME, PROVIDER)`, with `.needing(Need::secret(...))` for what must be in
   place and `.required()` when the host should wait.
 - Serve the `host_daemon` kind: `plan(request)` answers a `DaemonPlan` from the person's `[ext.ID]`. Read the settings with a typed
   struct, and build what you publish from typed structs too; the host fills `{port}` in every text of it.
+- State what the extension as a whole needs with `Contribution::needs` and what a daemon needs on its declaration. Give a need its
+  `schema` and `form` (`Need::asking`) when one line of text is not what it asks for: the first-start screen, the page and
+  `{{ program }} setup` all draw from them, so the extension draws nothing.
 - Nothing in a plan is a UI: a command line or a terminal setup can answer a need the same way a window does.
 - The kind is data, so a library written in Python or JavaScript can serve it: both SDKs' generated kinds hold `host_daemon`.
 
