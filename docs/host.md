@@ -738,7 +738,10 @@ or pass `--own` to `{{ program }} accept` or `{{ program }} pair`. Every other k
 that came to run tasks) keeps only the grants `{{ config_file }}` gives it under `[host.control]`. A key paired before this existed
 is not marked for you: Hosting shows a switch on each paired key, and `{{ program }} own <id>` (`--off` to take it away) does the same, because a
 paired key cannot be told apart from one you lent. `{{ program }} peers` marks your own devices, and removing a key removes
-its mark, so the same key paired again is not yours until you say so. Only your own devices can mark a key. A host that serves a portal marks keys
+its mark, so the same key paired again is not yours until you say so. Only your own devices can mark a key. A host that serves the web app (`[host.web]` or `--web`) with no `[host.control]` address also listens for the control channel on a loopback
+address of its own, so the page of a key marked as your own reaches it with no setting; every other key is turned away there unless
+`[host.control] grants` names it. A host that serves a portal marks each key the portal introduces, since the person signed in to the portal
+to bring it. A host that serves a portal marks keys
 in each person's own home, so a person's own keys are served that person's host and never another's.
 When a request is refused, the page says which grant the key lacks and how to give it, in the host's words.
 

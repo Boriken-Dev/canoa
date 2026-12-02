@@ -267,7 +267,7 @@ A setting is a key of canoa.cfg, read and written through the configuration stor
 | `ledger.json` | the session list of an older version, read once when it is brought in | history |
 | `origins.json` | the extension origins the native host admitted | a record of pairing, read back at start |
 | `admitted.json` | the page keys the Office add-in admitted | a record of pairing, read back at start |
-| `own_keys.json` | the paired keys the person marked as their own devices (`canoa own`, `--own`, `host/own`), which the control channel serves as the app in this process; each connection reads it, so a mark applies at once | a record of pairing the person made |
+| `own_keys.json` | the paired keys the person marked as their own devices (`canoa own`, `--own`, `host/own`, and each key a portal's introduction socket accepts), which the control channel serves as the app in this process; each connection reads it, so a mark applies at once | a record of pairing the person made |
 | `ca.pem`, `client.pem`, `session-ca.pem`, `session-roots.pem` | what one session's proxy made | per session, removed with it |
 | `session-proxy.url` | the address and credentials of the proxy one session runs, beside its CA files, for tools outside the session | per session, removed with it |
 | `daemon.json` | Foundry Local's own record of its service | another program's file |

@@ -606,7 +606,10 @@ at the other end of each connection and closes any that is not `--portal-user`, 
 in the other direction: it dials a person's socket for that person's user id and turns away a socket whose maker is anyone
 else, so a link in the person's own folder to another person's socket leads nowhere. Whoever reaches the control socket has signed in
 as that person, so each key it introduces holds every page grant on the control channel (see [the host](host.md)) without being
-named in {{ config_file }}: the limit is the portal's sign-in, not the key.
+named in {{ config_file }}: the limit is the portal's sign-in, not the key. A key the portal introduces after the person's sign-in is
+also marked as that person's own device, on that person's host only, so the page is served as the app is, including the methods only
+the person may call; removing the key removes the mark, and a key that reached another person's host through that person's sign-in is
+marked there and nowhere else. A host started before the portal marked keys marks the keys it already accepts when it starts.
 
 ## Setting it up
 
