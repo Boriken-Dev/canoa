@@ -23,9 +23,7 @@ use core::fmt;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder, SchemaRef};
-use coqui_acp_api::guatiao::{
-    FromValue, Map as GMap, Provider, Schema, ToValue, TryAsMut, Value as GValue,
-};
+use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue, Value as GValue};
 use coqui_acp_api::standard::{ANTHROPIC_API, OPENAI_API, is_standard, well_known};
 use coqui_acp_api::{
     AccountKeeper, AccountKindInfo, AccountModelsQuery, AccountOffer, AccountProvider,
@@ -426,11 +424,14 @@ pub struct Settings {
     #[schema(title = "Address", format = "uri")]
     pub base_url: String,
     /// The credential standards the address accepts a key for, such as `openai-api` and `anthropic-api`. Every program that takes one of them runs on this account.
-    #[schema(title = "Standards it speaks")]
+    #[schema(title = "Standards it speaks", annotate("x-provides", true))]
     pub standards: Vec<String>,
     /// For a standard the address speaks: `base_url`, where a program that applies the account as that standard is sent in place of the address above (`https://llm.example.com/v1`), and `credential`, the key the account's key is given under for it (`auth_token` sends it as a bearer token where the standard takes one, `api_key` as a key).
     #[map(default, skip_serializing_if = BTreeMap::is_empty)]
-    #[schema(title = "Address and key form for each standard")]
+    #[schema(
+        title = "Address and key form for each standard",
+        annotate("x-by-standard", true)
+    )]
     pub by_standard: BTreeMap<String, StandardSettings>,
 }
 
@@ -593,25 +594,6 @@ impl Settings {
     }
 }
 
-/// `schema` with the property `property` marked by the annotation `note`, which a host reads back with
-/// [`marked_property`]. The derive has no attribute for an annotation of its own, so the mark is set on the schema the derive wrote,
-/// as a member of the property's own table.
-///
-/// # Errors
-///
-/// `property` is not a property of `schema`.
-pub fn mark(mut schema: GValue, property: &str, note: &str) -> Result<GValue, Error> {
-    let slot = TryAsMut::<GMap>::try_as_mut(&mut schema)
-        .and_then(|root| root.get_mut("properties"))
-        .and_then(|properties| TryAsMut::<GMap>::try_as_mut(properties))
-        .and_then(|properties| properties.get_mut(property))
-        .and_then(|field| TryAsMut::<GMap>::try_as_mut(field))
-        .ok_or_else(|| Error::Shape(format!("the schema has no property {property}")))?;
-    slot.try_set(note, GValue::from(true))
-        .map_err(|error| Error::Shape(error.to_string()))?;
-    Ok(schema)
-}
-
 /// The name of the property of `schema` that carries the annotation `note`, when one does.
 #[must_use]
 pub fn marked_property(schema: &GValue, note: &str) -> Option<String> {
@@ -634,9 +616,7 @@ pub fn marked_property(schema: &GValue, note: &str) -> Option<String> {
 /// Never: the schema of a derived type builds.
 #[must_use]
 pub fn settings_schema() -> GValue {
-    let schema = Form::schema().expect("a derived schema builds");
-    let schema = mark(schema, STANDARDS, PROVIDES_NOTE).expect("the settings have the standards");
-    mark(schema, BY_STANDARD, BY_STANDARD_NOTE).expect("the settings have the table of standards")
+    Form::schema().expect("a derived schema builds")
 }
 
 /// What the sign-in asks before it runs: the address and the standards, as text.

@@ -667,23 +667,11 @@ fn the_annotations_of_the_settings_schema_are_read_back_by_the_property_they_mar
         Some("by_standard")
     );
     assert_eq!(api_gateway::marked_property(&schema, "x-other"), None);
-    let plain = <Settings as coqui_acp_api::guatiao::Schema>::schema().expect("a derived schema");
+    let derived = <Settings as coqui_acp_api::guatiao::Schema>::schema().expect("a derived schema");
     assert_eq!(
-        api_gateway::marked_property(&plain, api_gateway::PROVIDES_NOTE),
-        None,
-        "the derive alone marks nothing"
-    );
-}
-
-#[test]
-fn marking_a_property_the_schema_lacks_is_refused() {
-    let plain = <Settings as coqui_acp_api::guatiao::Schema>::schema().expect("a derived schema");
-    let refused = api_gateway::mark(plain.clone(), "no_such", "x-provides").expect_err("refused");
-    assert!(refused.to_string().contains("no_such"), "{refused}");
-    let marked = api_gateway::mark(plain, "base_url", "x-note").expect("marked");
-    assert_eq!(
-        api_gateway::marked_property(&marked, "x-note").as_deref(),
-        Some("base_url")
+        api_gateway::marked_property(&derived, api_gateway::PROVIDES_NOTE).as_deref(),
+        Some("standards"),
+        "the derive writes the annotation of the field it is on"
     );
 }
 
