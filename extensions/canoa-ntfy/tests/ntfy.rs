@@ -117,6 +117,15 @@ fn settings_that_do_not_fit_are_refused_before_anything_is_sent() {
             json!({"server": server.url(), "topic": "boat", "token": "a b"}),
             "token",
         ),
+        (json!({"server": server.url(), "topic": 5}), "topic"),
+        (
+            json!({"server": server.url(), "topic": "boat", "redact": "yes"}),
+            "redact",
+        ),
+        (
+            json!({"server": server.url(), "topic": "boat", "timeout_seconds": "ten"}),
+            "timeout_seconds",
+        ),
     ] {
         let error = error_of(Ntfy.send(
             SendRequest::new(settings.to_string(), notice()),

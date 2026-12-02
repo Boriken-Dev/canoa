@@ -48,7 +48,6 @@ const TIMEOUT_SECONDS: u64 = 10;
 #[derive(ToValue, FromValue, Schema, Form)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[form(section(id = "ntfy", label = "ntfy"))]
-#[allow(dead_code, reason = "only its description is read")]
 struct NtfySettings {
     /// The server notices are posted to; empty is ntfy.sh.
     #[schema(section = "ntfy", title = "Server")]
@@ -89,17 +88,14 @@ fn bad(why: impl Into<String>) -> ProviderError {
 
 impl Settings {
     fn of(text: &str) -> Result<Self, ProviderError> {
-        let value: Value =
-            serde_json::from_str(text).map_err(|_| bad("the settings are not JSON"))?;
-        let text_of = |key: &str| {
-            value
-                .get(key)
-                .and_then(Value::as_str)
-                .map(str::trim)
+        let given: NtfySettings = canoa::settings::read(text).map_err(|why| bad(why))?;
+        let said = |text: Option<&str>| {
+            text.map(str::trim)
                 .filter(|text| !text.is_empty())
+                .map(str::to_owned)
         };
-        let server = text_of("server").unwrap_or(DEFAULT_SERVER);
-        let parsed = url::Url::parse(server)
+        let server = said(given.server.as_deref()).unwrap_or_else(|| DEFAULT_SERVER.to_owned());
+        let parsed = url::Url::parse(&server)
             .map_err(|_| bad("server is not an address"))
             .and_then(|url| {
                 if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
@@ -116,34 +112,29 @@ impl Settings {
                     Ok(url)
                 }
             })?;
-        let topic = text_of("topic").ok_or_else(|| bad("topic is missing"))?;
-        if !topic_is_word(topic) {
+        let topic = said(Some(&given.topic)).ok_or_else(|| bad("topic is missing"))?;
+        if !topic_is_word(&topic) {
             return Err(bad(
                 "topic is 1 to 64 letters, digits, - and _ and nothing else",
             ));
         }
-        let token = text_of("token").map(str::to_owned);
+        let token = said(given.token.as_ref().map(|token| token.expose().as_str()));
         if token
             .as_deref()
             .is_some_and(|token| token.chars().any(|c| c.is_control() || c.is_whitespace()))
         {
             return Err(bad("token holds a space or a control character"));
         }
-        let seconds = match value.get("timeout_seconds") {
-            None | Some(Value::Null) => TIMEOUT_SECONDS,
-            Some(other) => other
-                .as_u64()
-                .filter(|seconds| *seconds >= 1)
-                .ok_or_else(|| bad("timeout_seconds is a whole number of at least 1"))?,
+        let seconds = match given.timeout_seconds {
+            None => TIMEOUT_SECONDS,
+            Some(seconds) if seconds >= 1 => seconds,
+            Some(_) => return Err(bad("timeout_seconds is a whole number of at least 1")),
         };
         Ok(Self {
             server: parsed.as_str().trim_end_matches('/').to_owned(),
-            topic: topic.to_owned(),
+            topic,
             token,
-            redact: value
-                .get("redact")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            redact: given.redact.unwrap_or(false),
             timeout: Duration::from_secs(seconds),
         })
     }
