@@ -25,11 +25,11 @@ use canoa::speech::builtin::{
     CommandSay, CommandSaySettings, EndpointSay, EndpointSaySettings, SystemSettings, SystemSpeech,
 };
 use canoa::speech::output::{
-    READ_TIMED_OUT, SayRequest, SpeechOutput, SpeechUtterance, VoiceQuery,
+    READ_TIMED_OUT, SayRequest, SpeechOutput, SpeechUtterance, VoiceList, VoiceQuery,
 };
 use coqui_acp_api::ProcessSpawner as _;
 use coqui_acp_api::guatiao::library::{Object, Registry};
-use coqui_acp_api::guatiao::{Alloc, FromValue, ToValue};
+use coqui_acp_api::guatiao::{Alloc, FromValue};
 use serde_json::{Map, Value};
 
 use super::files::Files;
@@ -41,6 +41,7 @@ use super::say_rows::{
 use super::speech::{form_of, members_of, schema_of, secrets_of, valid_name};
 use super::speech_offers::Lend;
 use super::speech_rows::ProviderTable;
+use super::typed_wire::{Settings, Typed};
 use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad};
 use crate::speech_scripts::{self, ORIGIN_KEYS};
 
@@ -302,7 +303,7 @@ struct Open {
 struct Kept {
     at: Instant,
     table: Value,
-    answer: Value,
+    answer: VoiceList,
 }
 
 /// The models an account's key lists for speech, or why it could not be asked, kept for a while.
@@ -417,7 +418,7 @@ impl Say {
             }),
             "speech/say_configure" => allow(caller, Grant::VoiceSetup).and_then(|()| {
                 let asked: ConfigureParams = read(method, params)?;
-                self.configure(files, lend, &asked, params.get("settings"))
+                self.configure(files, lend, &asked)
             }),
             "speech/say" => allow(caller, Grant::Voice).and_then(|()| {
                 let asked: SayParams = read(method, params)?;
@@ -656,7 +657,7 @@ impl Say {
                 }
             }
         }
-        entry.settings = settings;
+        entry.settings = settings.into();
         entry.secrets_set = set;
         let made = match self.built(files, lend, table, false) {
             Ok((_, made)) => made,
@@ -670,17 +671,17 @@ impl Say {
         match provider.describe() {
             Ok(info) => {
                 endpoints.clone_from(&info.endpoints);
-                if let Value::Object(described) = json_of(&info)? {
-                    entry.info = described;
-                }
+                entry.info = Some(Typed(info));
             }
             Err(error) => {
                 entry.problem = Some(error.to_string());
                 return Ok(entry);
             }
         }
-        if let Some(title) = table.get("title").and_then(Value::as_str) {
-            entry.info.insert("title".to_owned(), Value::from(title));
+        if let Some(title) = table.get("title").and_then(Value::as_str)
+            && let Some(info) = entry.info.as_mut()
+        {
+            info.0.title = title.to_owned();
         }
         if let Ok((resolved, _)) = &found
             && members_of(&resolved.schema).contains("models")
@@ -690,16 +691,15 @@ impl Say {
         }
         match self.voices_of(name, table, provider, language, (&endpoints, stores)) {
             Ok(answer) => {
-                entry.voices = Some(answer["voices"].clone());
-                if answer["models"]
-                    .as_array()
-                    .is_some_and(|each| !each.is_empty())
+                entry.voices = Some(Typed(answer.voices));
+                if !answer.models.is_empty()
+                    && let Some(info) = entry.info.as_mut()
                 {
-                    entry.models = Some(answer["models"].clone());
+                    info.0.models = answer.models;
                 }
             }
             Err(why) => {
-                entry.voices = Some(Value::Array(Vec::new()));
+                entry.voices = Some(Typed(Vec::new()));
                 entry.voices_problem = Some(why);
             }
         }
@@ -716,7 +716,7 @@ impl Say {
         provider: &Provider,
         language: Option<&str>,
         (endpoints, stores): (&[String], Option<&Stores>),
-    ) -> Result<Value, String> {
+    ) -> Result<VoiceList, String> {
         let key = format!("{name}\u{0}{}", language.unwrap_or(""));
         let (fetch, kept_for) = match stores {
             Some(stores) => stores.content_host_of(endpoints),
@@ -750,7 +750,7 @@ impl Say {
         let list = provider
             .voices(query, Self::spawner(), fetch, &crate::reach::host())
             .map_err(|error| error.to_string())?;
-        let answer = json_of(&list).map_err(|(_, why)| why)?;
+        let answer = list;
         self.kept
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -918,13 +918,7 @@ impl Say {
 
     /// `speech/say_configure`: writes (or, with `remove`, takes out) the `[say.NAME]` table. Settings the kind's schema does not name
     /// are refused, and a secret the request leaves out or leaves empty keeps what the table had; `clear` names the ones to take out.
-    fn configure(
-        &self,
-        files: &Files,
-        lend: &Lend<'_>,
-        params: &ConfigureParams,
-        given: Option<&Value>,
-    ) -> Outcome {
+    fn configure(&self, files: &Files, lend: &Lend<'_>, params: &ConfigureParams) -> Outcome {
         let name = params.name.as_str();
         if !valid_name(name) {
             return Err(bad(
@@ -963,11 +957,7 @@ impl Say {
         let origin =
             speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
         let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
-        let settings = match given {
-            None | Some(Value::Null) => Map::new(),
-            Some(Value::Object(map)) => map.clone(),
-            Some(_) => return Err(bad("settings is an object")),
-        };
+        let settings = Settings::given(params.settings.as_ref())?.0;
         let members = members_of(&kind.schema);
         let secrets = secrets_of(&kind.schema);
         if let Some(unknown) = settings.keys().find(|key| !members.contains(*key)) {
@@ -1026,13 +1016,4 @@ fn end_all(stale: Vec<Open>) {
     for open in stale {
         let _ = open.utterance.stop();
     }
-}
-
-/// A model of the kind as JSON, the way a guatiao value writes it.
-fn json_of<T: ToValue>(model: &T) -> Outcome {
-    let value = model
-        .to_value()
-        .map_err(|error| (REFUSED, error.to_string()))?;
-    serde_json::to_value(guatiao_serde::Serializable::from(&value))
-        .map_err(|error| (REFUSED, error.to_string()))
 }

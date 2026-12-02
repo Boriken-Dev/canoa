@@ -25,12 +25,13 @@ use coqui_acp_harness::LocalSpawner;
 use serde_json::{Map, Value};
 
 use super::models_catalog::FromCatalogs;
-use super::{BAD_PARAMS, Failed, REFUSED, Stores, json_of, text};
+use super::{BAD_PARAMS, Failed, REFUSED, Stores, text};
 use crate::control::files::Files;
 use crate::control::params::reply;
 use crate::control::store_rows::{
-    Build, ModelActed, ModelSet, ModelShown, ModelsAnswer, ProgramRow, TypeSettings,
+    Build, ModelActed, ModelSet, ModelShown, ModelsAnswer, ProgramRow, RowBody, TypeSettings,
 };
+use crate::control::typed_wire::Typed;
 
 /// One `model_store` provider a Store type names.
 #[derive(Clone)]
@@ -310,31 +311,23 @@ impl Stores {
         let kept = table.map(|table| files.model_settings(table));
         let mut rows = Vec::new();
         for row in &list.models {
-            let Value::Object(mut shown) = json_of(row)? else {
-                return Err((REFUSED, "a model row is no object".to_owned()));
-            };
             let meta = from.meta.get(&row.id);
             // A build of a model keeps its settings under its own id.
-            let builds = match shown.remove("builds") {
-                Some(Value::Array(builds)) => Some(
-                    builds
-                        .into_iter()
-                        .map(|build| {
-                            let build = build.as_object().cloned().unwrap_or_default();
-                            let values = build
-                                .get("id")
-                                .and_then(Value::as_str)
-                                .and_then(|id| kept.as_ref().and_then(|kept| kept.get(id)))
-                                .and_then(|values| values.as_object().cloned())
-                                .unwrap_or_default();
-                            Build { build, values }
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-                _ => None,
-            };
+            let builds = row
+                .builds
+                .iter()
+                .map(|build| Build {
+                    values: kept
+                        .as_ref()
+                        .and_then(|kept| kept.get(&build.id))
+                        .and_then(|values| values.as_object().cloned())
+                        .unwrap_or_default()
+                        .into(),
+                    build: Typed(build.clone()),
+                })
+                .collect::<Vec<_>>();
             rows.push(ModelShown {
-                row: shown,
+                row: RowBody(row.clone()),
                 catalog: meta.map(|meta| meta.catalog.clone()),
                 verified: meta.map_or_else(
                     || verified_of_files(&row.files),
@@ -344,7 +337,8 @@ impl Stores {
                     .as_ref()
                     .and_then(|kept| kept.get(&row.id))
                     .and_then(|values| values.as_object().cloned())
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
+                    .into(),
                 builds,
             });
         }
@@ -571,7 +565,7 @@ impl Stores {
         Ok(reply(&ModelSet {
             ok: true,
             model: model.to_owned(),
-            values,
+            values: values.into(),
             note: kept.note,
         }))
     }

@@ -1,8 +1,13 @@
 //! The parameters and the rows of `speech/voices`, `speech/say`, `speech/audio`, `speech/stop` and `speech/say_configure`.
 
-use coqui_acp_api::guatiao::FromValue;
+use std::collections::BTreeMap;
+
+use canoa::speech::output::{OutputInfo, Voice};
+use coqui_acp_api::guatiao::{FromValue, Value as Given};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
+
+use super::typed_wire::{Settings, Typed};
 
 /// What `speech/voices` takes.
 #[derive(FromValue, Debug, Clone, Default, PartialEq, Eq)]
@@ -50,8 +55,8 @@ pub(super) struct StopParams {
     pub utterance: String,
 }
 
-/// What `speech/say_configure` takes, besides the provider's own `settings`.
-#[derive(FromValue, Debug, Clone, PartialEq, Eq)]
+/// What `speech/say_configure` takes.
+#[derive(FromValue, Debug, Clone, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct ConfigureParams {
     /// The name of the `[say.NAME]` table.
@@ -63,6 +68,8 @@ pub(super) struct ConfigureParams {
     /// The secrets to take out of the table.
     #[map(default)]
     pub clear: Vec<String>,
+    /// The provider's own settings, the members its schema names: each is checked against that schema before it is written.
+    pub settings: Option<BTreeMap<String, Given>>,
 }
 
 /// A kind of provider, with the schema and the form its settings are drawn with.
@@ -85,20 +92,19 @@ pub(super) struct SayEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     /// The table's settings, a secret left out.
-    pub settings: Map<String, Value>,
+    pub settings: Settings,
     /// The secrets the table holds, by name.
     pub secrets_set: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
-    /// What the provider describes itself with, as its kind writes it (the title the table gives replaces the provider's).
-    #[serde(flatten)]
-    pub info: Map<String, Value>,
+    /// What the provider describes itself with (the title the table gives replaces the provider's, and the models it lists now
+    /// replace the ones it describes); absent while the provider cannot be asked.
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<Typed<OutputInfo>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models_problem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub voices: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub models: Option<Value>,
+    pub voices: Option<Typed<Vec<Voice>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voices_problem: Option<String>,
 }

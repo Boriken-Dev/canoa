@@ -1369,6 +1369,9 @@ mod speech_tests;
 mod state;
 #[cfg(test)]
 mod state_tests;
+mod typed_wire;
+#[cfg(test)]
+mod typed_wire_tests;
 #[cfg(all(test, windows))]
 mod unc_tests;
 mod usage_read;

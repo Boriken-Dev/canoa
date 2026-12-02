@@ -918,6 +918,16 @@ fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
     refused("speech/voices", json!({"language": 3}), "language");
     refused("speech/audio", json!({"utterance": 3}), "utterance");
     refused("speech/stop", json!({}), "utterance");
+    let setup = key("sha256:bb", &[Grant::VoiceSetup]);
+    let answer = ask(
+        &control,
+        &setup,
+        "speech/say_configure",
+        json!({"name": "says", "provider": "speech_say_command", "settings": 5}),
+    );
+    assert_eq!(answer["error"]["code"], BAD_PARAMS, "{answer}");
+    let why = answer["error"]["message"].as_str().expect("a reason");
+    assert!(why.contains("settings"), "settings in {why}");
     let _ = fs::remove_dir_all(&tmp);
 }
 

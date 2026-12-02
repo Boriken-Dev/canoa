@@ -1,9 +1,13 @@
 //! The parameters and the rows of the `store/*` methods that carry what a provider says: the stores, the Store types, a type's
 //! models, and what a job reports.
 
+use canoa::store::StoreInfo;
+use canoa::store::models::{ModelBuild, ModelRow};
 use coqui_acp_api::guatiao::FromValue;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+
+use super::typed_wire::{Settings, Typed};
 
 /// What a method that names one store takes.
 #[derive(FromValue, Debug, Clone, PartialEq, Eq)]
@@ -22,11 +26,11 @@ pub(super) struct ListParams {
 }
 
 /// One store of `store/list`: what its provider says of it and where it comes from.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct StoreRow {
-    /// What the store's provider describes it with, as its kind writes it.
+    /// What the store's provider describes it with.
     #[serde(flatten)]
-    pub info: Map<String, Value>,
+    pub info: Typed<StoreInfo>,
     pub provider: String,
     /// The library that offers the store (a program store).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,7 +111,7 @@ pub(super) struct Removed {
 
 /// What `store/apply` reports when a job ends.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Applied {
+pub(crate) struct Applied {
     pub applied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
@@ -115,6 +119,9 @@ pub(super) struct Applied {
     pub dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<Vec<String>>,
+    /// The job that carried it out, in the answer to the request that started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
 }
 
 /// The parameters of a `store/progress` notification.
@@ -132,7 +139,7 @@ pub(super) struct Progress {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct JobChanged {
     pub id: Value,
-    pub job: Value,
+    pub job: JobView,
 }
 
 /// What `store/plan` takes.
@@ -150,13 +157,74 @@ pub(super) struct PlanParams {
 /// The answer of `store/queue`, `store/job_cancel` and `store/job_answer`: the job's row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct JobRow {
-    pub job: Value,
+    pub job: JobView,
 }
 
 /// `store/jobs`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct JobRows {
-    pub jobs: Vec<Value>,
+    pub jobs: Vec<JobView>,
+}
+
+/// Where a job is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum JobState {
+    Queued,
+    Running,
+    /// Stopped at a question.
+    Waiting,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+/// What a running job says of how far it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct JobProgress {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<f64>,
+}
+
+/// Why a job ended as it did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct JobError {
+    pub code: i32,
+    pub message: String,
+}
+
+/// What a job asks while it waits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct JobQuestion {
+    pub title: String,
+    /// The form, a JSON Schema: guatiao's own description of it, which the application draws.
+    pub schema: Value,
+    /// The request params that seal the answer to the question's own key; absent when the form has no secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealing: Option<Value>,
+}
+
+/// One job of the Store's list, as `store/jobs` and `store/job` carry it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct JobView {
+    pub id: String,
+    /// Counts the rows made, so that a client that hears one twice, or out of order, keeps the later.
+    pub revision: u64,
+    pub provider: String,
+    pub program: String,
+    pub title: String,
+    pub action: String,
+    pub version: Option<String>,
+    pub state: JobState,
+    pub progress: Option<JobProgress>,
+    pub lines: Vec<String>,
+    pub result: Option<Applied>,
+    pub question: Option<JobQuestion>,
+    pub error: Option<JobError>,
+    pub created: u128,
+    pub started: Option<u128>,
+    pub ended: Option<u128>,
 }
 
 /// The answer of `store/apply` to the request `id`.
@@ -164,32 +232,54 @@ pub(super) struct JobRows {
 pub(super) struct Reply {
     pub jsonrpc: canoa::jsonrpc::Version,
     pub id: Value,
-    pub result: Value,
+    pub result: Applied,
 }
 
 /// A build of a model, as the type's `model_store` lists it, with the settings canoa.cfg keeps for it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Build {
     #[serde(flatten)]
-    pub build: Map<String, Value>,
-    pub values: Map<String, Value>,
+    pub build: Typed<ModelBuild>,
+    pub values: Settings,
 }
 
 /// A model of `store/models`: the row its `model_store` listed, and what the host adds to it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct ModelShown {
-    /// The row as the provider's kind writes it (without its builds).
+    /// The row as the provider's kind writes it, without its builds.
     #[serde(flatten)]
-    pub row: Map<String, Value>,
+    pub row: RowBody,
     /// Where a catalog listed it from, for a row a catalog listed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog: Option<crate::store::catalog_rows::CatalogInfo>,
     /// The algorithm its files' digests are made with (`SHA-256`, several joined by `, `); `null` when a file has none.
     pub verified: Option<String>,
     /// What canoa.cfg keeps for it.
-    pub values: Map<String, Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub builds: Option<Vec<Build>>,
+    pub values: Settings,
+    /// Its builds, each with what canoa.cfg keeps for it.
+    pub builds: Vec<Build>,
+}
+
+/// A model's row as its Store type lists it, written without its builds, which the host lists with what canoa.cfg keeps for each.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct RowBody(pub ModelRow);
+
+impl Serialize for RowBody {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Value::Object(mut members) =
+            serde_json::to_value(Typed(self.0.clone())).map_err(serde::ser::Error::custom)?
+        else {
+            return Err(serde::ser::Error::custom("a model row is no object"));
+        };
+        members.remove("builds");
+        serializer.collect_map(members)
+    }
+}
+
+impl<'de> Deserialize<'de> for RowBody {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Typed::<ModelRow>::deserialize(deserializer).map(|row| Self(row.0))
+    }
 }
 
 /// What a Store type says of the settings of its models.
@@ -252,6 +342,6 @@ impl ModelActed {
 pub(super) struct ModelSet {
     pub ok: bool,
     pub model: String,
-    pub values: Map<String, Value>,
+    pub values: Settings,
     pub note: Option<String>,
 }

@@ -15,10 +15,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use canoa::jsonrpc::Notification;
 use coqui_acp_api::{LoginAnswer, LoginForm};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::accounts::{form_params, open_answer};
+use super::store_rows::{Applied, JobError, JobProgress, JobQuestion, JobRow, JobState, JobView};
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
 use crate::secrets::ask::{ASK_WAIT, Asked, Asker};
 use crate::store::programs::{Event, Sink};
@@ -38,7 +40,7 @@ const KEPT_LINES: usize = 200;
 
 /// What a job carries out: given where it says things and the flag that asks it to stop, the answer `store/apply` gives.
 pub(crate) type Run =
-    Box<dyn FnOnce(Arc<dyn Sink>, Arc<AtomicBool>) -> Result<Value, Failed> + Send>;
+    Box<dyn FnOnce(Arc<dyn Sink>, Arc<AtomicBool>) -> Result<Applied, Failed> + Send>;
 
 /// Where an answer to a question goes.
 type Reply = mpsc::Sender<Result<LoginAnswer, String>>;
@@ -50,8 +52,8 @@ type SealerFn = Arc<dyn Fn(&str) -> Option<Asker> + Send + Sync>;
 pub(crate) enum Tell {
     Event(Event),
     /// Its row, whenever its state or its question changes.
-    Row(Value),
-    Done(Result<Value, Failed>),
+    Row(JobView),
+    Done(Result<Applied, Failed>),
 }
 
 /// What a job is, as its list row says.
@@ -78,14 +80,14 @@ enum Phase {
 }
 
 impl Phase {
-    fn word(self) -> &'static str {
+    const fn state(self) -> JobState {
         match self {
-            Self::Queued => "queued",
-            Self::Running => "running",
-            Self::Waiting => "waiting",
-            Self::Done => "done",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
+            Self::Queued => JobState::Queued,
+            Self::Running => JobState::Running,
+            Self::Waiting => JobState::Waiting,
+            Self::Done => JobState::Done,
+            Self::Failed => JobState::Failed,
+            Self::Cancelled => JobState::Cancelled,
         }
     }
 
@@ -100,15 +102,15 @@ struct Job {
     phase: Phase,
     progress: Option<(String, Option<f64>)>,
     lines: Vec<String>,
-    result: Option<Value>,
+    result: Option<Applied>,
     error: Option<Failed>,
     created: u128,
     started: Option<u128>,
     ended: Option<u128>,
     run: Option<Run>,
     cancel: Arc<AtomicBool>,
-    /// What it asks while it waits: `{title, schema}`; and where the answer goes.
-    question: Option<Value>,
+    /// What it asks while it waits, and where the answer goes.
+    question: Option<JobQuestion>,
     answer: Option<Reply>,
     /// The form it asks, and what seals the answer to it: the asker, and the question's own key, whose private half stays here.
     form: Option<LoginForm>,
@@ -118,31 +120,31 @@ struct Job {
 }
 
 impl Job {
-    fn row(&self) -> Value {
-        json!({
-            "id": self.id,
-            "revision": REVISIONS.fetch_add(1, Ordering::SeqCst) + 1,
-            "provider": self.spec.provider,
-            "program": self.spec.program,
-            "title": self.spec.title,
-            "action": self.spec.action,
-            "version": self.spec.version,
-            "state": self.phase.word(),
-            "progress": self.progress.as_ref().map(|(text, fraction)| {
-                let mut progress = json!({"text": text});
-                if let Some(fraction) = fraction {
-                    progress["fraction"] = json!(fraction);
-                }
-                progress
+    fn row(&self) -> JobView {
+        JobView {
+            id: self.id.clone(),
+            revision: REVISIONS.fetch_add(1, Ordering::SeqCst) + 1,
+            provider: self.spec.provider.clone(),
+            program: self.spec.program.clone(),
+            title: self.spec.title.clone(),
+            action: self.spec.action.clone(),
+            version: self.spec.version.clone(),
+            state: self.phase.state(),
+            progress: self.progress.as_ref().map(|(text, fraction)| JobProgress {
+                text: text.clone(),
+                fraction: *fraction,
             }),
-            "lines": self.lines,
-            "result": self.result,
-            "question": self.question,
-            "error": self.error.as_ref().map(|(code, message)| json!({"code": code, "message": message})),
-            "created": self.created,
-            "started": self.started,
-            "ended": self.ended,
-        })
+            lines: self.lines.clone(),
+            result: self.result.clone(),
+            question: self.question.clone(),
+            error: self.error.as_ref().map(|(code, message)| JobError {
+                code: *code,
+                message: message.clone(),
+            }),
+            created: self.created,
+            started: self.started,
+            ended: self.ended,
+        }
     }
 
     fn tell(&mut self, what: Tell) {
@@ -165,7 +167,7 @@ struct List {
 #[derive(Default)]
 pub(crate) struct Jobs {
     list: Mutex<List>,
-    watchers: Mutex<Vec<mpsc::Sender<Value>>>,
+    watchers: Mutex<Vec<mpsc::Sender<JobView>>>,
     failed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     /// What seals a question to the key of the person it is for, by the job's owner; none where the host has no secret to bind with.
     sealer: OnceLock<SealerFn>,
@@ -196,7 +198,7 @@ fn seal(job: &mut Job, asker: Asker) -> Result<(), String> {
     job.sealing = None;
     let (params, asked) = renewed?;
     if let Some(question) = job.question.as_mut() {
-        question["sealing"] = params;
+        question.sealing = Some(params);
     }
     job.sealing = Some((asker, asked));
     Ok(())
@@ -232,7 +234,7 @@ impl Jobs {
         spec: Spec,
         run: Run,
         attach: Option<mpsc::Sender<Tell>>,
-    ) -> Value {
+    ) -> JobView {
         let row = {
             let mut list = locked(&self.list);
             list.next += 1;
@@ -269,19 +271,19 @@ impl Jobs {
     }
 
     /// The jobs, oldest first.
-    pub(crate) fn rows(&self) -> Vec<Value> {
+    pub(crate) fn rows(&self) -> Vec<JobView> {
         locked(&self.list).jobs.iter().map(Job::row).collect()
     }
 
     /// A channel that gets the row of each job whenever it changes.
-    pub(crate) fn watch(&self) -> mpsc::Receiver<Value> {
+    pub(crate) fn watch(&self) -> mpsc::Receiver<JobView> {
         let (sender, receiver) = mpsc::channel();
         locked(&self.watchers).push(sender);
         receiver
     }
 
     /// Stops the job `id`: a queued one is dropped, a running one is asked to stop and ends as soon as its install does.
-    pub(crate) fn cancel(&self, id: &str) -> Result<Value, Failed> {
+    pub(crate) fn cancel(&self, id: &str) -> Result<JobView, Failed> {
         let row = {
             let mut list = locked(&self.list);
             let job = list
@@ -321,7 +323,7 @@ impl Jobs {
     /// Gives the job `id` the answer to the question it waits at: `{sealed}`, the application's reply to the question's own key, which
     /// holds the typed values and the secrets sealed; or, for a question with no key (no secret field in it), `{values}`. A secret
     /// is never accepted as text: a `secrets` member is refused. The job goes on.
-    pub(crate) fn answer(&self, id: &str, given: &Value) -> Result<Value, Failed> {
+    pub(crate) fn answer(&self, id: &str, given: &Value) -> Result<JobView, Failed> {
         if given.get("secrets").is_some() {
             return Err((
                 BAD_PARAMS,
@@ -402,7 +404,7 @@ impl Jobs {
         }
     }
 
-    fn broadcast(&self, row: &Value) {
+    fn broadcast(&self, row: &JobView) {
         locked(&self.watchers).retain(|watcher| watcher.send(row.clone()).is_ok());
     }
 
@@ -545,7 +547,11 @@ impl Sink for JobSink {
                         .to_owned(),
                 );
             }
-            job.question = Some(json!({"title": form.title, "schema": schema}));
+            job.question = Some(JobQuestion {
+                title: form.title.clone(),
+                schema,
+                sealing: None,
+            });
             job.form = Some(form);
             if let Some(asker) = asker {
                 // The key is made as the job starts to wait and ends with the answer, a cancel or the job.
@@ -597,7 +603,7 @@ impl Sink for JobSink {
 /// What a link that watches the jobs has been sent and not yet written.
 #[derive(Default)]
 pub(crate) struct Watch {
-    changes: Mutex<Option<mpsc::Receiver<Value>>>,
+    changes: Mutex<Option<mpsc::Receiver<JobView>>>,
 }
 
 impl Watch {
@@ -615,9 +621,9 @@ impl Watch {
         let Some(changes) = changes.as_ref() else {
             return Vec::new();
         };
-        let mut latest: Vec<Value> = Vec::new();
+        let mut latest: Vec<JobView> = Vec::new();
         while let Ok(row) = changes.try_recv() {
-            match latest.iter().position(|seen| seen["id"] == row["id"]) {
+            match latest.iter().position(|seen| seen.id == row.id) {
                 Some(at) => latest[at] = row,
                 None => latest.push(row),
             }
@@ -625,10 +631,7 @@ impl Watch {
         latest
             .into_iter()
             .filter_map(|job| {
-                serde_json::to_vec(
-                    &json!({"jsonrpc": "2.0", "method": "store/job", "params": {"job": job}}),
-                )
-                .ok()
+                serde_json::to_vec(&Notification::new("store/job", JobRow { job })).ok()
             })
             .collect()
     }

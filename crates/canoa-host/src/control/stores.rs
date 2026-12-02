@@ -21,9 +21,11 @@ use serde_json::Value;
 use super::params::{read, reply};
 use super::store_jobs::{Jobs, Run, Spec, Tell};
 use super::store_rows::{
-    Applied, JobChanged, JobRow, JobRows, ListParams, Overview, OverviewRow, PlanParams, Progress,
-    Removed, Reply, RolledBack, StoreList, StoreParams, StoreRow, TypeModels, TypeRow, Types,
+    Applied, JobChanged, JobRow, JobRows, JobView, ListParams, Overview, OverviewRow, PlanParams,
+    Progress, Removed, Reply, RolledBack, StoreList, StoreParams, StoreRow, TypeModels, TypeRow,
+    Types,
 };
+use super::typed_wire::Typed;
 use super::{BAD_PARAMS, NO_METHOD, POLL, REFUSED, error_line};
 use crate::store::programs::{Event, Programs, StoreError};
 use crate::store::registry::agent_stores;
@@ -627,13 +629,12 @@ impl Stores {
         let listed = self.programs.list(&ids).map_err(|error| refusal(&error))?;
         let mut stores = Vec::new();
         for (each, (_, of_type)) in listed.iter().zip(&rows) {
-            let Value::Object(info) = json_of(&each.info)? else {
-                return Err((REFUSED, "a store described itself as no object".to_owned()));
-            };
             let mut row = StoreRow {
-                info,
+                info: Typed(each.info.clone()),
                 provider: each.provider.clone(),
-                ..StoreRow::default()
+                library: None,
+                of_type: None,
+                library_title: None,
             };
             if programs {
                 row.library = self.programs.library_of(&each.provider);
@@ -1036,7 +1037,7 @@ impl Stores {
             Arc::new(crate::store::programs::Recorder::default()),
             cancel,
         );
-        applied(&done)
+        applied(&done).map(|done| reply(&done))
     }
 }
 
@@ -1066,20 +1067,22 @@ fn notification(request: &Value, job: &str, event: &Event) -> Vec<u8> {
 /// What `store/apply` reports when it ends.
 fn applied(
     done: &Result<Option<crate::store::programs::Applied>, StoreError>,
-) -> Result<Value, Failed> {
+) -> Result<Applied, Failed> {
     match done {
-        Ok(Some(applied)) => Ok(reply(&Applied {
+        Ok(Some(applied)) => Ok(Applied {
             applied: true,
             version: Some(applied.current.version.clone()),
             dir: Some(applied.current.dir.clone()),
             lines: Some(applied.lines.clone()),
-        })),
-        Ok(None) => Ok(reply(&Applied {
+            job: None,
+        }),
+        Ok(None) => Ok(Applied {
             applied: false,
             version: None,
             dir: None,
             lines: None,
-        })),
+            job: None,
+        }),
         Err(error) => Err(refusal(error)),
     }
 }
@@ -1092,7 +1095,7 @@ impl Stores {
         owner: &str,
         params: &Value,
         attach: Option<mpsc::Sender<Tell>>,
-    ) -> Result<Value, Failed> {
+    ) -> Result<JobView, Failed> {
         let (provider, store) = self.store(params)?;
         let plan: InstallPlan = from_json(
             params
@@ -1193,12 +1196,12 @@ impl Stores {
             Ok(row) => row,
             Err((code, message)) => return error_line(&id, code, &message),
         };
-        let job = row["id"].as_str().unwrap_or_default().to_owned();
+        let job = row.id.clone();
         let gone = || {
             self.jobs.detach(&job);
             error_line(&id, REFUSED, "the link ended; the job goes on without it")
         };
-        let row_line = |row: &Value| {
+        let row_line = |row: &JobView| {
             serde_json::to_vec(&Notification::new(
                 "store/job",
                 JobChanged {
@@ -1227,9 +1230,7 @@ impl Stores {
                 Ok(Tell::Done(done)) => {
                     return match done {
                         Ok(mut result) => {
-                            if let Value::Object(members) = &mut result {
-                                members.insert("job".to_owned(), Value::String(job.clone()));
-                            }
+                            result.job = Some(job.clone());
                             serde_json::to_vec(&Reply {
                                 jsonrpc: Version,
                                 id: id.clone(),
