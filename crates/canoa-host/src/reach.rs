@@ -191,67 +191,58 @@ impl Reach {
     }
 }
 
-/// Gives a program a script starts in `placed` the variables the loaded extensions contribute for it (scopes `all` and `reach`, in a
-/// place their `places` name), below the ones the call set. A list a contribution would put paths in is left alone in a place that is
-/// not this computer: its own value is not known here.
+/// The variables the loaded extensions contribute for a start in `placed` (scopes `all` and `reach`, in a place their `places`
+/// name), and the person's `[host.env]` over them.
+fn contributed(placed: &Placed) -> Vec<(String, Option<String>)> {
+    use crate::environments::contribute::{Place, Start, current_variables};
+    current_variables(
+        Place {
+            name: &placed.name,
+            local: placed.info.local,
+            windows: placed.info.paths == "windows",
+        },
+        Start::Reach,
+    )
+}
+
+fn names_alike(placed: &Placed, a: &str, b: &str) -> bool {
+    if placed.info.paths == "windows" {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+/// Gives a program a script starts in `placed` the variables the extensions contribute for it, below the ones the call set.
 fn put_contributions(placed: &Placed, start: &mut ExecStart) {
     if start.clear_env {
         return;
     }
-    let local = placed.info.local;
-    let mut groups = crate::contributions::current().env_groups();
-    if !local {
-        for (_, ops) in &mut groups {
-            ops.retain(|op| {
-                !matches!(
-                    op.action,
-                    canoa::contribution::EnvAction::Prepend
-                        | canoa::contribution::EnvAction::Append
-                )
-            });
-        }
-    }
-    if groups.iter().all(|(_, ops)| ops.is_empty()) {
+    let first = contribution_vars(placed, &start.env);
+    start.env.splice(0..0, first);
+}
+
+/// Gives a terminal a script opens in `placed` the same, below the variables the request set.
+fn put_terminal_contributions(placed: &Placed, request: &mut TerminalOpen) {
+    if request.clear_env {
         return;
     }
-    let windows = placed.info.paths == "windows";
-    let applied = canoa::contribution::apply_env(
-        &groups,
-        canoa::contribution::Surface::Reach {
-            place: &placed.name,
-        },
-        windows,
-        &|name| {
-            if local {
-                std::env::var(name).ok()
-            } else {
-                None
-            }
-        },
-    );
-    let same = |a: &str, b: &str| {
-        if windows {
-            a.eq_ignore_ascii_case(b)
-        } else {
-            a == b
-        }
-    };
-    let mut last: Vec<(String, Option<String>)> = Vec::new();
-    for each in applied {
-        match last.iter_mut().find(|(name, _)| same(name, &each.name)) {
-            Some(held) => *held = (each.name, each.value),
-            None => last.push((each.name, each.value)),
-        }
-    }
-    let first: Vec<_> = last
+    let first = contribution_vars(placed, &request.env);
+    request.env.splice(0..0, first);
+}
+
+fn contribution_vars(
+    placed: &Placed,
+    set: &[agentic_host::model::EnvVar],
+) -> Vec<agentic_host::model::EnvVar> {
+    contributed(placed)
         .into_iter()
-        .filter(|(name, _)| !start.env.iter().any(|set| same(&set.name, name)))
+        .filter(|(name, _)| !set.iter().any(|each| names_alike(placed, &each.name, name)))
         .map(|(name, value)| match value {
             Some(value) => agentic_host::model::EnvVar::set(name, value),
             None => agentic_host::model::EnvVar::remove(name),
         })
-        .collect();
-    start.env.splice(0..0, first);
+        .collect()
 }
 
 /// A part of an environment a call needs.
@@ -331,10 +322,11 @@ impl HostReach for Reach {
     fn open_terminal(
         &self,
         place: &str,
-        request: TerminalOpen,
+        mut request: TerminalOpen,
     ) -> Result<Object<dyn Terminal>, ProviderError> {
         let placed = self.place(place)?;
         Self::part(&placed, Part::Terminal)?;
+        put_terminal_contributions(&placed, &mut request);
         let slot = self.shared.acquire()?;
         let terminal = placed.env.provider().open_terminal(request)?;
         Ok(track::terminal(&self.shared, terminal, slot))

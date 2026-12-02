@@ -27,6 +27,7 @@ use serde_json::{Map, Value};
 use crate::config::{Config, EnvironmentConfig};
 
 pub(crate) mod agent;
+pub(crate) mod contribute;
 pub(crate) mod hub;
 pub(crate) mod observe;
 mod person;

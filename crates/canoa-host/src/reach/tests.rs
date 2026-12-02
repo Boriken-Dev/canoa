@@ -14,12 +14,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use agentic_host::model::{ExecStart, OpenModel};
+use agentic_host::model::{ExecStart, OpenModel, TerminalOpen};
 use canoa::environment::files::{failure_kind, word as file_word};
 use canoa::reach::{Header, HostReach, HttpRequest, WriteModel, word};
 use coqui_acp_api::guatiao::library::ProviderError;
 
-use super::Reach;
+use super::{Reach, put_terminal_contributions};
 use crate::config::{Config, ReachConfig};
 use crate::environments::Environments;
 use crate::network::tests::{PASSWORD, USER, through, world};
@@ -431,6 +431,121 @@ fn a_program_runs_on_this_computer_and_in_each_stand_in_environment_that_runs_pr
             .iter()
             .any(|line| line.starts_with("standin_b start "))
     );
+}
+
+fn print_variable(name: &str) -> ExecStart {
+    if cfg!(windows) {
+        ExecStart::argv(["cmd", "/c", "echo", &format!("[%{name}%]")])
+    } else {
+        ExecStart::argv(["sh", "-c", &format!("echo \"[${name}]\"")])
+    }
+}
+
+fn contributing() -> crate::contributions::NamedGuard {
+    crate::contributions::naming(Arc::new(crate::contributions::tests::collected(
+        &indexmap::IndexMap::new(),
+        &indexmap::IndexMap::new(),
+    )))
+}
+
+#[test]
+fn a_program_started_in_a_stand_in_environment_gets_what_extensions_contribute_below_the_calls_own()
+{
+    let dir = Scratch::new("contributed-run");
+    let _named = contributing();
+    let reach = host(&dir, ReachConfig::default());
+    for place in ["here", "alpha", "beta"] {
+        let process = reach
+            .spawn(place, print_variable("ALPHA_EVERYWHERE"))
+            .expect("started");
+        assert!(
+            output(&*process).contains("[alpha]"),
+            "{place}: a variable whose places are `*` reaches every environment"
+        );
+    }
+    let mut own = print_variable("ALPHA_EVERYWHERE");
+    own.env.push(agentic_host::model::EnvVar::set(
+        "ALPHA_EVERYWHERE",
+        "callers",
+    ));
+    let process = reach.spawn("alpha", own).expect("started");
+    assert!(
+        output(&*process).contains("[callers]"),
+        "the call's own variable stands over a contribution"
+    );
+    let process = reach
+        .spawn("alpha", print_variable("ALPHA_VAR"))
+        .expect("started");
+    assert!(
+        !output(&*process).contains("from-alpha"),
+        "a variable whose places are `here` stays off an environment"
+    );
+}
+
+#[test]
+fn a_terminal_request_in_a_stand_in_environment_gets_the_same_variables_and_a_clean_one_none() {
+    let dir = Scratch::new("contributed-terminal");
+    let _named = contributing();
+    let reach = host(&dir, ReachConfig::default());
+    let placed = reach.place("alpha").expect("the place");
+    let mut request = TerminalOpen::default();
+    put_terminal_contributions(&placed, &mut request);
+    assert!(
+        request.env.iter().any(|var| var.name == "ALPHA_EVERYWHERE"
+            && var
+                .value
+                .as_ref()
+                .is_some_and(|value| value.expose() == "alpha")),
+        "{:?}",
+        request.env
+    );
+    let mut named = TerminalOpen::default();
+    named.env.push(agentic_host::model::EnvVar::set(
+        "ALPHA_EVERYWHERE",
+        "callers",
+    ));
+    put_terminal_contributions(&placed, &mut named);
+    assert_eq!(
+        named
+            .env
+            .iter()
+            .filter(|var| var.name == "ALPHA_EVERYWHERE")
+            .count(),
+        1
+    );
+    let mut clean = TerminalOpen::default();
+    clean.clear_env = true;
+    put_terminal_contributions(&placed, &mut clean);
+    assert!(clean.env.is_empty());
+}
+
+#[test]
+fn an_agent_started_in_a_stand_in_environment_gets_the_variables_below_its_own_identity() {
+    use coqui_acp_bridge::agent::Spawner as _;
+    use std::io::Read as _;
+    let dir = Scratch::new("contributed-agent");
+    let _named = contributing();
+    let environments = environments(&dir);
+    let env = environments.get("alpha").expect("the environment");
+    let say = |spawner: &crate::environments::agent::InEnvironment| {
+        let (program, args) = if cfg!(windows) {
+            ("cmd", vec!["/c", "echo", "[%ALPHA_EVERYWHERE%]"])
+        } else {
+            ("sh", vec!["-c", "echo \"[$ALPHA_EVERYWHERE]\""])
+        };
+        let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+        let mut spawned = spawner
+            .spawn(std::ffi::OsStr::new(program), &args)
+            .expect("started");
+        let mut text = String::new();
+        spawned.output.read_to_string(&mut text).expect("output");
+        text
+    };
+    let plain = crate::environments::agent::InEnvironment::new(Arc::clone(&env));
+    assert!(say(&plain).contains("[alpha]"));
+    let own = crate::environments::agent::InEnvironment::new(env)
+        .with_variables(vec![("ALPHA_EVERYWHERE".to_owned(), "identity".to_owned())]);
+    assert!(say(&own).contains("[identity]"));
 }
 
 #[test]

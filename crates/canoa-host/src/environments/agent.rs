@@ -16,6 +16,8 @@ use coqui_acp_bridge::agent::{Process, Spawned, Spawner};
 use coqui_acp_env::Env;
 use coqui_acp_env::remote::{Remote, code_of};
 
+use super::contribute::{Place, Start, current_variables};
+
 /// Starts an agent in `env`, with `variables` added to the program's environment.
 pub(crate) struct InEnvironment {
     env: Arc<Env>,
@@ -52,8 +54,33 @@ impl Spawner for InEnvironment {
         for arg in args {
             spec = spec.arg(arg.to_string_lossy().into_owned());
         }
-        if !self.variables.is_empty() {
-            spec = spec.environment(self.variables.iter().cloned().collect());
+        // What the extensions contribute, and `[host.env]` over it, below the variables this start names itself.
+        let info = self.env.info();
+        let place = Place {
+            name: self.env.name(),
+            local: info.local,
+            windows: info.paths == "windows",
+        };
+        let alike = |a: &str, b: &str| {
+            if place.windows {
+                a.eq_ignore_ascii_case(b)
+            } else {
+                a == b
+            }
+        };
+        let mut set: Vec<(String, String)> = Vec::new();
+        for (name, value) in current_variables(place, Start::Program) {
+            if self.variables.iter().any(|(own, _)| alike(own, &name)) {
+                continue;
+            }
+            match value {
+                Some(value) => set.push((name, value)),
+                None => spec.remove_environment.push(name),
+            }
+        }
+        set.extend(self.variables.iter().cloned());
+        if !set.is_empty() {
+            spec = spec.environment(set.into_iter().collect());
         }
         spec = spec.error_output(ErrorOutput::Discarded);
         let process = Remote::new(self.env.start(spec).map_err(io::Error::other)?);

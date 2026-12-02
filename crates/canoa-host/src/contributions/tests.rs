@@ -79,6 +79,9 @@ extension!(Alpha, "alpha", "Alpha", |request, c| {
         EnvAction::Prepend,
         Some("/alpha".into()),
     ));
+    let mut everywhere = EnvOp::new("ALPHA_EVERYWHERE", EnvAction::Set, Some("alpha".into()));
+    everywhere.places = vec!["*".into()];
+    c.env.push(everywhere);
     let mut agents_only = EnvOp::new("ALPHA_AGENT", EnvAction::Set, Some("agent".into()));
     agents_only.scope = vec!["agents".into()];
     c.env.push(agents_only);

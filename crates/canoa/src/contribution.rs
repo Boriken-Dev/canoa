@@ -307,6 +307,12 @@ pub enum Surface<'a> {
         /// The place's name (`here`, or an environment's).
         place: &'a str,
     },
+    /// A program the host starts in the environment `place` for itself (an agent or a tool of an entry that runs there): the
+    /// operations of scope `all` whose `places` name it.
+    Environment {
+        /// The environment's name.
+        place: &'a str,
+    },
 }
 
 /// A scope an operation names.
@@ -361,7 +367,7 @@ impl EnvOp {
                 .any(|scope| scope.covers(surface))
         };
         let place = match surface {
-            Surface::Reach { place } => place,
+            Surface::Reach { place } | Surface::Environment { place } => place,
             _ => crate::reach::HERE,
         };
         let placed = if self.places.is_empty() {
