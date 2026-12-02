@@ -25,6 +25,7 @@ import 'package:canoa/desktop/host_tool_io.dart' show freeLoopbackPort;
 import 'package:canoa/served/served_control.dart';
 import 'package:canoa/settings/advanced_config.dart';
 import 'package:canoa/settings/host_sections.dart';
+import 'package:canoa/setup/setup_controller.dart';
 import 'package:canoa/store/store_models.dart';
 import 'package:canoa/usage/limit_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,6 +187,17 @@ peers = [${jsonEncode(browserId)}]
     expect(row.actions.first.steps, isNotEmpty);
     expect(models.settings, isNotNull, reason: 'the type keeps a setting of a model');
     expect(models.settings!.schema, isNotEmpty);
+  });
+
+  test('the host says it has nothing to set up, and a key without services.setup is refused when it answers a need', () async {
+    final setup = SetupController((method, params) async => (await control.ready()).call(method, params));
+    await setup.refresh();
+    expect(setup.loaded, isTrue);
+    expect(setup.state.phase, SetupPhase.ready);
+    expect(setup.state.needs, isEmpty);
+    expect(await setup.submit(SetupNeed(id: 'proxy.upstream_password', owner: 'proxy', ownerTitle: 'Proxy', title: 'A password', state: NeedState.unmet), const {'value': 'made-up'}), isFalse);
+    expect(setup.problem, isNotNull, reason: 'the host refuses a key that may not answer, in its words');
+    expect(setup.problem, isNot(contains('made-up')));
   });
 
   test("the host's events and notifiers are read as the Notifications page reads them, a route is written through the host, and a notice is pushed", () async {
