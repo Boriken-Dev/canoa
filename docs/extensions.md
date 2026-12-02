@@ -1,0 +1,75 @@
+# Extensions that run a process
+
+An extension is a library that offers providers. Beside them it can give the host data ([What extensions give the host](configuration.md#what-extensions-give-the-host):
+variables, default and enforced settings, shared values, services) and it can have the host **run a process** for as long as the host
+runs. That is a **daemon**: the extension says what to run, and the host starts it, watches it, restarts it when it fails and ends it
+when the host ends. A process cannot be started by a provider (a provider's work ends with its call), so the host owns it, as it
+owns an agent's.
+
+## What a daemon is
+
+An extension declares it in its contribution, with a provider of the `host_daemon` kind that plans it:
+
+| The extension says | The host does |
+| --- | --- |
+| a daemon `NAME` planned by provider `P`, with its **needs** | asks `P` for the plan every time it starts the process; keeps the daemon stopped, with the first unmet need as the reason, until every need is met, and starts it by itself when they are |
+| the plan's program, arguments, variables and working folder | starts the program as you, in a process group of its own (a job object on Windows), with its standard input a pipe nothing writes |
+| how the host knows it is ready (`immediately`, a TCP port, a line it writes, an HTTP path) | waits for it, at most the plan's `timeout_seconds` (ten by default), and takes the port it announced |
+| what it **publishes** | puts it in force while the process is ready, as a layer of its own, and takes it out the moment the process is not |
+| when to start it again (`backoff_ms`, `max`) | restarts it by that backoff after a failure, and warns each time with the wait; at `max` failures in a row it stays down with the reason |
+| `stop_seconds` | when the host ends, closes the process's input, sends a termination signal to its group where the system has one, waits that long, then ends the whole tree |
+| `required = true` | waits for it to be ready before the host serves, at most `[host] daemon_wait_seconds` (30); a daemon stopped by an unmet need is not waited for |
+
+A program that wants to end with the host reads its standard input and ends when it does: the host closes it when it stops, and the
+system closes it when the host dies, so no daemon outlives its host by more than the moment it takes to read the end of its input. On
+Windows the job object ends the tree as well, whatever the program does.
+
+What a plan publishes is a contribution like any other, with two additions: `{port}` in any text is the port the process announced, and
+a variable's value may be a **secret**, written as the id of a secret of the host's store (`secret`) or as text with `{secret:ID}` in it
+(`template`). A secret is read when a program starts, from the host's store, and it is never in a layer, in {{ config_file }}, in a
+log or in a report: the report of an agent's profile shows `{secret:ID}` where the value will be. A variable whose secret the store does
+not hold is left out and the log says which.
+
+A credential the process and the programs share is made by the host: the plan lists the ids in `generate`, and the host makes each at
+random once, in its store, before the first start. The plan hands it to the process as a variable whose value is that secret.
+
+To keep a daemon off, turn its extension off as any provider: `[host.disabled]` with `extension_contribution = ["ID"]`.
+
+## An example: one local proxy for everything
+
+`canoa-proxy` is the example. It runs a small proxy on loopback, once for the host, and every program and provider uses it.
+
+```toml
+[ext.proxy]
+program = "canoa-proxy"          # any program that takes --listen ADDR and says "listening on 127.0.0.1:PORT"
+upstream = "proxy.corp:8080"     # optional: the tunnels go through this proxy
+upstream_user = "svc"
+upstream_password_secret = "corp_proxy_password"   # the daemon stays stopped until the host's store holds this secret
+required = false
+```
+
+- The proxy asks for a credential, which the host made at random the first time it started it: `proxy_credential`, kept in the host's
+  secret store and handed to the program in `CANOA_PROXY_CREDENTIAL`.
+- While it is ready, every program the host starts has `HTTPS_PROXY=http://canoa:CREDENTIAL@127.0.0.1:PORT` and, if nothing sets one,
+  `NO_PROXY=127.0.0.1,localhost`. A program that names its own proxy keeps it, and so does one you gave a `NO_PROXY`.
+- Providers and scripts read `ext.proxy.endpoint` (`127.0.0.1:PORT`) and `ext.proxy.credential` (`{ secret = "proxy_credential" }`: a
+  reference they resolve with their own access to the store).
+- The host's own traffic can use it too: the route `localproxy` (`[network.routes.localproxy]`, the `manual` provider with the
+  password as the secret `proxy_credential`) exists while the proxy is ready. It is not chosen for you: name it in an account's `route`
+  or in `[network] route`.
+- If the proxy is not ready (stopped by the upstream password it needs, restarting, down), none of this is in force, and the rest of the
+  host behaves as if the extension were not there.
+
+A route reads a password from the host's store with `password_secret` in place of `password_env`: the password is never in
+{{ config_file }} or in a variable of the host's own.
+
+## Writing one
+
+- Declare the daemon in `contribute` with `DaemonDecl::new(NAME, PROVIDER)`, with `.needing(Need::secret(...))` for what must be in
+  place and `.required()` when the host should wait.
+- Serve the `host_daemon` kind: `plan(request)` answers a `DaemonPlan` from the person's `[ext.ID]`. Read the settings with a typed
+  struct, and build what you publish from typed structs too; the host fills `{port}` in every text of it.
+- Nothing in a plan is a UI: a command line or a terminal setup can answer a need the same way a window does.
+- The kind is data, so a library written in Python or JavaScript can serve it: both SDKs' generated kinds hold `host_daemon`.
+
+`extensions/canoa-proxy/AGENTS.md` lists everything the crate exports, and `crates/canoa/AGENTS.md` the kind's models.
