@@ -784,6 +784,118 @@ fn the_proxy_extension_stays_stopped_while_the_upstream_password_it_is_given_is_
     supervisor.stop();
 }
 
+/// What a first start sees of the proxy: the contributions of the libraries and the secrets of a book, nothing else held.
+struct BookGround {
+    collected: Arc<Collected>,
+    book: Arc<Memory>,
+    marks: std::sync::Mutex<crate::setup::Marks>,
+}
+
+impl crate::setup::Ground for BookGround {
+    fn declared(&self) -> Vec<crate::contributions::Declared> {
+        self.collected.needs()
+    }
+    fn secret_held(&self, id: &str) -> bool {
+        use crate::stored_secrets::Book as _;
+        matches!(self.book.read(id), Ok(Some(_)))
+    }
+    fn setting_held(&self, _: &str) -> bool {
+        false
+    }
+    fn locked(&self) -> Vec<crate::setup::Locked> {
+        Vec::new()
+    }
+    fn unlocked(&self, _: &str) -> bool {
+        false
+    }
+    fn signed_in(&self, _: &str) -> bool {
+        false
+    }
+    fn daemons(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    fn has_config(&self) -> bool {
+        false
+    }
+    fn marks(&self) -> crate::setup::Marks {
+        self.marks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+    fn write_marks(&self, marks: &crate::setup::Marks) -> Result<(), String> {
+        *self
+            .marks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = marks.clone();
+        Ok(())
+    }
+    fn put_secret(&self, id: &str, value: &str) -> Result<(), String> {
+        use crate::stored_secrets::Book as _;
+        self.book.write(id, value)
+    }
+    fn put_setting(&self, _: &str, _: &serde_json::Value) -> Result<(), String> {
+        Err("not here".to_owned())
+    }
+    fn unlock(&self, _: &str, _: Option<&str>) -> Result<(), String> {
+        Err("not here".to_owned())
+    }
+}
+
+#[test]
+fn the_first_start_asks_for_the_upstream_password_and_answering_it_starts_the_proxy() {
+    let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
+    registry
+        .register_local(canoa_proxy::LIBRARY, canoa_proxy::library)
+        .expect("registers");
+    let mut ext = IndexMap::new();
+    ext.insert(
+        "proxy".to_owned(),
+        json!({
+            "program": standin().to_string_lossy(),
+            "upstream": "corp:8080",
+            "upstream_password_secret": "corp_pw",
+        }),
+    );
+    let collected = Arc::new(Collected::collect(
+        &[("proxy".to_owned(), Arc::new(registry))],
+        &crate::disabled::Disabled::default(),
+        &ext,
+        &IndexMap::new(),
+    ));
+    let book = Memory::of(&[]);
+    let _named = naming(Arc::clone(&collected));
+    let _held = naming_secrets(book.clone());
+    let source = Arc::clone(&collected);
+    let supervisor = Supervisor::start(
+        Box::new(move || Arc::clone(&source)),
+        book.clone(),
+        Box::new(|_| false),
+    );
+    let setup = crate::setup::Setup::new(Arc::new(BookGround {
+        collected,
+        book,
+        marks: std::sync::Mutex::default(),
+    }));
+    let state = setup.state();
+    assert_eq!(state.phase, crate::setup::Phase::FirstStart);
+    assert_eq!(state.needs[0].id, "proxy.upstream_password");
+    assert_eq!(state.needs[0].kind, "secret");
+    assert_eq!(state.needs[0].blocks, ["daemon:proxy/proxy"]);
+    until(10, "the proxy to be held", || {
+        matches!(supervisor.reports()[0].state, State::Blocked(_))
+    });
+    let answer = setup
+        .submit("proxy.upstream_password", &json!({"value": "hunter2"}))
+        .expect("answered");
+    assert_eq!(answer.result, "stored");
+    assert_eq!(answer.state.phase, crate::setup::Phase::Ready);
+    until(20, "the proxy to start", || {
+        matches!(supervisor.reports()[0].state, State::Ready(Some(_)))
+    });
+    supervisor.stop();
+}
+
 #[test]
 fn a_daemon_of_an_extension_the_person_turned_off_is_not_run() {
     let disabled = crate::disabled::Disabled::new([(

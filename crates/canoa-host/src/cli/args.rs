@@ -367,6 +367,11 @@ pub(super) enum Command {
     /// (the service says which methods it has). `--params -` reads the method's parameters as JSON from standard input, which is
     /// where a secret goes, never on the command line. The answer is the method's JSON.
     Service(Box<ServiceArgs>),
+    /// What must be in place before something starts (a password an extension needs, a secret store to unlock, a setting): lists
+    /// it, answers one need or leaves one alone. `canoa setup` lists and exits 1 while a need that something cannot run without
+    /// is unmet; `canoa setup NEED` takes its value as the first-start screen does (a secret is typed without echo, or read as one
+    /// line of standard input, never from an argument); `canoa setup --skip NEED` leaves one that is not required.
+    Setup(Box<SetupArgs>),
     /// Run an agent with the environment the first line of standard input gives: what `serve` runs for an agent entry
     /// with profiles. The rest of standard input goes to the agent.
     Launch {
@@ -647,6 +652,22 @@ pub(super) enum AccountsCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
+}
+
+/// What `canoa setup` takes.
+#[derive(Debug, Args)]
+pub(super) struct SetupArgs {
+    /// The need to answer, as the list names it (`OWNER.NAME`); none lists them.
+    pub(super) need: Option<String>,
+    /// A value of the answer, KEY=VALUE (`value` for a need that takes one value, which is asked for when not given); repeat
+    /// for several.
+    #[arg(long = "input", value_name = "KEY=VALUE")]
+    pub(super) inputs: Vec<String>,
+    /// Leave this need alone: what it blocks stays stopped.
+    #[arg(long, value_name = "NEED", conflicts_with_all = ["need", "inputs"])]
+    pub(super) skip: Option<String>,
+    #[command(flatten)]
+    pub(super) config: ConfigArgs,
 }
 
 /// What `canoa service` takes.

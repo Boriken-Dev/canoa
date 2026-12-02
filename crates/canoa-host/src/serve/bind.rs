@@ -364,6 +364,35 @@ fn bind_notices(
     (hub, record)
 }
 
+/// How often what the host needs set up is read anew.
+const SETUP_EVERY: core::time::Duration = core::time::Duration::from_secs(2);
+
+/// Says what is unmet (once, and again when it changes) in the log and to the person, through the `setup_changed` event.
+fn watch_setup(setup: &Arc<crate::setup::Setup>, notices: &Arc<crate::notify::Hub>) {
+    let hub = Arc::clone(notices);
+    let told = Mutex::new(BTreeSet::<String>::new());
+    setup.watch(SETUP_EVERY, move |state| {
+        let mut told = told
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now: BTreeSet<String> = state.unmet().map(|row| row.id.clone()).collect();
+        for row in state.unmet().filter(|row| !told.contains(&row.id)) {
+            tracing::warn!("setup needed: {} (canoa setup {})", row.title, row.id);
+        }
+        let fresh = now.iter().any(|id| !told.contains(id));
+        *told = now;
+        if fresh && let Some(row) = state.unmet().next() {
+            drop(hub.fire(
+                "setup_changed",
+                crate::notify::Occurrence {
+                    figure: Some(row.title.clone()),
+                    ..crate::notify::Occurrence::default()
+                },
+            ));
+        }
+    });
+}
+
 fn bind_proof(
     identity: Identity,
     store: &Arc<TrustStore>,
@@ -1252,7 +1281,14 @@ impl Serving {
         // The secrets extensions and settings name by id are the ones this host's store holds, and the daemons the loaded libraries
         // declare start now that they are loaded.
         crate::stored_secrets::install(host_services.clone());
-        let daemons = crate::daemons::Supervisor::of_host(host_services.clone());
+        let ground = crate::setup::HostGround::new(
+            host_services.clone(),
+            Some(Arc::clone(secrets.vault())),
+            accounts.clone(),
+        );
+        let daemons = crate::daemons::Supervisor::of_host(host_services.clone(), ground.clone());
+        ground.watching(&daemons);
+        let setup = crate::setup::Setup::new(ground);
         let services = Arc::new(crate::services::Services::new(host_services));
         let usage_log = options.state_dir.as_ref().map(|home| {
             Arc::new(crate::usage_log::UsageLog::open(
@@ -1359,6 +1395,7 @@ impl Serving {
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }
+        watch_setup(&setup, &notices);
         let control = build_control_hub(
             config,
             options,
@@ -1376,10 +1413,12 @@ impl Serving {
             &environments,
             (Arc::clone(&assist), &state.roles),
         )?
-        .with_notices(Arc::clone(&notices));
+        .with_notices(Arc::clone(&notices))
+        .with_setup(Arc::clone(&setup));
         let mut serving = Self {
             shared: Arc::new(Shared {
                 daemons,
+                setup,
                 daemon_wait: core::time::Duration::from_secs(config.daemon_wait_seconds),
                 roles: Arc::clone(&state.roles),
                 services: Arc::clone(&services),

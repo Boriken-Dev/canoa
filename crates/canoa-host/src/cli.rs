@@ -23,6 +23,7 @@ mod history;
 mod office;
 #[cfg(all(unix, feature = "portal"))]
 mod portal;
+mod setup;
 
 #[cfg(test)]
 mod tests;
@@ -374,6 +375,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         Command::Accounts { command } => commands::accounts(command, front),
         Command::History { command } => history::history(command, front),
         Command::Service(args) => commands::service(*args, front),
+        Command::Setup(args) => setup::run(*args, front),
         Command::Native { action } => commands::native(action, front),
         Command::NativeHost { origin, .. } => commands::native_host(&origin, front),
         Command::McpBridge => commands::mcp_bridge(),

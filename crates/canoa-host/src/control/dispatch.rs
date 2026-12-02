@@ -1066,6 +1066,17 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Terminal),
         Control::r_needs_output_link,
     ),
+    rpc("setup/state", Access::Open, Control::r_setup),
+    rpc(
+        "setup/submit",
+        Access::Require(Grant::ServicesSetup),
+        Control::r_setup,
+    ),
+    rpc(
+        "setup/skip",
+        Access::Require(Grant::ServicesSetup),
+        Control::r_setup,
+    ),
     rpc(
         "notify/subscribe",
         Access::Require(Grant::Notify),

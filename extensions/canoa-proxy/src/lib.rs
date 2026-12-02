@@ -154,7 +154,8 @@ impl ExtensionContribution for ProxyExtension {
         if let Some(secret) = &settings.upstream_password_secret {
             daemon = daemon.needing(
                 Need::secret("upstream_password", "The upstream proxy's password", secret)
-                    .detailed("The local proxy logs in to the upstream proxy with it."),
+                    .detailed("The local proxy logs in to the upstream proxy with it.")
+                    .required(),
             );
         }
         let mut contribution = Contribution::new();

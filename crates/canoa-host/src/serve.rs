@@ -197,6 +197,8 @@ struct Served {
 struct Shared {
     /// The processes extensions have the host keep, ended with it.
     daemons: Arc<crate::daemons::Supervisor>,
+    /// What must be in place before something starts, which `canoa setup` and the app answer.
+    setup: Arc<crate::setup::Setup>,
     /// The longest `run` waits for the daemons extensions declare required before it serves.
     daemon_wait: core::time::Duration,
     method: Proof,
@@ -653,6 +655,13 @@ impl Serving {
                 serde_json::json!({ "url": url, "office": office, "office_local": office_local }),
             );
         }
+    }
+
+    /// What this host needs set up now, as the line `serve` prints before it says it is ready; none when nothing waits.
+    #[must_use]
+    pub fn setup_line(&self) -> Option<serde_json::Value> {
+        let state = self.shared.setup.state();
+        (state.phase != crate::setup::Phase::Ready).then(|| state.line())
     }
 
     /// A way into every entry from inside this process, which outlives [`Serving::run`] taking `self`.

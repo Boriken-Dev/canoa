@@ -22,7 +22,7 @@ pub const READY_LINE: &str = "listening on 127.0.0.1:{port}"; // what the progra
 /// What a host links: handed to `Registry::register_local`.
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;   // ProxyExtension, ProxyDaemon
 
-pub struct ProxyExtension;   // an `extension_contribution`, id "proxy": declares the daemon `proxy`, with a need for `upstream_password_secret` when it is set, `required` from `[ext.proxy] required`
+pub struct ProxyExtension;   // an `extension_contribution`, id "proxy": declares the daemon `proxy`, with a required need (`upstream_password`, a secret) for `upstream_password_secret` when it is set, which the first-start screen, the Setup needed page and `canoa setup` ask for, `required` from `[ext.proxy] required`
 pub struct ProxyDaemon;      // a `host_daemon`, id "proxy_daemon": the plan below
 
 pub struct ProxySettings {   // `[ext.proxy]`, from the person's files; an unknown key is refused by name

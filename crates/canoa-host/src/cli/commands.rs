@@ -306,6 +306,9 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
             &serde_json::json!({ "portal_link": address.to_string() }).to_string(),
         )?;
     }
+    if let Some(line) = serving.setup_line() {
+        print(front, &line.to_string())?;
+    }
     print(
         front,
         &serde_json::json!({

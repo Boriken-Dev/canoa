@@ -117,8 +117,9 @@ struct Shared {
     source: Box<dyn Fn() -> Arc<Collected> + Send + Sync>,
     /// The host's secrets.
     book: Arc<dyn Book>,
-    /// Whether canoa.cfg holds a value at a key (dotted).
-    setting: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    /// Whether a need that is not a secret of the store is met: a key of canoa.cfg that holds a value, a store that is open, an
+    /// account that is signed in.
+    held: Box<dyn Fn(&Need) -> bool + Send + Sync>,
     stopping: AtomicBool,
     /// Where the host logs, which each of its threads logs to as well.
     dispatch: tracing::Dispatch,
@@ -184,12 +185,12 @@ impl core::fmt::Debug for Supervisor {
 }
 
 impl Supervisor {
-    /// Starts the daemons `source` declares, and keeps up with it as it changes. `book` holds the secrets and `setting` says
-    /// whether canoa.cfg holds a value at a key.
+    /// Starts the daemons `source` declares, and keeps up with it as it changes. `book` holds the secrets and `held` says whether
+    /// any other need is met.
     pub(crate) fn start(
         source: Box<dyn Fn() -> Arc<Collected> + Send + Sync>,
         book: Arc<dyn Book>,
-        setting: Box<dyn Fn(&str) -> bool + Send + Sync>,
+        held: Box<dyn Fn(&Need) -> bool + Send + Sync>,
     ) -> Arc<Self> {
         let shared = Arc::new(Shared {
             states: Mutex::new(BTreeMap::new()),
@@ -197,7 +198,7 @@ impl Supervisor {
             published: Mutex::new(BTreeMap::new()),
             source,
             book,
-            setting,
+            held,
             stopping: AtomicBool::new(false),
             dispatch: tracing::dispatcher::get_default(Clone::clone),
         });
@@ -224,16 +225,12 @@ impl Supervisor {
         })
     }
 
-    /// Starts the daemons of the libraries this process holds, with its secrets and canoa.cfg.
-    pub(crate) fn of_host(book: Arc<dyn Book>) -> Arc<Self> {
+    /// Starts the daemons of the libraries this process holds, with its secrets and what else `ground` holds.
+    pub(crate) fn of_host(book: Arc<dyn Book>, ground: Arc<dyn crate::setup::Ground>) -> Arc<Self> {
         Self::start(
             Box::new(crate::contributions::current),
             book,
-            Box::new(|path| {
-                crate::contributions::config_at(path)
-                    .map(|held| held.json.is_some())
-                    .unwrap_or(false)
-            }),
+            Box::new(move |need| ground.held(need)),
         )
     }
 
@@ -517,9 +514,14 @@ fn unmet(shared: &Shared, needs: &[Need]) -> Option<String> {
                 matches!(shared.book.read(&need.target), Ok(Some(_))),
                 format!("the secret {} is not in the store", need.target),
             ),
-            NeedKind::Setting => (
-                (shared.setting)(&need.target),
-                format!("{} is not set", need.target),
+            NeedKind::Setting => ((shared.held)(need), format!("{} is not set", need.target)),
+            NeedKind::Unlock => (
+                (shared.held)(need),
+                format!("the store {} is locked", need.target),
+            ),
+            NeedKind::SignIn => (
+                (shared.held)(need),
+                format!("{} is not signed in", need.target),
             ),
             _ => (true, String::new()),
         };

@@ -83,6 +83,10 @@ fn it_declares_one_daemon_and_an_upstream_password_the_person_names_is_a_need() 
         (NeedKind::Secret, "corp_pw")
     );
     assert!(held.daemons[0].required);
+    assert!(
+        need.required,
+        "the proxy cannot run without the password it is told to log in with"
+    );
     assert_eq!(held.daemons[0].problem(), None);
 }
 

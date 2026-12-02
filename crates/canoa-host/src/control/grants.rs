@@ -286,7 +286,7 @@ pub(super) const GRANT_SPECS: [GrantSpec; 31] = [
     GrantSpec {
         grant: Grant::ServicesSetup,
         name: "services.setup",
-        control: false,
+        control: true,
     },
     GrantSpec {
         grant: Grant::Secrets,

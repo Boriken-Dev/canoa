@@ -109,11 +109,13 @@ fn the_catalog_lists_each_event_with_where_it_goes_and_the_host_events_start_off
             "usage_stop",
             "update_failed",
             "host_restarted",
-            "host_updated"
+            "host_updated",
+            "setup_changed"
         ]
     );
     let row = |id: &str| events.iter().find(|each| each["id"] == id).expect("a row");
     assert_eq!(row("permission")["notifiers"], json!(["desktop"]));
+    assert_eq!(row("setup_changed")["notifiers"], json!(["desktop"]));
     assert_eq!(row("host_restarted")["notifiers"], json!([]));
     assert_eq!(row("host_updated")["set"], false);
 }

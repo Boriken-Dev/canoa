@@ -71,6 +71,10 @@ pub(crate) fn notice(event: &str, language: &str, facts: &Facts) -> (String, Str
         ("usage_stop", true) => "Se alcanzó un límite de uso".to_owned(),
         ("update_failed", false) => "An update failed".to_owned(),
         ("update_failed", true) => "Una actualización falló".to_owned(),
+        ("setup_changed", false) => format!("Setup needed: {figure}").trim_end().to_owned(),
+        ("setup_changed", true) => format!("Hace falta configurar: {figure}")
+            .trim_end()
+            .to_owned(),
         ("host_restarted", false) => "The host restarted".to_owned(),
         ("host_restarted", true) => "El servidor se reinició".to_owned(),
         ("host_updated", false) => format!("The host was updated {figure}")

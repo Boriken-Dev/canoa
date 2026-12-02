@@ -25,6 +25,7 @@ use canoa::contribution::{
 };
 use canoa::host_daemon::HostDaemon;
 use canoa::reach::ServiceOffer;
+use canoa::setup::Need;
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::guatiao::library::kind::Kind;
 use indexmap::IndexMap;
@@ -45,9 +46,22 @@ struct Entry {
     enforced: Json,
     services: Vec<ServiceDecl>,
     daemons: Vec<DaemonDecl>,
+    /// What must be in place for the extension as a whole.
+    needs: Vec<Need>,
     /// The person's own `[ext.ID]`, which its daemons are planned for.
     settings: Json,
     registry: Arc<Registry>,
+}
+
+/// A need an extension states, and the extension that stated it.
+#[derive(Debug, Clone)]
+pub(crate) struct Declared {
+    /// The extension's id.
+    pub(crate) extension: String,
+    /// What a person calls the extension.
+    pub(crate) title: String,
+    /// The need, with what it blocks named.
+    pub(crate) need: Need,
 }
 
 /// What a ready daemon publishes: a layer of defaults and of enforced values and the variables, while it is ready.
@@ -253,6 +267,36 @@ impl Collected {
                 })
             })
             .collect()
+    }
+
+    /// What the extensions need before they run, in the order the extensions were loaded: each extension's own, then each daemon's
+    /// (which names the daemon as what it blocks).
+    pub(crate) fn needs(&self) -> Vec<Declared> {
+        let mut found = Vec::new();
+        for entry in &self.entries {
+            let mut add = |need: &Need, blocks: Option<String>| {
+                let mut need = need.clone();
+                if let Some(blocks) = blocks
+                    && !need.blocks.contains(&blocks)
+                {
+                    need.blocks.push(blocks);
+                }
+                found.push(Declared {
+                    extension: entry.id.clone(),
+                    title: entry.title.clone(),
+                    need,
+                });
+            };
+            for need in &entry.needs {
+                add(need, None);
+            }
+            for decl in &entry.daemons {
+                for need in &decl.needs {
+                    add(need, Some(format!("daemon:{}/{}", entry.id, decl.name)));
+                }
+            }
+        }
+        found
     }
 
     /// The layers of `role`, lowest first, in the order the extensions were loaded.
@@ -586,6 +630,20 @@ fn read_one(
             daemons.push(decl);
         }
     }
+    let mut needs: Vec<Need> = Vec::new();
+    for need in contributed.needs {
+        if let Some(problem) = need.problem() {
+            tracing::warn!(extension = info.id, "a need is left out: {problem}");
+        } else if needs.iter().any(|each| each.id == need.id) {
+            tracing::warn!(
+                extension = info.id,
+                "the need {} is stated twice: the first stays",
+                need.id
+            );
+        } else {
+            needs.push(need);
+        }
+    }
     Some(Entry {
         id: info.id,
         title: info.title,
@@ -595,6 +653,7 @@ fn read_one(
         enforced,
         services,
         daemons,
+        needs,
         settings: own,
         registry: Arc::clone(registry),
     })
@@ -757,6 +816,7 @@ fn digest_of(entries: &[Entry], services: &[Service]) -> String {
         hash.update(entry.enforced.to_string().as_bytes());
         hash.update(env_text(&entry.env).as_bytes());
         hash.update(format!("{:?}", entry.daemons).as_bytes());
+        hash.update(format!("{:?}", entry.needs).as_bytes());
         hash.update(entry.settings.to_string().as_bytes());
     }
     for service in services {

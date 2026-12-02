@@ -73,6 +73,7 @@ mod secrets;
 pub mod serve;
 mod services;
 mod settings_sections;
+mod setup;
 mod share;
 pub mod shells;
 mod site;

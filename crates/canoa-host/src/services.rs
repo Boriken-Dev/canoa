@@ -60,6 +60,14 @@ impl HostServices {
         }
     }
 
+    /// The files of canoa.cfg, for a host that has them.
+    pub(crate) fn layers(&self) -> Option<Layers> {
+        match &*self.source.lock().unwrap_or_else(PoisonError::into_inner) {
+            Source::Files(layers) => Some(layers.clone()),
+            Source::Memory(_) => None,
+        }
+    }
+
     /// canoa.cfg as it is now.
     fn config_now(&self) -> Result<Config, String> {
         match &*self.source.lock().unwrap_or_else(PoisonError::into_inner) {

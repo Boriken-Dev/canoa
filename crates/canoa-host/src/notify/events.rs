@@ -56,6 +56,12 @@ pub(crate) const CATALOG: &[Event] = &[
     event("update_failed", "An update failed", Urgency::Normal, true),
     event("host_restarted", "The host restarted", Urgency::Low, false),
     event("host_updated", "The host was updated", Urgency::Low, false),
+    event(
+        "setup_changed",
+        "Something needs setting up",
+        Urgency::Normal,
+        true,
+    ),
 ];
 
 /// The event `id`, when the catalog has it.

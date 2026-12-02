@@ -208,6 +208,8 @@ pub(crate) struct Control {
     pairings: hosting::Running,
     /// What tells the person of events, once the host has one.
     notices: Option<Arc<crate::notify::Hub>>,
+    /// What must be in place before something starts, when this host keeps track of it.
+    setup: Option<Arc<crate::setup::Setup>>,
 }
 
 /// Why a control channel could not be opened.
@@ -290,6 +292,7 @@ impl Control {
             pairing: None,
             pairings: hosting::Running::default(),
             notices: None,
+            setup: None,
         })
     }
 
@@ -549,6 +552,13 @@ impl Control {
     /// Answers the control methods of the namespaces of `layers`.
     pub(crate) fn with_layers(mut self, layers: Arc<crate::layers::Layers>) -> Self {
         self.layers = Some(layers);
+        self
+    }
+
+    /// Answers `setup/*` from `setup`.
+    #[must_use]
+    pub(crate) fn with_setup(mut self, setup: Arc<crate::setup::Setup>) -> Self {
+        self.setup = Some(setup);
         self
     }
 
@@ -1338,6 +1348,9 @@ mod secrets_tests;
 #[cfg(test)]
 mod services_tests;
 pub(crate) mod settings_sections;
+mod setup;
+#[cfg(test)]
+mod setup_tests;
 mod speech;
 pub(crate) mod speech_accounts;
 #[cfg(test)]

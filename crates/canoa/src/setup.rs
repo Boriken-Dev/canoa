@@ -217,7 +217,10 @@ mod tests {
     #[test]
     fn a_need_names_what_it_asks_for_and_whether_it_is_required() {
         let unlock = Need::unlock("s", "The vault", "work").required();
-        assert_eq!((unlock.kind, unlock.target.as_str()), (NeedKind::Unlock, "work"));
+        assert_eq!(
+            (unlock.kind, unlock.target.as_str()),
+            (NeedKind::Unlock, "work")
+        );
         assert!(unlock.required);
         let sign_in = Need::sign_in("a", "Sign in", "me");
         assert_eq!(sign_in.kind, NeedKind::SignIn);
