@@ -16,10 +16,11 @@ use canoa::store::models::{
     Fact, ModelFile, ModelRow, RowAction, RowEngine, RowVariant, STEP_DELETE_FILES,
     STEP_FETCH_FILES,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::Stores;
 use crate::control::files::Files;
+use crate::control::store_rows::CatalogStatus;
 use crate::store::catalog_rows::CatalogInfo;
 use crate::store::catalog_run::Reading;
 use crate::store::catalog_view::catalog_info;
@@ -49,7 +50,7 @@ pub(super) struct FromCatalogs {
     /// takes them away.
     pub(super) made: BTreeMap<String, Vec<String>>,
     /// Each catalog of the type, whether it could be read or why not.
-    pub(super) sources: Vec<Value>,
+    pub(super) sources: Vec<CatalogStatus>,
 }
 
 fn check_of(file: &canoa::store::catalog::CatalogFile) -> Option<Check> {
@@ -273,20 +274,25 @@ impl Stores {
             let entry = match merged.parsed {
                 Ok(entry) => entry,
                 Err((label, why)) => {
-                    made.sources
-                        .push(json!({"label": label, "problem": why, "enabled": true}));
+                    made.sources.push(CatalogStatus {
+                        label,
+                        problem: Some(why),
+                        enabled: true,
+                        ..CatalogStatus::default()
+                    });
                     continue;
                 }
             };
-            let mut status = json!({
-                "label": entry.label,
-                "generator": entry.generator,
-                "origin": entry.origin.word(),
-                "enabled": entry.enabled,
-                "trust": entry.trust(),
-                "pin": entry.pin,
-                "endpoints": entry.endpoints,
-            });
+            let mut status = CatalogStatus {
+                label: entry.label.clone(),
+                generator: entry.generator.clone(),
+                origin: Some(entry.origin.word().to_owned()),
+                enabled: entry.enabled,
+                trust: entry.trust().map(str::to_owned),
+                pin: entry.pin.clone(),
+                endpoints: Some(entry.endpoints.clone()),
+                ..CatalogStatus::default()
+            };
             if !entry.enabled {
                 made.sources.push(status);
                 continue;
@@ -294,7 +300,7 @@ impl Stores {
             let reading: Reading = match run.read(&scope, &entry, false) {
                 Ok(reading) => reading,
                 Err(why) => {
-                    status["problem"] = json!(why);
+                    status.problem = Some(why);
                     made.sources.push(status);
                     continue;
                 }
@@ -302,17 +308,17 @@ impl Stores {
             let catalog = match parse_models(&reading.text) {
                 Ok(catalog) => catalog,
                 Err(why) => {
-                    status["problem"] = json!(why);
+                    status.problem = Some(why);
                     made.sources.push(status);
                     continue;
                 }
             };
             let info = catalog_info(&entry, catalog.revision.as_deref(), &reading);
-            status["fetched"] = json!(reading.fetched);
-            status["from"] = json!(reading.from);
-            status["stale"] = json!(reading.stale);
-            status["problem"] = json!(reading.problem);
-            status["items"] = json!(catalog.items.len());
+            status.fetched = Some(reading.fetched);
+            status.from = Some(reading.from.to_owned());
+            status.stale = Some(reading.stale);
+            status.problem = reading.problem.clone();
+            status.items = Some(catalog.items.len());
             made.sources.push(status);
             for item in &catalog.items {
                 // An item with no file is only a pointer to what its engine installs: the row the type's own listing gives that id is the

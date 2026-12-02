@@ -55,7 +55,7 @@ pub(super) struct OverviewRow {
     #[serde(flatten)]
     pub row: StoreRow,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub report: Option<Value>,
+    pub report: Option<Typed<canoa::store::ProgramReport>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,9 +149,43 @@ pub(super) struct PlanParams {
     /// The id of the store provider.
     pub provider: String,
     /// `install`, `update` or `uninstall`.
-    pub action: String,
+    pub action: canoa::store::Action,
     pub channel: Option<String>,
     pub version: Option<String>,
+}
+
+/// What `store/report` takes.
+#[derive(FromValue, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct ReportParams {
+    /// The id of the store provider.
+    pub provider: String,
+    /// Whether to run each copy found for its version.
+    pub probe: Option<bool>,
+    /// The copy to report on, by path.
+    pub pick: Option<String>,
+}
+
+/// What `store/latest` takes.
+#[derive(FromValue, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct LatestParams {
+    /// The id of the store provider.
+    pub provider: String,
+    /// The release channel to ask about.
+    pub channel: Option<String>,
+    /// Whether to ask the publisher now, whatever is kept.
+    pub refresh: Option<bool>,
+}
+
+/// What `store/queue` and `store/apply` take.
+#[derive(FromValue, Debug, Clone, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct QueueParams {
+    /// The id of the store provider.
+    pub provider: String,
+    /// The plan `store/plan` made, to carry out.
+    pub plan: canoa::store::InstallPlan,
 }
 
 /// The answer of `store/queue`, `store/job_cancel` and `store/job_answer`: the job's row.
@@ -298,6 +332,38 @@ pub(super) struct ProgramRow {
     pub installed: bool,
 }
 
+/// One catalog of a Store type, as `store/models` says how reading it went. A catalog that could not be read has only its label,
+/// the problem and whether it is on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct CatalogStatus {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator: Option<String>,
+    /// `default`, `replaced` or `added`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoints: Option<Vec<String>>,
+    /// When it was read from its source, in milliseconds since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetched: Option<u64>,
+    /// Where the reading came from: `fetched`, `cache` or `snapshot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// How many models it lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<usize>,
+}
+
 /// `store/models`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct ModelsAnswer {
@@ -312,7 +378,7 @@ pub(super) struct ModelsAnswer {
     pub settings: Option<TypeSettings>,
     pub speech: bool,
     pub program: Option<ProgramRow>,
-    pub sources: Vec<Value>,
+    pub sources: Vec<CatalogStatus>,
     pub models: Vec<ModelShown>,
 }
 

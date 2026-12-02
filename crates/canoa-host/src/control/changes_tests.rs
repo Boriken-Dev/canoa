@@ -662,19 +662,42 @@ fn a_program_is_installed_updated_rolled_back_and_removed_through_the_real_contr
 
 #[test]
 fn a_plan_that_is_too_big_for_a_card_is_not_asked_about_and_what_it_does_comes_first() {
-    let many: Vec<Value> = (0..16).map(|n| json!(format!("step {n}"))).collect();
-    let plan = json!({"action": "install", "version": "1.0.0", "steps": many,
-        "downloads": [{"url": "https://example.test/a"}], "changes": []});
+    use canoa::store::{Action, Change, Check, Download, InstallPlan};
+    let mut plan = InstallPlan::new(Action::Install, Some("1.0.0".to_owned()));
+    plan.steps = (0..16).map(|n| format!("step {n}")).collect();
+    plan.downloads = vec![Download::new(
+        "https://example.test/a",
+        None,
+        Check::Sha256 {
+            value: "aa".to_owned(),
+        },
+    )];
     let refused =
         super::changes::program_lines("Echo", "echo_store", &plan, None).expect_err("too many");
     assert!(
         refused.contains("ask the person to use the Store"),
         "{refused}"
     );
-    let plan = json!({"action": "install", "version": "1.0.0", "steps": ["run it"],
-        "downloads": (0..40).map(|n| json!({"url": format!("https://example.test/{n}")})).collect::<Vec<_>>(),
-        "changes": [{"kind": "user_path", "target": "/home/x/bin", "detail": "adds a directory"}],
-        "notices": ["read this"]});
+    let mut plan = InstallPlan::new(Action::Install, Some("1.0.0".to_owned()));
+    plan.steps = vec!["run it".to_owned()];
+    plan.downloads = (0..40)
+        .map(|n| {
+            Download::new(
+                format!("https://example.test/{n}"),
+                None,
+                Check::Unverified {
+                    why: "no digest".to_owned(),
+                },
+            )
+        })
+        .collect();
+    plan.changes = vec![Change::new(
+        "user_path",
+        "/home/x/bin",
+        "adds a directory",
+        false,
+    )];
+    plan.notices = vec!["read this".to_owned()];
     let lines = super::changes::program_lines("Echo", "echo_store", &plan, None).expect("fits");
     let at = |needle: &str| {
         lines

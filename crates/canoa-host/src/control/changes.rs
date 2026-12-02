@@ -11,10 +11,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use canoa::store::{Action as StoreAction, Check, InstallPlan};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::overlays::rows::{CheckParams, Checked};
+use super::typed_wire::Typed;
 use super::{Caller, Control, Grant};
 use crate::profile::OverlaySource;
 use crate::store::mcp::{Action, Change, Detail, Prepared};
@@ -887,19 +889,16 @@ impl Control {
         match change.action {
             Action::Install | Action::Update => {
                 need(caller, &[Grant::StorePrograms, Grant::StoreRead])?;
-                let action = if change.action == Action::Install {
-                    "install"
+                let (action, verb) = if change.action == Action::Install {
+                    (StoreAction::Install, "install")
                 } else {
-                    "update"
+                    (StoreAction::Update, "update")
                 };
                 let plan = stores
                     .plan_kept_for(caller.owner(), &provider, action, change.version.as_deref())
                     .map_err(why)?;
-                let token = text(&plan, "token").unwrap_or_default().to_owned();
-                let digest = format!(
-                    "plan:{}",
-                    data_encoding::HEXLOWER.encode(&Sha256::digest(plan.to_string().as_bytes()))
-                );
+                let token = plan.token.clone();
+                let digest = plan_digest(&plan);
                 let mut prepared = Prepared {
                     token: token.clone(),
                     digest,
@@ -910,7 +909,8 @@ impl Control {
                         } else {
                             "Update"
                         },
-                        text(&plan, "version")
+                        plan.version
+                            .as_deref()
                             .map_or_else(String::new, |version| format!(" {version}"))
                     ),
                     lines: program_lines(&title, &provider, &plan, managed.as_deref())?,
@@ -920,15 +920,10 @@ impl Control {
                         provider: provider.clone(),
                     }),
                 };
-                if token.is_empty()
-                    || plan
-                        .get("downloads")
-                        .and_then(Value::as_array)
-                        .is_none_or(Vec::is_empty)
-                {
+                if token.is_empty() || plan.downloads.is_empty() {
                     stores.forget(caller.owner(), &provider, &token);
                     prepared.nothing = Some(format!(
-                        "{title} has nothing to {action}: it is already current"
+                        "{title} has nothing to {verb}: it is already current"
                     ));
                 }
                 Ok(prepared)
@@ -1014,10 +1009,7 @@ impl Control {
         let kept = stores
             .kept(caller.owner(), provider, &prepared.token)
             .ok_or("the host holds no such plan any more: nothing was changed")?;
-        let digest = format!(
-            "plan:{}",
-            data_encoding::HEXLOWER.encode(&Sha256::digest(kept.to_string().as_bytes()))
-        );
+        let digest = plan_digest(&kept);
         if digest != prepared.digest {
             stores.forget(caller.owner(), provider, &prepared.token);
             return Err(
@@ -1057,9 +1049,28 @@ impl Control {
         } else {
             "store/rollback"
         };
-        stores
-            .change(method, &json!({"provider": provider}))
-            .map_err(why)
+        stores.change_of(method, provider).map_err(why)
+    }
+}
+
+/// What the host shows the person of `plan`, and what it checks again before it applies the plan: the plan as the wire writes it.
+fn plan_digest(plan: &InstallPlan) -> String {
+    let shown = serde_json::to_string(&Typed(plan.clone())).unwrap_or_default();
+    format!(
+        "plan:{}",
+        data_encoding::HEXLOWER.encode(&Sha256::digest(shown.as_bytes()))
+    )
+}
+
+/// How a download is checked, in words.
+fn check_words(check: &Check) -> String {
+    match check {
+        Check::Sha256 { value } => format!("sha256 {value}"),
+        Check::Sha512 { value } => format!("sha512 {value}"),
+        Check::Md5 { value } => format!("md5 {value}"),
+        Check::GitBlob { value } => format!("git blob {value}"),
+        Check::Unverified { why } => format!("unchecked: {why}"),
+        _ => "unchecked".to_owned(),
     }
 }
 
@@ -1067,39 +1078,31 @@ impl Control {
 pub(super) fn program_lines(
     title: &str,
     provider: &str,
-    plan: &Value,
+    plan: &InstallPlan,
     managed: Option<&str>,
 ) -> Made<Vec<String>> {
     let mut lines = vec![
         format!(
             "{} {title}{}",
-            text(plan, "action").map_or("Change", |action| match action {
-                "install" => "Install",
-                "update" => "Update",
+            match plan.action {
+                StoreAction::Install => "Install",
+                StoreAction::Update => "Update",
                 _ => "Change",
-            }),
-            text(plan, "version")
+            },
+            plan.version
+                .as_deref()
                 .map_or_else(String::new, |version| format!(" to version {version}"))
         ),
         format!("Store: {provider}"),
     ];
-    if let Some(from) = text(plan, "from_version").or(managed) {
+    if let Some(from) = plan.from_version.as_deref().or(managed) {
         lines.push(format!("Now installed: {from}"));
     }
     // What the plan does to the computer comes first and is shown whole: a card that cannot hold it is not shown.
     let changes: Vec<String> = plan
-        .get("changes")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|change| {
-            format!(
-                "{}: {} ({})",
-                text(change, "kind").unwrap_or_default(),
-                text(change, "target").unwrap_or_default(),
-                text(change, "detail").unwrap_or_default()
-            )
-        })
+        .changes
+        .iter()
+        .map(|change| format!("{}: {} ({})", change.kind, change.target, change.detail))
         .collect();
     if changes.is_empty() {
         lines.push("It changes nothing outside the host's own folder.".to_owned());
@@ -1107,37 +1110,24 @@ pub(super) fn program_lines(
         lines.push("It changes, outside the host's own folder:".to_owned());
         listed_whole(&mut lines, "", changes)?;
     }
-    let steps = names(plan.get("steps"));
-    if !steps.is_empty() {
+    if !plan.steps.is_empty() {
         lines.push("It runs, as this user:".to_owned());
-        listed_whole(&mut lines, "", steps)?;
+        listed_whole(&mut lines, "", plan.steps.clone())?;
     }
-    let notices = names(plan.get("notices"));
-    if !notices.is_empty() {
+    if !plan.notices.is_empty() {
         lines.push("Notices from the store:".to_owned());
-        listed_whole(&mut lines, "", notices)?;
+        listed_whole(&mut lines, "", plan.notices.clone())?;
     }
-    if let Some(bytes) = plan.get("bytes").and_then(Value::as_u64) {
+    if let Some(bytes) = plan.bytes {
         lines.push(format!("Downloads about {bytes} bytes"));
     }
-    let downloads = plan
-        .get("downloads")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    lines.push(format!("It fetches {} file(s):", downloads.len()));
+    lines.push(format!("It fetches {} file(s):", plan.downloads.len()));
     listed(
         &mut lines,
         "",
-        downloads.iter().map(|download| {
-            format!(
-                "{} ({})",
-                text(download, "url").unwrap_or_default(),
-                download
-                    .get("check")
-                    .map_or_else(|| "unchecked".to_owned(), Value::to_string)
-            )
-        }),
+        plan.downloads
+            .iter()
+            .map(|download| format!("{} ({})", download.uri, check_words(&download.check))),
     );
     Ok(lines)
 }

@@ -126,6 +126,56 @@ fn a_program_is_planned_installed_reported_rolled_back_and_removed_over_the_link
                 .is_some_and(|token| !token.is_empty()),
             "{plan}"
         );
+        // The members the app and the Store's tools read, and none it does not.
+        let mut members: Vec<&str> = plan
+            .as_object()
+            .expect("a plan")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        members.sort_unstable();
+        for needed in [
+            "action",
+            "changes",
+            "downloads",
+            "notices",
+            "steps",
+            "token",
+            "version",
+        ] {
+            assert!(members.contains(&needed), "{needed} in {members:?}");
+        }
+        assert_eq!(plan["action"], "install", "{plan}");
+
+        // A parameter of the wrong type is refused naming it, and nothing is planned.
+        for (method, params, member) in [
+            (
+                "store/plan",
+                json!({"provider": "echo_store", "action": 3}),
+                "action",
+            ),
+            (
+                "store/report",
+                json!({"provider": "echo_store", "probe": "yes"}),
+                "probe",
+            ),
+            (
+                "store/latest",
+                json!({"provider": "echo_store", "refresh": "now"}),
+                "refresh",
+            ),
+            (
+                "store/queue",
+                json!({"provider": "echo_store", "plan": "not a plan"}),
+                "plan",
+            ),
+        ] {
+            let refused = ask(&link, 20, method, params).expect_err("refused");
+            assert!(
+                refused.contains("-32602") && refused.contains(member),
+                "{method}: {refused}"
+            );
+        }
 
         // A plan the host did not make is refused; the one it made is carried out.
         let mut forged = plan.clone();

@@ -1,12 +1,12 @@
 //! `store/index`: every catalog and program store this host lists, as one normalized list answered from the index's cache.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::index_rows::{
     Entry, IndexParams, IndexReply, ProgramEntry, ProgramNeeds, ProgramsSourceRow, SourceRow,
 };
 use super::params::{read, reply};
-use super::store_rows::{StoreList, StoreRow};
+use super::store_rows::{ListParams, StoreList, StoreRow};
 use super::typed_wire::Typed;
 use super::{Caller, Control, DENIED, Grant};
 use crate::store::index::catalog_rows;
@@ -20,16 +20,21 @@ impl Control {
     /// that half, and one holding neither is refused. The sources are the ones canoa.cfg lists: a key names none, so the
     /// host fetches only places its owner chose. `refresh` forces the fetch, which is `overlay.write`'s.
     pub(super) fn store_index(&self, caller: &Caller, params: &Value) -> Outcome {
-        self.store_index_spaced(caller, params, std::time::Duration::ZERO)
+        let asked: IndexParams = read("store/index", params)?;
+        Ok(reply(&self.store_index_spaced(
+            caller,
+            &asked,
+            std::time::Duration::ZERO,
+        )?))
     }
 
     /// `store/index`, where a refresh is asked of a source only if its last attempt is at least `gap` old.
     pub(super) fn store_index_spaced(
         &self,
         caller: &Caller,
-        params: &Value,
+        asked: &IndexParams,
         gap: std::time::Duration,
-    ) -> Outcome {
+    ) -> Result<IndexReply, (i32, String)> {
         let catalogs = caller.may(Grant::OverlayRead);
         let programs = caller.may(Grant::StorePrograms);
         if !catalogs && !programs {
@@ -38,7 +43,6 @@ impl Control {
                 "this key has neither the overlay.read nor the store.programs grant".to_owned(),
             ));
         }
-        let asked: IndexParams = read("store/index", params)?;
         let refresh = asked.refresh == Some(true);
         let icons = asked.icons == Some(true);
         if refresh && catalogs && !caller.may(Grant::OverlayWrite) {
@@ -81,13 +85,11 @@ impl Control {
             }
         }
         if programs {
-            let listed = self
-                .stores()
-                .and_then(|stores| stores.read("store/list", &json!({}), None))
-                .and_then(|listed| {
-                    serde_json::from_value::<StoreList>(listed)
-                        .map_err(|error| (super::REFUSED, error.to_string()))
-                });
+            let listed = self.stores().and_then(|stores| {
+                stores
+                    .list_rows(&ListParams::default())
+                    .map(|stores| StoreList { stores })
+            });
             match listed {
                 Ok(listed) => {
                     let count = listed.stores.len();
@@ -116,11 +118,11 @@ impl Control {
                 })),
             }
         }
-        Ok(reply(&IndexReply {
+        Ok(IndexReply {
             schema: 1,
             sources,
             entries,
-        }))
+        })
     }
 }
 
@@ -169,23 +171,25 @@ impl crate::store::mcp::Backend for ToolsBackend {
             own: false,
         };
         // An agent that asks again and again must not make the host fetch again and again.
+        let asked = IndexParams {
+            refresh: Some(refresh),
+            icons: None,
+        };
         self.0
-            .store_index_spaced(&caller, &json!({"refresh": refresh}), TOOL_REFRESH_GAP)
+            .store_index_spaced(&caller, &asked, TOOL_REFRESH_GAP)
+            .map(|index| reply(&index))
             .map_err(|(_, why)| why)
     }
 
     fn plan(&self, provider: &str, action: &str, version: Option<&str>) -> Result<Value, String> {
-        let mut params = json!({"provider": provider, "action": action});
-        if let Some(version) = version {
-            params["version"] = json!(version);
-        }
         // No owner: the plan is returned and kept for no key, so no apply can name it.
         self.0
             .stores()
             .and_then(|stores| {
                 stores.trust_from(&self.0.store_section());
-                stores.read("store/plan", &params, None)
+                stores.plan_to_show(provider, action, version)
             })
+            .map(|plan| reply(&Typed(plan)))
             .map_err(|(_, why)| why)
     }
 

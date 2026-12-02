@@ -21,9 +21,9 @@ use serde_json::Value;
 use super::params::{read, reply};
 use super::store_jobs::{Jobs, Run, Spec, Tell};
 use super::store_rows::{
-    Applied, JobChanged, JobRow, JobRows, JobView, ListParams, Overview, OverviewRow, PlanParams,
-    Progress, Removed, Reply, RolledBack, StoreList, StoreParams, StoreRow, TypeModels, TypeRow,
-    Types,
+    Applied, JobChanged, JobRow, JobRows, JobView, LatestParams, ListParams, Overview, OverviewRow,
+    PlanParams, Progress, QueueParams, Removed, Reply, ReportParams, RolledBack, StoreList,
+    StoreParams, StoreRow, TypeModels, TypeRow, Types,
 };
 use super::typed_wire::Typed;
 use super::{BAD_PARAMS, NO_METHOD, POLL, REFUSED, error_line};
@@ -598,11 +598,10 @@ impl Stores {
 
 impl Stores {
     /// The rows of `store/list`: the Agents type's stores, or with `{"kind": "programs"}` every other program a library offers.
-    fn list_rows(&self, params: &Value) -> Result<Vec<StoreRow>, Failed> {
+    pub(super) fn list_rows(&self, asked: &ListParams) -> Result<Vec<StoreRow>, Failed> {
         // The Agents type's stores, or with `{"kind": "programs"}` every other program a library offers: the runtimes and
         // the programs of each type a library adds, each row naming its library and, when a type claims it, the type and
         // the library's title.
-        let asked: ListParams = read("store/list", params)?;
         let programs = match asked.kind.as_deref() {
             None | Some("agents") => false,
             Some("programs") => true,
@@ -671,8 +670,9 @@ impl Stores {
     /// as `latest` with `checked` (milliseconds since the epoch) and `stale`. Nothing asks a publisher, so one round trip shows
     /// the Store; a program with no `latest` is asked about with `store/latest`.
     fn overview(&self, params: &Value) -> Result<Value, Failed> {
+        let asked: ListParams = read("store/overview", params)?;
         let mut stores = Vec::new();
-        for row in self.list_rows(params)? {
+        for row in self.list_rows(&asked)? {
             let provider = row.provider.clone();
             let mut shown = OverviewRow {
                 row,
@@ -684,7 +684,7 @@ impl Stores {
                 self.programs
                     .report(&*store, false, None)
                     .map_err(|error| refusal(&error))
-                    .and_then(|report| json_of(&report))
+                    .map(Typed)
             });
             match report {
                 Ok(report) => shown.report = Some(report),
@@ -775,14 +775,6 @@ fn refusal(error: &StoreError) -> Failed {
 }
 
 impl Stores {
-    fn store(
-        &self,
-        params: &Value,
-    ) -> Result<(String, Arc<dyn canoa::store::ProgramStore>), Failed> {
-        let named: StoreParams = read("store", params)?;
-        self.store_named(&named.provider)
-    }
-
     /// The store the provider `provider` is, when this host has it.
     fn store_named(
         &self,
@@ -832,55 +824,44 @@ impl Stores {
             return Ok(reply(&Types { types }));
         }
         if method == "store/list" {
+            let asked: ListParams = read(method, params)?;
             return Ok(reply(&StoreList {
-                stores: self.list_rows(params)?,
+                stores: self.list_rows(&asked)?,
             }));
         }
         if method == "store/overview" {
             return self.overview(params);
         }
-        let (provider, store) = self.store(params)?;
         match method {
             "store/report" => {
-                let probe = params
-                    .get("probe")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let pick = params.get("pick").and_then(Value::as_str);
+                let asked: ReportParams = read(method, params)?;
+                let (_, store) = self.store_named(&asked.provider)?;
                 let report = self
                     .programs
-                    .report(&*store, probe, pick)
+                    .report(&*store, asked.probe == Some(true), asked.pick.as_deref())
                     .map_err(|error| refusal(&error))?;
-                json_of(&report)
+                Ok(reply(&Typed(report)))
             }
             "store/latest" => {
-                let channel = params
-                    .get("channel")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                let refresh = params
-                    .get("refresh")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                let asked: LatestParams = read(method, params)?;
+                let (provider, store) = self.store_named(&asked.provider)?;
                 self.caches.latest.get(
                     &provider,
-                    channel.as_deref(),
-                    refresh,
-                    self.asker(store, channel.clone()),
+                    asked.channel.as_deref(),
+                    asked.refresh == Some(true),
+                    self.asker(store, asked.channel.clone()),
                 )
             }
             "store/plan" => {
                 let asked: PlanParams = read(method, params)?;
-                let action: Action = from_json(
-                    &Value::String(asked.action),
-                    "action (install, update or uninstall)",
-                )?;
-                self.plan_of(
+                let (provider, store) = self.store_named(&asked.provider)?;
+                let plan = self.plan_of(
                     (&provider, &*store),
-                    action,
+                    asked.action,
                     (asked.channel, asked.version),
                     owner,
-                )
+                )?;
+                Ok(reply(&Typed(plan)))
             }
             _ => Err((NO_METHOD, "this host has no such method".to_owned())),
         }
@@ -894,8 +875,8 @@ impl Stores {
         action: Action,
         (channel, version): (Option<String>, Option<String>),
         owner: Option<&str>,
-    ) -> Result<Value, Failed> {
-        let plan = match owner {
+    ) -> Result<InstallPlan, Failed> {
+        let mut plan = match owner {
             Some(owner) => self
                 .programs
                 .plan_for(owner, provider, store, action, channel, version),
@@ -904,19 +885,23 @@ impl Stores {
                 .plan_to_read(provider, store, action, channel, version),
         }
         .map_err(|error| refusal(&error))?;
-        let mut shown = json_of(&plan)?;
         if action == Action::Uninstall
             && let Some(note) = self.removal_note(provider)
-            && let Some(notices) = shown.get_mut("notices").and_then(Value::as_array_mut)
         {
-            notices.push(Value::String(note));
+            plan.notices.push(note);
         }
-        Ok(shown)
+        Ok(plan)
     }
 
     /// `store/rollback` and `store/remove`.
     pub(crate) fn change(&self, method: &str, params: &Value) -> Result<Value, Failed> {
-        let (provider, store) = self.store(params)?;
+        let named: StoreParams = read(method, params)?;
+        self.change_of(method, &named.provider)
+    }
+
+    /// `store/rollback` or `store/remove` of the program of the store `provider`.
+    pub(crate) fn change_of(&self, method: &str, provider: &str) -> Result<Value, Failed> {
+        let (provider, store) = self.store_named(provider)?;
         let _forget = models::Forget(&self.caches.models);
         match method {
             "store/rollback" => {
@@ -950,14 +935,10 @@ impl Stores {
         &self,
         owner: &str,
         provider: &str,
-        action: &str,
+        action: Action,
         version: Option<&str>,
-    ) -> Result<Value, Failed> {
+    ) -> Result<InstallPlan, Failed> {
         let (provider, store) = self.store_named(provider)?;
-        let action: Action = from_json(
-            &Value::String(action.to_owned()),
-            "action (install, update or uninstall)",
-        )?;
         self.plan_of(
             (&provider, &*store),
             action,
@@ -967,9 +948,28 @@ impl Stores {
     }
 
     /// The plan kept for `owner` under `token`, as it would be applied.
-    pub(crate) fn kept(&self, owner: &str, provider: &str, token: &str) -> Option<Value> {
-        let plan = self.programs.kept_plan(owner, provider, token)?;
-        json_of(&plan).ok()
+    pub(crate) fn kept(&self, owner: &str, provider: &str, token: &str) -> Option<InstallPlan> {
+        self.programs.kept_plan(owner, provider, token)
+    }
+
+    /// The plan for `action` that no key holds: made to be read, so no apply can name it.
+    pub(crate) fn plan_to_show(
+        &self,
+        provider: &str,
+        action: &str,
+        version: Option<&str>,
+    ) -> Result<InstallPlan, Failed> {
+        let action: Action = from_json(
+            &Value::String(action.to_owned()),
+            "action (install, update or uninstall)",
+        )?;
+        let (provider, store) = self.store_named(provider)?;
+        self.plan_of(
+            (&provider, &*store),
+            action,
+            (None, version.map(str::to_owned)),
+            None,
+        )
     }
 
     /// Gives up the plan kept for `owner` under `token`.
@@ -1096,13 +1096,8 @@ impl Stores {
         params: &Value,
         attach: Option<mpsc::Sender<Tell>>,
     ) -> Result<JobView, Failed> {
-        let (provider, store) = self.store(params)?;
-        let plan: InstallPlan = from_json(
-            params
-                .get("plan")
-                .ok_or((BAD_PARAMS, "plan is missing".to_owned()))?,
-            "plan",
-        )?;
+        let QueueParams { provider, plan } = read("store/queue", params)?;
+        let (provider, store) = self.store_named(&provider)?;
         let held = self
             .programs
             .hold_plan(owner, &provider, &plan)
@@ -1406,6 +1401,40 @@ mod programs_tests {
         refused("store/list", json!({"kind": 3}), "kind");
         refused("store/report", json!({"provider": 3}), "provider");
         refused("store/plan", json!({"provider": "node_store"}), "action");
+        refused(
+            "store/plan",
+            json!({"provider": "node_store", "action": 3}),
+            "action",
+        );
+        refused(
+            "store/report",
+            json!({"provider": "node_store", "probe": "yes"}),
+            "probe",
+        );
+        refused(
+            "store/report",
+            json!({"provider": "node_store", "pick": 4}),
+            "pick",
+        );
+        refused(
+            "store/latest",
+            json!({"provider": "node_store", "refresh": "now"}),
+            "refresh",
+        );
+        refused(
+            "store/latest",
+            json!({"provider": "node_store", "channel": 1}),
+            "channel",
+        );
+        let (code, why) = stores
+            .enqueue(
+                "owner",
+                &json!({"provider": "node_store", "plan": "x"}),
+                None,
+            )
+            .expect_err("refused");
+        assert_eq!(code, BAD_PARAMS, "{why}");
+        assert!(why.contains("plan"), "plan in {why}");
         refused(
             "store/plan",
             json!({"provider": "node_store", "action": "install", "channel": 4}),
