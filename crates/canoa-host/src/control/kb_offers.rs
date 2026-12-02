@@ -18,11 +18,15 @@ use std::time::{Duration, Instant};
 
 use canoa::network::Network;
 use canoa::sdk::{EmbedRequest, models_for};
-use coqui_acp_api::ModelInfo;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::accounts::Accounts;
-use super::{Caller, Grant, REFUSED, allow, bad, text_param};
+use super::kb_rows::{
+    Backend as BackendRow, Harness, KbOffers, ModelRow, Models, OffersParams, OperationRow, Pool,
+    TestParams, Tried,
+};
+use super::params::{read, reply};
+use super::{Caller, Grant, REFUSED, allow, bad};
 use crate::assist::{Assist, Backend, Operation};
 use crate::config::{Config, DEFAULT_CHOICE};
 
@@ -77,43 +81,32 @@ pub(super) fn call(
     outcome
 }
 
-fn model_json(model: &ModelInfo) -> Value {
-    let mut out = json!({"id": model.id, "capabilities": model.capabilities});
-    if let Some(name) = &model.name {
-        out["name"] = json!(name);
-    }
-    if let Some(description) = &model.description {
-        out["description"] = json!(description);
-    }
-    if let Some(limits) = &model.limits {
-        out["limits"] = json!({
-            "context_tokens": limits.context_tokens,
-            "max_output_tokens": limits.max_output_tokens,
-            "dimensions": limits.dimensions,
-            "dimensions_adjustable": limits.dimensions_adjustable,
-        });
-    }
-    out
-}
-
 /// The models `backend` lists for `operation`, split by whether they report what it needs.
-fn models_of(backend: &dyn Backend, operation: Operation) -> Value {
+fn models_of(backend: &dyn Backend, operation: Operation) -> Models {
     match backend.models(&Network::current()) {
         Ok(listing) => {
             let split = models_for(&listing.models, operation.capability());
-            json!({
-                "listed": true,
-                "offered": split.offered.iter().map(model_json).collect::<Vec<_>>(),
-                "unreported": split.unreported.iter().map(model_json).collect::<Vec<_>>(),
-            })
+            Models::Listed {
+                listed: true,
+                offered: split.offered.iter().map(ModelRow::from).collect(),
+                unreported: split.unreported.iter().map(ModelRow::from).collect(),
+            }
         }
-        Err(failure) => json!({"listed": false, "why": failure.why}),
+        Err(failure) => Models::Failed {
+            listed: false,
+            why: failure.why,
+        },
     }
 }
 
 /// `kb/offers` `{"offer"?}`.
 pub(super) fn offers(assist: &Assist, config: &Config, params: &Value) -> Outcome {
-    let wanted = text_param(params, "offer")?;
+    let asked: OffersParams = read("kb/offers", params)?;
+    Ok(offered_by(assist, config, &asked))
+}
+
+fn offered_by(assist: &Assist, config: &Config, params: &OffersParams) -> Value {
+    let wanted = params.offer.as_deref();
     let mut operations = Vec::new();
     for (operation, title) in OPERATIONS {
         let chosen = config.assist.operations.get(operation.name());
@@ -127,55 +120,51 @@ pub(super) fn offers(assist: &Assist, config: &Config, params: &Value) -> Outcom
             ),
             Err(why) => (Vec::new(), Some(why)),
         };
-        let offered: Vec<Value> = assist
+        let offered: Vec<BackendRow> = assist
             .backends()
             .iter()
             .filter(|backend| backend.serves(operation))
-            .map(|backend| {
-                let mut offer = json!({
-                    "id": backend.id(),
-                    "title": backend.title(),
-                    "kind": backend.kind(),
-                    "location": backend.location(),
-                    "address": backend.address(),
-                });
-                if wanted == Some(backend.id()) {
-                    offer["models"] = models_of(backend.as_ref(), operation);
-                }
-                offer
+            .map(|backend| BackendRow {
+                id: backend.id().to_owned(),
+                title: backend.title().to_owned(),
+                kind: backend.kind().to_owned(),
+                location: backend.location().to_owned(),
+                address: backend.address().map(str::to_owned),
+                models: (wanted == Some(backend.id()))
+                    .then(|| models_of(backend.as_ref(), operation)),
             })
             .collect();
-        operations.push(json!({
-            "id": operation.name(),
-            "title": title,
-            "capability": operation.capability(),
-            "use": chosen.and_then(|each| each.choice.clone()),
-            "fallback": chosen.map(|each| each.fallback.clone()).unwrap_or_default(),
-            "asked": asked,
-            "problem": problem,
-            "offers": offered,
-        }));
+        operations.push(OperationRow {
+            id: operation.name().to_owned(),
+            title: title.to_owned(),
+            capability: operation.capability().to_owned(),
+            choice: chosen.and_then(|each| each.choice.clone()),
+            fallback: chosen.map(|each| each.fallback.clone()).unwrap_or_default(),
+            asked,
+            problem,
+            offers: offered,
+        });
     }
-    Ok(json!({
-        "operations": operations,
-        "harnesses": harnesses(config),
-        "pool": {
-            "idle_seconds": config
+    reply(&KbOffers {
+        operations,
+        harnesses: harnesses(config),
+        pool: Pool {
+            idle_seconds: config
                 .assist
                 .pool
                 .idle_seconds
                 .unwrap_or(crate::assist::DEFAULT_IDLE.as_secs()),
-            "max_sessions": config
+            max_sessions: config
                 .assist
                 .pool
                 .max_sessions
                 .unwrap_or(crate::assist::DEFAULT_SESSIONS),
         },
-    }))
+    })
 }
 
 /// The agents the person could offer as a harness backend, and the profiles and accounts each has.
-fn harnesses(config: &Config) -> Vec<Value> {
+fn harnesses(config: &Config) -> Vec<Harness> {
     config
         .entries
         .iter()
@@ -187,26 +176,30 @@ fn harnesses(config: &Config) -> Vec<Value> {
                 crate::config::EntryKind::Agent { profiles, .. } => (Vec::new(), profiles.clone()),
                 _ => return None,
             };
-            Some(json!({
-                "source": entry.name,
-                "accounts": accounts,
-                "profiles": profiles,
-            }))
+            Some(Harness {
+                source: entry.name.clone(),
+                accounts,
+                profiles,
+            })
         })
         .collect()
 }
 
 /// `kb/test` `{"role": "embedder" | "ranker", "use"?, "model", "dimensions"?, "timeout_seconds"?}`: the sample through the backend.
 pub(super) fn test(assist: &std::sync::Arc<Assist>, params: &Value) -> Outcome {
-    let role = text_param(params, "role")?.ok_or_else(|| bad("role is embedder or ranker"))?;
-    let choice = text_param(params, "use")?.unwrap_or(DEFAULT_CHOICE);
-    let model = text_param(params, "model")?
+    let asked: TestParams = read("kb/test", params)?;
+    tried(assist, &asked)
+}
+
+fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
+    let role = params.role.as_str();
+    let choice = params.choice.as_deref().unwrap_or(DEFAULT_CHOICE);
+    let model = Some(params.model.as_str())
         .filter(|model| !model.trim().is_empty())
         .ok_or_else(|| bad("model is the model to try"))?;
     let timeout = Duration::from_secs(
         params
-            .get("timeout_seconds")
-            .and_then(Value::as_u64)
+            .timeout_seconds
             .filter(|seconds| *seconds > 0)
             .unwrap_or(TEST_SECONDS),
     );
@@ -219,24 +212,25 @@ pub(super) fn test(assist: &std::sync::Arc<Assist>, params: &Value) -> Outcome {
                 model,
                 EMBED_SAMPLE.iter().map(|text| (*text).to_owned()).collect(),
             );
-            request.dimensions = params
-                .get("dimensions")
-                .and_then(Value::as_u64)
-                .and_then(|each| u32::try_from(each).ok());
-            Ok(match assist.embed(&network, choice, request, timeout) {
+            request.dimensions = params.dimensions.and_then(|each| u32::try_from(each).ok());
+            Ok(reply(&match assist.embed(&network, choice, request, timeout) {
                 Ok(done) => {
                     let length = done.value.vectors.first().map_or(0, Vec::len);
-                    json!({
-                        "ok": length > 0 && done.value.vectors.len() == EMBED_SAMPLE.len(),
-                        "backend": done.backend,
-                        "model": model,
-                        "vectors": done.value.vectors.len(),
-                        "length": length,
-                        "ms": took(),
-                    })
+                    Tried::Embedded {
+                        ok: length > 0 && done.value.vectors.len() == EMBED_SAMPLE.len(),
+                        backend: done.backend,
+                        model: model.to_owned(),
+                        vectors: done.value.vectors.len(),
+                        length,
+                        ms: took(),
+                    }
                 }
-                Err(why) => json!({"ok": false, "why": why, "ms": took()}),
-            })
+                Err(why) => Tried::Failed {
+                    ok: false,
+                    why,
+                    ms: took(),
+                },
+            }))
         }
         "ranker" => {
             let ranker = crate::kb_mcp::Ranker::new(
@@ -248,17 +242,21 @@ pub(super) fn test(assist: &std::sync::Arc<Assist>, params: &Value) -> Outcome {
                 600,
             );
             let passages: Vec<String> = RANK_SAMPLE.iter().map(|text| (*text).to_owned()).collect();
-            Ok(match ranker.order(&network, RANK_QUERY, &passages) {
-                Ok(order) => json!({
-                    "ok": true,
-                    "order": order,
-                    "best_first": order.first() == Some(&1),
-                    "native": assist.can(Operation::Rerank, choice),
-                    "model": model,
-                    "ms": took(),
-                }),
-                Err(why) => json!({"ok": false, "why": why, "ms": took()}),
-            })
+            Ok(reply(&match ranker.order(&network, RANK_QUERY, &passages) {
+                Ok(order) => Tried::Ranked {
+                    ok: true,
+                    best_first: order.first() == Some(&1),
+                    order,
+                    native: assist.can(Operation::Rerank, choice),
+                    model: model.to_owned(),
+                    ms: took(),
+                },
+                Err(why) => Tried::Failed {
+                    ok: false,
+                    why,
+                    ms: took(),
+                },
+            }))
         }
         _ => Err(bad("role is embedder or ranker")),
     }

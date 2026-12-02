@@ -1318,6 +1318,7 @@ mod import;
 mod import_tests;
 mod index;
 mod kb_offers;
+mod kb_rows;
 #[cfg(test)]
 mod kb_offers_tests;
 mod ledger;
