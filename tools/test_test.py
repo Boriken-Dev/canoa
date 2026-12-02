@@ -29,11 +29,12 @@ def opts(**kw):
 
 
 def ctx(root, files, which=lambda p: "/bin/" + p, environ=None, windows=False, toolchains=("1.89", "1.100"),
-        guatiao_python=lambda root, environ: ("/g/src", "a stand-in"), can_import=lambda module: True):
+        guatiao_python=lambda root, environ: ("/g/src", "a stand-in"), can_import=lambda module: True, pin_engine=None,
+        pinned_sdk=None):
     packages = runner.workspace_packages(META, "/w")
     return runner.Context(root, files, packages, SLOW, which=which, environ=environ or {}, windows=windows,
                           versions=runner.package_versions(META), has_toolchain=lambda v: v in toolchains,
-                          guatiao_python=guatiao_python, can_import=can_import)
+                          guatiao_python=guatiao_python, can_import=can_import, pin_engine=pin_engine, pinned_sdk=pinned_sdk)
 
 
 def plan(root, files, **kw):
@@ -407,6 +408,69 @@ class Environment(unittest.TestCase):
         (sdk / "bin" / "cache" / "dart-sdk" / "bin" / "dart").unlink()
         tests = self.flutter_tests({"FLUTTER_ROOT": str(sdk)})
         self.assertNotIn("CANOA_TEST_DART", tests[0].env)
+
+
+PIN = "a" * 40
+OTHER = "b" * 40
+
+
+class PinnedFlutter(unittest.TestCase):
+    """The Flutter every Flutter step uses is the one tools/flutter.pin names, found by the engine its SDK has run with."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        app_tree(self.root)
+
+    def sdk(self, name, engine):
+        sdk = self.root / name
+        (sdk / "bin" / "cache").mkdir(parents=True)
+        (sdk / "bin" / "flutter").write_text("", encoding="utf-8")
+        if engine:
+            (sdk / "bin" / "cache" / "engine.stamp").write_text(engine + "\n", encoding="utf-8")
+        return sdk
+
+    def steps(self, environ=None, which=lambda p: None, **kw):
+        c = ctx(self.root, ["app/lib/a.dart"], which=which, environ=environ or {}, pin_engine=PIN, **kw)
+        steps, _ = runner.make_plan(c, opts(only=["flutter"]), self.root / "logs")
+        return [s for s in steps if s.group == "flutter"]
+
+    def test_the_sdk_with_the_pinned_engine_runs_analyze_and_every_shard(self):
+        sdk = self.sdk("pinned", PIN)
+        steps = self.steps({"FLUTTER_ROOT": str(sdk)})
+        programs = {s.argv[0] for s in steps if s.name != "flutter_pub"}
+        self.assertEqual(programs, {str(sdk / "bin" / "flutter")})
+        self.assertIn("flutter_analyze", names(steps))
+        self.assertTrue(all(s.skip is None for s in steps))
+
+    def test_the_flutter_on_path_with_another_engine_fails_every_flutter_step_naming_the_mismatch(self):
+        other = self.sdk("path", OTHER)
+        steps = self.steps(which=lambda p: str(other / "bin" / "flutter"))
+        self.assertTrue(steps)
+        for step in steps:
+            self.assertIn("no Flutter matches tools/flutter.pin", step.skip)
+            self.assertIn(PIN[:12], step.skip)
+            self.assertIn(OTHER[:12], step.skip)
+            self.assertIn("flutter on PATH", step.skip)
+            self.assertEqual(runner.outcome(step, None), "fail", "a wrong SDK is a failure, not a skip")
+
+    def test_a_named_sdk_of_another_engine_gives_way_to_the_pinned_install_and_that_to_nothing_on_path(self):
+        wrong = self.sdk("named", OTHER)
+        install = self.sdk("install", PIN)
+        steps = self.steps({"FLUTTER_ROOT": str(wrong)}, pinned_sdk=str(install), which=lambda p: str(wrong / "bin" / "flutter"))
+        self.assertEqual({s.argv[0] for s in steps if s.name != "flutter_pub"}, {str(install / "bin" / "flutter")})
+        self.assertTrue(all(s.skip is None for s in steps))
+
+    def test_an_sdk_that_has_never_run_has_no_stamp_and_is_taken_as_it_is(self):
+        fresh = self.sdk("fresh", None)
+        steps = self.steps({"FLUTTER_ROOT": str(fresh)})
+        self.assertTrue(all(s.skip is None for s in steps))
+
+    def test_no_flutter_at_all_is_still_the_old_skip(self):
+        steps = self.steps()
+        self.assertTrue(all("Flutter not found" in s.skip for s in steps))
+        self.assertEqual(runner.outcome(steps[0], None), "skip")
 
 
 class Fake:

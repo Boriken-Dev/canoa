@@ -26,7 +26,9 @@ skipped, with a line, when `mkdocs` cannot be imported, unless `--only docs` was
 under target/test-logs/<time>/ and only its failing lines are printed. A step that prints nothing for `--hang-minutes` (default 20,
 0 turns it off) is killed and reported as hung. The exit status is 1 when a step fails.
 A step whose program is missing (Flutter, Node, mkdocs, cargo) is skipped with a line saying so, unless its group was
-named with `--only`, where it fails.
+named with `--only`, where it fails. Flutter is the one tools/flutter.pin names (FLUTTER_ROOT, else the install `tools/dev.py
+setup` makes, else PATH, by the engine in bin/cache/engine.stamp), used for analyze and every shard; when only another is found
+the Flutter steps fail naming the mismatch.
 
 Environment: CANOA_WEB_DIST is set to crates/canoa-host/tests/site when unset, and CANOA_TEST_DART to the Flutter SDK's own
 dart (bin/cache/dart-sdk/bin/dart) for the Flutter tests when unset, so they never take another `dart` from PATH; CANOA_DEPS,
@@ -68,8 +70,9 @@ FAILING = re.compile(r"(?i)(\berror\b|\bFAILED\b|\bFAIL\b|panicked|failures:|\[E
 class Step:
     """One command of the plan. `skip` is why it cannot run here, or None."""
 
-    def __init__(self, name, argv, cwd, group, env=None, skip=None, soft=False):
+    def __init__(self, name, argv, cwd, group, env=None, skip=None, soft=False, hard=False):
         self.name = name
+        self.hard = hard  # a skip that is a failure whatever was asked for: the tool is there but is the wrong one
         self.soft = soft  # a skip that stays a skip even when its group was named with --only
         self.argv = [str(a) for a in argv]
         self.cwd = Path(cwd)
@@ -343,7 +346,10 @@ class Context:
     """What planning reads: the tree, the changed files (None means everything) and what is installed."""
 
     def __init__(self, root, files, packages, slow, which=shutil.which, environ=None, windows=WINDOWS,
-                 versions=None, has_toolchain=real_toolchain, guatiao_python=real_guatiao_python, can_import=real_can_import):
+                 versions=None, has_toolchain=real_toolchain, guatiao_python=real_guatiao_python, can_import=real_can_import,
+                 pin_engine=None, pinned_sdk=None):
+        self.pin_engine = pin_engine
+        self.pinned_sdk = pinned_sdk
         self.guatiao_python = guatiao_python
         self.can_import = can_import
         self.versions = dict(versions or {})
@@ -364,15 +370,43 @@ def missing(ctx, program, advice):
     return None if ctx.which(program) else "%s not found (%s)" % (program, advice)
 
 
+def engine_of(sdk):
+    """The engine a Flutter SDK has been run with (bin/cache/engine.stamp), or None when it has not been yet."""
+    try:
+        return (Path(sdk) / "bin" / "cache" / "engine.stamp").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def flutter_program(ctx):
+    """(the flutter script, why there is none, whether that is a failure). The Flutter the repository pins: FLUTTER_ROOT (the
+    environment or .env), else the pinned install `tools/dev.py setup` makes, else the one on PATH, each taken only when its engine is
+    the one tools/flutter.pin names (an SDK that has never run has no engine stamp and is taken as it is). When every one found is
+    another, that is a failure naming each."""
     root = ctx.environ.get("FLUTTER_ROOT")
+    found = []  # (what it is called, the SDK folder, the script)
     if root:
         script = Path(root) / "bin" / ("flutter.bat" if ctx.windows else "flutter")
+        if not script.exists():
+            return None, "FLUTTER_ROOT is set to %s, which has no bin/flutter" % root, False
+        found.append(("FLUTTER_ROOT " + root, Path(root), str(script)))
+    if ctx.pinned_sdk:
+        script = Path(ctx.pinned_sdk) / "bin" / ("flutter.bat" if ctx.windows else "flutter")
         if script.exists():
-            return str(script), None
-        return None, "FLUTTER_ROOT is set to %s, which has no bin/flutter" % root
-    found = ctx.which("flutter")
-    return (found, None) if found else (None, "Flutter not found (set FLUTTER_ROOT or put flutter on PATH)")
+            found.append(("the pinned install " + str(ctx.pinned_sdk), Path(ctx.pinned_sdk), str(script)))
+    on_path = ctx.which("flutter")
+    if on_path:
+        found.append(("flutter on PATH (%s)" % on_path, Path(on_path).resolve().parent.parent, on_path))
+    if not found:
+        return None, "Flutter not found (set FLUTTER_ROOT or put flutter on PATH)", False
+    wrong = []
+    for label, sdk, script in found:
+        engine = engine_of(sdk)
+        if not ctx.pin_engine or engine is None or engine == ctx.pin_engine:
+            return script, None, False
+        wrong.append("%s has engine %s" % (label, engine[:12]))
+    return None, ("no Flutter matches tools/flutter.pin (engine %s): %s; set FLUTTER_ROOT to the pinned SDK "
+                  "(python tools/dev.py setup installs it)" % (ctx.pin_engine[:12], "; ".join(wrong))), True
 
 
 def flutter_dart(ctx, program):
@@ -448,7 +482,7 @@ def plan_flutter(ctx, opts, why, rust_has_examples):
         if not trigger:
             why.append("flutter: nothing under app/ changed")
             return []
-    flutter, skip = flutter_program(ctx)
+    flutter, skip, hard = flutter_program(ctx)
     if ctx.files is None:
         tests = sorted(p.relative_to(app).as_posix() for p in (app / "test").rglob("*_test.dart"))
         why.append("flutter: --all: every test file (%d)" % len(tests))
@@ -465,8 +499,8 @@ def plan_flutter(ctx, opts, why, rust_has_examples):
     dart = flutter_dart(ctx, prog)
     steps = []
     if not (app / ".dart_tool" / "package_config.json").exists():
-        steps.append(Step("flutter_pub", [prog, "pub", "get", "--enforce-lockfile"], app, "flutter", skip=skip))
-    steps.append(Step("flutter_analyze", [prog, "analyze", "--no-pub"], app, "flutter", skip=skip))
+        steps.append(Step("flutter_pub", [prog, "pub", "get", "--enforce-lockfile"], app, "flutter", skip=skip, hard=hard))
+    steps.append(Step("flutter_analyze", [prog, "analyze", "--no-pub"], app, "flutter", skip=skip, hard=hard))
     env = {}
     if dart and not ctx.environ.get("CANOA_TEST_DART"):
         env["CANOA_TEST_DART"] = dart
@@ -482,7 +516,7 @@ def plan_flutter(ctx, opts, why, rust_has_examples):
         name_re = ["--name", "^(?!.*(?:" + "|".join(re.escape(n) for n in ctx.slow.flutter_names) + ")).*"]
     for i in range(0, len(tests), BATCH):
         steps.append(Step("flutter_test_%d" % (i // BATCH + 1), [prog, "test", "--no-pub", *conc, *name_re, *tests[i:i + BATCH]],
-                          app, "flutter", env=env, skip=skip))
+                          app, "flutter", env=env, skip=skip, hard=hard))
     if not tests:
         why.append("flutter: no test imports a changed file")
     return steps
@@ -611,6 +645,8 @@ def outcome(step, only):
     """'run', 'skip' (the program is missing) or 'fail' (missing, and the group was named with --only)."""
     if not step.skip:
         return "run"
+    if step.hard:
+        return "fail"
     return "fail" if step.group in (only or ()) and not step.soft else "skip"
 
 
@@ -763,6 +799,19 @@ def repo_environment():
     return environ
 
 
+def pinned_install(environ):
+    """The Flutter `tools/dev.py setup` installs for tools/flutter.pin, or None when it is not there."""
+    try:
+        spec = importlib.util.spec_from_file_location("canoa_dev_tool", ROOT / "tools" / "dev.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["canoa_dev_tool"] = module
+        spec.loader.exec_module(module)
+        sdk = module.pinned_flutter(ROOT, module.default_prefix(environ))
+    except Exception:  # noqa: BLE001 - a pin that cannot be read only means there is no install to name
+        return None
+    return str(sdk) if sdk.exists() else None
+
+
 def main(argv=None, git=real_git, metadata=real_metadata):
     opts = parse_args(sys.argv[1:] if argv is None else argv)
     slow_path = ROOT / SLOW_FILE
@@ -772,8 +821,11 @@ def main(argv=None, git=real_git, metadata=real_metadata):
     meta = metadata() if "rust" in only else {"packages": []}
     packages = workspace_packages(meta, ROOT)
     environ = repo_environment()
+    pin = re.search(r"^FLUTTER_ENGINE=([0-9a-f]{40})", (ROOT / "tools" / "flutter.pin").read_text(encoding="utf-8"), re.M) \
+        if (ROOT / "tools" / "flutter.pin").exists() else None
+    ctx_extra = {"pin_engine": pin.group(1) if pin else None, "pinned_sdk": pinned_install(environ)}
     ctx = Context(ROOT, files, packages, slow, which=lambda p: shutil.which(p, path=environ.get("PATH")), environ=environ,
-                  versions=package_versions(meta))
+                  versions=package_versions(meta), **ctx_extra)
     logdir = target_dir(ctx) / "test-logs" / time.strftime("%Y%m%d-%H%M%S")
     steps, why = make_plan(ctx, opts, logdir)
     if opts.list:
