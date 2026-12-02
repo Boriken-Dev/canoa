@@ -1479,3 +1479,52 @@ retry_task = true
     assert!(pick.retry, "a role with retry_task on retries a task");
     let _ = fs::remove_dir_all(&retry_home.root);
 }
+
+#[test]
+fn an_account_offer_has_the_members_the_app_reads_and_no_more() {
+    let home = home("members", &ACCOUNTS, Some("sk-test"), "");
+    let files = files(&home);
+    let lend = Lend::from(&home.layers, &home.root, None);
+    let rows = offers(&files, &lend);
+    let work = by_id(&rows, "openai:work");
+    let mut members: Vec<&str> = work
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    members.sort_unstable();
+    assert_eq!(
+        members,
+        [
+            "account",
+            "default_model",
+            "id",
+            "local",
+            "models",
+            "provider",
+            "summary",
+            "title",
+            "unavailable",
+            "where"
+        ]
+    );
+    assert_eq!(
+        work["models"][0],
+        json!({"id": "gpt-transcribe", "label": work["models"][0]["label"], "capabilities": ["speech_to_text"]})
+    );
+}
+
+#[test]
+fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let home = home("wrong", &ACCOUNTS, Some("sk-test"), "");
+    let files = files(&home);
+    let lend = Lend::from(&home.layers, &home.root, None);
+    let (code, why) = enable(&files, &lend, &json!({"offer": "openai:work", "model": 3}))
+        .expect_err("a number is no model");
+    assert_eq!(code, super::BAD_PARAMS);
+    assert!(why.contains("model"), "{why}");
+    let (code, why) = enable(&files, &lend, &json!({})).expect_err("an offer is needed");
+    assert_eq!(code, super::BAD_PARAMS);
+    assert!(why.contains("offer"), "{why}");
+}

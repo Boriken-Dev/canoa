@@ -21,12 +21,15 @@ use std::sync::OnceLock;
 
 use canoa::speech::account::AccountSpeechService;
 use canoa::store::models::{ServiceReport, SpeechRun, SpeechService};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::accounts::Accounts as HostAccounts;
 use super::files::Files;
+use super::params::{read, reply};
 use super::speech_accounts::{OutputServices, Services};
+use super::speech_rows::{ModelChoice, Offer, Offers, ProviderTable, Saved};
 use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, text_param};
+use coqui_acp_api::guatiao::FromValue;
 use crate::accounts::matching::Catalogs;
 use crate::config::{Config, Layers};
 
@@ -71,9 +74,10 @@ pub(super) fn call(
 ) -> Outcome {
     match method {
         "speech/offers" => allow(caller, Grant::Voice).and_then(|()| offers(files, lend)),
-        "speech/enable" => {
-            allow(caller, Grant::VoiceSetup).and_then(|()| enable(files, lend, params))
-        }
+        "speech/enable" => allow(caller, Grant::VoiceSetup).and_then(|()| {
+            let asked: EnableParams = read(method, params)?;
+            enable(files, lend, &asked)
+        }),
         _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
     }
 }
@@ -91,7 +95,7 @@ pub(super) fn with_model(table: &Value, params: &Value) -> Result<Value, (i32, S
     if table.get("model").is_some()
         && let Some(map) = changed.as_object_mut()
     {
-        map.insert("model".to_owned(), json!(model));
+        map.insert("model".to_owned(), Value::from(model));
     }
     Ok(changed)
 }
@@ -176,28 +180,29 @@ impl<'a> Lend<'a> {
                     continue;
                 }
                 let offer = format!("{}:{name}", service.id);
-                let mut map = Map::new();
-                map.insert("provider".to_owned(), json!(service.provider));
-                map.insert("account".to_owned(), json!(name));
-                map.insert("offer".to_owned(), json!(offer));
-                map.insert("credential".to_owned(), json!(service.credential));
-                map.insert(
+                let mut settings = Map::new();
+                settings.insert("credential".to_owned(), Value::from(service.credential.clone()));
+                settings.insert(
                     "title".to_owned(),
-                    json!(format!("{}, account {name}", service.title)),
+                    Value::from(format!("{}, account {name}", service.title)),
                 );
                 if service.endpoint {
-                    map.insert("url".to_owned(), json!(service.url));
-                    if !service.models.is_empty() {
-                        map.insert("models".to_owned(), json!(service.models));
-                    }
-                    if !service.voices.is_empty() {
-                        map.insert("voices".to_owned(), json!(service.voices));
-                    }
-                    if !service.styles.is_empty() {
-                        map.insert("styles".to_owned(), json!(service.styles));
+                    settings.insert("url".to_owned(), Value::from(service.url.clone()));
+                    for (key, list) in [
+                        ("models", &service.models),
+                        ("voices", &service.voices),
+                        ("styles", &service.styles),
+                    ] {
+                        if !list.is_empty() {
+                            settings.insert(key.to_owned(), Value::from(list.clone()));
+                        }
                     }
                 }
-                tables.push((offer, Value::Object(map)));
+                let table = ProviderTable {
+                    account: Some(name.clone()),
+                    ..ProviderTable::made(&service.provider, &offer, settings)
+                };
+                tables.push((offer, Value::Object(table.into_map())));
             }
         }
         tables
@@ -419,7 +424,7 @@ impl<'a> Lend<'a> {
 
 /// The offers made of the person's accounts: one for each service a library describes that an account of a provider that signs in to
 /// it can call.
-fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Value>, (i32, String)> {
+fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Offer>, (i32, String)> {
     let Ok(config) = lend.config() else {
         return Ok(Vec::new());
     };
@@ -428,23 +433,32 @@ fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Value>, (i32, St
     for (name, account) in &config.accounts {
         for (service, verdict) in lend.services().offered(&kinds, account) {
             let id = format!("{}:{name}", service.id);
-            let models: Vec<Value> = service
+            let models: Vec<ModelChoice> = service
                 .models
                 .iter()
-                .map(|model| json!({"id": model.id, "label": model.label, "capabilities": ["speech_to_text"]}))
+                .map(|model| ModelChoice::transcribing(&model.id, &model.label))
                 .collect();
-            rows.push(json!({
-                "id": id,
-                "title": format!("{}, account {name}", service.title),
-                "summary": format!("{} Under the API key of your account {name}.", service.summary).trim(),
-                "local": false,
-                "where": format!("{} It is sent under the API key of your account {name} in Canoa, which Canoa reads when you dictate and never shows or copies.", service.location).trim(),
-                "account": name,
-                "default_model": models.first().map(|model| model["id"].clone()),
-                "models": models,
-                "unavailable": verdict.err(),
-                "provider": enabled(files, &id)?,
-            }));
+            rows.push(Offer {
+                title: format!("{}, account {name}", service.title),
+                summary: format!("{} Under the API key of your account {name}.", service.summary)
+                    .trim()
+                    .to_owned(),
+                license: None,
+                local: false,
+                location: format!("{} It is sent under the API key of your account {name} in Canoa, which Canoa reads when you dictate and never shows or copies.", service.location)
+                    .trim()
+                    .to_owned(),
+                store: None,
+                service: None,
+                account: Some(name.clone()),
+                default_model: models.first().map(|model| model.id.clone()),
+                models,
+                installed: None,
+                version: None,
+                unavailable: verdict.err(),
+                provider: enabled(files, &id)?,
+                id,
+            });
         }
     }
     Ok(rows)
@@ -453,7 +467,7 @@ fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Value>, (i32, St
 /// The offers of what the Store types' libraries run on this computer, the programs before the services. A program is installed
 /// through its type's first store, with the model chosen as the channel, and is ready when the host has a copy the library can run;
 /// a service is ready when it is running and lists a model that transcribes. Each says what is missing in the library's words.
-fn store_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Value>, (i32, String)> {
+fn store_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Offer>, (i32, String)> {
     let Some(stores) = lend.stores else {
         return Ok(Vec::new());
     };
@@ -471,14 +485,14 @@ fn store_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Value>, (i32, Stri
     Ok(rows)
 }
 
-fn model_choices(report: &Result<ServiceReport, String>) -> Vec<Value> {
+fn model_choices(report: &Result<ServiceReport, String>) -> Vec<ModelChoice> {
     report
         .as_ref()
         .map(|report| {
             report
                 .models
                 .iter()
-                .map(|model| json!({"id": model.id, "label": model.label, "capabilities": ["speech_to_text"]}))
+                .map(|model| ModelChoice::transcribing(&model.id, &model.label))
                 .collect()
         })
         .unwrap_or_default()
@@ -490,7 +504,7 @@ fn program_offer(
     stores: &Stores,
     id: &str,
     how: &SpeechService,
-) -> Result<Value, (i32, String)> {
+) -> Result<Offer, (i32, String)> {
     let store = stores.speech_store(id);
     let installed = store
         .as_deref()
@@ -502,21 +516,23 @@ fn program_offer(
         (Some(_), Ok(report)) => report.unavailable.clone(),
         (Some(_), Err(why)) => Some(why.clone()),
     };
-    Ok(json!({
-        "id": id,
-        "title": how.title,
-        "summary": how.summary,
-        "license": how.license,
-        "local": true,
-        "where": how.location,
-        "store": store,
-        "default_model": models.first().map(|model| model["id"].clone()),
-        "models": models,
-        "installed": installed.is_some(),
-        "version": installed,
-        "unavailable": unavailable,
-        "provider": enabled(files, id)?,
-    }))
+    Ok(Offer {
+        id: id.to_owned(),
+        title: how.title.clone(),
+        summary: how.summary.clone(),
+        license: Some(how.license.clone()),
+        local: true,
+        location: how.location.clone(),
+        store: Some(store),
+        service: None,
+        account: None,
+        default_model: models.first().map(|model| model.id.clone()),
+        models,
+        installed: Some(installed.is_some()),
+        version: Some(installed),
+        unavailable,
+        provider: enabled(files, id)?,
+    })
 }
 
 /// The offer of the service a type's library runs models in: ready when the service is running and lists a model that transcribes.
@@ -525,27 +541,30 @@ fn service_offer(
     stores: &Stores,
     id: &str,
     how: &SpeechService,
-) -> Result<Value, (i32, String)> {
+) -> Result<Offer, (i32, String)> {
     let report = stores.speech_report(id, true);
     let unavailable = match &report {
         Ok(report) => report.unavailable.clone(),
         Err(why) => Some(why.clone()),
     };
     let models = model_choices(&report);
-    Ok(json!({
-        "id": id,
-        "title": how.title,
-        "summary": how.summary,
-        "license": how.license,
-        "local": true,
-        "where": how.location,
-        "service": id,
-        "default_model": models.first().map(|model| model["id"].clone()),
-        "models": models,
-        "installed": unavailable.is_none(),
-        "unavailable": unavailable,
-        "provider": enabled(files, id)?,
-    }))
+    Ok(Offer {
+        id: id.to_owned(),
+        title: how.title.clone(),
+        summary: how.summary.clone(),
+        license: Some(how.license.clone()),
+        local: true,
+        location: how.location.clone(),
+        store: None,
+        service: Some(id.to_owned()),
+        account: None,
+        default_model: models.first().map(|model| model.id.clone()),
+        models,
+        installed: Some(unavailable.is_none()),
+        version: None,
+        unavailable,
+        provider: enabled(files, id)?,
+    })
 }
 
 /// The name of the provider canoa.cfg has that was made from the offer `id`, if any.
@@ -562,33 +581,35 @@ fn enabled(files: &Files, id: &str) -> Result<Option<String>, (i32, String)> {
 fn offers(files: &Files, lend: &Lend<'_>) -> Outcome {
     let mut offers = store_offers(files, lend)?;
     offers.extend(account_offers(files, lend)?);
-    Ok(json!({"offers": offers}))
+    Ok(reply(&Offers { offers }))
 }
 
 /// The table of a program's provider, from how its library says to run the copy.
-fn program_table(run: &SpeechRun, offer: &str) -> Map<String, Value> {
-    let mut table = Map::new();
-    table.insert("provider".to_owned(), json!("speech_command"));
-    table.insert("program".to_owned(), json!(run.program));
-    table.insert("args".to_owned(), json!(run.args));
-    table.insert("input".to_owned(), json!(run.input));
-    table.insert(OFFER_KEY.to_owned(), json!(offer));
-    table
+fn program_table(run: &SpeechRun, offer: &str) -> ProviderTable {
+    let mut settings = Map::new();
+    settings.insert("program".to_owned(), Value::from(run.program.clone()));
+    settings.insert("args".to_owned(), Value::from(run.args.clone()));
+    settings.insert("input".to_owned(), Value::from(run.input.clone()));
+    ProviderTable::made("speech_command", offer, settings)
 }
 
 /// Writes the provider `name` as `table`, in place of one of that name.
-fn write_table(files: &Files, name: &str, table: Map<String, Value>) -> Result<(), (i32, String)> {
+fn write_table(files: &Files, name: &str, table: ProviderTable) -> Result<(), (i32, String)> {
     files.hidden_update(SECTION, |current| {
         let mut map = current.as_object().cloned().unwrap_or_default();
-        map.insert(name.to_owned(), Value::Object(table));
+        map.insert(name.to_owned(), Value::Object(table.clone().into_map()));
         Ok(Value::Object(map))
     })
 }
 
 /// The model a request names, or `fallback`; refused when it is not a model's name.
-fn model_of(params: &Value, fallback: Option<&str>) -> Result<String, (i32, String)> {
-    let asked = text_param(params, "model")?.filter(|model| !model.is_empty());
-    let model = asked.or(fallback).ok_or_else(|| bad("model is needed"))?;
+fn model_of(asked: &EnableParams, fallback: Option<&str>) -> Result<String, (i32, String)> {
+    let model = asked
+        .model
+        .as_deref()
+        .filter(|model| !model.is_empty())
+        .or(fallback)
+        .ok_or_else(|| bad("model is needed"))?;
     if model.len() > MAX_MODEL || model.chars().any(char::is_control) {
         return Err(bad("model is a model's name"));
     }
@@ -596,8 +617,8 @@ fn model_of(params: &Value, fallback: Option<&str>) -> Result<String, (i32, Stri
 }
 
 /// The name a request gives the provider, or `fallback`.
-fn name_of<'a>(params: &'a Value, fallback: &'a str) -> Result<&'a str, (i32, String)> {
-    let name = text_param(params, "name")?.unwrap_or(fallback);
+fn name_of<'a>(asked: &'a EnableParams, fallback: &'a str) -> Result<&'a str, (i32, String)> {
+    let name = asked.name.as_deref().unwrap_or(fallback);
     if super::speech::valid_name(name) {
         Ok(name)
     } else {
@@ -607,12 +628,24 @@ fn name_of<'a>(params: &'a Value, fallback: &'a str) -> Result<&'a str, (i32, St
     }
 }
 
+/// What `speech/enable` takes.
+#[derive(FromValue, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct EnableParams {
+    /// The offer to turn on: a Store type's id, or `SERVICE:NAME` for an account.
+    pub offer: String,
+    /// What the provider is called; the offer's own name when absent.
+    pub name: Option<String>,
+    /// The model to use.
+    pub model: Option<String>,
+}
+
 /// `speech/enable` `{offer, name?, model?}`: makes (or remakes) the provider of an offer that needs no form. The id of a Store type
 /// whose library runs a program is made from the copy the Store has installed, with the model `model` when it is installed and
 /// else the first the library finds (another is installed from the Models page, and this is called again). The id of a type whose models run in a service takes the model `model`
 /// of that service, which the person loads, and `SERVICE:NAME` the API key of the account `NAME` for the service a library describes.
-fn enable(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
-    let offer = text_param(params, "offer")?.ok_or_else(|| bad("offer is needed"))?;
+fn enable(files: &Files, lend: &Lend<'_>, params: &EnableParams) -> Outcome {
+    let offer = params.offer.as_str();
     if let Some(stores) = lend.stores
         && let Some((_, how)) = stores
             .speech_services()
@@ -639,9 +672,14 @@ fn enable(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
 }
 
 /// The provider that runs the copy of the program of the Store type `service` the host has installed, as its library says.
-fn enable_program(files: &Files, stores: &Stores, service: &str, params: &Value) -> Outcome {
+fn enable_program(
+    files: &Files,
+    stores: &Stores,
+    service: &str,
+    params: &EnableParams,
+) -> Outcome {
     let name = name_of(params, service)?;
-    let asked = text_param(params, "model")?.filter(|model| !model.is_empty());
+    let asked = params.model.as_deref().filter(|model| !model.is_empty());
     let report = stores
         .speech_report_of(service, false, asked)
         .map_err(|why| (REFUSED, why))?;
@@ -654,7 +692,13 @@ fn enable_program(files: &Files, stores: &Stores, service: &str, params: &Value)
         )
     })?;
     write_table(files, name, program_table(&run, service))?;
-    Ok(json!({"name": name, "provider": "speech_command", "model": run.model, "saved": true}))
+    Ok(reply(&Saved {
+        name: name.to_owned(),
+        provider: "speech_command".to_owned(),
+        model: Some(Some(run.model)),
+        account: None,
+        saved: true,
+    }))
 }
 
 /// The provider of the library that runs inside this host, made from the settings its library reports for the model asked for when it
@@ -664,10 +708,10 @@ fn enable_in_process(
     stores: &Stores,
     offer: &str,
     provider: &str,
-    params: &Value,
+    params: &EnableParams,
 ) -> Outcome {
     let name = name_of(params, offer)?;
-    let asked = text_param(params, "model")?.filter(|model| !model.is_empty());
+    let asked = params.model.as_deref().filter(|model| !model.is_empty());
     let report = stores
         .speech_report_of(offer, false, asked)
         .map_err(|why| (REFUSED, why))?;
@@ -683,28 +727,41 @@ fn enable_in_process(
                 .unwrap_or_else(|| format!("{offer} has no model that can be run")),
         ));
     };
-    let model = settings.get("model").cloned().unwrap_or(Value::Null);
+    let model = settings
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     // A service several engines run a model on names the engine that runs this one.
     let provider = report.provider.as_deref().unwrap_or(provider);
-    let mut table = settings;
-    table.insert("provider".to_owned(), json!(provider));
-    table.insert(OFFER_KEY.to_owned(), json!(offer));
-    write_table(files, name, table)?;
-    Ok(json!({"name": name, "provider": provider, "model": model, "saved": true}))
+    write_table(files, name, ProviderTable::made(provider, offer, settings))?;
+    Ok(reply(&Saved {
+        name: name.to_owned(),
+        provider: provider.to_owned(),
+        model: Some(model),
+        account: None,
+        saved: true,
+    }))
 }
 
 /// The provider that calls the model `model` of the service of the Store type `service`. The model is not loaded, checked or looked
 /// for here: loading one is the person's choice, and a provider whose service is not running says so when it is listed.
-fn enable_service(files: &Files, service: &str, params: &Value) -> Outcome {
+fn enable_service(files: &Files, service: &str, params: &EnableParams) -> Outcome {
     let name = name_of(params, service)?;
     let model = model_of(params, None)?;
-    let mut table = Map::new();
-    table.insert("provider".to_owned(), json!("speech_endpoint"));
-    table.insert("model".to_owned(), json!(model));
-    table.insert(SERVICE_KEY.to_owned(), json!(service));
-    table.insert(OFFER_KEY.to_owned(), json!(service));
+    let mut settings = Map::new();
+    settings.insert("model".to_owned(), Value::from(model.clone()));
+    let table = ProviderTable {
+        service: Some(service.to_owned()),
+        ..ProviderTable::made("speech_endpoint", service, settings)
+    };
     write_table(files, name, table)?;
-    Ok(json!({"name": name, "provider": "speech_endpoint", "model": model, "saved": true}))
+    Ok(reply(&Saved {
+        name: name.to_owned(),
+        provider: "speech_endpoint".to_owned(),
+        model: Some(Some(model)),
+        account: None,
+        saved: true,
+    }))
 }
 
 /// The provider that sends audio to `service` under the API key of the account `account`. The key is not copied: the table names the
@@ -714,7 +771,7 @@ fn enable_account(
     lend: &Lend<'_>,
     service: &AccountSpeechService,
     account: &str,
-    params: &Value,
+    params: &EnableParams,
 ) -> Outcome {
     let fallback: String = format!("{}-{account}", service.id)
         .chars()
@@ -730,23 +787,31 @@ fn enable_account(
         lend.key_of(account, Some(&service.id))
             .map_err(|why| (REFUSED, format!("{account}: {why}")))?,
     );
-    let mut table = Map::new();
-    table.insert("provider".to_owned(), json!("speech_endpoint"));
-    table.insert("url".to_owned(), json!(service.url));
-    table.insert("model".to_owned(), json!(model));
-    table.insert(ACCOUNT_KEY.to_owned(), json!(account));
-    table.insert(
-        OFFER_KEY.to_owned(),
-        json!(format!("{}:{account}", service.id)),
-    );
+    let mut settings = Map::new();
+    settings.insert("url".to_owned(), Value::from(service.url.clone()));
+    settings.insert("model".to_owned(), Value::from(model.clone()));
+    let table = ProviderTable {
+        account: Some(account.to_owned()),
+        ..ProviderTable::made(
+            "speech_endpoint",
+            &format!("{}:{account}", service.id),
+            settings,
+        )
+    };
     write_table(files, name, table)?;
-    Ok(
-        json!({"name": name, "provider": "speech_endpoint", "model": model, "account": account, "saved": true}),
-    )
+    Ok(reply(&Saved {
+        name: name.to_owned(),
+        provider: "speech_endpoint".to_owned(),
+        model: Some(Some(model)),
+        account: Some(account.to_owned()),
+        saved: true,
+    }))
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -757,7 +822,7 @@ mod tests {
             "wav",
             "m",
         );
-        let table = program_table(&run, "talk");
+        let table = program_table(&run, "talk").into_map();
         assert_eq!(table["provider"], "speech_command");
         assert_eq!(table["program"], "/programs/stt");
         assert_eq!(table["args"], json!(["-m", "/models/m.bin", "-f", "-"]));
