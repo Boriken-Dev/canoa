@@ -891,6 +891,49 @@ pub trait ContentHost: Send + Sync {
     }
 }
 
+/// A [`ContentHost`] that reads nothing: every method refuses with `UNSUPPORTED`. For a provider that reads no document, and for
+/// tests of one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoContent;
+
+impl NoContent {
+    fn refusal<T>(uri: &str) -> Result<T, ProviderError> {
+        Err(crate::status::unsupported(alloc::format!(
+            "no document is read: {uri}"
+        )))
+    }
+}
+
+impl ContentHost for NoContent {
+    fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+        Self::refusal(uri)
+    }
+
+    fn list(&self, uri: &str, _max_entries: u32) -> Result<Listing, ProviderError> {
+        Self::refusal(uri)
+    }
+
+    fn open_text(&self, uri: &str, _max_bytes: u64) -> Result<String, ProviderError> {
+        Self::refusal(uri)
+    }
+
+    fn open_json(&self, uri: &str, _max_bytes: u64) -> Result<String, ProviderError> {
+        Self::refusal(uri)
+    }
+
+    fn open_bytes(&self, uri: &str, _max_bytes: u64) -> Result<Bytes, ProviderError> {
+        Self::refusal(uri)
+    }
+
+    fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+        Self::refusal(uri)
+    }
+
+    fn child(&self, base: &str, _name: &str) -> Result<String, ProviderError> {
+        Self::refusal(base)
+    }
+}
+
 /// Whether a generator reads a source.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]

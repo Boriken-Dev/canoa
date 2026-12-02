@@ -1,5 +1,5 @@
-//! What the catalog sources of the program stores share: reading the values an entry's form holds, and turning a GitHub releases
-//! listing into a `canoa.releases/1` catalog. A source knows where its publisher keeps releases and how its files are named; this
+//! What the catalog generators of the program stores share: reading the values an entry's form holds, and turning a GitHub releases
+//! listing into a `canoa.releases/1` catalog. A generator knows where its publisher keeps releases and how its files are named; this
 //! module knows the shapes the publishers have in common.
 
 use alloc::collections::BTreeMap;
@@ -16,23 +16,9 @@ use super::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
 use super::recipe::{Published, github_assets};
-use super::source::{ReadRequest, SourceFetch};
 
 /// The most a listing or a document of a feed is read for.
 pub const MOST_DOCUMENT: u64 = 8 << 20;
-
-impl ReadRequest {
-    /// What the entry's form holds, read as the struct `F` given to the source's form; a field left empty takes the field's default.
-    ///
-    /// # Errors
-    ///
-    /// `GUATIAO_ERR_BAD_VALUE` naming the member that does not fit `F`.
-    pub fn fields<F: FromValue>(&self) -> Result<F, ProviderError> {
-        crate::typed::from_object(&self.fields).map_err(|why| {
-            crate::status::bad_value(format!("the fields of the catalog {}: {why}", self.label))
-        })
-    }
-}
 
 /// The address `value` holds without its trailing `/`, or `default` when the form left it empty.
 #[must_use]
@@ -41,16 +27,6 @@ pub fn text_or(value: Option<&str>, default: &str) -> String {
         || default.to_owned(),
         |text| text.trim_end_matches('/').to_owned(),
     )
-}
-
-/// A JSON document, read through the host's fetch.
-///
-/// # Errors
-///
-/// What the fetch refuses, or `GUATIAO_ERR_BAD_VALUE` for text that is not JSON.
-pub fn json_from(fetch: &Object<dyn SourceFetch>, url: &str) -> Result<Value, ProviderError> {
-    let text = fetch.get_json(url, MOST_DOCUMENT)?;
-    serde_json::from_str(&text).map_err(|_| crate::status::bad_value(format!("{url} is not JSON")))
 }
 
 /// Read a JSON document through the content registry.
@@ -121,20 +97,6 @@ impl<const N: usize> GithubFeed<'_, N> {
     #[must_use]
     pub fn downloads(&self) -> String {
         format!("https://github.com/{}/releases/download/", self.repo)
-    }
-
-    /// The catalog of the repository's releases, newest first, each file checked by the SHA-256 GitHub lists for it. The newest is
-    /// the `stable` channel. A release none of whose files is listed with a digest is left out.
-    ///
-    /// # Errors
-    ///
-    /// What the fetch refuses, or why the listing offers no release.
-    pub fn catalog(
-        &self,
-        fetch: &Object<dyn SourceFetch>,
-    ) -> Result<ReleasesCatalog, ProviderError> {
-        let listing = json_from(fetch, &self.api())?;
-        self.catalog_of(&listing)
     }
 
     /// The catalog of the releases in `listing`, which GitHub's releases API answered.

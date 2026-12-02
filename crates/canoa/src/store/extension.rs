@@ -57,7 +57,7 @@ pub struct ExtensionType {
     /// The `program_store` providers the type lists, in order.
     pub stores: Vec<String>,
     /// What its catalogs are called, when the type reads catalogs: the Store then offers it a list of them and, to add one, the
-    /// `catalog_source` providers that serve the type.
+    /// catalog generators that serve the type.
     pub catalogs: Option<CatalogWords>,
     /// The `model_store` provider the same library offers that lists the models this type's programs run: the Store then adds a
     /// page of them with the models of the other types.
@@ -92,16 +92,14 @@ pub struct DefaultCatalog {
     /// What canoa.cfg calls it (`[store.<type>.catalogs.<label>]`): 1 to 64 letters, digits, `.`, `_` and `-`. An entry with this
     /// label replaces it whole.
     pub label: String,
-    /// The legacy `catalog_source` provider, or `read` for a content URI.
-    pub provider: String,
-    /// The content URI for a generator.
+    /// The content URI the catalog is read from, or the one its generator reads.
     pub source: Option<String>,
-    /// The id of the generator that reads `source`.
+    /// The id of the generator that makes the catalog from `source`; absent reads `source` as the catalog itself.
     pub generator: Option<String>,
-    /// The values the provider's form holds, as a JSON object; absent for none.
+    /// The values the generator's form holds, as a JSON object; absent for none.
     pub fields: Option<String>,
     /// The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned
-    /// catalog is read once and never refreshed by time; absent follows the provider's upstream.
+    /// catalog is read once and never refreshed by time; absent follows the source.
     pub pin: Option<String>,
     /// The catalog's text, in the type's format, as it was when `pin` was verified: what a pinned catalog answers with when it has
     /// not been fetched (a first run with no network). Absent ships none.
@@ -109,13 +107,12 @@ pub struct DefaultCatalog {
 }
 
 impl DefaultCatalog {
-    /// A default catalog read by `provider`, asking for no values.
+    /// A default catalog that is the document at `source`, asking for no values.
     #[must_use]
-    pub fn new(label: impl Into<String>, provider: impl Into<String>) -> Self {
+    pub fn new(label: impl Into<String>, source: impl Into<String>) -> Self {
         Self {
             label: label.into(),
-            provider: provider.into(),
-            source: None,
+            source: Some(source.into()),
             generator: None,
             fields: None,
             pin: None,
@@ -126,8 +123,7 @@ impl DefaultCatalog {
     /// A default made by `generator` from `source`, with no publisher pin.
     #[must_use]
     pub fn generated(label: impl Into<String>, generator: &str, source: &str) -> Self {
-        let mut catalog = Self::new(label, "read");
-        catalog.source = Some(source.to_owned());
+        let mut catalog = Self::new(label, source);
         catalog.generator = Some(generator.to_owned());
         catalog
     }
@@ -160,8 +156,10 @@ impl DefaultCatalog {
                 "the catalog label {label:?} is not 1 to 64 letters, digits, `.`, `_` and `-`"
             ));
         }
-        if self.provider.is_empty() {
-            return Some(format!("the catalog {label:?} names no provider"));
+        if self.source.as_deref().is_none_or(str::is_empty) && self.generator.is_none() {
+            return Some(format!(
+                "the catalog {label:?} names no source or generator"
+            ));
         }
         if let Some(fields) = &self.fields
             && !serde_json::from_str::<serde_json::Value>(fields)

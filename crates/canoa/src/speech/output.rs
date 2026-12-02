@@ -17,7 +17,7 @@ use guatiao::library::{Object, ProviderError};
 use guatiao::{FromValue, Schema, ToValue};
 
 use super::AudioFormat;
-use crate::store::source::SourceFetch;
+use crate::content::ContentHost;
 
 pub mod account;
 
@@ -156,7 +156,7 @@ pub struct OutputInfo {
     pub words: Option<String>,
     /// The most characters one request takes; absent says no limit of its own.
     pub max_chars: Option<u32>,
-    /// The `https` places the `fetch` that [`SpeechOutput::voices`] is handed may reach: an origin (`https://host`) or a prefix
+    /// The `https` places the `content` host that [`SpeechOutput::voices`] is handed may reach: an origin (`https://host`) or a prefix
     /// with a path (`https://host/repo/`) that a URL has to start with, redirects included. None says `voices` reads no document.
     #[map(default)]
     pub endpoints: Vec<String>,
@@ -301,14 +301,14 @@ pub trait SpeechOutput: Send + Sync {
     /// may take time and fail with the reason.
     ///
     /// `spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it
-    /// refuses. `fetch` is the host's too: an `https` document read through the host's own client and proxy, from the places
+    /// refuses. `content` is the host's too: a document read through its registry, client and proxy, from the places
     /// [`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys
     /// it as it does the spawner.
     fn voices(
         &self,
         query: VoiceQuery,
         spawner: Object<dyn ProcessSpawner>,
-        fetch: Object<dyn SourceFetch>,
+        content: Object<dyn ContentHost>,
         reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError>;
 

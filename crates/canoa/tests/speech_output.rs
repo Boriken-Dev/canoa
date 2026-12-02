@@ -20,6 +20,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use canoa::content::{ContentHost, NoContent};
 use canoa::speech::AudioFormat;
 use canoa::speech::builtin::say_command::{SayInput, SayOutput};
 use canoa::speech::builtin::{
@@ -29,11 +30,9 @@ use canoa::speech::output::{
     Choice, Leaves, OutputInfo, READ_TIMED_OUT, SayRequest, SpeechOutput, SpeechOutputVtable,
     SpeechUtterance, SpeechUtteranceVtable, SpeedRange, Voice, VoiceList, VoiceQuery, sentences,
 };
-use canoa::store::source::SourceFetch;
 use coqui_acp_api::{ProcessSpawner, ProcessSpawnerVtable, SpawnedProcessVtable};
 use coqui_acp_harness::LocalSpawner;
-use guatiao::Status;
-use guatiao::library::{Object, ProviderError};
+use guatiao::library::Object;
 use guatiao::{FromValue, Schema, Secret, ToValue};
 use guatiao_serde::Serializable;
 use serde_json::Value as Json;
@@ -71,9 +70,10 @@ fn schema_of<T: Schema>() -> Json {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document = format!(
-        "{{\"kinds\":[{},{},{},{},{}]}}",
+        "{{\"kinds\":[{},{},{},{},{},{}]}}",
         SpeechOutputVtable::description(),
         SpeechUtteranceVtable::description(),
+        canoa::content::ContentHostVtable::description(),
         ProcessSpawnerVtable::description(),
         SpawnedProcessVtable::description(),
         canoa::reach::descriptions()
@@ -177,24 +177,8 @@ fn spawner() -> Object<dyn ProcessSpawner> {
     LocalSpawner::new().into_object()
 }
 
-/// A fetch for a provider that reads no document: any address is refused.
-struct NoFetch;
-
-impl SourceFetch for NoFetch {
-    fn get_text(&self, url: &str, _max: u64) -> Result<String, ProviderError> {
-        Err(ProviderError::new(
-            Status::GUATIAO_ERR_UNSUPPORTED,
-            format!("no document is read: {url}").as_str(),
-        ))
-    }
-
-    fn get_json(&self, url: &str, max: u64) -> Result<String, ProviderError> {
-        self.get_text(url, max)
-    }
-}
-
-fn no_fetch() -> Object<dyn SourceFetch> {
-    NoFetch.into_object()
+fn no_fetch() -> Object<dyn ContentHost> {
+    NoContent.into_object()
 }
 
 fn command(args: &[&str]) -> CommandSay {

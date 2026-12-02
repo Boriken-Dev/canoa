@@ -1,5 +1,5 @@
 //! The description of the kinds a library written in Python or JavaScript may serve (`agent_vendor`, `store_extension`, `model_store`,
-//! `secret_provider`, `profile_item`, `catalog_source`, `settings_section`, `panel_tab`, `file_viewer`, `usage_reader`, `model_gateway` and
+//! `secret_provider`, `profile_item`, `settings_section`, `panel_tab`, `file_viewer`, `usage_reader`, `model_gateway` and
 //! `account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
 //! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution --test script_kinds`.
 #![cfg(all(
@@ -91,9 +91,6 @@ use canoa::store::models::{
     Fact, ModelAct, ModelActed, ModelKeep, ModelKept, ModelList, ModelQuery, ModelRow,
     ModelSettings, ModelStoreInfo, ModelStoreVtable, RowAction, RowEngine, RowVariant, Section,
     ServedModel, ServiceQuery, ServiceReport, SpeechRun, SpeechService, SpeechUse,
-};
-use canoa::store::source::{
-    CatalogSourceProviderVtable, ReadRequest, SourceFetchVtable, SourceInfo,
 };
 use canoa::telemetry::{
     Attr, Batch, ExporterInfo, LogRecord, Metric, MetricKind, Point, Signals, Span,
@@ -388,32 +385,6 @@ fn the_committed_profile_item_schemas_are_what_this_build_describes() {
                 "ClientCertificateHost",
                 schema_of::<ClientCertificateHost>(),
             ),
-        ]),
-    );
-}
-
-#[test]
-fn the_committed_catalog_source_description_is_what_this_build_describes() {
-    // The spawner and the fetch a source's `read` is handed are described beside it, as the other kinds that name them do.
-    committed(
-        "include/canoa.catalog_source.kinds.json",
-        &document(&with_reach(&format!(
-            "{},{},{},{}",
-            CatalogSourceProviderVtable::description(),
-            SourceFetchVtable::description(),
-            ProcessSpawnerVtable::description(),
-            SpawnedProcessVtable::description()
-        ))),
-    );
-}
-
-#[test]
-fn the_committed_catalog_source_schemas_are_what_this_build_describes() {
-    committed(
-        "include/canoa.catalog_source.schemas.json",
-        &schemas(vec![
-            ("SourceInfo", schema_of::<SourceInfo>()),
-            ("ReadRequest", schema_of::<ReadRequest>()),
         ]),
     );
 }

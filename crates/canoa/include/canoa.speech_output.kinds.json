@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "speech_output",
-      "floor_hash": 1843154289,
+      "floor_hash": 2645387285,
       "object": false,
       "doc": "A provider of text to speech. One instance is one configuration of one provider.",
       "slots": [
@@ -33,9 +33,9 @@
               "pass": "taken"
             },
             {
-              "name": "fetch",
+              "name": "content",
               "type": "object",
-              "kind": "source_fetch",
+              "kind": "content_host",
               "pass": "taken"
             },
             {
@@ -48,7 +48,7 @@
           "answer": {
             "type": "value"
           },
-          "doc": "The voices it has now, for `query`. A provider that learns them from a program or a server asks it here, so a listing\nmay take time and fail with the reason.\n\n`spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it\nrefuses. `fetch` is the host's too: an `https` document read through the host's own client and proxy, from the places\n[`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys\nit as it does the spawner."
+          "doc": "The voices it has now, for `query`. A provider that learns them from a program or a server asks it here, so a listing\nmay take time and fail with the reason.\n\n`spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it\nrefuses. `content` is the host's too: a document read through its registry, client and proxy, from the places\n[`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys\nit as it does the spawner."
         },
         {
           "name": "say",
@@ -122,6 +122,162 @@
           "fallible": true,
           "args": [],
           "doc": "Ends the utterance: whatever the provider started is ended, and a later read answers `0`."
+        }
+      ]
+    },
+    {
+      "name": "content_host",
+      "floor_hash": 22167653,
+      "object": true,
+      "doc": "What the host lends a [`CatalogGeneratorProvider`] to read with: any registered scheme, through the same registry, route and\ntrust rules as the host's own readers, and only the places the generator may read (the entry's `source` and below, and the\n`endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.",
+      "slots": [
+        {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "What is at `uri`."
+        },
+        {
+          "name": "list",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            },
+            {
+              "name": "max_entries",
+              "type": "u32"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The first page of the entries under `uri`, at most `max_entries`."
+        },
+        {
+          "name": "open_text",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "The text of the file at `uri`: `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text."
+        },
+        {
+          "name": "open_json",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "The file at `uri` as JSON text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."
+        },
+        {
+          "name": "open_bytes",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The bytes of the file at `uri`."
+        },
+        {
+          "name": "resolve",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "`uri` with its revision fixed."
+        },
+        {
+          "name": "child",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "base",
+              "type": "str"
+            },
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "`base` with one path segment appended and its query kept."
+        },
+        {
+          "name": "post_json",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "uri",
+              "type": "str"
+            },
+            {
+              "name": "body",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON."
         }
       ]
     },

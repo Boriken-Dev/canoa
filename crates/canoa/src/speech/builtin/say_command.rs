@@ -13,7 +13,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use crate::store::source::SourceFetch;
+use crate::content::ContentHost;
 use coqui_acp_api::{Environment, ProcessSpawner, SpawnSpec};
 use guatiao::library::{Object, ProviderError};
 use guatiao::{FromValue, Schema, ToValue};
@@ -213,7 +213,7 @@ impl SpeechOutput for CommandSay {
         &self,
         query: VoiceQuery,
         _spawner: Object<dyn ProcessSpawner>,
-        _fetch: Object<dyn SourceFetch>,
+        _content: Object<dyn ContentHost>,
         _reach: &dyn HostReach,
     ) -> Result<VoiceList, ProviderError> {
         let voices = self

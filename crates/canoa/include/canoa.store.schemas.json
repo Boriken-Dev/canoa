@@ -147,37 +147,33 @@
                   "type": "string",
                   "description": "What canoa.cfg calls it (`[store.<type>.catalogs.<label>]`): 1 to 64 letters, digits, `.`, `_` and `-`. An entry with this label replaces it whole."
                 },
-                "provider": {
-                  "type": "string",
-                  "description": "The legacy `catalog_source` provider, or `read` for a content URI."
-                },
                 "source": {
                   "type": [
                     "string",
                     "null"
                   ],
-                  "description": "The content URI for a generator."
+                  "description": "The content URI the catalog is read from, or the one its generator reads."
                 },
                 "generator": {
                   "type": [
                     "string",
                     "null"
                   ],
-                  "description": "The id of the generator that reads `source`."
+                  "description": "The id of the generator that makes the catalog from `source`; absent reads `source` as the catalog itself."
                 },
                 "fields": {
                   "type": [
                     "string",
                     "null"
                   ],
-                  "description": "The values the provider's form holds, as a JSON object; absent for none."
+                  "description": "The values the generator's form holds, as a JSON object; absent for none."
                 },
                 "pin": {
                   "type": [
                     "string",
                     "null"
                   ],
-                  "description": "The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned catalog is read once and never refreshed by time; absent follows the provider's upstream."
+                  "description": "The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned catalog is read once and never refreshed by time; absent follows the source."
                 },
                 "snapshot": {
                   "type": [
@@ -189,8 +185,7 @@
               },
               "additionalProperties": false,
               "required": [
-                "label",
-                "provider"
+                "label"
               ]
             },
             "description": "The catalogs the extension registers for the type, offered until the person replaces one by its label, adds another, or turns one off. The first is the type's default.",
@@ -2081,37 +2076,33 @@
               "type": "string",
               "description": "What canoa.cfg calls it (`[store.<type>.catalogs.<label>]`): 1 to 64 letters, digits, `.`, `_` and `-`. An entry with this label replaces it whole."
             },
-            "provider": {
-              "type": "string",
-              "description": "The legacy `catalog_source` provider, or `read` for a content URI."
-            },
             "source": {
               "type": [
                 "string",
                 "null"
               ],
-              "description": "The content URI for a generator."
+              "description": "The content URI the catalog is read from, or the one its generator reads."
             },
             "generator": {
               "type": [
                 "string",
                 "null"
               ],
-              "description": "The id of the generator that reads `source`."
+              "description": "The id of the generator that makes the catalog from `source`; absent reads `source` as the catalog itself."
             },
             "fields": {
               "type": [
                 "string",
                 "null"
               ],
-              "description": "The values the provider's form holds, as a JSON object; absent for none."
+              "description": "The values the generator's form holds, as a JSON object; absent for none."
             },
             "pin": {
               "type": [
                 "string",
                 "null"
               ],
-              "description": "The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned catalog is read once and never refreshed by time; absent follows the provider's upstream."
+              "description": "The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned catalog is read once and never refreshed by time; absent follows the source."
             },
             "snapshot": {
               "type": [
@@ -2123,8 +2114,7 @@
           },
           "additionalProperties": false,
           "required": [
-            "label",
-            "provider"
+            "label"
           ]
         },
         "description": "The catalogs the extension registers for the type, offered until the person replaces one by its label, adds another, or turns one off. The first is the type's default.",
@@ -2146,37 +2136,33 @@
         "type": "string",
         "description": "What canoa.cfg calls it (`[store.<type>.catalogs.<label>]`): 1 to 64 letters, digits, `.`, `_` and `-`. An entry with this label replaces it whole."
       },
-      "provider": {
-        "type": "string",
-        "description": "The legacy `catalog_source` provider, or `read` for a content URI."
-      },
       "source": {
         "type": [
           "string",
           "null"
         ],
-        "description": "The content URI for a generator."
+        "description": "The content URI the catalog is read from, or the one its generator reads."
       },
       "generator": {
         "type": [
           "string",
           "null"
         ],
-        "description": "The id of the generator that reads `source`."
+        "description": "The id of the generator that makes the catalog from `source`; absent reads `source` as the catalog itself."
       },
       "fields": {
         "type": [
           "string",
           "null"
         ],
-        "description": "The values the provider's form holds, as a JSON object; absent for none."
+        "description": "The values the generator's form holds, as a JSON object; absent for none."
       },
       "pin": {
         "type": [
           "string",
           "null"
         ],
-        "description": "The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned catalog is read once and never refreshed by time; absent follows the provider's upstream."
+        "description": "The revision the extension's author verified (a commit, a version), or `sha256:<hex>` of the catalog's text. A pinned catalog is read once and never refreshed by time; absent follows the source."
       },
       "snapshot": {
         "type": [
@@ -2188,8 +2174,7 @@
     },
     "additionalProperties": false,
     "required": [
-      "label",
-      "provider"
+      "label"
     ]
   }
 }

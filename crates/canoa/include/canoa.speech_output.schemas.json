@@ -269,7 +269,7 @@
         "items": {
           "type": "string"
         },
-        "description": "The `https` places the `fetch` that [`SpeechOutput::voices`] is handed may reach: an origin (`https://host`) or a prefix with a path (`https://host/repo/`) that a URL has to start with, redirects included. None says `voices` reads no document.",
+        "description": "The `https` places the `content` host that [`SpeechOutput::voices`] is handed may reach: an origin (`https://host`) or a prefix with a path (`https://host/repo/`) that a URL has to start with, redirects included. None says `voices` reads no document.",
         "default": []
       }
     },

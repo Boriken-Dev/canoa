@@ -29,7 +29,6 @@ pub mod openpgp;
 pub mod protect;
 mod provider;
 pub mod recipe;
-pub mod source;
 pub mod text;
 
 /// How long an `apply` may run before the host cancels it, in milliseconds, by default.
