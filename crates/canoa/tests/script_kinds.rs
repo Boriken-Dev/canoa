@@ -1,7 +1,7 @@
 //! The description of the kinds a library written in Python or JavaScript may serve (`agent_vendor`, `store_extension`, `model_store`,
 //! `secret_provider`, `profile_item`, `catalog_source`, `settings_section`, `panel_tab`, `file_viewer`, `usage_reader`, `model_gateway` and
 //! `account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
-//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach --test script_kinds`.
+//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution --test script_kinds`.
 #![cfg(all(
     feature = "store",
     feature = "vendor",
@@ -19,7 +19,8 @@
     feature = "approver",
     feature = "telemetry",
     feature = "instance-controller",
-    feature = "reach"
+    feature = "reach",
+    feature = "contribution"
 ))]
 #![allow(
     clippy::std_instead_of_core,
@@ -35,7 +36,11 @@ use canoa::approver::{
 };
 use canoa::config_store::{
     Changed, Changes, ConfigStoreVtable, Held as ConfigHeld, Key as ConfigKey, Layer, LayerInfo,
-    Op, Snapshot, StoreInfo as ConfigStoreInfo,
+    LayerRole, Op, Snapshot, StoreInfo as ConfigStoreInfo,
+};
+use canoa::contribution::{
+    ContributeRequest, Contribution, ContributionInfo, EnvAction, EnvOp,
+    ExtensionContributionVtable, ServiceDecl,
 };
 use canoa::environment::exec::{ExecSourceVtable, ProcessVtable};
 use canoa::environment::files::{DirReaderVtable, DirectoryVtable, FileVtable, FilesSourceVtable};
@@ -68,8 +73,8 @@ use canoa::profile_item::{
     RouteRule, Setting, Variable,
 };
 use canoa::reach::{
-    Header, HostReachVtable, HttpHead, HttpReply, HttpRequest, Listing, PlaceInfo,
-    ReachExchangeVtable, ReachScope, WriteModel,
+    ConfigHeld as ReachHeld, Header, HostReachVtable, HttpHead, HttpReply, HttpRequest, Listing,
+    PlaceInfo, ReachExchangeVtable, ReachScope, ServiceOffer, WriteModel,
 };
 use canoa::secret_provider::{
     Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProviderVtable, Unlocking,
@@ -278,6 +283,7 @@ fn the_committed_config_store_schemas_are_what_this_build_describes() {
         &schemas(vec![
             ("StoreInfo", schema_of::<ConfigStoreInfo>()),
             ("LayerInfo", schema_of::<LayerInfo>()),
+            ("LayerRole", schema_of::<LayerRole>()),
             ("Snapshot", schema_of::<Snapshot>()),
             ("Layer", schema_of::<Layer>()),
             ("Key", schema_of::<ConfigKey>()),
@@ -765,6 +771,31 @@ fn the_committed_reach_schemas_are_what_this_build_describes() {
             ("FileStat", schema_of::<FileStat>()),
             ("DirEntryModel", schema_of::<DirEntryModel>()),
             ("OpenModel", schema_of::<OpenModel>()),
+            ("ServiceOffer", schema_of::<ServiceOffer>()),
+            ("ConfigHeld", schema_of::<ReachHeld>()),
+        ]),
+    );
+}
+
+#[test]
+fn the_committed_contribution_description_is_what_this_build_describes() {
+    committed(
+        "include/canoa.contribution.kinds.json",
+        &document(&with_reach(&ExtensionContributionVtable::description())),
+    );
+}
+
+#[test]
+fn the_committed_contribution_schemas_are_what_this_build_describes() {
+    committed(
+        "include/canoa.contribution.schemas.json",
+        &schemas(vec![
+            ("ContributionInfo", schema_of::<ContributionInfo>()),
+            ("ContributeRequest", schema_of::<ContributeRequest>()),
+            ("EnvAction", schema_of::<EnvAction>()),
+            ("EnvOp", schema_of::<EnvOp>()),
+            ("ServiceDecl", schema_of::<ServiceDecl>()),
+            ("Contribution", schema_of::<Contribution>()),
         ]),
     );
 }

@@ -1,0 +1,266 @@
+{
+  "ContributionInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The key of its `[ext.ID]` table and the name Settings and a variable's layer show: 1 to 32 of `a-z`, `0-9` and `_`."
+      },
+      "title": {
+        "type": "string",
+        "description": "What a person calls it."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "title"
+    ]
+  },
+  "ContributeRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "os": {
+        "type": "string",
+        "description": "The operating system the host runs on (`windows`, `linux`, `macos`)."
+      },
+      "arch": {
+        "type": "string",
+        "description": "The processor architecture (`x86_64`, `aarch64`)."
+      },
+      "settings": {
+        "description": "The person's own `[ext.ID]` table, from the files alone, as a map."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "os",
+      "arch",
+      "settings"
+    ]
+  },
+  "EnvAction": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "set",
+      "set_default",
+      "prepend",
+      "append",
+      "remove"
+    ],
+    "x-enum-labels": {
+      "set": "Sets it, replacing what is there.",
+      "set_default": "Sets it only when nothing above has it set, the process's own environment included.",
+      "prepend": "Puts the value's entries first in the variable, read as a list of paths; an entry already in it is not added twice.",
+      "append": "Puts the value's entries last in the variable, read as a list of paths; an entry already in it is not added twice.",
+      "remove": "Takes it out of the environment."
+    },
+    "properties": {}
+  },
+  "EnvOp": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The variable's name."
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "set",
+          "set_default",
+          "prepend",
+          "append",
+          "remove"
+        ],
+        "x-enum-labels": {
+          "set": "Sets it, replacing what is there.",
+          "set_default": "Sets it only when nothing above has it set, the process's own environment included.",
+          "prepend": "Puts the value's entries first in the variable, read as a list of paths; an entry already in it is not added twice.",
+          "append": "Puts the value's entries last in the variable, read as a list of paths; an entry already in it is not added twice.",
+          "remove": "Takes it out of the environment."
+        },
+        "description": "What to do to it."
+      },
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The value: for every action but [`EnvAction::Remove`]. Never a secret: a credential does not go in a layer."
+      },
+      "scope": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Who sees it: `all` (every program the host starts and every agent session), `agents` (every agent session), `harness:ID` (only a session of that harness, the id profile items use) or `reach` (only processes a script starts through the host's reach). None given is `all`.",
+        "default": []
+      },
+      "places": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The places it applies in: `here` (this computer), an environment's name, or `*`. None given is `here`.",
+        "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "action"
+    ]
+  },
+  "ServiceDecl": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The name callers look it up by: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+      },
+      "kind": {
+        "type": "string",
+        "description": "The kind the provider serves."
+      },
+      "provider": {
+        "type": "string",
+        "description": "The provider's id in this library."
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What a person calls it."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "kind",
+      "provider"
+    ]
+  },
+  "Contribution": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "env": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The variable's name."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "set",
+                "set_default",
+                "prepend",
+                "append",
+                "remove"
+              ],
+              "x-enum-labels": {
+                "set": "Sets it, replacing what is there.",
+                "set_default": "Sets it only when nothing above has it set, the process's own environment included.",
+                "prepend": "Puts the value's entries first in the variable, read as a list of paths; an entry already in it is not added twice.",
+                "append": "Puts the value's entries last in the variable, read as a list of paths; an entry already in it is not added twice.",
+                "remove": "Takes it out of the environment."
+              },
+              "description": "What to do to it."
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The value: for every action but [`EnvAction::Remove`]. Never a secret: a credential does not go in a layer."
+            },
+            "scope": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Who sees it: `all` (every program the host starts and every agent session), `agents` (every agent session), `harness:ID` (only a session of that harness, the id profile items use) or `reach` (only processes a script starts through the host's reach). None given is `all`.",
+              "default": []
+            },
+            "places": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The places it applies in: `here` (this computer), an environment's name, or `*`. None given is `here`.",
+              "default": []
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "action"
+          ]
+        },
+        "description": "The operations on environment variables.",
+        "default": []
+      },
+      "defaults": {
+        "description": "Settings below the person's canoa.cfg, as a map of tables merged as a canoa.cfg layer is."
+      },
+      "enforced": {
+        "description": "Settings above the person's canoa.cfg, in the same shape: shown read-only, and a change that touches one is refused."
+      },
+      "shared": {
+        "description": "Values other providers read, as a map: they are kept under `[ext.ID]`, in `defaults`' layer."
+      },
+      "services": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The name callers look it up by: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+            },
+            "kind": {
+              "type": "string",
+              "description": "The kind the provider serves."
+            },
+            "provider": {
+              "type": "string",
+              "description": "The provider's id in this library."
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What a person calls it."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "kind",
+            "provider"
+          ]
+        },
+        "description": "The host services it declares.",
+        "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "defaults",
+      "enforced",
+      "shared"
+    ]
+  }
+}

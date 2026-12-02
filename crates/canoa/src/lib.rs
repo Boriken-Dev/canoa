@@ -29,6 +29,9 @@ pub mod connection_layer;
 #[cfg(feature = "content")]
 #[cfg_attr(docsrs, doc(cfg(feature = "content")))]
 pub mod content;
+#[cfg(feature = "contribution")]
+#[cfg_attr(docsrs, doc(cfg(feature = "contribution")))]
+pub mod contribution;
 #[cfg(feature = "environment")]
 #[cfg_attr(docsrs, doc(cfg(feature = "environment")))]
 pub mod environment;

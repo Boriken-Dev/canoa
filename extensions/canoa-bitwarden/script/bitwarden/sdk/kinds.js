@@ -606,7 +606,7 @@ const described = kindsOf({
     },
     {
       "name": "host_reach",
-      "floor_hash": 4126113110,
+      "floor_hash": 2707966333,
       "object": true,
       "slots": [
         {
@@ -965,6 +965,43 @@ const described = kindsOf({
           "answer": {
             "type": "object",
             "kind": "reach_exchange"
+          }
+        },
+        {
+          "name": "services",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "service",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "config",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
           }
         }
       ]
@@ -1779,6 +1816,43 @@ const described = kindsOf({
           ],
           "answer": {
             "type": "text"
+          }
+        }
+      ]
+    },
+    {
+      "name": "extension_contribution",
+      "floor_hash": 3087137692,
+      "object": false,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "contribute",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
           }
         }
       ]
@@ -3929,6 +4003,14 @@ export const ContentSource = described["content_source"];
  * `endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.
  */
 export const ContentHost = described["content_host"];
+
+/**
+ * What an extension gives the host besides providers.
+ *
+ * `describe` answers the same on every call with nothing run. `contribute` is a data call: it may read through `reach` (an
+ * extension computes a path rather than receive it), starts no process that outlives it and reaches no network.
+ */
+export const ExtensionContribution = described["extension_contribution"];
 
 /**
  * A way to show a file.

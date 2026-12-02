@@ -722,7 +722,7 @@ class ReachExchange(KindProtocol, Protocol, kind="reach_exchange", floor_hash=33
         ...
 
 
-class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=4126113110, is_object=True):
+class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=2707966333, is_object=True):
     """What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
     with the call, and a process or terminal still running then is killed with its tree.
 
@@ -842,6 +842,28 @@ class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=4126113110
     @fallible
     def begin(self, request: Ref) -> ReachExchange:
         """One request whose body goes out as it is written and whose reply is read as it comes."""
+        ...
+
+    @required
+    @fallible
+    def services(self) -> ValueAnswer:
+        """The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
+        one the host uses).
+        """
+        ...
+
+    @required
+    @fallible
+    def service(self, name: str) -> ValueAnswer:
+        """The host service `name`: `not_found` when no extension declares it."""
+        ...
+
+    @required
+    @fallible
+    def config(self, path: str) -> ValueAnswer:
+        """What the host's configuration holds at `path` (keys joined with `.`, as `ext.proxy.endpoint`): the value as the layers of
+        canoa.cfg and the extensions' defaults and enforced values merge it, and the layer it comes from.
+        """
         ...
 
 
@@ -1084,6 +1106,26 @@ class ContentSource(KindProtocol, Protocol, kind="content_source", floor_hash=21
     @fallible
     def resolve(self, target: Ref, reach: Lent[HostReach]) -> ValueAnswer:
         """The same place with its revision fixed. `GUATIAO_ERR_UNSUPPORTED` for a scheme with no revisions."""
+        ...
+
+
+class ExtensionContribution(KindProtocol, Protocol, kind="extension_contribution", floor_hash=3087137692):
+    """What an extension gives the host besides providers.
+
+    `describe` answers the same on every call with nothing run. `contribute` is a data call: it may read through `reach` (an
+    extension computes a path rather than receive it), starts no process that outlives it and reaches no network.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """Who this is."""
+        ...
+
+    @required
+    @fallible
+    def contribute(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """What it contributes now."""
         ...
 
 
@@ -2072,4 +2114,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

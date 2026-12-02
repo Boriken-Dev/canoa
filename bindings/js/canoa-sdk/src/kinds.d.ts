@@ -809,6 +809,18 @@ export interface HostReach {
   fetch(request: g.Ref): unknown;
   /** One request whose body goes out as it is written and whose reply is read as it comes. */
   begin(request: g.Ref): ReachExchange | k.ObjectHandle<typeof ReachExchange>;
+  /**
+   * The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
+   * one the host uses).
+   */
+  services(): unknown;
+  /** The host service `name`: `not_found` when no extension declares it. */
+  service(name: string): unknown;
+  /**
+   * What the host's configuration holds at `path` (keys joined with `.`, as `ext.proxy.endpoint`): the value as the layers of
+   * canoa.cfg and the extensions' defaults and enforced values merge it, and the layer it comes from.
+   */
+  config(path: string): unknown;
 }
 
 /** A caller's handle on a `host_reach` table or object: a method per slot. */
@@ -855,6 +867,18 @@ export interface HostReachRemote extends k.RemoteBase<typeof HostReach> {
   fetch(request: unknown): g.Value;
   /** One request whose body goes out as it is written and whose reply is read as it comes. */
   begin(request: unknown): k.ObjectHandle<typeof ReachExchange>;
+  /**
+   * The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
+   * one the host uses).
+   */
+  services(): g.Value;
+  /** The host service `name`: `not_found` when no extension declares it. */
+  service(name: string): g.Value;
+  /**
+   * What the host's configuration holds at `path` (keys joined with `.`, as `ext.proxy.endpoint`): the value as the layers of
+   * canoa.cfg and the extensions' defaults and enforced values merge it, and the layer it comes from.
+   */
+  config(path: string): g.Value;
 }
 
 /**
@@ -1589,6 +1613,37 @@ export interface ContentHostRemote extends k.RemoteBase<typeof ContentHost> {
  * `endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.
  */
 export declare const ContentHost: k.DescribedKind<ContentHost, ContentHostRemote, true>;
+
+/**
+ * What an extension gives the host besides providers.
+ *
+ * `describe` answers the same on every call with nothing run. `contribute` is a data call: it may read through `reach` (an
+ * extension computes a path rather than receive it), starts no process that outlives it and reaches no network.
+ *
+ * The `extension_contribution` kind: what a provider of it implements.
+ */
+export interface ExtensionContribution {
+  /** Who this is. */
+  describe(): unknown;
+  /** What it contributes now. */
+  contribute(request: g.Ref, reach: HostReachRemote): unknown;
+}
+
+/** A caller's handle on a `extension_contribution` table: a method per slot. */
+export interface ExtensionContributionRemote extends k.RemoteBase<typeof ExtensionContribution> {
+  /** Who this is. */
+  describe(): g.Value;
+  /** What it contributes now. */
+  contribute(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+}
+
+/**
+ * What an extension gives the host besides providers.
+ *
+ * `describe` answers the same on every call with nothing run. `contribute` is a data call: it may read through `reach` (an
+ * extension computes a path rather than receive it), starts no process that outlives it and reaches no network.
+ */
+export declare const ExtensionContribution: k.DescribedKind<ExtensionContribution, ExtensionContributionRemote, false>;
 
 /**
  * A way to show a file.

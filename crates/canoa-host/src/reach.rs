@@ -25,8 +25,8 @@ use canoa::environment::model::{ExecStart, FileStat, OpenModel, TerminalOpen, Ti
 use canoa::environment::{File, Process, Terminal};
 use canoa::network::Network;
 use canoa::reach::{
-    self as kind, HostReach, HttpReply, HttpRequest, Listing, PlaceInfo, ReachExchange, ReachScope,
-    WriteModel,
+    self as kind, ConfigHeld, HostReach, HttpReply, HttpRequest, Listing, PlaceInfo, ReachExchange,
+    ReachScope, ServiceOffer, WriteModel,
 };
 use coqui_acp_api::guatiao::Bytes;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
@@ -403,6 +403,24 @@ impl HostReach for Reach {
         let slot = self.shared.acquire()?;
         let network = self.network()?;
         exchange::begin(&self.shared, network, request, slot)
+    }
+
+    fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError> {
+        self.shared.live()?;
+        Ok(Vec::new())
+    }
+
+    fn service(&self, name: &str) -> Result<ServiceOffer, ProviderError> {
+        self.shared.live()?;
+        Err(files::failure(
+            word::NOT_FOUND,
+            &format!("no service {name}"),
+        ))
+    }
+
+    fn config(&self, _path: &str) -> Result<ConfigHeld, ProviderError> {
+        self.shared.live()?;
+        Ok(ConfigHeld::none())
     }
 }
 

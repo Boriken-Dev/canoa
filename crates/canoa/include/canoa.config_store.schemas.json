@@ -52,6 +52,28 @@
               "type": "boolean",
               "description": "Whether [`ConfigStore::change`] writes it. Exactly one layer of a store is.",
               "default": false
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "file",
+                "defaults",
+                "enforced"
+              ],
+              "x-enum-labels": {
+                "file": "A file or document the person or their administrator keeps. The default.",
+                "defaults": "Values an extension gives that sit below the files: the person's own values override them.",
+                "enforced": "Values an extension fixes above the files: shown read-only, and a change that touches one is refused."
+              },
+              "description": "What the layer is to the person's own: a file of canoa.cfg, an extension's defaults below it or an extension's enforced values above it.",
+              "default": "file"
+            },
+            "extension": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The id of the extension that gives the layer, for its `defaults` and `enforced`."
             }
           },
           "additionalProperties": false,
@@ -92,6 +114,28 @@
         "type": "boolean",
         "description": "Whether [`ConfigStore::change`] writes it. Exactly one layer of a store is.",
         "default": false
+      },
+      "role": {
+        "type": "string",
+        "enum": [
+          "file",
+          "defaults",
+          "enforced"
+        ],
+        "x-enum-labels": {
+          "file": "A file or document the person or their administrator keeps. The default.",
+          "defaults": "Values an extension gives that sit below the files: the person's own values override them.",
+          "enforced": "Values an extension fixes above the files: shown read-only, and a change that touches one is refused."
+        },
+        "description": "What the layer is to the person's own: a file of canoa.cfg, an extension's defaults below it or an extension's enforced values above it.",
+        "default": "file"
+      },
+      "extension": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The id of the extension that gives the layer, for its `defaults` and `enforced`."
       }
     },
     "additionalProperties": false,
@@ -99,6 +143,21 @@
       "id",
       "label"
     ]
+  },
+  "LayerRole": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "file",
+      "defaults",
+      "enforced"
+    ],
+    "x-enum-labels": {
+      "file": "A file or document the person or their administrator keeps. The default.",
+      "defaults": "Values an extension gives that sit below the files: the person's own values override them.",
+      "enforced": "Values an extension fixes above the files: shown read-only, and a change that touches one is refused."
+    },
+    "properties": {}
   },
   "Snapshot": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

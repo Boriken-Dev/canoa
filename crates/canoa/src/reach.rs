@@ -161,6 +161,70 @@ impl PlaceInfo {
     }
 }
 
+/// A host service a provider can look up by name: an extension's provider of some kind, made once per host.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct ServiceOffer {
+    /// The name callers look it up by: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`.
+    pub name: String,
+    /// The kind the provider serves.
+    pub kind: String,
+    /// The provider's id.
+    pub provider: String,
+    /// What a person calls it, when the extension says.
+    pub title: Option<String>,
+    /// The id of the extension that declares it.
+    pub extension: String,
+}
+
+impl ServiceOffer {
+    /// The service `name`, which `provider` of `kind` answers, declared by `extension`.
+    #[must_use]
+    pub fn new(
+        name: impl Into<String>,
+        kind: impl Into<String>,
+        provider: impl Into<String>,
+        extension: impl Into<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            kind: kind.into(),
+            provider: provider.into(),
+            title: None,
+            extension: extension.into(),
+        }
+    }
+}
+
+/// What one path of the host's configuration holds, from [`HostReach::config`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct ConfigHeld {
+    /// The value as JSON text, from the highest layer that names the path, or none when no layer does.
+    pub json: Option<String>,
+    /// The id of the layer it comes from (`own`, `ext-defaults:ID`, `ext-enforced:ID`, ...).
+    pub layer: Option<String>,
+}
+
+impl ConfigHeld {
+    /// `json` held by `layer`.
+    #[must_use]
+    pub fn new(json: Option<String>, layer: Option<String>) -> Self {
+        Self { json, layer }
+    }
+
+    /// Nothing held.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self {
+            json: None,
+            layer: None,
+        }
+    }
+}
+
 /// How [`HostReach::write_file`] writes.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
@@ -443,6 +507,17 @@ pub trait HostReach: Send + Sync {
 
     /// One request whose body goes out as it is written and whose reply is read as it comes.
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError>;
+
+    /// The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
+    /// one the host uses).
+    fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError>;
+
+    /// The host service `name`: `not_found` when no extension declares it.
+    fn service(&self, name: &str) -> Result<ServiceOffer, ProviderError>;
+
+    /// What the host's configuration holds at `path` (keys joined with `.`, as `ext.proxy.endpoint`): the value as the layers of
+    /// canoa.cfg and the extensions' defaults and enforced values merge it, and the layer it comes from.
+    fn config(&self, path: &str) -> Result<ConfigHeld, ProviderError>;
 }
 
 /// One HTTP request in flight, from [`HostReach::begin`].
@@ -608,6 +683,21 @@ impl HostReach for NoReach {
 
     fn begin(&self, _request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
         nothing()
+    }
+
+    fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError> {
+        Ok(Vec::new())
+    }
+
+    fn service(&self, name: &str) -> Result<ServiceOffer, ProviderError> {
+        Err(crate::environment::files::failure(
+            crate::environment::files::word::NOT_FOUND,
+            &alloc::format!("no service {name}"),
+        ))
+    }
+
+    fn config(&self, _path: &str) -> Result<ConfigHeld, ProviderError> {
+        Ok(ConfigHeld::none())
     }
 }
 

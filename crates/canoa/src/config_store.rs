@@ -35,6 +35,37 @@ pub struct LayerInfo {
     /// Whether [`ConfigStore::change`] writes it. Exactly one layer of a store is.
     #[map(default)]
     pub writable: bool,
+    /// What the layer is to the person's own: a file of canoa.cfg, an extension's defaults below it or an extension's enforced values
+    /// above it.
+    #[map(default)]
+    pub role: LayerRole,
+    /// The id of the extension that gives the layer, for its `defaults` and `enforced`.
+    pub extension: Option<String>,
+}
+
+/// What a layer of a store is to the person's own configuration.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+pub enum LayerRole {
+    /// A file or document the person or their administrator keeps. The default.
+    #[default]
+    File,
+    /// Values an extension gives that sit below the files: the person's own values override them.
+    Defaults,
+    /// Values an extension fixes above the files: shown read-only, and a change that touches one is refused.
+    Enforced,
+}
+
+impl LayerRole {
+    /// The word the control channel and the application use: `file`, `defaults` or `enforced`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Defaults => "defaults",
+            Self::Enforced => "enforced",
+        }
+    }
 }
 
 impl LayerInfo {
@@ -46,7 +77,23 @@ impl LayerInfo {
             label: label.into(),
             origin: None,
             writable: false,
+            role: LayerRole::File,
+            extension: None,
         }
+    }
+
+    /// A read-only layer of `role` that `extension` gives.
+    #[must_use]
+    pub fn of_extension(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        role: LayerRole,
+        extension: impl Into<String>,
+    ) -> Self {
+        let mut layer = Self::new(id, label);
+        layer.role = role;
+        layer.extension = Some(extension.into());
+        layer
     }
 }
 

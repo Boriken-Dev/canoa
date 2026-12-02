@@ -1290,5 +1290,62 @@
       }
     },
     "additionalProperties": false
+  },
+  "ServiceOffer": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The name callers look it up by: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+      },
+      "kind": {
+        "type": "string",
+        "description": "The kind the provider serves."
+      },
+      "provider": {
+        "type": "string",
+        "description": "The provider's id."
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "What a person calls it, when the extension says."
+      },
+      "extension": {
+        "type": "string",
+        "description": "The id of the extension that declares it."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "kind",
+      "provider",
+      "extension"
+    ]
+  },
+  "ConfigHeld": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "json": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The value as JSON text, from the highest layer that names the path, or none when no layer does."
+      },
+      "layer": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The id of the layer it comes from (`own`, `ext-defaults:ID`, `ext-enforced:ID`, ...)."
+      }
+    },
+    "additionalProperties": false
   }
 }

@@ -32,6 +32,8 @@ secret = ["reach", "dep:guatiao", "dep:coqui-acp-api"]
 content = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde", "dep:serde_json", "dep:percent-encoding"]
 # The `config_store` kind: where the host's configuration lives (canoa.cfg's layers, or another store).
 config-store = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
+# The `extension_contribution` kind: what an extension gives the host besides providers (environment variables, default and enforced settings, shared values, host services).
+contribution = ["config-store"]
 # The `instance_controller` kind: how the portal runs one person's host (the system's service manager, a container engine, a cluster).
 instance-controller = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:serde_json"]
 # The settings_section kind: a page, or a group on a page, of the application Settings.
@@ -131,7 +133,7 @@ required-features = ["store"]
 
 [[test]]
 name = "script_kinds"
-required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "network-route", "approver", "telemetry", "instance-controller", "reach"]
+required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "network-route", "approver", "telemetry", "instance-controller", "reach", "contribution"]
 
 [[test]]
 name = "speech_kinds"

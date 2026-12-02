@@ -33,6 +33,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api`, `guatiao`, `guatiao-serde`, `serde_json`, `percent-encoding`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
+| `contribution` | `canoa::contribution` | the `extension_contribution` kind: environment variables, default and enforced settings, shared values and host services an extension gives the host (implies `config-store`) |
 | `reach` | `canoa::reach` | the `host_reach` kind: places (this computer, an environment) for programs, terminals and files, and HTTP through the call's route, lent to a provider for one call (implies `environment`, `network`) |
 
 The registry types are imported from the crate root, `SourcePreset` from `canoa::preset`, and the `program_store` kind and its recipe contract from `canoa::store` and `canoa::store::recipe` (feature `store`); the `speech_provider` kind from `canoa::speech` (feature `speech`), the `account_speech` kind from `canoa::speech::account`, and its built-in providers from `canoa::speech::builtin` (feature `speech-builtin`). `canoa::search` (always on) holds `InstallDirs { windows, linux, macos }` (each a `&'static [&'static str]` of folders written as `~/…` or `%NAME%/…`, only in the list of the platform that has them; `NONE`, `same(dirs)`, `for_os(os)` with `std::env::consts::OS`'s spelling, `here()`: one value an extension shares between `SourcePreset::search` and its recipe's `dirs()`, which returns `INSTALL.here()`), `SETTING` (`"search_path"`, an optional string setting a provider or usage reader declares to be given the host's search path: the person's `PATH`, then the folders of the programs the Store installed, then the install folders the built-in sources look their program up in, such as `%LOCALAPPDATA%/agy/bin`, where they exist) and `find_in(search_path: &OsStr, pathext: &str, name: &str) -> Option<PathBuf>`, the first runnable file of that name in an absolute folder of the path.
@@ -201,7 +202,7 @@ Two more slots are optional (`"required": false` in the description; a provider 
 - **`GONE` is "cannot answer now"** (locked, signed out, not installed). The reason holds no value; the host then asks the person for the secret itself.
 - **Written in a script.** A library in Python or JavaScript subclasses the Canoa SDK's `SecretProvider` (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`): `get` is the one slot it must write; `title`, `can_list`, `can_store` and `needs_person` make `describe`; `names`, `put` and `forget` refuse with `UNSUPPORTED` until it overrides them, and `lock` answers unlocked and `unlock` refuses until it overrides them (`Lock`, `secret_of`); a slot receives the spawner as its last argument and the provider destroys it. `FormSecretProvider` is the person's form and `SystemStoreSecretProvider` a provider over a store of keys and texts the subclass supplies (`read`, `write`, `remove`), with the index of names such a store needs. A request and an answer cross as plain data: `{name}`, `{name, value}`, `{value, expires_in}` (`{}` for nothing held), `{names}`. The kind reaches a source of JavaScript in the host's one document of descriptions (`descriptions.rs`).
 
-Each kind's description is `include/canoa.<kind>.kinds.json` and every model's schema `include/canoa.<kind>.schemas.json`, checked current by `tests/script_kinds.rs` for `agent_vendor` (`vendor`), `store_extension`, `model_store` and `catalog_source` (`store`), `secret_provider` (`secret`), `profile_item` (`profile-item`), `settings_section` (`settings-section`) `panel_tab` (`panel-tab`) `notifier` (`notifier`) and `approver` (`approver`) and `host_reach` (`reach`); regenerate with `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach --test script_kinds`. A library written in Python or JavaScript is built against them with the Canoa SDK (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`), one base class per kind.
+Each kind's description is `include/canoa.<kind>.kinds.json` and every model's schema `include/canoa.<kind>.schemas.json`, checked current by `tests/script_kinds.rs` for `agent_vendor` (`vendor`), `store_extension`, `model_store` and `catalog_source` (`store`), `secret_provider` (`secret`), `profile_item` (`profile-item`), `settings_section` (`settings-section`) `panel_tab` (`panel-tab`) `notifier` (`notifier`) and `approver` (`approver`) and `host_reach` (`reach`) and `extension_contribution` (`contribution`); regenerate with `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution --test script_kinds`. A library written in Python or JavaScript is built against them with the Canoa SDK (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`), one base class per kind.
 
 ## `canoa::settings_section` (feature `settings-section`)
 
@@ -395,7 +396,12 @@ pub trait HostReach: Send + Sync {
     fn set_mode(&self, place: &str, path: &str, mode: u32) -> Result<(), ProviderError>;
     fn fetch(&self, request: HttpRequest) -> Result<HttpReply, ProviderError>;                           // the whole reply in memory, at most `max_reply_bytes` (8 MiB)
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError>;           // the body out and the reply in as they go
+    fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError>;       // the host services extensions declare (`extension_contribution`), each name once, as the host chose it
+    fn service(&self, name: &str) -> Result<ServiceOffer, ProviderError>; // `not_found: no service NAME`
+    fn config(&self, path: &str) -> Result<ConfigHeld, ProviderError>;    // the host's configuration at `ext.proxy.endpoint`, through the files and the extensions' layers
 }
+#[non_exhaustive] pub struct ServiceOffer { pub name: String, pub kind: String, pub provider: String, pub title: Option<String>, pub extension: String }   // ::new(name, kind, provider, extension)
+#[non_exhaustive] pub struct ConfigHeld { pub json: Option<String> /* the value as JSON text */, pub layer: Option<String> }                              // ::new, ::none()
 #[kind(object, name = "reach_exchange")]
 pub trait ReachExchange: Send + Sync {
     fn write(&self, data: &[u8]) -> Result<u64, ProviderError>;                  // the request body, before `finish`; chunked unless the request has `body_length`
@@ -932,6 +938,29 @@ pub const KIND: &str = "config_store";
 - **A removal reaches the writable layer only.** A path only a lower layer names is refused (`BAD_VALUE`, naming that layer's label): what a lower layer holds is shown, never silently hidden.
 - **`Changes.expect_revision`** makes a write from a stale read fail with `BUSY` (`status::changed`); **`check_only`** answers `Changed.document` (what the writable layer would hold) and writes nothing, which is how a host checks a change before it lets it stand.
 - **`MemoryStore`** is a store held in memory (`with_lower` adds a read-only layer); **`contract::check(&store)`** is the behaviour every store meets, which a provider's own tests run.
+- **`LayerInfo.role`** (`LayerRole`: `File` by default, `Defaults`, `Enforced`; `as_str()` is `file`, `defaults`, `enforced`) and **`LayerInfo.extension`** say what a layer is to the person's own: an extension's defaults sit below the files and its enforced values above them, both read-only (`LayerInfo::of_extension(id, label, role, extension)`). A host that layers extensions over canoa.cfg refuses a change that touches an enforced path (see `canoa::contribution`).
+
+## `extension_contribution` (`canoa::contribution`, feature `contribution`)
+
+What an extension gives the host besides its providers, as plain data every language can serve: environment variables, settings below and above the person's canoa.cfg, values other providers read, and host services. Implies `config-store` (and so `reach`).
+
+```rust
+pub const KIND: &str = "extension_contribution";
+#[guatiao::kind(name = "extension_contribution")] pub trait ExtensionContribution: Send + Sync {
+    fn describe(&self) -> Result<ContributionInfo, ProviderError>;   // id (the key of `[ext.ID]`, 1-32 of a-z 0-9 _), title; `problem()`
+    fn contribute(&self, request: ContributeRequest, reach: &dyn HostReach) -> Result<Contribution, ProviderError>;   // a data call: starts no process that outlives it
+}
+#[non_exhaustive] pub struct ContributeRequest { pub os: String, pub arch: String, pub settings: Value /* the person's [ext.ID], from the files alone */ }
+#[non_exhaustive] pub struct Contribution { pub env: Vec<EnvOp>, pub defaults: Value, pub enforced: Value, pub shared: Value, pub services: Vec<ServiceDecl> }   // ::new() holds nothing
+#[non_exhaustive] pub struct EnvOp { pub name: String, pub action: EnvAction, pub value: Option<String>, pub scope: Vec<String>, pub places: Vec<String> }       // ::new(name, action, value), `problem()`, `applies(surface)`
+pub enum EnvAction { Set, SetDefault, Prepend, Append, Remove }
+#[non_exhaustive] pub struct ServiceDecl { pub name: String, pub kind: String, pub provider: String, pub title: Option<String> }   // name 1-64 of a-z 0-9 _ . -; ::new(name, kind, provider), `problem()`
+```
+
+- **`scope`** of an operation is a list of `all`, `agents`, `harness:ID` (the AOS harness id) and `reach` (processes a script starts through `host_reach`); none given is `all`. **`places`** is `here`, an environment's name or `*`; none given is `here`, so a Windows path never lands on a remote Linux environment. `Surface` (`Program`, `Agent { harness }`, `Reach { place }`) is where an environment is made.
+- **`apply_env(groups, surface, windows, base)`** is the rule every host applies: `Set` replaces, `SetDefault` sets only where `base` (the process's own environment) and the operations before it set nothing, `Prepend` and `Append` read the value as a path list (`;` where `windows`, else `:`) and add an entry once, `Remove` unsets, and names compare without regard to case on Windows. Each extension's `Applied` holds the whole variable after the operations up to its own, so a later extension's `prepend` goes in front of an earlier one's.
+- **`shared`** is kept under `[ext.ID]` in the extension's defaults layer; `defaults` and `enforced` are maps of tables merged like a canoa.cfg layer. **`strip_protected(&mut doc)`** takes out what a contribution may not say (`host.extensions`, `host.providers`, `host.disabled`, and the `library`, `source`, `source_settings` and `import_search` keys of an entry), returning the paths. **`enforced_paths(doc)`** lists the paths a layer fixes (every value that is not a table) and **`conflicts(path, fixed)`** the one a change at `path` is on, under or above.
+- A description is `include/canoa.contribution.kinds.json` and `.schemas.json`, checked by `tests/script_kinds.rs`.
 
 ## `canoa::instance_controller` (feature `instance-controller`)
 
