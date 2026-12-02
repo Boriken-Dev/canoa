@@ -254,6 +254,12 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
 
   List<CatalogSourceForm> get offered => widget.controller.typeOf(widget.type)?.forms ?? const [CatalogSourceForm.document];
 
+  /// What a form is called in the list: the document form's words are the app's, a generator's its provider's.
+  String _titleOf(BuildContext context, CatalogSourceForm each) {
+    final title = identical(each, CatalogSourceForm.document) ? context.t('store.source_read') : each.title;
+    return each.extension == null ? title : '$title (${each.extension})';
+  }
+
   /// What tells a generator from the document form.
   static String idOf(CatalogSourceForm form) => form.generator ? 'generator:${form.id}' : form.id;
 
@@ -308,7 +314,7 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
             value: idOf(form),
             items: [
               for (final each in offered)
-                DropdownMenuItem(value: idOf(each), child: Text(each.extension == null ? each.title : '${each.title} (${each.extension})')),
+                DropdownMenuItem(value: idOf(each), child: Text(_titleOf(context, each))),
             ],
             onChanged: (id) => setState(() {
               chosen = id;

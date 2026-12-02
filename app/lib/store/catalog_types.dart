@@ -29,10 +29,10 @@ final class CatalogWords {
 final class CatalogSourceForm {
   const CatalogSourceForm({required this.id, required this.title, this.help, this.extension, this.schema = const {}, this.form = const {}, this.generator = false});
 
-  /// The entry that is the document at an address or a path: the type's own reader reads it.
+  /// The entry that is the document at an address or a path: the type's own reader reads it. Its words are the app's (`store.source_read`), so its title is empty.
   static const document = CatalogSourceForm(
     id: 'read',
-    title: 'Read an address or a file',
+    title: '',
     schema: {
       'type': 'object',
       'required': ['source'],
