@@ -414,6 +414,22 @@ fn a_source_that_follows_a_branch_reads_the_commit_it_is_at_now() {
 }
 
 #[test]
+fn fields_of_the_wrong_type_are_refused_naming_the_member() {
+    let (answer, asked) = generate(GenerateRequest::new(
+        "piper",
+        "rhasspy",
+        default_catalog().source,
+        r#"{"languages":"en"}"#,
+    ));
+    let why = answer.expect_err("fields").to_string();
+    assert!(
+        why.contains("languages") && why.contains("rhasspy"),
+        "{why}"
+    );
+    assert!(asked.is_empty(), "nothing was read: {asked:?}");
+}
+
+#[test]
 fn a_source_that_is_not_hf_is_refused() {
     let (answer, _) = generate(GenerateRequest::new(
         "piper",

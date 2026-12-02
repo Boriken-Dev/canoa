@@ -48,18 +48,9 @@ fn generate(
     if scheme_of(source).as_deref() != Some("hf") {
         return Err(bad("name a Hugging Face repository with voices.json"));
     }
-    let fields: Value = serde_json::from_str(&request.fields)
-        .map_err(|_| bad(format!("the fields of {} are not JSON", request.label)))?;
-    let patterns = |name: &str| -> Vec<String> {
-        fields
-            .get(name)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    };
+    let fields: PiperVoicesSettings = request
+        .fields()
+        .map_err(|why| bad(format!("the fields of {}: {why}", request.label)))?;
     let pin = request
         .pin
         .as_deref()
@@ -71,8 +62,8 @@ fn generate(
         source,
         &fixed.revision,
         &voices,
-        &patterns("include"),
-        &patterns("languages"),
+        &fields.include,
+        &fields.languages,
         |key, onnx| {
             let mut model_uri = fixed.uri.clone();
             for component in onnx.split('/') {
