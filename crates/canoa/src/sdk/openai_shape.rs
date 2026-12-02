@@ -335,23 +335,8 @@ impl SdkProvider for Server {
         http: Object<dyn LentHttp>,
         _reach: &dyn HostReach,
     ) -> Result<Object<dyn Sdk>, ProviderError> {
-        let settings: ServerSettings = if request.settings.trim().is_empty() {
-            ServerSettings::default()
-        } else {
-            let json: Value = serde_json::from_str(&request.settings)
-                .map_err(|error| crate::status::bad_value(error.to_string()))?;
-            let capabilities = json
-                .get("capabilities")
-                .and_then(Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
-            ServerSettings { capabilities }
-        };
+        let settings: ServerSettings =
+            crate::settings::read(&request.settings).map_err(crate::status::bad_value)?;
         Ok(OpenAiShaped::new(http, &request.address)
             .declared(settings.capabilities)
             .into_object())

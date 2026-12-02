@@ -242,3 +242,21 @@ fn a_server_stamps_the_capabilities_the_person_declared_on_its_models() {
         "a server that declares nothing reports nothing, and its models are kept apart"
     );
 }
+
+#[test]
+fn a_servers_settings_are_read_as_its_struct_and_a_wrong_type_names_the_member() {
+    use canoa::sdk::testing::Recorded;
+    use canoa::sdk::{LentHttp as _, SdkProvider as _};
+    let open = |settings: &str| {
+        let (http, _) = Recorded::new(Vec::new());
+        Server.open(
+            OpenRequest::new("http://127.0.0.1:1", settings),
+            http.into_object(),
+            &canoa::reach::NoReach,
+        )
+    };
+    assert!(open("").is_ok() && open("{}").is_ok());
+    assert!(open(r#"{"capabilities":["chat"]}"#).is_ok());
+    let why = open(r#"{"capabilities":"chat"}"#).map(|_| ()).unwrap_err();
+    assert!(why.to_string().contains("capabilities"), "{why}");
+}
