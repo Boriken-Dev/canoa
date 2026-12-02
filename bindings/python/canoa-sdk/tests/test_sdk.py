@@ -76,7 +76,7 @@ def test_an_extension_type_carries_the_catalogs_it_ships() -> None:
                 "skills",
                 "Skills",
                 catalogs=sdk.CatalogWords(
-                    "catalog", "catalogs", "skills", defaults=[sdk.DefaultCatalog("main", "skills_source", pin="abc")]
+                    "catalog", "catalogs", "skills", defaults=[sdk.DefaultCatalog("main", source="https://example.org/skills.json", pin="abc")]
                 ),
             )
         ]
@@ -85,7 +85,7 @@ def test_an_extension_type_carries_the_catalogs_it_ships() -> None:
         "noun": "catalog",
         "plural": "catalogs",
         "lists": "skills",
-        "defaults": [{"label": "main", "provider": "skills_source", "pin": "abc"}],
+        "defaults": [{"label": "main", "source": "https://example.org/skills.json", "pin": "abc"}],
     }
 
 
@@ -400,44 +400,6 @@ def test_a_network_item_names_the_routes_the_session_leaves_by() -> None:
             _apply(Network(), values)
 
 
-class _Process:
-    """A program the stand-in spawner started: what it prints, what it says on its error stream and how it ended."""
-
-    def __init__(self, out: bytes = b"", err: bytes = b"", code: int = 0, hang: bool = False) -> None:
-        self.out, self.err, self.code, self.hang = out, err, code, hang
-        self.input_closed = self.killed = self.destroyed = False
-
-    @staticmethod
-    def _give(source: bytes, buffer: bytearray) -> int:
-        size = min(len(buffer), len(source))
-        buffer[:size] = source[:size]
-        return size
-
-    def read(self, buffer: bytearray, wait: int) -> int:
-        if self.hang:
-            return -1
-        size = self._give(self.out, buffer)
-        self.out = self.out[size:]
-        return size
-
-    def read_error(self, buffer: bytearray, wait: int) -> int:
-        size = self._give(self.err, buffer)
-        self.err = self.err[size:]
-        return size
-
-    def close_input(self) -> None:
-        self.input_closed = True
-
-    def wait(self, timeout: int) -> dict:
-        return {"running": False, "code": self.code}
-
-    def kill(self) -> None:
-        self.killed = True
-
-    def destroy(self) -> None:
-        self.destroyed = True
-
-
 class _Spawner:
     def __init__(self, process: Any = None, files: Any = None) -> None:
         self.process, self.files, self.specs, self.destroyed = process, files or {}, [], False
@@ -455,70 +417,6 @@ class _Spawner:
 
     def destroy(self) -> None:
         self.destroyed = True
-
-
-class _Fetch:
-    def __init__(self) -> None:
-        self.destroyed = False
-
-    def destroy(self) -> None:
-        self.destroyed = True
-
-
-def _read(source: Any, fields: dict, spawner: _Spawner) -> str:
-    return source.read({"kind": "overlays", "label": "x", "fields": json.dumps(fields)}, spawner, _Fetch(), None)
-
-
-class Command(sdk.CommandCatalogSource):
-    pass
-
-
-def test_the_command_source_answers_what_the_program_prints_and_lets_go_of_what_it_was_handed() -> None:
-    process = _Process(out=b"name = made\n")
-    spawner = _Spawner(process)
-    assert _read(Command(), {"command": ["tool", "--flag"], "cwd": "/work"}, spawner) == "name = made\n"
-    assert spawner.specs == [{"program": "tool", "args": ["--flag"], "error_output": "separate", "cwd": "/work"}]
-    assert process.input_closed and process.destroyed and spawner.destroyed
-    description = Command().describe()
-    assert description["id"] == "command" and description["types"] == []
-    assert description["schema"]["required"] == ["command"]
-    assert description["form"] == {"fields": {"timeout": {"unit": "s"}}}
-
-
-def _fails(process: Any, fields: Any = None) -> str:
-    spawner = _Spawner(process)
-    with pytest.raises(Internal) as raised:
-        _read(Command(), fields or {"command": ["tool"]}, spawner)
-    assert process is None or process.destroyed or not spawner.specs
-    assert spawner.destroyed
-    return str(raised.value)
-
-
-def test_the_command_source_says_why_a_program_gave_no_catalog() -> None:
-    assert "it broke here" in _fails(_Process(err=b"it broke here\n", code=3))
-    assert "ended with" in _fails(_Process(code=3))
-    assert "printed no catalog" in _fails(_Process())
-    assert "is not text" in _fails(_Process(out=b"n\xff\xfea"))
-    assert "was stopped after 0 s" in _fails(_Process(hang=True), {"command": ["tool"], "timeout": 0})
-    assert "could not start" in _fails(None)
-    for fields in ({}, {"command": []}, {"command": ["tool"], "timeout": "soon"}):
-        assert _fails(_Process(), fields)
-    named = _Spawner(_Process(), {"/w/out.toml": b"from a file"})
-    assert _read(Command(), {"command": ["t"], "cwd": "/w", "file": "out.toml"}, named) == "from a file"
-
-
-def test_the_read_source_reads_a_file_through_the_spawner_and_says_when_it_cannot() -> None:
-    class Read(sdk.ReadCatalogSource):
-        pass
-
-    spawner = _Spawner(files={"/here/catalog.toml": b'name = "here"\n'})
-    assert _read(Read(), {"source": "/here/catalog.toml"}, spawner) == 'name = "here"\n'
-    assert spawner.destroyed
-    with pytest.raises(Internal, match="cannot be read"):
-        _read(Read(), {"source": "/nowhere"}, _Spawner())
-    with pytest.raises(BadValue):
-        _read(Read(), {}, _Spawner())
-    assert Read().describe()["id"] == "read"
 
 
 def test_a_settings_section_and_a_panel_tab_describe_themselves_from_their_class_attributes() -> None:
@@ -613,17 +511,17 @@ def test_a_telemetry_exporter_takes_all_three_groups_unless_it_names_the_ones_it
             title = "Bare"
 
 
-def test_a_catalog_source_is_the_provider_of_the_id_it_is_described_under() -> None:
-    class Team(sdk.CatalogSource):
-        source = "team"
+def test_a_catalog_generator_is_the_provider_of_the_id_it_is_described_under() -> None:
+    class Team(sdk.CatalogGenerator):
+        generator = "team"
         title = "Team"
+        reads = "absent"
 
-        def read(self, request: Any, spawner: Any, fetch: Any, reach: Any) -> str:
+        def generate(self, request: Any, spawner: Any, host: Any, reach: Any) -> str:
             return ""
 
     assert Team.__guatiao_provider__.id == "team"
-    assert Command.__guatiao_provider__.id == "command"
-    assert provide.library("sources", "1", providers=[Team, Command]).kinds == ("catalog_source",)
+    assert provide.library("generators", "1", providers=[Team]).kinds == ("catalog_generator",)
 
 
 class Members:
@@ -836,28 +734,14 @@ def test_a_bucket_says_its_group_the_names_of_its_models_and_that_it_is_disabled
     assert "group" not in sdk.bucket("q:weekly", observed_at=1)
 
 
-def test_a_source_lets_go_of_the_fetch_it_was_handed_whether_or_not_it_answers() -> None:
-    class Read(sdk.ReadCatalogSource):
-        pass
-
-    spawner, fetch = _Spawner(files={"/here/catalog.toml": b"x = 1\n"}), _Fetch()
-    request = {"kind": "overlays", "label": "x", "fields": json.dumps({"source": "/here/catalog.toml"})}
-    assert Read().read(request, spawner, fetch, None) == "x = 1\n"
-    assert spawner.destroyed and fetch.destroyed
-    refused = _Fetch()
-    with pytest.raises(BadValue):
-        Read().read({"kind": "overlays", "label": "x", "fields": json.dumps({})}, _Spawner(), refused, None)
-    assert refused.destroyed
-
-
-def test_a_source_describes_the_places_it_fetches_from_and_the_keys_it_verifies_with() -> None:
-    class Hub(sdk.CatalogSource):
-        source = "hub"
+def test_a_generator_describes_the_places_it_reads_from_and_the_keys_it_verifies_with() -> None:
+    class Hub(sdk.CatalogGenerator):
+        generator = "hub"
         title = "Hub"
         endpoints = ["https://huggingface.co/"]
         keys = ["AB12"]
 
-        def read(self, request: Any, spawner: Any, fetch: Any, reach: Any) -> str:
+        def generate(self, request: Any, spawner: Any, host: Any, reach: Any) -> str:
             return ""
 
     described = Hub().describe()

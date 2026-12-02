@@ -1,7 +1,7 @@
 """Write a Canoa provider in Python: subclass a kind's base class, set a few attributes or override a few methods, and list the class
 in the module's `__all__`; a guatiao source loads the module like any other, and the host offers the provider.
 
-Each kind lives in its own module (`canoa_sdk.vendor`, `.store`, `.speech`, `.secret`, `.profile`, `.source`, `.content`, `.settings`, `.panel`, `.viewer`, `.notifier`, `.telemetry`, `.usage`, `.account`, `.gateway`); `canoa_sdk.acp` re-exports coqui-acp's. `host()`, `env()` and `canoa_sdk.http` reach paths, programs and the network through the host. A settings form
+Each kind lives in its own module (`canoa_sdk.vendor`, `.store`, `.speech`, `.secret`, `.profile`, `.content`, `.settings`, `.panel`, `.viewer`, `.notifier`, `.telemetry`, `.usage`, `.account`, `.gateway`); `canoa_sdk.acp` re-exports coqui-acp's. `host()`, `env()` and `canoa_sdk.http` reach paths, programs and the network through the host. A settings form
 is written on a dataclass with `canoa_sdk.forms`. `canoa_sdk.kinds` holds the typed `Protocol` classes written from the kinds'
 descriptions, which the base classes sit on.
 """
@@ -79,7 +79,6 @@ from .secret import (
     secret_of,
 )
 from .settings import SettingsSection
-from .source import CatalogSource, CommandCatalogSource, ReadCatalogSource, fields_of
 from .speech import (
     AccountSpeech,
     AccountSpeechModel,
@@ -109,9 +108,7 @@ __all__ = [
     "AccountWatch",
     "AgentVendor",
     "CatalogGenerator",
-    "CatalogSource",
     "CatalogWords",
-    "CommandCatalogSource",
     "ConfigStore",
     "DefaultCatalog",
     "ContentSource",
@@ -144,7 +141,6 @@ __all__ = [
     "ProfileItem",
     "ProgramStore",
     "ProviderInfo",
-    "ReadCatalogSource",
     "ReaderInfo",
     "Retry",
     "SecretProvider",
@@ -174,7 +170,6 @@ __all__ = [
     "effect",
     "failed",
     "fields_json",
-    "fields_of",
     "list_found",
     "opened_inline",
     "refused",

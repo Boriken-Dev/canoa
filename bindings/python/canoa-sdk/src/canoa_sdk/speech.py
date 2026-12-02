@@ -137,7 +137,7 @@ class SpeechOutput(WithForm, provide.Provider, kinds.SpeechOutput, abstract=True
         return self.info()
 
     @abstract
-    def voices(self, query: Ref, spawner: Taken[kinds.ProcessSpawner], fetch: Taken[kinds.SourceFetch], reach: Lent[kinds.HostReach]) -> ValueAnswer:
+    def voices(self, query: Ref, spawner: Taken[kinds.ProcessSpawner], content: Taken[kinds.ContentHost], reach: Lent[kinds.HostReach]) -> ValueAnswer:
         raise Unsupported("voices is not implemented")
 
     @abstract

@@ -26,9 +26,11 @@ export { Sdk, SdkProvider } from './sdk.js';
 export {
   CatalogGenerator,
   ContentSource,
+  fieldsOf,
   listFound,
   openedInline,
   refused,
+  release as releaseSpawner,
   resolved,
   scheme,
   statDir,
@@ -63,16 +65,6 @@ export {
 } from './profile.js';
 export { MAX_VALUES, SettingsSection } from './section.js';
 export { AccountSpeech, SpeechOutput, SpeechProvider } from './speech.js';
-export {
-  CatalogSource,
-  CommandCatalogSource,
-  DEFAULT_SECONDS,
-  MAX_BYTES,
-  ReadCatalogSource,
-  TAIL_BYTES,
-  fieldsOf,
-  release as releaseSpawner,
-} from './source.js';
 export { ModelStore, ProgramStore, StoreExtension } from './store.js';
 export { Retry, UsageReader, UsageReading, bucket, failed, reading } from './usage.js';
 export { AgentVendor } from './vendor.js';

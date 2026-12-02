@@ -1,4 +1,4 @@
-"""Providers that reach files, programs and the network through the host: a catalog source that reads a folder of the session's
+"""Providers that reach files, programs and the network through the host: a catalog generator that reads a folder of the session's
 environment and falls back to an address, and a tab of the bottom panel that shows what a program on this machine prints.
 
 `env()` is the environment the call runs in and `host()` this machine; each is a `hostctl` host, so `path()` is a `pathapi` path and
@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List
 
-from canoa_sdk import CatalogSource, LogPanelTab, env, fields_of, host, http
+from canoa_sdk import CatalogGenerator, LogPanelTab, env, fields_json, host, http
 
 __version__ = "1.0.0"
 __all__ = ["FolderCatalog", "GitLogTab"]
@@ -24,20 +24,21 @@ class FolderValues:
     mirror: str = ""
 
 
-class FolderCatalog(CatalogSource):
+class FolderCatalog(CatalogGenerator):
     """A catalog kept in a file of the session's environment (a folder on that machine, or on the one the session runs on), with an
-    address to read when the file is not there. The slot names neither the host's spawner nor its fetch: it destroys what it is handed
+    address to read when the file is not there. The slot names neither the host's spawner nor its content host: it destroys what it is handed
     and reaches the world by `env()` and `http`."""
 
-    source = "folder_catalog"
+    generator = "folder_catalog"
     title = "A catalog in a folder"
     types = ["skills"]
+    reads = "absent"
     values = FolderValues
 
-    def read(self, request, spawner, fetch):  # type: ignore[no-untyped-def]
+    def generate(self, request, spawner, content):  # type: ignore[no-untyped-def]
         spawner.destroy()
-        fetch.destroy()
-        fields = fields_of(request)
+        content.destroy()
+        fields = fields_json(request)
         file = env().path(fields["path"])
         if file.is_file():
             return file.read_text(encoding="utf-8")

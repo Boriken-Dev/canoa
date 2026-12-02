@@ -30,11 +30,13 @@ __all__ = ["CatalogWords", "DefaultCatalog", "ExtensionInfo", "ExtensionType", "
 
 @dataclass
 class DefaultCatalog(Model):
-    """A catalog a type ships: its `label` in canoa.cfg, the `catalog_source` provider that reads it, that provider's `fields` (a JSON
-    object as text), and optionally the `pin` the author verified and the catalog's `snapshot` text as of that pin."""
+    """A catalog a type ships: its `label` in canoa.cfg, the content URI it is read from (`source`), the `generator` that makes it
+    from that source (none reads the source as the catalog itself), the generator's `fields` (a JSON object as text), and optionally
+    the `pin` the author verified and the catalog's `snapshot` text as of that pin."""
 
     label: str
-    provider: str
+    source: Optional[str] = None
+    generator: Optional[str] = None
     fields: Optional[str] = None
     pin: Optional[str] = None
     snapshot: Optional[str] = None

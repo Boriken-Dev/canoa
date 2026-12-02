@@ -21,7 +21,6 @@ TARGETS = {
         "model.js",
         "profile.js",
         "secret.js",
-        "source.js",
         "speech.js",
         "wait.js",
     ],

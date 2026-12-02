@@ -1392,98 +1392,6 @@ const described = kindsOf({
       ]
     },
     {
-      "name": "catalog_source",
-      "floor_hash": 350991238,
-      "object": false,
-      "slots": [
-        {
-          "name": "describe",
-          "required": true,
-          "fallible": true,
-          "args": [],
-          "answer": {
-            "type": "value"
-          }
-        },
-        {
-          "name": "read",
-          "required": true,
-          "fallible": true,
-          "args": [
-            {
-              "name": "request",
-              "type": "value",
-              "pass": "borrowed"
-            },
-            {
-              "name": "spawner",
-              "type": "object",
-              "kind": "process_spawner",
-              "pass": "taken"
-            },
-            {
-              "name": "fetch",
-              "type": "object",
-              "kind": "source_fetch",
-              "pass": "taken"
-            },
-            {
-              "name": "reach",
-              "type": "object",
-              "kind": "host_reach",
-              "pass": "lent"
-            }
-          ],
-          "answer": {
-            "type": "text"
-          }
-        }
-      ]
-    },
-    {
-      "name": "source_fetch",
-      "floor_hash": 634123251,
-      "object": true,
-      "slots": [
-        {
-          "name": "get_text",
-          "required": true,
-          "fallible": true,
-          "args": [
-            {
-              "name": "url",
-              "type": "str"
-            },
-            {
-              "name": "max_bytes",
-              "type": "u64"
-            }
-          ],
-          "answer": {
-            "type": "text"
-          }
-        },
-        {
-          "name": "get_json",
-          "required": true,
-          "fallible": true,
-          "args": [
-            {
-              "name": "url",
-              "type": "str"
-            },
-            {
-              "name": "max_bytes",
-              "type": "u64"
-            }
-          ],
-          "answer": {
-            "type": "text"
-          }
-        }
-      ]
-    },
-    {
       "name": "config_store",
       "floor_hash": 210951076,
       "object": false,
@@ -3072,7 +2980,7 @@ const described = kindsOf({
     },
     {
       "name": "speech_output",
-      "floor_hash": 1843154289,
+      "floor_hash": 2645387285,
       "object": false,
       "slots": [
         {
@@ -3101,9 +3009,9 @@ const described = kindsOf({
               "pass": "taken"
             },
             {
-              "name": "fetch",
+              "name": "content",
               "type": "object",
-              "kind": "source_fetch",
+              "kind": "content_host",
               "pass": "taken"
             },
             {
@@ -3985,28 +3893,6 @@ export const HostTerminalSession = described["host_terminal_session"];
  * objects, even when it refuses.
  */
 export const CatalogGenerator = described["catalog_generator"];
-
-/**
- * Where a catalog comes from.
- *
- * `read` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last good
- * catalog it keeps. It runs whenever the catalog is refreshed, so it is as slow as its source.
- *
- * A source that reads an address does it through the `fetch` `read` is handed, which keeps to the source's `endpoints`.
- *
- * A source that runs a program or reads a file does it through the `spawner` `read` is handed, which is the host's and has the
- * person's own reach: `spawn` starts a program as the person, and `read_file` reads a file anywhere the person's account can, by
- * its absolute path (`write_file` and `remove_file` are refused). A script has no other way to do either. The source destroys
- * both, even when it refuses.
- */
-export const CatalogSource = described["catalog_source"];
-
-/**
- * What the host does for a source that reads over the network: one `https` document at a time, through the client, proxy and
- * certificate checks the host's own downloads use, and only from the places the source's `endpoints` declare (and the address
- * of the entry the person wrote). A source never opens a connection by itself. The source destroys it, as it does the spawner.
- */
-export const SourceFetch = described["source_fetch"];
 
 /**
  * Where the configuration lives. One instance is one store.

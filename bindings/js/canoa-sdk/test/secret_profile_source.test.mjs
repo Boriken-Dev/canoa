@@ -1,4 +1,4 @@
-// Unit tests for SecretProvider subclasses, ProfileItem subclasses, CatalogSource subclasses, and SettingsSection.
+// Unit tests for SecretProvider subclasses, ProfileItem subclasses, field reading, and SettingsSection.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -6,13 +6,10 @@ import { BadValue, Unsupported } from 'guatiao';
 import { library } from 'guatiao/provide';
 
 import {
-  CatalogSource,
-  CommandCatalogSource,
   EnvProfileItem,
   FormSecretProvider,
   NetworkProfileItem,
   ProfileItem,
-  ReadCatalogSource,
   SecretProvider,
   SettingProfileItem,
   SettingsSection,
@@ -27,7 +24,6 @@ import {
   valuesOf,
   wordsOf,
 } from '../src/index.js';
-import { textOfCatalog } from '../src/source.js';
 
 function spawner(log) {
   return {
@@ -172,17 +168,9 @@ test('ProfileItem subclasses build settings, environment variables, and network 
   assert.deepEqual(library('profile_test', '1', { providers: [ProfileItem, ModelItem] }).kinds, ['profile_item']);
 });
 
-test('CatalogSource subclasses and SettingsSection describe and handle requests', () => {
+test('fieldsOf and SettingsSection describe and handle requests', () => {
   assert.deepEqual(fieldsOf({ fields: '{"command":"cat"}' }), { command: 'cat' });
   assert.throws(() => fieldsOf({ fields: '[]' }), BadValue);
-  assert.equal(textOfCatalog(new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x62])), 'ab');
-  assert.equal(CatalogSource.id, undefined);
-  assert.equal(ReadCatalogSource.id, 'read');
-  assert.equal(CommandCatalogSource.id, 'command');
-  assert.equal(new ReadCatalogSource().describe().id, 'read');
-  assert.deepEqual(library('source_test', '1', { providers: [ReadCatalogSource, CommandCatalogSource] }).kinds, [
-    'catalog_source',
-  ]);
 
   class Region extends SettingsSection {
     static section = 'region';

@@ -70,44 +70,44 @@ def where(paths: str, *names: str) -> str:
 def test_a_slot_that_does_not_name_the_reach_still_sees_it_for_the_call(tmp_path: pathlib.Path) -> None:
     seen: List[Any] = []
 
-    class Mine(sdk.CatalogSource):
-        source = "mine"
+    class Mine(sdk.CatalogGenerator):
+        generator = "mine"
         title = "Mine"
 
-        def read(self, request: Any, spawner: Any, fetch: Any) -> str:
+        def generate(self, request: Any, spawner: Any, host: Any) -> str:
             seen.append(reach.current())
             return reach.scope().place
 
     fake = FakeReach(tmp_path, default="here")
-    assert Mine().read({}, None, None, fake) == "here"
+    assert Mine().generate({}, None, None, fake) == "here"
     assert seen == [fake]
     with pytest.raises(RuntimeError, match="no host call in progress"):
         reach.current()
 
 
 def test_a_slot_that_names_the_reach_is_handed_it_too(tmp_path: pathlib.Path) -> None:
-    class Explicit(sdk.CatalogSource):
-        source = "explicit"
+    class Explicit(sdk.CatalogGenerator):
+        generator = "explicit"
         title = "Explicit"
 
-        def read(self, request: Any, spawner: Any, fetch: Any, reach: Any) -> str:
+        def generate(self, request: Any, spawner: Any, host: Any, reach: Any) -> str:
             return "named" if reach is fake else "wrong"
 
     fake = FakeReach(tmp_path)
-    assert Explicit().read({}, None, None, fake) == "named"
+    assert Explicit().generate({}, None, None, fake) == "named"
 
 
 def test_the_reach_is_gone_when_the_slot_returns_and_a_failing_slot_lets_it_go(tmp_path: pathlib.Path) -> None:
-    class Failing(sdk.CatalogSource):
-        source = "failing"
+    class Failing(sdk.CatalogGenerator):
+        generator = "failing"
         title = "Failing"
 
-        def read(self, request: Any, spawner: Any, fetch: Any) -> str:
+        def generate(self, request: Any, spawner: Any, host: Any) -> str:
             reach.current()
             raise ValueError("no")
 
     with pytest.raises(ValueError):
-        Failing().read({}, None, None, FakeReach(tmp_path))
+        Failing().generate({}, None, None, FakeReach(tmp_path))
     with pytest.raises(RuntimeError):
         reach.current()
 
@@ -670,12 +670,12 @@ for name in ("hostctl", "pathapi", "syshttp"):
     sys.modules[name] = None
 import canoa_sdk
 from canoa_sdk import http, reach
-class Mine(canoa_sdk.CatalogSource):
-    source = "mine"
+class Mine(canoa_sdk.CatalogGenerator):
+    generator = "mine"
     title = "Mine"
-    def read(self, request, spawner, fetch):
+    def generate(self, request, spawner, host):
         return "ok"
-assert Mine().read({}, None, None, None) == "ok"
+assert Mine().generate({}, None, None, None) == "ok"
 for call, extra in ((canoa_sdk.host, "host"), (lambda: canoa_sdk.env("box"), "host"), (http.client, "host"), (http.syshttp_client, "http")):
     try:
         with reach.bound(object()):

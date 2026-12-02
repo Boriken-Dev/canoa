@@ -1,4 +1,4 @@
 type = "python"
 module = "reach_ui"
-kinds = ["catalog_source", "panel_tab"]
+kinds = ["catalog_generator", "panel_tab"]
 paths = ["."]

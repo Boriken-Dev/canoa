@@ -1378,86 +1378,6 @@ export interface CatalogGeneratorRemote extends k.RemoteBase<typeof CatalogGener
 export declare const CatalogGenerator: k.DescribedKind<CatalogGenerator, CatalogGeneratorRemote, false>;
 
 /**
- * Where a catalog comes from.
- *
- * `read` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last good
- * catalog it keeps. It runs whenever the catalog is refreshed, so it is as slow as its source.
- *
- * A source that reads an address does it through the `fetch` `read` is handed, which keeps to the source's `endpoints`.
- *
- * A source that runs a program or reads a file does it through the `spawner` `read` is handed, which is the host's and has the
- * person's own reach: `spawn` starts a program as the person, and `read_file` reads a file anywhere the person's account can, by
- * its absolute path (`write_file` and `remove_file` are refused). A script has no other way to do either. The source destroys
- * both, even when it refuses.
- *
- * The `catalog_source` kind: what a provider of it implements.
- */
-export interface CatalogSource {
-  /** What this provider is. The same answer on every call, with nothing run. */
-  describe(): unknown;
-  /** The catalog's text. */
-  read(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, fetch: k.ObjectHandle<typeof SourceFetch>, reach: HostReachRemote): string;
-}
-
-/** A caller's handle on a `catalog_source` table: a method per slot. */
-export interface CatalogSourceRemote extends k.RemoteBase<typeof CatalogSource> {
-  /** What this provider is. The same answer on every call, with nothing run. */
-  describe(): g.Value;
-  /** The catalog's text. */
-  read(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, fetch: SourceFetch | k.ObjectHandle<typeof SourceFetch>, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
-}
-
-/**
- * Where a catalog comes from.
- *
- * `read` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last good
- * catalog it keeps. It runs whenever the catalog is refreshed, so it is as slow as its source.
- *
- * A source that reads an address does it through the `fetch` `read` is handed, which keeps to the source's `endpoints`.
- *
- * A source that runs a program or reads a file does it through the `spawner` `read` is handed, which is the host's and has the
- * person's own reach: `spawn` starts a program as the person, and `read_file` reads a file anywhere the person's account can, by
- * its absolute path (`write_file` and `remove_file` are refused). A script has no other way to do either. The source destroys
- * both, even when it refuses.
- */
-export declare const CatalogSource: k.DescribedKind<CatalogSource, CatalogSourceRemote, false>;
-
-/**
- * What the host does for a source that reads over the network: one `https` document at a time, through the client, proxy and
- * certificate checks the host's own downloads use, and only from the places the source's `endpoints` declare (and the address
- * of the entry the person wrote). A source never opens a connection by itself. The source destroys it, as it does the spawner.
- *
- * The `source_fetch` kind: what an object of it implements.
- */
-export interface SourceFetch {
-  /**
-   * A text document. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text; an address outside the places allowed, or a
-   * server's refusal, is the reason in the error.
-   */
-  getText(url: string, maxBytes: bigint): string;
-  /** A JSON document, as its text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON. */
-  getJson(url: string, maxBytes: bigint): string;
-}
-
-/** A caller's handle on a `source_fetch` table or object: a method per slot. */
-export interface SourceFetchRemote extends k.RemoteBase<typeof SourceFetch> {
-  /**
-   * A text document. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text; an address outside the places allowed, or a
-   * server's refusal, is the reason in the error.
-   */
-  getText(url: string, maxBytes: number | bigint): string;
-  /** A JSON document, as its text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON. */
-  getJson(url: string, maxBytes: number | bigint): string;
-}
-
-/**
- * What the host does for a source that reads over the network: one `https` document at a time, through the client, proxy and
- * certificate checks the host's own downloads use, and only from the places the source's `endpoints` declare (and the address
- * of the entry the person wrote). A source never opens a connection by itself. The source destroys it, as it does the spawner.
- */
-export declare const SourceFetch: k.DescribedKind<SourceFetch, SourceFetchRemote, true>;
-
-/**
  * Where the configuration lives. One instance is one store.
  *
  * A path is refused, with `BAD_VALUE`, when it is empty, when a name on it is a value and not a table, or when a lower layer names
@@ -2470,11 +2390,11 @@ export interface SpeechOutput {
    * may take time and fail with the reason.
    *
    * `spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it
-   * refuses. `fetch` is the host's too: an `https` document read through the host's own client and proxy, from the places
+   * refuses. `content` is the host's too: a document read through its registry, client and proxy, from the places
    * [`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys
    * it as it does the spawner.
    */
-  voices(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, fetch: k.ObjectHandle<typeof SourceFetch>, reach: HostReachRemote): unknown;
+  voices(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, content: k.ObjectHandle<typeof ContentHost>, reach: HostReachRemote): unknown;
   /**
    * Starts speaking `request`. Nothing is started for a request it refuses: `UNSUPPORTED` for a choice it does not have,
    * `BAD_VALUE` for a setting or a text it cannot use. The provider may start a process or open a connection here, and the
@@ -2494,11 +2414,11 @@ export interface SpeechOutputRemote extends k.RemoteBase<typeof SpeechOutput> {
    * may take time and fail with the reason.
    *
    * `spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it
-   * refuses. `fetch` is the host's too: an `https` document read through the host's own client and proxy, from the places
+   * refuses. `content` is the host's too: a document read through its registry, client and proxy, from the places
    * [`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys
    * it as it does the spawner.
    */
-  voices(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, fetch: SourceFetch | k.ObjectHandle<typeof SourceFetch>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  voices(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, content: ContentHost | k.ObjectHandle<typeof ContentHost>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
    * Starts speaking `request`. Nothing is started for a request it refuses: `UNSUPPORTED` for a choice it does not have,
    * `BAD_VALUE` for a setting or a text it cannot use. The provider may start a process or open a connection here, and the

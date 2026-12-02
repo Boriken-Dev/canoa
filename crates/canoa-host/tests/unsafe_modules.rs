@@ -187,7 +187,6 @@ fn host_headers_have_no_overlong_lines_and_include_str_stays_inside_crate() {
             "model.js",
             "profile.js",
             "secret.js",
-            "source.js",
             "speech.js",
             "wait.js",
         ] {

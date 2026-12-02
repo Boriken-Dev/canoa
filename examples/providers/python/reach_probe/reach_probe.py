@@ -1,4 +1,4 @@
-"""Two catalog sources that use what the host lends a slot, so a test can run a provider author's calls against the real host.
+"""Two catalog generators that use what the host lends a slot, so a test can run a provider author's calls against the real host.
 
 Each reads its entry's fields (a program to run, a folder, an address) and answers a catalog whose skills are the results of four
 steps: run the program, write and list a file in the folder, GET the address, and ask for an environment that does not exist. The
@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable, Dict
 
-from canoa_sdk import CatalogSource, fields_of
+from canoa_sdk import CatalogGenerator, fields_json
 
 __version__ = "1.0.0"
 __all__ = ["RawProbe", "ReachProbe"]
@@ -43,22 +43,23 @@ def catalog(steps: Dict[str, Callable[[], Any]]) -> str:
     return json.dumps({"skills": skills})
 
 
-class ReachProbe(CatalogSource):
+class ReachProbe(CatalogGenerator):
     """The four steps through `host()`, `env()` and `canoa_sdk.http`."""
 
-    source = "reach_probe"
+    generator = "reach_probe"
     title = "Reach probe"
     types = ["skills"]
+    reads = "absent"
     values = ProbeValues
 
-    def read(self, request, spawner, fetch):  # type: ignore[no-untyped-def]
+    def generate(self, request, spawner, content):  # type: ignore[no-untyped-def]
         from hostctl import Exec
 
         from canoa_sdk import UnknownPlaceError, env, host, http
 
         spawner.destroy()
-        fetch.destroy()
-        fields = fields_of(request)
+        content.destroy()
+        fields = fields_json(request)
 
         def run() -> Any:
             done = host().run(Exec(fields["program"], "-I", "-c", PROGRAM), check=False, text=True)
@@ -85,18 +86,19 @@ class ReachProbe(CatalogSource):
         return catalog({"run": run, "files": files, "web": web, "unknown": unknown})
 
 
-class RawProbe(CatalogSource):
+class RawProbe(CatalogGenerator):
     """The same steps on the `host_reach` the slot is handed, as the host's own calls: no extra package, no `host()`."""
 
-    source = "reach_raw"
+    generator = "reach_raw"
     title = "Raw reach probe"
     types = ["skills"]
+    reads = "absent"
     values = ProbeValues
 
-    def read(self, request, spawner, fetch, reach):  # type: ignore[no-untyped-def]
+    def generate(self, request, spawner, content, reach):  # type: ignore[no-untyped-def]
         spawner.destroy()
-        fetch.destroy()
-        fields = fields_of(request)
+        content.destroy()
+        fields = fields_json(request)
 
         def plain(answer: Any) -> Any:
             to_python = getattr(answer, "to_python", None)

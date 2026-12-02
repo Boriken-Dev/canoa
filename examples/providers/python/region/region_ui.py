@@ -1,5 +1,5 @@
 """What a team might add to Canoa's screens, written in Python: a profile item that tells a session which region it runs in, a catalog
-source that lists a team's skills, a URI scheme of the team's own and a generator that reads it, a page of Settings, a tab of the
+generator that lists a team's skills, a URI scheme of the team's own and a generator that reads it, a page of Settings, a tab of the
 bottom panel, a place notices are sent to and a viewer of the Files surface. One library serves eight kinds; each class is a provider
 the host offers as it offers any extension's.
 """
@@ -12,19 +12,16 @@ from typing import Annotated, List
 
 from canoa_sdk import (
     CatalogGenerator,
-    CatalogSource,
-    CommandCatalogSource,
     ContentSource,
     EnvProfileItem,
     LogPanelTab,
     Notifier,
     PagePanelTab,
-    ReadCatalogSource,
     SettingsSection,
     delivery,
     SurfaceViewer,
     ViewedFile,
-    fields_of,
+    fields_json,
     notice_of,
     opened_inline,
     request_of,
@@ -35,7 +32,7 @@ from canoa_sdk import (
 )
 
 __version__ = "1.0.0"
-__all__ = ["BuildsTab", "DocsTab", "EchoCommand", "EchoRead", "RegionItem", "RegionSection", "StampViewer", "TeamChat", "TeamFiles", "TeamListing", "TeamSource"]
+__all__ = ["BuildsTab", "DocsTab", "RegionItem", "RegionSection", "StampViewer", "TeamChat", "TeamFiles", "TeamListing", "TeamSource"]
 
 
 @dataclass
@@ -64,33 +61,20 @@ class TeamValues:
     team: str
 
 
-class TeamSource(CatalogSource):
-    """A team's skills: no program or file is read, so the spawner and the fetch the host hands over are let go."""
+class TeamSource(CatalogGenerator):
+    """A team's skills: no source, no program and no file is read, so the spawner and the host the host hands over are let go."""
 
-    source = "team"
+    generator = "team"
     title = "A team's list"
     types = ["skills"]
+    reads = "absent"
     values = TeamValues
 
-    def read(self, request, spawner, fetch):  # type: ignore[no-untyped-def]
+    def generate(self, request, spawner, host):  # type: ignore[no-untyped-def]
         spawner.destroy()
-        fetch.destroy()
-        team = fields_of(request)["team"]
+        host.destroy()
+        team = fields_json(request)["team"]
         return json.dumps({"skills": [{"name": f"from-{team}", "description": "Listed by a script.", "source": "owner/repo"}]})
-
-
-class EchoCommand(CommandCatalogSource):
-    """The SDK's command source under an id of its own: the program a catalog names runs through the host's spawner."""
-
-    source = "echo_command"
-    title = "Echo a program"
-
-
-class EchoRead(ReadCatalogSource):
-    """The SDK's read source under an id of its own: the file a catalog names is read through the host's spawner."""
-
-    source = "echo_read"
-    title = "Echo a file"
 
 
 class TeamFiles(ContentSource):

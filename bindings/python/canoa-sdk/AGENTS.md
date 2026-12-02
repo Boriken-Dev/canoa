@@ -50,12 +50,6 @@ class SettingProfileItem(ProfileItem)   # one text becomes a session setting: se
 class EnvProfileItem(ProfileItem)       # values become variables: variables = {member: [NAMES]}, lines = None, line_label, note
 class NetworkProfileItem(ProfileItem)   # values become a route effect, the network item's members: `routes` ({route, hosts}), `bypass`, `client_certificate_hosts` (the routes are the host's)
 values_of(request); text_of(values, name); words_of(values, name); effect(env=, args=, settings=, network=, notes=); RouteEffect
-class CatalogSource:      # canoa_sdk.source: where a Store type's catalog comes from; abstract slot read(request, spawner, fetch) -> the catalog's text
-    source: str; title: str; help = None; types = ()          # source = the id canoa.cfg records, and the provider's id
-    values = None         # a dataclass, as above
-class CommandCatalogSource(CatalogSource)   # a program the person named; its output (or `file`) is the catalog
-class ReadCatalogSource(CatalogSource)      # a place the type reads itself; read answers a file on this computer
-fields_of(request); MAX_BYTES; DEFAULT_SECONDS; TAIL_BYTES
 class ContentSource:      # canoa_sdk.content: a file or folder by URI; source: str (the id), title, help = None, schemes = [scheme(name, title, grammar, lists=, resolves=)], endpoints = ()
                           # stat(target), list(request), open(request), resolve(target): each answers a dict (stat_found, list_found, opened_inline, resolved) or refused(kind, why); a slot left alone answers UNSUPPORTED
 class CatalogGenerator:   # canoa_sdk.content: generator: str (the id canoa.cfg records), title, types = (), reads = "required" | "optional" | "absent" (the entry's source), grammar = None, endpoints, keys, values = None

@@ -1,4 +1,4 @@
 type = "python"
 module = "reach_probe"
-kinds = ["catalog_source"]
+kinds = ["catalog_generator"]
 paths = ["."]

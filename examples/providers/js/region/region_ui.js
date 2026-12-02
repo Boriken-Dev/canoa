@@ -1,12 +1,14 @@
 // What a team might add to Canoa's screens, written in JavaScript: a profile item that tells a session which region it runs in, a
-// catalog source that lists a team's skills, a URI scheme of the team's own and a generator that reads it, a page of Settings, a tab
+// catalog generator that lists a team's skills, a URI scheme of the team's own and a generator that reads it, a page of Settings, a tab
 // of the bottom panel, a place notices are sent to and a viewer of the Files surface. One library serves eight kinds; each class is a
 // provider the host offers as it offers any extension's.
 import { Notifier, delivery, noticeOf } from '../../../../bindings/js/canoa-sdk/src/notifier.js';
 import {
   CatalogGenerator,
   ContentSource,
+  fieldsOf,
   openedInline,
+  release,
   scheme,
   statFile,
 } from '../../../../bindings/js/canoa-sdk/src/content.js';
@@ -14,13 +16,6 @@ import { LogPanelTab, PagePanelTab } from '../../../../bindings/js/canoa-sdk/src
 import { EnvProfileItem } from '../../../../bindings/js/canoa-sdk/src/profile.js';
 import { SettingsSection } from '../../../../bindings/js/canoa-sdk/src/section.js';
 import { SurfaceViewer } from '../../../../bindings/js/canoa-sdk/src/viewer.js';
-import {
-  CatalogSource,
-  CommandCatalogSource,
-  ReadCatalogSource,
-  fieldsOf,
-  release,
-} from '../../../../bindings/js/canoa-sdk/src/source.js';
 
 const REGION_VALUES = {
   type: 'object',
@@ -45,11 +40,12 @@ export class RegionItem extends EnvProfileItem {
   static note = 'puts the session in a region';
 }
 
-/** A team's skills: no program or file is read, so the spawner and the fetch the host hands over are let go. */
-export class TeamSource extends CatalogSource {
-  static source = 'team';
+/** A team's skills: no source, program or file is read, so the spawner and the host the host hands over are let go. */
+export class TeamSource extends CatalogGenerator {
+  static generator = 'team';
   static title = "A team's list";
   static types = ['skills'];
+  static reads = 'absent';
   static values = {
     type: 'object',
     additionalProperties: false,
@@ -60,26 +56,14 @@ export class TeamSource extends CatalogSource {
   /**
    * @param {{kind: string, label: string, fields: string}} request
    * @param {import('../../../../bindings/js/canoa-sdk/src/model.js').Spawner} spawner
-   * @param {{destroy(): void}} fetch
+   * @param {{destroy(): void}} host
    */
-  read(request, spawner, fetch) {
+  generate(request, spawner, host) {
     release(spawner);
-    release(fetch);
+    release(host);
     const { team } = fieldsOf(request);
     return JSON.stringify({ skills: [{ name: `from-${team}`, description: 'Listed by a script.', source: 'owner/repo' }] });
   }
-}
-
-/** The SDK's command source under an id of its own: the program a catalog names runs through the host's spawner. */
-export class EchoCommand extends CommandCatalogSource {
-  static source = 'echo_command';
-  static title = 'Echo a program';
-}
-
-/** The SDK's read source under an id of its own: the file a catalog names is read through the host's spawner. */
-export class EchoRead extends ReadCatalogSource {
-  static source = 'echo_read';
-  static title = 'Echo a file';
 }
 
 /** A URI scheme of a team's own: `team://NAME/skills.json` is a list of that team's skills, made up here instead of fetched. */

@@ -32,12 +32,36 @@
 // label, the entry's `source`, the form's `fields` as JSON), the host's `spawner` and a `host` to read through (`stat`, `list`,
 // `openText`, `openJson`, `openBytes`, `resolve`, `child`), which keeps to the entry's source and the places the generator names in
 // `endpoints`. The generator releases both objects, even when it refuses.
-import { Unsupported } from 'guatiao';
+import { BadValue, Unsupported } from 'guatiao';
 import { Provider } from 'guatiao/provide';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';
-import { release } from './source.js';
+
+/**
+ * Lets go of the host object a call was handed (the spawner, the content host): every call does, whether it reads or refuses.
+ * @param {{ destroy(): void } | undefined} handle
+ */
+export function release(handle) {
+  if (handle && typeof handle.destroy === 'function') handle.destroy();
+}
+
+/**
+ * What the form's fields hold, as an object keyed by the schema's member names; a field the person left empty is absent.
+ * @param {unknown} request `{ kind, label, source, fields }`
+ * @returns {Record<string, unknown>}
+ */
+export function fieldsOf(request) {
+  const text = request && typeof request === 'object' ? /** @type {{fields?: unknown}} */ (request).fields : undefined;
+  let fields;
+  try {
+    fields = typeof text === 'string' ? JSON.parse(text) : undefined;
+  } catch {
+    fields = undefined;
+  }
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new BadValue('the fields are a JSON object');
+  return /** @type {Record<string, unknown>} */ (fields);
+}
 
 /**
  * @typedef {object} ContentHostHandle what the host lends `generate` to read through, which the generator releases

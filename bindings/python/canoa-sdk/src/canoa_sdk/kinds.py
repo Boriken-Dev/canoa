@@ -980,54 +980,6 @@ class CatalogGenerator(KindProtocol, Protocol, kind="catalog_generator", floor_h
         ...
 
 
-class SourceFetch(KindProtocol, Protocol, kind="source_fetch", floor_hash=634123251, is_object=True):
-    """What the host does for a source that reads over the network: one `https` document at a time, through the client, proxy and
-    certificate checks the host's own downloads use, and only from the places the source's `endpoints` declare (and the address
-    of the entry the person wrote). A source never opens a connection by itself. The source destroys it, as it does the spawner.
-    """
-
-    @required
-    @fallible
-    def get_text(self, url: str, max_bytes: U64) -> str:
-        """A text document. `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text; an address outside the places allowed, or a
-        server's refusal, is the reason in the error.
-        """
-        ...
-
-    @required
-    @fallible
-    def get_json(self, url: str, max_bytes: U64) -> str:
-        """A JSON document, as its text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."""
-        ...
-
-
-class CatalogSource(KindProtocol, Protocol, kind="catalog_source", floor_hash=350991238):
-    """Where a catalog comes from.
-
-    `read` answers with the catalog in the type's own format, or fails with the reason, which the Store shows beside the last good
-    catalog it keeps. It runs whenever the catalog is refreshed, so it is as slow as its source.
-
-    A source that reads an address does it through the `fetch` `read` is handed, which keeps to the source's `endpoints`.
-
-    A source that runs a program or reads a file does it through the `spawner` `read` is handed, which is the host's and has the
-    person's own reach: `spawn` starts a program as the person, and `read_file` reads a file anywhere the person's account can, by
-    its absolute path (`write_file` and `remove_file` are refused). A script has no other way to do either. The source destroys
-    both, even when it refuses.
-    """
-
-    @required
-    @fallible
-    def describe(self) -> ValueAnswer:
-        """What this provider is. The same answer on every call, with nothing run."""
-        ...
-
-    @required
-    @fallible
-    def read(self, request: Ref, spawner: Taken[ProcessSpawner], fetch: Taken[SourceFetch], reach: Lent[HostReach]) -> str:
-        """The catalog's text."""
-        ...
-
-
 class ConfigStore(KindProtocol, Protocol, kind="config_store", floor_hash=210951076):
     """Where the configuration lives. One instance is one store.
 
@@ -1282,19 +1234,6 @@ class HistoryStore(KindProtocol, Protocol, kind="history_store", floor_hash=5817
     @fallible
     def open(self, request: Ref, reach: Lent[HostReach]) -> HistoryDb:
         """Opens the store."""
-        ...
-
-
-class HostDaemon(KindProtocol, Protocol, kind="host_daemon", floor_hash=1047128566):
-    """A process the host keeps for an extension.
-
-    `plan` is a data call: it may read through `reach`, starts nothing and reaches no network.
-    """
-
-    @required
-    @fallible
-    def plan(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
-        """What to run and what it publishes, for the person's settings now. Asked at every start."""
         ...
 
 
@@ -1748,7 +1687,7 @@ class SpeechUtterance(KindProtocol, Protocol, kind="speech_utterance", floor_has
         ...
 
 
-class SpeechOutput(KindProtocol, Protocol, kind="speech_output", floor_hash=1843154289):
+class SpeechOutput(KindProtocol, Protocol, kind="speech_output", floor_hash=2645387285):
     """A provider of text to speech. One instance is one configuration of one provider."""
 
     @required
@@ -1759,12 +1698,12 @@ class SpeechOutput(KindProtocol, Protocol, kind="speech_output", floor_hash=1843
 
     @required
     @fallible
-    def voices(self, query: Ref, spawner: Taken[ProcessSpawner], fetch: Taken[SourceFetch], reach: Lent[HostReach]) -> ValueAnswer:
+    def voices(self, query: Ref, spawner: Taken[ProcessSpawner], content: Taken[ContentHost], reach: Lent[HostReach]) -> ValueAnswer:
         """The voices it has now, for `query`. A provider that learns them from a program or a server asks it here, so a listing
         may take time and fail with the reason.
 
         `spawner` is the host's: every program a provider runs starts through it, and the provider destroys it, even when it
-        refuses. `fetch` is the host's too: an `https` document read through the host's own client and proxy, from the places
+        refuses. `content` is the host's too: a document read through its registry, client and proxy, from the places
         [`OutputInfo::endpoints`] declares and nowhere else, kept by the host for `[host.content] ttl`. The provider destroys
         it as it does the spawner.
         """
@@ -2127,4 +2066,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "SourceFetch", "CatalogSource", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
