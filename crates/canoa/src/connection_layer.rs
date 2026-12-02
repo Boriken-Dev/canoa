@@ -592,6 +592,13 @@ pub trait Vault: Send + Sync {
     fn unlock_typed(&self, provider: &str, secret: &str, keep: &str) -> Result<(), String>;
 }
 
+/// The field of the form that asks for a secret's value, in which the person types it.
+pub const VALUE_FIELD: &str = "value";
+/// The field of the form that asks for a provider entry's password.
+pub const PASSWORD_FIELD: &str = "secret";
+/// The field of those forms that holds how long to keep what was typed: one of the [`Keep`] ids.
+pub const KEEP_FIELD: &str = "keep";
+
 /// What the person answered to a form put to them.
 #[derive(Debug)]
 pub struct Answer {

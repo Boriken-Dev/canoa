@@ -8,7 +8,8 @@
 use alloc::sync::Arc;
 
 use canoa::connection_layer::{
-    ControlCall, ControlReply, Person, Refusal, Unlocking, Vault, VaultError,
+    ControlCall, ControlReply, KEEP_FIELD, PASSWORD_FIELD, Person, Refusal, Unlocking, VALUE_FIELD,
+    Vault, VaultError,
 };
 use coqui_acp_api::guatiao::{FromValue, ToValue};
 use guatiao_serde::Serde;
@@ -17,9 +18,6 @@ use serde_json::{Map, Value};
 /// The methods that put a form to the person.
 pub(crate) const ASKING: [&str; 2] = ["set", "unlock"];
 
-/// The name of the field of a form that holds the value the person types, and of the one that holds the password.
-const VALUE_FIELD: &str = "value";
-const PASSWORD_FIELD: &str = "secret";
 /// How long a typed value is kept when the form does not say.
 const DEFAULT_KEEP: &str = "session";
 
@@ -120,18 +118,13 @@ struct UnlockReply {
     unlocked: bool,
 }
 
-/// The values of a form that are not secret: how long the person chose to keep what they typed.
-#[derive(serde::Deserialize, Debug)]
-struct PromptAnswer {
-    keep: Option<String>,
-}
-
 /// How long the person chose to keep what they typed, from the plain values their answer holds.
 fn keep_of(plain: &Map<String, Value>) -> String {
-    serde_json::from_value::<PromptAnswer>(Value::Object(plain.clone()))
-        .ok()
-        .and_then(|answer| answer.keep)
-        .unwrap_or_else(|| DEFAULT_KEEP.to_owned())
+    plain
+        .get(KEEP_FIELD)
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_KEEP)
+        .to_owned()
 }
 
 /// The provider entry and the secret's name a request names.

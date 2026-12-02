@@ -19,6 +19,7 @@ pub(crate) mod builtin;
 mod bundled;
 pub(crate) mod catalog;
 pub(crate) mod handle;
+pub(crate) mod prompt;
 #[cfg(test)]
 pub(crate) mod safe;
 #[cfg(test)]

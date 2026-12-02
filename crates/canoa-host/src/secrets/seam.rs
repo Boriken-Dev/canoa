@@ -10,11 +10,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use canoa::connection_layer::{Keep, Unlocking, Vault as VaultSeam, VaultError};
+use canoa::connection_layer::{
+    Keep, PASSWORD_FIELD, Unlocking, VALUE_FIELD, Vault as VaultSeam, VaultError,
+};
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
 use super::builtin::{FILE, SYSTEM};
+use super::prompt::{self, KeepChoice};
 use super::vault::{Opened, Row, Vault};
 use crate::control::Files;
 
@@ -30,12 +33,15 @@ impl Seam {
     }
 
     /// The keeps a value may be given when the person types it: every one but the provider's own store, which is the entry's.
-    fn typed_keeps(&self) -> Vec<Value> {
+    fn typed_keeps(&self) -> Vec<KeepChoice> {
         self.vault
             .keeps()
             .into_iter()
             .filter(|keep| keep.id() != "store")
-            .map(|keep| json!({"const": keep.id(), "title": keep.label()}))
+            .map(|keep| KeepChoice {
+                id: keep.id().to_owned(),
+                title: keep.label().to_owned(),
+            })
             .collect()
     }
 }
@@ -183,24 +189,8 @@ impl VaultSeam for Seam {
             .ok_or_else(|| VaultError::NotFound(format!("there is no provider entry {provider}")))?
             .info
             .can_store;
-        let mut properties = Map::new();
-        properties.insert(
-            "value".to_owned(),
-            json!({"type": "string", "writeOnly": true, "title": "Value"}),
-        );
-        if !keeps_itself {
-            let keeps = self.typed_keeps();
-            let first = keeps
-                .first()
-                .and_then(|keep| keep["const"].as_str())
-                .unwrap_or("session")
-                .to_owned();
-            properties.insert(
-                "keep".to_owned(),
-                json!({"type": "string", "title": "Keep it", "oneOf": keeps, "default": first}),
-            );
-        }
-        Ok(json!({"type": "object", "properties": properties, "required": ["value"]}).to_string())
+        let keeps = (!keeps_itself).then(|| self.typed_keeps());
+        prompt::form(VALUE_FIELD, "Value", keeps.as_deref()).map_err(VaultError::Refused)
     }
 
     fn set(&self, provider: &str, name: &str, value: &[u8], keep: &str) -> Result<(), String> {
@@ -238,22 +228,9 @@ impl VaultSeam for Seam {
         // The password, and how long to keep it so that the entry is opened again without asking if it locks again. Keeping it
         // "once" keeps nothing, which is all a store that stays unlocked needs.
         let keeps = self.typed_keeps();
-        let first = keeps
-            .first()
-            .and_then(|keep| keep["const"].as_str())
-            .unwrap_or("session")
-            .to_owned();
-        Ok(Unlocking::Password(
-            json!({
-                "type": "object",
-                "properties": {
-                    "secret": {"type": "string", "writeOnly": true, "title": "Password"},
-                    "keep": {"type": "string", "title": "Keep it", "oneOf": keeps, "default": first},
-                },
-                "required": ["secret"],
-            })
-            .to_string(),
-        ))
+        prompt::form(PASSWORD_FIELD, "Password", Some(&keeps))
+            .map(Unlocking::Password)
+            .map_err(VaultError::Refused)
     }
 
     fn unlock_typed(&self, provider: &str, secret: &str, keep: &str) -> Result<(), String> {
