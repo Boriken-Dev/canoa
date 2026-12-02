@@ -193,3 +193,90 @@ fn reading_a_uri_takes_the_hosting_grant() {
         );
     }
 }
+
+#[test]
+fn the_answers_keep_their_members_and_a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let rig = Rig::new("content-members");
+    let control = rig.control(None);
+    let owner = Caller::Owner;
+    let members = |answer: &serde_json::Value| -> Vec<String> {
+        answer["result"]
+            .as_object()
+            .expect("an object")
+            .keys()
+            .cloned()
+            .collect()
+    };
+    let read = ask(
+        &control,
+        &owner,
+        "content/read",
+        json!({"uri": "data:,hello"}),
+    );
+    assert_eq!(
+        members(&read),
+        ["text", "bytes", "truncated", "from", "stat", "badge"]
+    );
+    let stat = ask(
+        &control,
+        &owner,
+        "content/stat",
+        json!({"uri": "data:,abc"}),
+    );
+    assert_eq!(members(&stat), ["stat", "badge"]);
+    assert_eq!(
+        stat["result"]["stat"]
+            .as_object()
+            .expect("a stat")
+            .keys()
+            .collect::<Vec<_>>(),
+        [
+            "kind",
+            "size",
+            "modified_ms",
+            "etag",
+            "content_type",
+            "revision",
+            "immutable",
+            "digests"
+        ]
+    );
+    let listed = ask(&control, &owner, "content/list", json!({"uri": "demo://x"}));
+    assert_eq!(members(&listed), ["entries", "next"]);
+    let resolved = ask(
+        &control,
+        &owner,
+        "content/resolve",
+        json!({"uri": "demo://x"}),
+    );
+    assert_eq!(members(&resolved), ["uri", "revision", "immutable"]);
+    let cache = ask(&control, &owner, "content/cache", json!({}));
+    assert_eq!(members(&cache), ["entries", "bytes", "max_bytes"]);
+
+    for (method, params, member) in [
+        (
+            "content/read",
+            json!({"uri": "data:,x", "max_bytes": "all"}),
+            "max_bytes",
+        ),
+        (
+            "content/read",
+            json!({"uri": "data:,x", "refresh": 1}),
+            "refresh",
+        ),
+        (
+            "content/list",
+            json!({"uri": "demo://x", "max_entries": "all"}),
+            "max_entries",
+        ),
+        ("content/stat", json!({"uri": 3}), "uri"),
+        ("content/cache", json!({"clear": "yes"}), "clear"),
+    ] {
+        let answer = ask(&control, &owner, method, params);
+        assert_eq!(answer["error"]["code"], BAD_PARAMS, "{method}: {answer}");
+        let why = answer["error"]["message"].as_str().expect("a reason");
+        assert!(why.contains(member), "{member} in {why}");
+    }
+    let blank = ask(&control, &owner, "content/stat", json!({"uri": "  "}));
+    assert_eq!(blank["error"]["code"], BAD_PARAMS, "{blank}");
+}

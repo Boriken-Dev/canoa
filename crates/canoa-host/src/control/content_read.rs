@@ -2,9 +2,12 @@
 //! what the Content page's Try box does. The person's grant to host things is what reads a URI, since a URI may be a file of this
 //! computer or a repository fetched with their git settings.
 
-use canoa::content::{EntryKind, Refusal, RefusalKind, Stat};
-use serde_json::{Value, json};
+use canoa::content::{EntryKind, Provenance, Refusal, RefusalKind, Stat};
+use coqui_acp_api::guatiao::FromValue;
+use serde::Serialize;
+use serde_json::Value;
 
+use super::params::{read, reply};
 use super::{Control, NOT_FOUND, REFUSED, bad};
 
 type Outcome = Result<Value, (i32, String)>;
@@ -14,6 +17,119 @@ const PAGE: u32 = 200;
 /// The most of a document `content/read` shows as text unless the caller asks for more.
 const PREVIEW_BYTES: u64 = 64 * 1024;
 
+/// What `content/stat`, `content/resolve` take: the place to ask about.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct UriParams {
+    /// The address or the path.
+    uri: String,
+}
+
+/// What `content/list` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ListParams {
+    uri: String,
+    /// Where the last page left off.
+    cursor: Option<String>,
+    /// The most entries a page holds.
+    max_entries: Option<u64>,
+}
+
+/// What `content/read` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ReadParams {
+    uri: String,
+    /// The most bytes of the document to show as text.
+    max_bytes: Option<u64>,
+    /// Reads past the cache.
+    refresh: Option<bool>,
+}
+
+/// What `content/cache` takes.
+#[derive(FromValue, Debug, Default)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct CacheParams {
+    /// Forgets the cache before it answers.
+    clear: Option<bool>,
+}
+
+/// A digest of a file and who vouches for it.
+#[derive(Debug, Serialize)]
+struct DigestRow {
+    algorithm: String,
+    value: String,
+    provenance: &'static str,
+}
+
+/// What a provider knew of a file without reading it.
+#[derive(Debug, Serialize)]
+struct StatRow {
+    kind: &'static str,
+    size: Option<u64>,
+    modified_ms: Option<i64>,
+    etag: Option<String>,
+    content_type: Option<String>,
+    revision: Option<String>,
+    immutable: bool,
+    digests: Vec<DigestRow>,
+}
+
+/// `content/stat`.
+#[derive(Debug, Serialize)]
+struct Statted {
+    stat: StatRow,
+    badge: Option<String>,
+}
+
+/// One entry of `content/list`.
+#[derive(Debug, Serialize)]
+struct EntryRow {
+    path: String,
+    kind: &'static str,
+    size: Option<u64>,
+}
+
+/// `content/list`.
+#[derive(Debug, Serialize)]
+struct Listed {
+    entries: Vec<EntryRow>,
+    next: Option<String>,
+}
+
+/// `content/read`.
+#[derive(Debug, Serialize)]
+struct Shown {
+    text: String,
+    bytes: usize,
+    truncated: bool,
+    from: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stat: Option<StatRow>,
+    /// Present with `stat`: null when the file's digests are not a publisher's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    badge: Option<Option<String>>,
+}
+
+/// `content/resolve`.
+#[derive(Debug, Serialize)]
+struct Resolved {
+    uri: String,
+    revision: String,
+    immutable: bool,
+}
+
+/// `content/cache`.
+#[derive(Debug, Serialize)]
+struct CacheKept {
+    entries: usize,
+    bytes: u64,
+    max_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cleared: Option<usize>,
+}
+
 fn kind_word(kind: EntryKind) -> &'static str {
     match kind {
         EntryKind::Dir => "dir",
@@ -21,38 +137,42 @@ fn kind_word(kind: EntryKind) -> &'static str {
     }
 }
 
-fn stat_json(stat: &Stat) -> Value {
-    json!({
-        "kind": kind_word(stat.kind),
-        "size": stat.size,
-        "modified_ms": stat.modified_ms,
-        "etag": stat.etag,
-        "content_type": stat.content_type,
-        "revision": stat.revision,
-        "immutable": stat.immutable,
-        "digests": stat.digests.iter().map(|digest| json!({
-            "algorithm": digest.algorithm,
-            "value": digest.value,
-            "provenance": match digest.provenance {
-                canoa::content::Provenance::Published => "published",
-                _ => "derived",
-            },
-        })).collect::<Vec<_>>(),
-    })
+fn stat_row(stat: &Stat) -> StatRow {
+    StatRow {
+        kind: kind_word(stat.kind),
+        size: stat.size,
+        modified_ms: stat.modified_ms,
+        etag: stat.etag.clone(),
+        content_type: stat.content_type.clone(),
+        revision: stat.revision.clone(),
+        immutable: stat.immutable,
+        digests: stat
+            .digests
+            .iter()
+            .map(|digest| DigestRow {
+                algorithm: digest.algorithm.clone(),
+                value: digest.value.clone(),
+                provenance: match digest.provenance {
+                    Provenance::Published => "published",
+                    _ => "derived",
+                },
+            })
+            .collect(),
+    }
 }
 
 /// What the Content page says a digest of a file is worth: the badge names the hash its publisher states, or says none is.
-fn badge(stat: &Stat) -> Value {
+fn badge(stat: &Stat) -> Option<String> {
     stat.digests
         .iter()
-        .find(|digest| digest.provenance == canoa::content::Provenance::Published)
-        .map_or(Value::Null, |digest| match digest.algorithm.as_str() {
-            "sha256" => json!("SHA-256"),
-            "sha512" => json!("SHA-512"),
-            "sha1" => json!("SHA-1"),
-            "md5" => json!("MD5"),
-            "git_blob" => json!("Git blob"),
-            other => json!(other.to_ascii_uppercase()),
+        .find(|digest| digest.provenance == Provenance::Published)
+        .map(|digest| match digest.algorithm.as_str() {
+            "sha256" => "SHA-256".to_owned(),
+            "sha512" => "SHA-512".to_owned(),
+            "sha1" => "SHA-1".to_owned(),
+            "md5" => "MD5".to_owned(),
+            "git_blob" => "Git blob".to_owned(),
+            other => other.to_ascii_uppercase(),
         })
 }
 
@@ -65,22 +185,11 @@ fn refused(refusal: &Refusal) -> (i32, String) {
     (code, refusal.why.clone())
 }
 
-fn uri_of(params: &Value) -> Result<&str, (i32, String)> {
-    params
-        .get("uri")
-        .and_then(Value::as_str)
+/// The address a request names, which is not blank.
+fn uri_of(uri: &str) -> Result<&str, (i32, String)> {
+    Some(uri)
         .filter(|uri| !uri.trim().is_empty())
         .ok_or_else(|| bad("uri is the address or the path to ask about"))
-}
-
-fn number(params: &Value, key: &str) -> Result<Option<u64>, (i32, String)> {
-    match params.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(value) => value
-            .as_u64()
-            .map(Some)
-            .ok_or_else(|| bad(&format!("{key} is a whole number"))),
-    }
 }
 
 impl Control {
@@ -88,37 +197,43 @@ impl Control {
     /// value, provenance}]}, "badge"}` where `badge` names the hash the publisher states (`SHA-256`, `Git blob`, ...) or is null.
     /// Needs `hosting`.
     pub(super) fn content_stat(&self, params: &Value) -> Outcome {
-        let uri = uri_of(params)?;
+        let asked: UriParams = read("content/stat", params)?;
+        let uri = uri_of(&asked.uri)?;
         let stat = self
             .content_sources()
             .content()
             .stat(uri, true)
             .map_err(|why| refused(&why))?;
-        Ok(json!({"stat": stat_json(&stat), "badge": badge(&stat)}))
+        Ok(reply(&Statted {
+            stat: stat_row(&stat),
+            badge: badge(&stat),
+        }))
     }
 
     /// `content/list` `{"uri", "cursor"?, "max_entries"?}` -> `{"entries": [{path, kind, size?}], "next"?}`. Needs `hosting`.
     pub(super) fn content_list(&self, params: &Value) -> Outcome {
-        let uri = uri_of(params)?;
-        let max = number(params, "max_entries")?
+        let asked: ListParams = read("content/list", params)?;
+        let uri = uri_of(&asked.uri)?;
+        let max = asked
+            .max_entries
             .map_or(PAGE, |max| u32::try_from(max).unwrap_or(PAGE))
             .max(1);
-        let cursor = params
-            .get("cursor")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
         let listing = self
             .content_sources()
             .content()
-            .list_page(uri, true, max, cursor)
+            .list_page(uri, true, max, asked.cursor)
             .map_err(|why| refused(&why))?;
-        Ok(json!({
-            "entries": listing.entries.iter().map(|entry| json!({
-                "path": entry.path,
-                "kind": kind_word(entry.kind),
-                "size": entry.stat.as_ref().and_then(|stat| stat.size),
-            })).collect::<Vec<_>>(),
-            "next": listing.next,
+        Ok(reply(&Listed {
+            entries: listing
+                .entries
+                .iter()
+                .map(|entry| EntryRow {
+                    path: entry.path.clone(),
+                    kind: kind_word(entry.kind),
+                    size: entry.stat.as_ref().and_then(|stat| stat.size),
+                })
+                .collect(),
+            next: listing.next,
         }))
     }
 
@@ -126,12 +241,10 @@ impl Control {
     /// "badge"?}`: the file as text (lossy), at most `max_bytes` of it (64 KiB unless asked), read through the content cache
     /// unless `refresh`. Needs `hosting`.
     pub(super) fn content_read(&self, params: &Value) -> Outcome {
-        let uri = uri_of(params)?;
-        let shown = number(params, "max_bytes")?.unwrap_or(PREVIEW_BYTES);
-        let refresh = params
-            .get("refresh")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let asked: ReadParams = read("content/read", params)?;
+        let uri = uri_of(&asked.uri)?;
+        let shown = asked.max_bytes.unwrap_or(PREVIEW_BYTES);
+        let refresh = asked.refresh.unwrap_or(false);
         let sources = self.content_sources();
         let content = sources.content();
         let read = content
@@ -139,31 +252,29 @@ impl Control {
             .map_err(|why| refused(&why))?;
         let total = read.bytes.len();
         let cut = usize::try_from(shown).unwrap_or(usize::MAX).min(total);
-        let mut answer = json!({
-            "text": String::from_utf8_lossy(&read.bytes[..cut]),
-            "bytes": total,
-            "truncated": cut < total,
-            "from": read.from,
-        });
-        if let Some(stat) = &read.stat {
-            answer["stat"] = stat_json(stat);
-            answer["badge"] = badge(stat);
-        }
-        Ok(answer)
+        Ok(reply(&Shown {
+            text: String::from_utf8_lossy(&read.bytes[..cut]).into_owned(),
+            bytes: total,
+            truncated: cut < total,
+            from: read.from,
+            stat: read.stat.as_ref().map(stat_row),
+            badge: read.stat.as_ref().map(badge),
+        }))
     }
 
     /// `content/resolve` `{"uri"}` -> `{"uri", "revision", "immutable"}`: a branch or tag made a commit. Needs `hosting`.
     pub(super) fn content_resolve(&self, params: &Value) -> Outcome {
-        let uri = uri_of(params)?;
+        let asked: UriParams = read("content/resolve", params)?;
+        let uri = uri_of(&asked.uri)?;
         let resolved = self
             .content_sources()
             .content()
             .resolve(uri, true)
             .map_err(|why| refused(&why))?;
-        Ok(json!({
-            "uri": resolved.uri,
-            "revision": resolved.revision,
-            "immutable": resolved.immutable,
+        Ok(reply(&Resolved {
+            uri: resolved.uri,
+            revision: resolved.revision,
+            immutable: resolved.immutable,
         }))
     }
 
@@ -172,16 +283,14 @@ impl Control {
     pub(super) fn content_cache(&self, params: &Value) -> Outcome {
         let sources = self.content_sources();
         let content = sources.content();
-        let cleared = params
-            .get("clear")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-            .then(|| content.clear_cache());
+        let asked: CacheParams = read("content/cache", params)?;
+        let cleared = asked.clear.unwrap_or(false).then(|| content.clear_cache());
         let (entries, bytes, max_bytes) = content.cache_stats().unwrap_or((0, 0, 0));
-        let mut answer = json!({"entries": entries, "bytes": bytes, "max_bytes": max_bytes});
-        if let Some(cleared) = cleared {
-            answer["cleared"] = json!(cleared);
-        }
-        Ok(answer)
+        Ok(reply(&CacheKept {
+            entries,
+            bytes,
+            max_bytes,
+            cleared,
+        }))
     }
 }
