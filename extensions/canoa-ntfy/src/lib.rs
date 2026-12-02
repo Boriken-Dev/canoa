@@ -88,7 +88,7 @@ fn bad(why: impl Into<String>) -> ProviderError {
 
 impl Settings {
     fn of(text: &str) -> Result<Self, ProviderError> {
-        let given: NtfySettings = canoa::settings::read(text).map_err(|why| bad(why))?;
+        let given: NtfySettings = canoa::settings::read(text).map_err(bad)?;
         let said = |text: Option<&str>| {
             text.map(str::trim)
                 .filter(|text| !text.is_empty())
