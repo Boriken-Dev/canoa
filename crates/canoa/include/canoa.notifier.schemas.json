@@ -175,6 +175,13 @@
           "at"
         ],
         "description": "What to tell."
+      },
+      "services": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The handle of the host's session services, which a provider in the host's process reads through `session_service::host(&Context::new(handle))`; none when the host runs no services."
       }
     },
     "additionalProperties": false,
@@ -417,6 +424,13 @@
         "minimum": 0,
         "maximum": 18446744073709551615,
         "description": "The most milliseconds to wait for an answer."
+      },
+      "services": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The handle of the host's session services, which a provider in the host's process reads through `session_service::host(&Context::new(handle))`; none when the host runs no services."
       }
     },
     "additionalProperties": false,
@@ -456,6 +470,13 @@
       "delivery": {
         "type": "string",
         "description": "The [`Delivery::id`] to take away."
+      },
+      "services": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The handle of the host's session services, which a provider in the host's process reads through `session_service::host(&Context::new(handle))`; none when the host runs no services."
       }
     },
     "additionalProperties": false,

@@ -319,6 +319,9 @@ pub struct SendRequest {
     pub settings: String,
     /// What to tell.
     pub notice: Notice,
+    /// The handle of the host's session services, which a provider in the host's process reads through
+    /// `session_service::host(&Context::new(handle))`; none when the host runs no services.
+    pub services: Option<String>,
 }
 
 impl SendRequest {
@@ -328,7 +331,15 @@ impl SendRequest {
         Self {
             settings: settings.into(),
             notice,
+            services: None,
         }
+    }
+
+    /// This request with the handle of the host's session services.
+    #[must_use]
+    pub fn with_services(mut self, services: Option<String>) -> Self {
+        self.services = services;
+        self
     }
 }
 
@@ -366,6 +377,9 @@ pub struct ReplyRequest {
     pub delivery: String,
     /// The most milliseconds to wait for an answer.
     pub wait_ms: u64,
+    /// The handle of the host's session services, which a provider in the host's process reads through
+    /// `session_service::host(&Context::new(handle))`; none when the host runs no services.
+    pub services: Option<String>,
 }
 
 impl ReplyRequest {
@@ -376,7 +390,15 @@ impl ReplyRequest {
             settings: settings.into(),
             delivery: delivery.into(),
             wait_ms,
+            services: None,
         }
+    }
+
+    /// This request with the handle of the host's session services.
+    #[must_use]
+    pub fn with_services(mut self, services: Option<String>) -> Self {
+        self.services = services;
+        self
     }
 }
 
@@ -411,6 +433,9 @@ pub struct WithdrawRequest {
     pub settings: String,
     /// The [`Delivery::id`] to take away.
     pub delivery: String,
+    /// The handle of the host's session services, which a provider in the host's process reads through
+    /// `session_service::host(&Context::new(handle))`; none when the host runs no services.
+    pub services: Option<String>,
 }
 
 impl WithdrawRequest {
@@ -420,7 +445,15 @@ impl WithdrawRequest {
         Self {
             settings: settings.into(),
             delivery: delivery.into(),
+            services: None,
         }
+    }
+
+    /// This request with the handle of the host's session services.
+    #[must_use]
+    pub fn with_services(mut self, services: Option<String>) -> Self {
+        self.services = services;
+        self
     }
 }
 
