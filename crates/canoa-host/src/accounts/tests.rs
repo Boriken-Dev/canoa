@@ -192,6 +192,20 @@ fn stored(accounts: &Accounts, id: &str) -> Record {
 }
 
 #[test]
+fn a_login_stored_or_forgotten_tells_the_setup_to_read_again() {
+    let dir = Dir::new();
+    let accounts = accounts(&dir);
+    let before = crate::setup::generation();
+    accounts
+        .store_login("a", &credentials("1"), None)
+        .expect("stored");
+    let stored = crate::setup::generation();
+    assert!(stored > before, "a sign-in");
+    accounts.forget_credentials("a").expect("forgotten");
+    assert!(crate::setup::generation() > stored, "a sign-out");
+}
+
+#[test]
 fn a_lost_login_marks_the_account_and_keeps_the_stored_copy_for_the_next_start() {
     let dir = Dir::new();
     let accounts = accounts(&dir);

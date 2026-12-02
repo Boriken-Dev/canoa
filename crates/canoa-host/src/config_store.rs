@@ -311,6 +311,7 @@ impl ConfigStore for FileStore {
         if !changes.check_only && text != was {
             crate::replace::write_file(path, text.as_bytes(), 0o600)
                 .map_err(|error| internal(format!("{}: {error}", path.display())))?;
+            crate::setup::changed();
         }
         Ok(Changed::new(self.revision_now()?, document))
     }

@@ -844,6 +844,23 @@ impl crate::setup::Ground for BookGround {
 }
 
 #[test]
+fn a_daemon_that_changes_state_tells_the_setup_to_read_again() {
+    let before = crate::setup::generation();
+    let rig = Rig::new("tells", json!({}), &[]);
+    rig.ready_port();
+    assert!(
+        crate::setup::generation() > before,
+        "starting and becoming ready moved the state"
+    );
+    let ready = crate::setup::generation();
+    rig.supervisor.stop();
+    assert!(
+        crate::setup::generation() > ready,
+        "stopping moved it again"
+    );
+}
+
+#[test]
 fn the_first_start_asks_for_the_upstream_password_and_answering_it_starts_the_proxy() {
     let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
     registry

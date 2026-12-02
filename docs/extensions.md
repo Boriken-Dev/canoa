@@ -69,7 +69,7 @@ A route reads a password from the host's store with `password_secret` in place o
 A need is how an extension (or Canoa) says "this cannot start until that exists": a setting of {{ config_file }}, a secret in the
 host's store, a secret store to unlock, an account to sign in. An extension states the needs of a daemon on its declaration and
 its own on its contribution; Canoa states the ones it has (a locked secret store). The host asks again whenever the files, the
-secret store, an account or a daemon changes, and a need the person met by hand disappears by itself.
+secret store, an account or a daemon changes (it is told, it does not poll), and a need the person met by hand disappears by itself.
 
 What a need blocks stays stopped, with the need as the reason, and nothing unrelated waits: a session does not wait on a proxy that
 is not marked required. The person answers in whichever way is at hand, and every way shows the same data:

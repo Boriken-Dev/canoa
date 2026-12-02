@@ -143,20 +143,47 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('the gate reads the host again while it stands and stops when it goes', (tester) async {
+  int reads(_Host host) => host.calls.where((call) => call.$1 == 'setup/state').length;
+
+  testWidgets('the gate reads the host on what the host pushes, and on a timer only until it pushes', (tester) async {
     final host = _Host('needed', [_need('proxy.upstream_password')]);
     final controller = await _controller(host);
     await tester.pumpWidget(_app(SetupGate(controller: controller, child: const Text('home'))));
-    final reads = host.calls.where((call) => call.$1 == 'setup/state').length;
-    expect(reads, greaterThan(1), reason: 'the first read, and the one the gate starts with');
+    expect(reads(host), greaterThan(1), reason: 'the first read, and the one the gate starts with');
+    expect(find.byKey(const Key('setup-banner')), findsOneWidget);
+
+    // The host has pushed to this app: no timer from now on.
+    controller.pushing();
+    await tester.pump();
+    final at = reads(host);
+    await tester.pump(const Duration(minutes: 10));
+    expect(reads(host), at, reason: 'nothing is read for nothing');
+
+    // A push is one read, and shows what the host says now.
     host.needs = [for (final need in host.needs) {...need, 'state': 'met'}];
     host.phase = 'ready';
-    await tester.pump(const Duration(seconds: 6));
+    controller.heard();
     await tester.pump();
-    expect(find.byKey(const Key('setup-banner')), findsNothing, reason: 'what the host says now is what is shown');
+    await tester.pump();
+    expect(reads(host), at + 1);
+    expect(find.byKey(const Key('setup-banner')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
+  testWidgets('with no push from the host the gate reads on the slow timer, which ends with it', (tester) async {
+    final host = _Host('needed', [_need('proxy.upstream_password')]);
+    final controller = await _controller(host);
+    await tester.pumpWidget(_app(SetupGate(controller: controller, child: const Text('home'))));
+    final start = reads(host);
+    await tester.pump(const Duration(seconds: 59));
+    expect(reads(host), start, reason: 'not before the minute');
+    await tester.pump(const Duration(seconds: 2));
+    expect(reads(host), start + 1);
     await tester.pumpWidget(const SizedBox.shrink());
     final after = host.calls.length;
-    await tester.pump(const Duration(seconds: 20));
+    await tester.pump(const Duration(minutes: 5));
     expect(host.calls.length, after, reason: 'it reads no more once the gate is gone');
     controller.dispose();
   });

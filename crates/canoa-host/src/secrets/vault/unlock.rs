@@ -209,6 +209,7 @@ impl Vault {
             )
             .map_err(|error| words(&error))?;
         self.keep_unlock(entry_name, secret, keep);
+        crate::setup::changed();
         Ok(())
     }
 
@@ -221,6 +222,7 @@ impl Vault {
         self.lockable_provider(entry_name)?
             .unlock(Unlocking::without(), self.spawner(), &crate::reach::host())
             .map_err(|error| words(&error))
+            .inspect(|()| crate::setup::changed())
     }
 
     fn lockable_provider(

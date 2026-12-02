@@ -15,7 +15,14 @@ typedef LocalSession = ({String id, String title});
 /// The host decides which events happen, who is told and what the words are; nothing here chooses. A host that does not let this
 /// link have notices (a key without the grant) is left alone.
 final class HostNotices {
-  HostNotices({required this.control, required this.notifier, required this.language, required this.localSession});
+  HostNotices({required this.control, required this.notifier, required this.language, required this.localSession, this.onSetupChanged, this.onAttached});
+
+  /// Told when the host pushes `setup/changed`: what it needs set up moved.
+  final void Function()? onSetupChanged;
+
+  /// Told each time the link to the host has been made and subscribed, the first time and after a reconnect: whatever the app keeps
+  /// of the host is read again, since pushes were missed while the link was down.
+  final void Function()? onAttached;
 
   final HostControl control;
   final Notifier notifier;
@@ -62,6 +69,7 @@ final class HostNotices {
       // A new link has told the host nothing yet.
       _told = null;
       await client.call('notify/subscribe', {'language': language()});
+      onAttached?.call();
       await _report();
     } on Object {
       // A host that gives this link no notices, or none yet: the person is not told through this window.
@@ -81,6 +89,10 @@ final class HostNotices {
   }
 
   void _heard(ControlPush push) {
+    if (push.method == 'setup/changed') {
+      onSetupChanged?.call();
+      return;
+    }
     if (push.method != 'notify/notice') return;
     final params = push.params;
     final remote = params['session'] is Map ? (params['session']! as Map)['id'] : null;

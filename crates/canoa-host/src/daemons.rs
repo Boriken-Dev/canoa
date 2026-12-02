@@ -128,9 +128,11 @@ struct Shared {
 impl Shared {
     fn set(&self, key: &str, state: State) {
         let mut states = self.states.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut moved = false;
         if let Some(slot) = states.get_mut(key)
             && slot.report.state != state
         {
+            moved = true;
             match &state {
                 State::Failed(_) => {
                     tracing::warn!(daemon = key, "it is {}", state.describe());
@@ -144,6 +146,10 @@ impl Shared {
         }
         drop(states);
         self.changed.notify_all();
+        if moved {
+            // What the setup says is stopped, and why, follows the daemon.
+            crate::setup::changed();
+        }
     }
 
     fn publish(&self, key: &str, published: Option<Published>) {

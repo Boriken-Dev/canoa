@@ -694,3 +694,17 @@ fn a_notifier_an_approver_asks_through_is_left_out_of_the_permission_notice_only
         "the request goes to the approver's notifier as the approval, not as a second notice"
     );
 }
+
+#[test]
+fn a_push_to_the_windows_reaches_each_window_whatever_the_routes_say_and_no_other() {
+    let hub = hub("push", &[]);
+    let first = hub.subscribe("en");
+    let second = hub.subscribe("es");
+    hub.push_to_windows(b"{\"method\":\"setup/changed\"}");
+    assert_eq!(first.take(), [b"{\"method\":\"setup/changed\"}".to_vec()]);
+    assert_eq!(second.take().len(), 1);
+    hub.unsubscribe(&first);
+    hub.push_to_windows(b"{}");
+    assert!(first.take().is_empty());
+    assert_eq!(second.take().len(), 1);
+}

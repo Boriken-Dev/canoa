@@ -364,17 +364,20 @@ fn bind_notices(
     (hub, record)
 }
 
-/// How often what the host needs set up is read anew.
-const SETUP_EVERY: core::time::Duration = core::time::Duration::from_secs(2);
+/// The longest what the host needs set up goes unread when nothing said it moved: a hand edit of canoa.cfg, or of a store outside
+/// Canoa, says nothing.
+const SETUP_FALLBACK: core::time::Duration = core::time::Duration::from_secs(30);
 
 /// Says what is unmet (once, and again when it changes) in the log and to the person, through the `setup_changed` event.
 fn watch_setup(setup: &Arc<crate::setup::Setup>, notices: &Arc<crate::notify::Hub>) {
     let hub = Arc::clone(notices);
     let told = Mutex::new(BTreeSet::<String>::new());
-    setup.watch(SETUP_EVERY, move |state| {
+    setup.watch(SETUP_FALLBACK, move |state| {
         let mut told = told
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // The windows read the state again on this, whether or not anyone is to be told.
+        hub.push_to_windows(&state.push_line());
         let now: BTreeSet<String> = state.unmet().map(|row| row.id.clone()).collect();
         for row in state.unmet().filter(|row| !told.contains(&row.id)) {
             tracing::warn!("setup needed: {} (canoa setup {})", row.title, row.id);

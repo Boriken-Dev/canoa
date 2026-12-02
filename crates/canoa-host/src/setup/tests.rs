@@ -336,22 +336,89 @@ fn a_key_without_the_grant_sees_what_a_need_is_called_and_nothing_it_asks_for() 
     assert_eq!(whole["needs"][0]["target"], "corp_pw");
 }
 
+/// A fallback so long that only a word from the host can have woken the watch.
+const NEVER: Duration = Duration::from_secs(3600);
+
 #[test]
-fn the_state_is_told_once_and_again_when_it_changes() {
+fn the_state_is_told_once_and_again_when_the_host_says_something_moved_without_a_timer() {
     let ground = Fake::new(true, vec![upstream()]);
     let setup = Setup::new(ground.clone());
     let (told, heard) = channel();
-    setup.watch(Duration::from_millis(10), move |state| {
+    setup.watch(NEVER, move |state| {
         let _ = told.send((state.phase, state.revision.clone()));
     });
     let (phase, first) = heard.recv_timeout(Duration::from_secs(5)).expect("told");
     assert_eq!(phase, Phase::Needed);
     assert!(
-        heard.recv_timeout(Duration::from_millis(100)).is_err(),
+        heard.recv_timeout(Duration::from_millis(150)).is_err(),
         "an unchanged state is not told again"
     );
     ground.held().secrets.insert("corp_pw".to_owned());
+    super::changed();
     let (phase, second) = heard.recv_timeout(Duration::from_secs(5)).expect("told");
     assert_eq!(phase, Phase::Ready);
     assert_ne!(first, second);
+    super::changed();
+    assert!(
+        heard.recv_timeout(Duration::from_millis(150)).is_err(),
+        "a word that moved nothing tells nothing"
+    );
+}
+
+#[test]
+fn an_answer_is_one_telling_and_a_daemon_that_stops_is_another() {
+    let ground = Fake::new(true, vec![upstream()]);
+    let setup = Setup::new(ground.clone());
+    let (told, heard) = channel();
+    setup.watch(NEVER, move |state| {
+        let _ = told.send(state.clone());
+    });
+    heard
+        .recv_timeout(Duration::from_secs(5))
+        .expect("told at once");
+    setup
+        .submit("proxy.upstream_password", &json!({"value": CANARY}))
+        .expect("stored");
+    let after = heard.recv_timeout(Duration::from_secs(5)).expect("told");
+    assert_eq!(
+        after.phase,
+        Phase::Ready,
+        "the new state comes with the telling"
+    );
+    assert!(
+        heard.recv_timeout(Duration::from_millis(150)).is_err(),
+        "one answer, one telling"
+    );
+    ground
+        .daemons
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((
+            "daemon:proxy/proxy".to_owned(),
+            "restarting, failure 1".to_owned(),
+        ));
+    super::changed();
+    let stopped = heard.recv_timeout(Duration::from_secs(5)).expect("told");
+    assert_eq!(stopped.blocked.len(), 1);
+    assert!(heard.recv_timeout(Duration::from_millis(150)).is_err());
+}
+
+#[test]
+fn the_parts_of_the_host_say_when_what_the_setup_reads_moves() {
+    use canoa::config_store::{Changes, ConfigStore as _, Op, value_of};
+    let before = super::generation();
+    let dir = std::env::temp_dir().join(format!("canoa-setup-moves-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let file = dir.join("canoa.cfg");
+    let store = crate::config_store::FileStore::at(&file);
+    store
+        .change(
+            Changes::of(vec![Op::set(["ext", "x", "k"], value_of(&json!("v")))]),
+            &crate::reach::host(),
+        )
+        .expect("written");
+    let after_config = super::generation();
+    assert!(after_config > before, "canoa.cfg written");
+    let _ = std::fs::remove_dir_all(&dir);
 }

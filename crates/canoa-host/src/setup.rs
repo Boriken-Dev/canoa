@@ -19,7 +19,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -199,6 +199,20 @@ impl State {
             object.insert("blocked".to_owned(), Json::Array(Vec::new()));
         }
         state
+    }
+
+    /// The push a window reads (`setup/changed`): the state moved, and where it stands; the window reads `setup/state` for the rest.
+    pub(crate) fn push_line(&self) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "setup/changed",
+            "params": {
+                "phase": self.phase.word(),
+                "revision": self.revision,
+                "unmet": self.unmet().count(),
+            },
+        }))
+        .unwrap_or_default()
     }
 
     /// The line `serve` prints: the phase and the ids of what is unmet.
@@ -455,6 +469,7 @@ impl Setup {
                 });
             }
         };
+        changed();
         Ok(Answered {
             result,
             account: None,
@@ -482,6 +497,7 @@ impl Setup {
         let mut marks = self.ground.marks();
         marks.skipped.insert(row.id);
         self.ground.write_marks(&marks).map_err(Failure::Refused)?;
+        changed();
         Ok(Answered {
             result: "skipped",
             account: None,
@@ -489,11 +505,15 @@ impl Setup {
         })
     }
 
-    /// Calls `changed` with the state once when something waits, and again whenever the state changes, until this setup is dropped.
-    /// The state is read anew every `every`: a secret put, an account signed in or a daemon that died moves it.
+    /// Calls `changed` with the state once when something waits, and again whenever the state differs, until this setup is dropped.
+    ///
+    /// Nothing is read on a timer: the host says when something moved ([`changed`]: canoa.cfg written, a secret put or forgotten,
+    /// an account's state saved, a store unlocked, a daemon's state moved, the extensions' contributions read anew), and the state
+    /// is read then. `fallback` is the longest wait with no such word: a hand edit of canoa.cfg, or of a store outside Canoa, says
+    /// nothing.
     pub(crate) fn watch(
         self: &Arc<Self>,
-        every: Duration,
+        fallback: Duration,
         changed: impl Fn(&State) + Send + 'static,
     ) {
         let weak: Weak<Self> = Arc::downgrade(self);
@@ -504,6 +524,8 @@ impl Setup {
                 tracing::dispatcher::with_default(&dispatch, || {
                     let mut last = String::new();
                     loop {
+                        // Taken before the state is read, so a move while it is read is read again.
+                        let seen = generation();
                         let Some(setup) = weak.upgrade() else {
                             return;
                         };
@@ -515,7 +537,7 @@ impl Setup {
                             }
                             last = state.revision;
                         }
-                        thread::sleep(every);
+                        wait_for_move(seen, fallback);
                     }
                 });
             });
@@ -523,6 +545,39 @@ impl Setup {
             tracing::warn!("what setup needs cannot be watched: {error}");
         }
     }
+}
+
+/// What the host's parts tell the setup: how many times something it reads moved.
+static MOVES: Mutex<u64> = Mutex::new(0);
+static MOVED: Condvar = Condvar::new();
+
+/// Says that something the setup reads moved: it is read again at once. Cheap, and safe to say when nothing changed.
+pub(crate) fn changed() {
+    *MOVES.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+    MOVED.notify_all();
+}
+
+/// How many times [`changed`] was said.
+pub(crate) fn generation() -> u64 {
+    *MOVES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Waits until [`generation`] is not `seen`, or `fallback` has passed; a burst of words is read once.
+fn wait_for_move(seen: u64, fallback: Duration) {
+    let mut moves = MOVES.lock().unwrap_or_else(PoisonError::into_inner);
+    let until = std::time::Instant::now() + fallback;
+    while *moves == seen {
+        let Some(left) = until.checked_duration_since(std::time::Instant::now()) else {
+            return;
+        };
+        moves = MOVED
+            .wait_timeout(moves, left)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+    drop(moves);
+    // The parts of one change (a secret put, a daemon then starting) say it a moment apart.
+    thread::sleep(Duration::from_millis(25));
 }
 
 fn json_object_schema(schema: &coqui_acp_api::guatiao::Value) -> bool {

@@ -130,8 +130,10 @@ final class SetupState {
   String? whyStopped(String what) => blocked.where((each) => each.what == what).firstOrNull?.why;
 }
 
-/// The setup the host reports: read when the app starts and again while it runs, since a secret put by hand, an account signed in or a
-/// daemon that died moves it. A secret given here goes to the host and is never kept: [submit] hands it over and forgets it.
+/// The setup the host reports: read when the app starts, on each `setup/changed` the host pushes (a secret put or forgotten, an
+/// account signed in, canoa.cfg written, a daemon that stopped) and when the link is made anew. Where the host pushes nothing to this
+/// app (a key without the grant to be told) it is read on a slow timer instead. A secret given here goes to the host and is never
+/// kept: [submit] hands it over and forgets it.
 class SetupController extends ChangeNotifier {
   SetupController(this._call);
 
@@ -146,6 +148,7 @@ class SetupController extends ChangeNotifier {
   bool busy = false;
   Timer? _timer;
   bool _disposed = false;
+  bool _pushed = false;
 
   /// Reads the host's state; a host that has no such method (an older one) has nothing to set up.
   Future<void> refresh() async {
@@ -169,12 +172,26 @@ class SetupController extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  /// Reads the state again every [every] until this controller is disposed.
-  void watch([Duration every = const Duration(seconds: 5)]) {
+  /// Reads the state now, and then every [fallback] until the host is known to push (see [pushing]) or the controller is
+  /// disposed or stopped.
+  void watch([Duration fallback = const Duration(minutes: 1)]) {
     _timer?.cancel();
+    _timer = null;
     unawaited(refresh());
-    _timer = Timer.periodic(every, (_) => unawaited(refresh()));
+    if (!_pushed) _timer = Timer.periodic(fallback, (_) => unawaited(refresh()));
   }
+
+  /// The host pushes `setup/changed` to this app, and has just attached or attached again: nothing is read on a timer from now on,
+  /// and the state is read now, which is what a link made anew needs.
+  void pushing() {
+    _pushed = true;
+    _timer?.cancel();
+    _timer = null;
+    unawaited(refresh());
+  }
+
+  /// The host said something moved: reads the state.
+  void heard() => unawaited(refresh());
 
   /// Stops reading the state on a timer; [refresh] still reads it once when asked.
   void stop() {

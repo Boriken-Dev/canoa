@@ -661,6 +661,7 @@ impl Vault {
         .map_err(|error| error.message().to_owned())?;
         // What the cache held of that name is not what the provider holds now.
         lock(&self.cache).remove(name);
+        crate::setup::changed();
         Ok(())
     }
 
@@ -679,6 +680,7 @@ impl Vault {
         })
         .map_err(|error| error.message().to_owned())?;
         lock(&self.cache).remove(name);
+        crate::setup::changed();
         Ok(())
     }
 
@@ -837,6 +839,7 @@ impl Vault {
             })
             .map_err(|error| error.message().to_owned())?;
             lock(&self.cache).remove(name);
+            crate::setup::changed();
             return Ok(());
         }
         if !info.1 {
@@ -873,6 +876,7 @@ impl Vault {
                 .forget(Named::new(name), self.spawner(), &crate::reach::host())
                 .map_err(|error| error.message().to_owned())?;
             forgot = true;
+            crate::setup::changed();
         }
         Ok(forgot)
     }

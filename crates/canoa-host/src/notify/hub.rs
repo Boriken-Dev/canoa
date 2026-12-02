@@ -130,6 +130,14 @@ impl Hub {
         self.links.remove(link);
     }
 
+    /// Puts `line` (a notification of the control channel) on every window's link, whatever the notifiers say: the windows' own
+    /// business, not the person's to be told.
+    pub(crate) fn push_to_windows(&self, line: &[u8]) {
+        for window in self.links.all() {
+            window.push(line.to_vec());
+        }
+    }
+
     /// Whether any window is open on the host.
     pub(crate) fn has_window(&self) -> bool {
         !self.links.all().is_empty()

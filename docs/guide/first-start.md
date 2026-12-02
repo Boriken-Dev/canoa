@@ -55,7 +55,7 @@ stopped daemon:proxy/proxy: it needs The upstream proxy's password
 `{{ program }} setup proxy.upstream_password` asks for the value (a password is typed with no echo, or read as one line of standard
 input, never from the command line); `{{ program }} setup proxy.area --input value=north` gives a value that is not secret;
 `{{ program }} setup --skip proxy.area` sets a need aside. `{{ program }} setup --format json` prints the whole state. A host that is running
-reads it again within a few seconds and starts what was waiting.
+reads it again as soon as it is told (a secret put, an account signed in) and starts what was waiting.
 
 A host with no screen (`{{ program }} serve`, a portal's host) logs each need once and, while one is unmet, prints `{"setup": {"phase": ..., "unmet": [...]}}`
 before it says it is ready; whatever waits stays stopped, and everything else serves as usual. The web app of a host answers the

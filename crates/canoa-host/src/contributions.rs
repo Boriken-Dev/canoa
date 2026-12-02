@@ -926,6 +926,8 @@ pub(crate) fn ensure(config: &Config) -> Arc<Collected> {
         collected: Arc::clone(&collected),
         host_env: Arc::new(config.env.clone()),
     });
+    // What the extensions need follows what they contribute.
+    crate::setup::changed();
     collected
 }
 

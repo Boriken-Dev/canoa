@@ -46,7 +46,7 @@ impl LinkState {
             .collect()
     }
 
-    fn push(&self, line: Vec<u8>) {
+    pub(crate) fn push(&self, line: Vec<u8>) {
         let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
         if queue.len() >= QUEUED {
             queue.pop_front();

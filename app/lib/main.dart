@@ -1238,6 +1238,8 @@ class _CanoaAppState extends State<CanoaApp> {
     final notices = _notices = HostNotices(
       control: control,
       notifier: notifier,
+      onSetupChanged: _services.setupHeld?.heard,
+      onAttached: _services.setupHeld?.pushing,
       language: () => AppText.resolveLanguage(config.language.isEmpty ? null : config.language, null),
       localSession: (remote) {
         final held = store.sessions.where((session) => session.remoteSessionId == remote).firstOrNull;

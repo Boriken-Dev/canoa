@@ -47,6 +47,8 @@ final class _Link implements HostLink {
   @override
   Future<void> close() async => inbox.close();
 
+  void push(String method, Map<String, Object?> params) => inbox.add(jsonEncode({'jsonrpc': '2.0', 'method': method, 'params': params}));
+
   void notice(Map<String, Object?> params) => inbox.add(jsonEncode({'jsonrpc': '2.0', 'method': 'notify/notice', 'params': params}));
 
   List<Object?> told(String method) => [for (final call in calls) if (call.method == method) call.params];
@@ -55,6 +57,30 @@ final class _Link implements HostLink {
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 30));
 
 void main() {
+  test('what the host pushes about its setup, and each time the link is made, reach the app without a notice shown', () async {
+    final link = _Link();
+    final notifier = _Notifier();
+    var attached = 0, moved = 0;
+    final notices = HostNotices(
+      control: HostControl.dialing(() async => link),
+      notifier: notifier,
+      language: () => 'en',
+      localSession: (_) => null,
+      onAttached: () => attached++,
+      onSetupChanged: () => moved++,
+    );
+    notices.start();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(link.told('notify/subscribe'), isNotEmpty);
+    expect(attached, 1, reason: 'the link is made and subscribed');
+    link.push('setup/changed', {'phase': 'needed', 'revision': 'r1', 'unmet': 1});
+    await _settle();
+    expect(moved, 1);
+    expect(notifier.shown, isEmpty, reason: 'a window\'s own business is not a notice');
+    await notices.stop();
+    await link.close();
+  });
+
   group('the host\'s notices', () {
     late _Link link;
     late _Notifier notifier;

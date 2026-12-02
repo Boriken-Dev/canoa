@@ -479,12 +479,15 @@ impl Accounts {
         let mut bytes = serde_json::to_vec(record).map_err(|_| StoreError("a record".into()))?;
         let stored = self.store.put(id, &bytes);
         bytes.zeroize();
+        crate::setup::changed();
         stored
     }
 
     /// Forgets the stored credentials of `id`.
     pub(crate) fn forget_credentials(&self, id: &str) -> Result<(), StoreError> {
-        self.store.remove(id)
+        let forgot = self.store.remove(id);
+        crate::setup::changed();
+        forgot
     }
 
     /// Forgets the state directory of `id`, once the credentials are gone and nothing holds it.
