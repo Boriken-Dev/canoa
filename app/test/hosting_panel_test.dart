@@ -1,6 +1,7 @@
 // The hosting dialog against a host it cannot tell from the real one: a key is paired or removed only by the person's
 // click on a dialog that shows the whole id, an agent added by hand reaches canoa.cfg, and a PIN is shown until it is used.
 import 'dart:async';
+import 'dart:io' show Directory;
 
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/host_supervisor.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/fake_host.dart';
 import 'fixtures/providers_fixture.dart';
+import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
 const _waiting = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
 const _paired = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
@@ -20,31 +22,37 @@ const _paired = 'sha256:22222222222222222222222222222222222222222222222222222222
 /// A method as the dialog shows it beside a host id.
 final _methodShown = RegExp(r'^ \(\w+\)$');
 
+/// The panel as it is, or in a scrolling page for a screen shorter than it.
+Widget _scrolling(bool scroll, Widget panel) => scroll ? SingleChildScrollView(child: panel) : panel;
+
 final class _Harness {
   final tool = FakeTool();
   late final supervisor = HostSupervisor(tool);
   final saved = <CanoaConfig>[];
   String? refuseWith;
 
+  /// Whether the host says the paired key is one of the person's own devices.
+  bool pairedIsOwn = false;
+
   _Harness() {
     tool.answer = (args) => switch (args.first) {
-      'peers' => const HostOutput(
+      'peers' => HostOutput(
         0,
         '{"peer":"$_waiting","state":"waiting","source":"127.0.0.1:50000"}\n'
-            '{"peer":"$_paired","state":"accepted","source":null}\n',
+            '{"peer":"$_paired","state":"accepted","source":null,"own":$pairedIsOwn}\n',
         '',
       ),
       _ => const HostOutput(0, '', ''),
     };
   }
 
-  Future<void> show(WidgetTester tester, {CanoaConfig config = const CanoaConfig(), FindProgram? findProgram, VoidCallback? onStore, Size size = const Size(900, 1400)}) async {
+  Future<void> show(WidgetTester tester, {CanoaConfig config = const CanoaConfig(), FindProgram? findProgram, VoidCallback? onStore, Size size = const Size(900, 1400), bool scroll = false}) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: HostingPanel(
+          body: _scrolling(scroll, HostingPanel(
             supervisor: supervisor,
             config: config,
             onSave: (changed) async {
@@ -55,7 +63,7 @@ final class _Harness {
             freePort: () async => 7811,
             findProgram: findProgram,
             onStore: onStore,
-          ),
+          )),
         ),
       ),
     );
@@ -66,6 +74,8 @@ final class _Harness {
 }
 
 void main() {
+  setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/hosting_panel_test.dart')));
+
   testWidgets('every agent the host providers describe is listed, hosted or not, with its program found or not, and hosted in one action', (tester) async {
     listBundledProviders();
     final host = _Harness();
@@ -411,5 +421,38 @@ void main() {
     await tester.pump();
     expect(find.text('sha256:host'), findsOneWidget);
     expect(find.text(' (webcrypto)'), findsOneWidget);
+  });
+
+  group('goldens', () {
+    testWidgets('the paired keys, one of them the person\'s own device, at desktop width', (tester) async {
+      final host = _Harness()..pairedIsOwn = true;
+      await host.show(tester, size: const Size(900, 2200));
+      expect(find.text('Paired: your own device'), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/hosting_own_desktop.png'));
+    });
+
+    testWidgets('the paired keys, one of them the person\'s own device, at phone width', (tester) async {
+      final host = _Harness()..pairedIsOwn = true;
+      await host.show(tester, size: const Size(390, 2600));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/hosting_own_phone.png'));
+    });
+
+    testWidgets('the Pair dialog with its own-device box ticked, at desktop width', (tester) async {
+      final host = _Harness();
+      await host.show(tester, size: const Size(900, 900), scroll: true);
+      await tester.ensureVisible(find.text('Pair…'));
+      await tester.tap(find.text('Pair…'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/hosting_pair_own_desktop.png'));
+    });
+
+    testWidgets('the Pair dialog with its own-device box ticked, at phone width', (tester) async {
+      final host = _Harness();
+      await host.show(tester, size: const Size(390, 844), scroll: true);
+      await tester.ensureVisible(find.text('Pair…'));
+      await tester.tap(find.text('Pair…'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/hosting_pair_own_phone.png'));
+    });
   });
 }

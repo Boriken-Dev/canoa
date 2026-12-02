@@ -186,6 +186,7 @@ class _HostingPanelState extends State<HostingPanel> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, set) => AlertDialog(
+          scrollable: true,
           title: const Text('Pair this key?'),
           content: SizedBox(
             width: 460,
