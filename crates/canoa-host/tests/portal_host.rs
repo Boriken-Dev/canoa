@@ -802,3 +802,67 @@ fn the_entry_point_makes_the_persons_files_and_runs_the_host_as_them() {
     let (ready, status, said) = ready_or_ended(bad);
     assert!(!ready && status == Some(2), "{status:?} {said}");
 }
+
+/// One request of the control channel as `key`: the answer, or `{"error": ...}`.
+fn control_call(
+    host: &Host,
+    dir: &std::path::Path,
+    key: &cabuya::auth::Identity,
+    method: &str,
+) -> Value {
+    let control = format!("unix:{}", dir.join("control.sock").display());
+    with_pipe_link(&control, key, host.peer, |rpc| {
+        match rpc.request(method, json!({})) {
+            Ok(result) => json!({"result": result}),
+            Err(error) => json!({"error": error}),
+        }
+    })
+    .expect("the key reaches the control channel")
+}
+
+#[test]
+fn a_key_the_portal_introduces_is_the_persons_own_device_on_that_persons_host_only() {
+    let (alice, alice_dir) = portal_host(my_uid());
+    let (bob, bob_dir) = portal_host(my_uid());
+    let listen = alice.url("fixture").to_owned();
+    let key = support::key();
+    let id = key.peer_id().to_string();
+    let _ = with_pipe_link(&listen, &key, alice.peer, |rpc| rpc.initialize());
+    let accepted = ask(&alice_dir, &json!({"op": "accept", "peer": id})).expect("answered");
+    assert_eq!(accepted["ok"], true, "{accepted}");
+
+    // The person signed in to the portal, so the page's key is served what the app is, the methods only the person may call too.
+    for method in ["history/stores", "telemetry/status", "host/own"] {
+        let served = control_call(&alice, &alice_dir, &key, method);
+        assert_ne!(served["error"]["code"], -32001, "{method}: {served}");
+    }
+    assert!(
+        std::fs::read_to_string(alice.home().join("own_keys.json"))
+            .expect("the mark is a record in the home")
+            .contains(&id)
+    );
+
+    // Another person's host has not accepted that key, which is the only way to be served there, and holds no mark of it.
+    let elsewhere = with_pipe_link(
+        &format!("unix:{}", bob_dir.join("control.sock").display()),
+        &key,
+        bob.peer,
+        |rpc| rpc.request("history/stores", json!({})),
+    );
+    assert!(!matches!(elsewhere, Ok(Ok(_))), "{elsewhere:?}");
+    assert!(!bob.home().join("own_keys.json").exists());
+    // Even where the key waits, introducing it to one host marks nothing on the other.
+    assert!(
+        !std::fs::read_to_string(bob.home().join("own_keys.json"))
+            .is_ok_and(|text| text.contains(&id))
+    );
+
+    // Removing the key removes the mark.
+    let revoked = ask(&alice_dir, &json!({"op": "revoke", "peer": id})).expect("answered");
+    assert_eq!(revoked["ok"], true);
+    assert!(
+        !std::fs::read_to_string(alice.home().join("own_keys.json"))
+            .unwrap_or_default()
+            .contains(&id)
+    );
+}

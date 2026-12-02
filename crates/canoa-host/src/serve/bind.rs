@@ -1448,6 +1448,7 @@ impl Serving {
             crate::portal_link::introduce(
                 sockets,
                 Arc::clone(&serving.shared.store),
+                serving.shared.own_keys.clone(),
                 index,
                 Arc::clone(&serving.shared.activity),
                 Arc::clone(&serving.shared.stopped),

@@ -415,6 +415,7 @@ pub(crate) fn index_of(peer: &str, method: &str, entries: &[crate::serve::Listen
 pub(crate) fn introduce(
     sockets: &PortalSockets,
     store: Arc<TrustStore>,
+    own: Option<crate::own::OwnKeys>,
     index: String,
     ledger: Arc<crate::activity::ActivityLedger>,
     stopped: Arc<AtomicBool>,
@@ -428,13 +429,14 @@ pub(crate) fn introduce(
         error,
     })?;
     let uid = sockets.uid;
+    mark_accepted(&store, own.as_ref());
     thread::Builder::new()
         .name("canoa-introduction".to_owned())
         .spawn(move || {
             while !stopped.load(Ordering::SeqCst) {
                 match listener.accept_timeout(Some(REST)) {
                     Ok(stream) if from_user(&stream, uid) => {
-                        answer(&stream, &store, &index, &ledger);
+                        answer(&stream, &store, own.as_ref(), &index, &ledger);
                     }
                     Ok(_) => tracing::warn!(
                         "a connection to the introduction socket from another user was refused"
@@ -452,6 +454,23 @@ pub(crate) fn introduce(
             what: error.to_string(),
         })?;
     Ok(())
+}
+
+/// Marks the keys this host already accepts as the person's own: each was admitted through the portal after the person's
+/// sign-in, before the portal marked the keys it admits.
+fn mark_accepted(store: &TrustStore, own: Option<&crate::own::OwnKeys>) {
+    let Some(own) = own else { return };
+    let marked = own.list();
+    for id in store.accepted().unwrap_or_default() {
+        let id = id.to_string();
+        if !marked.contains(&id)
+            && let Err(error) = own.set(&id, true)
+        {
+            tracing::warn!(
+                "a key this host accepts could not be marked as the person's own: {error}"
+            );
+        }
+    }
 }
 
 /// How many connections may be proving that they hold the link's key at once: a caller that cannot prove it holds a thread for at
@@ -684,6 +703,7 @@ fn copy(from: &crate::pipe::Wire, to: &crate::pipe::Wire) {
 fn answer(
     stream: &Stream,
     store: &TrustStore,
+    own: Option<&crate::own::OwnKeys>,
     index: &str,
     ledger: &crate::activity::ActivityLedger,
 ) {
@@ -699,7 +719,7 @@ fn answer(
             _ => break,
         }
     }
-    let reply = respond(&request, store, index, ledger);
+    let reply = respond(&request, store, own, index, ledger);
     let _ = stream.write_all(reply.as_bytes());
     let _ = stream.write_all(b"\n");
 }
@@ -708,6 +728,7 @@ fn answer(
 pub(crate) fn respond(
     request: &[u8],
     store: &TrustStore,
+    own: Option<&crate::own::OwnKeys>,
     index: &str,
     ledger: &crate::activity::ActivityLedger,
 ) -> String {
@@ -725,11 +746,25 @@ pub(crate) fn respond(
     match (op, peer) {
         (Some("index"), _) => index.to_owned(),
         (Some("accept"), Some(peer)) => match peers::accept(store, peer) {
-            Ok(id) => serde_json::json!({"ok": true, "peer": id.to_string()}).to_string(),
+            Ok(id) => {
+                // The portal asks only for a browser whose person signed in to it, and this host is that person's alone.
+                if let Some(own) = own
+                    && let Err(error) = own.set(&id.to_string(), true)
+                {
+                    let _ = peers::revoke(store, peer);
+                    return serde_json::json!({"error": format!("the key could not be marked as the person's own: {error}")}).to_string();
+                }
+                serde_json::json!({"ok": true, "peer": id.to_string()}).to_string()
+            }
             Err(error) => serde_json::json!({"error": error.to_string()}).to_string(),
         },
         (Some("revoke"), Some(peer)) => match peers::revoke(store, peer) {
-            Ok(found) => serde_json::json!({"ok": found}).to_string(),
+            Ok(found) => {
+                if let Some(own) = own {
+                    let _ = own.set(peer.trim(), false);
+                }
+                serde_json::json!({"ok": found}).to_string()
+            }
             Err(error) => serde_json::json!({"error": error.to_string()}).to_string(),
         },
         _ => serde_json::json!({"error": "not an operation"}).to_string(),
@@ -751,7 +786,7 @@ mod tests {
         ledger: &crate::activity::ActivityLedger,
         request: &str,
     ) -> serde_json::Value {
-        let line = super::respond(request.as_bytes(), store, "{}", ledger);
+        let line = super::respond(request.as_bytes(), store, None, "{}", ledger);
         serde_json::from_str(&line).expect("a line of JSON")
     }
 
@@ -1164,5 +1199,83 @@ listen = \"127.0.0.1:0\"
             )
             .is_ok()
         );
+    }
+}
+
+#[cfg(test)]
+mod own_tests {
+    use coqui_peer_webcrypto::{KeyMaterial, TrustStore};
+
+    use crate::own::OwnKeys;
+
+    fn key(tag: u8) -> KeyMaterial {
+        KeyMaterial::new("noise", "PUBLIC KEY", vec![tag; 32]).expect("a key")
+    }
+
+    fn ask(
+        store: &TrustStore,
+        own: Option<&OwnKeys>,
+        request: &serde_json::Value,
+    ) -> serde_json::Value {
+        let ledger = crate::activity::ActivityLedger::new();
+        let line = super::respond(request.to_string().as_bytes(), store, own, "{}", &ledger);
+        serde_json::from_str(&line).expect("a line of JSON")
+    }
+
+    #[test]
+    fn a_key_the_portal_accepts_is_marked_as_the_persons_own_and_the_mark_goes_with_the_key() {
+        let dir = std::env::temp_dir().join(format!("canoa-portal-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("trust")).expect("a folder");
+        let store = TrustStore::open(&dir.join("trust")).expect("a store");
+        let own = OwnKeys::at(&dir);
+        let (browser, other) = (key(1), key(2));
+        store.record_waiting(&browser, None);
+        store.record_waiting(&other, None);
+        let id = browser.id().to_string();
+
+        let accepted = ask(
+            &store,
+            Some(&own),
+            &serde_json::json!({"op": "accept", "peer": id}),
+        );
+        assert_eq!(accepted["ok"], true, "{accepted}");
+        assert!(own.contains(&id));
+        // A key that waits and was not introduced is not marked.
+        assert!(!own.contains(&other.id().to_string()));
+        // A refused acceptance marks nothing.
+        let again = ask(
+            &store,
+            Some(&own),
+            &serde_json::json!({"op": "accept", "peer": "sha256:00"}),
+        );
+        assert!(again.get("error").is_some(), "{again}");
+        assert_eq!(own.list().len(), 1);
+
+        let revoked = ask(
+            &store,
+            Some(&own),
+            &serde_json::json!({"op": "revoke", "peer": id}),
+        );
+        assert_eq!(revoked["ok"], true, "{revoked}");
+        assert!(own.list().is_empty());
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    fn the_keys_a_host_accepted_before_the_portal_marked_keys_are_marked_when_it_starts() {
+        let dir = std::env::temp_dir().join(format!("canoa-portal-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("trust")).expect("a folder");
+        let store = TrustStore::open(&dir.join("trust")).expect("a store");
+        let own = OwnKeys::at(&dir);
+        let (old, waiting) = (key(3), key(4));
+        store.accept_key(&old).expect("accepted");
+        store.record_waiting(&waiting, None);
+
+        super::mark_accepted(&store, Some(&own));
+        assert!(own.contains(&old.id().to_string()));
+        assert!(!own.contains(&waiting.id().to_string()));
+        std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 }
