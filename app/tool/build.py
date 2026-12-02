@@ -16,6 +16,7 @@ import sys
 import brand as brand_file
 import envfile
 import shared_build
+import web_files
 
 # Not resolve(): a drive made with `subst` (how a long checkout path stays under MSBuild's limit) must stay as typed.
 APP = Path(os.path.abspath(__file__)).parents[1]
@@ -265,8 +266,9 @@ def build_wasm(offline: Offline | None) -> None:
         subprocess.run([sys.executable, str(APP / "tool" / script), *where], check=True)
 
 
-def finish_web(dist: Path) -> None:
-    """What a web build gets after Flutter: no service worker, and the fallback fonts the engine asks for.
+def finish_web(dist: Path, serve: bool = True) -> None:
+    """What a web build gets after Flutter: no service worker, the fallback fonts the engine asks for and, for a build a host
+    serves over a network, files named for their contents (`web_files.version_files`) and a gzip form of each large one.
 
     The fonts come from the deps checkout's mirror (`python tools/build.py deps refresh` fills it); this never fetches. A
     missing or changed font stops the build, since a page without them cannot draw a symbol, an emoji or CJK.
@@ -277,6 +279,11 @@ def finish_web(dist: Path) -> None:
         raise RuntimeError("the fallback fonts come from the deps checkout: set CANOA_DEPS, or fetch the deps branch")
     shared_build.fonts_check(Path(flutter_program()).resolve().parents[1])
     print(shared_build.fonts_install(dist, deps))
+    if not serve:
+        return
+    print("named for their contents: " + ", ".join(f"{old} -> {new}" for old, new in web_files.version_files(dist).items()))
+    count, raw, coded = web_files.precompress(dist)
+    print(f"compressed {count} files, {raw // 1024} KB -> {coded // 1024} KB gzip")
 
 
 def no_pub(offline: Offline | None) -> list[str]:
@@ -548,7 +555,7 @@ def main() -> None:
             build_wasm(offline)
             prepare_packages(offline)
             subprocess.run(flutter_args(opts.kind, opts.wasm, offline), check=True, cwd=APP)
-            finish_web(APP / "build" / "web")
+            finish_web(APP / "build" / "web", serve=opts.kind != "chromium")
     except (RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(f"build.py: {error}")
     if opts.kind == "chromium":

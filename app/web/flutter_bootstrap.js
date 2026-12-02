@@ -4,7 +4,7 @@
 // No service worker: the host revalidates every file by its ETag, and a worker would only be one more thing to wait
 // for. Glyphs the bundled Roboto lacks are looked for beside the page, never at Google's font host: the host's
 // Content-Security-Policy allows the site's own origin alone, and the build puts the fonts there.
-const config = { fontFallbackBaseUrl: "assets/fonts/fallback/" };
+const config = { fontFallbackBaseUrl: "assets/fonts/fallback/", canvasKitBaseUrl: "canvaskit" };
 
 // Whether this page starts the engine in multi-view mode, so that a browser window the app opens is another view of the one
 // running app (lib/popout/platform_web.dart). Not where the page is a window of its own (`popout`), the chat alone in a frame or

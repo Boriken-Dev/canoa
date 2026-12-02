@@ -439,6 +439,12 @@ class FinishWebTests(unittest.TestCase):
                 build.finish_web(Path(tmp))
         install.assert_not_called()
 
+    def test_a_served_build_is_named_for_its_contents_and_compressed_and_an_extension_is_not(self):
+        for serve, calls in ((True, 1), (False, 0)):
+            with tempfile.TemporaryDirectory() as tmp, patch("build.shared_build.deps_checkout", return_value=Path("/deps")),                     patch("build.flutter_program", return_value=str(Path("/sdk/bin/flutter"))),                     patch("build.shared_build.fonts_check"), patch("build.shared_build.fonts_install", return_value="fonts"),                     patch("build.web_files.version_files", return_value={"main.dart.js": "main.dart.x.js"}) as version,                     patch("build.web_files.precompress", return_value=(2, 4096, 1024)) as compress:
+                build.finish_web(Path(tmp), serve=serve)
+            self.assertEqual((version.call_count, compress.call_count), (calls, calls))
+
     def test_without_a_deps_checkout_there_are_no_fonts_to_install(self):
         with tempfile.TemporaryDirectory() as tmp, patch("build.shared_build.deps_checkout", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "deps checkout"):
