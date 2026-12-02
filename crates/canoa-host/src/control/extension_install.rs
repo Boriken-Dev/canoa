@@ -28,6 +28,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::overlays::{OverlayLimits, Trust};
+use super::params::reply;
 use super::{Caller, Control, DENIED, Grant, REFUSED, bad};
 use crate::store::extension_catalog::{Digest, Entry, Runtime, Source, Unfit};
 use crate::store::index::{Answer, Row, parse_extension_sources};
@@ -197,11 +198,20 @@ impl Control {
         }
         let (mut sources, mut entries) = (Vec::new(), Vec::new());
         for mut answer in self.extension_answers(refresh) {
-            answer.source["entries"] = json!(answer.entries.len());
+            answer.source.counted(answer.entries.len());
             sources.push(answer.source);
-            entries.append(&mut answer.entries);
+            entries.extend(
+                answer
+                    .entries
+                    .into_iter()
+                    .map(|entry| super::index_rows::Entry::Catalog(Box::new(entry))),
+            );
         }
-        Ok(json!({"schema": 1, "sources": sources, "entries": entries}))
+        Ok(reply(&super::index_rows::IndexReply {
+            schema: 1,
+            sources,
+            entries,
+        }))
     }
 
     /// The extension `name` of the catalog labelled `catalog`, as the host's index holds it, read again with every rule of
@@ -213,9 +223,7 @@ impl Control {
             .into_iter()
             .flat_map(|answer| answer.entries)
             .find(|entry| {
-                text(entry, "kind") == Some("extension")
-                    && text(entry, "catalog") == Some(catalog)
-                    && text(entry, "name") == Some(name)
+                entry.kind == "extension" && entry.catalog == catalog && entry.name == name
             })
             .ok_or_else(|| {
                 (
@@ -223,10 +231,12 @@ impl Control {
                     format!("no extensions catalog of this host lists {name} in {catalog}: refresh the Store"),
                 )
             })?;
-        if let Some(problem) = text(&found, "problem") {
-            return Err((REFUSED, problem.to_owned()));
+        if let Some(problem) = &found.problem {
+            return Err((REFUSED, problem.clone()));
         }
-        let entry = Entry::from_index(name, &found).map_err(|why| {
+        // The entry as the index writes it, read again by the rules of the format.
+        let written = serde_json::to_value(&found).unwrap_or(Value::Null);
+        let entry = Entry::from_index(name, &written).map_err(|why| {
             (
                 REFUSED,
                 format!("the entry is not one this host reads ({})", why.as_str()),

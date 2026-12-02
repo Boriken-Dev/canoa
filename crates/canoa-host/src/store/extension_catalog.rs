@@ -15,9 +15,10 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::content::tree::TreeSource;
+use crate::control::index_rows::{ExtensionFacts, NeedsRow, Origin};
 
 /// The largest catalog file read.
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -156,20 +157,6 @@ impl Needs {
             }
             _ => Ok(()),
         }
-    }
-
-    fn json(&self) -> Value {
-        let mut out = Map::new();
-        if let Some(kind) = &self.kind {
-            out.insert("kind".into(), json!(kind));
-        }
-        if let Some(version) = &self.version {
-            out.insert("version".into(), json!(version));
-        }
-        if let Some(platforms) = &self.platforms {
-            out.insert("platforms".into(), json!(platforms));
-        }
-        Value::Object(out)
     }
 }
 
@@ -600,34 +587,60 @@ pub(crate) fn read(text: &str, base: &Base<'_>) -> Result<Catalog, String> {
 
 impl Entry {
     /// The source in parts, as the index gives every entry's `origin`.
-    pub(crate) fn origin_json(&self) -> Value {
+    pub(crate) fn origin(&self) -> Origin {
         match &self.source {
             Source::Git {
                 repo,
                 reference,
                 path,
-            } => json!({"kind": "git", "location": repo, "ref": reference, "path": path}),
-            Source::Url(url) => json!({"kind": "url", "location": url, "ref": null, "path": null}),
+            } => Origin {
+                kind: "git".to_owned(),
+                location: repo.clone(),
+                reference: reference.clone(),
+                path: path.clone(),
+                uri: None,
+            },
+            Source::Url(url) => Origin {
+                kind: "url".to_owned(),
+                location: url.clone(),
+                reference: None,
+                path: None,
+                uri: None,
+            },
         }
     }
 
     /// What the index gives beside the origin: the provider, the digest, the file to load or the language of the scripts, and what
     /// the entry needs.
-    pub(crate) fn extension_json(&self) -> Value {
-        let mut out = Map::new();
-        out.insert("provider".into(), json!(self.provider));
-        match &self.digest {
-            Digest::Tree(pin) => out.insert("pin".into(), json!(pin)),
-            Digest::File(sha256) => out.insert("sha256".into(), json!(sha256)),
+    pub(crate) fn facts(&self) -> ExtensionFacts {
+        let (pin, sha256) = match &self.digest {
+            Digest::Tree(pin) => (Some(pin.clone()), None),
+            Digest::File(sha256) => (None, Some(sha256.clone())),
         };
-        if let Some(load) = &self.load {
-            out.insert("load".into(), json!(load));
+        ExtensionFacts {
+            provider: self.provider.clone(),
+            pin,
+            sha256,
+            load: self.load.clone(),
+            runtime: self.runtime.map(|runtime| runtime.as_str().to_owned()),
+            needs: NeedsRow {
+                kind: self.needs.kind.clone(),
+                version: self.needs.version.clone(),
+                platforms: self.needs.platforms.clone(),
+            },
         }
-        if let Some(runtime) = self.runtime {
-            out.insert("runtime".into(), json!(runtime.as_str()));
-        }
-        out.insert("needs".into(), self.needs.json());
-        Value::Object(out)
+    }
+
+    /// [`Self::origin`] as the JSON the index answers with.
+    #[cfg(test)]
+    pub(crate) fn origin_json(&self) -> Value {
+        serde_json::to_value(self.origin()).unwrap_or(Value::Null)
+    }
+
+    /// [`Self::facts`] as the JSON the index answers with.
+    #[cfg(test)]
+    pub(crate) fn extension_json(&self) -> Value {
+        serde_json::to_value(self.facts()).unwrap_or(Value::Null)
     }
 
     /// The entry an index entry stands for, read again from the parts the index kept: what the host installs is checked once more

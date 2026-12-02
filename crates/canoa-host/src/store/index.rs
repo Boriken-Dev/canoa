@@ -22,6 +22,10 @@ use serde_json::{Value, json};
 
 use crate::content::tree::{TreeSource, aos_to_uri};
 use crate::control::Overlays;
+use crate::control::index_rows::{
+    Carries, CatalogEntry, CatalogSourceRow, ExtensionFacts, FailedSourceRow, Icon, Origin,
+    SourceRow,
+};
 use crate::profile::OverlaySource;
 
 /// How long an index answers without asking anyone, unless `[host.store] index_ttl` says otherwise.
@@ -181,7 +185,7 @@ struct Cached {
     attempted: u64,
     name: Option<String>,
     description: Option<String>,
-    entries: Arc<Vec<Value>>,
+    entries: Arc<Vec<CatalogEntry>>,
     /// Why the last refresh failed; the entries are then the last good ones.
     problem: Option<String>,
 }
@@ -200,8 +204,8 @@ struct Slot {
 /// What `store/index` answers for one source.
 #[derive(Debug)]
 pub(crate) struct Answer {
-    pub(crate) source: Value,
-    pub(crate) entries: Vec<Value>,
+    pub(crate) source: SourceRow,
+    pub(crate) entries: Vec<CatalogEntry>,
 }
 
 /// The catalogs' index and its cache.
@@ -286,12 +290,13 @@ impl StoreIndex {
             .map(|row| match row {
                 Ok(source) => self.view(overlays, source, refresh, gap),
                 Err((label, why)) => Answer {
-                    source: json!({
-                        "id": format!("catalog:{label}"),
-                        "kind": "catalog",
-                        "label": label,
-                        "stale": true,
-                        "problem": why,
+                    source: SourceRow::Failed(FailedSourceRow {
+                        id: format!("catalog:{label}"),
+                        kind: "catalog",
+                        label: label.clone(),
+                        stale: true,
+                        problem: why.clone(),
+                        entries: 0,
                     }),
                     entries: Vec::new(),
                 },
@@ -640,8 +645,10 @@ impl StoreIndex {
                     value
                         .get("entries")
                         .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default(),
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|each| serde_json::from_value(each.clone()).ok())
+                        .collect(),
                 ),
                 problem: None,
             });
@@ -800,20 +807,26 @@ impl StoreIndex {
                         })
                         .ok();
                         listed.push(Listed {
-                        kind: "overlay",
-                        name: entry_name,
-                        here: Some(folder.clone()),
-                        base: Some(folder.clone()),
-                        shown: uri.clone().unwrap_or_else(|| {
-                            format!("{}@{}#{folder}", source.repo, source.reference)
-                        }),
-                        origin: json!({"kind": "git", "location": source.repo, "ref": source.reference, "path": folder, "uri": uri}),
-                        pin: None,
-                        description: None,
-                        about: None,
-                        refusal: None,
-                        extension: None,
-                    });
+                            kind: "overlay",
+                            name: entry_name,
+                            here: Some(folder.clone()),
+                            base: Some(folder.clone()),
+                            shown: uri.clone().unwrap_or_else(|| {
+                                format!("{}@{}#{folder}", source.repo, source.reference)
+                            }),
+                            origin: Some(Origin {
+                                kind: "git".to_owned(),
+                                location: source.repo.clone(),
+                                reference: Some(source.reference.clone()),
+                                path: Some(folder.clone()),
+                                uri: uri.clone(),
+                            }),
+                            pin: None,
+                            description: None,
+                            about: None,
+                            refusal: None,
+                            extension: None,
+                        });
                     }
                 }
             }
@@ -838,45 +851,35 @@ impl StoreIndex {
             .source_dir(source)
             .map(|dir| dir.join(commit).join("icons"));
         for (index, item) in listed.iter().enumerate() {
-            let mut entry = json!({
-                "id": format!("{}:{}:{}", source.label, item.kind, item.name),
-                "kind": item.kind,
-                "catalog": source.label,
-                "name": item.name,
-                "summary": item.summary(),
-                "source": item.shown,
-                "origin": item.origin,
-                "version": Value::Null,
-                "tags": item.about_list("tags"),
-                "requirements": [],
-                "pin": item.pin,
-                "contents": Value::Null,
-                "icon": Value::Null,
-            });
-            for field in ["homepage", "repository", "license"] {
-                if let Some(text) = item.about_text(field) {
-                    entry[field] = Value::String(text);
-                }
-            }
-            if let Some(authors) = item
-                .about_list("authors")
-                .as_array()
-                .filter(|list| !list.is_empty())
-            {
-                entry["authors"] = Value::Array(authors.clone());
-            }
-            if let Some(extension) = &item.extension {
-                entry["extension"] = extension.clone();
-            }
-            if let Some(why) = &item.refusal {
-                entry["problem"] =
-                    Value::String(format!("The catalog's entry was refused ({why})"));
-            }
+            let mut entry = CatalogEntry {
+                id: format!("{}:{}:{}", source.label, item.kind, item.name),
+                kind: item.kind.to_owned(),
+                catalog: source.label.clone(),
+                name: item.name.clone(),
+                summary: item.summary(),
+                source: item.shown.clone(),
+                origin: item.origin.clone(),
+                version: None,
+                tags: item.about_list("tags"),
+                requirements: Vec::new(),
+                pin: item.pin.clone(),
+                contents: None,
+                icon: None,
+                homepage: item.about_text("homepage"),
+                repository: item.about_text("repository"),
+                license: item.about_text("license"),
+                authors: item.about_list("authors"),
+                extension: item.extension.clone(),
+                problem: item
+                    .refusal
+                    .as_ref()
+                    .map(|why| format!("The catalog's entry was refused ({why})")),
+            };
             if let Some(Ok(read)) = manifests.get(&index) {
-                entry["contents"] = contents_of(&read.manifest);
-                entry["requirements"] = list_of(read.manifest.get("requires"));
+                entry.contents = Some(contents_of(&read.manifest));
+                entry.requirements = list_of(read.manifest.get("requires"));
             } else if let Some(Err(why)) = manifests.get(&index) {
-                entry["problem"] = Value::String(why.clone());
+                entry.problem = Some(why.clone());
             }
             if let Some(Ok((path, bytes))) = icons.get(&index)
                 && let Some(icon_dir) = &icon_dir
@@ -888,12 +891,13 @@ impl StoreIndex {
                     && fs::write(icon_dir.join(&file), bytes).is_ok()
                 {
                     icon_budget = icon_budget.saturating_sub(bytes.len() as u64);
-                    entry["icon"] = json!({
-                        "file": file,
-                        "format": icon.format.as_str(),
-                        "width": icon.width,
-                        "height": icon.height,
-                        "bytes": bytes.len(),
+                    entry.icon = Some(Icon {
+                        file,
+                        format: icon.format.as_str().to_owned(),
+                        width: icon.width,
+                        height: icon.height,
+                        bytes: bytes.len(),
+                        data: None,
                     });
                 }
             }
@@ -1022,7 +1026,7 @@ type Reader<'a> = dyn Fn(&[String], u64, Option<&str>) -> Result<Files, String> 
 struct Built {
     name: Option<String>,
     description: Option<String>,
-    entries: Vec<Value>,
+    entries: Vec<CatalogEntry>,
 }
 
 /// An entry of a catalog on its way to the index.
@@ -1035,13 +1039,13 @@ struct Listed {
     base: Option<String>,
     shown: String,
     /// The source in parts, without user information or query, so a client need not guess what kind of source the text names.
-    origin: Value,
+    origin: Option<Origin>,
     pin: Option<String>,
     description: Option<String>,
     about: Option<serde_json::Map<String, Value>>,
     refusal: Option<String>,
     /// For an extension: what it offers, the digest it is pinned by and what it needs.
-    extension: Option<Value>,
+    extension: Option<ExtensionFacts>,
 }
 
 impl Listed {
@@ -1062,7 +1066,7 @@ impl Listed {
             here,
             base: None,
             shown: entry.source.shown(),
-            origin: origin_of(&entry.source),
+            origin: Some(origin_of(&entry.source)),
             pin: entry.pin.clone(),
             description: entry.description.clone(),
             about: entry.about.clone(),
@@ -1096,12 +1100,12 @@ impl Listed {
                 ),
                 super::extension_catalog::Source::Url(url) => url.clone(),
             },
-            origin: entry.origin_json(),
+            origin: Some(entry.origin()),
             pin: None,
             description: entry.description.clone(),
             about: (!entry.about.is_empty()).then(|| entry.about.clone()),
             refusal: None,
-            extension: Some(entry.extension_json()),
+            extension: Some(entry.facts()),
         }
     }
 
@@ -1116,7 +1120,7 @@ impl Listed {
             here: None,
             base: None,
             shown: String::new(),
-            origin: Value::Null,
+            origin: None,
             pin: None,
             description: None,
             about: None,
@@ -1125,22 +1129,21 @@ impl Listed {
         }
     }
 
-    fn summary(&self) -> Value {
+    fn summary(&self) -> Option<String> {
         self.about_text("summary")
             .or_else(|| self.description.clone())
-            .map_or(Value::Null, Value::String)
     }
 
     fn about_text(&self, field: &str) -> Option<String> {
         self.about.as_ref()?.get(field)?.as_str().map(str::to_owned)
     }
 
-    fn about_list(&self, field: &str) -> Value {
+    fn about_list(&self, field: &str) -> Vec<String> {
         list_of(self.about.as_ref().and_then(|about| about.get(field)))
     }
 }
 
-fn origin_of(source: &coqui_aos::Source) -> Value {
+fn origin_of(source: &coqui_aos::Source) -> Origin {
     let kind = match source.kind {
         coqui_aos::SourceKind::Git => "git",
         coqui_aos::SourceKind::Url => "url",
@@ -1148,25 +1151,24 @@ fn origin_of(source: &coqui_aos::Source) -> Value {
     };
     let mut bare = source.clone();
     bare.path = None;
-    json!({
-        "kind": kind,
-        "location": bare.shown_with(None),
-        "ref": source.reference,
-        "path": source.path,
-    })
+    Origin {
+        kind: kind.to_owned(),
+        location: bare.shown_with(None),
+        reference: source.reference.clone(),
+        path: source.path.clone(),
+        uri: None,
+    }
 }
 
-fn list_of(value: Option<&Value>) -> Value {
-    Value::Array(
-        value
-            .and_then(Value::as_array)
-            .map(|list| {
-                list.iter()
-                    .filter_map(|item| item.as_str().map(|text| Value::String(text.to_owned())))
-                    .collect()
-            })
-            .unwrap_or_default(),
-    )
+fn list_of(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn join_path(folder: &str, name: &str) -> String {
@@ -1178,8 +1180,8 @@ fn join_path(folder: &str, name: &str) -> String {
 }
 
 /// What an overlay's manifest says it carries: skills, hooks, environment scripts and MCP servers, by name.
-fn contents_of(manifest: &serde_json::Map<String, Value>) -> Value {
-    let names = |value: Option<&Value>, key: &str| -> Vec<Value> {
+fn contents_of(manifest: &serde_json::Map<String, Value>) -> Carries {
+    let names = |value: Option<&Value>, key: &str| -> Vec<String> {
         value
             .and_then(Value::as_array)
             .map(|list| {
@@ -1191,19 +1193,18 @@ fn contents_of(manifest: &serde_json::Map<String, Value>) -> Value {
                         }
                         _ => None,
                     })
-                    .map(Value::String)
                     .collect()
             })
             .unwrap_or_default()
     };
-    let hooks: Vec<Value> = manifest
+    let hooks: Vec<String> = manifest
         .get("hooks")
         .and_then(Value::as_object)
         .map(|hooks| {
             hooks
                 .iter()
                 .filter(|(_, hook)| **hook != Value::Bool(false))
-                .map(|(event, _)| Value::String(event.clone()))
+                .map(|(event, _)| event.clone())
                 .collect()
         })
         .unwrap_or_default();
@@ -1211,12 +1212,12 @@ fn contents_of(manifest: &serde_json::Map<String, Value>) -> Value {
         .get("mcp")
         .and_then(Value::as_object)
         .and_then(|mcp| mcp.get("servers"));
-    json!({
-        "skills": names(manifest.get("skills"), "name"),
-        "hooks": hooks,
-        "env_scripts": names(manifest.get("env_scripts"), "run"),
-        "mcp_servers": names(servers, "name"),
-    })
+    Carries {
+        skills: names(manifest.get("skills"), "name"),
+        hooks,
+        env_scripts: names(manifest.get("env_scripts"), "run"),
+        mcp_servers: names(servers, "name"),
+    }
 }
 
 /// `catalog/read` for these paths at `commit`: for each path its size and, when it is within `max`, its bytes; and, when `list`
@@ -1278,25 +1279,41 @@ fn folder_bytes(dir: &Path) -> u64 {
 }
 
 fn answer_of(source: &CatalogSource, cached: &Cached, stale: bool, refreshing: bool) -> Answer {
-    let mut shown = json!({
-        "id": format!("{}:{}", if source.extensions { "extensions" } else { "catalog" }, source.label),
-        "kind": if source.extensions { "extension_catalog" } else { "catalog" },
-        "type": if source.extensions { "extensions" } else { "overlays" },
-        "label": source.label,
-        "generator": source.generator,
-        "spec": source.spec,
-        "commit": cached.commit,
-        "checked": cached.checked,
-        "stale": stale,
-        "refreshing": refreshing,
-        "name": cached.name,
-        "description": cached.description,
-    });
-    if let Some(why) = &cached.problem {
-        shown["problem"] = Value::String(why.clone());
-    }
     Answer {
-        source: shown,
+        source: SourceRow::Catalog(Box::new(CatalogSourceRow {
+            id: format!(
+                "{}:{}",
+                if source.extensions {
+                    "extensions"
+                } else {
+                    "catalog"
+                },
+                source.label
+            ),
+            kind: if source.extensions {
+                "extension_catalog"
+            } else {
+                "catalog"
+            }
+            .to_owned(),
+            of_type: if source.extensions {
+                "extensions"
+            } else {
+                "overlays"
+            }
+            .to_owned(),
+            label: source.label.clone(),
+            generator: source.generator.clone(),
+            spec: source.spec.clone(),
+            commit: cached.commit.clone(),
+            checked: cached.checked,
+            stale,
+            refreshing,
+            name: cached.name.clone(),
+            description: cached.description.clone(),
+            problem: cached.problem.clone(),
+            entries: cached.entries.len(),
+        })),
         entries: cached.entries.as_ref().clone(),
     }
 }

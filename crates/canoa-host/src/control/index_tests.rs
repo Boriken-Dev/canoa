@@ -6,7 +6,26 @@ use std::time::{Duration, Instant};
 
 use super::overlays_tests::{ask, change, dir, key, repo};
 use super::*;
-use crate::store::index::{Answer, CatalogSource, StoreIndex, parse_sources};
+use crate::store::index::{CatalogSource, StoreIndex, parse_sources};
+
+/// What a source of the index answered, as the JSON the app reads: the tests look at it by member.
+struct Answer {
+    source: Value,
+    entries: Vec<Value>,
+}
+
+impl From<crate::store::index::Answer> for Answer {
+    fn from(answer: crate::store::index::Answer) -> Self {
+        Self {
+            source: serde_json::to_value(&answer.source).expect("a source"),
+            entries: answer
+                .entries
+                .iter()
+                .map(|entry| serde_json::to_value(entry).expect("an entry"))
+                .collect(),
+        }
+    }
+}
 
 const CATALOG: &str = r#"name = "Team catalog"
 description = "What the team shares"
@@ -93,6 +112,7 @@ impl Rig {
         index
             .catalogs(&self.overlays, &self.rows(), refresh)
             .pop()
+            .map(Answer::from)
             .expect("one source")
     }
 }
@@ -130,6 +150,7 @@ fn a_refresh_a_caller_asks_again_within_its_gap_is_answered_from_the_cache() {
         index
             .catalogs_spaced(&rig.overlays, &rig.rows(), refresh, gap)
             .pop()
+            .map(Answer::from)
             .expect("one source")
     };
     spaced(true, gap);
@@ -299,14 +320,22 @@ fn a_refresh_asked_as_soon_as_another_ended_asks_the_source_again() {
     let rows = parse_sources(&json!({"again": {"generator": "everywhere"}}));
     for round in 0..400 {
         standin_down("again", false);
-        let worked = index.catalogs(&overlays, &rows, true).pop().expect("one");
+        let worked = index
+            .catalogs(&overlays, &rows, true)
+            .pop()
+            .map(Answer::from)
+            .expect("one");
         assert!(
             worked.source.get("problem").is_none(),
             "{round}: {}",
             worked.source
         );
         standin_down("again", true);
-        let failed = index.catalogs(&overlays, &rows, true).pop().expect("one");
+        let failed = index
+            .catalogs(&overlays, &rows, true)
+            .pop()
+            .map(Answer::from)
+            .expect("one");
         standin_down("again", false);
         assert!(
             failed.source["problem"]
@@ -358,6 +387,7 @@ fn an_index_is_kept_under_its_own_home_and_read_back_after_a_restart() {
     let answer = index
         .catalogs(&restarted, &rig.rows(), false)
         .pop()
+        .map(Answer::from)
         .expect("one");
     assert_eq!(restarted.git_runs(), 0);
     assert_eq!(names(&answer), names(&first));
@@ -393,6 +423,7 @@ fn a_directory_of_overlays_is_a_catalog_in_its_minimal_form() {
     let answer = index
         .catalogs(&rig.overlays, &rows, false)
         .pop()
+        .map(Answer::from)
         .expect("one");
     assert_eq!(names(&answer), ["alpha", "beta"], "{}", answer.source);
     assert_eq!(
@@ -645,4 +676,150 @@ fn the_renewal_asks_a_kept_source_again_with_no_request_and_a_failed_one_is_stal
     assert_eq!(after.source["stale"], true, "{}", after.source);
     assert!(after.source["problem"].as_str().is_some());
     assert_eq!(after.source["checked"], renewed.source["checked"]);
+}
+
+fn members(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+#[test]
+fn sources_and_entries_carry_the_members_the_app_reads() {
+    let rig = Rig::new();
+    let shelf = crate::store::shelf::Shelf::unchecked(rig.tmp.join("programs"));
+    let registry = crate::store::registry::built_in().expect("stores");
+    let stores = Stores::new(
+        Arc::new(crate::store::programs::Programs::new(shelf, registry)),
+        vec!["claude_store".to_owned()],
+    );
+    let control = configured(
+        &rig,
+        &format!(
+            "team = \"git+{}!/catalog.toml?ref=main\"",
+            url(&rig.upstream)
+        ),
+    )
+    .with_stores(stores);
+    let answer = ask(&control, &Caller::Owner, "store/index", json!({}));
+    let result = &answer["result"];
+    assert_eq!(
+        members(result),
+        ["entries", "schema", "sources"],
+        "{answer}"
+    );
+    assert_eq!(result["schema"], 1);
+    let sources = result["sources"].as_array().expect("sources");
+    let team = sources
+        .iter()
+        .find(|source| source["label"] == "team")
+        .expect("the team's source");
+    assert_eq!(
+        members(team),
+        [
+            "checked",
+            "commit",
+            "description",
+            "entries",
+            "generator",
+            "id",
+            "kind",
+            "label",
+            "name",
+            "refreshing",
+            "spec",
+            "stale",
+            "type"
+        ],
+        "{team}"
+    );
+    let programs = sources
+        .iter()
+        .find(|source| source["id"] == "programs")
+        .expect("the programs");
+    assert_eq!(
+        members(programs),
+        ["entries", "id", "kind", "refreshing", "stale"]
+    );
+    let entries = result["entries"].as_array().expect("entries");
+    let alpha = entries
+        .iter()
+        .find(|entry| entry["name"] == "alpha")
+        .expect("alpha");
+    assert_eq!(
+        members(alpha),
+        [
+            "catalog",
+            "contents",
+            "icon",
+            "id",
+            "kind",
+            "name",
+            "origin",
+            "pin",
+            "requirements",
+            "source",
+            "summary",
+            "tags",
+            "version"
+        ],
+        "{alpha}"
+    );
+    assert_eq!(
+        members(&alpha["origin"]),
+        ["kind", "location", "path", "ref"]
+    );
+    assert_eq!(
+        members(&alpha["contents"]),
+        ["env_scripts", "hooks", "mcp_servers", "skills"]
+    );
+    let program = entries
+        .iter()
+        .find(|entry| entry["kind"] == "program")
+        .expect("a program");
+    assert_eq!(
+        members(program),
+        [
+            "catalog",
+            "channels",
+            "contents",
+            "homepage",
+            "icon",
+            "id",
+            "kind",
+            "name",
+            "pin",
+            "program",
+            "provider",
+            "requirements",
+            "source",
+            "summary",
+            "tags",
+            "version"
+        ],
+        "{program}"
+    );
+    assert_eq!(members(&program["requirements"]), ["platforms", "serves"]);
+}
+
+#[test]
+fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let rig = Rig::new();
+    let control = configured(&rig, "");
+    for member in ["refresh", "icons"] {
+        let refused = ask(
+            &control,
+            &Caller::Owner,
+            "store/index",
+            json!({ member: "yes" }),
+        );
+        assert_eq!(refused["error"]["code"], -32602, "{refused}");
+        let why = refused["error"]["message"].as_str().expect("a reason");
+        assert!(why.contains(member) && why.contains("store/index"), "{why}");
+    }
 }

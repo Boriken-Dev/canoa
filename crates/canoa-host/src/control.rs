@@ -1319,6 +1319,7 @@ mod import;
 #[cfg(test)]
 mod import_tests;
 mod index;
+pub(crate) mod index_rows;
 mod kb_offers;
 #[cfg(test)]
 mod kb_offers_tests;

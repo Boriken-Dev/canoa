@@ -2,7 +2,13 @@
 
 use serde_json::{Value, json};
 
-use super::{Caller, Control, DENIED, Grant, bad};
+use super::index_rows::{
+    Entry, IndexParams, IndexReply, ProgramEntry, ProgramNeeds, ProgramsSourceRow, SourceRow,
+};
+use super::params::{read, reply};
+use super::store_rows::{StoreList, StoreRow};
+use super::typed_wire::Typed;
+use super::{Caller, Control, DENIED, Grant};
 use crate::store::index::catalog_rows;
 
 type Outcome = Result<Value, (i32, String)>;
@@ -32,13 +38,9 @@ impl Control {
                 "this key has neither the overlay.read nor the store.programs grant".to_owned(),
             ));
         }
-        let flag = |key: &str| match params.get(key) {
-            None | Some(Value::Null) => Ok(false),
-            Some(Value::Bool(value)) => Ok(*value),
-            Some(_) => Err(bad(&format!("{key} is true or false"))),
-        };
-        let refresh = flag("refresh")?;
-        let icons = flag("icons")?;
+        let asked: IndexParams = read("store/index", params)?;
+        let refresh = asked.refresh == Some(true);
+        let icons = asked.icons == Some(true);
         if refresh && catalogs && !caller.may(Grant::OverlayWrite) {
             return Err((
                 DENIED,
@@ -60,86 +62,92 @@ impl Control {
                 let mut shown = answer.source;
                 let mut kept = answer.entries;
                 if icons && let Ok(source) = row {
-                    let commit = shown.get("commit").and_then(Value::as_str).unwrap_or("");
+                    let commit = shown.commit().to_owned();
                     for entry in &mut kept {
-                        let Some(file) = entry
-                            .pointer("/icon/file")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                        else {
+                        let Some(icon) = entry.icon.as_mut() else {
                             continue;
                         };
-                        if let Some(bytes) = self.index.icon_bytes(source, commit, &file) {
-                            entry["icon"]["data"] =
-                                Value::String(data_encoding::BASE64.encode(&bytes));
+                        if let Some(bytes) = self.index.icon_bytes(source, &commit, &icon.file) {
+                            icon.data = Some(data_encoding::BASE64.encode(&bytes));
                         }
                     }
                 }
-                shown["entries"] = json!(kept.len());
+                shown.counted(kept.len());
                 sources.push(shown);
-                entries.append(&mut kept);
+                entries.extend(
+                    kept.into_iter()
+                        .map(|entry| Entry::Catalog(Box::new(entry))),
+                );
             }
         }
         if programs {
-            match self
+            let listed = self
                 .stores()
                 .and_then(|stores| stores.read("store/list", &json!({}), None))
-            {
+                .and_then(|listed| {
+                    serde_json::from_value::<StoreList>(listed)
+                        .map_err(|error| (super::REFUSED, error.to_string()))
+                });
+            match listed {
                 Ok(listed) => {
-                    let found = listed.get("stores").and_then(Value::as_array);
-                    let mut count = 0;
-                    for info in found.into_iter().flatten() {
-                        entries.push(program_entry(info));
-                        count += 1;
-                    }
-                    sources.push(json!({
-                        "id": "programs",
-                        "kind": "programs",
-                        "stale": false,
-                        "refreshing": false,
-                        "entries": count,
+                    let count = listed.stores.len();
+                    entries.extend(
+                        listed
+                            .stores
+                            .iter()
+                            .map(|info| Entry::Program(Box::new(program_entry(info)))),
+                    );
+                    sources.push(SourceRow::Programs(ProgramsSourceRow {
+                        id: "programs",
+                        kind: "programs",
+                        stale: false,
+                        refreshing: false,
+                        problem: None,
+                        entries: count,
                     }));
                 }
-                Err((_, why)) => sources.push(json!({
-                    "id": "programs",
-                    "kind": "programs",
-                    "stale": true,
-                    "refreshing": false,
-                    "problem": why,
-                    "entries": 0,
+                Err((_, why)) => sources.push(SourceRow::Programs(ProgramsSourceRow {
+                    id: "programs",
+                    kind: "programs",
+                    stale: true,
+                    refreshing: false,
+                    problem: Some(why),
+                    entries: 0,
                 })),
             }
         }
-        Ok(json!({"schema": 1, "sources": sources, "entries": entries}))
+        Ok(reply(&IndexReply {
+            schema: 1,
+            sources,
+            entries,
+        }))
     }
 }
 
 /// An agent program store as one entry: what the host knows of it with no network.
-fn program_entry(info: &Value) -> Value {
-    let text = |key: &str| info.get(key).and_then(Value::as_str);
-    let program = text("program").unwrap_or_default();
-    let provider = text("provider").unwrap_or_default();
-    json!({
-        "id": format!("programs:program:{provider}:{program}"),
-        "kind": "program",
-        "catalog": "programs",
-        "name": text("title").unwrap_or(program),
-        "summary": text("publisher").map(|publisher| format!("Published by {publisher}")),
-        "source": provider,
-        "version": Value::Null,
-        "tags": [],
-        "requirements": {
-            "platforms": info.get("platforms").cloned().unwrap_or(json!([])),
-            "serves": info.get("serves").cloned().unwrap_or(json!([])),
+fn program_entry(row: &StoreRow) -> ProgramEntry {
+    let info = &row.info.0;
+    ProgramEntry {
+        id: format!("programs:program:{}:{}", row.provider, info.program),
+        kind: "program",
+        catalog: "programs",
+        name: info.title.clone(),
+        summary: Some(format!("Published by {}", info.publisher)),
+        source: row.provider.clone(),
+        version: None,
+        tags: Vec::new(),
+        requirements: ProgramNeeds {
+            platforms: info.platforms.iter().cloned().map(Typed).collect(),
+            serves: info.serves.iter().cloned().map(Typed).collect(),
         },
-        "pin": Value::Null,
-        "contents": Value::Null,
-        "icon": Value::Null,
-        "homepage": info.get("homepage").cloned().unwrap_or(Value::Null),
-        "program": program,
-        "provider": provider,
-        "channels": info.get("channels").cloned().unwrap_or(json!([])),
-    })
+        pin: None,
+        contents: None,
+        icon: None,
+        homepage: info.homepage.clone(),
+        program: info.program.clone(),
+        provider: row.provider.clone(),
+        channels: info.channels.clone(),
+    }
 }
 
 /// How old a source's last attempt must be before a tool's `refresh` fetches it again.
