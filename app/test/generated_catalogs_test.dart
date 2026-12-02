@@ -25,11 +25,11 @@ const anthropics = 'https://github.com/anthropics/skills.git';
 
 const generated = '''$withCatalog
 [store.skills.catalogs.made]
-provider = "command"
+generator = "command"
 command = ["make-skills"]
 
 [store.mcps.catalogs.made]
-provider = "command"
+generator = "command"
 command = ["make-servers"]
 
 [store.mcps.catalogs.team]
@@ -64,7 +64,6 @@ void main() {
       return {
         'type': 'skills',
         'label': label,
-        'provider': 'read',
         'commit': commit,
         'skills': [
           {'name': 'pdf', 'description': 'Reads PDFs.', 'source': 'anthropics/skills', 'path': 'skills/pdf'},
