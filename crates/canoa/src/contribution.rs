@@ -350,7 +350,7 @@ pub fn fill_port(value: &mut Json, port: u16) {
 
 /// A process an extension has the host keep for as long as the host runs: a provider of the `host_daemon` kind of its library says
 /// how to run it ([`crate::host_daemon`]).
-#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct DaemonDecl {
@@ -490,6 +490,10 @@ pub struct Contribution {
     /// The processes it has the host keep running.
     #[map(default)]
     pub daemons: Vec<DaemonDecl>,
+    /// What must be in place for the extension as a whole (a daemon lists its own on its declaration). The host asks again
+    /// whenever the extension's `[ext.ID]` or the host's state changes, so the answer follows the settings in the request.
+    #[map(default)]
+    pub needs: Vec<crate::setup::Need>,
 }
 
 impl Contribution {
@@ -504,6 +508,7 @@ impl Contribution {
             shared: empty,
             services: Vec::new(),
             daemons: Vec::new(),
+            needs: Vec::new(),
         }
     }
 }

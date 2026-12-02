@@ -1,15 +1,18 @@
-//! What must be in place before something starts: a setting of canoa.cfg, or a secret in the host's store.
+//! What must be in place before something starts: a setting of canoa.cfg, a secret in the host's store, a secret store to unlock,
+//! an account to sign in.
 //!
 //! A [`Need`] is data. The host asks whether it is met (a check never starts a program or reaches the network) and keeps what
 //! depends on it stopped, with the need as the reason, until it is. A daemon an extension declares lists its needs
-//! ([`crate::contribution::DaemonDecl::needs`]).
+//! ([`crate::contribution::DaemonDecl::needs`]) and an extension its own ([`crate::contribution::Contribution::needs`]); the host
+//! gathers them, with its own, into one setup state a person answers on a screen, with `canoa setup` or on the portal's page.
+//! A need's `schema` and `form` are what that screen draws, so nothing is drawn by hand for an extension.
 //!
 //! The models are plain data, the same in every language.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
+use coqui_acp_api::guatiao::{FromValue, Schema, ToValue, Value};
 
 /// The longest need id.
 pub const MAX_ID: usize = 64;
@@ -23,10 +26,14 @@ pub enum NeedKind {
     Setting,
     /// A secret of the host's store, by its id.
     Secret,
+    /// A secret store that is locked, by its name in `[secrets]`: it is opened with its password.
+    Unlock,
+    /// An account that is signed out, by its id: the person signs in with the account's own flow.
+    SignIn,
 }
 
 /// Something that must be in place.
-#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct Need {
@@ -38,8 +45,20 @@ pub struct Need {
     pub detail: Option<String>,
     /// What it asks for.
     pub kind: NeedKind,
-    /// The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`]).
+    /// The key of canoa.cfg ([`NeedKind::Setting`]), the id of the secret ([`NeedKind::Secret`]), the name of the locked store
+    /// ([`NeedKind::Unlock`]) or the id of the account ([`NeedKind::SignIn`]).
     pub target: String,
+    /// What stays stopped while it is unmet, as a person is told it (`daemon:proxy`, `service:mail`). A daemon's own needs name it
+    /// without this.
+    #[map(default)]
+    pub blocks: Vec<String>,
+    /// Whether what it blocks cannot run without it. A need that is not required may be skipped, and what it blocks stays stopped.
+    #[map(default)]
+    pub required: bool,
+    /// The value it asks for ([`NeedKind::Setting`], [`NeedKind::Secret`]), as a guatiao schema; none is a line of text.
+    pub schema: Option<Value>,
+    /// How the schema is shown, a guatiao-intake form document.
+    pub form: Option<Value>,
 }
 
 impl Need {
@@ -56,6 +75,10 @@ impl Need {
             detail: None,
             kind: NeedKind::Secret,
             target: secret.into(),
+            blocks: Vec::new(),
+            required: false,
+            schema: None,
+            form: None,
         }
     }
 
@@ -72,7 +95,59 @@ impl Need {
             detail: None,
             kind: NeedKind::Setting,
             target: path.into(),
+            blocks: Vec::new(),
+            required: false,
+            schema: None,
+            form: None,
         }
+    }
+
+    /// A need to unlock the secret store `store`, which holds a password.
+    #[must_use]
+    pub fn unlock(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        store: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: NeedKind::Unlock,
+            ..Self::secret(id, title, store)
+        }
+    }
+
+    /// A need to sign in the account `account`.
+    #[must_use]
+    pub fn sign_in(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        account: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: NeedKind::SignIn,
+            ..Self::secret(id, title, account)
+        }
+    }
+
+    /// This need, with `what` kept stopped while it is unmet.
+    #[must_use]
+    pub fn blocking(mut self, what: impl Into<String>) -> Self {
+        self.blocks.push(what.into());
+        self
+    }
+
+    /// This need, which what it blocks cannot run without.
+    #[must_use]
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+
+    /// This need, asking for a value of `schema` shown by `form`.
+    #[must_use]
+    pub fn asking(mut self, schema: Value, form: Option<Value>) -> Self {
+        self.schema = Some(schema);
+        self.form = form;
+        self
     }
 
     /// This need, with `detail` said of it.
@@ -137,6 +212,16 @@ mod tests {
         }
         assert!(Need::secret("a", " ", "x").problem().is_some());
         assert!(Need::setting("a", "T", "").problem().is_some());
+    }
+
+    #[test]
+    fn a_need_names_what_it_asks_for_and_whether_it_is_required() {
+        let unlock = Need::unlock("s", "The vault", "work").required();
+        assert_eq!((unlock.kind, unlock.target.as_str()), (NeedKind::Unlock, "work"));
+        assert!(unlock.required);
+        let sign_in = Need::sign_in("a", "Sign in", "me");
+        assert_eq!(sign_in.kind, NeedKind::SignIn);
+        assert!(!sign_in.required);
     }
 
     #[test]

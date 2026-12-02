@@ -166,11 +166,15 @@
     "type": "string",
     "enum": [
       "setting",
-      "secret"
+      "secret",
+      "unlock",
+      "sign_in"
     ],
     "x-enum-labels": {
       "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
-      "secret": "A secret of the host's store, by its id."
+      "secret": "A secret of the host's store, by its id.",
+      "unlock": "A secret store that is locked, by its name in `[secrets]`: it is opened with its password.",
+      "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow."
     },
     "properties": {}
   },
@@ -197,17 +201,40 @@
         "type": "string",
         "enum": [
           "setting",
-          "secret"
+          "secret",
+          "unlock",
+          "sign_in"
         ],
         "x-enum-labels": {
           "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
-          "secret": "A secret of the host's store, by its id."
+          "secret": "A secret of the host's store, by its id.",
+          "unlock": "A secret store that is locked, by its name in `[secrets]`: it is opened with its password.",
+          "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow."
         },
         "description": "What it asks for."
       },
       "target": {
         "type": "string",
-        "description": "The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`])."
+        "description": "The key of canoa.cfg ([`NeedKind::Setting`]), the id of the secret ([`NeedKind::Secret`]), the name of the locked store ([`NeedKind::Unlock`]) or the id of the account ([`NeedKind::SignIn`])."
+      },
+      "blocks": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What stays stopped while it is unmet, as a person is told it (`daemon:proxy`, `service:mail`). A daemon's own needs name it without this.",
+        "default": []
+      },
+      "required": {
+        "type": "boolean",
+        "description": "Whether what it blocks cannot run without it. A need that is not required may be skipped, and what it blocks stays stopped.",
+        "default": false
+      },
+      "schema": {
+        "description": "The value it asks for ([`NeedKind::Setting`], [`NeedKind::Secret`]), as a guatiao schema; none is a line of text."
+      },
+      "form": {
+        "description": "How the schema is shown, a guatiao-intake form document."
       }
     },
     "additionalProperties": false,
@@ -261,17 +288,40 @@
               "type": "string",
               "enum": [
                 "setting",
-                "secret"
+                "secret",
+                "unlock",
+                "sign_in"
               ],
               "x-enum-labels": {
                 "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
-                "secret": "A secret of the host's store, by its id."
+                "secret": "A secret of the host's store, by its id.",
+                "unlock": "A secret store that is locked, by its name in `[secrets]`: it is opened with its password.",
+                "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow."
               },
               "description": "What it asks for."
             },
             "target": {
               "type": "string",
-              "description": "The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`])."
+              "description": "The key of canoa.cfg ([`NeedKind::Setting`]), the id of the secret ([`NeedKind::Secret`]), the name of the locked store ([`NeedKind::Unlock`]) or the id of the account ([`NeedKind::SignIn`])."
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What stays stopped while it is unmet, as a person is told it (`daemon:proxy`, `service:mail`). A daemon's own needs name it without this.",
+              "default": []
+            },
+            "required": {
+              "type": "boolean",
+              "description": "Whether what it blocks cannot run without it. A need that is not required may be skipped, and what it blocks stays stopped.",
+              "default": false
+            },
+            "schema": {
+              "description": "The value it asks for ([`NeedKind::Setting`], [`NeedKind::Secret`]), as a guatiao schema; none is a line of text."
+            },
+            "form": {
+              "description": "How the schema is shown, a guatiao-intake form document."
             }
           },
           "additionalProperties": false,
@@ -463,17 +513,40 @@
                     "type": "string",
                     "enum": [
                       "setting",
-                      "secret"
+                      "secret",
+                      "unlock",
+                      "sign_in"
                     ],
                     "x-enum-labels": {
                       "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
-                      "secret": "A secret of the host's store, by its id."
+                      "secret": "A secret of the host's store, by its id.",
+                      "unlock": "A secret store that is locked, by its name in `[secrets]`: it is opened with its password.",
+                      "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow."
                     },
                     "description": "What it asks for."
                   },
                   "target": {
                     "type": "string",
-                    "description": "The key of canoa.cfg ([`NeedKind::Setting`]) or the id of the secret ([`NeedKind::Secret`])."
+                    "description": "The key of canoa.cfg ([`NeedKind::Setting`]), the id of the secret ([`NeedKind::Secret`]), the name of the locked store ([`NeedKind::Unlock`]) or the id of the account ([`NeedKind::SignIn`])."
+                  },
+                  "blocks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "What stays stopped while it is unmet, as a person is told it (`daemon:proxy`, `service:mail`). A daemon's own needs name it without this.",
+                    "default": []
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "Whether what it blocks cannot run without it. A need that is not required may be skipped, and what it blocks stays stopped.",
+                    "default": false
+                  },
+                  "schema": {
+                    "description": "The value it asks for ([`NeedKind::Setting`], [`NeedKind::Secret`]), as a guatiao schema; none is a line of text."
+                  },
+                  "form": {
+                    "description": "How the schema is shown, a guatiao-intake form document."
                   }
                 },
                 "additionalProperties": false,
@@ -500,6 +573,77 @@
           ]
         },
         "description": "The processes it has the host keep running.",
+        "default": []
+      },
+      "needs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Its id: 1 to 64 of `a-z`, `0-9`, `_`, `.` and `-`."
+            },
+            "title": {
+              "type": "string",
+              "description": "What a person is told it is."
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "More words on why it is needed."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "setting",
+                "secret",
+                "unlock",
+                "sign_in"
+              ],
+              "x-enum-labels": {
+                "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
+                "secret": "A secret of the host's store, by its id.",
+                "unlock": "A secret store that is locked, by its name in `[secrets]`: it is opened with its password.",
+                "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow."
+              },
+              "description": "What it asks for."
+            },
+            "target": {
+              "type": "string",
+              "description": "The key of canoa.cfg ([`NeedKind::Setting`]), the id of the secret ([`NeedKind::Secret`]), the name of the locked store ([`NeedKind::Unlock`]) or the id of the account ([`NeedKind::SignIn`])."
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What stays stopped while it is unmet, as a person is told it (`daemon:proxy`, `service:mail`). A daemon's own needs name it without this.",
+              "default": []
+            },
+            "required": {
+              "type": "boolean",
+              "description": "Whether what it blocks cannot run without it. A need that is not required may be skipped, and what it blocks stays stopped.",
+              "default": false
+            },
+            "schema": {
+              "description": "The value it asks for ([`NeedKind::Setting`], [`NeedKind::Secret`]), as a guatiao schema; none is a line of text."
+            },
+            "form": {
+              "description": "How the schema is shown, a guatiao-intake form document."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "title",
+            "kind",
+            "target"
+          ]
+        },
+        "description": "What must be in place for the extension as a whole (a daemon lists its own on its declaration). The host asks again whenever the extension's `[ext.ID]` or the host's state changes, so the answer follows the settings in the request.",
         "default": []
       }
     },
