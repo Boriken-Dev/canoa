@@ -28,7 +28,6 @@ use coqui_acp_harness::cli::{Cli, Next, address_in, plain};
 use coqui_acp_harness::process::Launch;
 use coqui_acp_harness::stdio::login::{self, Ctx};
 use coqui_acp_harness::stdio::{StdioAccountSettings, StdioAccounts};
-use serde_json::json;
 
 use crate::login::{AgySettings, lock, reader};
 
@@ -337,27 +336,11 @@ fn heard(
     if !asks_for_code(&shown) {
         return Ok(());
     }
-    let form = LoginForm::new(
-        "Sign in to Antigravity",
-        coqui_acp_harness::provider::schema(&json!({
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string",
-                    "title": "Authorization code",
-                    "description": shown.trim(),
-                    "writeOnly": true,
-                    "x-sensitive": true,
-                },
-            },
-            "required": ["code"],
-        })),
-    );
-    let answer = ctx.ask(form)?;
+    let answer = ctx.ask(code_form(shown.trim()))?;
     let code = answer
         .secrets
         .expose()
-        .get("code")
+        .get(CODE)
         .unwrap_or_default()
         .trim()
         .to_owned();
@@ -369,6 +352,14 @@ fn heard(
             )
         })
 }
+
+/// The form that asks for the authorization code the sign-in page shows, which `what` quotes: one secret, answered sealed.
+pub(crate) fn code_form(what: &str) -> LoginForm {
+    canoa::api_gateway::secret_form("Sign in to Antigravity", CODE, "Authorization code", what)
+}
+
+/// The field of [`code_form`], and the key the answer holds the code under.
+const CODE: &str = "code";
 
 /// Whether a line the sign-in printed asks for the authorization code its page shows.
 fn asks_for_code(line: &str) -> bool {
@@ -390,6 +381,23 @@ mod tests {
         assert_eq!(offer.logins[0].id, SIGN_IN);
         assert_eq!(offer.logins[0].title, "Sign in to Antigravity");
         assert_eq!(offer.logins[0].produces, HARNESS_LOGIN);
+    }
+
+    #[test]
+    fn the_code_form_asks_for_one_required_secret_named_code_and_quotes_what_the_page_says() {
+        use coqui_acp_api::guatiao::schema::SchemaRef;
+
+        let form = code_form("Enter the authorization code");
+        assert_eq!(form.title, "Sign in to Antigravity");
+        let schema = SchemaRef::new(&form.schema).expect("a schema");
+        let fields: Vec<_> = schema.fields().collect();
+        assert_eq!(fields.len(), 1);
+        let code = &fields[0];
+        assert_eq!(code.key(), "code");
+        assert_eq!(code.title(), "Authorization code");
+        assert_eq!(code.description(), "Enter the authorization code");
+        assert!(code.is_sensitive());
+        assert!(code.is_required());
     }
 
     /// A keeper that is never told anything.
