@@ -11,6 +11,13 @@
     <link rel="apple-touch-icon" href="icons/Icon-maskable-192.png">
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="splash.css">
+    <!-- What the engine asks for as soon as it starts, asked for now, while the script that starts it is still arriving: the list of
+         fonts and the three the first screen draws with. They are fetched the way the engine fetches them, with `fetch`, so each
+         is answered once. -->
+    <link rel="preload" href="assets/FontManifest.json" as="fetch" crossorigin>
+    <link rel="preload" href="assets/assets/fonts/Roboto-regular.ttf" as="fetch" crossorigin>
+    <link rel="preload" href="assets/assets/fonts/Roboto-medium.ttf" as="fetch" crossorigin>
+    <link rel="preload" href="assets/fonts/MaterialIcons-Regular.otf" as="fetch" crossorigin>
     <title>Canoa</title>
   </head>
   <body>

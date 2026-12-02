@@ -29,7 +29,7 @@ body {
   background: var(--splash-bg);
   color: var(--splash-fg);
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  transition: opacity 0.2s ease-out;
+  transition: opacity 0.15s ease-out;
 }
 
 #splash.done {
