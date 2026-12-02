@@ -35,8 +35,8 @@ use serde_json::{Map, Value};
 use super::files::Files;
 use super::params::{read, reply};
 use super::say_rows::{
-    AudioParams, Chunk, ConfigureParams, Removed, SayEntry, SayParams, SayType, Saved, Spoken, Stopped,
-    StopParams, VoicesAnswer, VoicesParams,
+    AudioParams, Chunk, ConfigureParams, Removed, Saved, SayEntry, SayParams, SayType, Spoken,
+    StopParams, Stopped, VoicesAnswer, VoicesParams,
 };
 use super::speech::{form_of, members_of, schema_of, secrets_of, valid_name};
 use super::speech_offers::Lend;

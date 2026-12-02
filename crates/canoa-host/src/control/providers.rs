@@ -18,8 +18,8 @@ use crate::kind::{account_instance, account_provider, instance};
 use crate::makers::{ACCOUNTS_SUFFIX, Makers, makers_in};
 
 use super::provider_rows::{
-    Accounts, GatewayRow, Launch, Listing, Login, ProviderRow, ReaderRow, Registered, RegisteredRow,
-    Titled,
+    Accounts, GatewayRow, Launch, Listing, Login, ProviderRow, ReaderRow, Registered,
+    RegisteredRow, Titled,
 };
 
 pub(crate) type LoadedRegistries = Arc<[(String, Arc<Registry>)]>;

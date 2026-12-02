@@ -943,7 +943,12 @@ fn a_stop_answers_an_empty_object_and_a_provider_entry_keeps_its_members() {
         json!({"utterance": result["utterance"]}),
     );
     assert_eq!(stopped["result"], json!({}), "{stopped}");
-    let listed = ask(&control, &voice, "speech/voices", json!({"provider": "says"}));
+    let listed = ask(
+        &control,
+        &voice,
+        "speech/voices",
+        json!({"provider": "says"}),
+    );
     let says = provider(&listed, "says");
     for member in [
         "name",

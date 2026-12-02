@@ -1,6 +1,6 @@
 //! The rows `store/catalog` answers: a catalog's items or releases, each file with how far its digest can be believed.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

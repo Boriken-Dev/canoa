@@ -19,8 +19,8 @@ use coqui_acp_history::{Document, Header, Line, Origin, Stop, StopReason};
 use serde_json::{Value, json};
 
 use super::stores_rows::{
-    Copied, CopyAnswer, Deleted, Limits, Offered, Place as PlaceRow, SessionRow, SessionsPage, SqlAnswer,
-    Stores, Tried,
+    Copied, CopyAnswer, Deleted, Limits, Offered, Place as PlaceRow, SessionRow, SessionsPage,
+    SqlAnswer, Stores, Tried,
 };
 use super::{Db, Store, choose, held_in};
 

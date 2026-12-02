@@ -213,24 +213,26 @@ fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
                 EMBED_SAMPLE.iter().map(|text| (*text).to_owned()).collect(),
             );
             request.dimensions = params.dimensions.and_then(|each| u32::try_from(each).ok());
-            Ok(reply(&match assist.embed(&network, choice, request, timeout) {
-                Ok(done) => {
-                    let length = done.value.vectors.first().map_or(0, Vec::len);
-                    Tried::Embedded {
-                        ok: length > 0 && done.value.vectors.len() == EMBED_SAMPLE.len(),
-                        backend: done.backend,
-                        model: model.to_owned(),
-                        vectors: done.value.vectors.len(),
-                        length,
-                        ms: took(),
+            Ok(reply(
+                &match assist.embed(&network, choice, request, timeout) {
+                    Ok(done) => {
+                        let length = done.value.vectors.first().map_or(0, Vec::len);
+                        Tried::Embedded {
+                            ok: length > 0 && done.value.vectors.len() == EMBED_SAMPLE.len(),
+                            backend: done.backend,
+                            model: model.to_owned(),
+                            vectors: done.value.vectors.len(),
+                            length,
+                            ms: took(),
+                        }
                     }
-                }
-                Err(why) => Tried::Failed {
-                    ok: false,
-                    why,
-                    ms: took(),
+                    Err(why) => Tried::Failed {
+                        ok: false,
+                        why,
+                        ms: took(),
+                    },
                 },
-            }))
+            ))
         }
         "ranker" => {
             let ranker = crate::kb_mcp::Ranker::new(
@@ -242,21 +244,23 @@ fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
                 600,
             );
             let passages: Vec<String> = RANK_SAMPLE.iter().map(|text| (*text).to_owned()).collect();
-            Ok(reply(&match ranker.order(&network, RANK_QUERY, &passages) {
-                Ok(order) => Tried::Ranked {
-                    ok: true,
-                    best_first: order.first() == Some(&1),
-                    order,
-                    native: assist.can(Operation::Rerank, choice),
-                    model: model.to_owned(),
-                    ms: took(),
+            Ok(reply(
+                &match ranker.order(&network, RANK_QUERY, &passages) {
+                    Ok(order) => Tried::Ranked {
+                        ok: true,
+                        best_first: order.first() == Some(&1),
+                        order,
+                        native: assist.can(Operation::Rerank, choice),
+                        model: model.to_owned(),
+                        ms: took(),
+                    },
+                    Err(why) => Tried::Failed {
+                        ok: false,
+                        why,
+                        ms: took(),
+                    },
                 },
-                Err(why) => Tried::Failed {
-                    ok: false,
-                    why,
-                    ms: took(),
-                },
-            }))
+            ))
         }
         _ => Err(bad("role is embedder or ranker")),
     }

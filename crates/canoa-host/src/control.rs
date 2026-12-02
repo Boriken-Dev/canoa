@@ -1271,7 +1271,6 @@ pub(crate) mod accounts;
 #[cfg(test)]
 mod advanced_tests;
 mod agent_entries;
-mod provider_rows;
 mod catalog_read;
 #[cfg(test)]
 mod catalog_read_tests;
@@ -1318,9 +1317,9 @@ mod import;
 mod import_tests;
 mod index;
 mod kb_offers;
-mod kb_rows;
 #[cfg(test)]
 mod kb_offers_tests;
+mod kb_rows;
 mod ledger;
 mod looks;
 #[cfg(test)]
@@ -1337,12 +1336,14 @@ pub(crate) mod panel_tabs;
 pub(super) mod params;
 mod pools;
 pub(crate) mod profile_items;
+mod provider_rows;
 pub(crate) mod providers;
 #[cfg(test)]
 mod providers_tests;
 mod roles;
 mod routes;
 mod say;
+mod say_rows;
 #[cfg(test)]
 mod say_tests;
 #[cfg(test)]
@@ -1357,11 +1358,10 @@ mod speech;
 pub(crate) mod speech_accounts;
 #[cfg(test)]
 mod speech_lend_tests;
-mod say_rows;
 mod speech_offers;
-mod speech_rows;
 #[cfg(test)]
 mod speech_origin_tests;
+mod speech_rows;
 #[cfg(test)]
 mod speech_script_tests;
 #[cfg(test)]
@@ -1405,9 +1405,9 @@ mod skill_search;
 #[cfg(test)]
 mod skills_tests;
 mod store_jobs;
-pub(super) mod store_rows;
 #[cfg(test)]
 mod store_jobs_tests;
+pub(super) mod store_rows;
 mod stores;
 #[cfg(test)]
 mod telemetry_tests;

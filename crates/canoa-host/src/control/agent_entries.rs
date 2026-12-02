@@ -3,10 +3,10 @@
 //! host reads, and a key the host learns shows up there without a change to the application.
 #![allow(clippy::std_instead_of_alloc, reason = "the host is std's")]
 
-use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
-use guatiao_intake::Form;
 use super::provider_rows::Described;
 use super::speech::{form_of, schema_of};
+use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
+use guatiao_intake::Form;
 
 /// An entry of `[host.agents]`: an agent this host serves to the clients that are paired to it. It names a program to run or a
 /// harness, not both; a program takes `args` and `usage`, and a harness takes the rest.

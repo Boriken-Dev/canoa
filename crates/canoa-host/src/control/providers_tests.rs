@@ -279,7 +279,11 @@ fn zed() -> Bundle {
 
 fn rows(bundles: &[Bundle]) -> Vec<Value> {
     let registry = bundled_registry(bundles).expect("the libraries are accepted");
-    values(rows_of(&[("bundled", &registry)], bundles, &Makers::default()))
+    values(rows_of(
+        &[("bundled", &registry)],
+        bundles,
+        &Makers::default(),
+    ))
 }
 
 fn values<T: serde::Serialize>(rows: Vec<T>) -> Vec<Value> {

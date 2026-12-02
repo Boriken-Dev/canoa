@@ -572,7 +572,12 @@ fn a_place_has_exactly_the_members_its_state_gives_it() {
     let (control, _store) = control(&tree);
     let answer = ask(&control, "history/stores", json!({}));
     let members = |place: &Value| -> Vec<String> {
-        let mut found: Vec<String> = place.as_object().expect("an object").keys().cloned().collect();
+        let mut found: Vec<String> = place
+            .as_object()
+            .expect("an object")
+            .keys()
+            .cloned()
+            .collect();
         found.sort_unstable();
         found
     };
@@ -609,7 +614,15 @@ fn a_place_has_exactly_the_members_its_state_gives_it() {
     top.sort_unstable();
     assert_eq!(
         top,
-        ["notice", "primary", "providers", "recording", "settings", "stores", "writable"]
+        [
+            "notice",
+            "primary",
+            "providers",
+            "recording",
+            "settings",
+            "stores",
+            "writable"
+        ]
     );
     let bad = ask(&control, "history/sessions", json!({"harness": 3}));
     assert_eq!(bad["error"]["code"], BAD_PARAMS, "{bad}");

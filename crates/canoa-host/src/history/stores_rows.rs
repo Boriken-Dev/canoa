@@ -1,6 +1,6 @@
 //! The rows `history/stores`, `history/sessions`, `history/test`, `history/copy` and `history/delete` answer.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

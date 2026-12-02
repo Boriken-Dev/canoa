@@ -29,9 +29,9 @@ use super::params::{read, reply};
 use super::speech_accounts::{OutputServices, Services};
 use super::speech_rows::{ModelChoice, Offer, Offers, ProviderTable, Saved};
 use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, text_param};
-use coqui_acp_api::guatiao::FromValue;
 use crate::accounts::matching::Catalogs;
 use crate::config::{Config, Layers};
+use coqui_acp_api::guatiao::FromValue;
 
 type Outcome = Result<Value, (i32, String)>;
 
@@ -181,7 +181,10 @@ impl<'a> Lend<'a> {
                 }
                 let offer = format!("{}:{name}", service.id);
                 let mut settings = Map::new();
-                settings.insert("credential".to_owned(), Value::from(service.credential.clone()));
+                settings.insert(
+                    "credential".to_owned(),
+                    Value::from(service.credential.clone()),
+                );
                 settings.insert(
                     "title".to_owned(),
                     Value::from(format!("{}, account {name}", service.title)),
@@ -672,12 +675,7 @@ fn enable(files: &Files, lend: &Lend<'_>, params: &EnableParams) -> Outcome {
 }
 
 /// The provider that runs the copy of the program of the Store type `service` the host has installed, as its library says.
-fn enable_program(
-    files: &Files,
-    stores: &Stores,
-    service: &str,
-    params: &EnableParams,
-) -> Outcome {
+fn enable_program(files: &Files, stores: &Stores, service: &str, params: &EnableParams) -> Outcome {
     let name = name_of(params, service)?;
     let asked = params.model.as_deref().filter(|model| !model.is_empty());
     let report = stores
