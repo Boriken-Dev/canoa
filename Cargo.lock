@@ -1743,7 +1743,6 @@ dependencies = [
  "guatiao",
  "guatiao-intake",
  "rusqlite",
- "serde_json",
 ]
 
 [[package]]

@@ -18,7 +18,6 @@ use canoa::history_store::{
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue};
 use guatiao_intake::Form;
-use serde_json::{Map, Value};
 
 pub use db::{Journal, Options, SqliteDb, Synchronous};
 pub use dialect::SqliteDialect;
@@ -60,7 +59,6 @@ pub enum SynchronousSetting {
 /// The settings of the `sqlite` store.
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, Default)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
-#[allow(dead_code, reason = "read via schema/form generation and JSON parsing")]
 struct SqliteSettings {
     #[schema(title = "File")]
     #[form(placeholder = "sessions.sqlite3")]
@@ -85,34 +83,9 @@ fn bad(why: impl Into<String>) -> ProviderError {
 ///
 /// The settings are not a JSON object of the keys the store takes.
 pub fn options(request: &OpenRequest) -> Result<Options, ProviderError> {
-    let text = if request.settings.trim().is_empty() {
-        "{}"
-    } else {
-        &request.settings
-    };
-    let map: Map<String, Value> =
-        serde_json::from_str(text).map_err(|_| bad("the settings are not a JSON object"))?;
-    if let Some(key) = map.keys().find(|key| {
-        ![
-            "path",
-            "busy_timeout_ms",
-            "journal",
-            "synchronous",
-            "read_only",
-        ]
-        .contains(&key.as_str())
-    }) {
-        return Err(bad(format!("the sqlite store has no setting {key}")));
-    }
-    let get_str = |key: &str| -> Result<Option<&str>, ProviderError> {
-        match map.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(text)) => Ok(Some(text)),
-            Some(_) => Err(bad(format!("{key} is text"))),
-        }
-    };
+    let given: SqliteSettings = canoa::settings::read(&request.settings).map_err(bad)?;
     let home = PathBuf::from(&request.home);
-    let path = match get_str("path")? {
+    let path = match given.path.as_deref() {
         Some(path) if !path.trim().is_empty() => {
             let path = PathBuf::from(path);
             if path.is_absolute() {
@@ -123,28 +96,17 @@ pub fn options(request: &OpenRequest) -> Result<Options, ProviderError> {
         }
         _ => home.join(FILE),
     };
-    let busy_timeout_ms = match map.get("busy_timeout_ms") {
-        None | Some(Value::Null) => 5000,
-        Some(value) => value
-            .as_u64()
-            .ok_or_else(|| bad("busy_timeout_ms is a whole number of milliseconds"))?,
+    let busy_timeout_ms = given.busy_timeout_ms.unwrap_or(5000);
+    let journal = match given.journal {
+        None | Some(JournalSetting::Wal) => Journal::Wal,
+        Some(JournalSetting::Delete) => Journal::Delete,
     };
-    let journal = match get_str("journal")? {
-        None | Some("wal") => Journal::Wal,
-        Some("delete") => Journal::Delete,
-        Some(_) => return Err(bad("journal is wal or delete")),
+    let synchronous = match given.synchronous {
+        None | Some(SynchronousSetting::Normal) => Synchronous::Normal,
+        Some(SynchronousSetting::Full) => Synchronous::Full,
+        Some(SynchronousSetting::Off) => Synchronous::Off,
     };
-    let synchronous = match get_str("synchronous")? {
-        None | Some("normal") => Synchronous::Normal,
-        Some("full") => Synchronous::Full,
-        Some("off") => Synchronous::Off,
-        Some(_) => return Err(bad("synchronous is off, normal or full")),
-    };
-    let read_only = match map.get("read_only") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(flag)) => *flag,
-        Some(_) => return Err(bad("read_only is true or false")),
-    };
+    let read_only = given.read_only.unwrap_or(false);
     Ok(Options {
         path,
         busy_timeout_ms,

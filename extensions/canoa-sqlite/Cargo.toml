@@ -19,7 +19,6 @@ coqui-acp-api.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
 rusqlite.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

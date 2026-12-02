@@ -256,6 +256,24 @@ fn unknown_settings_are_refused() {
 }
 
 #[test]
+fn a_setting_of_the_wrong_type_is_refused_naming_it() {
+    let folder = Folder::new("typed");
+    for (settings, word) in [
+        (r#"{"busy_timeout_ms": "5"}"#, "busy_timeout_ms"),
+        (r#"{"read_only": "yes"}"#, "read_only"),
+        (r#"{"journal": "x"}"#, "journal"),
+        (r#"{"path": 3}"#, "path"),
+    ] {
+        let why = options(&folder.request(settings)).unwrap_err().to_string();
+        assert!(why.contains(word), "{settings}: {why}");
+    }
+    assert!(
+        options(&folder.request("")).is_ok(),
+        "blank settings are none"
+    );
+}
+
+#[test]
 fn a_writer_waits_for_another_and_then_answers_busy_with_when_to_retry() {
     let folder = Folder::new("busy");
     let db = open(&folder, r#"{"busy_timeout_ms": 120, "journal": "delete"}"#).expect("opened");
