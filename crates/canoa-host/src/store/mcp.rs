@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 
 pub(crate) use self::approve::{Approval, Card};
 use self::approve::{Held, Questions};
-pub(crate) use self::change::{Action, Change, Prepared};
+pub(crate) use self::change::{Action, Change, Detail, Prepared};
 use crate::control::Grant;
 use crate::delegate::BridgeCommand;
 use crate::delegate::privilege::{Modes, modes_of};

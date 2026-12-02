@@ -16,7 +16,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::{Caller, Control, Grant};
 use crate::profile::OverlaySource;
-use crate::store::mcp::{Action, Change, Prepared};
+use crate::store::mcp::{Action, Change, Detail, Prepared};
 
 /// What names a session's plans on the host.
 const OWNER_PREFIX: &str = "canoa-store:";
@@ -150,14 +150,23 @@ impl Control {
         cancel: &Arc<AtomicBool>,
     ) -> Made<Value> {
         let caller = caller_of(session, grants);
-        let detail = &prepared.detail;
-        match detail.get("do").and_then(Value::as_str) {
-            Some("overlay-install") => self.overlay_apply(&caller, prepared),
-            Some("overlay-remove") => self.overlay_removed(&caller, prepared),
-            Some("loadout") => self.loadout_apply(&caller, prepared),
-            Some("program-install") => self.program_apply(&caller, prepared, cancel),
-            Some("program-remove" | "program-rollback") => self.program_switch(&caller, prepared),
-            _ => Err("the host holds nothing to apply for that".to_owned()),
+        match &prepared.detail {
+            Some(Detail::OverlayInstall {
+                name,
+                spec,
+                catalog,
+            }) => self.overlay_apply(&caller, prepared, (name, spec, catalog.as_deref())),
+            Some(Detail::OverlayRemove { name }) => self.overlay_removed(&caller, prepared, name),
+            Some(Detail::Loadout { name, list, on }) => {
+                self.loadout_apply(&caller, prepared, (name, list, *on))
+            }
+            Some(Detail::ProgramInstall { provider }) => {
+                self.program_apply(&caller, prepared, provider, cancel)
+            }
+            Some(Detail::ProgramRemove { provider } | Detail::ProgramRollback { provider }) => {
+                self.program_switch(&caller, prepared, provider)
+            }
+            None => Err("the host holds nothing to apply for that".to_owned()),
         }
     }
 
@@ -169,17 +178,13 @@ impl Control {
         prepared: &Prepared,
     ) {
         let caller = caller_of(session, grants);
-        match prepared.detail.get("do").and_then(Value::as_str) {
-            Some("overlay-install") => {
+        match &prepared.detail {
+            Some(Detail::OverlayInstall { name, .. }) => {
                 self.overlays.forget_plan(&caller, &prepared.token);
-                if let Some(name) = text(&prepared.detail, "name") {
-                    let _ = self.overlays.discard(&json!({"name": name}));
-                }
+                let _ = self.overlays.discard(&json!({"name": name}));
             }
-            Some("program-install") => {
-                if let (Ok(stores), Some(provider)) =
-                    (self.stores(), text(&prepared.detail, "provider"))
-                {
+            Some(Detail::ProgramInstall { provider }) => {
+                if let Ok(stores) = self.stores() {
                     stores.forget(caller.owner(), provider, &prepared.token);
                 }
             }
@@ -364,8 +369,11 @@ impl Control {
             ),
             protected: protected.clone(),
             nothing,
-            detail: json!({"do": "overlay-install", "name": name, "spec": spec,
-                "catalog": text(entry, "catalog"), "key": key}),
+            detail: Some(Detail::OverlayInstall {
+                name: name.to_owned(),
+                spec: spec.clone(),
+                catalog: text(entry, "catalog").map(str::to_owned),
+            }),
         };
         if key.is_some() && before.is_some_and(|before| same_digest(before, &digest)) {
             discard();
@@ -464,7 +472,12 @@ impl Control {
         lines
     }
 
-    fn overlay_apply(&self, caller: &Caller, prepared: &Prepared) -> Made<Value> {
+    fn overlay_apply(
+        &self,
+        caller: &Caller,
+        prepared: &Prepared,
+        (name, spec, catalog): (&str, &str, Option<&str>),
+    ) -> Made<Value> {
         need(
             caller,
             &[
@@ -473,9 +486,6 @@ impl Control {
                 Grant::ConfigWriteSessions,
             ],
         )?;
-        let detail = &prepared.detail;
-        let name = text(detail, "name").ok_or("the host holds no name for this change")?;
-        let spec = text(detail, "spec").ok_or("the host holds no source for this change")?;
         // What is applied is the plan the host kept, and it is the one the person was shown.
         let kept = self
             .overlays
@@ -496,7 +506,7 @@ impl Control {
             _ => return Err("the source is not a git source the host fetches".to_owned()),
         };
         // canoa.cfg may have changed while the person decided.
-        self.overlay_standing(name, &source, text(detail, "catalog"))
+        self.overlay_standing(name, &source, catalog)
             .inspect_err(|_| {
                 self.overlays.forget_plan(caller, &prepared.token);
             })?;
@@ -554,7 +564,7 @@ impl Control {
                 why(error)
             })?;
         let mut params = json!({"token": prepared.token});
-        if let Some(label) = text(detail, "catalog") {
+        if let Some(label) = catalog {
             params["catalog"] = json!(label);
         }
         let record = match self.overlays.apply(caller, &params) {
@@ -624,7 +634,7 @@ impl Control {
                 title: String::new(),
                 lines: Vec::new(),
                 nothing: Some(format!("{name} is not installed")),
-                detail: Value::Null,
+                detail: None,
                 protected: None,
             });
         };
@@ -671,11 +681,13 @@ impl Control {
             title: format!("Remove the overlay {name}"),
             lines,
             nothing: None,
-            detail: json!({"do": "overlay-remove", "name": name, "spec": spec, "key": key}),
+            detail: Some(Detail::OverlayRemove {
+                name: name.to_owned(),
+            }),
         })
     }
 
-    fn overlay_removed(&self, caller: &Caller, prepared: &Prepared) -> Made<Value> {
+    fn overlay_removed(&self, caller: &Caller, prepared: &Prepared, name: &str) -> Made<Value> {
         need(
             caller,
             &[
@@ -684,8 +696,6 @@ impl Control {
                 Grant::ConfigWriteSessions,
             ],
         )?;
-        let detail = &prepared.detail;
-        let name = text(detail, "name").ok_or("the host holds no name for this change")?;
         let answer = self
             .overlays
             .installed(&json!({"name": name}))
@@ -801,7 +811,7 @@ impl Control {
                     "{name} is already {} in the loadout",
                     if on { "on" } else { "off" }
                 )),
-                detail: Value::Null,
+                detail: None,
                 protected: None,
             });
         }
@@ -822,16 +832,21 @@ impl Control {
             ],
             nothing: None,
             protected: self.protected_place(false),
-            detail: json!({"do": "loadout", "kind": change.kind, "name": name, "on": on, "list": list}),
+            detail: Some(Detail::Loadout {
+                name: name.to_owned(),
+                list: list.to_owned(),
+                on,
+            }),
         })
     }
 
-    fn loadout_apply(&self, caller: &Caller, prepared: &Prepared) -> Made<Value> {
+    fn loadout_apply(
+        &self,
+        caller: &Caller,
+        prepared: &Prepared,
+        (name, list, on): (&str, &str, bool),
+    ) -> Made<Value> {
         need(caller, &[Grant::ConfigWrite, Grant::ConfigWriteSessions])?;
-        let detail = &prepared.detail;
-        let name = text(detail, "name").ok_or("the host holds no name for this change")?;
-        let list = text(detail, "list").ok_or("the host holds no list for this change")?;
-        let on = detail.get("on").and_then(Value::as_bool).unwrap_or(false);
         let mut starting = String::new();
         self.files
             .config_update("loadouts", true, |section| {
@@ -924,7 +939,9 @@ impl Control {
                     lines: program_lines(&title, &provider, &plan, managed.as_deref())?,
                     protected: None,
                     nothing: None,
-                    detail: json!({"do": "program-install", "provider": provider}),
+                    detail: Some(Detail::ProgramInstall {
+                        provider: provider.clone(),
+                    }),
                 };
                 if token.is_empty()
                     || plan
@@ -948,7 +965,7 @@ impl Control {
                         title: String::new(),
                         lines: Vec::new(),
                         nothing: Some(format!("the host keeps no copy of {title}")),
-                        detail: Value::Null,
+                        detail: None,
                         protected: None,
                     });
                 };
@@ -961,7 +978,7 @@ impl Control {
                         title: String::new(),
                         lines: Vec::new(),
                         nothing: Some(format!("{title} has no earlier copy to go back to")),
-                        detail: Value::Null,
+                        detail: None,
                         protected: None,
                     });
                 }
@@ -991,7 +1008,15 @@ impl Control {
                     lines,
                     protected: None,
                     nothing: None,
-                    detail: json!({"do": if remove { "program-remove" } else { "program-rollback" }, "provider": provider}),
+                    detail: Some(if remove {
+                        Detail::ProgramRemove {
+                            provider: provider.clone(),
+                        }
+                    } else {
+                        Detail::ProgramRollback {
+                            provider: provider.clone(),
+                        }
+                    }),
                 })
             }
             Action::Enable | Action::Disable => {
@@ -1004,11 +1029,10 @@ impl Control {
         &self,
         caller: &Caller,
         prepared: &Prepared,
+        provider: &str,
         cancel: &Arc<AtomicBool>,
     ) -> Made<Value> {
         need(caller, &[Grant::StorePrograms])?;
-        let provider =
-            text(&prepared.detail, "provider").ok_or("the host holds no store for this change")?;
         let stores = self.stores().map_err(why)?;
         let kept = stores
             .kept(caller.owner(), provider, &prepared.token)
@@ -1033,13 +1057,11 @@ impl Control {
             .map_err(why)
     }
 
-    fn program_switch(&self, caller: &Caller, prepared: &Prepared) -> Made<Value> {
+    fn program_switch(&self, caller: &Caller, prepared: &Prepared, provider: &str) -> Made<Value> {
         need(caller, &[Grant::StorePrograms])?;
-        let provider =
-            text(&prepared.detail, "provider").ok_or("the host holds no store for this change")?;
         let stores = self.stores().map_err(why)?;
         let now = stores.managed_version(provider).map_err(why)?;
-        let rolling = text(&prepared.detail, "do") == Some("program-rollback");
+        let rolling = matches!(prepared.detail, Some(Detail::ProgramRollback { .. }));
         let now = match (now, rolling) {
             (Some(version), true) => {
                 let previous = stores.previous_version(provider).map_err(why)?;
@@ -1053,7 +1075,7 @@ impl Control {
                 "the copy changed since the person was shown it: nothing was changed".to_owned(),
             );
         }
-        let method = if text(&prepared.detail, "do") == Some("program-remove") {
+        let method = if matches!(prepared.detail, Some(Detail::ProgramRemove { .. })) {
             "store/remove"
         } else {
             "store/rollback"

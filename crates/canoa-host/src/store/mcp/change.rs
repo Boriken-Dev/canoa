@@ -46,6 +46,33 @@ pub(crate) struct Change {
     pub(crate) entry: Option<Value>,
 }
 
+/// What the host keeps to apply a change it worked out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Detail {
+    /// An overlay fetched and checked, to be put in canoa.cfg under `spec`.
+    OverlayInstall {
+        name: String,
+        spec: String,
+        /// The catalog the entry came from.
+        catalog: Option<String>,
+    },
+    /// An installed overlay to take out.
+    OverlayRemove { name: String },
+    /// An item turned on or off in the loadout new sessions start with.
+    Loadout {
+        name: String,
+        /// The loadout's list the item is on.
+        list: String,
+        on: bool,
+    },
+    /// A program store's plan to apply.
+    ProgramInstall { provider: String },
+    /// A program store's copy to remove.
+    ProgramRemove { provider: String },
+    /// A program store's copy to go back from.
+    ProgramRollback { provider: String },
+}
+
 /// A change worked out and kept on the host, ready for the person's answer.
 #[derive(Clone, Debug)]
 pub(crate) struct Prepared {
@@ -58,8 +85,8 @@ pub(crate) struct Prepared {
     pub(crate) lines: Vec<String>,
     /// Set when there is nothing to do, and why; the person is not asked.
     pub(crate) nothing: Option<String>,
-    /// What the host needs to apply it, which the agent never sees or supplies.
-    pub(crate) detail: Value,
+    /// What the host needs to apply it, which the agent never sees or supplies; none when there is nothing to do.
+    pub(crate) detail: Option<Detail>,
     /// Set when it writes a place on the person's protected list: the person is asked even in a mode that asks for nothing.
     pub(crate) protected: Option<String>,
 }

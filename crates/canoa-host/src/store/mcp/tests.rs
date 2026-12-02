@@ -118,7 +118,7 @@ impl Backend for Fake {
             title: format!("{} the overlay {}\u{202E}", change.id, change.kind),
             lines,
             nothing: None,
-            detail: Value::Null,
+            detail: None,
             protected: lock(&self.protected).clone(),
         })
     }
@@ -1209,7 +1209,7 @@ fn a_card_that_does_not_fit_whole_is_not_shown_and_nothing_is_asked() {
         title: "t".to_owned(),
         lines: vec!["x".repeat(tools::MAX_TEXT + 1)],
         nothing: None,
-        detail: Value::Null,
+        detail: None,
         protected: None,
     };
     assert!(change::card_of(&prepared).is_err());
