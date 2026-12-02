@@ -20,9 +20,17 @@ use serde_json::{Value, json};
 
 use super::Stores;
 use crate::control::files::Files;
+use crate::store::catalog_rows::CatalogInfo;
 use crate::store::catalog_run::Reading;
 use crate::store::catalog_view::catalog_info;
 use crate::store::catalogs::{Entry, merge, table_of};
+
+/// Where a catalog's item came from, and the algorithm its files' digests are made with.
+#[derive(Clone, Debug)]
+pub(super) struct ItemMeta {
+    pub(super) catalog: CatalogInfo,
+    pub(super) verified: Option<String>,
+}
 
 /// What a type's catalogs add to its Models page.
 #[derive(Default)]
@@ -30,7 +38,7 @@ pub(super) struct FromCatalogs {
     /// The rows, one for each item of an enabled catalog.
     pub(super) rows: Vec<ModelRow>,
     /// For each row, the catalog it came from (`store/models` adds it to the row).
-    pub(super) meta: BTreeMap<String, Value>,
+    pub(super) meta: BTreeMap<String, ItemMeta>,
     /// For each row, how each of its files is checked when it is downloaded.
     pub(super) checks: BTreeMap<String, Vec<Check>>,
     /// For each row that cannot be installed, why.
@@ -342,8 +350,13 @@ impl Stores {
                 if !entry.endpoints.is_empty() {
                     made.endpoints.insert(id.clone(), entry.endpoints.clone());
                 }
-                made.meta
-                    .insert(id, json!({"catalog": info.clone(), "verified": verified}));
+                made.meta.insert(
+                    id,
+                    ItemMeta {
+                        catalog: info.clone(),
+                        verified,
+                    },
+                );
                 made.rows.push(row);
             }
         }

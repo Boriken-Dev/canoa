@@ -183,7 +183,7 @@ pub(super) struct ModelShown {
     pub row: Map<String, Value>,
     /// Where a catalog listed it from, for a row a catalog listed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub catalog: Option<Value>,
+    pub catalog: Option<crate::store::catalog_rows::CatalogInfo>,
     /// The algorithm its files' digests are made with (`SHA-256`, several joined by `, `); `null` when a file has none.
     pub verified: Option<String>,
     /// What canoa.cfg keeps for it.

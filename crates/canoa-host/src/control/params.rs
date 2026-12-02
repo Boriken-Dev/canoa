@@ -58,6 +58,6 @@ pub(super) fn read<P: coqui_acp_api::guatiao::FromValue>(
 }
 
 /// `answer`, a struct of a control method's reply, as the JSON the channel carries.
-pub(super) fn reply<R: serde::Serialize>(answer: &R) -> Value {
+pub(crate) fn reply<R: serde::Serialize>(answer: &R) -> Value {
     serde_json::to_value(answer).unwrap_or(Value::Null)
 }

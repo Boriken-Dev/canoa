@@ -3,6 +3,7 @@
 
 pub mod builtin;
 pub(crate) mod caches;
+pub(crate) mod catalog_rows;
 pub(crate) mod catalog_run;
 pub(crate) mod catalog_view;
 pub(crate) mod catalogs;

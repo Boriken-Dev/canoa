@@ -26,11 +26,11 @@ use serde_json::{Map, Value};
 
 use super::models_catalog::FromCatalogs;
 use super::{BAD_PARAMS, Failed, REFUSED, Stores, json_of, text};
+use crate::control::files::Files;
 use crate::control::params::reply;
 use crate::control::store_rows::{
     Build, ModelActed, ModelSet, ModelShown, ModelsAnswer, ProgramRow, TypeSettings,
 };
-use crate::control::files::Files;
 
 /// One `model_store` provider a Store type names.
 #[derive(Clone)]
@@ -335,10 +335,10 @@ impl Stores {
             };
             rows.push(ModelShown {
                 row: shown,
-                catalog: meta.map(|meta| meta["catalog"].clone()),
+                catalog: meta.map(|meta| meta.catalog.clone()),
                 verified: meta.map_or_else(
                     || verified_of_files(&row.files),
-                    |meta| meta["verified"].as_str().map(str::to_owned),
+                    |meta| meta.verified.clone(),
                 ),
                 values: kept
                     .as_ref()
