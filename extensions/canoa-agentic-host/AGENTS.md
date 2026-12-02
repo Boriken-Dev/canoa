@@ -1,12 +1,12 @@
-# `canoa-agentic-host` — API header
+# `canoa-agentic-host` â€” API header
 
-Header-file-style reference for `canoa-agentic-host`: Bohío's remote environments as providers of agentic-host's `environment` kind, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
+Header-file-style reference for `canoa-agentic-host`: BohÃ­o's remote environments as providers of agentic-host's `environment` kind, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
 MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `agentic-host` and `agentic-host-bohio` (revision `0fae1570` of `Boriken-Dev/agentic-host`).
 
 | Feature | Module, library | Provider id | Brings |
 | --- | --- | --- | --- |
-| `node` (default) | `node`, `agentic-host-bohio-node` | `bohio` | a Bohío node over its authenticated link (`bohio-client`) |
+| `node` (default) | `node`, `agentic-host-bohio-node` | `bohio` | a BohÃ­o node over its authenticated link (`bohio-client`) |
 | `ssh` (default) | `ssh`, `canoa-agentic-host-ssh` | `ssh` | a machine over the secure shell: programs, SFTP files, terminals (`russh`) |
 
 ## Exports
@@ -20,8 +20,8 @@ Each `library` is handed to `Registry::register_local`; `canoa-host` names both 
 
 ## What the crate does
 
-- **`ssh`.** Bohío's ssh provider is three sources (programs, files, terminals), not an environment: `SshEnvironment` makes them one, with an `ExecSpawner` over its programs and its terminals, and asks the machine which system it runs once it answers (`uname -sm`, else `cmd` for Windows). It has no `state_dir`, so its spawner keeps no private files.
+- **`ssh`.** BohÃ­o's ssh provider is three sources (programs, files, terminals), not an environment: `SshEnvironment` makes them one, with an `ExecSpawner` over its programs and its terminals, and asks the machine which system it runs once it answers (`uname -sm`, else `cmd` for Windows). It has no `state_dir`, so its spawner keeps no private files.
 
 ## Gotchas
 
-- `ssh` refuses a `host` or `user` that starts with `-`, holds whitespace or a control character, when the environment is made (`SshSettings` as `agentic-host-bohio` pins Bohío): with `client = "openssh"` such a host would reach `ssh` as an option. The host's tests in `crates/canoa-host/src/environments.rs` pin it.
+- `ssh` refuses a `host` or `user` that starts with `-`, holds whitespace or a control character, when the environment is made (`SshSettings` as `agentic-host-bohio` pins BohÃ­o): with `client = "openssh"` such a host would reach `ssh` as an option. The host's tests in `crates/canoa-host/src/environments.rs` pin it.
