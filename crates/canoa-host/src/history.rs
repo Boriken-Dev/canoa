@@ -13,6 +13,7 @@
 mod choose;
 mod old;
 mod stores;
+mod stores_rows;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

@@ -565,3 +565,52 @@ fn a_large_block_is_kept_once_by_digest_and_copied_with_its_bytes_or_by_digest_a
     );
     assert_eq!(bad["error"]["code"], BAD_PARAMS, "{bad}");
 }
+
+#[test]
+fn a_place_has_exactly_the_members_its_state_gives_it() {
+    let tree = Tree::new("members");
+    let (control, _store) = control(&tree);
+    let answer = ask(&control, "history/stores", json!({}));
+    let members = |place: &Value| -> Vec<String> {
+        let mut found: Vec<String> = place.as_object().expect("an object").keys().cloned().collect();
+        found.sort_unstable();
+        found
+    };
+    assert_eq!(
+        members(named(&answer, "local")),
+        [
+            "access",
+            "bytes",
+            "capabilities",
+            "configured",
+            "enabled",
+            "foreign",
+            "location",
+            "name",
+            "notice",
+            "primary",
+            "provider",
+            "rows",
+            "sessions",
+            "status",
+            "summary",
+            "title",
+            "writable",
+        ]
+        .iter()
+        .filter(|member| **member != "notice" || named(&answer, "local").get("notice").is_some())
+        .map(|member| (*member).to_owned())
+        .collect::<Vec<_>>()
+    );
+    let backup = members(named(&answer, "backup"));
+    assert!(backup.contains(&"why".to_owned()), "{backup:?}");
+    assert!(!backup.contains(&"bytes".to_owned()), "{backup:?}");
+    let mut top = members(&answer["result"]);
+    top.sort_unstable();
+    assert_eq!(
+        top,
+        ["notice", "primary", "providers", "recording", "settings", "stores", "writable"]
+    );
+    let bad = ask(&control, "history/sessions", json!({"harness": 3}));
+    assert_eq!(bad["error"]["code"], BAD_PARAMS, "{bad}");
+}

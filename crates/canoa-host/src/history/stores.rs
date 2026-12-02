@@ -18,6 +18,10 @@ use coqui_acp_history::conversation::derived_uuid;
 use coqui_acp_history::{Document, Header, Line, Origin, Stop, StopReason};
 use serde_json::{Value, json};
 
+use super::stores_rows::{
+    Copied, CopyAnswer, Deleted, Limits, Offered, Place as PlaceRow, SessionRow, SessionsPage, SqlAnswer,
+    Stores, Tried,
+};
 use super::{Db, Store, choose, held_in};
 
 type Row = BTreeMap<String, Cell>;
@@ -122,6 +126,11 @@ fn as_json(value: Option<&coqui_acp_api::guatiao::Value>) -> Value {
     value
         .and_then(|value| guatiao_serde::adapt::from_value::<Value>(value).ok())
         .unwrap_or(Value::Null)
+}
+
+/// A typed answer as the JSON the control channel carries.
+fn shown<T: serde::Serialize>(answer: &T) -> Value {
+    serde_json::to_value(answer).unwrap_or(Value::Null)
 }
 
 fn access(info: &StoreInfo) -> &'static str {
@@ -372,74 +381,77 @@ impl Store {
                 names.push(info.id.clone());
             }
         }
-        let stores: Vec<Value> = names
+        let stores: Vec<PlaceRow> = names
             .iter()
             .filter(|name| !name.is_empty())
             .map(|name| self.describe_place(name, &offered))
             .collect();
-        let providers: Vec<Value> = offered
+        let providers: Vec<Offered> = offered
             .iter()
-            .map(|info| {
-                json!({
-                    "id": info.id, "title": info.title, "summary": info.summary,
-                    "location": info.location, "access": access(info), "foreign": info.foreign,
-                    "default": info.default, "capabilities": info.capabilities,
-                    "dialect": info.dialect,
-                    "schema": as_json(info.schema.as_ref()), "form": as_json(info.form.as_ref()),
-                })
+            .map(|info| Offered {
+                id: info.id.clone(),
+                title: info.title.clone(),
+                summary: info.summary.clone(),
+                location: info.location.clone(),
+                access: access(info).to_owned(),
+                foreign: info.foreign,
+                default: info.default,
+                capabilities: info.capabilities.clone(),
+                dialect: info.dialect.clone(),
+                schema: as_json(info.schema.as_ref()),
+                form: as_json(info.form.as_ref()),
             })
             .collect();
-        json!({
-            "recording": self.recording(),
-            "writable": self.writable(),
-            "notice": self.notice(),
-            "primary": self.name,
-            "settings": {
-                "record": self.config.record,
-                "max_session_bytes": self.config.max_session_bytes,
-                "max_sessions": self.config.max_sessions,
-                "max_total_bytes": self.config.max_total_bytes,
-                "attachment_bytes": self.config.attachment_bytes,
+        shown(&Stores {
+            recording: self.recording(),
+            writable: self.writable(),
+            notice: self.notice().map(str::to_owned),
+            primary: self.name.clone(),
+            settings: Limits {
+                record: self.config.record,
+                max_session_bytes: self.config.max_session_bytes,
+                max_sessions: self.config.max_sessions,
+                max_total_bytes: self.config.max_total_bytes,
+                attachment_bytes: self.config.attachment_bytes,
             },
-            "stores": stores,
-            "providers": providers,
+            stores,
+            providers,
         })
     }
 
-    fn describe_place(&self, name: &str, offered: &[StoreInfo]) -> Value {
+    fn describe_place(&self, name: &str, offered: &[StoreInfo]) -> PlaceRow {
         let primary = name == self.name;
         let entry = self.config.stores.get(name);
         let provider = entry
             .and_then(|entry| entry.provider.clone())
             .unwrap_or_else(|| name.to_owned());
-        let mut out = json!({
-            "name": name, "primary": primary, "provider": provider,
-            "enabled": entry.is_none_or(|entry| entry.enabled),
-            "configured": entry.is_some(),
-        });
-        let object = out.as_object_mut().expect("an object");
+        let mut out = PlaceRow {
+            name: name.to_owned(),
+            primary,
+            provider: provider.clone(),
+            enabled: entry.is_none_or(|entry| entry.enabled),
+            configured: entry.is_some(),
+            ..PlaceRow::default()
+        };
         if let Some(info) = offered.iter().find(|info| info.id == provider) {
-            object.insert("title".to_owned(), json!(info.title));
-            object.insert("summary".to_owned(), json!(info.summary));
-            object.insert("location".to_owned(), json!(info.location));
-            object.insert("access".to_owned(), json!(access(info)));
-            object.insert("foreign".to_owned(), json!(info.foreign));
-            object.insert("capabilities".to_owned(), json!(info.capabilities));
+            out.title = Some(info.title.clone());
+            out.summary = Some(info.summary.clone());
+            out.location = Some(info.location.clone());
+            out.access = Some(access(info).to_owned());
+            out.foreign = Some(info.foreign);
+            out.capabilities = Some(info.capabilities.clone());
         }
         match self.open_place(Place::Named(name), false) {
             Err(problem) => {
-                object.insert("status".to_owned(), json!("unavailable"));
-                object.insert("why".to_owned(), json!(problem));
+                out.status = "unavailable".to_owned();
+                out.why = Some(problem);
             }
             Ok((db, _, _)) => {
-                object.insert("status".to_owned(), json!("open"));
+                out.status = "open".to_owned();
                 if let Ok(stats) = db.stats() {
-                    object.insert("bytes".to_owned(), json!(stats.bytes));
-                    object.insert(
-                        "sessions".to_owned(),
-                        json!(stats.rows.get(schema::SESSIONS)),
-                    );
-                    object.insert("rows".to_owned(), json!(stats.rows));
+                    out.bytes = Some(stats.bytes);
+                    out.sessions = Some(stats.rows.get(schema::SESSIONS).copied());
+                    out.rows = Some(stats.rows);
                 }
                 if !primary {
                     let _ = db.release();
@@ -447,10 +459,8 @@ impl Store {
             }
         }
         if primary {
-            object.insert("writable".to_owned(), json!(self.writable()));
-            if let Some(notice) = self.notice() {
-                object.insert("notice".to_owned(), json!(notice));
-            }
+            out.writable = Some(self.writable());
+            out.notice = self.notice().map(str::to_owned);
         }
         out
     }
@@ -459,7 +469,12 @@ impl Store {
     /// how long that took. A store with no schema gets it (the person is choosing this place); no setting is saved.
     pub(crate) fn test_answer(&self, provider: &str, settings: &str) -> Value {
         let started = Instant::now();
-        let failed = |problem: String| json!({"ok": false, "why": problem});
+        let failed = |problem: String| {
+            shown(&Tried::Failed {
+                ok: false,
+                why: problem,
+            })
+        };
         let Some(home) = self.home.as_deref() else {
             return failed("the host has no state folder to keep sessions in".to_owned());
         };
@@ -523,10 +538,12 @@ impl Store {
         })();
         let _ = db.release();
         match outcome {
-            Ok((created, sessions)) => json!({
-                "ok": true, "provider": info.id, "created_schema": created,
-                "sessions": sessions,
-                "millis": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            Ok((created, sessions)) => shown(&Tried::Worked {
+                ok: true,
+                provider: info.id.clone(),
+                created_schema: created,
+                sessions,
+                millis: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             }),
             Err(problem) => failed(problem),
         }
@@ -585,18 +602,26 @@ impl Store {
                 },
                 &mut by_digest,
             );
-            let entry = json!({"id": id, "title": title});
+            let entry = Copied {
+                id: id.clone(),
+                title: title.clone(),
+                why: None,
+            };
             match outcome {
                 Ok(true) => imported.push(entry),
-                Ok(false) => {
-                    skipped.push(json!({"id": id, "title": title, "why": "it is already there"}))
-                }
+                Ok(false) => skipped.push(Copied {
+                    why: Some("it is already there".to_owned()),
+                    ..entry
+                }),
                 Err(problem)
                     if copy.on_conflict == Conflict::Fail && problem.starts_with("conflict") =>
                 {
                     return Err(format!("{id} is already in {}", copy.to.label()));
                 }
-                Err(problem) => failed.push(json!({"id": id, "title": title, "why": problem})),
+                Err(problem) => failed.push(Copied {
+                    why: Some(problem),
+                    ..entry
+                }),
             }
         }
         if let Some(target) = &target {
@@ -610,10 +635,14 @@ impl Store {
                 let _ = target.release();
             }
         }
-        Ok(json!({
-            "from": copy.from.label(), "to": copy.to.label(), "dry_run": copy.dry_run,
-            "imported": imported, "skipped": skipped, "failed": failed,
-            "attachment_by_digest": by_digest,
+        Ok(shown(&CopyAnswer {
+            from: copy.from.label().to_owned(),
+            to: copy.to.label().to_owned(),
+            dry_run: copy.dry_run,
+            imported,
+            skipped,
+            failed,
+            attachment_by_digest: by_digest,
         }))
     }
 
@@ -793,20 +822,28 @@ impl Store {
             let _ = db.release();
         }
         let rows = rows?;
-        let sessions: Vec<Value> = maps(&rows)
+        let sessions: Vec<SessionRow> = maps(&rows)
             .iter()
             .map(|row| {
-                let shown = |column: &str| text_of(row, column).map(clean);
-                json!({
-                    "id": text_of(row, "id"), "entry": text_of(row, "entry"),
-                    "session": text_of(row, "agent_session"), "harness": text_of(row, "harness"),
-                    "title": shown("title"), "cwd": shown("cwd"),
-                    "updated": int(row, "updated_at"), "bytes": int(row, "bytes"),
-                    "turns": int(row, "turns"), "origin": text_of(row, "origin"),
-                })
+                let cleaned = |column: &str| text_of(row, column).map(clean);
+                SessionRow {
+                    id: text_of(row, "id"),
+                    entry: text_of(row, "entry"),
+                    session: text_of(row, "agent_session"),
+                    harness: text_of(row, "harness"),
+                    title: cleaned("title"),
+                    cwd: cleaned("cwd"),
+                    updated: int(row, "updated_at"),
+                    bytes: int(row, "bytes"),
+                    turns: int(row, "turns"),
+                    origin: text_of(row, "origin"),
+                }
             })
             .collect();
-        Ok(json!({"sessions": sessions, "next": rows.next}))
+        Ok(shown(&SessionsPage {
+            sessions,
+            next: rows.next,
+        }))
     }
 
     /// `history/sql`: one read-only statement in the dialect of the store `place`, which must have the capability `sql`. Answers at most
@@ -847,8 +884,11 @@ impl Store {
             .take(max_rows)
             .map(|row| Value::Array(row.iter().map(json_of_cell).collect()))
             .collect();
-        Ok(json!({
-            "dialect": info.dialect, "columns": rows.columns, "rows": shown, "truncated": truncated,
+        Ok(self::shown(&SqlAnswer {
+            dialect: info.dialect.clone(),
+            columns: rows.columns,
+            rows: shown,
+            truncated,
         }))
     }
 
@@ -885,7 +925,7 @@ impl Store {
         let mut counts = self.counts();
         counts.sessions = sessions;
         counts.total = total;
-        Ok(json!({"deleted": deleted, "missing": missing}))
+        Ok(shown(&Deleted { deleted, missing }))
     }
 }
 
