@@ -60,6 +60,10 @@ class SettingsRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant;
+    // A value an extension fixes: the control stays in view and cannot be used, and the chip next to the title says whose it is.
+    final held = layerConfig ?? SettingsLayers.maybeOf(context)?.config;
+    final locked = configKey != null && held?.enforcedBy(configKey!) != null;
+    Widget? lock(Widget? widget) => widget == null || !locked ? widget : Opacity(opacity: 0.6, child: IgnorePointer(child: ExcludeFocus(child: widget)));
     final titles = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
         Text(title, style: text.bodyLarge),
@@ -85,16 +89,16 @@ class SettingsRow extends StatelessWidget {
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               label,
               const SizedBox(height: 8),
-              Align(alignment: Alignment.centerLeft, child: control),
+              Align(alignment: Alignment.centerLeft, child: lock(control)),
             ]);
           }
           return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             Expanded(child: label),
             const SizedBox(width: 16),
-            control!,
+            lock(control)!,
           ]);
         }),
-        if (below != null) Padding(padding: const EdgeInsets.only(top: 8), child: below),
+        if (below != null) Padding(padding: const EdgeInsets.only(top: 8), child: lock(below)),
       ]),
     );
     if (enabled) return body;

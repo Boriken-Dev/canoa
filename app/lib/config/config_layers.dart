@@ -249,22 +249,108 @@ Map<String, dynamic> ownDocument(
   return tables(const [], merged, lower, own, defaults);
 }
 
-/// Where a value of the merged configuration comes from.
-enum ConfigOrigin {
-  installed('the installed file'),
-  system('the system file'),
-  user('your user file'),
-  listed('a file ${Brand.envPrefix}_CONFIG lists'),
-  own('your file');
+/// Where a value of the merged configuration comes from: one of canoa.cfg's files, or an extension's layer.
+final class ConfigOrigin {
+  const ConfigOrigin._(this.words, {this.extension, this.enforced = false});
 
-  const ConfigOrigin(this.words);
+  /// An extension's own layer: its defaults below the files, or what it fixes above them. [title] is the extension's name as the
+  /// host's label for the layer gives it.
+  const ConfigOrigin.extension(String title, {required bool enforced})
+      : this._(enforced ? 'set by $title' : 'the defaults of $title', extension: title, enforced: enforced);
+
+  static const installed = ConfigOrigin._('the installed file');
+  static const system = ConfigOrigin._('the system file');
+  static const user = ConfigOrigin._('your user file');
+  static const listed = ConfigOrigin._('a file ${Brand.envPrefix}_CONFIG lists');
+  static const own = ConfigOrigin._('your file');
 
   /// How Settings names it.
   final String words;
+
+  /// The name of the extension that gives the layer; null for a file.
+  final String? extension;
+
+  /// Whether the layer is one an extension fixes above the person's file.
+  final bool enforced;
+
+  @override
+  bool operator ==(Object other) => other is ConfigOrigin && other.words == words && other.extension == extension && other.enforced == enforced;
+
+  @override
+  int get hashCode => Object.hash(words, extension, enforced);
 }
 
 /// One layer of canoa.cfg, with where it came from.
 typedef ConfigLayer = ({ConfigOrigin origin, Map<String, dynamic> data});
+
+/// The paths an enforced layer fixes in [data]: every value that is not a table, and every empty table (the host's own rule), as
+/// the keys from the top.
+List<List<String>> fixedPaths(Map<String, dynamic> data) {
+  final out = <List<String>>[];
+  void walk(List<String> at, Object? value) {
+    if (value is Map && value.isNotEmpty) {
+      for (final MapEntry(:key, :value) in value.entries) {
+        walk([...at, '$key'], value);
+      }
+    } else if (at.isNotEmpty) {
+      out.add(at);
+    }
+  }
+
+  walk(const [], data);
+  return out;
+}
+
+bool _startsWith(List<String> path, List<String> prefix) =>
+    path.length >= prefix.length && [for (var i = 0; i < prefix.length; i++) path[i] == prefix[i]].every((same) => same);
+
+/// The highest of [enforced] (lowest first) that fixes a path a change at [path] would touch: the same path, one under it or one
+/// above it (the host refuses all three); null when none does.
+ConfigOrigin? enforcedOrigin(List<ConfigLayer> enforced, List<String> path) {
+  for (final layer in enforced.reversed) {
+    for (final fixed in fixedPaths(layer.data)) {
+      if (_startsWith(fixed, path) || _startsWith(path, fixed)) return layer.origin;
+    }
+  }
+  return null;
+}
+
+/// [document] with every value an enforced layer fixes taken out, or put back to what [own] held there: the person's file never
+/// carries what an extension sets.
+Map<String, dynamic> withoutEnforced(Map<String, dynamic> document, List<ConfigLayer> enforced, Map<String, dynamic> own) {
+  var out = document;
+  for (final layer in enforced) {
+    for (final fixed in fixedPaths(layer.data)) {
+      out = withoutKey(out, fixed);
+      Object? held = own;
+      for (final key in fixed) {
+        if (held is Map && held.containsKey(key)) {
+          held = held[key];
+        } else {
+          held = null;
+          break;
+        }
+      }
+      if (held != null) out = _withKey(out, fixed, held);
+    }
+  }
+  return out;
+}
+
+Map<String, dynamic> _withKey(Map<String, dynamic> data, List<String> path, Object value) {
+  final out = _copy(data)! as Map<String, dynamic>;
+  var at = out;
+  for (final key in path.take(path.length - 1)) {
+    final next = at[key];
+    if (next is Map<String, dynamic>) {
+      at = next;
+    } else {
+      at = at[key] = <String, dynamic>{};
+    }
+  }
+  at[path.last] = _copy(value);
+  return out;
+}
 
 /// The highest of [layers] (lowest first) that holds [path], an entry counting as one value, or null when none does.
 ConfigOrigin? originOf(List<ConfigLayer> layers, List<String> path) {

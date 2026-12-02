@@ -6,7 +6,10 @@ import 'settings_controller.dart';
 /// Which layer of canoa.cfg a value comes from when it is not the person's own file: said on its row, with a way back when the
 /// person's file overrides a lower layer.
 class SettingLayer {
-  const SettingLayer(this.words, {this.onReset});
+  const SettingLayer(this.words, {this.onReset, this.lockedBy});
+
+  /// The extension that fixes the value, which the person cannot change here (the host refuses it): the row is drawn locked.
+  final String? lockedBy;
 
   /// "From the system file", "Overrides the installed file".
   final String words;
@@ -19,6 +22,9 @@ class SettingLayer {
 /// counts as one value): "From the system file" when a lower layer gives it and the person's file does not, "Overrides the
 /// installed file" with [onReset] when the person's file holds it over a lower layer, else null.
 SettingLayer? settingLayer(CanoaConfig config, List<String> path, {required VoidCallback onReset}) {
+  if (config.enforcedBy(path) case final fixed?) {
+    return SettingLayer('Set by ${fixed.extension}', lockedBy: fixed.extension);
+  }
   final from = config.lowerLayerOf(path);
   if (from != null) return SettingLayer('From $from');
   if (!config.overridesLowerLayer(path)) return null;
@@ -65,6 +71,16 @@ class LayerWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    if (layer.lockedBy case final extension?) {
+      return Tooltip(
+        message: 'Set by $extension, so it cannot be changed here. Remove the extension to change it.',
+        child: Row(key: const Key('setting-locked'), mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.lock_outline, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          const SizedBox(width: 4),
+          Text(layer.words, key: const Key('setting-layer'), style: style),
+        ]),
+      );
+    }
     return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
       Text(layer.words, key: const Key('setting-layer'), style: style),
       if (layer.onReset != null)

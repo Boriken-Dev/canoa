@@ -75,6 +75,16 @@ ConfigOrigin _originOf(String id) => switch (id) {
   _ => ConfigOrigin.listed,
 };
 
+/// The origin of one layer `config/layers` reports: a file by its id, an extension's layer by the title in its label ("set by
+/// Mail", "defaults of Mail"), else by its id.
+ConfigOrigin originOfLayer(Map<dynamic, dynamic> layer) {
+  final role = layer['role'];
+  if (role != 'defaults' && role != 'enforced') return _originOf('${layer['id']}');
+  final label = '${layer['label'] ?? ''}';
+  final title = label.replaceFirst(RegExp(r'^(set by|defaults of)\s+'), '').trim();
+  return ConfigOrigin.extension(title.isEmpty ? '${layer['extension'] ?? layer['id']}' : title, enforced: role == 'enforced');
+}
+
 /// What [saveDesktopConfig] last knew the person's own layer to hold, by table, so that the next write sends only a table that changed.
 Map<String, dynamic>? _held;
 
@@ -85,20 +95,22 @@ Future<CanoaConfig?> loadDesktopConfig({HostTool? tool, ConfigFiles? files}) asy
   final answer = await _control('config/layers', const {}, tool: tool, files: files);
   final layers = answer is Map && answer['layers'] is List ? answer['layers'] as List : const [];
   final below = <ConfigLayer>[];
+  final enforced = <ConfigLayer>[];
   var own = <String, dynamic>{};
   for (final layer in layers.whereType<Map>()) {
     final data = {for (final MapEntry(:key, :value) in ((layer['document'] as Map?) ?? const {}).entries) '$key': value};
     if (layer['writable'] == true) {
       own = data;
     } else if (layer['role'] == 'enforced') {
-      // What an extension fixes stands above the person's file: the host refuses a change that touches it and says whose it is.
-      continue;
+      // What an extension fixes stands above the person's file: shown with its extension's name and locked, since the host refuses a
+      // change that touches it.
+      enforced.add((origin: originOfLayer(layer), data: data));
     } else {
-      below.add((origin: _originOf('${layer['id']}'), data: data));
+      below.add((origin: originOfLayer(layer), data: data));
     }
   }
   _held = _canonical(own) as Map<String, dynamic>;
-  return CanoaConfig.fromLayers((format: ConfigFormat.toml, marked: false, data: own), below);
+  return CanoaConfig.fromLayers((format: ConfigFormat.toml, marked: false, data: own), below, enforced: enforced);
 }
 
 /// The `config/change` ops that make the person's own layer what [config] writes: one for each table whose content differs from what the

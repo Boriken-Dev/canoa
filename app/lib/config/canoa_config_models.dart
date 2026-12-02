@@ -116,7 +116,18 @@ const defaultCatalogSpec = 'git+https://github.com/Boriken-Dev/agent-overlays.gi
 /// installed copy and the system's file, lowest first), and the person's file as it was read. A save writes the person's
 /// file only, in its own format.
 final class ConfigSource {
-  const ConfigSource({this.format = ConfigFormat.toml, this.marked = false, this.layers = const [], this.own = const {}, this.unreadable});
+  const ConfigSource({
+    this.format = ConfigFormat.toml,
+    this.marked = false,
+    this.layers = const [],
+    this.enforced = const [],
+    this.own = const {},
+    this.unreadable,
+  });
+
+  /// What extensions fix above the person's file, lowest first: shown, never written to the file, and refused by the host when
+  /// a change touches it.
+  final List<ConfigLayer> enforced;
 
   /// Why canoa.cfg could not be read, for a configuration that is the defaults the app runs on instead: nothing is written over the
   /// file while it is set. Null for one that was read.
@@ -142,7 +153,7 @@ final class ConfigSource {
     } else {
       next[key] = value;
     }
-    return ConfigSource(format: format, marked: marked, layers: layers, own: next, unreadable: unreadable);
+    return ConfigSource(format: format, marked: marked, layers: layers, enforced: enforced, own: next, unreadable: unreadable);
   }
 
   /// The layers below the person's file, merged.

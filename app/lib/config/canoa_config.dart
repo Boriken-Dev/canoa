@@ -1443,6 +1443,9 @@ final class CanoaConfig {
       merged = mergeConfig(merged, layer.data);
     }
     merged = mergeConfig(merged, source.own);
+    for (final layer in source.enforced) {
+      merged = mergeConfig(merged, layer.data);
+    }
     return {
       for (final MapEntry(key: name, value: known) in _editedKeys.entries)
         if (merged[name] case final Map<dynamic, dynamic> table)
@@ -1475,13 +1478,17 @@ final class CanoaConfig {
   };
 
   /// The person's own file [own] merged over [below]: what the app shows and edits.
-  factory CanoaConfig.fromLayers(ConfigText own, List<ConfigLayer> below) {
+  /// [enforced] are the layers extensions fix above it (lowest first): their values show, and the person's file never holds them.
+  factory CanoaConfig.fromLayers(ConfigText own, List<ConfigLayer> below, {List<ConfigLayer> enforced = const []}) {
     var lower = <String, dynamic>{};
     for (final layer in below) {
       lower = mergeConfig(lower, layer.data);
     }
-    final data = mergeConfig(lower, own.data);
-    final readFrom = ConfigSource(format: own.format, marked: own.marked, layers: below, own: own.data);
+    var data = mergeConfig(lower, own.data);
+    for (final layer in enforced) {
+      data = mergeConfig(data, layer.data);
+    }
+    final readFrom = ConfigSource(format: own.format, marked: own.marked, layers: below, enforced: enforced, own: own.data);
     // Every other table is the host's or an extension's (`[secrets]`, `[settings.ID]`, `[say.NAME]`, ...): kept as read and written
     // back as found.
     final foreign = {
@@ -1851,7 +1858,7 @@ args = ${jsonEncode(agent.args)}
   /// keys the person changed or already had there and none that a lower layer gives the same.
   String encode() {
     final toml = _encodeToml();
-    if (source.layers.isEmpty && source.format == ConfigFormat.toml) {
+    if (source.layers.isEmpty && source.enforced.isEmpty && source.format == ConfigFormat.toml) {
       final text = _unknownKeys.isEmpty ? toml : '${toml.split('\n').first}\n${TomlDocument.fromMap(_modelDocument())}';
       return source.marked ? '#!toml\n$text' : text;
     }
@@ -1864,8 +1871,8 @@ args = ${jsonEncode(agent.args)}
   /// that a lower layer gives the same.
   Map<String, dynamic> get documentToWrite => _ownDocument();
 
-  Map<String, dynamic> _ownDocument() => _ownDocuments[this] ??=
-      ownDocument(_modelDocument(), _lowerModel, source.own, _defaults);
+  Map<String, dynamic> _ownDocument() => _ownDocuments[this] ??= withoutEnforced(
+      ownDocument(_modelDocument(), _lowerModel, source.own, _defaults), source.enforced, source.own);
 
   static final _lowerModels = Expando<Map<String, dynamic>>('lower layers as the model writes them');
 
@@ -1886,6 +1893,10 @@ args = ${jsonEncode(agent.args)}
     return originOf(source.layers, path)?.words;
   }
 
+  /// The extension layer that fixes the value at [path] or one a change there would touch, which the host refuses to change; null
+  /// when no extension does.
+  ConfigOrigin? enforcedBy(List<String> path) => source.enforced.isEmpty ? null : enforcedOrigin(source.enforced, path);
+
   /// The lower layer that gives the value at [path], by the words Settings uses; null when none does.
   String? lowerValueFrom(List<String> path) => originOf(source.layers, path)?.words;
 
@@ -1901,6 +1912,7 @@ args = ${jsonEncode(agent.args)}
     final reset = CanoaConfig.fromLayers(
       (format: source.format, marked: source.marked, data: withoutKey(_ownDocument(), path)),
       source.layers,
+      enforced: source.enforced,
     );
     final why = unreadable;
     if (why == null) return reset;
@@ -1908,6 +1920,7 @@ args = ${jsonEncode(agent.args)}
       format: reset.source.format,
       marked: reset.source.marked,
       layers: reset.source.layers,
+      enforced: reset.source.enforced,
       own: reset.source.own,
       unreadable: why,
     ));
