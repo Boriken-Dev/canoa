@@ -7,6 +7,8 @@ named `@control` (the `@` is not a name an entry can have), speaking JSON-RPC 2.
 no `initialize`, requests and their answers only. Errors: `-32601` no such method, `-32602` bad params, `-32001` **denied** (the
 caller has no grant for it), `-32002` **refused** (a limit), `-32003` not found.
 
+A method that carries what a provider says (`providers/list`, `providers/registered`, `speech/offers`, `speech/enable`, `speech/voices`, `speech/say*`, `kb/offers`, `kb/test`, `store/list`, `store/overview`, `store/extensions`, `store/models` and its siblings, `store/catalog`, `history/stores` and its siblings) reads its parameters into a struct (`params::read`, a member of the wrong type is refused `-32602` naming it) and answers a struct (`params::reply`): `control/provider_rows.rs`, `speech_rows.rs`, `say_rows.rs`, `kb_rows.rs`, `store_rows.rs`, `store/catalog_rows.rs` and `history/stores_rows.rs`. The members are the ones the application's fixtures pin (`app/test/fixtures/providers_list.json` is what a build lists, member for member); a member the answer has always left out when it has nothing to say stays left out, and one it wrote as `null` is still written. What a provider's own kind writes (a voice's description, a store's `info`, a model's row) is carried as the object its kind wrote, beside the members the host adds.
+
 **Answers come back as they are ready, not in the order of the requests.** A link answers its requests on threads of its own (at most
 64 at once, the next one waits for a free place), so a request that waits on a slow publisher does not hold up the next: a client matches
 an answer to its request by `id`, and relies on what a request did only after its answer. `store/apply`, `host/pair`, the long
