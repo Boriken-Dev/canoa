@@ -7,10 +7,15 @@
 #![allow(clippy::std_instead_of_alloc, reason = "the control channel is std's")]
 
 use canoa::config_store::{Changes, Op, json_of, value_of};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
+use super::advanced_rows::{
+    Advanced, AdvancedChanged, AdvancedSetParams, ChangeParams, Changed, Inherited, LayerRow,
+    Layers, TableRow,
+};
 use super::config::store_failed;
 use super::{Files, Outcome, bad, refused};
+use crate::control::params::{read, reply};
 
 /// How a table holds what it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -775,7 +780,7 @@ impl Files {
         let store = self.store()?;
         let info = store.describe().map_err(store_failed)?;
         let snapshot = store.read(&crate::reach::host()).map_err(store_failed)?;
-        let layers: Vec<Value> = info
+        let layers: Vec<LayerRow> = info
             .layers
             .iter()
             .map(|layer| {
@@ -785,22 +790,22 @@ impl Files {
                     .find(|read| read.id == layer.id)
                     .and_then(|read| json_of(&read.document))
                     .unwrap_or_else(|| json!({}));
-                json!({
-                    "id": layer.id,
-                    "label": layer.label,
-                    "origin": layer.origin,
-                    "writable": layer.writable,
-                    "role": layer.role.as_str(),
-                    "extension": layer.extension,
-                    "document": document,
-                })
+                LayerRow {
+                    id: layer.id.clone(),
+                    label: layer.label.clone(),
+                    origin: layer.origin.clone(),
+                    writable: layer.writable,
+                    role: layer.role.as_str(),
+                    extension: layer.extension.clone(),
+                    document,
+                }
             })
             .collect();
-        Ok(json!({
-            "name": info.name,
-            "base_dir": info.base_dir,
-            "revision": snapshot.revision,
-            "layers": layers,
+        Ok(reply(&Layers {
+            name: info.name,
+            base_dir: info.base_dir,
+            revision: snapshot.revision,
+            layers,
         }))
     }
 
@@ -813,44 +818,38 @@ impl Files {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let store = self.store()?;
-        let ops: Vec<Op> = params
-            .get("ops")
-            .and_then(Value::as_array)
-            .ok_or_else(|| bad("ops is a list of {path, value}"))?
-            .iter()
+        let ChangeParams {
+            ops,
+            check,
+            revision,
+        } = read("config/change", params)?;
+        let ops: Vec<Op> = ops
+            .into_iter()
             .map(|op| {
-                let path: Vec<String> = op
-                    .get("path")
-                    .and_then(Value::as_array)
-                    .map(|keys| {
-                        keys.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .filter(|keys: &Vec<String>| !keys.is_empty())
-                    .ok_or_else(|| bad("path is the keys from the top, as a list of text"))?;
-                let given = op.get("value").filter(|value| !value.is_null());
+                if op.path.is_empty() {
+                    return Err(bad("path is the keys from the top, as a list of text"));
+                }
+                let path = op.path;
+                let given: Option<Value> = op
+                    .value
+                    .as_ref()
+                    .and_then(json_of)
+                    .filter(|value| !value.is_null());
                 // The rules the person made are `[permissions.rules]`, which only `rules/write` changes.
-                let kept;
                 let given = if path == ["permissions"] {
-                    kept = self.with_held_rules(given.unwrap_or(&Value::Null))?;
-                    kept.as_ref()
+                    self.with_held_rules(given.as_ref().unwrap_or(&Value::Null))?
                 } else {
                     given
                 };
                 Ok(match given {
-                    Some(value) => Op::set(path.iter().map(String::as_str), value_of(value)),
+                    Some(value) => Op::set(path.iter().map(String::as_str), value_of(&value)),
                     None => Op::remove(path.iter().map(String::as_str)),
                 })
             })
             .collect::<Result<_, (i32, String)>>()?;
         let mut changes = Changes::of(ops);
-        changes.check_only = params.get("check").and_then(Value::as_bool) == Some(true);
-        changes.expect_revision = params
-            .get("revision")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        changes.check_only = check == Some(true);
+        changes.expect_revision = revision;
         let done = store
             .change(changes, &crate::reach::host())
             .map_err(|error| {
@@ -864,7 +863,10 @@ impl Files {
                     status,
                 )
             })?;
-        Ok(json!({"revision": done.revision, "restart": true}))
+        Ok(reply(&Changed {
+            revision: done.revision,
+            restart: true,
+        }))
     }
 
     /// `config/advanced`: every table the generic editor offers, with its schema, what the person's own file holds and what a lower layer
@@ -893,7 +895,7 @@ impl Files {
         let mut tables = Vec::new();
         for table in TABLES {
             let mut mine = Value::Null;
-            let mut inherited = Map::new();
+            let mut inherited = indexmap::IndexMap::new();
             for (id, document) in &documents {
                 let Some(held) = lookup(document, table.path) else {
                     continue;
@@ -906,16 +908,34 @@ impl Files {
                 match (table.shape, held) {
                     (Shape::Entries | Shape::Pairs, Value::Object(entries)) => {
                         for (name, entry) in entries {
-                            inherited.insert(name.clone(), json!({"layer": from, "value": entry}));
+                            inherited.insert(
+                                name.clone(),
+                                Inherited {
+                                    layer: from.clone(),
+                                    value: entry.clone(),
+                                },
+                            );
                         }
                     }
                     (Shape::Flat, Value::Object(keys)) => {
                         for (key, value) in keys {
-                            inherited.insert(key.clone(), json!({"layer": from, "value": value}));
+                            inherited.insert(
+                                key.clone(),
+                                Inherited {
+                                    layer: from.clone(),
+                                    value: value.clone(),
+                                },
+                            );
                         }
                     }
                     (_, whole) => {
-                        inherited.insert(String::new(), json!({"layer": from, "value": whole}));
+                        inherited.insert(
+                            String::new(),
+                            Inherited {
+                                layer: from.clone(),
+                                value: whole.clone(),
+                            },
+                        );
                     }
                 }
             }
@@ -925,21 +945,25 @@ impl Files {
             {
                 inherited.retain(|key, _| !own_keys.contains_key(key));
             }
-            tables.push(json!({
-                "path": table.path,
-                "title": table_title(table),
-                "shape": match table.shape {
+            tables.push(TableRow {
+                path: table.path,
+                title: table_title(table),
+                shape: match table.shape {
                     Shape::Flat => "flat",
                     Shape::Entries => "entries",
                     Shape::List => "list",
                     Shape::Pairs => "pairs",
                 },
-                "schema": schema_of(table),
-                "own": mine,
-                "inherited": inherited,
-            }));
+                schema: schema_of(table),
+                own: mine,
+                inherited,
+            });
         }
-        Ok(json!({"tables": tables, "revision": snapshot.revision, "restart": true}))
+        Ok(reply(&Advanced {
+            tables,
+            revision: snapshot.revision,
+            restart: true,
+        }))
     }
 
     /// `config/advanced_set` `{path, value, check?, revision?}`: makes the table at `path` (or, for a table of entries, the entry) hold
@@ -951,17 +975,15 @@ impl Files {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let store = self.store()?;
-        let path: Vec<String> = params
-            .get("path")
-            .and_then(Value::as_array)
-            .map(|keys| {
-                keys.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .filter(|keys: &Vec<String>| !keys.is_empty())
-            .ok_or_else(|| bad("path is the keys from the top, as a list of text"))?;
+        let AdvancedSetParams {
+            path,
+            value,
+            check,
+            revision,
+        } = read("config/advanced_set", params)?;
+        if path.is_empty() {
+            return Err(bad("path is the keys from the top, as a list of text"));
+        }
         let Some((table, _)) = Table::named(&path) else {
             return Err((
                 super::super::DENIED,
@@ -978,7 +1000,8 @@ impl Files {
                 "the portal reads [portal] from the system's canoa.cfg only: change it with `canoa portal config set KEY VALUE`, as an account that may write that file",
             ));
         }
-        let value = params.get("value").unwrap_or(&Value::Null);
+        let value = value.as_ref().and_then(json_of).unwrap_or(Value::Null);
+        let value = &value;
         let keys: Vec<&str> = path.iter().map(String::as_str).collect();
         let ops = if value.is_null() && !(table.shape == Shape::Flat && keys == ["host"]) {
             vec![Op::remove(keys)]
@@ -1009,11 +1032,8 @@ impl Files {
             }
         };
         let mut changes = Changes::of(ops);
-        changes.check_only = params.get("check").and_then(Value::as_bool) == Some(true);
-        changes.expect_revision = params
-            .get("revision")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        changes.check_only = check == Some(true);
+        changes.expect_revision = revision;
         let done = store
             .change(changes, &crate::reach::host())
             .map_err(|error| {
@@ -1027,6 +1047,10 @@ impl Files {
                     status,
                 )
             })?;
-        Ok(json!({"path": path, "revision": done.revision, "restart": true}))
+        Ok(reply(&AdvancedChanged {
+            path,
+            revision: done.revision,
+            restart: true,
+        }))
     }
 }

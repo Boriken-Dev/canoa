@@ -527,3 +527,104 @@ fn the_layers_are_read_and_ops_are_made_in_the_own_layer_through_the_store() {
         );
     }
 }
+
+fn members(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+#[test]
+fn the_layers_tables_and_changes_answer_the_members_the_app_reads() {
+    let rig = Rig::new("advanced-members");
+    let control = rig.control("[desktop]\nstart_hidden = true\n");
+    let layers = ask(&control, &hosting(), "config/layers", json!({}));
+    assert_eq!(
+        members(&layers["result"]),
+        ["base_dir", "layers", "name", "revision"],
+        "{layers}"
+    );
+    assert_eq!(
+        members(&layers["result"]["layers"][0]),
+        [
+            "document",
+            "extension",
+            "id",
+            "label",
+            "origin",
+            "role",
+            "writable"
+        ],
+        "{layers}"
+    );
+    let listed = ask(&control, &hosting(), "config/advanced", json!({}));
+    assert_eq!(
+        members(&listed["result"]),
+        ["restart", "revision", "tables"],
+        "{listed}"
+    );
+    assert_eq!(
+        members(&table(&listed, "host.web")),
+        ["inherited", "own", "path", "schema", "shape", "title"]
+    );
+    let changed = ask(
+        &control,
+        &hosting(),
+        "config/change",
+        json!({"ops": [{"path": ["sessions", "keep"], "value": 4}]}),
+    );
+    assert_eq!(
+        members(&changed["result"]),
+        ["restart", "revision"],
+        "{changed}"
+    );
+    assert_eq!(changed["result"]["restart"], true);
+    let set = ask(
+        &control,
+        &hosting(),
+        "config/advanced_set",
+        json!({"path": ["host", "web"], "value": {"office": true}}),
+    );
+    assert_eq!(
+        members(&set["result"]),
+        ["path", "restart", "revision"],
+        "{set}"
+    );
+    assert_eq!(set["result"]["path"], json!(["host", "web"]));
+}
+
+#[test]
+fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
+    let rig = Rig::new("advanced-wrong");
+    let control = rig.control("");
+    for (method, params, member) in [
+        ("config/change", json!({"ops": "all"}), "ops"),
+        (
+            "config/change",
+            json!({"ops": [{"path": "sessions"}]}),
+            "path",
+        ),
+        (
+            "config/change",
+            json!({"ops": [], "revision": 7}),
+            "revision",
+        ),
+        ("config/change", json!({"ops": [], "check": "yes"}), "check"),
+        ("config/advanced_set", json!({"path": 3}), "path"),
+        (
+            "config/advanced_set",
+            json!({"path": ["host", "web"], "check": 1}),
+            "check",
+        ),
+    ] {
+        let refused = ask(&control, &hosting(), method, params);
+        assert_eq!(refused["error"]["code"], BAD_PARAMS, "{method}: {refused}");
+        let why = refused["error"]["message"].as_str().expect("a reason");
+        assert!(why.contains(member) && why.contains(method), "{why}");
+    }
+}

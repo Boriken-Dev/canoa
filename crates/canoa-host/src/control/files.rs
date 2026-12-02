@@ -142,6 +142,7 @@ pub(crate) struct Files {
 }
 
 pub(crate) mod advanced;
+mod advanced_rows;
 mod config;
 mod folders;
 mod instructions;
