@@ -85,6 +85,13 @@ const ALLOWED: &[(&str, &str)] = &[
     ("roles.rs", "pub(crate) static MEMORY:"),
     ("roles/hub.rs", "backing: OnceLock::new(),"),
     ("roles/hub.rs", "opener: OnceLock::new(),"),
+    // What the setup reads moved: a counter and the condition its watcher waits on, process-wide like the parts that say it
+    ("setup.rs", "static MOVES:"),
+    ("setup.rs", "static MOVED:"),
+    // The supervisor the setup's ground looks at, set once the host has made it; one cell for each ground
+    ("setup/ground.rs", "daemons: OnceLock::new(),"),
+    // The secret book every read of a stored secret goes through, installed when the host starts to serve
+    ("stored_secrets.rs", "static BOOK:"),
     // Bundled JS script bundles & interpreter/overlay/version caches
     ("profile/bundled.rs", "static BUNDLE:"),
     ("profile/hosted/cache.rs", "static INTERPRETERS:"),
@@ -111,8 +118,6 @@ const ALLOWED: &[(&str, &str)] = &[
     ("speech_scripts.rs", "static BUNDLE:"),
     ("speech_scripts.rs", "static BUNDLED:"),
     ("store/mcp.rs", "backend: OnceLock::new(),"),
-    ("store/sources.rs", "static BUNDLE:"),
-    ("store/sources.rs", "static MADE:"),
     // Bundled agent vendor registry & interned metadata
     ("vendors.rs", "static KEPT:"),
     ("vendors.rs", "static BUNDLED:"),

@@ -95,6 +95,7 @@ struct Installed {
     seen: Mutex<BTreeMap<String, Seen>>,
 }
 
+/// The book the process reads stored secrets through, replaced when a host installs its own.
 static BOOK: RwLock<Option<Arc<Installed>>> = RwLock::new(None);
 
 #[cfg(test)]
