@@ -204,19 +204,23 @@ void main() {
   test('a session over the pipe carries the cache lifetime the app asked for', () async {
     for (final (lifetime, ttl) in [(CacheLifetime.short, '5m'), (CacheLifetime.long, '1h')]) {
       final record = File('${host.dir.path}/record.jsonl');
-      if (record.existsSync()) record.deleteSync();
       final client = await connectVerifiedAcpOverPipe(
         host.claudeUrl,
         expectedPeerId: host.peer,
         verifyPeer: (channel, expected) => provePeer(browser, channel, expected, method: host.method),
         initializeMeta: {cacheLifetimeMeta: cacheLifetimeRequest(lifetime, chosen: true)},
       );
+      final String id;
       try {
-        await client.openSession(cwd: host.dir.path);
+        id = (await client.openSession(cwd: host.dir.path)).id;
       } finally {
         await client.close();
       }
-      final started = jsonDecode(record.readAsLinesSync().first) as Map<String, dynamic>;
+      // The host starts a replacement ahead after each session, so the process that runs this one is the one started under its id.
+      final started = record
+          .readAsLinesSync()
+          .map((line) => jsonDecode(line) as Map<String, dynamic>)
+          .firstWhere((entry) => entry['args'] is List && (entry['args'] as List).contains('--session-id=$id'));
       expect((started['env'] as Map)['CLAUDE_CODE_PROMPT_CACHE_TTL'], ttl, reason: '$lifetime');
     }
   }, skip: skip ?? exampleMissing('harness_standin'));

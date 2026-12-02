@@ -459,3 +459,53 @@ fn an_entry_whose_program_is_not_installed_is_not_warmed_and_logs_no_warning() {
     );
     drop(host);
 }
+
+/// A session opened on a connection of its own whose client asks `lifetime` (`short`, `long`), by its id.
+fn open_with_lifetime(
+    host: &Host,
+    client: &cabuya::auth::Identity,
+    dir: &str,
+    lifetime: &str,
+) -> String {
+    let meta = json!({"dev.boriken.canoa/cache_lifetime": {"lifetime": lifetime, "chosen": true}});
+    open_as_app(host, client, dir, meta)
+}
+
+/// The cache variable the process that runs session `id` was started with.
+fn ttl_of_session(record: &Path, id: &str) -> Value {
+    let start = starts(record)
+        .into_iter()
+        .find(|start| session_id_of(start) == id)
+        .expect("the process that runs the session was recorded");
+    start["env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"].clone()
+}
+
+#[test]
+fn two_connections_asking_different_cache_lifetimes_each_run_on_a_process_started_for_theirs() {
+    let scratch = Scratch::new();
+    let dir = cwd(&scratch);
+    let program = standin(&scratch, "claude");
+    let record = scratch.0.join("record.jsonl");
+    let config = format!(
+        "[host.agents.Agent]\nharness = \"claude\"\nexecutable = {}\nworking_roots = [{}]\n\n[host.warm]\nahead = 1\n",
+        quoted(&program.to_string_lossy()),
+        quoted(&dir)
+    );
+    let env = vec![
+        ("STANDIN_RECORD", OsString::from(record.clone())),
+        (
+            "STANDIN_ENV",
+            OsString::from("CLAUDE_CODE_PROMPT_CACHE_TTL"),
+        ),
+    ];
+    let host = Host::start_in_with(scratch, &config, 1, &["--until-stdin-closes"], &env);
+    until("a process starts with no session asked for", || {
+        !starts(&record).is_empty()
+    });
+    let client = support::key();
+    host.pair(&client);
+    let short = open_with_lifetime(&host, &client, &dir, "short");
+    let long = open_with_lifetime(&host, &client, &dir, "long");
+    assert_eq!(ttl_of_session(&record, &short), json!("5m"));
+    assert_eq!(ttl_of_session(&record, &long), json!("1h"));
+}
