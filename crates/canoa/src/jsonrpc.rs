@@ -199,6 +199,44 @@ impl<R, D> Response<R, D> {
     }
 }
 
+/// One block of what an MCP tool answered.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum ToolContent {
+    /// Text.
+    Text {
+        /// The text.
+        text: String,
+    },
+}
+
+/// What an MCP `tools/call` answers: the blocks of its content, and whether the call failed.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ToolResult {
+    /// What the tool said.
+    pub content: alloc::vec::Vec<ToolContent>,
+    /// Whether the call failed; a failed call still answers, in words the agent can act on.
+    #[serde(rename = "isError", default)]
+    pub is_error: bool,
+}
+
+impl ToolResult {
+    /// An answer of one block of `text`; `is_error` marks a call that failed.
+    #[must_use]
+    pub fn text(text: impl Into<String>, is_error: bool) -> Self {
+        Self {
+            content: alloc::vec![ToolContent::Text { text: text.into() }],
+            is_error,
+        }
+    }
+
+    /// The answer as the JSON text a `tools/call` carries.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -232,6 +270,18 @@ mod tests {
             serde_json::from_str(r#"{"jsonrpc":"2.0","id":"abc","method":"m"}"#).unwrap();
         assert_eq!(call.id, Id::from("abc"));
         assert_eq!(call.params, None);
+    }
+
+    #[test]
+    fn a_tool_result_is_the_shape_tools_call_answers() {
+        let ok = ToolResult::text("hi", false);
+        assert_eq!(
+            serde_json::to_value(&ok).unwrap(),
+            json!({"content": [{"type": "text", "text": "hi"}], "isError": false})
+        );
+        let back: ToolResult = serde_json::from_str(&ok.to_text()).unwrap();
+        assert_eq!(back, ok);
+        assert!(ToolResult::text("no", true).is_error);
     }
 
     #[test]
