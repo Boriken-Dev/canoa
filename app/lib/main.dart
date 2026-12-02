@@ -248,14 +248,17 @@ Future<void> main(List<String> args) async {
   // browser's key is accepted there, and a page that cannot reach its host's control channel keeps its sessions in the browser.
   final served = kIsWeb ? await ServedApp.discover() : null;
   await served?.probe();
-  if (served != null) {
-    // A page's Open in is the host's, by its mode; it only asks the host what it can start when the host is reached.
-    workspaceOpener = served.opener;
-    if (served.reachable) await served.openIn.load();
-  }
-  final hostCfg = served != null && served.reachable ? await served.loadConfig() : null;
+  // A page's Open in is the host's, by its mode; it only asks the host what it can start when the host is reached.
+  if (served != null) workspaceOpener = served.opener;
+  final reached = served != null && served.reachable ? served : null;
+  // What the page asks the host before its first frame is asked together, so that the start waits for the slowest answer and not
+  // for the sum of them: what Open in offers and whether the host keeps the page's state beside the configuration, which this
+  // page needs to read first (the ledger below takes its limits from it).
+  final opening = reached?.openIn.load();
+  final stateKept = reached?.state.available();
+  final hostCfg = await reached?.loadConfig();
   // The chat alone shows no Store or Settings, and a browser key is not granted what the overlays list needs.
-  if (hostCfg != null && !ClientMode.fromUri(Uri.base).chatOnly) await served?.refreshOverlays();
+  final overlays = hostCfg != null && !ClientMode.fromUri(Uri.base).chatOnly ? reached?.refreshOverlays() : null;
   var config = hostCfg ?? await loadConfig();
   final shell = createDesktopShell();
   final host = served?.supervisor ??
@@ -285,14 +288,14 @@ Future<void> main(List<String> args) async {
     ledgerBackend = platformLedgerBackend(configPath: desktopConfigPath());
   }
   final ledger = SessionLedger(ledgerBackend, settings: config.sessions);
-  await ledger.load();
+  await Future.wait([ledger.load(), ?opening, ?overlays]);
   final configFile = desktopConfigPath();
   // The rules, their log, drafts and the layout are the host's when the app reaches one that keeps them (the one that served a
   // page when its key may, so they follow the person to another browser; a desktop's own once it runs); else beside canoa.cfg, or
   // in this browser.
   final ownState = served == null && keptByHost ? HostState(HostControl(host)) : null;
-  final hostState = served != null && served.reachable
-      ? (await served.state.available() ? served.state : null)
+  final hostState = reached != null
+      ? (await stateKept! ? reached.state : null)
       : (ownState != null && await ownState.available() ? ownState : null);
   if (ownState != null) {
     // Open in is the host's on this computer too: it asks the host what it can start and has it start it.
@@ -314,10 +317,9 @@ Future<void> main(List<String> args) async {
       protected: config.protectedPaths == null ? null : ProtectedPaths(config.protectedPaths!),
     ),
   );
-  await rules.load();
   final drafts = DraftKeeper(hostState == null ? platformDraftBackend(configPath: desktopConfigPath()) : HostDraftBackend(hostState));
   final layout = ShellLayout(backend: hostState == null ? platformLayoutBackend(configPath: desktopConfigPath()) : HostLayoutBackend(hostState));
-  await layout.load();
+  await Future.wait([rules.load(), layout.load()]);
   final settingsSignal = ValueNotifier<int>(0);
   final hostingSignal = ValueNotifier<int>(0);
   await shell.initialize(

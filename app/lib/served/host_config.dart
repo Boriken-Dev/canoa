@@ -113,19 +113,16 @@ final class HostConfigStore {
   Future<CanoaConfig> load() async {
     _loaded = false;
     final tables = <String, Object?>{};
-    for (final section in hostConfigSections) {
-      final value = await _files.configGet(section);
-      if (value != null) tables[section] = value;
+    // The preference tables in one call, and `[host]`, which takes another grant, beside it: the page waits for one round trip.
+    final (read, host) = await (_files.configGetMany(hostConfigSections), _readHost()).wait;
+    for (final MapEntry(:key, :value) in read.entries) {
+      if (value != null) tables[key] = value;
     }
     _withHost = false;
-    try {
-      final host = await _files.configRead(hostTable);
+    if (host != null) {
       if (host.value != null) tables[hostTable] = host.value!;
       _hostDigest = host.digest;
       _withHost = true;
-    } on ControlFailed catch (error) {
-      // A key without the grant has no host table here, which is no failure; any other refusal is.
-      if (error.code != -32001) rethrow;
     }
     final config = CanoaConfig.parse(jsonEncode(tables), name: 'canoa.json');
     final data = _tablesOf(config);
@@ -134,6 +131,17 @@ final class HostConfigStore {
       ..addEntries([for (final section in _sections) MapEntry(section, _textOf(data[section]))]);
     _loaded = true;
     return config;
+  }
+
+  /// `[host]` as the host holds it, or null for a key without the grant, which has no host table here and is no failure; any other
+  /// refusal is.
+  Future<({Map<String, Object?>? value, String? digest})?> _readHost() async {
+    try {
+      return await _files.configRead(hostTable);
+    } on ControlFailed catch (error) {
+      if (error.code != -32001) rethrow;
+      return null;
+    }
   }
 
   /// Writes the tables of [config] that differ from what was read, and says whether the host reads one of them only when it

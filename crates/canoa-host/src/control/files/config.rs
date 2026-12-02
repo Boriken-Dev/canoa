@@ -31,6 +31,20 @@ fn host_digest(table: Option<&Value>) -> String {
     data_encoding::HEXLOWER.encode(&Sha256::digest(bytes))
 }
 
+/// The params of `config/get` that name several sections: `{"sections": ["appearance", "store"]}`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Several {
+    pub(crate) sections: Vec<String>,
+}
+
+/// The answer to [`Several`]: each section's table, or null for one the file has none of.
+#[derive(serde::Serialize)]
+struct SeveralAnswer {
+    sections: std::collections::BTreeMap<String, Option<Value>>,
+    restart: bool,
+}
+
 impl Files {
     /// The store this host's configuration lives in, when it was given one a page may edit.
     pub(super) fn store(&self) -> Result<&dyn ConfigStore, (i32, String)> {
@@ -71,6 +85,35 @@ impl Files {
             "value": table.get(section).and_then(|value| serde_json::to_value(value).ok()),
             "restart": false,
         }))
+    }
+
+    /// `config/get` with `sections`: each named section as `config/get` answers one, from the file read once. A page that wants
+    /// the whole configuration at its start asks once instead of once for each table.
+    pub(crate) fn config_get_several(&self, asked: &Several) -> Outcome {
+        for section in &asked.sections {
+            if !SECTIONS.contains(&section.as_str()) {
+                return Err((
+                    super::super::DENIED,
+                    format!("{section} is not a section a page may edit"),
+                ));
+            }
+        }
+        let table = self.own_tables()?;
+        let sections = asked
+            .sections
+            .iter()
+            .map(|section| {
+                let value = table
+                    .get(section)
+                    .and_then(|value| serde_json::to_value(value).ok());
+                (section.clone(), value)
+            })
+            .collect();
+        serde_json::to_value(SeveralAnswer {
+            sections,
+            restart: false,
+        })
+        .map_err(|error| (REFUSED, error.to_string()))
     }
 
     /// `config/set`: replaces one named section of the person's own canoa.cfg with an object, or removes it with null. The file

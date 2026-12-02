@@ -150,7 +150,7 @@ mod profiles;
 mod rules;
 mod uploads;
 pub(crate) mod workspace;
-pub(crate) use config::table_in;
+pub(crate) use config::{Several, table_in};
 pub(crate) use folders::Scratch;
 
 impl Files {

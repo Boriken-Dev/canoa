@@ -169,6 +169,10 @@ impl Control {
         _: &str,
         params: &Value,
     ) -> Result<Value, (i32, String)> {
+        if let Ok(several) = serde_json::from_value::<files::Several>(params.clone()) {
+            return allow(caller, Grant::ConfigRead)
+                .and_then(|()| self.files.config_get_several(&several));
+        }
         if let Some(section) = owner_section(caller, params) {
             return self.files.owner_get(section);
         }

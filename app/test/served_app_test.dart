@@ -38,12 +38,21 @@ ServedHost _host({bool control = true}) => ServedHost(
 );
 
 /// A control channel whose host answers each request with [answer].
+/// What a host answers `config/get`: the table of one section, or the tables of several at once, [tableOf] says which.
+Map<String, Object?> _configGet(Map<String, Object?> params, Object? Function(String section) tableOf) {
+  if (params['sections'] case final List<Object?> sections) {
+    return {'sections': {for (final section in sections) '$section': tableOf('$section')}, 'restart': false};
+  }
+  return {'section': params['section'], 'value': tableOf(params['section']! as String), 'restart': false};
+}
+
 final class _Link implements HostLink {
   _Link(this.answer);
 
   final Object? Function(String method, Map<String, Object?> params) answer;
   final _out = StreamController<String>();
   final asked = <String>[];
+  final params = <Map<String, Object?>>[];
 
   @override
   Stream<String> get messages => _out.stream;
@@ -52,6 +61,7 @@ final class _Link implements HostLink {
   Future<void> send(String message) async {
     final request = jsonDecode(message) as Map<String, Object?>;
     asked.add(request['method']! as String);
+    params.add(request['params']! as Map<String, Object?>);
     try {
       final result = answer(request['method']! as String, request['params']! as Map<String, Object?>);
       _out.add(jsonEncode({'jsonrpc': '2.0', 'id': request['id'], 'result': result}));
@@ -125,7 +135,7 @@ void main() {
     /// A host whose canoa.cfg holds [tables], by section; the requests it was sent are kept.
     (_Link, HostFiles) hostWith(Map<String, Map<String, Object?>> tables) {
       final link = _Link((method, params) => switch (method) {
-        'config/get' => {'section': params['section'], 'value': tables[params['section']], 'restart': false},
+        'config/get' => _configGet(params, (section) => tables[section]),
         'config/set' => {'section': params['section'], 'restart': params['section'] == 'permissions'},
         _ => throw StateError('not asked: $method'),
       });
@@ -163,11 +173,19 @@ void main() {
       expect(link.asked.where((method) => method == 'config/set'), hasLength(1));
     });
 
+    test('the whole configuration is read in two calls, the tables a page may edit and [host], whatever their number', () async {
+      final (link, files) = hostWith({'voice': {'mode': 'hold'}, 'host': {'agents': <String, Object?>{}}});
+      final config = await HostConfigStore(files).load();
+      expect(config.voice.mode, DictationMode.hold);
+      expect(link.asked, ['config/get', 'config/get']);
+      expect(link.params.map((each) => each.keys.single), unorderedEquals(['sections', 'section']));
+    });
+
     test('Voice is read from the host and a change of it is saved there, so it is still set after a reload', () async {
       final sent = <String, Object?>{};
       final link = _Link((method, params) {
         if (method == 'config/get') {
-          return {'section': params['section'], 'value': params['section'] == 'voice' ? {'mode': 'hold', 'language': 'es'} : null};
+          return _configGet(params, (section) => section == 'voice' ? {'mode': 'hold', 'language': 'es'} : null);
         }
         sent[params['section'] as String] = params['value'];
         return {'section': params['section'], 'restart': false};
@@ -184,7 +202,7 @@ void main() {
     test('a connection saved on the page is sent as its own table, and as the one table', () async {
       final sent = <String, Object?>{};
       final link = _Link((method, params) {
-        if (method == 'config/get') return {'section': params['section'], 'value': null};
+        if (method == 'config/get') return _configGet(params, (section) => null);
         sent[params['section'] as String] = params['value'];
         return {'section': params['section'], 'restart': false};
       });
@@ -206,7 +224,7 @@ void main() {
     test('a table the host had is removed only when the person emptied it, and one it never had is never sent as removed', () async {
       final removed = <String>[];
       final link = _Link((method, params) {
-        if (method == 'config/get') return {'section': params['section'], 'value': params['section'] == 'sessions' ? {'workspace': r'${documents}/x/${session}'} : null};
+        if (method == 'config/get') return _configGet(params, (section) => section == 'sessions' ? {'workspace': r'${documents}/x/${session}'} : null);
         removed.add('${params['section']}=${params['value']}');
         return {'section': params['section'], 'restart': false};
       });

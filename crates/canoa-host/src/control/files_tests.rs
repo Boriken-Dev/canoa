@@ -318,6 +318,57 @@ fn a_section_is_written_in_the_files_own_format_and_read_back() {
     }
 }
 
+#[test]
+fn several_sections_are_read_in_one_call_as_each_is_read_alone() {
+    let (path, control, who) = editing(
+        "canoa.cfg",
+        "[sessions]
+keep = 12
+
+[store]
+folder = \"x\"
+",
+    );
+    let both = ask(
+        &control,
+        &who,
+        "config/get",
+        json!({"sections": ["sessions", "appearance", "store"]}),
+    );
+    assert_eq!(both["result"]["restart"], false, "{both}");
+    for section in ["sessions", "appearance", "store"] {
+        let alone = ask(&control, &who, "config/get", json!({"section": section}));
+        assert_eq!(
+            both["result"]["sections"][section], alone["result"]["value"],
+            "{section}: {both}"
+        );
+    }
+    assert_eq!(
+        both["result"]["sections"]["sessions"],
+        json!({"keep": 12}),
+        "{both}"
+    );
+    assert_eq!(both["result"]["sections"]["appearance"], Value::Null);
+    // One section a page may not read refuses the whole call, and so does a key with no grant to read.
+    for refused in [
+        json!(["sessions", "host"]),
+        json!(["agents"]),
+        json!(["nonsense"]),
+    ] {
+        let answer = ask(&control, &who, "config/get", json!({"sections": refused}));
+        assert!(answer["error"].is_object(), "{refused}: {answer}");
+    }
+    let nothing = key("sha256:bb", &[Grant::LedgerRead]);
+    let denied = ask(
+        &control,
+        &nothing,
+        "config/get",
+        json!({"sections": ["sessions"]}),
+    );
+    assert_eq!(denied["error"]["code"], DENIED, "{denied}");
+    let _ = fs::remove_dir_all(path.parent().expect("dir"));
+}
+
 /// A section the app saves is the one table that changes: the person's comments, order and spelling of every other table stay, and a
 /// table the app does not own is untouched.
 #[test]

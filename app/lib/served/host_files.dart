@@ -261,6 +261,20 @@ final class HostFiles implements WorkspaceFiles, WorkspaceFileWriter, WorkspaceI
   /// The table [section] of the person's canoa.cfg on the host, or null when it has none.
   Future<Map<String, Object?>?> configGet(String section) async => (await configRead(section)).value;
 
+  /// The tables [sections] of the person's canoa.cfg on the host, read in one call: each table, or null when it has none. One that a
+  /// page may not read refuses the whole call.
+  Future<Map<String, Map<String, Object?>?>> configGetMany(List<String> sections) async {
+    final answer = await _call('config/get', {'sections': sections});
+    final tables = answer['sections'];
+    return {
+      for (final section in sections)
+        section: switch (tables is Map ? tables[section] : null) {
+          final Map<Object?, Object?> table => {for (final MapEntry(:key, :value) in table.entries) '$key': value},
+          _ => null,
+        },
+    };
+  }
+
   /// [configGet] with the `digest` the host names `[host]` by, which [configWrite] sends back so that the host can tell the file
   /// is as this page read it.
   Future<({Map<String, Object?>? value, String? digest})> configRead(String section) async {
