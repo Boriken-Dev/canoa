@@ -68,7 +68,6 @@
   "lib/settings/extension_settings.dart": 16,
   "lib/settings/host_sections.dart": 3,
   "lib/settings/overlay_sections.dart": 3,
-  "lib/settings/setting_layers.dart": 1,
   "lib/settings/settings_page.dart": 1,
   "lib/settings/settings_row.dart": 5,
   "lib/shell/bottom_panel.dart": 1,

@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../l10n/app_text.dart';
-
 import '../config/canoa_config.dart';
+import '../l10n/app_text.dart';
 import 'settings_controller.dart';
 
 /// Which layer of canoa.cfg a value comes from when it is not the person's own file: said on its row, with a way back when the
@@ -90,7 +89,7 @@ class LayerWords extends StatelessWidget {
           key: const Key('setting-reset'),
           style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
           onPressed: layer.onReset,
-          child: const Text('Reset'),
+          child: Text(context.t('settings.layer.reset')),
         ),
     ]);
   }

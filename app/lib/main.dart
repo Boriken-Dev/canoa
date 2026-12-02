@@ -1,6 +1,10 @@
 import 'desktop/tray_follower.dart';
 import 'brand.dart';
 import 'l10n/app_text.dart';
+import 'setup/setup_controller.dart';
+import 'setup/setup_views.dart';
+import 'secrets/unlock_dialog.dart';
+import 'accounts/accounts_section.dart' show SignInDialog;
 import 'attention/host_notices.dart';
 import 'attention/notifications_host.dart';
 import 'attention/notifier.dart';
@@ -606,6 +610,36 @@ class _CanoaAppState extends State<CanoaApp> {
   /// Telemetry export, set up in Settings where this key may change the host's own settings.
   /// Where sessions are kept, set up in Settings where this key may change the host's own settings.
   HistorySettings? get _history => _grants?.may(HostGrants.hosting) ?? false ? _services.historyHeld : null;
+  /// What the host needs set up, where this key may answer it.
+  SetupController? get _setup => _grants?.may(HostGrants.servicesSetup) ?? false ? _services.setupHeld : null;
+
+  void _openSetup() {
+    final above = _navigator.currentContext, setup = _setup;
+    if (above == null || setup == null) return;
+    unawaited(showSetupPage(above, setup, onUnlock: _setupUnlock, onSignIn: _setupSignIn));
+  }
+
+  /// An unlock need is answered in the unlock dialog of the secrets layer.
+  Future<void> _setupUnlock(SetupNeed need) async {
+    final secrets = _secretsHeld, above = _navigator.currentContext;
+    if (secrets == null || above == null) return;
+    await secrets.refresh();
+    final entry = secrets.entries.where((each) => each.name == need.target).firstOrNull;
+    if (entry == null || !above.mounted) return;
+    await showDialog<void>(context: above, builder: (_) => UnlockDialog(controller: secrets, entry: entry));
+  }
+
+  /// A sign-in need is answered in the accounts' sign-in dialog.
+  Future<void> _setupSignIn(SetupNeed need) async {
+    final accounts = _accountsHeld, above = _navigator.currentContext;
+    if (accounts == null || above == null) return;
+    await accounts.refresh();
+    final account = accounts.accounts.where((each) => each.id == need.target || each.name == need.target).firstOrNull;
+    if (account == null || !above.mounted) return;
+    final run = accounts.signInAgain(account);
+    await showDialog<void>(context: above, builder: (_) => SignInDialog(run: run, title: context.t('setup.sign_in_to', {'account': account.name})));
+  }
+
   TelemetrySettings? get _telemetry => _grants?.may(HostGrants.hosting) ?? false ? _services.telemetryHeld : null;
 
   /// The shells the host found and which of them its terminals and agents use, chosen in Settings where this key may change the
@@ -909,6 +943,8 @@ class _CanoaAppState extends State<CanoaApp> {
       usageSection: _usage != null,
       voiceBackends: _speech,
       hostSpeech: _hostSpeech,
+      setup: _setup,
+      onSetup: _setup == null ? null : _openSetup,
       voiceOutputs: _voiceOutputs,
       reader: _reader,
       version: const String.fromEnvironment('APP_VERSION'),
@@ -3767,7 +3803,11 @@ class _CanoaAppState extends State<CanoaApp> {
       theme: _theme(family, Brightness.light),
       darkTheme: _theme(family, Brightness.dark),
       themeMode: config.themeMode,
-      home: AnimatedBuilder(
+      home: SetupGate(
+        controller: _setup,
+        onUnlock: _setupUnlock,
+        onSignIn: _setupSignIn,
+        child: AnimatedBuilder(
         animation: Listenable.merge([store, _popout]),
         builder: (context, _) => CanoaHome(
           store: store, onNewSession: _newSession, onSettings: _showSettings, onZoom: _zoom,
@@ -3798,6 +3838,7 @@ class _CanoaAppState extends State<CanoaApp> {
             onStore: () => unawaited(_showLoadout()),
             onSettings: () => unawaited(_showSettings(section: 'sources')),
           )),
+        ),
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
+import '../setup/setup_controller.dart';
 import '../accounts/accounts_controller.dart';
 import '../attention/notifications_host.dart' show NotificationsController;
 import '../accounts/accounts_section.dart';
@@ -99,6 +100,8 @@ class SettingsPage extends StatefulWidget {
     this.usageSection = false,
     this.voiceBackends = const [],
     this.hostSpeech,
+    this.setup,
+    this.onSetup,
     this.voiceOutputs,
     this.reader,
     this.version = '',
@@ -191,6 +194,10 @@ class SettingsPage extends StatefulWidget {
   /// The speech providers of the host this app reaches, offered beside [voiceBackends].
   final HostSpeechCatalog? hostSpeech;
 
+  /// What the host needs set up, which About lists with the way to the page that answers it.
+  final SetupController? setup;
+  final VoidCallback? onSetup;
+
   /// The voices replies are read aloud with, and what reads a sample of one; Voice offers their choices when given.
   final VoiceOutputs? voiceOutputs;
   final ReplyReader? reader;
@@ -268,7 +275,7 @@ class SettingsPageState extends State<SettingsPage> {
     'telemetry': (ready: widget.telemetry != null, build: () => TelemetrySection(key: const Key('settings-telemetry'), settings: widget.telemetry!)),
     'history': (ready: widget.history != null, build: () => HistorySection(key: const Key('settings-history'), settings: widget.history!)),
     'signin': (ready: widget.portal != null, build: () => SignInSection(key: const Key('settings-signin'), portal: widget.portal!)),
-    'about': (ready: true, build: () => AboutSection(version: widget.version, host: widget.hostSpeech)),
+    'about': (ready: true, build: () => AboutSection(version: widget.version, host: widget.hostSpeech, setup: widget.setup, onSetup: widget.onSetup)),
   };
 
   /// The sections the host lists, in its order but with About last: those the app draws that this build and key have, and the

@@ -24,6 +24,7 @@ import '../settings/shell_settings.dart';
 import '../files/viewers/extension_viewers.dart' show ExtensionViewers;
 import '../settings/history_settings.dart';
 import '../settings/telemetry_settings.dart';
+import '../setup/setup_controller.dart';
 import '../shell/panel_tabs.dart';
 import '../store/programs.dart';
 import '../store/store_jobs.dart';
@@ -127,6 +128,7 @@ final class HostServices {
           );
     providerSwitchesHeld = c == null ? null : ProviderSwitches((method, params) async => (await c.ready(wait: false)).call(method, params), restart: onRestartForExtensions);
     schedulesHeld = c == null ? null : ScheduledTasks((method, params) async => (await c.ready(wait: false)).call(method, params));
+    setupHeld = c == null ? null : SetupController((method, params) async => (await c.ready(wait: false)).call(method, params));
     telemetryHeld = c == null ? null : TelemetrySettings((method, params) async => (await c.ready(wait: false)).call(method, params), restart: onRestartForExtensions);
     historyHeld = c == null ? null : HistorySettings((method, params) async => (await c.ready(wait: false)).call(method, params), restart: onRestartForExtensions);
     catalogSourcesHeld = c == null ? null : CatalogSources((method, params) async => (await c.ready(wait: false)).call(method, params));
@@ -175,6 +177,9 @@ final class HostServices {
   late final ProviderSwitches? providerSwitchesHeld;
   late final ScheduledTasks? schedulesHeld;
   late final TelemetrySettings? telemetryHeld;
+
+  /// What the host needs set up before something can start: the first-start screen, the banner and the Setup needed page read it.
+  late final SetupController? setupHeld;
 
   /// Where sessions are kept, set up in Settings where this key may change the host's own settings.
   late final HistorySettings? historyHeld;

@@ -47,6 +47,9 @@ final class HostGrants extends ChangeNotifier {
   /// The grant that arms a watch that prompts a shared session again.
   static const sessionsWatch = 'sessions.watch';
 
+  /// The grant that answers what the host needs set up: a secret, a setting, an unlock.
+  static const servicesSetup = 'services.setup';
+
   /// Whether the host said this key holds [grant]; false until it has said.
   bool may(String grant) => _held?.contains(grant) ?? false;
 
