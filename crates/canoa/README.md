@@ -50,6 +50,8 @@ Not published (`publish = false`). A default build has no dependencies. Cargo fe
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution` | the `extension_contribution` kind: environment variables, default and enforced settings, shared values and host services an extension gives the host (implies `config-store`) |
 | `reach` | `canoa::reach` | the `host_reach` kind: places (this computer, an environment) for programs, terminals and files, and HTTP through the call's route, lent to a provider for one call (implies `environment`, `network`) |
+| `typed` | `canoa::typed` | JSON text to and from the derived structs of a kind's slots: `settings::read`, `ControlCall::params`, `ControlReply::ok_with`, `ToolInfo::taking`, `ToolCall::arguments`, `GenerateRequest::fields`, `ConfigHeld::value` (implied by every feature that has such a slot; `guatiao`, `guatiao-serde`, `serde_json`) |
+| `jsonrpc` | `canoa::jsonrpc` | the JSON-RPC 2.0 envelope as structs: `Request`, `Notification`, `Response`, `Error` (`serde`, `serde_json`) |
 
 ## Quick start
 
