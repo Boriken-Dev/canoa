@@ -17,7 +17,6 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use std::sync::{PoisonError, RwLock};
 
 use coqui_acp_api::guatiao::library::kind::Kind;
-use serde_json::{Value, json};
 
 /// What this process was started with: `[host.disabled]` of the canoa.cfg that started it. The host reads `[host]` only when it
 /// starts, so this is set once then; the places that build a list of providers, or start one, ask it.
@@ -112,15 +111,13 @@ impl Disabled {
             .flat_map(|(kind, ids)| ids.iter().map(move |id| (kind.as_str(), id.as_str())))
     }
 
-    /// The table `[host.disabled]` holds, as JSON.
+    /// The table `[host.disabled]` holds: the ids that are off, by kind.
     #[must_use]
-    pub fn to_value(&self) -> Value {
-        Value::Object(
-            self.off
-                .iter()
-                .map(|(kind, ids)| (kind.clone(), json!(ids.iter().collect::<Vec<_>>())))
-                .collect(),
-        )
+    pub fn table(&self) -> BTreeMap<String, Vec<String>> {
+        self.off
+            .iter()
+            .map(|(kind, ids)| (kind.clone(), ids.iter().cloned().collect()))
+            .collect()
     }
 
     /// What `[host.disabled]` names that no provider in `known` (`(kind, id)` of every provider the loaded libraries register)
@@ -217,6 +214,12 @@ mod tests {
             "account_provider".to_owned(),
             vec!["b".to_owned(), "a".to_owned()],
         )]);
-        assert_eq!(off.to_value(), json!({"account_provider": ["a", "b"]}));
+        assert_eq!(
+            off.table(),
+            BTreeMap::from([(
+                "account_provider".to_owned(),
+                vec!["a".to_owned(), "b".to_owned()]
+            )])
+        );
     }
 }

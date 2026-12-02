@@ -1271,6 +1271,7 @@ pub(crate) mod accounts;
 #[cfg(test)]
 mod advanced_tests;
 mod agent_entries;
+mod provider_rows;
 mod catalog_read;
 #[cfg(test)]
 mod catalog_read_tests;

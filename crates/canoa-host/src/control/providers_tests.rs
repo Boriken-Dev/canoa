@@ -279,7 +279,13 @@ fn zed() -> Bundle {
 
 fn rows(bundles: &[Bundle]) -> Vec<Value> {
     let registry = bundled_registry(bundles).expect("the libraries are accepted");
-    rows_of(&[("bundled", &registry)], bundles, &Makers::default())
+    values(rows_of(&[("bundled", &registry)], bundles, &Makers::default()))
+}
+
+fn values<T: serde::Serialize>(rows: Vec<T>) -> Vec<Value> {
+    rows.iter()
+        .map(|row| serde_json::to_value(row).expect("a row is JSON"))
+        .collect()
 }
 
 fn ids(rows: &[Value]) -> Vec<&str> {
@@ -393,14 +399,18 @@ fn an_agent_a_library_adds_is_listed_with_its_kinds_like_a_bundled_one() {
 #[test]
 fn a_gateway_a_library_carries_is_listed_with_its_kind_and_vendor_and_its_accounts_are_no_agents() {
     let registry = bundled_registry(bundled::ALL).expect("the libraries are accepted");
-    let listed = gateways_of(&[("bundled", &registry)]);
+    let listed = values(gateways_of(&[("bundled", &registry)]));
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0]["kind"], "foundry-local");
     assert_eq!(listed[0]["vendor"], "microsoft-foundry");
     assert_eq!(listed[0]["provider"], "foundry_accounts");
     assert_eq!(listed[0]["title"], "Foundry Local");
     // The kind joins the catalogs of the harnesses that can be given a gateway: no agent of its own is listed for it.
-    let rows = rows_of(&[("bundled", &registry)], bundled::ALL, &Makers::default());
+    let rows = values(rows_of(
+        &[("bundled", &registry)],
+        bundled::ALL,
+        &Makers::default(),
+    ));
     assert!(
         rows.iter().all(|row| row["id"] != "foundry"),
         "no row for a gateway's accounts: {rows:?}"
@@ -411,17 +421,17 @@ fn a_gateway_a_library_carries_is_listed_with_its_kind_and_vendor_and_its_accoun
 fn the_usage_readers_offered_are_listed_bundled_first_then_a_librarys_own() {
     let bundled_only = bundled_registry(bundled::ALL).expect("the libraries are accepted");
     assert_eq!(
-        usage_readers_of(&[("bundled", &bundled_only)]),
+        values(usage_readers_of(&[("bundled", &bundled_only)])),
         [serde_json::json!({ "id": "antigravity", "origin": "bundled" })]
     );
     let library = bundled_registry(&[zed()]).expect("the library is accepted");
     let again = bundled_registry(bundled::ALL).expect("the libraries are accepted");
     assert_eq!(
-        usage_readers_of(&[
+        values(usage_readers_of(&[
             ("bundled", &bundled_only),
             ("zed_ext", &library),
             ("other", &again)
-        ]),
+        ])),
         [
             serde_json::json!({ "id": "antigravity", "origin": "bundled" }),
             serde_json::json!({ "id": "zed", "origin": "zed_ext" }),
@@ -489,6 +499,19 @@ fn the_apps_fixture_is_what_this_build_lists() {
         "agent_entry": super::agent_entries::agent_entry(),
         "local_agent": super::agent_entries::local_agent(),
     });
+    // The list the method answers is the same members, as one struct.
+    let listing = super::provider_rows::Listing {
+        providers: rows_of(&[("bundled", &registry)], bundled::ALL, &Makers::default()),
+        usage_readers: usage_readers_of(&[("bundled", &registry)]),
+        gateways: gateways_of(&[("bundled", &registry)]),
+        agent_entry: super::agent_entries::agent_entry(),
+        local_agent: super::agent_entries::local_agent(),
+    };
+    assert_eq!(
+        serde_json::to_value(&listing).expect("JSON"),
+        listed,
+        "the rows are the members the app reads"
+    );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../app/test/fixtures/providers_list.json");
     if std::env::var_os("CANOA_WRITE_PROVIDERS").is_some() {
@@ -517,7 +540,7 @@ fn an_account_provider_no_agent_owns_is_a_maker_in_any_library_and_is_listed_as_
         .collect();
     assert!(made.iter().any(|id| id == "gate_accounts"), "{made:?}");
     assert!(made.iter().all(|id| id != "zed_accounts"), "{made:?}");
-    let rows = rows_of(&[("zed", &registry)], &all, &Makers::default());
+    let rows = values(rows_of(&[("zed", &registry)], &all, &Makers::default()));
     assert!(
         rows.iter().all(|row| row["id"] != "gate"),
         "a maker's provider is no agent row: {rows:?}"
@@ -549,7 +572,7 @@ fn extension_harnesses_get_behavior_lookups_and_gateways() {
     assert!(
         listed
             .iter()
-            .any(|each| each["kind"] == "gate-key" && each["vendor"] == "zedco"),
+            .any(|each| each.kind == "gate-key" && each.vendor == "zedco"),
         "extension gateway listed: {listed:?}"
     );
     assert!(

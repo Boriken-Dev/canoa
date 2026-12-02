@@ -310,8 +310,8 @@ impl Control {
             "file_viewers/list" => {
                 file_viewers::list(&crate::file_viewers::ViewerCatalog::of(&config))
             }
-            "providers/registered" => providers::registered(&config),
-            _ => providers::list(&config),
+            "providers/registered" => super::params::reply(&providers::registered(&config)),
+            _ => super::params::reply(&providers::list(&config)),
         })
     }
 

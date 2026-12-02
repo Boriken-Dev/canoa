@@ -10,12 +10,17 @@ use canoa::usage_reader::UsageReader;
 use canoa::vendor::{AgentVendor, VendorInfo};
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::{AccountProvider, AccountsLink, AcpHarness};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::bundled::{self, Bundle};
 use crate::config::{Config, EntryKind, Origin, Settings};
 use crate::kind::{account_instance, account_provider, instance};
 use crate::makers::{ACCOUNTS_SUFFIX, Makers, makers_in};
+
+use super::provider_rows::{
+    Accounts, GatewayRow, Launch, Listing, Login, ProviderRow, ReaderRow, Registered, RegisteredRow,
+    Titled,
+};
 
 pub(crate) type LoadedRegistries = Arc<[(String, Arc<Registry>)]>;
 
@@ -67,7 +72,7 @@ struct Row {
     origin: String,
     vendor: Option<VendorInfo>,
     harness: Option<String>,
-    accounts: Option<Value>,
+    accounts: Option<Accounts>,
     /// The id of the account provider the agent has that `[host.disabled]` leaves off: no account of it is offered, and the
     /// accounts canoa.cfg holds for it are shown as off.
     accounts_off: Option<String>,
@@ -77,34 +82,27 @@ struct Row {
 
 /// `{"providers": [...]}`: one row per agent, in the order the bundled agents are offered, then the loaded ones' as they were found,
 /// with the readers of an agent's quota, the gateways and the forms of an agent entry (`agent_entry`, `local_agent`).
-pub(crate) fn list(config: &Config) -> Value {
+pub(crate) fn list(config: &Config) -> Listing {
     let registries = loaded(config);
     let loaded: Vec<(&str, &Registry)> = registries
         .iter()
         .map(|(origin, registry)| (origin.as_str(), registry.as_ref()))
         .collect();
-    json!({
-        "providers": rows_of(&loaded, bundled::ALL, &Makers::of(config)),
-        "usage_readers": usage_readers_of(&loaded),
-        "gateways": gateways_of(&loaded),
-        "agent_entry": super::agent_entries::agent_entry(),
-        "local_agent": super::agent_entries::local_agent(),
-    })
+    Listing {
+        providers: rows_of(&loaded, bundled::ALL, &Makers::of(config)),
+        usage_readers: usage_readers_of(&loaded),
+        gateways: gateways_of(&loaded),
+        agent_entry: super::agent_entries::agent_entry(),
+        local_agent: super::agent_entries::local_agent(),
+    }
 }
 
 /// The agents `providers/list` lists, as `(id, title)`: the one list every page that offers an agent starts from.
 pub(crate) fn agents(config: &Config) -> Vec<(String, String)> {
-    list(config)["providers"]
-        .as_array()
+    list(config)
+        .providers
         .into_iter()
-        .flatten()
-        .filter_map(|row| {
-            let id = row["id"].as_str()?;
-            Some((
-                id.to_owned(),
-                row["title"].as_str().unwrap_or(id).to_owned(),
-            ))
-        })
+        .map(|row| (row.id, row.title))
         .collect()
 }
 
@@ -127,8 +125,8 @@ pub(crate) fn pairs(config: &Config) -> Vec<(String, String)> {
 /// `providers/registered`: every provider the loaded libraries register, by kind, with whether `[host.disabled]` leaves it off, and
 /// what `[host.disabled]` names that no library offers. `{"providers": [{"kind", "id", "title", "library", "origin", "off",
 /// "kinds"?}], "unknown": [text], "disabled": {kind: [id]}}`; `kinds`, for an account provider, are the account kinds it makes.
-pub(crate) fn registered(config: &Config) -> Value {
-    let mut rows: Vec<Value> = Vec::new();
+pub(crate) fn registered(config: &Config) -> Registered {
+    let mut rows: Vec<RegisteredRow> = Vec::new();
     let mut seen: Vec<(String, String)> = Vec::new();
     for (origin, registry) in loaded(config).iter() {
         for provider in registry.all() {
@@ -138,14 +136,15 @@ pub(crate) fn registered(config: &Config) -> Value {
                     continue;
                 }
                 seen.push(pair);
-                let mut row = json!({
-                    "kind": kind,
-                    "id": provider.id(),
-                    "title": provider.display_name(),
-                    "library": provider.library(),
-                    "origin": origin,
-                    "off": config.disabled.is_off(kind, provider.id()),
-                });
+                let mut row = RegisteredRow {
+                    kind: kind.clone(),
+                    id: provider.id().to_owned(),
+                    title: provider.display_name().to_owned(),
+                    library: provider.library().to_owned(),
+                    origin: origin.clone(),
+                    off: config.disabled.is_off(kind, provider.id()),
+                    kinds: None,
+                };
                 if kind
                     == <dyn AccountProvider as coqui_acp_api::guatiao::library::kind::Kind>::NAME
                     && let Ok(Some(made)) = crate::kind::account_instance_unchecked(
@@ -157,50 +156,42 @@ pub(crate) fn registered(config: &Config) -> Value {
                     )
                     && let Ok(offered) = made.offers()
                 {
-                    row["kinds"] = json!(
-                        offered
-                            .kinds
-                            .iter()
-                            .map(|kind| kind.id.clone())
-                            .collect::<Vec<_>>()
-                    );
+                    row.kinds = Some(offered.kinds.iter().map(|kind| kind.id.clone()).collect());
                 }
                 rows.push(row);
             }
         }
     }
-    rows.sort_by(|a, b| {
-        (a["kind"].as_str(), a["id"].as_str()).cmp(&(b["kind"].as_str(), b["id"].as_str()))
-    });
-    json!({
-        "providers": rows,
-        "unknown": config.disabled.unknown(&seen),
-        "disabled": config.disabled.to_value(),
-    })
+    rows.sort_by(|a, b| (&a.kind, &a.id).cmp(&(&b.kind, &b.id)));
+    Registered {
+        providers: rows,
+        unknown: config.disabled.unknown(&seen),
+        disabled: config.disabled.table(),
+    }
 }
 
 /// The gateways `registries` offer for the sessions of accounts that run a model on this computer: each `{kind, vendor,
 /// provider, title}`, the account kind it serves, the vendor of what runs the model, the account provider that makes the kind and
 /// the kind's name.
-pub(crate) fn gateways_of(registries: &[(&str, &Registry)]) -> Vec<Value> {
+pub(crate) fn gateways_of(registries: &[(&str, &Registry)]) -> Vec<GatewayRow> {
     crate::gateways::offered_in(registries)
         .into_iter()
         .map(|offer| {
             let title = offer.kind().map(|kind| kind.title.clone());
-            json!({
-                "kind": offer.info.kind,
-                "vendor": offer.info.vendor,
-                "provider": offer.provider,
-                "title": title,
-            })
+            GatewayRow {
+                kind: offer.info.kind.clone(),
+                vendor: offer.info.vendor.clone(),
+                provider: offer.provider.clone(),
+                title,
+            }
         })
         .collect()
 }
 
 /// The `usage_reader` providers `registries` offer, each `{id, origin}` (`origin` as a row's): the ids an agent entry's `usage` may
 /// name, bundled first. An id is listed once, as the first registry that offers it, which is the one the host reads through.
-pub(crate) fn usage_readers_of(registries: &[(&str, &Registry)]) -> Vec<Value> {
-    let mut readers: Vec<Value> = Vec::new();
+pub(crate) fn usage_readers_of(registries: &[(&str, &Registry)]) -> Vec<ReaderRow> {
+    let mut readers: Vec<ReaderRow> = Vec::new();
     for (origin, registry) in registries {
         for offer in registry.offers::<dyn UsageReader>() {
             if crate::disabled::off::<dyn UsageReader>(offer.id()) {
@@ -213,8 +204,11 @@ pub(crate) fn usage_readers_of(registries: &[(&str, &Registry)]) -> Vec<Value> {
             else {
                 continue;
             };
-            if readers.iter().all(|each| each["id"] != info.id.as_str()) {
-                readers.push(json!({ "id": info.id, "origin": origin }));
+            if readers.iter().all(|each| each.id != info.id.as_str()) {
+                readers.push(ReaderRow {
+                    id: info.id.clone(),
+                    origin: (*origin).to_owned(),
+                });
             }
         }
     }
@@ -381,7 +375,7 @@ pub(crate) fn rows_of(
     registries: &[(&str, &Registry)],
     bundles: &[Bundle],
     makers: &Makers,
-) -> Vec<Value> {
+) -> Vec<ProviderRow> {
     let mut rows: BTreeMap<String, Row> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     for (origin, registry) in registries {
@@ -479,15 +473,30 @@ pub(crate) fn rows_of(
                 && let Ok(offered) = provider.offers()
             {
                 slot.title.get_or_insert_with(|| about.title.clone());
-                slot.accounts = Some(json!({
-                    "provider": provider_id,
-                    "title": about.title,
-                    "description": about.description,
-                    "kinds": offered.kinds.iter().map(|kind| json!({"id": kind.id, "title": kind.title})).collect::<Vec<_>>(),
-                    "logins": offered.logins.iter().map(|login| json!({"id": login.id, "title": login.title, "produces": login.produces})).collect::<Vec<_>>(),
-                    "usage": offered.usage,
-                    "local": offered.local,
-                }));
+                slot.accounts = Some(Accounts {
+                    provider: provider_id,
+                    title: about.title,
+                    description: about.description,
+                    kinds: offered
+                        .kinds
+                        .iter()
+                        .map(|kind| Titled {
+                            id: kind.id.clone(),
+                            title: kind.title.clone(),
+                        })
+                        .collect(),
+                    logins: offered
+                        .logins
+                        .iter()
+                        .map(|login| Login {
+                            id: login.id.clone(),
+                            title: login.title.clone(),
+                            produces: login.produces.clone(),
+                        })
+                        .collect(),
+                    usage: offered.usage,
+                    local: offered.local,
+                });
             }
         }
     }
@@ -513,33 +522,68 @@ pub(crate) fn rows_of(
             // same program is read the same way.
             let launch = preset
                 .filter(|preset| preset.usage.is_some())
-                .map(|preset| json!({"program": preset.program, "args": preset.args, "usage": preset.usage}));
+                .map(|preset| Launch {
+                    program: preset.program.to_owned(),
+                    args: preset.args.iter().map(|arg| (*arg).to_owned()).collect(),
+                    usage: preset.usage.map(str::to_owned),
+                });
             let vendor = row.vendor.as_ref();
             let title = vendor
                 .map(|vendor| vendor.title.clone())
                 .or_else(|| row.title.clone())
                 .unwrap_or_else(|| id.clone());
-            json!({
-                "id": id,
-                "title": title,
-                "program": vendor.and_then(|vendor| vendor.program.clone()).unwrap_or_else(|| title.clone()),
-                "vendor": vendor.and_then(|vendor| vendor.vendor.clone()),
-                "aos": vendor.and_then(|vendor| vendor.aos.clone()),
-                "model_variable": vendor.and_then(|vendor| vendor.model_variable.clone()),
-                "standards": vendor.map(|vendor| vendor.standards.iter().map(|standard| json!({"id": standard.id, "title": standard.title})).collect::<Vec<_>>()).unwrap_or_default(),
-                "names": vendor.map(|vendor| vendor.names.clone()).unwrap_or_default(),
-                "modes": vendor.map(|vendor| vendor.modes.iter().map(|mode| json!({"id": mode.id, "title": mode.title})).collect::<Vec<_>>()).unwrap_or_default(),
-                "mark": vendor.and_then(|vendor| vendor.mark.clone()),
-                "look": vendor.and_then(|vendor| vendor.look.as_deref()).and_then(|text| serde_json::from_str::<Value>(text).ok()).and_then(|look| look.get("id").cloned()),
-                "harness": row.harness.is_some(),
-                "imports": super::import::imports(id),
-                "markers": vendor.map(|vendor| vendor.markers.clone()).unwrap_or_default(),
-                "accounts": row.accounts,
-                "accounts_off": row.accounts_off,
-                "source": source,
-                "launch": launch,
-                "origin": row.origin,
-            })
+            ProviderRow {
+                id: id.clone(),
+                program: vendor
+                    .and_then(|vendor| vendor.program.clone())
+                    .unwrap_or_else(|| title.clone()),
+                title,
+                vendor: vendor.and_then(|vendor| vendor.vendor.clone()),
+                aos: vendor.and_then(|vendor| vendor.aos.clone()),
+                model_variable: vendor.and_then(|vendor| vendor.model_variable.clone()),
+                standards: vendor
+                    .map(|vendor| {
+                        vendor
+                            .standards
+                            .iter()
+                            .map(|each| Titled {
+                                id: each.id.clone(),
+                                title: each.title.clone(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                names: vendor
+                    .map(|vendor| vendor.names.clone())
+                    .unwrap_or_default(),
+                modes: vendor
+                    .map(|vendor| {
+                        vendor
+                            .modes
+                            .iter()
+                            .map(|each| Titled {
+                                id: each.id.clone(),
+                                title: each.title.clone(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                mark: vendor.and_then(|vendor| vendor.mark.clone()),
+                look: vendor
+                    .and_then(|vendor| vendor.look.as_deref())
+                    .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                    .and_then(|look| look.get("id").and_then(Value::as_str).map(str::to_owned)),
+                harness: row.harness.is_some(),
+                imports: super::import::imports(id),
+                markers: vendor
+                    .map(|vendor| vendor.markers.clone())
+                    .unwrap_or_default(),
+                accounts: row.accounts.clone(),
+                accounts_off: row.accounts_off.clone(),
+                source: source.map(str::to_owned),
+                launch,
+                origin: row.origin.clone(),
+            }
         })
         .collect()
 }

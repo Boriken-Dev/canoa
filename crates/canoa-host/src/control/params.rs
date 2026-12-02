@@ -39,3 +39,25 @@ pub(super) fn refusal(failed: &Failed) -> Refusal {
         failed.why.clone(),
     )
 }
+
+/// Reads the parameters of `method` into the struct `P`, refusing with the member that does not fit (`count is a string where an
+/// integer was needed`); an absent or null `params` is an object with no members.
+pub(super) fn read<P: coqui_acp_api::guatiao::FromValue>(
+    method: &str,
+    params: &Value,
+) -> Result<P, Refusal> {
+    let value = if params.is_null() {
+        Value::Object(serde_json::Map::new())
+    } else {
+        params.clone()
+    };
+    guatiao_serde::from_serde(value)
+        .map_err(|why| why.to_string())
+        .and_then(|value| P::from_value(&value).map_err(|why| why.to_string()))
+        .map_err(|why| (BAD_PARAMS, format!("the parameters of {method}: {why}")))
+}
+
+/// `answer`, a struct of a control method's reply, as the JSON the channel carries.
+pub(super) fn reply<R: serde::Serialize>(answer: &R) -> Value {
+    serde_json::to_value(answer).unwrap_or(Value::Null)
+}

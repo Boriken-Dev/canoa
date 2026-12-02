@@ -5,8 +5,7 @@
 
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_intake::Form;
-use serde_json::{Value, json};
-
+use super::provider_rows::Described;
 use super::speech::{form_of, schema_of};
 
 /// An entry of `[host.agents]`: an agent this host serves to the clients that are paired to it. It names a program to run or a
@@ -88,24 +87,24 @@ pub(crate) struct LocalAgent {
     pub args: Vec<String>,
 }
 
-/// `{schema, form}` of `S`, or null when it cannot be described.
-fn described<S: Schema + guatiao_intake::Screen>() -> Value {
+/// The schema and form of `S`, or `None` when it cannot be described.
+fn described<S: Schema + guatiao_intake::Screen>() -> Option<Described> {
     match (schema_of::<S>(), form_of::<S>()) {
-        (Ok(schema), Ok(form)) => json!({ "schema": schema, "form": form }),
+        (Ok(schema), Ok(form)) => Some(Described { schema, form }),
         (Err(why), _) | (_, Err(why)) => {
             tracing::warn!("an agent entry's form is not described: {why}");
-            Value::Null
+            None
         }
     }
 }
 
 /// What an `[host.agents]` entry takes, as `providers/list` answers it.
-pub(crate) fn agent_entry() -> Value {
+pub(crate) fn agent_entry() -> Option<Described> {
     described::<AgentEntry>()
 }
 
 /// What an `[agents]` entry takes, as `providers/list` answers it.
-pub(crate) fn local_agent() -> Value {
+pub(crate) fn local_agent() -> Option<Described> {
     described::<LocalAgent>()
 }
 
@@ -161,7 +160,7 @@ mod tests {
             unknown("no_such_key", "\"x\""),
             "the probe recognises a refusal"
         );
-        let entry = super::agent_entry();
+        let entry = serde_json::to_value(super::agent_entry()).expect("JSON");
         let members = members(&entry);
         assert!(
             members.len() > 5,
@@ -174,7 +173,7 @@ mod tests {
 
     #[test]
     fn every_key_of_a_described_local_agent_is_one_canoa_cfg_reads() {
-        let entry = super::local_agent();
+        let entry = serde_json::to_value(super::local_agent()).expect("JSON");
         for (key, value) in members(&entry)
             .into_iter()
             .filter(|(key, _)| key != "program")
