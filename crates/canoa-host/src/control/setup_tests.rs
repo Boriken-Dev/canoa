@@ -44,6 +44,7 @@ fn key(grants: &[Grant]) -> Caller {
     Caller::Peer {
         id: "sha256:aa".to_owned(),
         grants: grants.iter().copied().collect(),
+        own: false,
     }
 }
 
