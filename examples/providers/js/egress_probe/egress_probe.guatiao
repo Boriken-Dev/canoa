@@ -1,0 +1,7 @@
+type = "js"
+name = "egress_probe"
+version = "1.0.0"
+main = "egress_probe.js"
+kinds = ["canoa_account_provider"]
+# This folder, and the SDK the module imports by a relative path.
+paths = [".", "../../../../bindings/js/canoa-sdk/src"]

@@ -1077,6 +1077,141 @@ Connection: close
         drop(link);
         hosted.stop();
     }
+
+    /// What a script account provider is given when it asks the host for an egress. Three accounts ask for the route of their own scope
+    /// and for the route `corp` (a proxy that refuses every tunnel and records what it was asked): one that names no route, one that
+    /// names `corp`, and one that names none but is the one account `corp` is shared with. The first is given its own (the server,
+    /// directly) and told there is no egress `corp`, as it would be for a route the host lacks; the second is given `corp` both ways;
+    /// the third is given its own and, by the person's grant, `corp`.
+    pub fn check_egress(source: &Path, settings: &str, provider: &str) {
+        use std::process::Stdio;
+
+        use crate::support::{Scratch, antigravity_entry, host_command};
+
+        let backend = loopback_server();
+        let address = backend.trim_end_matches("/ping").to_owned();
+        let (proxy, seen) = proxy_standin();
+        let scratch = Scratch::new();
+        let program = scratch
+            .0
+            .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(example("harness_standin", false), &program).expect("the stand-in");
+        let config = scratch.0.join("canoa.cfg");
+        std::fs::write(
+            &config,
+            format!(
+                "[secrets]\naccounts = \"file\"\n\n\
+                 [host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n{}\n\
+                 [host.extensions.examples]\nsource = {}\nprovider = {}\n\
+                 [host.extensions.examples.source_settings]\n{settings}",
+                quoted(&program.to_string_lossy()),
+                antigravity_entry(&scratch.0, &program),
+                quoted(&source.to_string_lossy()),
+                quoted(provider),
+            ),
+        )
+        .expect("canoa.cfg");
+        let home = scratch.0.join("home");
+        let canoa = |args: &[&str]| {
+            let done = host_command()
+                .args(args)
+                .arg("--config")
+                .arg(&config)
+                .env("AGENTIC_PEER_HOME", &home)
+                .stdin(Stdio::null())
+                .output()
+                .expect("canoa runs");
+            (
+                done.status.success(),
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&done.stdout),
+                    String::from_utf8_lossy(&done.stderr)
+                ),
+            )
+        };
+        for name in ["plain", "routed", "partner"] {
+            let (made, said) = canoa(&[
+                "accounts",
+                "add",
+                name,
+                "--provider",
+                provider,
+                "--method",
+                "probe-address",
+                "--input",
+                &format!("base_url={address}"),
+            ]);
+            assert!(made, "{said}");
+        }
+        let text = std::fs::read_to_string(&config).expect("canoa.cfg");
+        let text = text.replacen(
+            "[host.accounts.routed]\n",
+            "[host.accounts.routed]\nroute = \"corp\"\n",
+            1,
+        );
+        assert!(text.contains("route = \"corp\""), "{text}");
+        let text = format!(
+            "{text}\n[network.routes.corp]\nprovider = \"manual\"\nshare_with = [\"account:partner\"]\n\
+             settings = {{ http_proxy = {}, no_proxy = [\"<-loopback>\"] }}\n",
+            quoted(&proxy)
+        );
+        let _alone = crate::one_host_at_a_time();
+        let hosted = Hosted::start_in_setup(scratch, |_| text, &[]);
+        let link = hosted.local.open("@control").expect("a link");
+        let read = |id: u64, name: &str| {
+            ask(&link, id, "usage/read", json!({"account": name}))
+                .map(|(answer, _)| {
+                    answer["account"]["unsupported_because"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                })
+                .expect("answered")
+        };
+        let tunnels = || {
+            seen.lock()
+                .expect("not poisoned")
+                .iter()
+                .filter(|line| line.starts_with("CONNECT "))
+                .count()
+        };
+
+        // No route of its own: its own egress is the host's (the server answers), and `corp` is one the host does not give it.
+        let plain = read(1, "plain");
+        assert!(
+            plain.starts_with("own=200:pong | corp=UnknownEgressError: no egress corp"),
+            "{plain}"
+        );
+        assert_eq!(tunnels(), 0, "nothing of it reached the proxy: {plain}");
+
+        // Its route is `corp`: both asks are for the route it uses, through the proxy that refuses the tunnel.
+        let routed = read(2, "routed");
+        assert_eq!(
+            routed.matches("ConnectionError: the proxy refused").count(),
+            2,
+            "{routed}"
+        );
+        assert_eq!(tunnels(), 2, "{routed}");
+
+        // No route of its own, and `corp` shared with it: its own is the server, and `corp` is the proxy.
+        let partner = read(3, "partner");
+        assert!(
+            partner.starts_with("own=200:pong | corp=ConnectionError: the proxy refused"),
+            "{partner}"
+        );
+        assert_eq!(tunnels(), 3, "{partner}");
+        let lines = seen.lock().expect("not poisoned").clone();
+        let host_port = address.trim_start_matches("http://");
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.starts_with(&format!("CONNECT {host_port} "))),
+            "every tunnel was asked for the address the script fetched: {lines:?}"
+        );
+        drop(link);
+        hosted.stop();
+    }
 }
 
 #[cfg(canoa_test_python)]
@@ -1314,8 +1449,8 @@ mod python {
 #[cfg(canoa_test_js)]
 mod javascript {
     use super::with_source::{
-        build_source, check, check_account_route, check_mail, check_peers, check_reach,
-        check_usage, config, list, repository, shell_program, usage_config,
+        build_source, check, check_account_route, check_egress, check_mail, check_peers,
+        check_reach, check_usage, config, list, repository, shell_program, usage_config,
     };
 
     /// A JavaScript catalog generator reaches a program, a folder and the network through the host, by `host()`, `env()` and `http` or on
@@ -1405,6 +1540,19 @@ mod javascript {
         let examples = repository().join("examples/providers/js");
         let settings = format!("dirs = {}\n", list(&[examples.join("account")]));
         check_account_route(&source, &settings, "loopback_gateway_accounts");
+    }
+
+    #[test]
+    fn an_account_provider_written_in_javascript_is_given_the_egress_of_its_scope_and_one_the_person_shared()
+     {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!(
+            "dirs = {}
+",
+            list(&[examples.join("egress_probe")])
+        );
+        check_egress(&source, &settings, "egress_probe_accounts");
     }
 
     #[test]

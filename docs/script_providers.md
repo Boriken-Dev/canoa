@@ -327,6 +327,32 @@ A route that does not open refuses the request with the route's words and sends 
 providers of Claude, Codex and Pi are coqui-acp's own and are offered as the same kind without being written again; their requests are
 made by coqui-acp's client on the account's network.
 
+## Asking for a route: an egress
+
+`http` and `fetch` leave by the route of the call's scope. A provider that must send a request by one route in particular asks the
+host for it, as an egress, and the host decides what it may have:
+
+```js
+const own = host().egress();              // the route the call's scope uses (an account's route, else the host's)
+const corp = host().egress('corp');       // another route of [network.routes], if the person shared it with this scope
+const reply = corp.http.get('https://intranet.example/list.json');   // corp.fetch(...) is the standard's, and both leave by `corp` alone
+corp.close();                             // optional: it ends with the call
+```
+
+```python
+from canoa_sdk import egress
+with egress("corp") as corp, corp.client() as client:   # pathapi's client; corp.syshttp_client() is syshttp's
+    reply = client.request("GET", "https://intranet.example/list.json")
+```
+
+No id, or the id of the route the scope itself uses, is always given. Any other route is given only when its table says so:
+`[network.routes.corp] share_with = ["account:work"]` (see [Desktop and configuration](configuration.md#the-network)), and a route the scope may not have
+raises `UnknownEgressError`, the same error as for a route the host does not have, so a provider cannot tell the two apart or reach
+another account's route by naming it. A route that does not open raises a connection error and nothing is sent: no request falls back
+to a direct one. An egress is the call's, as the reach is: it ends when the slot returns. `host().provider(kind, id)` binds a loaded
+provider by its id; an egress is not found that way, since the host gives those out for the call's scope only.
+`examples/providers/js/egress_probe` asks for two.
+
 ## Trying one
 
 Name the folder in the host's `{{ config_file }}`. JavaScript uses the engine the host carries:
