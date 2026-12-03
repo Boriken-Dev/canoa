@@ -10,7 +10,7 @@
 // the standard's shape.
 import { ConnectionError, OSError, ValueError, translate } from './errors.js';
 import { decodeBody } from './inflate.js';
-import { call, destroy, plain } from './reach.js';
+import { call, callOn, destroy, plain } from './reach.js';
 import { tick } from './timers.js';
 import { URL as SdkUrl } from './url.js';
 
@@ -510,19 +510,22 @@ function pump(exchange, chunks, signal) {
  * Sends one hop. The reply is whole (through the host's `fetch`) unless the body is not in memory or `stream` asks for it as it comes.
  * @param {Prepared} p
  * @param {boolean} stream
+ * @param {any} [via] the egress to send by; the call's own route when none
  * @returns {{ head: any, body: Uint8Array | null, exchange: any }}
  */
-function send(p, stream) {
+function send(p, stream, via) {
   checkAborted(p.signal);
+  /** @type {(name: string, request: unknown) => any} */
+  const go = via ? (name, wire) => callOn(via, name, wire) : (name, wire) => call(name, wire);
   const request = wireRequest(p);
   const inMemory = p.body === null || p.body instanceof Uint8Array;
   if (!stream && inMemory) {
     if (p.body !== null) request.body = p.body;
     request.max_reply_bytes = p.maxReply;
-    const reply = call('fetch', request);
+    const reply = go('fetch', request);
     return { head: reply.head, body: reply.body instanceof Uint8Array ? reply.body : new Uint8Array(reply.body ?? []), exchange: null };
   }
-  const exchange = call('begin', request);
+  const exchange = go('begin', request);
   try {
     if (p.body !== null) pump(exchange, p.body instanceof Uint8Array ? [p.body] : p.body, p.signal);
     return { head: plain(exchange.finish()), body: null, exchange };
@@ -571,14 +574,15 @@ function nextHop(p, head, location) {
  * @param {string} method
  * @param {string | URL} url
  * @param {RequestInit} [init]
+ * @param {any} [via] the egress to send by (`host().egress()` makes one of these); the call's own route when none
  * @returns {HttpReply | StreamedReply}
  */
-export function request(method, url, init = {}) {
+export function request(method, url, init = {}, via) {
   let p = prepare(method, url, init);
   const first = p.url;
   let hops = 0;
   for (;;) {
-    const sent = send(p, init.stream === true);
+    const sent = send(p, init.stream === true, via);
     const head = statusOf(sent.head);
     const headers = headersOfHead(sent.head);
     const location = headers.get('location');
@@ -678,12 +682,13 @@ export class Exchange {
  * @param {string} method
  * @param {string | URL} url
  * @param {RequestInit} [init] `body` is ignored; `bodyLength` says how long the written body will be (chunked without it)
+ * @param {any} [via] the egress to send by; the call's own route when none
  */
-export function open(method, url, init = {}) {
+export function open(method, url, init = {}, via) {
   const p = prepare(method, url, { ...init, body: null });
   checkAborted(p.signal);
   p.bodyLength = init.bodyLength ?? null;
-  return new Exchange(call('begin', wireRequest(p)), p);
+  return new Exchange(via ? callOn(via, 'begin', wireRequest(p)) : call('begin', wireRequest(p)), p);
 }
 
 /**

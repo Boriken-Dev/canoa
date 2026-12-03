@@ -29,7 +29,7 @@ from guatiao.errors import NotFound, Unsupported
 
 from .reach import _state, _wire
 
-__all__ = ["Client", "Provider", "UnknownServiceError", "providers_of", "register", "service", "services"]
+__all__ = ["Client", "Provider", "UnknownProviderError", "UnknownServiceError", "provider", "providers_of", "register", "service", "services"]
 
 
 class UnknownServiceError(LookupError):
@@ -275,6 +275,26 @@ def providers_of(kind: Any) -> List[Provider]:
     for view in views:
         _keep(lambda view=view: _give_back(view))
     return [Provider(view, kind) for view in views]
+
+
+class UnknownProviderError(LookupError):
+    """The host has no loaded provider of that id, or it does not serve the kind."""
+
+
+def provider(kind: Any, id: str) -> Client:
+    """The loaded provider `id`, bound as `kind` (a client class, a kind class or a kind's name). `UnknownProviderError` when the host has
+    no such provider or it does not serve `kind`. An egress is not found this way: the host gives those out by `egress(id)`, for the
+    scope of the call."""
+    _state.current()
+    wanted = _kind_name(kind)
+    try:
+        view = _host().get(id)
+    except Exception as error:
+        raise UnknownProviderError(f"the host has no provider {id}: {error}") from None
+    _keep(lambda: _give_back(view))
+    if wanted not in tuple(view.kinds):
+        raise UnknownProviderError(f"the provider {id} does not serve {wanted}")
+    return _bind(view, kind)
 
 
 def services() -> List[Dict[str, Any]]:

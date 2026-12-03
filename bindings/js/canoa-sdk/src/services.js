@@ -261,3 +261,33 @@ export function service(name, kind) {
   }
   return bindClient(view, wanted);
 }
+
+/** The host has no loaded provider of that id, or it does not serve the kind. */
+export class UnknownProviderError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = 'UnknownProviderError';
+  }
+}
+
+/**
+ * The loaded provider `id`, bound as `kind` (a client class, a kind, or a kind's name). `UnknownProviderError` when the host has no
+ * such provider or it does not serve `kind`. An egress is not found this way: the host gives those out by `host().egress(id)`, for
+ * the scope of the call.
+ * @param {any} kind
+ * @param {string} id
+ * @returns {any} a client of the kind: an extension's `consumers.js` class when it has one
+ */
+export function provider(kind, id) {
+  required();
+  const wanted = kindName(kind);
+  let view;
+  try {
+    view = lookups.get(id);
+  } catch (error) {
+    throw new UnknownProviderError(`the host has no provider ${id}: ${String(/** @type {any} */ (error)?.message ?? error)}`);
+  }
+  if (!Array.from(view.kinds ?? []).includes(wanted)) throw new UnknownProviderError(`the provider ${id} does not serve ${wanted}`);
+  return bindClient(view, kind);
+}

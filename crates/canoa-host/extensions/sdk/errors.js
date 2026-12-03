@@ -181,3 +181,12 @@ export function translate(error) {
 export function isGone(error) {
   return error instanceof Gone;
 }
+
+/** `host().egress(id)` named a route the host will not give this call: it has none of that name, or it is not shared with the call's scope. */
+export class UnknownEgressError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = 'UnknownEgressError';
+  }
+}

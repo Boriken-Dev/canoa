@@ -55,7 +55,8 @@ from .panel import LogPanelTab, PagePanelTab, PanelTab, TerminalPanelTab
 from .viewer import FileViewer, PageViewer, SurfaceViewer, ViewedFile, viewed_file
 from .telemetry import TelemetryExporter
 from .reach import PlaceInfo, ReachScope, UnknownPlaceError, env, host, places, scope
-from .services import Client, Provider, UnknownServiceError, providers_of, service
+from .egress import Egress, UnknownEgressError, egress
+from .services import Client, Provider, UnknownProviderError, UnknownServiceError, provider, providers_of, service
 from .profile import (
     EnvProfileItem,
     ItemEffect,
@@ -98,6 +99,11 @@ __all__ = [
     "Client",
     "Provider",
     "UnknownServiceError",
+    "Egress",
+    "UnknownEgressError",
+    "UnknownProviderError",
+    "egress",
+    "provider",
     "providers_of",
     "service",
     "PlaceInfo",

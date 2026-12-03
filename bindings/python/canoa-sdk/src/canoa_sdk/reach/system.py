@@ -148,6 +148,18 @@ class _CanoaHostMixin:
 
         return services.providers_of(kind)
 
+    def provider(self, kind: Any, id: str) -> Any:
+        """The loaded provider `id`, bound as `kind`: see `canoa_sdk.provider`."""
+        from .. import services
+
+        return services.provider(kind, id)
+
+    def egress(self, id: str = "") -> Any:
+        """The egress `id`, one route of the host to send requests by (no id: the one the call's scope uses): see `canoa_sdk.egress`."""
+        from ..egress import egress
+
+        return egress(id)
+
 
 class CanoaHost(_CanoaHostMixin, PosixHost):  # type: ignore[misc]
     """A place whose paths are POSIX."""

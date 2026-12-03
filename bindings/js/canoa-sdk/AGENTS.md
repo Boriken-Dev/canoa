@@ -109,6 +109,10 @@ are the handles a slot receives.
 host().services() -> [{ name, kind, provider, title, extension }]       // the services extensions declare, as the host chose them
 host().service(name, kind?) -> Client        // the provider an extension declares as `name`, bound as `kind` (a client class, a kind, or a kind's name; the service's own when none); UnknownServiceError when none does, TypeError when it is another kind
 host().providersOf(kind) -> LoadedProvider[] // every loaded provider serving `kind`, unavailable ones included
+host().provider(kind, id) -> Client          // the loaded provider `id` bound as `kind`; UnknownProviderError when there is none or it serves another kind (an egress is not found this way)
+host().egress(id?) -> Egress                 // `egress.js`: one route to send requests by; no id is the call's scope's own, another only when the person shared it with the scope (`[network.routes.ID] share_with`); UnknownEgressError for one the host will not give, the same as for one it lacks
+egress.id, .title, .route                    // the route's name and a sentence of where requests leave by
+egress.http.get/post/request/open(...)       // `http.js`'s client, sending by this route alone; egress.fetch(input, init) is the standard's; egress.close() lets go before the call ends
 services(), service(name, kind?), providersOf(kind)                      // the same, as functions (`services.js`, also exported by index.js)
 class LoadedProvider { key; kinds; displayName; version; serves(kind); whyNot(); available(); client(kind?) -> Client }
 class Client { static kind; remote; has(slot); invoke(slot, withReach, ...args); answered(answer) }   // an extension's `consumers.js` subclasses it, one method a slot

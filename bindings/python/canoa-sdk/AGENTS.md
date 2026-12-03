@@ -142,6 +142,10 @@ providers_of(kind) -> list[Provider]         # every loaded provider serving `ki
 service(name, kind=None) -> Client           # the provider an extension declares as `name`, bound as `kind` (the service's own when None); UnknownServiceError (a LookupError) when none does, TypeError when it is another kind
 services() -> list[dict]                     # canoa_sdk.services.services(): name, kind, provider, title, extension of each
 host().service(name, kind=None); host().services(); host().providers_of(kind)   # the same through hostctl's host (needs the `host` extra); any place's
+provider(kind, id) -> Client                 # the loaded provider `id` bound as `kind`; UnknownProviderError (a LookupError) when there is none or it serves another kind; also host().provider(...)
+egress(id="") -> Egress                      # `egress.py`, also host().egress(id): one route to send requests by; no id is the call's scope's own, another only when the person shared it with the scope (`[network.routes.ID] share_with`); UnknownEgressError (a LookupError) for one the host will not give, the same as for one it lacks
+egress.id, .title, .route                    # the route's name and a sentence of where requests leave by
+egress.client(**options) / .syshttp_client(**options) / .transport() / .syshttp_transport()   # pathapi's and syshttp's clients and transports, sending by this route alone; .close() lets go before the call ends (it ends with the call anyway)
 class Provider: key, kinds, display_name, version, serves(kind), why_not(), available(), client(kind=None) -> Client
 class Client(kind=<a kind class>):           # subclass it to write the slots' signatures (the generated `consumers.py` of an extension SDK does)
     remote; has(slot) -> bool; <slot>(*args) # every slot of the kind by name; plain data comes back plain, an object is a Client of its kind

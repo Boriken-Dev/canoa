@@ -270,6 +270,17 @@ function responseOf(reply) {
  * @returns {Promise<Response>}
  */
 export function fetch(input, init = {}) {
+  return fetchBy(undefined, input, init);
+}
+
+/**
+ * `fetch` by the egress `via` (an object `host().egress()` made), or by the call's own route when none.
+ * @param {any} via
+ * @param {string | URL | Request} input
+ * @param {RequestInit} [init]
+ * @returns {Promise<Response>}
+ */
+export function fetchBy(via, input, init = {}) {
   try {
     const req = new Request(input, init);
     checkAborted(req.signal);
@@ -280,7 +291,7 @@ export function fetch(input, init = {}) {
         body: req.bodyForSend(),
         signal: req.signal,
         redirects: redirect === 'follow' ? undefined : 0,
-      })
+      }, via)
     );
     if (redirect === 'error' && reply.status >= 300 && reply.status < 400 && reply.headers.has('location')) {
       throw new TypeError('the request was redirected, which it refuses');

@@ -12,8 +12,9 @@
 import { UnknownPlaceError } from './errors.js';
 import { Path } from './path.js';
 import { run, spawn } from './process.js';
+import { egress } from './egress.js';
 import { findPlace, places, scope } from './reach.js';
-import { providersOf, service, services } from './services.js';
+import { provider, providersOf, service, services } from './services.js';
 
 /**
  * @typedef {object} HostInfo what a place says of itself
@@ -107,6 +108,28 @@ export class Host {
     return providersOf(kind);
   }
 
+  /**
+   * The egress `id` (`egress.js`): one route of the host, to send requests by. No id is the route the call's scope uses. The host decides
+   * which ones the call may have; `UnknownEgressError` for one it will not give. Like the services, it is the call's, whichever place
+   * this object names.
+   * @param {string} [id]
+   * @returns {import('./egress.js').Egress}
+   */
+  egress(id) {
+    return egress(id);
+  }
+
+  /**
+   * The loaded provider `id`, bound as `kind` (a client class, a kind, or a kind's name); `UnknownProviderError` when there is none
+   * or it does not serve the kind.
+   * @param {any} kind
+   * @param {string} id
+   * @returns {any}
+   */
+  provider(kind, id) {
+    return provider(kind, id);
+  }
+
   /** @returns {HostInfo} */
   info() {
     return { osFamily: this.#info.paths, osName: this.#info.os || null, architecture: this.#info.arch || null };
@@ -151,4 +174,4 @@ export function env(name) {
   return open(name ?? '');
 }
 
-export { places, providersOf, scope, service, services };
+export { egress, places, provider, providersOf, scope, service, services };

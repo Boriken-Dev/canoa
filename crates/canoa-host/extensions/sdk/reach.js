@@ -110,6 +110,22 @@ export function call(name, ...args) {
 }
 
 /**
+ * `name` on `handle`, an object the reach handed out (an egress): its answer as plain data (or a handle), a failure as the error the
+ * SDK raises for it.
+ * @param {any} handle
+ * @param {string} name
+ * @param {...unknown} args
+ * @returns {any}
+ */
+export function callOn(handle, name, ...args) {
+  try {
+    return plain(handle[name](...args));
+  } catch (error) {
+    throw translate(error);
+  }
+}
+
+/**
  * `body` with the failures of a handle's call translated, and a handle the call has outlived reported as a closed one.
  * @template T
  * @param {() => T} body

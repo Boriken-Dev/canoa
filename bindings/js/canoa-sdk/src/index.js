@@ -92,14 +92,16 @@ export {
   PermissionError,
   TimeoutError,
   TlsError,
+  UnknownEgressError,
   UnknownPlaceError,
   ValueError,
   translate,
 } from './errors.js';
 export { FileHandle, FileStat, Path } from './path.js';
-export { Host, env, forgetHosts, host, places, providersOf, scope, service, services } from './host.js';
+export { Host, egress, env, forgetHosts, host, places, provider, providersOf, scope, service, services } from './host.js';
+export { Egress } from './egress.js';
 export { bound, current } from './reach.js';
 export { Exchange, Headers, HttpReply, MAX_REPLY_BYTES, StreamedReply, http } from './http.js';
 export { AbortController, AbortError, AbortSignal, Request, Response, fetch, install } from './web.js';
 export { sleep } from './timers.js';
-export { Client, LoadedProvider, UnknownServiceError, register } from './services.js';
+export { Client, LoadedProvider, UnknownProviderError, UnknownServiceError, register } from './services.js';

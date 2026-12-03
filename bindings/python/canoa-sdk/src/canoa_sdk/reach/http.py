@@ -111,7 +111,23 @@ def _chunks(body: Any) -> Iterable[bytes]:
 
 
 class _ReachTransport:
-    """One request through the reach, no redirect, no credential, no retry: the contract of a pathapi or syshttp transport."""
+    """One request through the reach, no redirect, no credential, no retry: the contract of a pathapi or syshttp transport.
+
+    It sends by the route of the call's scope, or by `via` when one is given: an egress the host handed out (`canoa_sdk.egress`).
+    """
+
+    def __init__(self, via: Any = None) -> None:
+        self._via = via
+
+    def _invoke(self, name: str, request: Dict[str, Any]) -> Any:
+        if self._via is None:
+            return call(name, request)
+        from ._wire import plain
+
+        try:
+            return plain(getattr(self._via, name)(request))
+        except GuatiaoError as error:
+            raise translate(error) from None
 
     #: The library's own `prepare_request` and `HTTPResponse`, set by each subclass.
     def _prepare(self, method: str, url: str, headers: Dict[str, str], body: Any, timeout: Any) -> Any:
@@ -156,9 +172,9 @@ class _ReachTransport:
                 if content is not None:
                     request["body"] = bytes(content)
                 request["max_reply_bytes"] = self._limit()
-                reply = call("fetch", request)
+                reply = self._invoke("fetch", request)
                 return self._response(reply["head"], bytes(reply.get("body") or b""), prepared.decode)
-            exchange = call("begin", request)
+            exchange = self._invoke("begin", request)
             try:
                 if content is not None:
                     pieces = [bytes(content)] if isinstance(content, (bytes, bytearray, memoryview)) else _chunks(content)
@@ -201,7 +217,8 @@ def _pairs(head: Dict[str, Any]) -> List[Tuple[str, str]]:
 class PathapiTransport(_ReachTransport):
     """A `pathapi.http` transport: `pathapi.http.HTTPClient(PathapiTransport())`, or `canoa_sdk.http.client()`."""
 
-    def __init__(self) -> None:
+    def __init__(self, via: Any = None) -> None:
+        super().__init__(via)
         try:
             from pathapi import http as _http
         except ImportError as error:  # pragma: no cover - the message is the test
@@ -221,7 +238,8 @@ class PathapiTransport(_ReachTransport):
 class SyshttpTransport(_ReachTransport):
     """A `syshttp.client` transport: `syshttp.client.HTTPClient(SyshttpTransport())`, or `canoa_sdk.http.syshttp_client()`."""
 
-    def __init__(self) -> None:
+    def __init__(self, via: Any = None) -> None:
+        super().__init__(via)
         try:
             from syshttp import client as _client
         except ImportError as error:  # pragma: no cover - the message is the test
