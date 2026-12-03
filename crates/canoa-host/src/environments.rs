@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use coqui_acp_api::guatiao::Alloc;
 use coqui_acp_api::guatiao::library::Registry;
-use coqui_acp_env::{Env, Limits};
+use coqui_acp_env::{Env, Limits, ProcessVariables};
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
@@ -225,8 +225,7 @@ impl Environments {
             self.make(&config.kind, config.settings.as_map())
                 .map_err(|why| format!("environment {name}: {why}"))?
         };
-        let env =
-            Arc::new(Env::new(name, provider).with_limits(limits_of(table, self.message_bytes)));
+        let env = Arc::new(made(name, provider, limits_of(table, self.message_bytes)));
         live.insert(name.to_owned(), Arc::clone(&env));
         Ok(env)
     }
@@ -261,6 +260,32 @@ impl Environments {
             Err(format!("{kind} takes no settings"))
         }
     }
+}
+
+/// The environment `name` over `provider`: its limits, and the variables the extensions contribute and `[host.env]` sets, which
+/// every process the tools start in it is given (below the variables the call names). They are read at each start, so a secret is
+/// the store's current value and a list another part of the host changes is current.
+fn made(name: &str, provider: Arc<dyn agentic_host::Environment>, limits: Limits) -> Env {
+    let place = provider.clone();
+    let named = name.to_owned();
+    Env::new(name, provider)
+        .with_limits(limits)
+        .with_variables_from(move || {
+            use contribute::{Place, Start, current_variables};
+            let info = place.describe().ok();
+            let place = Place {
+                name: &named,
+                local: info.as_ref().is_some_and(|info| info.local),
+                windows: info.as_ref().is_some_and(|info| info.paths == "windows"),
+            };
+            current_variables(place, Start::Program).into_iter().fold(
+                ProcessVariables::new(),
+                |set, (name, value)| match value {
+                    Some(value) => set.set(name, value),
+                    None => set.remove(name),
+                },
+            )
+        })
 }
 
 /// A limit as a table sets it: `0` is none.
@@ -322,6 +347,71 @@ mod tests {
             .get("nowhere")
             .expect_err("no such environment");
         assert!(refused.contains("no environment nowhere"), "{refused}");
+    }
+
+    /// What `printenv NAME` printed in a process the served `terminal/create` started in `env`, with `own` the call's own variables.
+    fn printed(env: &Arc<Env>, name: &str, own: Option<(&str, &str)>) -> String {
+        let served = coqui_acp_env::Served::new(Arc::clone(env));
+        let mut params =
+            serde_json::json!({"command": "sh", "args": ["-c", format!("printenv {name}")]});
+        if let Some((variable, value)) = own {
+            params["env"] = serde_json::json!([{"name": variable, "value": value}]);
+        }
+        let created = served.answer("terminal/create", &params).expect("created");
+        let by = serde_json::json!({"terminalId": created["terminalId"]});
+        served
+            .answer("terminal/wait_for_exit", &by)
+            .expect("exited");
+        let output = served.answer("terminal/output", &by).expect("output");
+        output["output"].as_str().unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn a_process_the_tools_start_in_an_environment_gets_what_the_extensions_contribute_and_the_callers_own_wins()
+     {
+        let _named = crate::contributions::naming(Arc::new(
+            crate::contributions::tests::collected(&IndexMap::new(), &IndexMap::new()),
+        ));
+        let env = Arc::new(made(
+            "box",
+            Arc::new(coqui_acp_env::testing::MemoryEnvironment::new()),
+            Limits::default(),
+        ));
+        assert_eq!(
+            printed(&env, "ALPHA_EVERYWHERE", None),
+            "alpha
+"
+        );
+        assert_eq!(
+            printed(
+                &env,
+                "ALPHA_EVERYWHERE",
+                Some(("ALPHA_EVERYWHERE", "caller"))
+            ),
+            "caller
+"
+        );
+        assert_eq!(
+            printed(&env, "ALPHA_VAR", None),
+            "",
+            "a variable whose places do not name this environment stays off it"
+        );
+        let access = coqui_acp_env::mcp::Access::new(env);
+        let result = access.call(
+            "exec",
+            &coqui_acp_env::mcp::ExecArgs {
+                program: "printenv".to_owned(),
+                args: vec!["ALPHA_EVERYWHERE".to_owned()],
+                cwd: None,
+            },
+        );
+        assert!(
+            !result.is_error
+                && result
+                    .first_text()
+                    .is_some_and(|text| text.contains("alpha")),
+            "{result:?}"
+        );
     }
 
     #[test]
