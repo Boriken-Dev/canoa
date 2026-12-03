@@ -184,6 +184,16 @@ and what the crate also ships (`WELL_KNOWN_FOLDERS`, `find_folder`, `plain_subje
 kinds' description in `kinds`, since only the host's own kinds are known to it: `kinds = [".../include/canoa-mail.kinds.json"]`); `examples/providers/python/mail_backend`
 and `examples/providers/js/mail_backend` are such a backend, `examples/providers/*/mail_consumer` a script that calls the backends
 the host loaded, and `crates/canoa-host/tests/script_providers.rs` runs both through the host.
+}
+
+### Other providers
+
+A script that needs a provider of another library asks its host: `from guatiao import host` in Python (`host.providers("mail_backend")`,
+`host.get(key)`, `host.bind(view, KindClass)`), `import { providers, get, bind } from 'guatiao/host'` in JavaScript, inside a slot. What it
+finds is every provider {{ name }} has loaded, whichever library or source offers it: the libraries {{ name }} carries (the mail backends of
+the Microsoft library, for one), those of `[host.extensions]` and the others' sources. The script's own source answers first, so a key it
+holds is its own. A source the host scopes to some kinds sees only the providers all of whose kinds are named. A provider found is held
+loaded while the script keeps it, and one whose library is gone is no longer found.
 
 ## A provider in JavaScript
 
