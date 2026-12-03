@@ -1220,3 +1220,97 @@ fn a_session_s_reach_leaves_by_the_network_its_own_requests_use_and_each_scope_s
         200
     );
 }
+
+// ---- egress ----
+
+/// A reach for a scope that uses the route `corp`, whose network is the stand-in proxy's.
+fn corp_reach(dir: &Scratch, world: &crate::network::tests::World) -> Reach {
+    let network = through(world);
+    Reach::through(
+        environments(dir),
+        ReachConfig::default(),
+        Box::new(move || Ok(Arc::clone(&network))),
+    )
+    .named("corp".to_owned())
+}
+
+#[test]
+fn the_egress_a_scope_uses_is_always_given_whether_it_is_asked_for_by_no_id_or_by_its_own() {
+    let dir = Scratch::new("egress-own");
+    let world = world("egress-own", &["reach.example.test"], b"by corp");
+    let reach = corp_reach(&dir, &world);
+    for id in ["", "corp"] {
+        let egress = reach.egress(id).expect("the scope's own route");
+        let info = egress.describe().expect("described");
+        assert_eq!(info.id, "corp", "asked for {id:?}");
+        assert!(!info.route.contains("127.0.0.1"), "{}", info.route);
+        let reply = egress
+            .fetch(HttpRequest::new("GET", "https://reach.example.test/x"))
+            .expect("answered through the route's proxy");
+        assert_eq!(text(&reply.body.0), "by corp");
+    }
+    assert_eq!(
+        world.proxy.allowed(USER, PASSWORD),
+        ["reach.example.test:443", "reach.example.test:443"]
+    );
+}
+
+#[test]
+fn another_route_is_refused_as_one_the_host_does_not_have_unless_the_person_shared_it() {
+    let dir = Scratch::new("egress-other");
+    let world = world("egress-other", &["reach.example.test"], b"by corp");
+    let reach = corp_reach(&dir, &world);
+    // `system` and `direct` exist on every host and `ghost` on none, and no table shares either with this scope: the answers match.
+    let said: Vec<String> = ["system", "direct", "ghost", "other"]
+        .iter()
+        .map(|id| {
+            let error = refused(reach.egress(id));
+            assert_eq!(word_of(&error), file_word::NOT_FOUND, "{id}");
+            error.message().replace(id, "ID")
+        })
+        .collect();
+    assert!(said.iter().all(|each| each == &said[0]), "{said:?}");
+    assert!(said[0].contains("no egress ID"), "{said:?}");
+    assert!(
+        world.proxy.allowed(USER, PASSWORD).is_empty(),
+        "nothing was sent"
+    );
+}
+
+#[test]
+fn an_egress_whose_route_does_not_open_sends_nothing_and_never_falls_back_to_a_direct_request() {
+    let dir = Scratch::new("egress-dead");
+    let origin = Origin::start();
+    let reach = Reach::through(
+        environments(&dir),
+        ReachConfig::default(),
+        Box::new(|| Err("route dead: the host has no such route".to_owned())),
+    )
+    .named("dead".to_owned());
+    let error = refused(reach.egress(""));
+    assert_eq!(word_of(&error), word::ROUTE);
+    assert!(origin.seen().is_empty());
+}
+
+#[test]
+fn an_egress_ends_with_the_call_that_was_lent_it() {
+    let dir = Scratch::new("egress-ends");
+    let world = world("egress-ends", &["reach.example.test"], b"by corp");
+    let reach = corp_reach(&dir, &world);
+    let egress = reach.egress("").expect("given");
+    drop(reach);
+    let error = refused(egress.fetch(HttpRequest::new("GET", "https://reach.example.test/x")));
+    assert!(error.message().contains("ended"), "{}", error.message());
+    assert!(world.proxy.allowed(USER, PASSWORD).is_empty());
+}
+
+#[test]
+fn what_decides_a_route_is_allowed_is_its_own_or_the_persons_grant() {
+    use super::egress::allowed;
+    let never = || -> bool { panic!("the grant is asked for a route the scope does not use") };
+    assert!(allowed(Some("corp"), "", never));
+    assert!(allowed(Some("corp"), "corp", never));
+    assert!(!allowed(Some("corp"), "other", || false));
+    assert!(allowed(Some("corp"), "other", || true));
+    assert!(!allowed(None, "corp", || false));
+}

@@ -1354,5 +1354,29 @@
       }
     },
     "additionalProperties": false
+  },
+  "EgressInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The id it is asked for by: the route's name in `[network.routes]` (or `system`, `direct`); empty for the egress of a scope that uses the host's network as it stands (a session with no route of its own)."
+      },
+      "title": {
+        "type": "string",
+        "description": "What a person calls it."
+      },
+      "route": {
+        "type": "string",
+        "description": "Where requests leave by, in a sentence for a log or a page: never an address with a secret."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "title",
+      "route"
+    ]
   }
 }

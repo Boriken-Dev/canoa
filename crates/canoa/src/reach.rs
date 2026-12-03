@@ -23,6 +23,7 @@ use alloc::vec::Vec;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Bytes, FromValue, Schema, Secret, Status, ToValue};
 
+use crate::egress::Egress;
 use crate::environment::model::{
     DirEntryModel, ExecStart, FileStat, OpenModel, TerminalOpen, TimeModel,
 };
@@ -525,6 +526,10 @@ pub trait HostReach: Send + Sync {
     /// One request whose body goes out as it is written and whose reply is read as it comes.
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError>;
 
+    /// The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+    /// decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
+    fn egress(&self, id: &str) -> Result<Object<dyn Egress>, ProviderError>;
+
     /// The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
     /// one the host uses).
     fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError>;
@@ -578,6 +583,7 @@ pub fn descriptions() -> String {
     [
         HostReachVtable::description(),
         ReachExchangeVtable::description(),
+        crate::egress::EgressVtable::description(),
         crate::environment::exec::ProcessVtable::description(),
         crate::environment::files::FileVtable::description(),
         crate::environment::terminal::TerminalVtable::description(),
@@ -716,6 +722,13 @@ impl HostReach for NoReach {
 
     fn begin(&self, _request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
         nothing()
+    }
+
+    fn egress(&self, id: &str) -> Result<Object<dyn Egress>, ProviderError> {
+        Err(crate::environment::files::failure(
+            crate::environment::files::word::NOT_FOUND,
+            &alloc::format!("no egress {id}"),
+        ))
     }
 
     fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError> {

@@ -722,7 +722,29 @@ class ReachExchange(KindProtocol, Protocol, kind="reach_exchange", floor_hash=33
         ...
 
 
-class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=2707966333, is_object=True):
+class Egress(KindProtocol, Protocol, kind="egress", floor_hash=2744307408, is_object=True):
+    """One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call."""
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this egress is."""
+        ...
+
+    @required
+    @fallible
+    def fetch(self, request: Ref) -> ValueAnswer:
+        """One request and its whole reply, by this route alone. No retry. A route that does not open is `route: ...` and nothing is sent."""
+        ...
+
+    @required
+    @fallible
+    def begin(self, request: Ref) -> ReachExchange:
+        """One request whose body goes out as it is written and whose reply is read as it comes, by this route alone."""
+        ...
+
+
+class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=3238954961, is_object=True):
     """What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
     with the call, and a process or terminal still running then is killed with its tree.
 
@@ -842,6 +864,14 @@ class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=2707966333
     @fallible
     def begin(self, request: Ref) -> ReachExchange:
         """One request whose body goes out as it is written and whose reply is read as it comes."""
+        ...
+
+    @required
+    @fallible
+    def egress(self, id: str) -> Egress:
+        """The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+        decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
+        """
         ...
 
     @required
@@ -2145,4 +2175,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "CanoaAccountProvider", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "CanoaAccountProvider", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

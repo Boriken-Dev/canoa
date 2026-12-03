@@ -830,6 +830,11 @@ export interface HostReach {
   /** One request whose body goes out as it is written and whose reply is read as it comes. */
   begin(request: g.Ref): ReachExchange | k.ObjectHandle<typeof ReachExchange>;
   /**
+   * The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+   * decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
+   */
+  egress(id: string): Egress | k.ObjectHandle<typeof Egress>;
+  /**
    * The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
    * one the host uses).
    */
@@ -887,6 +892,11 @@ export interface HostReachRemote extends k.RemoteBase<typeof HostReach> {
   fetch(request: unknown): g.Value;
   /** One request whose body goes out as it is written and whose reply is read as it comes. */
   begin(request: unknown): k.ObjectHandle<typeof ReachExchange>;
+  /**
+   * The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+   * decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
+   */
+  egress(id: string): k.ObjectHandle<typeof Egress>;
   /**
    * The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
    * one the host uses).
@@ -954,6 +964,33 @@ export interface ReachExchangeRemote extends k.RemoteBase<typeof ReachExchange> 
 
 /** One HTTP request in flight, from [`HostReach::begin`]. */
 export declare const ReachExchange: k.DescribedKind<ReachExchange, ReachExchangeRemote, true>;
+
+/**
+ * One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call.
+ *
+ * The `egress` kind: what an object of it implements.
+ */
+export interface Egress {
+  /** What this egress is. */
+  describe(): unknown;
+  /** One request and its whole reply, by this route alone. No retry. A route that does not open is `route: ...` and nothing is sent. */
+  fetch(request: g.Ref): unknown;
+  /** One request whose body goes out as it is written and whose reply is read as it comes, by this route alone. */
+  begin(request: g.Ref): ReachExchange | k.ObjectHandle<typeof ReachExchange>;
+}
+
+/** A caller's handle on a `egress` table or object: a method per slot. */
+export interface EgressRemote extends k.RemoteBase<typeof Egress> {
+  /** What this egress is. */
+  describe(): g.Value;
+  /** One request and its whole reply, by this route alone. No retry. A route that does not open is `route: ...` and nothing is sent. */
+  fetch(request: unknown): g.Value;
+  /** One request whose body goes out as it is written and whose reply is read as it comes, by this route alone. */
+  begin(request: unknown): k.ObjectHandle<typeof ReachExchange>;
+}
+
+/** One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call. */
+export declare const Egress: k.DescribedKind<Egress, EgressRemote, true>;
 
 /**
  * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the

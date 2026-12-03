@@ -402,6 +402,18 @@ pub(super) struct RawNetwork {
 pub(super) struct RawRoute {
     pub(super) provider: Option<String>,
     pub(super) settings: Option<toml::Table>,
+    #[serde(default)]
+    pub(super) share_with: Vec<String>,
+}
+
+/// Whether `scope` is a scope a route may be shared with: `host`, `account:NAME`, `session:ID`, `account:*`, `session:*` or `*`.
+fn route_scope_ok(scope: &str) -> bool {
+    match scope {
+        "host" | "*" => true,
+        other => other
+            .split_once(':')
+            .is_some_and(|(kind, name)| matches!(kind, "account" | "session") && !name.is_empty()),
+    }
 }
 
 /// `[network]`. Errors name a key, never a value.
@@ -441,7 +453,21 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
             .ok_or_else(|| refused(&format!("route {name} names no provider")))?;
         let settings = serde_json::to_value(route.settings.unwrap_or_default())
             .map_err(|_| refused(&format!("route {name}: its settings cannot be read")))?;
-        routes.insert(name, RouteConfig { provider, settings });
+        for scope in &route.share_with {
+            if !route_scope_ok(scope) {
+                return Err(refused(&format!(
+                    "route {name}: share_with names {scope}, which is none of host, account:NAME, account:*, session:* or *"
+                )));
+            }
+        }
+        routes.insert(
+            name,
+            RouteConfig {
+                provider,
+                settings,
+                share_with: route.share_with,
+            },
+        );
     }
     if let Some(route) = &raw.route
         && route != SYSTEM_ROUTE

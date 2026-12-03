@@ -741,6 +741,7 @@ fn the_committed_reach_description_is_what_this_build_describes() {
     let kinds = [
         HostReachVtable::description(),
         ReachExchangeVtable::description(),
+        canoa::egress::EgressVtable::description(),
         ProcessVtable::description(),
         FileVtable::description(),
         TerminalVtable::description(),
@@ -776,6 +777,7 @@ fn the_committed_reach_schemas_are_what_this_build_describes() {
             ("OpenModel", schema_of::<OpenModel>()),
             ("ServiceOffer", schema_of::<ServiceOffer>()),
             ("ConfigHeld", schema_of::<ReachHeld>()),
+            ("EgressInfo", schema_of::<canoa::egress::EgressInfo>()),
         ]),
     );
 }

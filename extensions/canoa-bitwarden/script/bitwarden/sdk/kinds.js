@@ -751,7 +751,7 @@ const described = kindsOf({
     },
     {
       "name": "host_reach",
-      "floor_hash": 2707966333,
+      "floor_hash": 3238954961,
       "object": true,
       "slots": [
         {
@@ -1113,6 +1113,21 @@ const described = kindsOf({
           }
         },
         {
+          "name": "egress",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "egress"
+          }
+        },
+        {
           "name": "services",
           "required": true,
           "fallible": true,
@@ -1202,6 +1217,53 @@ const described = kindsOf({
           "required": true,
           "fallible": true,
           "args": []
+        }
+      ]
+    },
+    {
+      "name": "egress",
+      "floor_hash": 2744307408,
+      "object": true,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "fetch",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "begin",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "reach_exchange"
+          }
         }
       ]
     },
@@ -4091,6 +4153,9 @@ export const HostReach = described["host_reach"];
 
 /** One HTTP request in flight, from [`HostReach::begin`]. */
 export const ReachExchange = described["reach_exchange"];
+
+/** One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call. */
+export const Egress = described["egress"];
 
 /**
  * One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the

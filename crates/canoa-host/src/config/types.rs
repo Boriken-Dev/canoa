@@ -1187,6 +1187,23 @@ pub struct RouteConfig {
     pub provider: String,
     /// The provider's settings, an object its schema accepts. A password is the name of a host variable, never the password.
     pub settings: serde_json::Value,
+    /// `share_with`: the scopes besides the ones that use the route (the host's, an account's that names it) whose providers may ask
+    /// the host for it as an egress: `host`, `account:NAME`, `session:ID`, `account:*`, `session:*` or `*`. None by default.
+    pub share_with: Vec<String>,
+}
+
+impl RouteConfig {
+    /// Whether a call made for `scope` (`host`, `account:NAME` or `session:ID`) may ask for this route as an egress.
+    #[must_use]
+    pub fn shared_with(&self, scope: &str) -> bool {
+        self.share_with.iter().any(|each| {
+            each == "*"
+                || each == scope
+                || each
+                    .strip_suffix('*')
+                    .is_some_and(|kind| kind.ends_with(':') && scope.starts_with(kind))
+        })
+    }
 }
 
 impl NetworkRoutes {

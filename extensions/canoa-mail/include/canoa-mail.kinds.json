@@ -210,7 +210,7 @@
     },
     {
       "doc": "What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends\nwith the call, and a process or terminal still running then is killed with its tree.\n\nA `place` is `\"\"` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not\nconfigured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its\ndetail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host\nadds no limit on what the person's account reaches there.",
-      "floor_hash": 2707966333,
+      "floor_hash": 3238954961,
       "name": "host_reach",
       "object": true,
       "slots": [
@@ -592,6 +592,22 @@
         },
         {
           "answer": {
+            "kind": "egress",
+            "type": "object"
+          },
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "doc": "The egress `id`, to send requests by that route alone ([`crate::egress`]); `\"\"` is the one the call's scope uses. The host\ndecides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.",
+          "fallible": true,
+          "name": "egress",
+          "required": true
+        },
+        {
+          "answer": {
             "type": "value"
           },
           "args": [],
@@ -687,6 +703,57 @@
           "doc": "Ends the request and drops the connection.",
           "fallible": true,
           "name": "cancel",
+          "required": true
+        }
+      ]
+    },
+    {
+      "doc": "One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call.",
+      "floor_hash": 2744307408,
+      "name": "egress",
+      "object": true,
+      "slots": [
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "What this egress is.",
+          "fallible": true,
+          "name": "describe",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "request",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "One request and its whole reply, by this route alone. No retry. A route that does not open is `route: ...` and nothing is sent.",
+          "fallible": true,
+          "name": "fetch",
+          "required": true
+        },
+        {
+          "answer": {
+            "kind": "reach_exchange",
+            "type": "object"
+          },
+          "args": [
+            {
+              "name": "request",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "One request whose body goes out as it is written and whose reply is read as it comes, by this route alone.",
+          "fallible": true,
+          "name": "begin",
           "required": true
         }
       ]

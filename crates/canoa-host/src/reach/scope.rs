@@ -24,6 +24,7 @@ impl Reach {
             limits,
             Box::new(move || Ok(Arc::clone(&network))),
         )
+        .named(routes::host_route_name())
     }
 
     /// A reach for the account `id`: requests leave by the route that account names, else the host's.
@@ -46,6 +47,7 @@ impl Reach {
                 Err(failure) => Err(failure.to_string()),
             }),
         )
+        .named(routes::account_route_id(id))
     }
 
     /// A reach for the session `id`: requests leave by `network`, the one the session's own requests use (the host's when it has

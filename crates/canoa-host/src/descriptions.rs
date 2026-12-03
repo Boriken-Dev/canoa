@@ -168,6 +168,7 @@ mod tests {
             "account_speech_output",
             "host_reach",
             "reach_exchange",
+            "egress",
         ] {
             assert!(names.contains(&needed), "{needed} in {names:?}");
         }

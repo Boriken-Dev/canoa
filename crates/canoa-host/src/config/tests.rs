@@ -2774,6 +2774,39 @@ fn the_network_table_names_the_default_route_and_the_routes() {
 }
 
 #[test]
+fn a_route_is_shared_only_with_the_scopes_it_names() {
+    let config = parse(
+        "[network.routes.corp]
+provider = \"manual\"
+share_with = [\"account:work\", \"session:*\"]
+         [network.routes.open]
+provider = \"manual\"
+share_with = [\"*\"]
+         [network.routes.alone]
+provider = \"manual\"
+",
+    )
+    .expect("parses");
+    let routes = &config.network.routes;
+    assert!(routes["corp"].shared_with("account:work"));
+    assert!(routes["corp"].shared_with("session:s1"));
+    assert!(!routes["corp"].shared_with("account:other"));
+    assert!(!routes["corp"].shared_with("host"));
+    assert!(!routes["corp"].shared_with("account:workshop"));
+    assert!(routes["open"].shared_with("host") && routes["open"].shared_with("account:x"));
+    assert!(!routes["alone"].shared_with("host") && !routes["alone"].shared_with("account:x"));
+    for bad in ["accounts:x", "account:", "everyone", "session"] {
+        let text = format!(
+            "[network.routes.r]
+provider = \"manual\"
+share_with = [\"{bad}\"]
+"
+        );
+        assert!(parse(&text).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn a_route_must_be_one_the_host_has() {
     assert!(parse("[network]\nroute = \"ghost\"\n").is_err());
     assert!(parse("[network]\nroute = \"direct\"\n").is_ok());

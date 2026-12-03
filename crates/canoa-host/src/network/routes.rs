@@ -100,6 +100,8 @@ struct State {
     accounts: BTreeMap<String, String>,
     /// The same, by the account's name.
     account_names: BTreeMap<String, String>,
+    /// The name of each account, by its id: a scope names an account by id, canoa.cfg by name.
+    names_of_ids: BTreeMap<String, String>,
     /// How long a shared lease no user holds is kept for the next user.
     idle: Duration,
     /// The leases of the host's own use and of its accounts: held as long as these routes are the host's.
@@ -372,6 +374,11 @@ impl State {
                 .values()
                 .filter_map(|account| Some((account.id.clone(), account.route.clone()?)))
                 .collect(),
+            names_of_ids: config
+                .accounts
+                .iter()
+                .map(|(name, account)| (account.id.clone(), name.clone()))
+                .collect(),
             account_names: config
                 .accounts
                 .iter()
@@ -432,6 +439,40 @@ fn resolve_in(state: &State, name: &str, scope: &str) -> Result<super::session::
 /// The route the account called `name` names, when it names one.
 pub(crate) fn account_route(name: &str) -> Option<String> {
     state()?.account_names.get(name).cloned()
+}
+
+/// The name of the route the host leaves by.
+pub(crate) fn host_route_name() -> String {
+    state().map_or_else(|| SYSTEM_ROUTE.to_owned(), |state| state.default.clone())
+}
+
+/// The name of the route the account whose id is `id` leaves by: the one it names, else the host's.
+pub(crate) fn account_route_id(id: &str) -> String {
+    state()
+        .and_then(|state| state.accounts.get(id).cloned())
+        .unwrap_or_else(host_route_name)
+}
+
+/// Whether the person lets calls made for `scope` (`host`, `account:NAME`, `session:ID`) ask for the route `name` as an egress: it is a
+/// table of `[network.routes]` whose `share_with` names the scope. `system` and `direct` have no table, so they are never shared.
+pub(crate) fn shared_with(name: &str, scope: &str) -> bool {
+    state().is_some_and(|state| {
+        let Some(route) = state.routes.get(name) else {
+            return false;
+        };
+        // A scope names an account by its id and canoa.cfg by its name: either may be written.
+        let by_name = scope
+            .strip_prefix("account:")
+            .and_then(|id| state.names_of_ids.get(id))
+            .map(|account| format!("account:{account}"));
+        route.shared_with(scope) || by_name.is_some_and(|scope| route.shared_with(&scope))
+    })
+}
+
+/// What the provider of the route `name` is, for a sentence that says where requests leave by.
+pub(crate) fn provider_of(name: &str) -> Option<String> {
+    let state = state()?;
+    definition(&state, name).ok().map(|(provider, _)| provider)
 }
 
 /// The network of the route the account whose id is `id` names, when it names one.

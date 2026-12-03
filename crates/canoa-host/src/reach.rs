@@ -35,6 +35,7 @@ use coqui_acp_env::Env;
 use crate::config::ReachConfig;
 use crate::environments::Environments;
 
+mod egress;
 mod exchange;
 mod fileops;
 mod http;
@@ -64,6 +65,8 @@ pub(crate) struct Reach {
     resolver: Resolver,
     network: Mutex<Option<Arc<Network>>>,
     shared: Arc<Shared>,
+    /// The name of the route the scope's requests leave by, when the host knows it: the egress a call may always ask for.
+    route_id: Option<String>,
 }
 
 impl core::fmt::Debug for Reach {
@@ -102,7 +105,14 @@ impl Reach {
             limits,
             resolver,
             network: Mutex::new(None),
+            route_id: None,
         }
+    }
+
+    /// This reach, for a scope whose requests leave by the route `id`.
+    fn named(mut self, id: String) -> Self {
+        self.route_id = Some(id);
+        self
     }
 
     /// The network of the route this reach's requests leave by, opened now when it is not yet.
@@ -463,6 +473,10 @@ impl HostReach for Reach {
         let slot = self.shared.acquire()?;
         let network = self.network()?;
         exchange::begin(&self.shared, network, request, slot)
+    }
+
+    fn egress(&self, id: &str) -> Result<Object<dyn canoa::egress::Egress>, ProviderError> {
+        self.egress_for(id)
     }
 
     fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError> {
