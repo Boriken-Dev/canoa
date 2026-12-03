@@ -66,6 +66,8 @@ loopback = ["dep:httparse", "dep:serde_json", "dep:sha2", "dep:rustix"]
 environment = ["dep:coqui-acp-api", "dep:agentic-host"]
 # The `host_reach` kind: what the host lets a provider reach (programs, terminals and files of this computer or an environment, and HTTP through the call's route), lent for one call.
 reach = ["typed", "environment", "network"]
+# The `canoa_account_provider` kind: coqui-acp's `account_provider` with the call's `host_reach` lent to each slot that works, and the adapter that offers a coqui-acp provider as it.
+acp = ["reach", "dep:coqui-acp-api", "dep:guatiao"]
 # The `model_gateway` kind: a local model served to an agent, over the OpenAI or Anthropic API, for the session of an account.
 gateway = ["reach", "dep:coqui-acp-api"]
 # The account kind of an address that speaks one or several credential standards (an API gateway or proxy: an address, a key and the
@@ -136,7 +138,7 @@ required-features = ["store"]
 
 [[test]]
 name = "script_kinds"
-required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "network-route", "approver", "telemetry", "instance-controller", "reach", "contribution"]
+required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "network-route", "approver", "telemetry", "instance-controller", "reach", "contribution", "acp"]
 
 [[test]]
 name = "speech_kinds"

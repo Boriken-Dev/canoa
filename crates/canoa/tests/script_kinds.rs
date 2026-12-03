@@ -1,7 +1,7 @@
 //! The description of the kinds a library written in Python or JavaScript may serve (`agent_vendor`, `store_extension`, `model_store`,
 //! `secret_provider`, `profile_item`, `settings_section`, `panel_tab`, `file_viewer`, `usage_reader`, `model_gateway` and
-//! `account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
-//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution --test script_kinds`.
+//! `account_provider` and `canoa_account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
+//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution,acp --test script_kinds`.
 #![cfg(all(
     feature = "store",
     feature = "vendor",
@@ -20,7 +20,8 @@
     feature = "telemetry",
     feature = "instance-controller",
     feature = "reach",
-    feature = "contribution"
+    feature = "contribution",
+    feature = "acp"
 ))]
 #![allow(
     clippy::std_instead_of_core,
@@ -30,6 +31,7 @@
 
 use std::path::PathBuf;
 
+use canoa::acp::CanoaAccountProviderVtable;
 use canoa::approver::{
     Answer as ApproverAnswer, ApproverInfo, ApproverVtable, Authority, Choice, OptionRef,
     Request as ApproverRequest, SessionRef as ApproverSession, Step, Ticket, Tool as ApproverTool,
@@ -578,34 +580,60 @@ fn the_committed_account_provider_description_is_what_this_build_describes() {
 fn the_committed_account_provider_schemas_are_what_this_build_describes() {
     committed(
         "include/canoa.account_provider.schemas.json",
-        &schemas(vec![
-            ("AccountProviderInfo", schema_of::<AccountProviderInfo>()),
-            ("AccountOffer", schema_of::<AccountOffer>()),
-            ("AccountKindInfo", schema_of::<AccountKindInfo>()),
-            ("EndpointSlot", schema_of::<EndpointSlot>()),
-            ("LoginMethodInfo", schema_of::<LoginMethodInfo>()),
-            ("LoginRequest", schema_of::<LoginRequest>()),
-            ("LoginOutcome", schema_of::<LoginOutcome>()),
-            ("LoginForm", schema_of::<LoginForm>()),
-            ("LoginAnswer", schema_of::<LoginAnswer>()),
-            ("OpenUrl", schema_of::<OpenUrl>()),
-            ("RenewRequest", schema_of::<RenewRequest>()),
-            ("RenewReport", schema_of::<RenewReport>()),
-            ("WatchRequest", schema_of::<WatchRequest>()),
-            ("AccountRenewal", schema_of::<AccountRenewal>()),
-            ("AccountLoss", schema_of::<AccountLoss>()),
-            ("AccountUsageQuery", schema_of::<AccountUsageQuery>()),
-            ("AccountUsage", schema_of::<AccountUsage>()),
-            ("Bucket", schema_of::<Bucket>()),
-            ("AccountModelsQuery", schema_of::<AccountModelsQuery>()),
-            ("ModelListing", schema_of::<ModelListing>()),
-            ("ModelInfo", schema_of::<ModelInfo>()),
-            ("UnknownKind", schema_of::<UnknownKind>()),
-            ("SignedInQuery", schema_of::<SignedInQuery>()),
-            ("SignedInState", schema_of::<SignedInState>()),
-            ("SignedInCheck", schema_of::<SignedInCheck>()),
-        ]),
+        &account_schemas(),
     );
+}
+
+#[test]
+fn the_committed_canoa_account_provider_description_is_what_this_build_describes() {
+    committed(
+        "include/canoa.acp.kinds.json",
+        &document(&with_reach(&format!(
+            "{},{},{},{},{},{}",
+            CanoaAccountProviderVtable::description(),
+            AccountWatchVtable::description(),
+            AccountKeeperVtable::description(),
+            LoginPrompterVtable::description(),
+            ProcessSpawnerVtable::description(),
+            SpawnedProcessVtable::description()
+        ))),
+    );
+}
+
+#[test]
+fn the_committed_canoa_account_provider_schemas_are_what_this_build_describes() {
+    committed("include/canoa.acp.schemas.json", &account_schemas());
+}
+
+/// The models of the account kinds: the same for coqui-acp's `account_provider` and for Canoa's, which only adds the reach.
+fn account_schemas() -> Json {
+    schemas(vec![
+        ("AccountProviderInfo", schema_of::<AccountProviderInfo>()),
+        ("AccountOffer", schema_of::<AccountOffer>()),
+        ("AccountKindInfo", schema_of::<AccountKindInfo>()),
+        ("EndpointSlot", schema_of::<EndpointSlot>()),
+        ("LoginMethodInfo", schema_of::<LoginMethodInfo>()),
+        ("LoginRequest", schema_of::<LoginRequest>()),
+        ("LoginOutcome", schema_of::<LoginOutcome>()),
+        ("LoginForm", schema_of::<LoginForm>()),
+        ("LoginAnswer", schema_of::<LoginAnswer>()),
+        ("OpenUrl", schema_of::<OpenUrl>()),
+        ("RenewRequest", schema_of::<RenewRequest>()),
+        ("RenewReport", schema_of::<RenewReport>()),
+        ("WatchRequest", schema_of::<WatchRequest>()),
+        ("AccountRenewal", schema_of::<AccountRenewal>()),
+        ("AccountLoss", schema_of::<AccountLoss>()),
+        ("AccountUsageQuery", schema_of::<AccountUsageQuery>()),
+        ("AccountUsage", schema_of::<AccountUsage>()),
+        ("Bucket", schema_of::<Bucket>()),
+        ("AccountModelsQuery", schema_of::<AccountModelsQuery>()),
+        ("ModelListing", schema_of::<ModelListing>()),
+        ("ModelInfo", schema_of::<ModelInfo>()),
+        ("UnknownKind", schema_of::<UnknownKind>()),
+        ("SignedInQuery", schema_of::<SignedInQuery>()),
+        ("SignedInState", schema_of::<SignedInState>()),
+        ("SignedInCheck", schema_of::<SignedInCheck>()),
+    ])
 }
 
 #[test]
