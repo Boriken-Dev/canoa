@@ -1,0 +1,4 @@
+type = "python"
+module = "peer_probe"
+kinds = ["catalog_generator"]
+paths = ["."]

@@ -1,0 +1,7 @@
+type = "js"
+name = "peer_probe_js"
+version = "1.0.0"
+main = "peer_probe.js"
+kinds = ["catalog_generator"]
+# This folder, and the SDK the module imports by a relative path.
+paths = [".", "../../../../bindings/js/canoa-sdk/src"]

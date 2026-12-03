@@ -406,18 +406,28 @@ impl Stores {
     /// registry of its own, so an id it offers is resolved from its file and a built-in store is never replaced. One that does
     /// not load, or that adds a type already taken or a store it does not offer, is skipped and logged: the others stay.
     pub(crate) fn extended(mut self, extensions: &[crate::config::Extension]) -> Self {
+        let mut opened = Vec::new();
         for extension in extensions {
-            if let Err(why) = self.load_extension(extension) {
-                tracing::warn!(extension = extension.name.as_str(), "not loaded: {why}");
+            match self.load_extension(extension) {
+                Ok(Some(registry)) => opened.push(registry),
+                Ok(None) => {}
+                Err(why) => {
+                    tracing::warn!(extension = extension.name.as_str(), "not loaded: {why}");
+                }
             }
         }
+        // A script of one extension asks its host for the providers of the others, as one of `providers::libraries` does.
+        super::providers::join(&opened);
         self.arm()
     }
 
-    fn load_extension(&mut self, extension: &crate::config::Extension) -> Result<(), String> {
+    fn load_extension(
+        &mut self,
+        extension: &crate::config::Extension,
+    ) -> Result<Option<Arc<coqui_acp_api::guatiao::library::Registry>>, String> {
         verify_extension(extension)?;
         if crate::disabled::off::<dyn StoreExtension>(&extension.provider) {
-            return Ok(());
+            return Ok(None);
         }
         let mut registry = coqui_acp_api::guatiao::library::Registry::new(
             canoa::brand::PROGRAM,
@@ -433,7 +443,7 @@ impl Stores {
                 extension = extension.name.as_str(),
                 "it adds no store types"
             );
-            return Ok(());
+            return Ok(None);
         };
         let info = offer
             .default_instance()
@@ -491,10 +501,10 @@ impl Stores {
         let mut sources = self.sources.clone();
         sources.add(Some(&extension.name), Arc::clone(&registry))?;
         self.sources = sources;
-        self.programs.add_registry(registry);
+        self.programs.add_registry(Arc::clone(&registry));
         self.models = listing;
         self.types.extend(added);
-        Ok(())
+        Ok(Some(registry))
     }
 
     /// The same, also keeping the runtimes the stores named `runtimes` install.

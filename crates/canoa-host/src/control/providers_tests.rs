@@ -598,3 +598,35 @@ fn providers_loaded_and_listed_reuse_cached_registries_per_config() {
         super::providers::list(&config)
     );
 }
+
+#[test]
+fn the_host_a_library_is_given_answers_for_the_registries_joined_to_its_own() {
+    use coqui_acp_api::guatiao::library::Registry;
+
+    let mut script = Registry::new("script", "1");
+    let host = script.host();
+    let other = bundled_registry(&[zed()]).expect("a library of another origin");
+    assert!(
+        host.list("agent_vendor").expect("a listing").is_empty(),
+        "nothing before the registries are joined"
+    );
+    let held = [std::sync::Arc::new(script), std::sync::Arc::new(other)];
+    super::providers::join(&held);
+    let ids = |kind: &str| -> Vec<String> {
+        host.list(kind)
+            .expect("a listing")
+            .iter()
+            .map(|view| view.id().to_owned())
+            .collect()
+    };
+    let vendors = ids("agent_vendor");
+    assert!(vendors.iter().any(|id| id == "zed_vendor"), "{vendors:?}");
+    let backends = ids("mail_backend");
+    for backend in ["ews", "graph", "outlook"] {
+        assert_eq!(
+            backends.iter().filter(|id| *id == backend).count(),
+            1,
+            "{backend} once, whichever registry holds it: {backends:?}"
+        );
+    }
+}

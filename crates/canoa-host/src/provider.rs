@@ -348,12 +348,17 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
     Ok(())
 }
 
-/// Loads the library or adds the source `origin` names to `registry`, whose providers it then offers.
+/// Loads the library or adds the source `origin` names to `registry`, whose providers it then offers. The libraries this program
+/// carries answer for the registry's hosts too (`Registry::add_peer`), after the registry's own.
 ///
 /// # Errors
 ///
 /// [`ProviderError::Load`] or [`ProviderError::Source`] with the loader's words.
 pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), ProviderError> {
+    // What a library of the origin asks its host for is answered from the libraries this program carries too, after its own.
+    if let Some(bundled) = crate::vendors::bundled_providers_arc() {
+        registry.add_peer(&bundled);
+    }
     match origin {
         Origin::Library(library) => {
             // The search is the registry's, not the file's: a library gets the safe one whatever was set before.

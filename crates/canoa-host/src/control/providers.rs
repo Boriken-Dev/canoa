@@ -303,8 +303,28 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
                 Err(why) => tracing::warn!(entry = name, "its providers are not listed: {why}"),
             }
         }
+        join(
+            &registries
+                .iter()
+                .map(|(_, registry)| Arc::clone(registry))
+                .collect::<Vec<_>>(),
+        );
         registries.into()
     }))
+}
+
+/// Has each of `registries` answer, to the libraries it loaded, for the others too, its own providers first: a script provider's
+/// `host.providers(kind)`, `get` and `bind` then find a provider of any of them (and, since `provider::open` makes the libraries this
+/// program carries every registry's peer, of those). The registries stay apart, each under its origin's name, and only what a host
+/// answers is joined.
+pub(crate) fn join(registries: &[Arc<Registry>]) {
+    for (at, registry) in registries.iter().enumerate() {
+        for (other, peer) in registries.iter().enumerate() {
+            if other != at {
+                registry.add_peer(peer);
+            }
+        }
+    }
 }
 
 /// The look documents the loaded agents carry, each a JSON object with an `id`, in the order the agents were found.

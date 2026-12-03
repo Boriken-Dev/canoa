@@ -495,6 +495,56 @@ mod with_source {
         hosted.stop();
     }
 
+    /// What a script provider that asks its host for providers finds: the catalog generator `generator` of `peer_probe` lists the
+    /// `mail_backend` providers (which only the host's own libraries serve) and the `catalog_generator` ones (which the script's own
+    /// library serves too), so it must see both, through the one host table its source was given.
+    pub fn check_peers(source: &Path, settings: &str, generator: &str) {
+        let config = |_: &Path| {
+            let agent = example("stdio_agent", false);
+            format!(
+                "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
+                 [host.extensions.examples]\nsource = {}\nprovider = \"notes_extension_notes\"\n\
+                 [host.extensions.examples.source_settings]\n{settings}\n\
+                 [store.skills.catalogs.peers]\ngenerator = {}\n",
+                quoted(&agent.to_string_lossy()),
+                quoted(&source.to_string_lossy()),
+                quoted(generator),
+            )
+        };
+        let hosted = Hosted::start_with_setup(config, &[]);
+        let link = hosted.local.open("@control").expect("a link");
+        let (catalog, _) = ask(
+            &link,
+            1,
+            "store/catalog",
+            json!({"type": "skills", "label": "peers"}),
+        )
+        .expect("the catalog");
+        let keys = |name: &str| -> Vec<String> {
+            let skill = catalog["skills"]
+                .as_array()
+                .and_then(|skills| skills.iter().find(|each| each["name"] == name))
+                .unwrap_or_else(|| panic!("{name} is a skill of {catalog}"));
+            serde_json::from_str(skill["description"].as_str().expect("a description"))
+                .expect("a list of keys")
+        };
+        let mail = keys("mail");
+        // The host's own libraries (canoa-microsoft-mail's three backends) are beside the script's own source's providers.
+        for backend in ["ews", "graph", "outlook"] {
+            assert!(
+                mail.iter().any(|key| key.contains(backend)),
+                "{backend} is among the mail backends the script sees: {mail:?}"
+            );
+        }
+        let own = keys("own");
+        assert!(
+            own.iter().any(|key| key.contains(generator)),
+            "the script's own library is found too: {own:?}"
+        );
+        drop(link);
+        hosted.stop();
+    }
+
     /// What the host says of the examples: the Store types its extension adds, and the agent row its vendor describes.
     pub fn check(config: String) {
         let hosted = Hosted::start_with_setup(|_| config, &[]);
@@ -844,8 +894,8 @@ mod python {
     use std::process::Command;
 
     use super::with_source::{
-        build_source, check, check_account_maker, check_mail, check_reach, check_usage, checkout,
-        config, extras, list, python_program, repository, usage_config,
+        build_source, check, check_account_maker, check_mail, check_peers, check_reach,
+        check_usage, checkout, config, extras, list, python_program, repository, usage_config,
     };
 
     const PROBE: &str = "import sys; print(sys.executable); print(sys.base_prefix)";
@@ -898,6 +948,23 @@ mod python {
             "no environment no-such-environment",
             &python_program(),
         );
+    }
+
+    #[test]
+    fn a_python_provider_finds_the_providers_of_the_hosts_own_libraries_through_its_host() {
+        let (source, prefix) = python_source();
+        let examples = repository().join("examples/providers/python");
+        let paths = [
+            checkout("guatiao").join("bindings/python/guatiao/src"),
+            repository().join("bindings/python/canoa-sdk/src"),
+        ];
+        let settings = format!(
+            "dirs = {}\npaths = {}\nimport_dirs = {}\n",
+            list(&[examples.join("peer_probe"), examples.join("extension")]),
+            list(&paths),
+            list(&[prefix]),
+        );
+        check_peers(&source, &settings, "peer_probe");
     }
 
     #[test]
@@ -1056,8 +1123,8 @@ mod python {
 #[cfg(canoa_test_js)]
 mod javascript {
     use super::with_source::{
-        build_source, check, check_mail, check_reach, check_usage, config, list, repository,
-        shell_program, usage_config,
+        build_source, check, check_mail, check_peers, check_reach, check_usage, config, list,
+        repository, shell_program, usage_config,
     };
 
     /// A JavaScript catalog generator reaches a program, a folder and the network through the host, by `host()`, `env()` and `http` or on
@@ -1128,6 +1195,17 @@ mod javascript {
             "standin_js",
             "Stand-in mail (JavaScript)",
         );
+    }
+
+    #[test]
+    fn a_javascript_provider_finds_the_providers_of_the_hosts_own_libraries_through_its_host() {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!(
+            "dirs = {}\n",
+            list(&[examples.join("peer_probe"), examples.join("extension")]),
+        );
+        check_peers(&source, &settings, "peer_probe_js");
     }
 
     #[test]
