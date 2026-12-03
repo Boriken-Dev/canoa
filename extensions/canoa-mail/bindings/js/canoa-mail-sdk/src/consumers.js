@@ -11,7 +11,7 @@ import * as kinds from './kinds.js';
 /**
  * A mail backend provider: describes its settings schema, validates account configuration, and opens a [`Mailbox`].
  *
- * A provider of `mail_backend` the host has loaded: `host(reach).providersOf(MailBackendClient)` lists them, `host(reach).service(NAME, MailBackendClient)` finds one an extension declares. The host reach a slot is lent is the one the client was made with, so it is not an argument here.
+ * A provider of `mail_backend` the host has loaded: `host().providersOf(MailBackendClient)` lists them, `host().service(NAME, MailBackendClient)` finds one an extension declares. The host reach lent to the slot call in progress is given to a slot that takes one, so it is not an argument here.
  */
 export class MailBackendClient extends Client {
   static kind = kinds.MailBackend;
@@ -49,7 +49,7 @@ export class MailBackendClient extends Client {
 /**
  * One open mailbox session, opened by [`MailBackend::open`].
  *
- * An object of `mailbox` a provider handed over, called through the kind's slots; destroy it with `destroy()`. The host reach a slot is lent is the one the client was made with, so it is not an argument here.
+ * An object of `mailbox` a provider handed over, called through the kind's slots; destroy it with `destroy()`. The host reach lent to the slot call in progress is given to a slot that takes one, so it is not an argument here.
  */
 export class MailboxClient extends Client {
   static kind = kinds.Mailbox;

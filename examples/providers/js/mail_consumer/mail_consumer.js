@@ -5,8 +5,7 @@
 // `read` and `thread`, and a `sendMessage` the backend left to the kind's default), and a lookup of a service no extension declares
 // (`service`).
 //
-// A JavaScript slot is lent the host's reach as its last argument and names it: `host(reach)` finds the providers through it and
-// Guatiao's `guatiao/host`.
+// `host()` finds the providers through the reach lent to the slot call in progress and Guatiao's `guatiao/host`.
 import { Unsupported } from 'guatiao';
 
 import { CatalogGenerator, fieldsOf, releaseSpawner } from '../../../../bindings/js/canoa-sdk/src/index.js';
@@ -31,7 +30,7 @@ function catalog(steps) {
   return JSON.stringify({ skills });
 }
 
-/** The steps, through `host(reach).providersOf(MailBackendClient)` and `service`. */
+/** The steps, through `host().providersOf(MailBackendClient)` and `service`. */
 export class MailConsumer extends CatalogGenerator {
   static generator = 'mail_consumer_js';
   static title = 'Mail consumer (JavaScript)';
@@ -42,13 +41,12 @@ export class MailConsumer extends CatalogGenerator {
    * @param {any} request
    * @param {any} spawner
    * @param {any} content
-   * @param {any} [reach] the host's reach this call was lent
    */
-  generate(request, spawner, content, reach) {
+  generate(request, spawner, content) {
     releaseSpawner(spawner);
     releaseSpawner(content);
     const wanted = String(fieldsOf(request).backend ?? 'standin');
-    const here = host(reach);
+    const here = host();
 
     const backends = () =>
       here

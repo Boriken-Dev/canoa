@@ -4,8 +4,8 @@
 // The base classes of the kinds this extension defines: subclass one to write a provider (or the object it answers with).
 
 import { Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
 
+import { CanoaProvider } from './canoa.js';
 import * as kinds from './kinds.js';
 
 /**
@@ -13,7 +13,7 @@ import * as kinds from './kinds.js';
  *
  * Subclass it and implement the slots it leaves; the others are left unfilled, so the host runs the kind's default.
  */
-export class MailBackend extends Provider {
+export class MailBackend extends CanoaProvider {
   static kinds = [kinds.MailBackend];
 
   /**

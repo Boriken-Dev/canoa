@@ -94,12 +94,12 @@ const lentReach = (slot) => {
 
 function providers(ext) {
   const out = [...header(ext, 'The base classes of the kinds this extension defines: subclass one to write a provider (or the object it answers with).'), ''];
-  out.push("import { Unsupported } from 'guatiao';", "import { Provider } from 'guatiao/provide';", '', "import * as kinds from './kinds.js';", '');
+  out.push("import { Unsupported } from 'guatiao';", '', "import { CanoaProvider } from './canoa.js';", "import * as kinds from './kinds.js';", '');
   for (const kind of ext.own) {
     const name = className(kind.name);
     const provider = !kind.object;
     out.push(...comment(`${kind.doc ?? `The \`${kind.name}\` kind.`}\n\n${provider ? 'Subclass it and implement the slots it leaves; the others are left unfilled, so the host runs the kind\'s default.' : 'An object a provider answers with: implement its slots; one left in place refuses with `Unsupported`.'}`, ''));
-    out.push(provider ? `export class ${name} extends Provider {` : `export class ${name} {`);
+    out.push(provider ? `export class ${name} extends CanoaProvider {` :`export class ${name} {`);
     if (provider) out.push(`  static kinds = [kinds.${name}];`);
     let first = !provider;
     for (const slot of kind.slots ?? []) {
@@ -123,8 +123,8 @@ function consumers(ext) {
     const name = clients.get(kind.name);
     const found = kind.object
       ? `An object of \`${kind.name}\` a provider handed over, called through the kind's slots; destroy it with \`destroy()\`.`
-      : `A provider of \`${kind.name}\` the host has loaded: \`host(reach).providersOf(${name})\` lists them, \`host(reach).service(NAME, ${name})\` finds one an extension declares.`;
-    out.push(...comment(`${kind.doc ?? `The \`${kind.name}\` kind.`}\n\n${found} The host reach a slot is lent is the one the client was made with, so it is not an argument here.`, ''));
+      : `A provider of \`${kind.name}\` the host has loaded: \`host().providersOf(${name})\` lists them, \`host().service(NAME, ${name})\` finds one an extension declares.`;
+    out.push(...comment(`${kind.doc ?? `The \`${kind.name}\` kind.`}\n\n${found} The host reach lent to the slot call in progress is given to a slot that takes one, so it is not an argument here.`, ''));
     out.push(`export class ${name} extends Client {`, `  static kind = kinds.${className(kind.name)};`);
     for (const slot of kind.slots ?? []) {
       const withReach = lentReach(slot);
@@ -252,9 +252,12 @@ function scaffolding(ext) {
         2,
       ) + '\n',
     [path.join(sdk, 'src/canoa.js')]: [
-      "// Where canoa-sdk's services are, relative to this folder: the one line that depends on the layout. A library's source resolves only",
+      "// Where canoa-sdk's modules are, relative to this folder: the one line that depends on the layout. A library's source resolves only",
       "// `guatiao*` and relative paths, so an installed copy of this SDK names the folder canoa-sdk is under the library's `paths`.",
-      `export { Client, bound, host, providersOf, register, service, services, useHost } from '${toCanoaSdk}/services.js';`,
+      `export { Client, LoadedProvider, UnknownServiceError, register, useHost } from '${toCanoaSdk}/services.js';`,
+      `export { CanoaProvider } from '${toCanoaSdk}/slots.js';`,
+      `export { Host, env, host, providersOf, service, services } from '${toCanoaSdk}/host.js';`,
+      `export { bound, current } from '${toCanoaSdk}/reach.js';`,
       '',
     ].join('\n'),
     [path.join(sdk, 'src/index.js')]: [
@@ -265,7 +268,7 @@ function scaffolding(ext) {
       "export * from './consumers.js';",
       "export * from './providers.js';",
       "export * as kinds from './kinds.js';",
-      "export { bound, host, providersOf, service, services } from './canoa.js';",
+      "export { CanoaProvider, UnknownServiceError, bound, env, host, providersOf, service, services } from './canoa.js';",
       '',
     ].join('\n'),
   };

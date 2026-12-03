@@ -6,4 +6,4 @@ export * from './consumers.js';
 export * from './helpers.js';
 export * from './providers.js';
 export * as kinds from './kinds.js';
-export { bound, host, providersOf, service, services } from './canoa.js';
+export { CanoaProvider, UnknownServiceError, bound, env, host, providersOf, service, services } from './canoa.js';

@@ -106,26 +106,26 @@ are the handles a slot receives.
 ## Calling the providers the host has loaded (`services.js`)
 
 ```js
-host(reach?) -> { services(), service(name, kind?), providersOf(kind) }    // the reach a slot was lent as its last argument; none: the one `bound` made current
-providersOf(kind, reach?) -> Provider[]      // every loaded provider serving `kind` (a client class, a kind, or a kind's name), unavailable ones included
-service(name, kind?, reach?) -> Client       // the provider an extension declares as `name`, bound as `kind` (the service's own when none); UnknownServiceError when none does, TypeError when it is another kind
-services(reach?) -> [{ name, kind, provider, title, extension }]
-bound(reach, () => ...)                       // runs the work with `reach` the one `host()` and the lookups use
-class Provider { key; kinds; displayName; version; serves(kind); whyNot(); available(); client(kind?) -> Client }
+host().services() -> [{ name, kind, provider, title, extension }]       // the services extensions declare, as the host chose them
+host().service(name, kind?) -> Client        // the provider an extension declares as `name`, bound as `kind` (a client class, a kind, or a kind's name; the service's own when none); UnknownServiceError when none does, TypeError when it is another kind
+host().providersOf(kind) -> LoadedProvider[] // every loaded provider serving `kind`, unavailable ones included
+services(), service(name, kind?), providersOf(kind)                      // the same, as functions (`services.js`, also exported by index.js)
+class LoadedProvider { key; kinds; displayName; version; serves(kind); whyNot(); available(); client(kind?) -> Client }
 class Client { static kind; remote; has(slot); invoke(slot, withReach, ...args); answered(answer) }   // an extension's `consumers.js` subclasses it, one method a slot
 //   defaultX(...args): what a slot the provider left unfilled does (X the slot's JavaScript name); Unsupported when not defined
 register(...modulesOrClasses)                 // teaches the lookups the kinds of a generated `kinds.js` and the clients of a `consumers.js` by name; canoa-sdk's own are known
 useHost(replacement?)                         // a test's stand-in for Guatiao's `guatiao/host`
 ```
 
-They go through `host_reach.services()`/`service(name)` and Guatiao's `guatiao/host` (`providers`, `get`, `bind`), so call them from a slot. A
-JavaScript slot has no ambient reach: name the one it was lent. A pin goes when the handle is collected (QuickJS's collector); an object a call
-answered with has `destroy()`.
+They go through `host_reach.services()`/`service(name)` and Guatiao's `guatiao/host` (`providers`, `get`, `bind`), and use the reach lent to the
+slot call in progress like `host()` does: call them from a slot, or inside `bound(reach, ...)`; outside one they throw "no host call in
+progress". A client gives the provider it calls that reach where the slot takes one. A pin goes when the handle is collected (QuickJS's
+collector); an object a call answered with has `destroy()`.
 
 ## An SDK for an extension's kinds
 
 `tools/write_extension_sdk.mjs EXTENSION_FOLDER [--check]` (`GUATIAO_NODE` set) writes `bindings/js/<crate>-sdk/src/{kinds.js,kinds.d.ts,providers.js,consumers.js,models.d.ts}`
-from `include/<crate>.kinds.json` (and `.schemas.json`): a base class for each kind (`extends Provider`, its required slots refusing with
+from `include/<crate>.kinds.json` (and `.schemas.json`): a base class for each kind (`extends CanoaProvider`, its required slots refusing with
 `Unsupported`; an object kind a plain class), a client for each, the models as interfaces. `package.json`, `src/index.js` and `src/canoa.js` (the
 one line that names where canoa-sdk is, since the QuickJS source resolves only `guatiao*` and relative paths) are written once and are the extension's own. Canoa-mail's is
 `extensions/canoa-mail/bindings/js/canoa-mail-sdk`; `test/extension_sdk.test.mjs` holds the generator's tests.
@@ -152,7 +152,8 @@ current() -> Reach | undefined               // the lent handle itself; undefine
 bound(reach, () => ...)                      // makes `reach` current while the function runs (a test's way to call code that uses host())
 forgetHosts()                                // drops the Hosts made so far, so the next host() or env() describes its place again
 class Host { name; place; info() -> { osFamily, osName, architecture }; path(...segments) -> Path;
-             run(command, options?) -> CompletedProcess; spawn(command?, options?) -> Process }
+             run(command, options?) -> CompletedProcess; spawn(command?, options?) -> Process;
+             services(); service(name, kind?); providersOf(kind) }   // the last three are the host's, whichever place this names (above)
 ```
 
 `command` is an array (the program and its arguments, never through a shell) or a string (a script the place's shell runs: `sh`, or `cmd`

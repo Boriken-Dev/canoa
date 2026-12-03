@@ -62,7 +62,7 @@ test('a client has the slots of its kind by their JavaScript names, and the defa
 test('a kind canoa-sdk has is not an extension kind: its provider base is not written', () => {
   const providers = readFileSync(path.join(mail, 'bindings/js/canoa-mail-sdk/src/providers.js'), 'utf8');
   assert.doesNotMatch(providers, /class HostReach/);
-  assert.match(providers, /class MailBackend extends Provider/);
+  assert.match(providers, /class MailBackend extends CanoaProvider/);
 });
 
 test('names of kinds, slots and models', () => {
