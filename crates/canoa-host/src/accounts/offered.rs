@@ -34,6 +34,7 @@ impl Offered {
     }
 
     /// The schema of the settings it is built with, when it takes any.
+    // typed-boundary: free-form Guatiao's own schema value of the offer, handed on as Guatiao gives it
     pub(crate) fn config_schema(&self) -> Option<&Value> {
         match self {
             Self::Acp(offer) => offer.config_schema(),
@@ -57,6 +58,7 @@ impl Offered {
         }
     }
 
+    // typed-boundary: free-form Guatiao's typed settings value, which the offer checks against its schema
     /// The provider built from `config`.
     ///
     /// # Errors

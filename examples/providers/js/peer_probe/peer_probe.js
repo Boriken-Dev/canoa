@@ -9,7 +9,7 @@ export class PeerProbeJs extends CatalogGenerator {
   static generator = 'peer_probe_js';
   static title = 'Peer probe';
   static types = ['skills'];
-  static reads = 'absent';
+  /** @type {'required' | 'optional' | 'absent'} */ static reads = 'absent';
 
   /**
    * @param {unknown} _request
