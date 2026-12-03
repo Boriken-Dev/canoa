@@ -452,12 +452,25 @@ mod with_source {
             serde_json::from_str(skill["description"].as_str().expect("a description"))
                 .expect("JSON")
         };
-        // 1. The backends the script's host registry holds: the script's own. (A script sees the providers of the registry its source was
-        // loaded into; the ones Canoa carries are in another, so `ews`, `graph` and `outlook` are not among them.)
+        // 1. The backends the script's host lists: its own, and the ones Canoa carries (a script sees the providers of every library the
+        // host loaded). A bundled backend that is added later does not break this.
         let listed = result("backends");
-        assert_eq!(
-            listed,
-            json!([{"id": backend, "available": true}]),
+        let ids: Vec<&str> = listed
+            .as_array()
+            .expect("a list")
+            .iter()
+            .filter_map(|each| each["id"].as_str())
+            .collect();
+        assert!(ids.contains(&backend), "{catalog}");
+        for bundled in ["ews", "graph", "outlook"] {
+            assert!(ids.contains(&bundled), "{bundled} is listed: {catalog}");
+        }
+        assert!(
+            listed
+                .as_array()
+                .expect("a list")
+                .iter()
+                .all(|each| each["available"] == true),
             "{catalog}"
         );
         // 2. Its mailbox, called through the SDK's clients.

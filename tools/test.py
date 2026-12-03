@@ -463,8 +463,14 @@ def plan_rust(ctx, opts, why):
     steps += msrv_steps(ctx, names, jobs, absent, why)
     if names is None or "canoa-host" in names:
         steps.append(examples_step(ctx, jobs, absent))
+    # The host's script-provider tests are ignored unless CANOA_TEST_JS says a C compiler can build QuickJS; CANOA_TEST_PYTHON (a Python
+    # with its shared library) cannot be told from here, so it stays the person's to set.
+    scripts = {}
+    if (names is None or "canoa-host" in names) and not ctx.environ.get("CANOA_TEST_JS")             and any(ctx.which(compiler) for compiler in ("cc", "gcc", "clang", "cl")):
+        scripts["CANOA_TEST_JS"] = "1"
+        why.append("rust: a C compiler is on PATH, so canoa-host's JavaScript provider tests run (CANOA_TEST_JS=1)")
     steps.append(Step("test", ["cargo", "test", *selection, "--all-features", "--no-fail-fast", *jobs, "--", *skip],
-                      ctx.root, "rust", skip=absent))
+                      ctx.root, "rust", env=scripts, skip=absent))
     steps.append(Step("doc", ["cargo", "doc", "--no-deps", *selection, "--all-features", *jobs], ctx.root, "rust",
                       env={"RUSTDOCFLAGS": "-D warnings"}, skip=absent))
     return steps, names
