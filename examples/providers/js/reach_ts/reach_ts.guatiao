@@ -1,0 +1,7 @@
+type = "js"
+name = "reach_ts"
+version = "1.0.0"
+main = "reach_ts.ts"
+kinds = ["catalog_generator"]
+# This folder, and the SDK the module imports by a relative path.
+paths = [".", "../../../../bindings/js/canoa-sdk/src"]

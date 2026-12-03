@@ -270,17 +270,39 @@ mod with_source {
             .collect()
     }
 
-    /// What the host does when a Python provider reaches through it: a catalog generator whose entry names a program, a folder and an
-    /// address, and whose generate runs the program, writes and lists a file in the folder, GETs the address and asks for an
-    /// environment that does not exist, whose error says `unknown`.
+    /// The entry fields that name the program a reach probe runs: the Python the test names, which prints a line on each stream and
+    /// ends with status 3.
+    pub fn python_program() -> String {
+        let program = std::env::var("CANOA_TEST_PYTHON").unwrap_or_default();
+        format!("program = {}\n", quoted(&program))
+    }
+
+    /// The entry fields of a probe that runs a script in the machine's own shell (a line on each stream, then status 3).
+    pub fn shell_program() -> String {
+        let (shell, flag, script) = if cfg!(windows) {
+            ("cmd", "/c", "echo out line&echo err line>&2&exit 3")
+        } else {
+            ("sh", "-c", "echo 'out line'; echo 'err line' >&2; exit 3")
+        };
+        format!(
+            "program = {}\nflag = {}\nscript = {}\n",
+            quoted(shell),
+            quoted(flag),
+            quoted(script)
+        )
+    }
+
+    /// What the host does when a script provider reaches through it: a catalog generator whose entry names a program (`entry`, the
+    /// fields that say which), a folder and an address, and whose generate runs the program, writes and lists a file in the folder,
+    /// GETs the address and asks for an environment that does not exist, whose error says `unknown`.
     pub fn check_reach(
         source: &Path,
         settings: &str,
         provider: &str,
         source_id: &str,
         unknown: &str,
+        entry: &str,
     ) {
-        let program = std::env::var("CANOA_TEST_PYTHON").unwrap_or_default();
         let url = loopback_server();
         let folder = std::cell::RefCell::new(PathBuf::new());
         let config = |scratch: &Path| {
@@ -292,12 +314,11 @@ mod with_source {
                 "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
                  [host.extensions.examples]\nsource = {}\nprovider = {}\n\
                  [host.extensions.examples.source_settings]\n{settings}\n\
-                 [store.skills.catalogs.probe]\ngenerator = {}\nprogram = {}\nfolder = {}\nurl = {}\n",
+                 [store.skills.catalogs.probe]\ngenerator = {}\n{entry}folder = {}\nurl = {}\n",
                 quoted(&agent.to_string_lossy()),
                 quoted(&source.to_string_lossy()),
                 quoted(provider),
                 quoted(source_id),
-                quoted(&program),
                 quoted(&dir.to_string_lossy()),
                 quoted(&url),
             )
@@ -351,6 +372,23 @@ mod with_source {
         );
         if source_id == "reach_probe" {
             assert_eq!(missing["lookup"], true, "{missing}");
+        }
+        // 5. What a JavaScript provider brings to an engine with no URL, zlib or timers (its probe has this step; Python's has none).
+        if catalog["skills"]
+            .as_array()
+            .is_some_and(|skills| skills.iter().any(|each| each["name"] == "local"))
+        {
+            assert_eq!(
+                result("local"),
+                json!({
+                    "inflated": "hello hello hello hello",
+                    "url": "http://example.org/a/x?y=1#z",
+                    "params": "q=a+b",
+                    "timer": true,
+                    "fetchIsHere": true
+                }),
+                "{catalog}"
+            );
         }
         drop(link);
         hosted.stop();
@@ -706,7 +744,7 @@ mod python {
 
     use super::with_source::{
         build_source, check, check_account_maker, check_reach, check_usage, checkout, config,
-        extras, list, repository, usage_config,
+        extras, list, python_program, repository, usage_config,
     };
 
     const PROBE: &str = "import sys; print(sys.executable); print(sys.base_prefix)";
@@ -757,6 +795,7 @@ mod python {
             "notes_extension_notes",
             "reach_raw",
             "no environment no-such-environment",
+            &python_program(),
         );
     }
 
@@ -784,6 +823,7 @@ mod python {
             "notes_extension_notes",
             "reach_probe",
             "no environment no-such-environment",
+            &python_program(),
         );
     }
 
@@ -887,8 +927,39 @@ mod python {
 #[cfg(canoa_test_js)]
 mod javascript {
     use super::with_source::{
-        build_source, check, check_usage, config, list, repository, usage_config,
+        build_source, check, check_reach, check_usage, config, list, repository, shell_program,
+        usage_config,
     };
+
+    /// A JavaScript catalog generator reaches a program, a folder and the network through the host, by `host()`, `env()` and `http` or on
+    /// the `host_reach` its slot is handed, and a place the host lacks is the SDK's `UnknownPlaceError`.
+    fn reach(source_id: &str) {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!(
+            "dirs = {}\n",
+            list(&[examples.join("reach_probe"), examples.join("extension")]),
+        );
+        check_reach(
+            &source,
+            &settings,
+            "notes_extension_notes",
+            source_id,
+            "no environment no-such-environment",
+            &shell_program(),
+        );
+    }
+
+    #[test]
+    fn a_javascript_provider_reaches_programs_files_and_the_network_through_host_env_and_http() {
+        reach("reach_probe");
+    }
+
+    #[test]
+    fn a_javascript_provider_reaches_programs_files_and_the_network_on_the_reach_its_slot_is_handed()
+     {
+        reach("reach_raw");
+    }
 
     #[test]
     fn a_library_of_providers_written_with_the_javascript_sdk_is_offered_and_its_sources_answer_a_catalog()

@@ -1,0 +1,7 @@
+type = "js"
+name = "reach_ui"
+version = "1.0.0"
+main = "reach_ui.js"
+kinds = ["catalog_generator", "panel_tab"]
+# This folder, and the SDK the module imports by a relative path.
+paths = [".", "../../../../bindings/js/canoa-sdk/src"]
