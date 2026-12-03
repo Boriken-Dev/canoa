@@ -692,6 +692,37 @@ fn the_manifest_the_favicon_and_the_icons_are_given_to_a_browser_that_has_not_si
 }
 
 #[test]
+fn the_manifest_the_web_build_names_by_its_digest_is_given_to_a_browser_that_has_not_signed_in() {
+    let rig = rig(|_| {}, 0);
+    std::fs::write(rig.root.join("manifest.0123456789abcdef.json"), "{}").unwrap();
+    for name in [
+        "manifest.x.json",
+        "manifest.0123456789ABCDEF.json",
+        "manifest.0123456789abcde.json",
+        "manifest..json",
+    ] {
+        std::fs::write(rig.root.join(name), "{}").unwrap();
+    }
+    let answer = call(rig.addr, "GET", "/manifest.0123456789abcdef.json", &[], "");
+    assert_eq!(answer.status, 200);
+    // Not a file this build has, so it is the site's own answer, not the sign-in's.
+    assert_eq!(call(rig.addr, "GET", "/manifest.json", &[], "").status, 404);
+    for name in [
+        "manifest.x.json",
+        "manifest.0123456789ABCDEF.json",
+        "manifest.0123456789abcde.json",
+        "manifest..json",
+    ] {
+        let answer = call(rig.addr, "GET", &format!("/{name}"), &[], "");
+        assert_eq!(
+            (answer.status, answer.header("location")),
+            (303, Some(LOGIN)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_right_password_gives_a_cookie_that_script_cannot_read_and_the_site() {
     let rig = rig(|_| {}, 0);
     let answer = login(&rig, "canoatesta", "pw-a", "198.51.100.7");

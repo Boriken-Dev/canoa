@@ -1010,7 +1010,7 @@ With `base_path` set, every path below is under it.
 | `GET /canoa.json` | the person's host: `peer`, `method`, `os`, `user` and each entry with a `url` through the portal (`/portal/ws/entry/NAME`, `/portal/ws/control`), starting the host if it is not running |
 | `GET /portal/ws/entry/NAME`, `GET /portal/ws/control` | a WebSocket to that entry or the control channel of the person's own host |
 | `POST /portal/pair` `{"peer": ID}` | accepts the browser's key once it has connected and waits in the host |
-| `GET /manifest.json`, `/favicon.ico`, `/icons/NAME` | given to anyone, signed in or not: a browser fetches the web manifest with no cookie, and they hold nothing of anyone's |
+| `GET /manifest.json`, `/manifest.<16 hex digits>.json`, `/favicon.ico`, `/icons/NAME` | given to anyone, signed in or not: a browser fetches the web manifest with no cookie, and they hold nothing of anyone's |
 | `GET /office/...`, `POST /office/session` | the Office add-in, only with `office = true`: see "The Office add-in" |
 | anything else, `GET` | the web app, to a signed-in browser; to any other `303 /portal/login` |
 

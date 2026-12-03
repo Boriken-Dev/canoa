@@ -1645,14 +1645,29 @@ fn pair(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Res
     result
 }
 
-/// The web manifest, the favicon and the app's icons: what the page links in its head, which a browser fetches with no
-/// credentials, so the sign-in cannot gate them.
+/// The web manifest (`manifest.json`, or `manifest.<16 hex digits>.json` as the web build names it), the favicon and the
+/// app's icons: what the page links in its head, which a browser fetches with no credentials, so the sign-in cannot gate
+/// them.
 fn is_public_asset(path: &str) -> bool {
     match web::segments(path).as_deref() {
-        Some([name]) => name == "manifest.json" || name == "favicon.ico",
+        Some([name]) => {
+            name == "manifest.json" || name == "favicon.ico" || is_digest_manifest(name)
+        }
         Some([folder, name]) => folder == "icons" && !name.is_empty(),
         _ => false,
     }
+}
+
+/// `manifest.<16 lowercase hex digits>.json`, the name `app/tool/web_files.py` gives the manifest.
+fn is_digest_manifest(name: &str) -> bool {
+    name.strip_prefix("manifest.")
+        .and_then(|rest| rest.strip_suffix(".json"))
+        .is_some_and(|digest| {
+            digest.len() == 16
+                && digest
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
 }
 
 /// A file of the site. `public` says it is given to a browser that has not signed in.
