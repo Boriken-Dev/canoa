@@ -45,7 +45,7 @@ impl Service for Served {
             SERVER_NAME,
             message,
             || tools::list(access),
-            |name, arguments| Ok(tools::call(access, name, arguments)),
+            |call| Ok(tools::call(access, call)),
         )
         .map_or(Answer::Accepted, Answer::Json)
     }

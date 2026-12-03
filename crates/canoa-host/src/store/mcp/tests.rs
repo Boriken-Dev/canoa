@@ -276,6 +276,76 @@ pub(super) fn failed(result: &Value) -> String {
 }
 
 #[test]
+fn the_store_tools_list_their_inputs_and_a_wrong_typed_argument_is_refused_naming_it() {
+    let fake = Fake::new();
+    let hub = hub(&fake);
+    let link = hub.for_connection(Some(&readers())).expect("a link");
+    opened(&link, true, &http_capabilities());
+    let changed = link.client_said(session_new(2));
+    let (url, token) = given(&changed);
+    let (status, body) = post(
+        &url,
+        &[("Authorization", &format!("Bearer {token}"))],
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+    );
+    assert_eq!(status, 200, "{body}");
+    let listed: Value = serde_json::from_str(&body).expect("json");
+    let tool = |name: &str| {
+        listed["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .expect(name)["inputSchema"]
+            .clone()
+    };
+    assert_eq!(tool("store_search")["additionalProperties"], json!(false));
+    assert_eq!(
+        tool("store_inspect")["required"],
+        json!(["kind", "id"]),
+        "{listed}"
+    );
+    assert!(tool("store_remove")["properties"].get("version").is_none());
+    assert_eq!(
+        tool("loadout_update")["required"],
+        json!(["action", "kind", "id"])
+    );
+    assert_eq!(
+        tool("store_rollback")["properties"]["kind"]["enum"],
+        json!(["program"])
+    );
+
+    let why = failed(&call(
+        &url,
+        &token,
+        "store_search",
+        &json!({"installed_only": "yes"}),
+    ));
+    assert!(why.contains("installed_only"), "{why}");
+    let why = failed(&call(
+        &url,
+        &token,
+        "store_inspect",
+        &json!({"kind": "overlay", "id": 7}),
+    ));
+    assert!(why.contains("id"), "{why}");
+    let why = failed(&call(
+        &url,
+        &token,
+        "store_inspect",
+        &json!({"kind": "plugin", "id": "x"}),
+    ));
+    assert!(why.contains("kind"), "{why}");
+    let why = failed(&call(
+        &url,
+        &token,
+        "loadout_update",
+        &json!({"action": "toggle", "kind": "skill", "id": "x"}),
+    ));
+    assert!(why.contains("action"), "{why}");
+}
+
+#[test]
 fn an_opted_in_session_lists_both_tools_and_gets_index_results() {
     let fake = Fake::new();
     let hub = hub(&fake);
@@ -442,7 +512,7 @@ fn a_refresh_is_for_a_key_that_may_fetch_and_the_call_says_so_otherwise() {
         "store_search",
         &json!({"refresh": "yes"}),
     ));
-    assert!(bad.contains("true or false"), "{bad}");
+    assert!(bad.contains("refresh"), "{bad}");
     let fetching: BTreeSet<Grant> = [Grant::OverlayRead, Grant::OverlayWrite].into();
     let link = hub.for_connection(Some(&fetching)).expect("a link");
     opened(&link, true, &http_capabilities());
@@ -603,7 +673,7 @@ fn inspect_reads_one_entry_and_says_what_installing_would_add_without_fetching()
         "store_inspect",
         &json!({"kind": "theme", "id": "x"}),
     ));
-    assert!(bad.contains("overlay, skill or program"), "{bad}");
+    assert!(bad.contains("kind") && bad.contains("overlay"), "{bad}");
 }
 
 #[test]

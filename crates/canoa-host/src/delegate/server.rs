@@ -37,7 +37,7 @@ impl Service for Engine {
             SERVER_NAME,
             message,
             || tools::list(self, session),
-            |name, arguments| Ok(tools::call(self, session, name, arguments)),
+            |call| Ok(tools::call(self, session, call)),
         );
         answer.map_or(Answer::Accepted, Answer::Json)
     }

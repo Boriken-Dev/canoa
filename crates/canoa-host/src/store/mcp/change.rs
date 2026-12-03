@@ -4,9 +4,11 @@
 //! digest it is bound to, and applies it only on their yes. What is applied is what the host kept, so it cannot differ from what
 //! the card showed; a plan that moved in between is refused and nothing changes.
 
+use coqui_acp_api::guatiao::{FromValue, Schema};
+use coqui_acp_api::mcp::{ToolCall, ToolInfo};
 use serde_json::{Value, json};
 
-use super::tools::{MAX_NAME, MAX_TEXT, find_entry, inert, text};
+use super::tools::{Kind, MAX_NAME, MAX_TEXT, find_entry, inert};
 use super::{Access, Approval, Backend, Card};
 
 /// The longest line of a card.
@@ -102,115 +104,202 @@ pub(super) fn is_change_tool(name: &str) -> bool {
     )
 }
 
+/// What `store_install` and `store_update` take.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+struct Entry {
+    kind: Kind,
+    /// The entry's id from store_search, or its name.
+    id: String,
+    /// The catalog's label, when the name is in more than one.
+    source: Option<String>,
+    /// For a program: the version to end at. Default: the newest.
+    version: Option<String>,
+}
+
+/// What `store_remove` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+struct Removal {
+    kind: Kind,
+    /// The entry's id from store_search, or its name.
+    id: String,
+    /// The catalog's label, when the name is in more than one.
+    source: Option<String>,
+}
+
+/// The one kind a rollback takes.
+#[derive(FromValue, Schema, Debug, Clone, Copy)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "lowercase")]
+enum Program {
+    Program,
+}
+
+/// What `store_rollback` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+struct Rollback {
+    #[allow(
+        dead_code,
+        reason = "the schema's one-member enum; the tool takes only programs"
+    )]
+    kind: Program,
+    /// The program's id from store_search.
+    id: String,
+}
+
+/// What `loadout_update` does.
+#[derive(FromValue, Schema, Debug, Clone, Copy)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "lowercase")]
+enum Switch {
+    Enable,
+    Disable,
+}
+
+/// What a loadout holds.
+#[derive(FromValue, Schema, Debug, Clone, Copy)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "lowercase")]
+enum Held {
+    Overlay,
+    Skill,
+}
+
+/// Where a loadout change is kept.
+#[derive(FromValue, Schema, Debug, Clone, Copy)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "lowercase")]
+enum Scope {
+    Loadout,
+}
+
+/// What `loadout_update` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+struct LoadoutUpdate {
+    action: Switch,
+    kind: Held,
+    /// The overlay's or skill's name.
+    id: String,
+    /// Where the change is kept. Only the loadout is.
+    scope: Option<Scope>,
+}
+
 /// The tool definitions.
-pub(super) fn list() -> Vec<Value> {
-    let entry = |name: &str, description: &str, with_version: bool| {
-        let mut properties = json!({
-            "kind": {"type": "string", "enum": ["overlay", "skill", "program"]},
-            "id": {"type": "string", "description": "The entry's id from store_search, or its name."},
-            "source": {"type": "string", "description": "The catalog's label, when the name is in more than one."},
-        });
-        if with_version {
-            properties["version"] = json!({"type": "string", "description": "For a program: the version to end at. Default: the newest."});
-        }
-        json!({"name": name, "description": description,
-            "inputSchema": {"type": "object", "properties": properties, "required": ["kind", "id"], "additionalProperties": false}})
-    };
-    vec![
-        entry(
+pub(super) fn list() -> Vec<ToolInfo> {
+    let tools = [
+        ToolInfo::taking::<Entry>(
             "store_install",
             "Install an entry the Store lists. It is put to the person first, in words, with what it adds; nothing happens \
              unless they allow it. Needs the key's overlay.write and config.write.sessions grants (overlays) or store.programs \
              (programs). Hooks and environment scripts an overlay holds stay off until the person allows them at their digest.",
-            true,
         ),
-        entry(
+        ToolInfo::taking::<Entry>(
             "store_update",
             "Update an installed entry to what its source offers now. Asked and applied as store_install is.",
-            true,
         ),
-        entry(
+        ToolInfo::taking::<Removal>(
             "store_remove",
             "Remove an installed entry. The person is asked first; a removed item goes from the next session on, and sessions \
              already running keep what they started with.",
-            false,
         ),
-        json!({"name": "store_rollback",
-            "description": "Switch an installed agent program back to the copy it had before its last update. The person is asked first.",
-            "inputSchema": {"type": "object", "properties": {
-                "kind": {"type": "string", "enum": ["program"]},
-                "id": {"type": "string", "description": "The program's id from store_search."},
-            }, "required": ["kind", "id"], "additionalProperties": false}}),
-        json!({"name": "loadout_update",
-            "description": "Turn an installed overlay or a skill the person chose on or off in the loadout every new session \
-                            starts with. It reaches new sessions only; a session already running keeps what it has. The person \
-                            is asked first.",
-            "inputSchema": {"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["enable", "disable"]},
-                "kind": {"type": "string", "enum": ["overlay", "skill"]},
-                "id": {"type": "string", "description": "The overlay's or skill's name."},
-                "scope": {"type": "string", "enum": ["loadout"], "description": "Where the change is kept. Only the loadout is."},
-            }, "required": ["action", "kind", "id"], "additionalProperties": false}}),
-    ]
+        ToolInfo::taking::<Rollback>(
+            "store_rollback",
+            "Switch an installed agent program back to the copy it had before its last update. The person is asked first.",
+        ),
+        ToolInfo::taking::<LoadoutUpdate>(
+            "loadout_update",
+            "Turn an installed overlay or a skill the person chose on or off in the loadout every new session \
+             starts with. It reaches new sessions only; a session already running keeps what it has. The person \
+             is asked first.",
+        ),
+    ];
+    // A struct's schema is always writable; a tool whose is not is left out rather than listed broken.
+    tools.into_iter().filter_map(Result::ok).collect()
 }
 
-fn parse(name: &str, args: &Value) -> Result<Change, String> {
-    let action = match name {
-        "store_install" => Action::Install,
-        "store_update" => Action::Update,
-        "store_remove" => Action::Remove,
-        "store_rollback" => Action::Rollback,
-        "loadout_update" => match text(args, "action")? {
-            Some("enable") => Action::Enable,
-            Some("disable") => Action::Disable,
-            _ => return Err("action is enable or disable".to_owned()),
-        },
-        other => return Err(format!("no tool is named {other}")),
-    };
-    let kind = text(args, "kind")?.ok_or("kind is required")?;
-    let allowed: &[&str] = match action {
-        Action::Rollback => &["program"],
-        Action::Enable | Action::Disable => &["overlay", "skill"],
-        _ => &["overlay", "skill", "program"],
-    };
-    if !allowed.contains(&kind) {
-        return Err(format!("kind is one of {}", allowed.join(", ")));
-    }
-    if let Some(scope) = text(args, "scope")?
-        && scope != "loadout"
-    {
-        return Err("scope is loadout: a running session keeps what it started with".to_owned());
-    }
-    let id = text(args, "id")?.ok_or("id is required")?;
+/// A change's id and optional names, held to the lengths a card can show.
+fn checked(
+    id: String,
+    source: Option<String>,
+    version: Option<String>,
+) -> Result<(String, Option<String>, Option<String>), String> {
     if id.is_empty() || id.chars().count() > MAX_NAME {
         return Err(format!("id is 1 to {MAX_NAME} characters"));
     }
-    let optional = |key: &str| -> Result<Option<String>, String> {
-        match text(args, key)? {
-            Some(value) if value.chars().count() > MAX_NAME => {
-                Err(format!("{key} is at most {MAX_NAME} characters"))
-            }
-            other => Ok(other.map(str::to_owned)),
+    for (key, value) in [("source", &source), ("version", &version)] {
+        if value
+            .as_ref()
+            .is_some_and(|value| value.chars().count() > MAX_NAME)
+        {
+            return Err(format!("{key} is at most {MAX_NAME} characters"));
         }
+    }
+    Ok((id, source, version))
+}
+
+fn parse(call: &ToolCall) -> Result<Change, String> {
+    let (action, kind, id, source, version) = match call.name.as_str() {
+        name @ ("store_install" | "store_update") => {
+            let args = call.arguments::<Entry>()?;
+            let action = if name == "store_install" {
+                Action::Install
+            } else {
+                Action::Update
+            };
+            (
+                action,
+                args.kind.as_str(),
+                args.id,
+                args.source,
+                args.version,
+            )
+        }
+        "store_remove" => {
+            let args = call.arguments::<Removal>()?;
+            (
+                Action::Remove,
+                args.kind.as_str(),
+                args.id,
+                args.source,
+                None,
+            )
+        }
+        "store_rollback" => {
+            let args = call.arguments::<Rollback>()?;
+            (Action::Rollback, "program", args.id, None, None)
+        }
+        "loadout_update" => {
+            let args = call.arguments::<LoadoutUpdate>()?;
+            let action = match args.action {
+                Switch::Enable => Action::Enable,
+                Switch::Disable => Action::Disable,
+            };
+            let kind = match args.kind {
+                Held::Overlay => "overlay",
+                Held::Skill => "skill",
+            };
+            let _loadout = args.scope;
+            (action, kind, args.id, None, None)
+        }
+        other => return Err(format!("no tool is named {other}")),
     };
+    let (id, source, version) = checked(id, source, version)?;
     Ok(Change {
         action,
         kind: kind.to_owned(),
-        id: id.to_owned(),
-        source: optional("source")?,
-        version: optional("version")?,
+        id,
+        source,
+        version,
         entry: None,
     })
 }
 
-/// Runs the change tool `name`: works it out, asks the person, applies it on their yes. The answer says whether anything changed.
+/// Runs the change tool `call` names: works it out, asks the person, applies it on their yes. The answer says whether anything changed.
 pub(super) fn run(
     backend: &dyn Backend,
     access: &Access,
-    name: &str,
-    args: &Value,
+    call: &ToolCall,
 ) -> Result<Value, String> {
-    let mut change = parse(name, args)?;
+    let mut change = parse(call)?;
     change.entry = lookup(backend, access, &change)?;
     let session = access
         .session()

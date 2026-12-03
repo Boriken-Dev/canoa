@@ -728,23 +728,96 @@ mod roles {
             super::super::person::listing(&engine, &session, (Some("a"), None)).expect("listed");
         assert!(one.get("roles").is_none());
         // The tool's input says what a role is for, and the roles it may name.
-        let tools = super::super::tools::list(&engine, &session);
-        let task = tools["tools"]
-            .as_array()
-            .and_then(|tools| tools.iter().find(|tool| tool["name"] == "delegate_task"))
+        let listed = super::super::tools::list(&engine, &session);
+        let task = listed
+            .tools
+            .iter()
+            .find(|tool| tool.name == "delegate_task")
             .expect("delegate_task");
+        let schema = serde_json::to_value(&task.input_schema).expect("schema");
         assert!(
-            task["inputSchema"]["properties"]["role"]["description"]
+            schema["properties"]["role"]["description"]
                 .as_str()
                 .is_some_and(|text| text.contains("planner")),
-            "{task}"
+            "{schema}"
         );
         assert!(
-            task["inputSchema"]["properties"]["source"]["description"]
+            schema["properties"]["source"]["description"]
                 .as_str()
                 .is_some_and(|text| !text.contains("role:")),
-            "{task}"
+            "{schema}"
         );
+    }
+
+    #[test]
+    fn the_delegate_tools_list_their_members_and_a_wrong_typed_argument_is_refused_naming_it() {
+        use coqui_acp_api::jsonrpc::Carried;
+        use coqui_acp_api::mcp::ToolCall;
+
+        let (engine, _) = roled(DelegateConfig::default());
+        let conn = engine.connect(info(false, 0));
+        let session = engine.new_session(&conn, std::path::PathBuf::new(), [9; 32]);
+        let listed = super::super::tools::list(&engine, &session);
+        let names: Vec<&str> = listed.tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["delegate_targets", "delegate_task", "task_status", "cancel"]
+        );
+        let schema = |name: &str| {
+            let tool = listed
+                .tools
+                .iter()
+                .find(|tool| tool.name == name)
+                .expect(name);
+            serde_json::to_value(&tool.input_schema).expect("schema")
+        };
+        let task = schema("delegate_task");
+        assert_eq!(task["required"], json!(["task"]), "{task}");
+        assert_eq!(task["additionalProperties"], json!(false), "{task}");
+        let members: Vec<&str> = task["properties"]
+            .as_object()
+            .expect("properties")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        for member in [
+            "source",
+            "role",
+            "task",
+            "folder",
+            "workspace",
+            "title",
+            "model",
+            "effort",
+            "account",
+            "profile",
+            "loadout",
+            "context",
+        ] {
+            assert!(members.contains(&member), "{member} in {members:?}");
+        }
+        assert!(!members.contains(&"contextId"), "{members:?}");
+        assert_eq!(schema("task_status")["required"], json!(["taskId"]));
+        assert_eq!(schema("cancel")["required"], json!(["taskId"]));
+
+        let refused = |name: &str, arguments: serde_json::Value| {
+            let call = ToolCall::raw(
+                name,
+                serde_json::from_value::<Carried>(arguments).expect("carried"),
+            );
+            let answer = super::super::tools::call(&engine, &session, &call);
+            assert!(answer.is_error, "{name}: {answer:?}");
+            answer.first_text().expect("text").to_owned()
+        };
+        assert!(
+            refused("task_status", json!({"taskId": "t", "wait_ms": "soon"})).contains("wait_ms")
+        );
+        assert!(refused("task_status", json!({"taskId": 7})).contains("taskId"));
+        assert!(refused("delegate_task", json!({"source": "a"})).contains("task"));
+        assert!(
+            refused("delegate_task", json!({"task": "go", "context": "all"})).contains("context")
+        );
+        assert!(refused("cancel", json!({})).contains("taskId"));
     }
 
     #[test]
@@ -755,7 +828,12 @@ mod roles {
         let both = super::super::tools::delegate(
             &engine,
             &session,
-            &json!({"source": "a", "role": "planner", "task": "go"}),
+            &super::super::tools::Delegate {
+                source: Some("a".to_owned()),
+                role: Some("planner".to_owned()),
+                task: "go".to_owned(),
+                ..super::super::tools::Delegate::default()
+            },
         )
         .expect_err("both");
         assert!(both.contains("not both"), "{both}");

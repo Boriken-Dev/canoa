@@ -46,13 +46,13 @@ impl Service for Served {
                 extra.server(),
                 message,
                 || extra.list(),
-                |name, arguments| Ok(extra.call(access, name, arguments)),
+                |call| Ok(extra.call(access, call)),
             )
             .map_or(Answer::Accepted, Answer::Json);
         }
-        loopback::rpc(SERVER_NAME, message, tools::list, |name, arguments| {
+        loopback::rpc(SERVER_NAME, message, tools::list, |call| {
             let backend = hub.backend().ok_or("the store is not ready")?;
-            Ok(tools::call(&*backend, access, name, arguments))
+            Ok(tools::call(&*backend, access, call))
         })
         .map_or(Answer::Accepted, Answer::Json)
     }

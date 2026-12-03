@@ -29,6 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Instant;
 
+use coqui_acp_api::mcp::{ToolCall, ToolList, ToolResult};
 use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
@@ -108,9 +109,9 @@ pub(crate) trait Extra: Send + Sync {
     /// Whether a connection whose key holds `grants` is given the server.
     fn offered(&self, grants: &BTreeSet<Grant>) -> bool;
     /// The tools and their input, as `tools/list` answers.
-    fn list(&self) -> Value;
-    /// Runs the tool `name` and answers as `tools/call` does.
-    fn call(&self, access: &Access, name: &str, args: &Value) -> Value;
+    fn list(&self) -> ToolList;
+    /// Runs the tool `call` names and answers as `tools/call` does.
+    fn call(&self, access: &Access, call: &ToolCall) -> ToolResult;
 }
 
 /// What is installed on the host, by name.

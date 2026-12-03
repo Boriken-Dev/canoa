@@ -18,7 +18,9 @@ use canoa::session_service::{
     SessionService, ToolCall,
 };
 use coqui_acp_api::guatiao::library::Registry;
-use serde_json::{Value, json};
+use coqui_acp_api::jsonrpc::Carried;
+use coqui_acp_api::mcp::{ToolCall as McpCall, ToolInfo, ToolList, ToolResult};
+use serde_json::Value;
 
 use crate::accounts::commands::set_table;
 use crate::accounts::{Accounts, Record};
@@ -414,7 +416,7 @@ struct ServiceExtra(Arc<ServiceEntry>);
 
 impl ServiceExtra {
     /// `tools/call`'s answer of an outcome that has no question left.
-    fn finished(outcome: &Outcome, access: &Access) -> Value {
+    fn finished(outcome: &Outcome, access: &Access) -> ToolResult {
         if let Some(note) = &outcome.note {
             access.note(note);
         }
@@ -422,12 +424,8 @@ impl ServiceExtra {
             .result
             .as_deref()
             .and_then(|text| serde_json::from_str(text).ok())
-            .unwrap_or_else(|| error_result("the service gave no answer"))
+            .unwrap_or_else(|| ToolResult::refused("the service gave no answer"))
     }
-}
-
-fn error_result(text: &str) -> Value {
-    json!({"content": [{"type": "text", "text": text}], "isError": true})
 }
 
 impl Extra for ServiceExtra {
@@ -439,41 +437,43 @@ impl Extra for ServiceExtra {
         grants.contains(&Grant::Services) && self.0.offered()
     }
 
-    fn list(&self) -> Value {
-        let tools: Vec<Value> = self
-            .0
-            .info
-            .tools
-            .iter()
-            .map(|tool| {
-                json!({
-                    "name": tool.name,
-                    "description": tool.description,
-                    "inputSchema": serde_json::from_str::<Value>(&tool.input_schema)
-                        .unwrap_or_else(|_| json!({"type": "object"})),
-                })
-            })
-            .collect();
-        json!({"tools": tools})
+    fn list(&self) -> ToolList {
+        let tools = self.0.info.tools.iter().filter_map(|tool| {
+            // The schema is the service's own text; one that is not JSON is listed as an object with no members.
+            let schema = serde_json::from_str::<Carried>(&tool.input_schema)
+                .or_else(|_| serde_json::from_str::<Carried>(r#"{"type":"object"}"#))
+                .ok()?;
+            Some(ToolInfo::new(
+                tool.name.clone(),
+                tool.description.clone(),
+                schema,
+            ))
+        });
+        ToolList::new(tools.collect())
     }
 
-    fn call(&self, access: &Access, name: &str, args: &Value) -> Value {
+    fn call(&self, access: &Access, call: &McpCall) -> ToolResult {
         let entry = &self.0;
         let _held =
             crate::activity::ledger().hold_for(crate::activity::kind::SERVICE, &entry.info.id);
-        let call = ToolCall::new(name, args.to_string());
+        let arguments = call.arguments.as_ref().map_or_else(
+            || "{}".to_owned(),
+            |arguments| serde_json::to_string(arguments).unwrap_or_else(|_| "{}".to_owned()),
+        );
+        let name = call.name.as_str();
+        let call = ToolCall::new(name, arguments);
         let outcome = match entry
             .with(|service| service.call(entry.context.clone(), call, &crate::reach::host()))
         {
             Ok(outcome) => outcome,
-            Err(why) => return error_result(&why),
+            Err(why) => return ToolResult::refused(why),
         };
         let Some(question) = outcome.ask else {
             return Self::finished(&outcome, access);
         };
         // The person is asked about one change of a session at a time, so an agent cannot pile questions on them.
         let Some(_one) = access.begin_change() else {
-            return error_result("another change of this session is waiting for the person");
+            return ToolResult::refused("another change of this session is waiting for the person");
         };
         let card = Card {
             title: question.title.clone(),
@@ -484,14 +484,14 @@ impl Extra for ServiceExtra {
             Ok(Approval::Allowed) => Answer::Allowed,
             Ok(Approval::Silent) => Answer::Silent,
             Ok(Approval::Declined) => Answer::Declined,
-            Err(why) => return error_result(&why),
+            Err(why) => return ToolResult::refused(why),
         };
         let resume = Resume::new(name, question.state, answer);
         match entry
             .with(|service| service.resume(entry.context.clone(), resume, &crate::reach::host()))
         {
             Ok(outcome) => Self::finished(&outcome, access),
-            Err(why) => error_result(&why),
+            Err(why) => ToolResult::refused(why),
         }
     }
 }

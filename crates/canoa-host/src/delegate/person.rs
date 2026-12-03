@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use coqui_acp_api::jsonrpc::Carried;
 use serde_json::{Map, Value, json};
 
 use super::agent::DelegationAgent;
@@ -180,6 +181,10 @@ pub(crate) fn start(
         args.remove("sessionId");
         args.remove("requestId");
     }
+    let args = serde_json::from_value::<Carried>(args)
+        .map_err(|why| why.to_string())?
+        .read::<tools::Delegate>()
+        .map_err(|why| format!("the start's parameters: {why}"))?;
     let made = tools::delegate(engine, session, &args)?;
     if let (Some(request), Some(task)) = (request, made.get("taskId").and_then(Value::as_str)) {
         lock(&session.submitted).insert(request, task.to_owned());

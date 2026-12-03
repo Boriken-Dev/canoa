@@ -661,13 +661,11 @@ fn a_task_runs_in_the_parents_mode_and_never_a_wider_one() {
         &session,
         r#"Call delegate_task {"source":"full","task":"Mode","mode":"bypass","permission_mode":"bypass"}"#,
     );
-    let id = serde_json::from_str::<Value>(&said).expect("a task")["taskId"]
-        .as_str()
-        .expect("an id")
-        .to_owned();
-    assert_eq!(
-        convo.status(&session, &id, 20_000)["result"],
-        "mode: manual"
+    // The tool takes no mode: an argument that names one is refused by name, and no task is made.
+    assert!(said.contains("mode"), "{said}");
+    assert!(
+        serde_json::from_str::<Value>(&said).is_err(),
+        "no task was made: {said}"
     );
     // An agent with neither the parent's mode nor one that asks is refused, and the task says why.
     let refused = run(&mut convo, "none", "Mode");
@@ -2262,7 +2260,7 @@ fn a_task_is_handed_the_conversation_only_as_the_person_allowed_or_was_shown() {
         &json!({"source": "child", "task": "x", "context": "history"}),
     )
     .expect_err("not a kind");
-    assert!(history.contains("history"), "{history}");
+    assert!(history.contains("context"), "{history}");
 
     // Once the person lets the session, its own call takes the turns so far, and the setup reads back as they set it.
     convo

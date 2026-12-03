@@ -19,21 +19,96 @@ use coqui_a2a::model::{
 };
 use coqui_a2a::server::Reply;
 use coqui_a2a::wire::Method;
+use coqui_acp_api::guatiao::schema::SchemaDoc;
+use coqui_acp_api::guatiao::{FromValue, Schema};
+use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
 use serde_json::{Map, Value, json};
 
 use super::agent::DelegationAgent;
 use super::{Engine, Session, Who, person};
 
-/// The tools and their input, as `tools/list` answers.
-pub(crate) fn list(engine: &Engine, session: &Session) -> Value {
-    let sources: Vec<String> = DelegationAgent::allowed(engine, session)
-        .into_iter()
-        .map(|source| source.name)
-        .collect();
-    let roles: Vec<String> = super::role::allowed(engine, session)
-        .into_iter()
-        .map(|offer| offer.name)
-        .collect();
+/// What `delegate_targets` takes.
+#[derive(FromValue, Schema, Debug, Default)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(crate) struct Targets {
+    /// A source to list the models of.
+    pub(crate) source: Option<String>,
+    /// With a source: the account whose models to list, one the source offers. Default: the source's first.
+    pub(crate) account: Option<String>,
+}
+
+/// What the other agent is given besides the task text.
+#[derive(FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "lowercase")]
+pub(crate) enum Context {
+    Task,
+    Messages,
+    Files,
+}
+
+impl Context {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Task => "task",
+            Self::Messages => "messages",
+            Self::Files => "files",
+        }
+    }
+}
+
+/// What `delegate_task` takes, and what the person's own start (`_canoa/delegate/start`) comes to.
+#[derive(FromValue, Schema, Debug, Default)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(crate) struct Delegate {
+    /// A source to hand the task to.
+    pub(crate) source: Option<String>,
+    /// A role to hand the task to, in place of a source.
+    pub(crate) role: Option<String>,
+    /// Everything the other agent needs, as one self-contained instruction.
+    pub(crate) task: String,
+    /// Where it works: this session's folder or one below it. Default: this session's folder.
+    pub(crate) folder: Option<String>,
+    /// For an agent on another machine: the folder to work in there. Required for one; this session's folder is never sent.
+    pub(crate) workspace: Option<String>,
+    /// A short name the person sees for the task.
+    pub(crate) title: Option<String>,
+    /// A model the source lists (see delegate_targets).
+    pub(crate) model: Option<String>,
+    /// An effort the model lists.
+    pub(crate) effort: Option<String>,
+    /// One of the accounts delegate_targets lists for the source.
+    pub(crate) account: Option<String>,
+    /// A profile the source offers.
+    pub(crate) profile: Option<String>,
+    /// A loadout of that profile.
+    pub(crate) loadout: Option<String>,
+    /// What the other agent is given besides the task text: nothing (task), this conversation's recent turns (messages) or the files you touched (files). The last two work only when the person allowed them for this session, and never reach another machine.
+    pub(crate) context: Option<Context>,
+    /// The conversation the task continues, which the person's own start names; not part of the tool's input.
+    #[map(rename = "contextId")]
+    pub(crate) context_id: Option<String>,
+}
+
+/// What `task_status` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(crate) struct Status {
+    #[map(rename = "taskId")]
+    pub(crate) task_id: String,
+    /// Milliseconds to wait for a change. Default: do not wait.
+    pub(crate) wait_ms: Option<u64>,
+}
+
+/// What `cancel` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(crate) struct Cancel {
+    #[map(rename = "taskId")]
+    pub(crate) task_id: String,
+}
+
+/// `delegate_task`'s input schema with the sources and roles this session may name written into the two members that name them.
+fn delegate_schema(sources: &[String], roles: &[String]) -> Result<SchemaDoc, String> {
     let by_role = if roles.is_empty() {
         "No role is available to this session.".to_owned()
     } else {
@@ -44,78 +119,82 @@ pub(crate) fn list(engine: &Engine, session: &Session) -> Value {
     } else {
         format!("One of: {}.", sources.join(", "))
     };
-    json!({"tools": [
-        {
-            "name": "delegate_targets",
-            "description": "List what you may hand a task to: each source, where it runs (this host or another machine), the \
-                            accounts it offers you, whether it is ready, and what a workspace is for it. Name a source to see \
-                            its models and their efforts as well. The roles you may ask for instead of a source are listed too, each with \
-                            its members in order, the one that serves now and why each of the others cannot. Never lists a \
-                            credential.",
-            "inputSchema": {"type": "object", "properties": {
-                "source": {"type": "string", "description": "A source to list the models of."},
-                "account": {"type": "string", "description": "With a source: the account whose models to list, one the source offers. Default: the source's first."},
-            }, "additionalProperties": false},
-        },
-        {
-            "name": "delegate_task",
-            "description": "Hand a task to another agent. It runs as its own session, sees only the task text you give it and \
-                            nothing of this conversation, and works in a folder at or below this session's (for an agent on \
-                            another machine, in a workspace you name there). A model, effort, account, profile or loadout the \
-                            source does not offer is refused by name, never replaced. Answers a task id at once; read the \
-                            result with task_status.",
-            "inputSchema": {"type": "object", "properties": {
-                "source": {"type": "string", "description": named},
-                "role": {"type": "string", "description": by_role + " Instead of a source: the role names what the work is, and the host gives the task to the first of its members with usage left, which delegate_targets and task_status say. Give a source or a role, not both; a role takes no model, effort, account or profile, since it chooses them."},
-                "task": {"type": "string", "description": "Everything the other agent needs, as one self-contained instruction."},
-                "folder": {"type": "string", "description": "Where it works: this session's folder or one below it. Default: this session's folder."},
-                "workspace": {"type": "string", "description": "For an agent on another machine: the folder to work in there. Required for one; this session's folder is never sent."},
-                "title": {"type": "string", "description": "A short name the person sees for the task."},
-                "model": {"type": "string", "description": "A model the source lists (see delegate_targets)."},
-                "effort": {"type": "string", "description": "An effort the model lists."},
-                "account": {"type": "string", "description": "One of the accounts delegate_targets lists for the source."},
-                "profile": {"type": "string", "description": "A profile the source offers."},
-                "loadout": {"type": "string", "description": "A loadout of that profile."},
-                "context": {"type": "string", "enum": ["task", "messages", "files"], "description": "What the other agent is given besides the task text: nothing (task), this conversation's recent turns (messages) or the files you touched (files). The last two work only when the person allowed them for this session, and never reach another machine."},
-            }, "required": ["task"], "additionalProperties": false},
-        },
-        {
-            "name": "task_status",
-            "description": "The state of a task you handed out, and its result once it has completed. With wait_ms it waits up to \
-                            that long for the task to change state or end; a wait that runs out cancels nothing.",
-            "inputSchema": {"type": "object", "properties": {
-                "taskId": {"type": "string"},
-                "wait_ms": {"type": "integer", "minimum": 0, "description": "Milliseconds to wait for a change. Default: do not wait."},
-            }, "required": ["taskId"], "additionalProperties": false},
-        },
-        {
-            "name": "cancel",
-            "description": "Stop a task you handed out, and the agent working on it.",
-            "inputSchema": {"type": "object", "properties": {"taskId": {"type": "string"}},
-                "required": ["taskId"], "additionalProperties": false},
-        },
-    ]})
+    let mut schema = SchemaDoc::of::<Delegate>().map_err(|why| why.to_string())?;
+    if let Some(member) = schema.property_mut("source") {
+        member.set_description(Some(&named));
+    }
+    if let Some(member) = schema.property_mut("role") {
+        member.set_description(Some(&format!("{by_role} Instead of a source: the role names what the work is, and the host gives the task to the first of its members with usage left, which delegate_targets and task_status say. Give a source or a role, not both; a role takes no model, effort, account or profile, since it chooses them.")));
+    }
+    schema.remove_property("contextId");
+    Ok(schema)
 }
 
-/// Runs the tool `name` and answers as `tools/call` does: the text, and whether it is an error.
-pub(crate) fn call(
-    engine: &Arc<Engine>,
-    session: &Arc<Session>,
-    name: &str,
-    args: &Value,
-) -> Value {
-    let answer = match name {
-        "delegate_targets" => targets(engine, session, args),
-        "delegate_task" => delegate(engine, session, args),
-        "task_status" => status(engine, session, args),
-        "cancel" => cancel(engine, session, args),
+/// The tools and their input, as `tools/list` answers.
+pub(crate) fn list(engine: &Engine, session: &Session) -> ToolList {
+    let sources: Vec<String> = DelegationAgent::allowed(engine, session)
+        .into_iter()
+        .map(|source| source.name)
+        .collect();
+    let roles: Vec<String> = super::role::allowed(engine, session)
+        .into_iter()
+        .map(|offer| offer.name)
+        .collect();
+    let tools = [
+        ToolInfo::taking::<Targets>(
+            "delegate_targets",
+            "List what you may hand a task to: each source, where it runs (this host or another machine), the \
+             accounts it offers you, whether it is ready, and what a workspace is for it. Name a source to see \
+             its models and their efforts as well. The roles you may ask for instead of a source are listed too, each with \
+             its members in order, the one that serves now and why each of the others cannot. Never lists a \
+             credential.",
+        ),
+        delegate_schema(&sources, &roles).and_then(|schema| {
+            ToolInfo::with_schema(
+                "delegate_task",
+                "Hand a task to another agent. It runs as its own session, sees only the task text you give it and \
+                 nothing of this conversation, and works in a folder at or below this session's (for an agent on \
+                 another machine, in a workspace you name there). A model, effort, account, profile or loadout the \
+                 source does not offer is refused by name, never replaced. Answers a task id at once; read the \
+                 result with task_status.",
+                &schema,
+            )
+        }),
+        ToolInfo::taking::<Status>(
+            "task_status",
+            "The state of a task you handed out, and its result once it has completed. With wait_ms it waits up to \
+             that long for the task to change state or end; a wait that runs out cancels nothing.",
+        ),
+        ToolInfo::taking::<Cancel>(
+            "cancel",
+            "Stop a task you handed out, and the agent working on it.",
+        ),
+    ];
+    // A struct's schema is always writable; a tool whose is not is left out rather than listed broken.
+    ToolList::new(tools.into_iter().filter_map(Result::ok).collect())
+}
+
+/// Runs the tool `call` names and answers as `tools/call` does: the text, and whether it is an error. Arguments that do not fit
+/// the tool's struct are refused naming the member.
+pub(crate) fn call(engine: &Arc<Engine>, session: &Arc<Session>, call: &ToolCall) -> ToolResult {
+    let answer = match call.name.as_str() {
+        "delegate_targets" => call
+            .arguments::<Targets>()
+            .and_then(|args| targets(engine, session, &args)),
+        "delegate_task" => call
+            .arguments::<Delegate>()
+            .and_then(|args| delegate(engine, session, &args)),
+        "task_status" => call
+            .arguments::<Status>()
+            .and_then(|args| status(engine, session, &args)),
+        "cancel" => call
+            .arguments::<Cancel>()
+            .and_then(|args| cancel(engine, session, &args)),
         other => Err(format!("no tool is named {other}")),
     };
     match answer {
-        Ok(value) => {
-            json!({"content": [{"type": "text", "text": value.to_string()}], "isError": false})
-        }
-        Err(why) => json!({"content": [{"type": "text", "text": why}], "isError": true}),
+        Ok(value) => ToolResult::text(value.to_string()),
+        Err(why) => ToolResult::refused(why),
     }
 }
 
@@ -138,19 +217,11 @@ fn who(session: &Session) -> Result<Who, String> {
         .ok_or_else(|| "this session is not open yet".to_owned())
 }
 
-fn text_arg<'a>(args: &'a Value, name: &str) -> Result<Option<&'a str>, String> {
-    match args.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(text)),
-        Some(_) => Err(format!("{name} is text")),
-    }
-}
-
-fn targets(engine: &Arc<Engine>, session: &Arc<Session>, args: &Value) -> Result<Value, String> {
+fn targets(engine: &Arc<Engine>, session: &Arc<Session>, args: &Targets) -> Result<Value, String> {
     person::listing(
         engine,
         session,
-        (text_arg(args, "source")?, text_arg(args, "account")?),
+        (args.source.as_deref(), args.account.as_deref()),
     )
 }
 
@@ -168,10 +239,10 @@ pub(super) fn task_of(
 pub(super) fn delegate(
     engine: &Arc<Engine>,
     session: &Arc<Session>,
-    args: &Value,
+    args: &Delegate,
 ) -> Result<Value, String> {
-    let role = text_arg(args, "role")?;
-    let named = text_arg(args, "source")?;
+    let role = args.role.as_deref();
+    let named = args.source.as_deref();
     if named.is_some() && role.is_some() {
         return Err("give a source or a role, not both".to_owned());
     }
@@ -183,23 +254,24 @@ pub(super) fn delegate(
             .ok_or("source is required (or a role in its place)")?,
     };
     let source = source.as_str();
-    let task = text_arg(args, "task")?.ok_or("task is required")?;
+    let task = args.task.as_str();
     let who = who(session)?;
     let mut metadata = Map::new();
-    for key in [
-        "folder",
-        "role",
-        "title",
-        "workspace",
-        "model",
-        "effort",
-        "account",
-        "profile",
-        "loadout",
-        "context",
-        "contextId",
+    let context = args.context.map(Context::as_str);
+    for (key, value) in [
+        ("folder", args.folder.as_deref()),
+        ("role", role),
+        ("title", args.title.as_deref()),
+        ("workspace", args.workspace.as_deref()),
+        ("model", args.model.as_deref()),
+        ("effort", args.effort.as_deref()),
+        ("account", args.account.as_deref()),
+        ("profile", args.profile.as_deref()),
+        ("loadout", args.loadout.as_deref()),
+        ("context", context),
+        ("contextId", args.context_id.as_deref()),
     ] {
-        if let Some(text) = text_arg(args, key)? {
+        if let Some(text) = value {
             metadata.insert(key.to_owned(), json!(text));
         }
     }
@@ -222,18 +294,9 @@ pub(super) fn delegate(
     }
 }
 
-fn task_id(args: &Value) -> Result<&str, String> {
-    text_arg(args, "taskId")?.ok_or_else(|| "taskId is required".to_owned())
-}
-
-fn status(engine: &Arc<Engine>, session: &Arc<Session>, args: &Value) -> Result<Value, String> {
-    let id = task_id(args)?;
-    let wait = match args.get("wait_ms") {
-        None | Some(Value::Null) => 0,
-        Some(value) => value
-            .as_u64()
-            .ok_or("wait_ms is a number of milliseconds")?,
-    };
+fn status(engine: &Arc<Engine>, session: &Arc<Session>, args: &Status) -> Result<Value, String> {
+    let id = args.task_id.as_str();
+    let wait = args.wait_ms.unwrap_or(0);
     let who = who(session)?;
     let mut task = get(engine, &who, id)?;
     if wait > 0 && !task.status.state.is_terminal() {
@@ -286,8 +349,8 @@ fn wait_for_change(engine: &Engine, who: &Who, id: &str, state: &TaskState, limi
     }
 }
 
-fn cancel(engine: &Arc<Engine>, session: &Arc<Session>, args: &Value) -> Result<Value, String> {
-    let id = task_id(args)?;
+fn cancel(engine: &Arc<Engine>, session: &Arc<Session>, args: &Cancel) -> Result<Value, String> {
+    let id = args.task_id.as_str();
     let who = who(session)?;
     match a2a(engine, &who, Method::CancelTask, json!({"id": id}))? {
         Reply::Task(task) => Ok(described(engine, session, &task)),

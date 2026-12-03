@@ -1236,3 +1236,21 @@ fn a_backend_that_cannot_answer_leaves_the_search_by_words_with_the_reason() {
     let meaning = searched(&url, &token, "canoe", "meaning");
     assert_eq!(meaning["error"]["class"], "mode-unavailable", "{meaning}");
 }
+
+#[test]
+fn a_call_with_an_argument_that_does_not_fit_is_refused_naming_it_and_the_result_keeps_its_structured_content()
+ {
+    let scratch = Scratch::new();
+    let hub = hub_in(&scratch.0, &KbConfig::default());
+    let (_link, url, token) = session(&hub, vec![team("sha256:aa")]);
+    let why = failed(&call(&url, &token, "kb_search", &json!({"query": 5})));
+    assert!(why.contains("query"), "{why}");
+    let why = failed(&call(&url, &token, "kb_list", &json!({"nope": 1})));
+    assert!(why.contains("nope"), "{why}");
+    let listed = call(&url, &token, "kb_list", &json!({}));
+    assert_eq!(listed["isError"], false, "{listed}");
+    assert!(
+        listed["structuredContent"]["overlays"].is_array(),
+        "{listed}"
+    );
+}
