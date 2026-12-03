@@ -183,11 +183,15 @@ fn host_headers_have_no_overlong_lines_and_include_str_stays_inside_crate() {
     let host_sdk = root.join("extensions/sdk");
     if src_sdk.is_dir() {
         for name in [
+            "errors.js",
             "kinds.js",
             "model.js",
             "profile.js",
+            "reach.js",
             "secret.js",
+            "slots.js",
             "speech.js",
+            "timers.js",
             "wait.js",
         ] {
             let want = fs::read(src_sdk.join(name)).expect("read sdk file");
@@ -199,7 +203,16 @@ fn host_headers_have_no_overlong_lines_and_include_str_stays_inside_crate() {
         }
         // The copies of the extension crates that carry a script library.
         let bitwarden_sdk = workspace.join("extensions/canoa-bitwarden/script/bitwarden/sdk");
-        for name in ["kinds.js", "model.js", "secret.js"] {
+        for name in [
+            "errors.js",
+            "kinds.js",
+            "model.js",
+            "reach.js",
+            "secret.js",
+            "slots.js",
+            "timers.js",
+            "wait.js",
+        ] {
             let want = fs::read(src_sdk.join(name)).expect("read sdk file");
             let have = fs::read(bitwarden_sdk.join(name)).expect("read the crate's sdk copy");
             assert_eq!(

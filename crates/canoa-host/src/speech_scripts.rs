@@ -57,6 +57,22 @@ static BUNDLE: Bundle = Bundle {
             "speech/sdk/wait.js",
             include_str!("../extensions/sdk/wait.js"),
         ),
+        (
+            "speech/sdk/slots.js",
+            include_str!("../extensions/sdk/slots.js"),
+        ),
+        (
+            "speech/sdk/reach.js",
+            include_str!("../extensions/sdk/reach.js"),
+        ),
+        (
+            "speech/sdk/errors.js",
+            include_str!("../extensions/sdk/errors.js"),
+        ),
+        (
+            "speech/sdk/timers.js",
+            include_str!("../extensions/sdk/timers.js"),
+        ),
     ],
 };
 

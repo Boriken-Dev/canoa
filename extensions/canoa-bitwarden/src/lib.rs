@@ -77,6 +77,26 @@ pub const SCRIPT_FILES: &[(&str, &str)] = &[
         "bitwarden/sdk/model.js",
         include_str!("../script/bitwarden/sdk/model.js"),
     ),
+    (
+        "bitwarden/sdk/slots.js",
+        include_str!("../script/bitwarden/sdk/slots.js"),
+    ),
+    (
+        "bitwarden/sdk/reach.js",
+        include_str!("../script/bitwarden/sdk/reach.js"),
+    ),
+    (
+        "bitwarden/sdk/errors.js",
+        include_str!("../script/bitwarden/sdk/errors.js"),
+    ),
+    (
+        "bitwarden/sdk/timers.js",
+        include_str!("../script/bitwarden/sdk/timers.js"),
+    ),
+    (
+        "bitwarden/sdk/wait.js",
+        include_str!("../script/bitwarden/sdk/wait.js"),
+    ),
 ];
 
 store_provider!(

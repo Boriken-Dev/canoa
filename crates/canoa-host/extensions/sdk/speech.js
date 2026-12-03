@@ -5,7 +5,7 @@
 //
 // `CommandSpeech` is the provider that runs a program the person names: the speech table of canoa.cfg names it as `speech_command`.
 import { BadValue, Gone, Internal, Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

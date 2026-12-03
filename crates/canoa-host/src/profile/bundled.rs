@@ -35,6 +35,26 @@ static BUNDLE: Bundle = Bundle {
             "profile_items/sdk/model.js",
             include_str!("../../extensions/sdk/model.js"),
         ),
+        (
+            "profile_items/sdk/slots.js",
+            include_str!("../../extensions/sdk/slots.js"),
+        ),
+        (
+            "profile_items/sdk/reach.js",
+            include_str!("../../extensions/sdk/reach.js"),
+        ),
+        (
+            "profile_items/sdk/errors.js",
+            include_str!("../../extensions/sdk/errors.js"),
+        ),
+        (
+            "profile_items/sdk/timers.js",
+            include_str!("../../extensions/sdk/timers.js"),
+        ),
+        (
+            "profile_items/sdk/wait.js",
+            include_str!("../../extensions/sdk/wait.js"),
+        ),
     ],
 };
 

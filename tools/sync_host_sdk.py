@@ -17,17 +17,26 @@ SRC_DIR = ROOT / "bindings" / "js" / "canoa-sdk" / "src"
 # Each destination folder and the SDK modules it keeps: a crate may only include files from inside itself.
 TARGETS = {
     ROOT / "crates" / "canoa-host" / "extensions" / "sdk": [
+        "errors.js",
         "kinds.js",
         "model.js",
         "profile.js",
+        "reach.js",
         "secret.js",
+        "slots.js",
         "speech.js",
+        "timers.js",
         "wait.js",
     ],
     ROOT / "extensions" / "canoa-bitwarden" / "script" / "bitwarden" / "sdk": [
+        "errors.js",
         "kinds.js",
         "model.js",
+        "reach.js",
         "secret.js",
+        "slots.js",
+        "timers.js",
+        "wait.js",
     ],
 }
 
