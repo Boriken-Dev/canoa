@@ -287,6 +287,15 @@ pub(super) fn offers(config: &Config) -> Value {
     reply(&Offers { offers })
 }
 
+/// A route's table as canoa.cfg holds it: the provider, its settings, and the scopes it is shared with (left out when none).
+#[derive(Serialize)]
+struct RouteTable<'a> {
+    provider: &'a str,
+    settings: &'a Value,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    share_with: &'a [String],
+}
+
 /// `routes/set` `{"name", "provider", "settings"?}`: makes the route `name`, or changes it. The provider judges the settings first, and
 /// a route it finds wrong is refused with its words. The host reads its routes when it starts.
 pub(super) fn set(
@@ -337,10 +346,12 @@ pub(super) fn set(
             ),
         ));
     }
-    let mut body = json!({"provider": provider, "settings": settings});
-    if !share_with.is_empty() {
-        body["share_with"] = json!(share_with);
-    }
+    let body = serde_json::to_value(RouteTable {
+        provider,
+        settings: &settings,
+        share_with: &share_with,
+    })
+    .map_err(|error| (REFUSED, error.to_string()))?;
     write(
         store,
         vec![Op::set(["network", "routes", name], value_of(&body))],

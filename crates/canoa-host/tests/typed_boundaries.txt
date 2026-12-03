@@ -129,7 +129,7 @@ crates/canoa-host/src/control/looks.rs json_macro 1
 crates/canoa-host/src/control/looks.rs value_sig 1
 crates/canoa-host/src/control/moves.rs json_macro 9
 crates/canoa-host/src/control/moves.rs value_sig 13
-crates/canoa-host/src/control/network_routes.rs json_macro 3
+crates/canoa-host/src/control/network_routes.rs json_macro 2
 crates/canoa-host/src/control/network_routes.rs key_read 1
 crates/canoa-host/src/control/network_routes.rs value_sig 12
 crates/canoa-host/src/control/notify.rs json_macro 8
