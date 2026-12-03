@@ -74,6 +74,10 @@
       "types": "./types/usage.d.ts",
       "import": "./src/usage.js"
     },
+    "./services": {
+      "types": "./types/services.d.ts",
+      "import": "./src/services.js"
+    },
     "./forms": {
       "types": "./types/forms.d.ts",
       "import": "./src/forms.js"

@@ -97,8 +97,9 @@ export {
   translate,
 } from './errors.js';
 export { FileHandle, FileStat, Path } from './path.js';
-export { Host, env, forgetHosts, host, places, scope } from './host.js';
+export { Host, env, forgetHosts, host, places, providersOf, scope, service, services } from './host.js';
 export { bound, current } from './reach.js';
 export { Exchange, Headers, HttpReply, MAX_REPLY_BYTES, StreamedReply, http } from './http.js';
 export { AbortController, AbortError, AbortSignal, Request, Response, fetch, install } from './web.js';
 export { sleep } from './timers.js';
+export { Client, LoadedProvider, UnknownServiceError, register } from './services.js';

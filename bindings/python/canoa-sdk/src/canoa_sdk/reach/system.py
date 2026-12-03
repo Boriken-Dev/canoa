@@ -129,6 +129,25 @@ class _CanoaHostMixin:
     def default_providers(self) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
         return ("canoa",), ("canoa",)
 
+    def services(self) -> Any:
+        """The host services extensions declare (`name`, `kind`, `provider`, `title`, `extension`), whatever place this is."""
+        from .. import services
+
+        return services.services()
+
+    def service(self, name: str, kind: Any = None) -> Any:
+        """The provider an extension declares under `name`, bound as `kind` (a client class, a kind class or a name; the service's own
+        kind by default): see `canoa_sdk.service`."""
+        from .. import services
+
+        return services.service(name, kind)
+
+    def providers_of(self, kind: Any) -> Any:
+        """Every provider the host has loaded that serves `kind`: see `canoa_sdk.providers_of`."""
+        from .. import services
+
+        return services.providers_of(kind)
+
 
 class CanoaHost(_CanoaHostMixin, PosixHost):  # type: ignore[misc]
     """A place whose paths are POSIX."""

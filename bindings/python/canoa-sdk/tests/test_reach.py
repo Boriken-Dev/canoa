@@ -408,12 +408,12 @@ def test_the_example_provider_reads_a_folder_of_the_environment_and_falls_back_t
     source = module.FolderCatalog()
     name = where(paths, "catalog.json")
     request = {"fields": json.dumps({"path": name, "mirror": f"{server}/hello"})}
-    assert source.read(request, Handed(), Handed(), fake) == '{"skills": []}'  # the file wins: `env()` is `box`, the session's place
+    assert source.generate(request, Handed(), Handed(), fake) == '{"skills": []}'  # the file wins: `env()` is `box`, the session's place
     request = {"fields": json.dumps({"path": where(paths, "absent.json"), "mirror": f"{server}/hello"})}
-    assert source.read(request, Handed(), Handed(), fake) == "hello"
+    assert source.generate(request, Handed(), Handed(), fake) == "hello"
     request = {"fields": json.dumps({"path": where(paths, "absent.json")})}
     with pytest.raises(FileNotFoundError):
-        source.read(request, Handed(), Handed(), fake)
+        source.generate(request, Handed(), Handed(), fake)
     assert module.GitLogTab().tail({"lines": 5}, fake).strip() != ""
 
 

@@ -4,12 +4,16 @@
 //   const notes = env().path('/work/notes.txt');          // the session's environment
 //   notes.writeText('kept');
 //
+// `host().service(name, kind)`, `host().services()` and `host().providersOf(kind)` find what other providers and extensions offer
+// (`services.js`).
+//
 // A `Host` holds no reach: it looks the one lent to the call in progress up each time it runs something, so one made in a slot call is
 // useful in the next and raises "no host call in progress" where there is none.
 import { UnknownPlaceError } from './errors.js';
 import { Path } from './path.js';
 import { run, spawn } from './process.js';
 import { findPlace, places, scope } from './reach.js';
+import { providersOf, service, services } from './services.js';
 
 /**
  * @typedef {object} HostInfo what a place says of itself
@@ -75,6 +79,34 @@ export class Host {
     return spawn(this.#info.name, command, options, this.#shell());
   }
 
+  /**
+   * The host services extensions declare, as the host chose them (`name`, `kind`, `provider`, `title`, `extension`). These and the two
+   * below are the host's, whichever place this object names.
+   * @returns {ReturnType<typeof services>}
+   */
+  services() {
+    return services();
+  }
+
+  /**
+   * The provider the extension declares under `name`, bound as `kind` (a client class, a kind, or a kind's name).
+   * @param {string} name
+   * @param {any} [kind]
+   * @returns {import('./services.js').Client}
+   */
+  service(name, kind) {
+    return service(name, kind);
+  }
+
+  /**
+   * Every provider the host has loaded that serves `kind`, those that cannot run here included.
+   * @param {any} kind a client class, a kind, or a kind's name
+   * @returns {import('./services.js').LoadedProvider[]}
+   */
+  providersOf(kind) {
+    return providersOf(kind);
+  }
+
   /** @returns {HostInfo} */
   info() {
     return { osFamily: this.#info.paths, osName: this.#info.os || null, architecture: this.#info.arch || null };
@@ -119,4 +151,4 @@ export function env(name) {
   return open(name ?? '');
 }
 
-export { places, scope };
+export { places, providersOf, scope, service, services };

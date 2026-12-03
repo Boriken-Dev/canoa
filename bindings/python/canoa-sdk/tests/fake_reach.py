@@ -243,6 +243,18 @@ class FakeReach:
         parts = [p for p in re.split(r"[\\/]+", re.sub(r"^[A-Za-z]:", "", path)) if p and p != "."]
         return self.root.joinpath(self._place(place), *parts)
 
+    def services(self) -> List[Dict[str, Any]]:
+        self.calls.append("services")
+        return []
+
+    def service(self, name: str) -> Dict[str, Any]:
+        self.calls.append("service")
+        raise NotFound(f"not_found: no service {name}")
+
+    def config(self, path: str) -> Dict[str, Any]:
+        self.calls.append("config")
+        return {"json": None, "layer": None}
+
     def scope(self) -> Dict[str, Any]:
         self.calls.append("scope")
         return {"kind": "host", "place": self.default, "route": "the host's network"}
