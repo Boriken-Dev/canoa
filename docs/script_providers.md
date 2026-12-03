@@ -40,9 +40,9 @@ A script has no files, network or programs of its own. It is handed what it may 
 - **tools**, for a program store: a checked download and a safe unpack.
 - a **reach**, the last argument of every slot a provider answers after `describe`: the host's own view of what it lets a library reach
   (programs, terminals and files of this computer or of an environment, and HTTP through the route the call's scope selected), lent for
-  the call only. The Python SDK keeps it for the call, so a slot need not name it (`generate(self, request, spawner, host)`; one that does
-  name it, `generate(self, request, spawner, host, reach)`, is handed it too), and `host()`, `env()` and `canoa_sdk.http` use it. A function
-  in JavaScript may ignore it, since it takes no more arguments than it names; the JavaScript SDK does not read from it yet.
+  the call only. The Python and JavaScript SDKs keep it for the call, so a slot need not name it (`generate(self, request, spawner, host)`;
+  one that does name it, `generate(self, request, spawner, host, reach)`, is handed it too), and `host()`, `env()` and `canoa_sdk.http`
+  (in JavaScript `host()`, `env()`, `http` and `fetch`) use it.
 
 ### Files, programs and the network from Python
 
@@ -85,6 +85,47 @@ open. Called where no slot is running (at import, or on a thread the provider st
 Python puts the folders named in its `paths` on `sys.path`, and under `isolation = "isolated"` sees only the standard library and those
 folders, so install into a folder (`pip install --target DIR "canoa-sdk[host,http]"`) and list `DIR` in `paths`, or let the source inherit the
 installation's packages. A provider that does not use them loads without them; the call that needs one says which extra is missing.
+
+### Files, programs and the network from JavaScript
+
+The JavaScript SDK offers the same, synchronously and with no package to install. `host()` is this computer and `env(name)` an environment
+({{ name }}'s `[host.environments]`; with no name, the one the session runs in); each has `path()` (a `Path` in `pathapi`'s shape and
+camel case: `readText`, `writeBytes`, `iterdir`, `glob`, `open`, `mkdir`, `rename`, `copy`, ..., POSIX or Windows by the place),
+`run()` (a list is a program and its arguments, a string a script of the place's shell; `input`, `cwd`, `env`, `timeout`, `check`, `text`),
+`spawn()` (a `Process` you read from and write to; on a terminal with `terminal: true` where the place has one) and `info()`.
+
+```js
+import { CatalogGenerator, fieldsOf, release } from './sdk/content.js';
+import { env } from './sdk/host.js';
+import { http } from './sdk/http.js';
+
+export class Listing extends CatalogGenerator {
+  static generator = 'listing';
+  static title = 'A listing';
+  static types = ['skills'];
+  static reads = 'absent';
+
+  generate(request, spawner, content) {
+    release(spawner);
+    release(content);
+    const fields = fieldsOf(request);
+    const file = env().path(fields.path);                  // the session's environment
+    if (file.isFile()) return file.readText();
+    return http.get(fields.mirror).text();                 // through the host's network
+  }
+}
+```
+
+`http.request(method, url, init)` (and `get`, `post`, and `open` for a body you write as it goes) answers the reply whole, or as it comes with
+`stream: true`; `fetch(url, init)` is the standard's shape over it, for ported code. Both leave by the route the call's scope selected, with
+the proxy and client certificates the person configured, and never directly when that route does not open. The SDK follows the redirects of a
+`GET`, `HEAD` or `OPTIONS` itself (dropping `Authorization` and `Cookie` when the host changes) and decodes `gzip` and `deflate`. There is
+no `await` inside a slot: a promise cannot be a slot's answer, and QuickJS runs promise reactions only after the outermost call returns, so
+`fetch` answers a promise that is already settled and `http` answers the reply. QuickJS has no `URL`, `fetch`, `setTimeout` or `zlib`; importing
+the SDK's `index.js` or `web.js` adds the first three (a timer runs only while the call waits, `sleep(ms)`, a program's `wait` or a reply's
+`read`, and once when it returns), and the gzip decoder is plain JavaScript. Failures are `FileNotFoundError`, `PermissionError`,
+`TimeoutError`, `ConnectionError`, `OSError` with a `code`, and the rest of the names Python raises. Everything these hand out belongs to the
+call: use a path, a program or a reply inside the slot that made it. Called where no slot is running they throw "no host call in progress".
 
 ## A provider in JavaScript
 

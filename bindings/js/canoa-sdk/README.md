@@ -38,6 +38,31 @@ nothing else, so a library imports the SDK by a relative path to where it is und
 | `file_viewer` | `FileViewer`, `SurfaceViewer`, `PageViewer` | `canoa-sdk/viewer` |
 | `usage_reader` | `UsageReader`, `UsageReading` | `canoa-sdk/usage` |
 
+A slot also reaches files, programs and the network through the host: `host()` is this computer and `env(name)` an environment, each with
+`path()` (a `Path` in `pathapi`'s shape, in camel case: `readText`, `writeBytes`, `iterdir`, `open`, `mkdir`, `rename`, ...), `run()`,
+`spawn()` and `info()`, and `http` and `fetch` send through the host's configured network (its route, proxy and client certificates). Everything
+is synchronous, so there is no `await` in a slot; the SDK brings `URL`, `fetch`, timers and a gzip decoder to QuickJS, which has none.
+
+```js
+import { CatalogGenerator, fieldsOf, release } from './canoa-sdk/src/content.js';
+import { env } from './canoa-sdk/src/host.js';
+import { http } from './canoa-sdk/src/http.js';
+
+export class Listing extends CatalogGenerator {
+  static generator = 'listing';
+  static title = 'A listing';
+  static types = ['skills'];
+  static reads = 'absent';
+  generate(request, spawner, content) {
+    release(spawner);
+    release(content);
+    const fields = fieldsOf(request);
+    const file = env().path(fields.path);            // the session's environment
+    return file.isFile() ? file.readText() : http.get(fields.mirror).text();   // through the host's network
+  }
+}
+```
+
 The examples in `examples/providers/js` are loaded by `crates/canoa-host/tests/script_providers.rs`. See `AGENTS.md` for the API.
 Development: `npm install` (TypeScript is a dev dependency), then `GUATIAO_NODE=<guatiao>/bindings/node/guatiao npm test`, which typechecks the SDK and the
 examples in `examples/providers/js`, writes the `.d.ts` files to a folder it removes afterwards and runs the unit tests in `test/` (`npm run typecheck` is the check alone, `npm run unit` the tests alone, `npm run types` writes `types/`);

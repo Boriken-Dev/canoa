@@ -2,7 +2,7 @@
 
 ES-module base classes for the providers Canoa loads, `private` and not published. Node 22 or later, or Guatiao's QuickJS source.
 Imports only `guatiao`, `guatiao/kinds`, `guatiao/provide` and its own files by relative path. Every class extends
-`guatiao/provide`'s `Provider`, so Guatiao's statics (`named`, `id`, `displayName`, `meta`, `config`, `configSchema`, `default`,
+`CanoaProvider` (`slots.js`: `guatiao/provide`'s `Provider` that keeps the call's `host_reach`, below), so Guatiao's statics (`named`, `id`, `displayName`, `meta`, `config`, `configSchema`, `default`,
 `available()`) work as documented there; a module exports its provider classes and a `*.guatiao` manifest (`type = "js"`, `name`,
 `kinds`, `paths`, `main`) names it.
 
@@ -65,7 +65,7 @@ valuesOf(request); textOf(values, name); wordsOf(values, name); effect({env, arg
 class ContentSource extends Provider              // content.js: a file or folder by URI; static source (the id), title, help, schemes = [scheme(name, title, grammar, { lists, resolves })], endpoints
                                                   // stat(target), list(request), open(request), resolve(target): each answers an object (statFound, listFound, openedInline, resolved) or refused(kind, why); a slot left alone is UNSUPPORTED
 class CatalogGenerator extends Provider           // content.js: static generator (the id canoa.cfg records), title, types, reads = 'required' | 'optional' | 'absent', grammar, endpoints, keys, values, form
-                                                  // generate(request, spawner, host) -> the catalog's text; host reads (stat, list, openText, openJson, openBytes, resolve, child) under the entry's source; release both
+                                                  // generate(request, spawner, host, reach?) -> the catalog's text; host reads (stat, list, openText, openJson, openBytes, resolve, child) under the entry's source; release both
 fieldsOf(request); releaseSpawner(handle)
 class SettingsSection extends Provider {      // section.js: static section, title, help, icon, group, under, keywords, stored = 'config'|'provider', values, form
   read()  // {} for a config section; write(values)
@@ -109,3 +109,101 @@ are the handles a slot receives.
 `when(field, equals)` and `formMeta({ sections, fields })` (the `meta` entry `{ form }`, for `static meta`). The schema is
 `static config = s.object({...})` from `guatiao/provide`. There is no field type of Canoa's own.
 - `SdkProvider`, `Sdk` and `LentHttp` in `kinds.js` (generated from `canoa.sdk_provider.kinds.json`): a vendor's client for an account type, as in the Python SDK's header. No hand-written base class yet.
+
+## Files, programs and the network (`host.js`, `path.js`, `process.js`, `http.js`, `web.js`)
+
+What a slot reaches through the host: the `host_reach` it was lent, as hosts with paths and programs and as an HTTP client. **All of it
+is synchronous**: both engines refuse a promise as a slot's answer, and QuickJS runs promise reactions only after the outermost call
+returns, so there is no `await` inside a slot. Importing the modules needs no extra package and no engine feature beyond ES2023.
+
+```js
+host() -> Host                               // this computer: always the place `here`, whatever the session runs on
+env(name?) -> Host                           // the environment `name`; none: the scope's place (the session's environment). UnknownPlaceError for one the host does not have
+places() -> PlaceInfo[]                      // `here` first, then [host.environments] in order: name, title, os, arch, paths ('posix' | 'windows'), local, state, detail, exec, files, terminal, home, cwd
+scope() -> { kind, name, place, route }      // kind 'host' | 'account' | 'session'; route is a sentence, never an address with a secret
+current() -> Reach | undefined               // the lent handle itself; undefined outside a slot call
+bound(reach, () => ...)                      // makes `reach` current while the function runs (a test's way to call code that uses host())
+forgetHosts()                                // drops the Hosts made so far, so the next host() or env() describes its place again
+class Host { name; place; info() -> { osFamily, osName, architecture }; path(...segments) -> Path;
+             run(command, options?) -> CompletedProcess; spawn(command?, options?) -> Process }
+```
+
+`command` is an array (the program and its arguments, never through a shell) or a string (a script the place's shell runs: `sh`, or `cmd`
+where its paths are Windows'; `options.shell` names another). `run` options: `cwd`, `env` (`{ NAME: value }`, `null` removes a variable),
+`input` (string or bytes), `timeout` (seconds: the program is killed and `TimeoutExpired` raised), `check` (default `true`: a status other
+than 0 is `CalledProcessError { returncode, cmd, stdout, stderr }`), `captureOutput` (default `true`), `text` or `encoding` (output as a
+string; bytes otherwise). It answers `CompletedProcess { args, returncode, stdout, stderr }`. `spawn` takes `cwd`, `env`, `encoding`,
+`shell`, `executable` (what starts when there is no command) and `terminal` (`true` or `{ columns, rows }`: a terminal, which needs a
+program, an array, and `NotImplementedError` otherwise) and answers a `Process`: `read(size?)`, `readStderr(size?)` (some bytes or text
+once there are any, nothing at the end; all of it with no size), `write(data)`, `sendEof()`, `wait(timeout?)` (the status, or
+`TimeoutExpired`), `terminate()`, `kill()`, `resize(columns, rows)`, `close()`, `returncode` (null while it runs), and `Symbol.dispose`.
+A text `read(size)` never cuts a character.
+
+```js
+class Path {                                 // pathapi's shape in camel case, in the syntax of its place (posix or windows)
+  place; paths; name; stem; suffix; suffixes; parent; parents; parts; drive; root; anchor;
+  isAbsolute(); joinpath(...s); withName(n); withStem(s); withSuffix(s); relativeTo(o); isRelativeTo(o); equals(o); toString(); toJSON();
+  absolute(); resolve();                     // a relative path is taken from the place's cwd (else its home, else its root); resolve() takes out `.` and `..` by name
+  stat({ followSymlinks }) -> FileStat; lstat(); exists(); isFile(); isDir(); isSymlink();
+  iterdir() -> Path[]; glob(pattern) -> Path[]; walk() -> [Path, string[], string[]][];
+  readBytes(); readText(encoding?); writeBytes(data); writeText(text);        // a write is all or nothing; the folder above must exist
+  open(mode = 'r') -> FileHandle;            // r w a x + b, as Python's open; read(size?), write(data), seek(offset, whence), tell(), truncate(size?), close()
+  mkdir({ parents, existOk, mode }); unlink({ missingOk }); rmdir(); rm({ recursive, missingOk });
+  rename(target); replace(target); readlink(); symlinkTo(target, isDir); chmod(mode); utime({ atime, mtime }); touch({ existOk }); copy(target);
+}
+class FileStat { kind; size; mode; mtimeMs; atimeMs; ctimeMs; mtime; atime; ctime; nlink; uid; isDir(); isFile(); isSymlink() }
+```
+
+Names are pure (they need no call); everything else looks the reach up when it runs, so a `Host`, `Path` or `Process` made in one slot call
+raises "no host call in progress" when used outside one, and a file, process or reply opened in a call is let go with it (a program still
+running is killed with its tree). A file opened with `open` is closed with `close()`. `rename` across places is `OSError` `EXDEV`;
+`copy` crosses them.
+
+```js
+http.request(method, url, init?) -> HttpReply | StreamedReply      // `init.stream: true` answers the second
+http.get(url, init?); http.post(url, body, init?)
+http.open(method, url, init?) -> Exchange                          // write(data), finish() -> StreamedReply, cancel(): a request body written as it goes; no redirect is followed
+fetch(input, init?) -> Promise<Response>                           // the standard's shape over http.request; the promise is already settled
+```
+
+`init`: `headers` (object, pairs or `Headers`), `body` (string, bytes, `URLSearchParams`, or an iterable of byte chunks sent through a streamed
+request, chunked unless `bodyLength` says how long), `json`, `timeout` (seconds, or `[connect, read]`), `deadline` (seconds for all of it),
+`redirects` (default 20; `0` returns the redirect), `decode` (default `true`), `auth` (`{ username, password }`, Basic), `signal`,
+`maxReplyBytes` (default 8 MiB), `stream`. A reply is `{ status, statusText, headers, url, redirected, ok }` and, whole, `body` (bytes),
+`bytes()`, `text()`, `json()`; streamed, `read(size?)` (some bytes, none at the end), the same three, iteration over chunks, `close()`.
+The request leaves by the route the call's scope selected, with the person's proxy and client certificates, and never directly when
+that route does not open. The host is asked for one request with `max_redirects = 0` and `decode = false`; **this client** follows the
+redirects of `GET`, `HEAD` and `OPTIONS` (any other method's redirect is the reply; `Authorization`, `Cookie` and `Proxy-Authorization` are
+dropped when the scheme, host or port changes), decodes `gzip` and `deflate` bodies (`inflate.js`, plain JavaScript; `br` and `zstd`
+are left as received) and sends `Accept-Encoding: gzip, deflate` unless the headers name one. A URL with credentials in it is refused
+(`ValueError`: use `auth`); an error status is a reply; a reply past `maxReplyBytes` is `OSError` `EFBIG` (stream it instead).
+`Headers`, `Request`, `Response`, `AbortController` and `AbortSignal` are the standard's (`web.js`); a `Response`'s body methods answer
+settled promises.
+
+A failure of the reach starts with a word and is thrown as the error JavaScript callers know for it (`errors.js`, all with `code` and
+`errno` as a Node error): `not_found` `FileNotFoundError` (ENOENT), `denied` and `outside_root` `PermissionError`, `exists`
+`FileExistsError`, `not_a_directory` `NotADirectoryError`, `is_a_directory` `IsADirectoryError`, `not_empty`, `invalid`, `io`,
+`crosses_devices`, `too_large` `OSError` (ENOTEMPTY, EINVAL, EIO, EXDEV, EFBIG), `timeout` `TimeoutError`, `connect`, `proxy`, `route`
+`ConnectionError`, `tls` `TlsError`, `unsupported` `NotImplementedError`. No address, header or body is in a message. A status with no word is
+the error of its kind (`NotFound` `FileNotFoundError`, `Gone` `ConnectionError`, `BadValue` `ValueError`, `Busy` `BlockingIOError`).
+
+**How a slot gets the reach.** The host passes it as the slot's last argument. Every SDK base class extends `CanoaProvider` (`slots.js`),
+whose constructor wraps the methods of the provider's class so that the trailing argument, when it is a `host_reach`, is kept as the
+current one for the call (a stack, since `yieldCalls()` runs other calls inside a waiting one) and taken out of the arguments unless the
+method names a parameter for every argument, the reach too (`generate(request, spawner, content, reach)`; the base classes' declarations
+name it for `CatalogGenerator.generate`). A method with a rest parameter does not count as naming it. `host()`, `env()`, `http` and `fetch`
+find it by itself.
+
+**What the engine lacks.** `web.js` puts on `globalThis` what is missing (nothing under Node, which has them): `URL` and `URLSearchParams`
+(`url.js`: the standard's parsing for `http(s)`, `ws(s)`, `ftp`, `file` and opaque schemes; no internationalised host names), `Headers`, `Request`,
+`Response`, `fetch`, `AbortController`, `AbortSignal`, `setTimeout`, `setInterval` and their clears. Import `index.js` or `web.js` for
+that; `http.js` uses the engine's `URL` when there is one and its own when not. There is no event loop between calls, so a timer runs
+only while the call waits (`sleep(ms)`, a program's `wait`, a reply's `read`, each of which calls `tick()`: due timers run and
+`yieldCalls()` lets other calls through) and once more when the call returns, and a timer not due then is dropped. Under Node `sleep` blocks
+the thread; under QuickJS nothing blocks, so `sleep` looks at the clock and counts against the call's operations: wait for a program
+or a reply (they block in the host) when the wait is long.
+
+Tests: `test/support/fake_reach.mjs` is a stand-in `host_reach` over temporary folders, real child processes and real HTTP (the SDK is
+synchronous, so a worker thread does the asynchronous work while the test's thread waits on `Atomics.wait`); `bound(fake, () => ...)`
+makes it current. `examples/providers/js/reach` (a catalog generator and a log tab), `reach_probe` (the steps `script_providers.rs` runs
+against the real host under QuickJS) and `reach_ts` (TypeScript) use it.
