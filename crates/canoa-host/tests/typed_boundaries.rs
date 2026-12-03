@@ -73,6 +73,18 @@ fn is_ident(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
+/// Whether a `serde_json::from_*` call, given the text after its name, decodes into an untyped value: no `::<T>` (the
+/// type is inferred and may be `Value`) or a `T` that is `Value` or a map of values.
+fn untyped_target(after: &[u8]) -> bool {
+    let Some(rest) = after.strip_prefix(b"::<") else {
+        return true;
+    };
+    let end = rest.iter().position(|b| *b == b'>').unwrap_or(rest.len());
+    let named = String::from_utf8_lossy(&rest[..end]);
+    let last = named.rsplit("::").next().unwrap_or("").trim();
+    last == "Value" || last.starts_with("Map") || last == "_"
+}
+
 /// The source with comments blanked (`code`) and with string and character contents blanked as well (`skeleton`); both keep
 /// every newline and the length of every line, so a position in one is the position in the other.
 fn mask(text: &str) -> (Vec<u8>, Vec<u8>) {
@@ -289,19 +301,17 @@ fn scan(text: &str, boundary: bool) -> Scan {
             hits.push((line_of(&starts, at), JSON_MACRO));
         }
     }
-    for name in [
-        "from_str",
-        "from_slice",
-        "from_value",
-        "to_string",
-        "to_vec",
-        "to_value",
-    ] {
+    // Parsing into an untyped value is counted; decoding into a named type (`from_value::<ToolCall>`) and serializing a
+    // typed value are what a boundary should do, so neither is.
+    for name in ["from_str", "from_slice", "from_value", "from_reader"] {
         let needle = format!("serde_json::{name}");
         let mut from = 0;
         while let Some(at) = find(&skeleton, from, needle.as_bytes()) {
             from = at + needle.len();
-            if skeleton.get(from).is_none_or(|b| !is_ident(*b)) {
+            if skeleton.get(from).is_some_and(|b| is_ident(*b)) {
+                continue;
+            }
+            if untyped_target(&skeleton[from..]) {
                 hits.push((line_of(&starts, at), JSON_PARSE));
             }
         }
@@ -758,9 +768,12 @@ mod samples {
     }
 
     #[test]
-    fn serde_json_text_calls_count_and_a_longer_name_does_not() {
-        let text = "fn a() { serde_json::from_str::<X>(s); serde_json::to_string(&x); serde_json::from_str_lossy(); }\n";
-        assert_eq!(count(text, JSON_PARSE), 2);
+    fn untyped_parses_count_and_typed_decoding_serializing_and_a_longer_name_do_not() {
+        let text = "fn a() { serde_json::from_str(s); serde_json::from_value::<Value>(v); \
+                    serde_json::from_slice::<serde_json::Map<String, Value>>(b); serde_json::from_str::<X>(s); \
+                    serde_json::from_value::<ToolCall>(v); serde_json::to_string(&x); serde_json::to_value(&x); \
+                    serde_json::from_str_lossy(); }\n";
+        assert_eq!(count(text, JSON_PARSE), 3);
     }
 
     #[test]
