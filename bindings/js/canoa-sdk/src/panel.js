@@ -13,7 +13,7 @@
 //
 // The classes that mirror what Canoa carries are `TerminalPanelTab` (a shell), `LogPanelTab` (a log whose lines the subclass
 // supplies) and `PagePanelTab` (a page at `url`).
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

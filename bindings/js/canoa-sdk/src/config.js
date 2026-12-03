@@ -3,7 +3,7 @@
 // (all-or-none changes in the writable layer) and `revision` (a token that differs whenever anything in the store did);
 // `canoa.config_store.kinds.json` says what each answers and refuses with.
 import { Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 

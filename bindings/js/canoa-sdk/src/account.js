@@ -5,7 +5,7 @@
 //     static offeredKinds = [accountKind({ id: 'demo-key', title: 'Demo gateway', provides: ['openai-api'] })];
 //   }
 import { BadValue, Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

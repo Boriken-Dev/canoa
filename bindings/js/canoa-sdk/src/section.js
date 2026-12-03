@@ -10,7 +10,7 @@
 // naming one of the application's sections (or another provider's) it is a titled group inside that page. Its values are kept in
 // `[settings.ID]` of canoa.cfg, written by the host after it checked them against `values` (`stored = 'config'`, the default), or
 // by the provider (`stored = 'provider'`): the host then calls `read` to show them and `write` with the checked values to keep them.
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

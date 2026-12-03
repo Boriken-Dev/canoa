@@ -2,7 +2,7 @@
 // client is and implements, with nothing run and no connection opened. `open` returns an `Sdk` over `http`, which the provider owns
 // from then on and destroys.
 import { Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 

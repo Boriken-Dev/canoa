@@ -15,7 +15,7 @@
 // effort, mode and starting instructions items do), `EnvProfileItem` (values become environment variables, as the identity item does)
 // and `NetworkProfileItem` (values become the routes the session's programs reach the network by, as the network item does).
 import { BadValue, Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

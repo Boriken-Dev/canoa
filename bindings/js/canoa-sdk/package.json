@@ -78,6 +78,34 @@
       "types": "./types/forms.d.ts",
       "import": "./src/forms.js"
     },
+    "./host": {
+      "types": "./types/host.d.ts",
+      "import": "./src/host.js"
+    },
+    "./http": {
+      "types": "./types/http.d.ts",
+      "import": "./src/http.js"
+    },
+    "./web": {
+      "types": "./types/web.d.ts",
+      "import": "./src/web.js"
+    },
+    "./path": {
+      "types": "./types/path.d.ts",
+      "import": "./src/path.js"
+    },
+    "./process": {
+      "types": "./types/process.d.ts",
+      "import": "./src/process.js"
+    },
+    "./errors": {
+      "types": "./types/errors.d.ts",
+      "import": "./src/errors.js"
+    },
+    "./timers": {
+      "types": "./types/timers.d.ts",
+      "import": "./src/timers.js"
+    },
     "./kinds": {
       "types": "./types/kinds.d.ts",
       "import": "./src/kinds.js"

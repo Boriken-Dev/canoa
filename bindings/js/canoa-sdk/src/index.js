@@ -68,3 +68,37 @@ export { AccountSpeech, SpeechOutput, SpeechProvider } from './speech.js';
 export { ModelStore, ProgramStore, StoreExtension } from './store.js';
 export { Retry, UsageReader, UsageReading, bucket, failed, reading } from './usage.js';
 export { AgentVendor } from './vendor.js';
+// What a slot reaches through the host: this machine and the environments (`host()`, `env()`), their paths and programs, and HTTP
+// through the host's configured network. Importing the SDK also puts `URL`, `fetch` and the rest of `web.js` on `globalThis` where the
+// engine has none.
+export {
+  CanoaProvider,
+} from './slots.js';
+export {
+  CalledProcessError,
+  CompletedProcess,
+  Process,
+  TimeoutExpired,
+} from './process.js';
+export {
+  BlockingIOError,
+  ConnectionError,
+  FileExistsError,
+  FileNotFoundError,
+  IsADirectoryError,
+  NotADirectoryError,
+  NotImplementedError,
+  OSError,
+  PermissionError,
+  TimeoutError,
+  TlsError,
+  UnknownPlaceError,
+  ValueError,
+  translate,
+} from './errors.js';
+export { FileHandle, FileStat, Path } from './path.js';
+export { Host, env, forgetHosts, host, places, scope } from './host.js';
+export { bound, current } from './reach.js';
+export { Exchange, Headers, HttpReply, MAX_REPLY_BYTES, StreamedReply, http } from './http.js';
+export { AbortController, AbortError, AbortSignal, Request, Response, fetch, install } from './web.js';
+export { sleep } from './timers.js';

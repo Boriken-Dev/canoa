@@ -33,7 +33,7 @@
 // `openText`, `openJson`, `openBytes`, `resolve`, `child`), which keeps to the entry's source and the places the generator names in
 // `endpoints`. The generator releases both objects, even when it refuses.
 import { BadValue, Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';
@@ -244,9 +244,10 @@ export class CatalogGenerator extends Provider {
    * @param {{kind: string, label: string, source?: string, fields: string}} _request
    * @param {{ destroy(): void }} spawner
    * @param {ContentHostHandle} host
+   * @param {import('./reach.js').Reach} [_reach] the host's reach for the call: name this parameter to receive it; `host()` and `http` find it without
    * @returns {string}
    */
-  generate(_request, spawner, host) {
+  generate(_request, spawner, host, _reach) {
     release(spawner);
     release(host);
     throw new Unsupported('generate is not implemented');

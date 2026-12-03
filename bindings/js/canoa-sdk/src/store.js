@@ -10,7 +10,7 @@
 // A type's `stores` name `program_store` providers the same library offers; the host lists and installs them as any store. Its `models`
 // names the `model_store` provider that lists its models, which the Store shows as a page of their own.
 import { Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

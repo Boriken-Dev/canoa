@@ -6,7 +6,7 @@
 //     static vendor = 'quill-labs';
 //     static standards = [{ id: 'quill-key', title: 'Quill API key' }];
 //   }
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

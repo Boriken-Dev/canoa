@@ -17,7 +17,7 @@
 //
 // The classes that mirror what Canoa carries are `SurfaceViewer` (answers `surface(file)`, a list of A2UI messages) and `PageViewer`
 // (answers `page(file)`, an HTML document).
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

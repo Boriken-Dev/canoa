@@ -22,7 +22,7 @@
 // needs). The operating system's own store is the host's `system` provider: an entry of `[secrets.providers]` names it with
 // `provider = "system"`.
 import { BadValue, Internal, Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

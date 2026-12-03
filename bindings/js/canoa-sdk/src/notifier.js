@@ -18,7 +18,7 @@
 // secret.
 //
 // `reply` and `withdraw` are for a notifier that takes the person's answer (`replies = true`) and need not be written otherwise.
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

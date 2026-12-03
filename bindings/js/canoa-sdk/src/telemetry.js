@@ -15,7 +15,7 @@
 // counted); the message is one line with no secret and never the destination's own words. `flush` is called once when the host stops;
 // leave it as it is when nothing is held.
 import { Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';

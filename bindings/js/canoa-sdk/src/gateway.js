@@ -12,7 +12,7 @@
 // Note that `canoa-host` currently loads `model_gateway` providers from bundled libraries; extensions carry the contract and
 // `account_provider` loads dynamically from `canoa.cfg`.
 import { Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import { modelsUnknown } from './account.js';
 import * as kinds from './kinds.js';

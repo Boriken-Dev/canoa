@@ -19,7 +19,7 @@
 // script has no sockets or files of its own: what it needs of the machine it asks for through the `members` object `open` is handed
 // (the processes that belong to the agent), and what the agent said arrives in `opened`.
 import { Unsupported } from 'guatiao';
-import { Provider } from 'guatiao/provide';
+import { Provider } from './slots.js';
 
 import * as kinds from './kinds.js';
 import { dataOf } from './model.js';
