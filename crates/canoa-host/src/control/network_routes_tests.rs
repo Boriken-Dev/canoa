@@ -203,8 +203,18 @@ fn the_answers_keep_their_members() {
     assert_eq!(
         members,
         [
-            "builtin", "default", "leases", "name", "problems", "provider", "settings", "sharing",
-            "state", "title", "uses"
+            "builtin",
+            "default",
+            "leases",
+            "name",
+            "problems",
+            "provider",
+            "settings",
+            "share_with",
+            "sharing",
+            "state",
+            "title",
+            "uses"
         ]
     );
     assert_eq!(
@@ -290,4 +300,49 @@ fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
         assert!(why.1.contains(member), "{member} in {}", why.1);
     }
     assert_eq!(home.text(), before, "a refusal writes nothing");
+}
+
+#[test]
+fn the_scopes_a_route_is_shared_with_are_written_listed_kept_and_judged() {
+    let home = Home::new("routes-share");
+    let route = |extra: Value| {
+        let mut body = json!({"name": "corp", "provider": "manual", "settings": {"https_proxy": "proxy.corp:8080"}});
+        body.as_object_mut()
+            .expect("an object")
+            .extend(extra.as_object().expect("an object").clone());
+        body
+    };
+    set(
+        &home.store(),
+        &home.config(),
+        &route(json!({"share_with": ["account:work", "session:*"]})),
+    )
+    .expect("made");
+    let listed = list(&home.config());
+    assert_eq!(
+        row(&listed, "corp")["share_with"],
+        json!(["account:work", "session:*"])
+    );
+    // Changed without saying, the list stays; saying an empty one clears it.
+    set(&home.store(), &home.config(), &route(json!({}))).expect("changed");
+    assert_eq!(
+        row(&list(&home.config()), "corp")["share_with"],
+        json!(["account:work", "session:*"])
+    );
+    set(
+        &home.store(),
+        &home.config(),
+        &route(json!({"share_with": []})),
+    )
+    .expect("cleared");
+    assert_eq!(row(&list(&home.config()), "corp")["share_with"], json!([]));
+    let before = home.text();
+    let (code, why) = set(
+        &home.store(),
+        &home.config(),
+        &route(json!({"share_with": ["everyone"]})),
+    )
+    .expect_err("refused");
+    assert_eq!(code, BAD_PARAMS, "{why}");
+    assert_eq!(home.text(), before);
 }

@@ -1193,6 +1193,17 @@ pub struct RouteConfig {
 }
 
 impl RouteConfig {
+    /// Whether `scope` is one a route may be shared with: `host`, `account:NAME`, `session:ID`, `account:*`, `session:*` or `*`.
+    #[must_use]
+    pub fn scope_ok(scope: &str) -> bool {
+        match scope {
+            "host" | "*" => true,
+            other => other.split_once(':').is_some_and(|(kind, name)| {
+                matches!(kind, "account" | "session") && !name.is_empty()
+            }),
+        }
+    }
+
     /// Whether a call made for `scope` (`host`, `account:NAME` or `session:ID`) may ask for this route as an egress.
     #[must_use]
     pub fn shared_with(&self, scope: &str) -> bool {

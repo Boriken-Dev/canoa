@@ -592,7 +592,10 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
             "connect_timeout",
         ],
     ),
-    ("network.routes.NAME", &["provider", "settings"]),
+    (
+        "network.routes.NAME",
+        &["provider", "settings", "share_with"],
+    ),
     ("host.pools.NAME", &["standard", "accounts", "strategy"]),
     (
         "host.roles.NAME",

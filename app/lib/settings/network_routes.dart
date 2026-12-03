@@ -28,6 +28,7 @@ final class RouteRow {
     required this.isDefault,
     required this.builtin,
     required this.settings,
+    required this.shareWith,
     required this.accounts,
     required this.profiles,
     required this.leases,
@@ -47,6 +48,7 @@ final class RouteRow {
       isDefault: map['default'] == true,
       builtin: map['builtin'] == true,
       settings: _map(map['settings']),
+      shareWith: _names(map['share_with']),
       accounts: _names(uses['accounts']),
       profiles: _names(uses['profiles']),
       leases: map['leases'] is int ? map['leases'] as int : 0,
@@ -61,6 +63,10 @@ final class RouteRow {
   final bool isDefault;
   final bool builtin;
   final Map<String, Object?> settings;
+
+  /// The scopes besides the ones that use the route whose providers may ask the host for it (`host`, `account:NAME`, `session:ID`,
+  /// `account:*`, `session:*`, `*`).
+  final List<String> shareWith;
   final List<String> accounts;
   final List<String> profiles;
   final int leases;
@@ -123,8 +129,8 @@ class NetworkRoutes extends ChangeNotifier {
   }
 
   /// Makes or changes a route; the host refuses one its provider finds wrong, saying why.
-  Future<void> save(String name, String provider, Map<String, Object?> settings) async {
-    await _call('routes/set', {'name': name, 'provider': provider, 'settings': settings});
+  Future<void> save(String name, String provider, Map<String, Object?> settings, {List<String>? shareWith}) async {
+    await _call('routes/set', {'name': name, 'provider': provider, 'settings': settings, 'share_with': ?shareWith});
     await refresh();
   }
 
@@ -340,6 +346,7 @@ class _RouteDialogState extends State<RouteDialog> {
   late final TextEditingController _name = TextEditingController(text: widget.route?.name ?? '');
   late String? _provider = _initial()?.provider;
   late Map<String, Object?> _values = {...?widget.route?.settings};
+  late final TextEditingController _share = TextEditingController(text: (widget.route?.shareWith ?? const <String>[]).join(', '));
   int _generation = 0;
   bool _saving = false;
   String? _problem;
@@ -355,6 +362,7 @@ class _RouteDialogState extends State<RouteDialog> {
   @override
   void dispose() {
     _name.dispose();
+    _share.dispose();
     super.dispose();
   }
 
@@ -377,7 +385,10 @@ class _RouteDialogState extends State<RouteDialog> {
       _problem = null;
     });
     try {
-      await widget.routes.save(name, offer.provider, collectSchemaValues(offer.schema, offer.form, _values));
+      final shared = [for (final scope in _share.text.split(RegExp(r'[,\s]+'))) if (scope.isNotEmpty) scope];
+      // Sent when it has something to say or has something to clear, so a route made without it is written as before.
+      final send = shared.isNotEmpty || (widget.route?.shareWith.isNotEmpty ?? false);
+      await widget.routes.save(name, offer.provider, collectSchemaValues(offer.schema, offer.form, _values), shareWith: send ? shared : null);
       if (mounted) Navigator.pop(context);
     } on Object catch (error) {
       if (mounted) {
@@ -433,6 +444,12 @@ class _RouteDialogState extends State<RouteDialog> {
                 idPrefix: 'route-form',
                 onValues: (held) => _values = held,
               ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('route-share-with'),
+              controller: _share,
+              decoration: InputDecoration(labelText: text('network.share_with'), helperText: text('network.share_with_help'), helperMaxLines: 3),
+            ),
             if (_problem != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_problem!, key: const Key('route-dialog-problem'), style: TextStyle(color: scheme.error))),
           ]),
         ),

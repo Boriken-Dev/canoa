@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use super::params::{Refusal, read, reply};
 use super::typed_wire::Settings;
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
-use crate::config::{Config, DIRECT_ROUTE, SYSTEM_ROUTE};
+use crate::config::{Config, DIRECT_ROUTE, RouteConfig, SYSTEM_ROUTE};
 use crate::network::routes::{self, RouteCatalog};
 
 /// Whether `name` is a route of `config`'s host.
@@ -74,6 +74,9 @@ struct SetParams {
     provider: String,
     /// The provider's own settings, which it judges before anything is written.
     settings: Option<BTreeMap<String, Given>>,
+    /// The scopes besides the ones that use the route whose providers may ask the host for it as an egress; absent keeps what the
+    /// route has.
+    share_with: Option<Vec<String>>,
 }
 
 /// What `accounts/set_route` takes.
@@ -114,6 +117,7 @@ struct RouteRow {
     builtin: bool,
     sharing: Option<String>,
     settings: Option<Settings>,
+    share_with: Vec<String>,
     uses: Uses,
     leases: usize,
     state: Option<String>,
@@ -243,6 +247,12 @@ pub(super) fn list(config: &Config) -> Value {
                     settings: config.network.routes.get(&name).map(|route| {
                         Settings(route.settings.as_object().cloned().unwrap_or_default())
                     }),
+                    share_with: config
+                        .network
+                        .routes
+                        .get(&name)
+                        .map(|route| route.share_with.clone())
+                        .unwrap_or_default(),
                     uses: uses_of(config, &name),
                     leases: standing.leases,
                     state: standing.status,
@@ -288,6 +298,7 @@ pub(super) fn set(
         name,
         provider,
         settings,
+        share_with,
     } = read("routes/set", params)?;
     let (name, provider) = (name.as_str(), provider.as_str());
     if let Some(why) = canoa::config_store::id_problem(name) {
@@ -307,7 +318,29 @@ pub(super) fn set(
     if !problems.is_empty() {
         return Err((REFUSED, problems.join("; ")));
     }
-    let body = json!({"provider": provider, "settings": settings});
+    let share_with = share_with.unwrap_or_else(|| {
+        config
+            .network
+            .routes
+            .get(name)
+            .map(|route| route.share_with.clone())
+            .unwrap_or_default()
+    });
+    if let Some(bad) = share_with
+        .iter()
+        .find(|scope| !RouteConfig::scope_ok(scope))
+    {
+        return Err((
+            BAD_PARAMS,
+            format!(
+                "share_with names {bad}, which is none of host, account:NAME, account:*, session:ID, session:* or *"
+            ),
+        ));
+    }
+    let mut body = json!({"provider": provider, "settings": settings});
+    if !share_with.is_empty() {
+        body["share_with"] = json!(share_with);
+    }
     write(
         store,
         vec![Op::set(["network", "routes", name], value_of(&body))],

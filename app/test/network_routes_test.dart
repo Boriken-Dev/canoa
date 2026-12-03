@@ -23,6 +23,7 @@ final class ScriptedRoutes {
   String? refuse;
   final calls = <(String, Map<String, Object?>)>[];
   String defaultRoute = 'system';
+  final shared = <String, List<String>>{};
   final accountRoutes = <String, String>{};
   final made = <String, Map<String, Object?>>{
     'corp': {'https_proxy': 'proxy.corp:8080'},
@@ -51,6 +52,7 @@ final class ScriptedRoutes {
                 'default': name == defaultRoute,
                 'builtin': !made.containsKey(name),
                 'settings': made[name],
+                'share_with': shared[name] ?? [],
                 'uses': {'host': name == defaultRoute, 'accounts': name == 'corp' ? ['work'] : [], 'profiles': []},
                 'leases': name == defaultRoute ? 1 : 0,
                 'state': name == defaultRoute ? 'following the system' : null,
@@ -67,6 +69,7 @@ final class ScriptedRoutes {
       case 'routes/set':
         if (refuse != null) throw ControlFailed(-32000, refuse!);
         made['${params['name']}'] = {...(params['settings']! as Map).cast<String, Object?>()};
+        if (params.containsKey('share_with')) shared['${params['name']}'] = [for (final each in params['share_with']! as List) '$each'];
         return {'route': {'name': params['name']}, 'restart': true};
       case 'routes/default':
         defaultRoute = '${params['name']}';
@@ -129,6 +132,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.called('routes/default').single, {'name': 'socks'});
     expect(find.byKey(const Key('route-default socks')), findsOneWidget);
+  });
+
+  testWidgets('the scopes a route is shared with are written as a list, and cleared by emptying the field', (tester) async {
+    final host = await open(tester);
+    await tester.tap(find.byKey(const Key('route-edit corp')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('route-share-with')), 'account:work, session:*');
+    await tester.tap(find.byKey(const Key('route-save')));
+    await tester.pumpAndSettle();
+    expect(host.called('routes/set').last['share_with'], ['account:work', 'session:*']);
+    await tester.tap(find.byKey(const Key('route-edit corp')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('route-share-with'))).controller!.text, 'account:work, session:*');
+    await tester.enterText(find.byKey(const Key('route-share-with')), '');
+    await tester.tap(find.byKey(const Key('route-save')));
+    await tester.pumpAndSettle();
+    expect(host.called('routes/set').last['share_with'], <String>[]);
   });
 
   testWidgets('the host\'s refusal of a route is shown in its own words and nothing is made', (tester) async {

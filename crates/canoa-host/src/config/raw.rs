@@ -406,16 +406,6 @@ pub(super) struct RawRoute {
     pub(super) share_with: Vec<String>,
 }
 
-/// Whether `scope` is a scope a route may be shared with: `host`, `account:NAME`, `session:ID`, `account:*`, `session:*` or `*`.
-fn route_scope_ok(scope: &str) -> bool {
-    match scope {
-        "host" | "*" => true,
-        other => other
-            .split_once(':')
-            .is_some_and(|(kind, name)| matches!(kind, "account" | "session") && !name.is_empty()),
-    }
-}
-
 /// `[network]`. Errors name a key, never a value.
 pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> {
     let refused = |what: &str| ConfigError::Invalid {
@@ -454,7 +444,7 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
         let settings = serde_json::to_value(route.settings.unwrap_or_default())
             .map_err(|_| refused(&format!("route {name}: its settings cannot be read")))?;
         for scope in &route.share_with {
-            if !route_scope_ok(scope) {
+            if !RouteConfig::scope_ok(scope) {
                 return Err(refused(&format!(
                     "route {name}: share_with names {scope}, which is none of host, account:NAME, account:*, session:* or *"
                 )));
