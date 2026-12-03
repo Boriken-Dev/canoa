@@ -167,7 +167,7 @@ Look a provider up from a slot, on every call, never when the module loads. In P
 library, each object it handed over) is given back when the slot returns, so a call that is abandoned cannot hold a library loaded; in
 JavaScript a pin goes when the handle is collected, as Guatiao's QuickJS source does, and an object is `destroy()`ed.
 
-**An SDK for the kinds an extension defines.** `canoa_sdk` carries the kinds Canoa comes with. An extension that defines kinds of its own
+**An SDK for the kinds an extension defines.** `canoa_sdk` carries the kinds {{ name }} comes with. An extension that defines kinds of its own
 (`canoa-mail`: `mail_backend` and its `mailbox`) commits their description (`include/<crate>.kinds.json`, with the models' schemas
 beside it), written by a test of the crate, and gets an SDK from it for each language, on top of `canoa_sdk`:
 
