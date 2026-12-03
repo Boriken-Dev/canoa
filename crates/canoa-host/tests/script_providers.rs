@@ -394,6 +394,107 @@ mod with_source {
         hosted.stop();
     }
 
+    /// What a mail backend written in a script, and a script that calls the backends the host loaded, do through the host.
+    ///
+    /// The consumer (a catalog generator whose entry names `generator`) lists the backends with the SDK's `providers_of`, opens the
+    /// mailbox of `backend` through its client (`validate`, `open`, `folders`, `search`, `read`, `thread` and a `send_message` the
+    /// backend leaves to the kind's default) and asks for a service nobody declares; `canoa-mail`'s own methods list the backend,
+    /// add an account that names it and open its mailbox.
+    pub fn check_mail(
+        source: &Path,
+        settings: &str,
+        provider: &str,
+        generator: &str,
+        backend: &str,
+        title: &str,
+    ) {
+        let config = |_: &Path| {
+            let agent = example("stdio_agent", false);
+            format!(
+                "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
+                 [host.extensions.examples]\nsource = {}\nprovider = {}\n\
+                 [host.extensions.examples.source_settings]\n{settings}\n\
+                 [store.skills.catalogs.probe]\ngenerator = {}\nbackend = {}\n",
+                quoted(&agent.to_string_lossy()),
+                quoted(&source.to_string_lossy()),
+                quoted(provider),
+                quoted(generator),
+                quoted(backend),
+            )
+        };
+        let hosted = Hosted::start_with_setup(config, &[]);
+        let link = hosted.local.open("@control").expect("a link");
+        let (catalog, _) = ask(
+            &link,
+            1,
+            "store/catalog",
+            json!({"type": "skills", "label": "probe"}),
+        )
+        .expect("the catalog");
+        let result = |name: &str| -> Value {
+            let skill = catalog["skills"]
+                .as_array()
+                .and_then(|skills| skills.iter().find(|each| each["name"] == name))
+                .unwrap_or_else(|| panic!("{name} is a skill of {catalog}"));
+            serde_json::from_str(skill["description"].as_str().expect("a description"))
+                .expect("JSON")
+        };
+        // 1. The backends the script's host registry holds: the script's own. (A script sees the providers of the registry its source was
+        // loaded into; the ones Canoa carries are in another, so `ews`, `graph` and `outlook` are not among them.)
+        let listed = result("backends");
+        assert_eq!(
+            listed,
+            json!([{"id": backend, "available": true}]),
+            "{catalog}"
+        );
+        // 2. Its mailbox, called through the SDK's clients.
+        assert_eq!(
+            result("mailbox"),
+            json!({
+                "details": ["ana@example.org"],
+                "folders": ["Inbox"],
+                "found": 2,
+                "first": "Noon works.\n",
+                "thread": ["m2", "m1"],
+                "send": "unsupported",
+            }),
+            "{catalog}"
+        );
+        // 3. A service nobody declares.
+        let missing = result("missing");
+        assert_eq!(missing["lookup"], true, "{missing}");
+        assert!(
+            missing["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("no-such-service")),
+            "{missing}"
+        );
+        // 4. canoa-mail lists the backend with the schema it described, adds an account that names it, and opens its mailbox.
+        let (accounts, _) = ask(&link, 2, "mail/accounts", json!({})).expect("the accounts");
+        let row = accounts["backends"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["id"] == backend))
+            .unwrap_or_else(|| panic!("{backend} is a backend of {accounts}"));
+        assert_eq!(row["title"], title, "{row}");
+        assert_eq!(
+            row["schema"]["properties"]["owner"]["type"], "string",
+            "{row}"
+        );
+        let (added, _) = ask(
+            &link,
+            3,
+            "mail/add",
+            json!({"name": "work", "backend": backend, "owner": "ana@example.org"}),
+        )
+        .expect("the account is added");
+        assert_eq!(added["account"]["backend"], backend, "{added}");
+        let (tested, _) = ask(&link, 4, "mail/test", json!({"name": "work"})).expect("tested");
+        assert_eq!(tested["ok"], true, "{tested}");
+        assert_eq!(tested["folders"], 1, "{tested}");
+        drop(link);
+        hosted.stop();
+    }
+
     /// What the host says of the examples: the Store types its extension adds, and the agent row its vendor describes.
     pub fn check(config: String) {
         let hosted = Hosted::start_with_setup(|_| config, &[]);
@@ -743,8 +844,8 @@ mod python {
     use std::process::Command;
 
     use super::with_source::{
-        build_source, check, check_account_maker, check_reach, check_usage, checkout, config,
-        extras, list, python_program, repository, usage_config,
+        build_source, check, check_account_maker, check_mail, check_reach, check_usage, checkout,
+        config, extras, list, python_program, repository, usage_config,
     };
 
     const PROBE: &str = "import sys; print(sys.executable); print(sys.base_prefix)";
@@ -894,6 +995,34 @@ mod python {
     }
 
     #[test]
+    fn a_mail_backend_written_in_python_is_offered_to_canoa_mail_and_called_through_the_sdk() {
+        let (source, prefix) = python_source();
+        let examples = repository().join("examples/providers/python");
+        let settings = format!(
+            "dirs = {}\npaths = {}\nimport_dirs = {}\n",
+            list(&[
+                examples.join("mail_backend"),
+                examples.join("mail_consumer"),
+                examples.join("extension")
+            ]),
+            list(&[
+                checkout("guatiao").join("bindings/python/guatiao/src"),
+                repository().join("bindings/python/canoa-sdk/src"),
+                repository().join("extensions/canoa-mail/bindings/python/canoa-mail-sdk/src"),
+            ]),
+            list(&[prefix]),
+        );
+        check_mail(
+            &source,
+            &settings,
+            "notes_extension_notes",
+            "mail_consumer",
+            "standin",
+            "Stand-in mail",
+        );
+    }
+
+    #[test]
     fn a_usage_reader_written_with_the_python_sdk_reads_an_agents_quota_for_the_host() {
         let named = env!("CANOA_TEST_PYTHON");
         let output = Command::new(named)
@@ -927,8 +1056,8 @@ mod python {
 #[cfg(canoa_test_js)]
 mod javascript {
     use super::with_source::{
-        build_source, check, check_reach, check_usage, config, list, repository, shell_program,
-        usage_config,
+        build_source, check, check_mail, check_reach, check_usage, config, list, repository,
+        shell_program, usage_config,
     };
 
     /// A JavaScript catalog generator reaches a program, a folder and the network through the host, by `host()`, `env()` and `http` or on
@@ -975,6 +1104,30 @@ mod javascript {
             ]),
         );
         check(config(&source, "notes_extension_notes", &settings));
+    }
+
+    #[test]
+    fn a_mail_backend_written_in_javascript_is_offered_to_canoa_mail_and_called_through_the_sdk() {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        // The kinds canoa-mail defines are not the host's own: the source is told where they are described.
+        let settings = format!(
+            "dirs = {}\nkinds = {}\n",
+            list(&[
+                examples.join("mail_backend"),
+                examples.join("mail_consumer"),
+                examples.join("extension")
+            ]),
+            list(&[repository().join("extensions/canoa-mail/include/canoa-mail.kinds.json")]),
+        );
+        check_mail(
+            &source,
+            &settings,
+            "notes_extension_notes",
+            "mail_consumer_js",
+            "standin_js",
+            "Stand-in mail (JavaScript)",
+        );
     }
 
     #[test]

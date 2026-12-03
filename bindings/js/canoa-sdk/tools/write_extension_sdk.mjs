@@ -83,6 +83,9 @@ function comment(text, indent) {
   return [`${indent}/**`, ...lines.map((line) => (line ? `${indent} * ${line}` : `${indent} *`)), `${indent} */`];
 }
 
+/** A doc comment's text with a `@param {any}` for each argument, and a `@returns {any}` for a client's: plain data is as untyped as a slot's. */
+const tagged = (doc, names, returns) => [doc, '', ...names.map((n) => `@param {any} ${n}`), ...(returns ? ['@returns {any}'] : [])].join('\n');
+
 const argNames = (slot) => (slot.args ?? []).map((a) => methodName(a.name));
 const lentReach = (slot) => {
   const last = (slot.args ?? []).at(-1);
@@ -103,7 +106,7 @@ function providers(ext) {
       if (!slot.required) continue;
       if (!first) out.push('');
       first = false;
-      if (slot.doc) out.push(...comment(slot.doc, '  '));
+      out.push(...comment(tagged(slot.doc ?? `Calls \`${slot.name}\`.`, argNames(slot).map((n) => `_${n}`), false), '  '));
       const params = argNames(slot).map((n) => `_${n}`).join(', ');
       out.push(`  ${methodName(slot.name)}(${params}) {`, `    throw new Unsupported('${methodName(slot.name)} is not implemented');`, '  }');
     }
@@ -128,10 +131,10 @@ function consumers(ext) {
       const names = argNames(slot).slice(0, withReach ? -1 : undefined);
       const method = methodName(slot.name);
       out.push('');
-      out.push(...comment(slot.doc ?? `Calls \`${slot.name}\`.`, '  '));
+      out.push(...comment(tagged(slot.doc ?? `Calls \`${slot.name}\`.`, names, true), '  '));
       out.push(`  ${method}(${names.join(', ')}) {`, `    return this.invoke('${method}', ${withReach}${names.map((n) => `, ${n}`).join('')});`, '  }');
       if (!slot.required) {
-        out.push('', `  /** What the kind does when the provider leaves \`${slot.name}\` unfilled. */`);
+        out.push('', ...comment(tagged(`What the kind does when the provider leaves \`${slot.name}\` unfilled.`, names.map((n) => `_${n}`), false), '  '));
         out.push(`  default${method[0].toUpperCase()}${method.slice(1)}(${names.map((n) => `_${n}`).join(', ')}) {`);
         out.push(`    throw new Unsupported('this provider has no \`${slot.name}\`');`, '  }');
       }

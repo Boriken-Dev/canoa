@@ -1,0 +1,7 @@
+type = "js"
+name = "standin_mail"
+version = "1.0.0"
+main = "standin_mail.js"
+kinds = ["mail_backend"]
+# This folder, the extension's SDK and the SDK it sits on, which the module imports by a relative path.
+paths = [".", "../../../../extensions/canoa-mail/bindings/js/canoa-mail-sdk/src", "../../../../bindings/js/canoa-sdk/src"]

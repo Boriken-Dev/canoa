@@ -1,0 +1,4 @@
+type = "python"
+module = "standin_mail"
+kinds = ["mail_backend"]
+paths = ["."]

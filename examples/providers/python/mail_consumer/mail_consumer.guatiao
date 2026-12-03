@@ -1,0 +1,4 @@
+type = "python"
+module = "mail_consumer"
+kinds = ["catalog_generator"]
+paths = ["."]

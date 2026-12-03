@@ -1,0 +1,7 @@
+type = "js"
+name = "mail_consumer"
+version = "1.0.0"
+main = "mail_consumer.js"
+kinds = ["catalog_generator"]
+# This folder, the mail SDK and the SDK it sits on, which the module imports by a relative path.
+paths = [".", "../../../../extensions/canoa-mail/bindings/js/canoa-mail-sdk/src", "../../../../bindings/js/canoa-sdk/src"]
