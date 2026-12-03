@@ -3,9 +3,10 @@
 Both run on the build's output folder after Flutter and write nothing but there; no network, no fetch.
 
 - `version_files` renames what a release build leaves under a fixed name and the host would have to ask about at every start:
-  `main.dart.js` becomes `main.dart.<digest>.js` and `canvaskit/` a folder named by the digest of its WebAssembly, and the
-  bootstrap is told. The host sends a file whose name or folder holds such a digest with `Cache-Control: ... immutable`, so a
-  returning browser reads them from its cache with no request, and a new build is a new name.
+  `main.dart.js` becomes `main.dart.<digest>.js`, `canvaskit/` and `assets/` move under folders named by a digest, and the
+  bootstrap, the splash and the manifest carry theirs; `index.html` names them all. The host sends a file whose name or folder
+  holds such a digest with `Cache-Control: ... immutable`, so a returning browser reads them from its cache with no request,
+  and a new build is a new name. Only `index.html` (and `canoa.json`) is asked about at each start.
 - `precompress` writes `NAME.gz` (and `NAME.br` when the `brotli` module is installed) beside each large file the page loads;
   the host sends it, by `Accept-Encoding`, instead of the original.
 """
@@ -21,12 +22,15 @@ from pathlib import Path
 MAIN_NAME = "main.dart.js"
 BUILD_CONFIG_MAIN = '"mainJsPath":"main.dart.js"'
 CANVASKIT_SETTING = 'canvasKitBaseUrl: "canvaskit"'
+FALLBACK_SETTING = 'fontFallbackBaseUrl: "assets/fonts/fallback/"'
+# The other files `index.html` names for the start, each renamed for its contents when the build has it.
+PAGE_FILES = ("flutter_bootstrap.js", "splash.js", "splash.css", "manifest.json")
 
 # The files worth sending in a smaller form, by extension, and the smallest worth it.
 COMPRESSIBLE = {".js", ".wasm", ".json", ".css", ".svg", ".ttf", ".otf", ".html"}
 MIN_BYTES = 1024
 # Fetched one at a time, only when a glyph needs one: not worth doubling what the host carries.
-SKIPPED_FOLDERS = ("assets/fonts/fallback/",)
+SKIPPED_FOLDER = "assets/fonts/fallback/"
 # `index.html` is read whole by a server that moves the page below a prefix.
 SKIPPED_NAMES = {"index.html"}
 
@@ -36,38 +40,80 @@ def digest(path: Path) -> str:
 
 
 def version_files(dist: Path) -> dict[str, str]:
-    """Names `main.dart.js` and the engine's `canvaskit/` after their contents, and tells `flutter_bootstrap.js`.
+    """Names what the page loads at its start after its contents, and tells the files that ask for it.
 
-    Raises when the bootstrap does not say what this expects: a Flutter that wrote it another way must be looked at, not
-    served under names no request matches.
+    `main.dart.js`, the engine's `canvaskit/`, `flutter_bootstrap.js`, `splash.js`, `splash.css` and `manifest.json` get the
+    digest of their bytes in their name, and `assets/` moves under a folder named by the digest of everything in it, which the
+    bootstrap gives the engine as `assetBase`. `index.html` then names them all; it alone is asked about at each start.
+
+    Raises when the bootstrap or the page does not say what this expects: a Flutter that wrote them another way must be looked
+    at, not served under names no request matches.
     """
     bootstrap = dist / "flutter_bootstrap.js"
     main = dist / MAIN_NAME
     engine = dist / "canvaskit"
     wasm = engine / "canvaskit.wasm"
-    for needed in (bootstrap, main, wasm):
+    assets = dist / "assets"
+    index = dist / "index.html"
+    for needed in (bootstrap, main, wasm, assets / "FontManifest.json", index):
         if not needed.is_file():
             raise RuntimeError(f"{needed.name} is not in the web build: its files cannot be named for their contents")
     text = bootstrap.read_text(encoding="utf-8")
-    for line in (BUILD_CONFIG_MAIN, CANVASKIT_SETTING):
+    for line in (BUILD_CONFIG_MAIN, CANVASKIT_SETTING, FALLBACK_SETTING):
         if text.count(line) != 1:
             raise RuntimeError(f"flutter_bootstrap.js has no single {line}: Flutter's bootstrap changed, or app/web/flutter_bootstrap.js lost its setting")
     script = f"main.dart.{digest(main)}.js"
     folder = digest(wasm)
+    base = tree_digest(assets)
     forget_earlier(dist)
     main.rename(dist / script)
     engine.rename(dist / folder)
-    text = text.replace(BUILD_CONFIG_MAIN, f'"mainJsPath":"{script}"').replace(CANVASKIT_SETTING, f'canvasKitBaseUrl: "{folder}"')
+    (dist / base).mkdir()
+    assets.rename(dist / base / "assets")
+    text = (
+        text.replace(BUILD_CONFIG_MAIN, f'"mainJsPath":"{script}"')
+        .replace(CANVASKIT_SETTING, f'canvasKitBaseUrl: "{folder}"')
+        .replace(FALLBACK_SETTING, f'assetBase: "{base}/", fontFallbackBaseUrl: "{base}/assets/fonts/fallback/"')
+    )
     bootstrap.write_text(text, encoding="utf-8", newline="")
-    return {MAIN_NAME: script, "canvaskit": folder}
+    renamed = {MAIN_NAME: script, "canvaskit": folder, "assets": f"{base}/assets"}
+    page = index.read_text(encoding="utf-8")
+    for name in PAGE_FILES:
+        file = dist / name
+        if not file.is_file():
+            continue
+        stem, _, suffix = name.rpartition(".")
+        named = f"{stem}.{digest(file)}.{suffix}"
+        file.rename(dist / named)
+        page = replace_once(page, f'"{name}"', f'"{named}"', name)
+        renamed[name] = named
+    page = page.replace('href="assets/', f'href="{base}/assets/')
+    index.write_text(page, encoding="utf-8", newline="")
+    return renamed
+
+
+def replace_once(text: str, old: str, new: str, name: str) -> str:
+    if text.count(old) != 1:
+        raise RuntimeError(f"index.html has no single {old}: it does not ask for {name} as this expects")
+    return text.replace(old, new)
+
+
+def tree_digest(folder: Path) -> str:
+    """One digest of every file's path and bytes under `folder`."""
+    whole = hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        if path.is_file():
+            whole.update(path.relative_to(folder).as_posix().encode())
+            whole.update(hashlib.sha256(path.read_bytes()).digest())
+    return whole.hexdigest()[:16]
 
 
 def forget_earlier(dist: Path) -> None:
     """Flutter leaves what an earlier build wrote in its output folder: the names this module gave then must not stay."""
     for path in dist.iterdir():
-        if re.fullmatch(r"main\.dart\.[0-9a-f]{16}\.js(\.gz|\.br)?", path.name):
+        if re.fullmatch(r"(main\.dart|flutter_bootstrap|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?", path.name):
             path.unlink()
-        elif path.is_dir() and re.fullmatch(r"[0-9a-f]{16}", path.name) and (path / "canvaskit.wasm").is_file():
+        elif path.is_dir() and re.fullmatch(r"[0-9a-f]{16}", path.name) and ((path / "canvaskit.wasm").is_file() or (path / "assets" / "FontManifest.json").is_file()):
             shutil.rmtree(path)
 
 
@@ -77,7 +123,7 @@ def wanted(dist: Path, path: Path) -> bool:
         path.is_file()
         and path.suffix in COMPRESSIBLE
         and path.name not in SKIPPED_NAMES
-        and not relative.startswith(SKIPPED_FOLDERS)
+        and SKIPPED_FOLDER not in relative
         and path.stat().st_size >= MIN_BYTES
     )
 
