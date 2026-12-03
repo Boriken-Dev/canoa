@@ -202,8 +202,19 @@ fn a_library_that_changed_after_it_was_installed_is_not_loaded() {
 // A package of scripts: a folder with a manifest and JavaScript modules, the same bytes on every platform and no build. It is
 // installed as a library is, and the host runs it with the QuickJS built into the program, which this test process carries.
 
-/// The SDK's modules a package imports, copied beside it so the package is the whole of what is shipped.
-const SDK: [&str; 4] = ["store.js", "profile.js", "kinds.js", "model.js"];
+/// The SDK's modules a package imports, copied beside it so the package is the whole of what is shipped: the base classes, and the
+/// modules `slots.js` (which every base class extends) imports to keep the call's reach.
+const SDK: [&str; 9] = [
+    "store.js",
+    "profile.js",
+    "kinds.js",
+    "model.js",
+    "slots.js",
+    "reach.js",
+    "errors.js",
+    "timers.js",
+    "wait.js",
+];
 
 const PACKAGE_MODULE: &str = "\
 import { StoreExtension } from './sdk/store.js';
