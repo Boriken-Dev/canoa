@@ -1,0 +1,1001 @@
+{
+  "kinds": [
+    {
+      "doc": "A mail backend provider: describes its settings schema, validates account configuration, and opens a [`Mailbox`].",
+      "floor_hash": 1613525961,
+      "name": "mail_backend",
+      "object": false,
+      "slots": [
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "What this backend is, what settings it takes, and how Settings draws its add form.",
+          "fallible": true,
+          "name": "describe",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "request",
+              "pass": "borrowed",
+              "type": "value"
+            },
+            {
+              "kind": "host_reach",
+              "name": "reach",
+              "pass": "lent",
+              "type": "object"
+            }
+          ],
+          "doc": "Validates an account's `settings` JSON and reports whether it needs a secret, status summary, and URLs to check.",
+          "fallible": true,
+          "name": "validate",
+          "required": true
+        },
+        {
+          "answer": {
+            "kind": "mailbox",
+            "type": "object"
+          },
+          "args": [
+            {
+              "name": "request",
+              "pass": "borrowed",
+              "type": "value"
+            },
+            {
+              "kind": "host_reach",
+              "name": "reach",
+              "pass": "lent",
+              "type": "object"
+            }
+          ],
+          "doc": "Opens a mailbox handle for the configured settings and resolved secret.",
+          "fallible": true,
+          "name": "open",
+          "required": true
+        }
+      ]
+    },
+    {
+      "doc": "One open mailbox session, opened by [`MailBackend::open`].",
+      "floor_hash": 3762884586,
+      "name": "mailbox",
+      "object": true,
+      "slots": [
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "Every folder in the mailbox, with its path and message counts.",
+          "fallible": true,
+          "name": "folders",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "query",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Messages matching `query`, newest first.",
+          "fallible": true,
+          "name": "search",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "id",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "One message with its full headers and plain-text body.",
+          "fallible": true,
+          "name": "read",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "message_id",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Finds the first message with Internet `Message-ID` header `message_id`, returning its backend id if present.",
+          "fallible": true,
+          "name": "find_by_message_id",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "ids",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Summaries of `ids` in the order they are given.",
+          "fallible": true,
+          "name": "summaries",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "summary",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Every message in the same conversation/thread as `summary`, oldest first.",
+          "fallible": true,
+          "name": "thread",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "draft",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Saves a draft in Drafts without sending it, returning its summary.",
+          "fallible": true,
+          "name": "draft",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "ids",
+              "pass": "borrowed",
+              "type": "value"
+            },
+            {
+              "name": "change",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Applies `change` to `ids`.",
+          "fallible": true,
+          "name": "change",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "message",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Sends `message`, a new message and no reply, from this mailbox to the addresses it names, and keeps a copy in Sent Items where\nthe backend does. Nothing an agent can call reaches it: the agent's tools only save drafts, and the host's mail notifier is\nwhat sends. The default: the backend cannot send, which it says with `GUATIAO_ERR_UNSUPPORTED`.",
+          "fallible": true,
+          "name": "send_message",
+          "required": false
+        }
+      ]
+    },
+    {
+      "doc": "What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends\nwith the call, and a process or terminal still running then is killed with its tree.\n\nA `place` is `\"\"` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not\nconfigured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its\ndetail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host\nadds no limit on what the person's account reaches there.",
+      "floor_hash": 2707966333,
+      "name": "host_reach",
+      "object": true,
+      "slots": [
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "Where this reach was made for.",
+          "fallible": true,
+          "name": "scope",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "Every place a call may name: `here` first, then `[host.environments]` in its order.",
+          "fallible": true,
+          "name": "places",
+          "required": true
+        },
+        {
+          "answer": {
+            "kind": "host_exec_process",
+            "type": "object"
+          },
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "start",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Starts a program in `place`. The handle is the environment's: `read`, `write`, `close_input`, `wait`, `kill`, `pid`, `signal`.",
+          "fallible": true,
+          "name": "spawn",
+          "required": true
+        },
+        {
+          "answer": {
+            "kind": "host_terminal_session",
+            "type": "object"
+          },
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "request",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Opens a terminal in `place`.",
+          "fallible": true,
+          "name": "open_terminal",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "follow",
+              "type": "bool"
+            }
+          ],
+          "doc": "What is at `path`; with `follow` a link is followed.",
+          "fallible": true,
+          "name": "stat",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "after",
+              "type": "str"
+            },
+            {
+              "name": "max",
+              "type": "u32"
+            }
+          ],
+          "doc": "A page of at most `max` entries of the folder at `path` (the host's `max_listing` if that is fewer), after the entry named\n`after` when it is not empty.",
+          "fallible": true,
+          "name": "list",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "max_bytes",
+              "type": "u64"
+            }
+          ],
+          "doc": "The whole file, which is `invalid` past `max_bytes` (or the host's `max_buffered_bytes` if that is fewer).",
+          "fallible": true,
+          "name": "read_file",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            },
+            {
+              "name": "options",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Writes `data` as the whole file.",
+          "fallible": true,
+          "name": "write_file",
+          "required": true
+        },
+        {
+          "answer": {
+            "kind": "host_file",
+            "type": "object"
+          },
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "options",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Opens a file for positioned reads and writes, as `options` say.",
+          "fallible": true,
+          "name": "open_file",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "parents",
+              "type": "bool"
+            },
+            {
+              "name": "mode",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Makes the folder at `path`, and the ones above it when `parents`.",
+          "fallible": true,
+          "name": "create_dir",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "recursive",
+              "type": "bool"
+            }
+          ],
+          "doc": "Removes a file, a link or a folder; a folder that is not empty only when `recursive`.",
+          "fallible": true,
+          "name": "remove",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "from_path",
+              "type": "str"
+            },
+            {
+              "name": "to_path",
+              "type": "str"
+            },
+            {
+              "name": "overwrite",
+              "type": "bool"
+            }
+          ],
+          "doc": "Renames within one place; a name that exists is replaced only when `overwrite`. Across places is `crosses_devices`.",
+          "fallible": true,
+          "name": "rename",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "text"
+          },
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "doc": "Where the link at `path` points.",
+          "fallible": true,
+          "name": "read_link",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "target",
+              "type": "str"
+            },
+            {
+              "name": "link",
+              "type": "str"
+            },
+            {
+              "name": "to_directory",
+              "type": "bool"
+            }
+          ],
+          "doc": "Makes `link` a symbolic link to `target`.",
+          "fallible": true,
+          "name": "symlink",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "accessed",
+              "pass": "borrowed",
+              "type": "value"
+            },
+            {
+              "name": "modified",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Sets the times of `path` that are given.",
+          "fallible": true,
+          "name": "set_times",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "place",
+              "type": "str"
+            },
+            {
+              "name": "path",
+              "type": "str"
+            },
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ],
+          "doc": "Sets the permission bits of `path`.",
+          "fallible": true,
+          "name": "set_mode",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "request",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "One request and its whole reply, through the route of the scope. No retry. A reply longer than `max_reply_bytes` is\n`too_large`.",
+          "fallible": true,
+          "name": "fetch",
+          "required": true
+        },
+        {
+          "answer": {
+            "kind": "reach_exchange",
+            "type": "object"
+          },
+          "args": [
+            {
+              "name": "request",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "One request whose body goes out as it is written and whose reply is read as it comes.",
+          "fallible": true,
+          "name": "begin",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the\none the host uses).",
+          "fallible": true,
+          "name": "services",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "doc": "The host service `name`: `not_found` when no extension declares it.",
+          "fallible": true,
+          "name": "service",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "path",
+              "type": "str"
+            }
+          ],
+          "doc": "What the host's configuration holds at `path` (keys joined with `.`, as `ext.proxy.endpoint`): the value as the layers of\ncanoa.cfg and the extensions' defaults and enforced values merge it, and the layer it comes from.",
+          "fallible": true,
+          "name": "config",
+          "required": true
+        }
+      ]
+    },
+    {
+      "doc": "One HTTP request in flight, from [`HostReach::begin`].",
+      "floor_hash": 3310920596,
+      "name": "reach_exchange",
+      "object": true,
+      "slots": [
+        {
+          "answer": {
+            "type": "u64"
+          },
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "doc": "Gives the next bytes of the request's body, before [`finish`](Self::finish). Returns how many were taken. Without a\n`body_length` the body goes out chunked.",
+          "fallible": true,
+          "name": "write",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "Ends the body and waits for the reply's head, skipping at most [`MAX_INTERIM`] interim answers.",
+          "fallible": true,
+          "name": "finish",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "i64"
+          },
+          "args": [
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "doc": "Reads the reply's body into `dst`, waiting at most `wait_ms` for it to begin: the count, `0` for none yet, `-1` when the\nbody ended (as the environment's `Process::read` answers).",
+          "fallible": true,
+          "name": "read",
+          "required": true
+        },
+        {
+          "args": [],
+          "doc": "Ends the request and drops the connection.",
+          "fallible": true,
+          "name": "cancel",
+          "required": true
+        }
+      ]
+    },
+    {
+      "doc": "One running program. Every method takes `&self`: the host reads both outputs, writes the input and watches the\nexit from threads of its own.",
+      "floor_hash": 3762830037,
+      "name": "host_exec_process",
+      "object": true,
+      "slots": [
+        {
+          "answer": {
+            "type": "i64"
+          },
+          "args": [
+            {
+              "name": "stream",
+              "type": "u8"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "doc": "Reads `stream` ([`STDOUT`] or [`STDERR`]) into `dst`, waiting up to `wait_ms` for some. Answers the bytes\nread; `0` ([`READ_NONE`]) when none came in time; `-1` ([`READ_ENDED`]) when that stream has ended and nothing more will come. A source that\nmerges the two answers everything on [`STDOUT`] and ends [`STDERR`] at once.\n\n# Errors\n\n`GONE` when the source went away.",
+          "fallible": true,
+          "name": "read",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "u64"
+          },
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "doc": "Writes `data` to standard input. Answers the bytes taken, all of them unless the input has been closed.\n\n# Errors\n\n`GONE` when the input is closed or the source went away.",
+          "fallible": true,
+          "name": "write",
+          "required": true
+        },
+        {
+          "args": [],
+          "doc": "Ends standard input.\n\n# Errors\n\n`GONE` when the source went away.",
+          "fallible": true,
+          "name": "close_input",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "doc": "How the program ended, waiting up to `wait_ms` for it; `None` while it runs.\n\n# Errors\n\n`GONE` when the source went away.",
+          "fallible": true,
+          "name": "wait",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "Ends the program and everything it started, and answers how it ended. Calling it again answers the same.\n\n# Errors\n\nAnything the source cannot end.",
+          "fallible": true,
+          "name": "kill",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "The program's process id where it runs, when there is one.\n\n# Errors\n\nNever, by default.",
+          "fallible": true,
+          "name": "pid",
+          "required": false
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "doc": "Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).\n\n# Errors\n\n`UNSUPPORTED` when the source cannot signal (it lacks `signals`).",
+          "fallible": true,
+          "name": "signal",
+          "required": false
+        }
+      ]
+    },
+    {
+      "doc": "An open file. Reads and writes carry their offset, so one handle serves threads that read different places.",
+      "floor_hash": 316669372,
+      "name": "host_file",
+      "object": true,
+      "slots": [
+        {
+          "answer": {
+            "type": "u64"
+          },
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            }
+          ],
+          "doc": "Reads at `offset` into `dst` and answers the bytes read; fewer than `dst` only at the end, `0` at it.\n\n# Errors\n\nA [`failure`].",
+          "fallible": true,
+          "name": "read_at",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "u64"
+          },
+          "args": [
+            {
+              "name": "offset",
+              "type": "u64"
+            },
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "doc": "Writes `data` at `offset` and answers the bytes written, all of them unless the file system is full.\n\n# Errors\n\nA [`failure`].",
+          "fallible": true,
+          "name": "write_at",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "len",
+              "type": "u64"
+            }
+          ],
+          "doc": "Sets the file's length, cutting it or extending it with zeros.\n\n# Errors\n\nA [`failure`].",
+          "fallible": true,
+          "name": "set_len",
+          "required": true
+        },
+        {
+          "args": [],
+          "doc": "Waits until what was written is on the medium, when the source can say so.\n\n# Errors\n\nA [`failure`]; `unsupported` for a source that lacks `sync`.",
+          "fallible": true,
+          "name": "sync",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "The file's attributes.\n\n# Errors\n\nA [`failure`].",
+          "fallible": true,
+          "name": "stat",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "time",
+              "pass": "borrowed",
+              "type": "value"
+            }
+          ],
+          "doc": "Sets the file's modification time.\n\n# Errors\n\nA [`failure`].",
+          "fallible": true,
+          "name": "set_modified",
+          "required": true
+        },
+        {
+          "args": [
+            {
+              "name": "mode",
+              "type": "u32"
+            }
+          ],
+          "doc": "Sets the file's permission bits.\n\n# Errors\n\nA [`failure`] (`unsupported` where the system has no modes).",
+          "fallible": true,
+          "name": "set_mode",
+          "required": true
+        }
+      ]
+    },
+    {
+      "doc": "One open terminal. Every method takes `&self`: the host reads on one thread and writes on another.",
+      "floor_hash": 1879845119,
+      "name": "host_terminal_session",
+      "object": true,
+      "slots": [
+        {
+          "answer": {
+            "type": "i64"
+          },
+          "args": [
+            {
+              "name": "dst",
+              "type": "bytes_mut"
+            },
+            {
+              "name": "wait_ms",
+              "type": "u64"
+            }
+          ],
+          "doc": "Reads output into `dst`, waiting up to `wait_ms` for some. Answers the bytes read; `0` when none came in\ntime; `-1` when the terminal has ended and nothing more will come.\n\n# Errors\n\n`GONE` when the device went away.",
+          "fallible": true,
+          "name": "read",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "u64"
+          },
+          "args": [
+            {
+              "name": "data",
+              "type": "bytes"
+            }
+          ],
+          "doc": "Types `data` at the terminal. Answers the bytes taken, all of them unless the terminal has ended.\n\n# Errors\n\n`GONE` when the device went away.",
+          "fallible": true,
+          "name": "write",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "Ends the terminal's program and everything it started and closes the terminal. A console that starts no\nprogram has nothing to end and only lets go of its attach. Answers how the program ended.\n\n# Errors\n\nAnything the source cannot end.",
+          "fallible": true,
+          "name": "kill",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "How the program ended, `None` while it runs. A source with no program never ends it by itself.\n\n# Errors\n\n`GONE` when the device went away.",
+          "fallible": true,
+          "name": "exit",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [],
+          "doc": "The program's process id on the host, when it has one.\n\n# Errors\n\nNever, by default.",
+          "fallible": true,
+          "name": "pid",
+          "required": false
+        },
+        {
+          "args": [
+            {
+              "name": "cols",
+              "type": "u16"
+            },
+            {
+              "name": "rows",
+              "type": "u16"
+            }
+          ],
+          "doc": "Changes the terminal's size to `cols` columns by `rows` rows: columns first, the other way round from\n[`crate::spawner::TerminalSize::new`], which takes rows first.\n\n# Errors\n\n`UNSUPPORTED` when the source has no size (it lacks `resize`).",
+          "fallible": true,
+          "name": "resize",
+          "required": false
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "doc": "Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).\n\n# Errors\n\n`UNSUPPORTED` when the source has no program to signal (it lacks `signals`).",
+          "fallible": true,
+          "name": "signal",
+          "required": false
+        }
+      ]
+    }
+  ]
+}

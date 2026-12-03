@@ -5,35 +5,21 @@ written once. Needs Guatiao's Python binding on `PYTHONPATH`.
 
 from __future__ import annotations
 
-import json
 import pathlib
 import sys
 
 from guatiao.kinds import generate
 
-HERE = pathlib.Path(__file__).resolve().parent
-PACKAGE = HERE.parent
-INCLUDE = PACKAGE.parents[2] / "crates" / "canoa" / "include"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from kinds_tools import PACKAGE, document, own_kinds  # noqa: E402
+
 MODULE = PACKAGE / "src" / "canoa_sdk" / "kinds.py"
-# Guatiao's Python binding cannot load a kind that refers to itself through its slots (`host_directory` opens `host_directory`s),
-# so the environment kind, which is built on it, is not offered to a Python library.
-NOT_LOADABLE = {"canoa.environment.kinds.json"}
-
-
-def merged() -> str:
-    kinds: dict[str, dict] = {}
-    for path in sorted(INCLUDE.glob("canoa.*.kinds.json")):
-        if path.name in NOT_LOADABLE:
-            continue
-        for kind in json.loads(path.read_text(encoding="utf-8"))["kinds"]:
-            if kinds.setdefault(kind["name"], kind) != kind:
-                raise SystemExit(f"{path.name}: the kind {kind['name']} differs from another document's")
-    return json.dumps({"kinds": list(kinds.values())})
 
 
 def written() -> str:
     return generate(
-        merged(),
+        document(own_kinds()),
         source="crates/canoa/include/canoa.*.kinds.json",
         command="python tools/write_kinds.py",
     )
