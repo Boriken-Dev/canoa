@@ -529,8 +529,8 @@ const described = kindsOf({
       ]
     },
     {
-      "name": "approver",
-      "floor_hash": 1719763204,
+      "name": "canoa_account_provider",
+      "floor_hash": 959909289,
       "object": false,
       "slots": [
         {
@@ -543,7 +543,31 @@ const described = kindsOf({
           }
         },
         {
-          "name": "ask",
+          "name": "offers",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "provides",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "account",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "login",
           "required": true,
           "fallible": true,
           "args": [
@@ -553,25 +577,16 @@ const described = kindsOf({
               "pass": "borrowed"
             },
             {
-              "name": "reach",
+              "name": "spawner",
               "type": "object",
-              "kind": "host_reach",
-              "pass": "lent"
-            }
-          ],
-          "answer": {
-            "type": "value"
-          }
-        },
-        {
-          "name": "wait",
-          "required": true,
-          "fallible": true,
-          "args": [
+              "kind": "process_spawner",
+              "pass": "taken"
+            },
             {
-              "name": "wait",
-              "type": "value",
-              "pass": "borrowed"
+              "name": "prompter",
+              "type": "object",
+              "kind": "login_prompter",
+              "pass": "taken"
             },
             {
               "name": "reach",
@@ -585,12 +600,139 @@ const described = kindsOf({
           }
         },
         {
-          "name": "withdraw",
+          "name": "renew",
           "required": true,
           "fallible": true,
           "args": [
             {
-              "name": "ticket",
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "spawner",
+              "type": "object",
+              "kind": "process_spawner",
+              "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "watch",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "spawner",
+              "type": "object",
+              "kind": "process_spawner",
+              "pass": "taken"
+            },
+            {
+              "name": "keeper",
+              "type": "object",
+              "kind": "account_keeper",
+              "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "account_watch"
+          }
+        },
+        {
+          "name": "usage",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "query",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "spawner",
+              "type": "object",
+              "kind": "process_spawner",
+              "pass": "taken"
+            },
+            {
+              "name": "keeper",
+              "type": "object",
+              "kind": "account_keeper",
+              "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "models",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "query",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "spawner",
+              "type": "object",
+              "kind": "process_spawner",
+              "pass": "taken"
+            },
+            {
+              "name": "keeper",
+              "type": "object",
+              "kind": "account_keeper",
+              "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "signed_in",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "query",
               "type": "value",
               "pass": "borrowed"
             },
@@ -600,7 +742,10 @@ const described = kindsOf({
               "kind": "host_reach",
               "pass": "lent"
             }
-          ]
+          ],
+          "answer": {
+            "type": "value"
+          }
         }
       ]
     },
@@ -1339,6 +1484,82 @@ const described = kindsOf({
           "answer": {
             "type": "value"
           }
+        }
+      ]
+    },
+    {
+      "name": "approver",
+      "floor_hash": 1719763204,
+      "object": false,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "ask",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "wait",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "wait",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "withdraw",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "ticket",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ]
         }
       ]
     },
@@ -3850,12 +4071,12 @@ export const AccountSpeech = described["account_speech"];
 export const AccountSpeechOutput = described["account_speech_output"];
 
 /**
- * An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
- * provider's own schema.
+ * Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.
  *
- * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
+ * Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
+ * it uses an object it was handed still destroys the object, as the kind it extends says.
  */
-export const Approver = described["approver"];
+export const CanoaAccountProvider = described["canoa_account_provider"];
 
 /**
  * What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
@@ -3882,6 +4103,14 @@ export const HostFile = described["host_file"];
 
 /** One open terminal. Every method takes `&self`: the host reads on one thread and writes on another. */
 export const HostTerminalSession = described["host_terminal_session"];
+
+/**
+ * An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
+ * provider's own schema.
+ *
+ * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
+ */
+export const Approver = described["approver"];
 
 /**
  * Where a catalog's text is made from what a content source holds.

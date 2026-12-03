@@ -705,55 +705,75 @@ export interface AccountSpeechOutputRemote extends k.RemoteBase<typeof AccountSp
 export declare const AccountSpeechOutput: k.DescribedKind<AccountSpeechOutput, AccountSpeechOutputRemote, false>;
 
 /**
- * An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
- * provider's own schema.
+ * Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.
  *
- * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
+ * Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
+ * it uses an object it was handed still destroys the object, as the kind it extends says.
  *
- * The `approver` kind: what a provider of it implements.
+ * The `canoa_account_provider` kind: what a provider of it implements.
  */
-export interface Approver {
-  /** What it is. Cheap, and the same on every call. */
+export interface CanoaAccountProvider {
+  /** Who the provider is, for a host listing its providers. Cheap, and the same on every call. */
   describe(): unknown;
-  /** Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain. */
-  ask(request: g.Ref, reach: HostReachRemote): unknown;
   /**
-   * Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
-   * is gone. An instant approver answers an abstain.
+   * The kinds of account it makes, the ways to sign in, and which kinds report usage. Cheap, the same on every call, and answered
+   * as configured.
    */
-  wait(wait: g.Ref, reach: HostReachRemote): unknown;
+  offers(): unknown;
+  /** The standards the account `account` provides, as [`AccountProvider::provides`]. */
+  provides(account: g.Ref): unknown;
+  /** Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet. */
+  login(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, prompter: k.ObjectHandle<typeof LoginPrompter>, reach: HostReachRemote): unknown;
+  /** Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route. */
+  renew(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
+  /** Starts watching an account, as [`AccountProvider::watch`]. `reach` ends when this returns, not when the watch does. */
+  watch(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, keeper: k.ObjectHandle<typeof AccountKeeper>, reach: HostReachRemote): AccountWatch | k.ObjectHandle<typeof AccountWatch>;
+  /** What the plan behind `query.account` has used and has left, as [`AccountProvider::usage`]. `reach` leaves by the account's route. */
+  usage(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, keeper: k.ObjectHandle<typeof AccountKeeper>, reach: HostReachRemote): unknown;
+  /** The models the account behind `query.account` may use, as [`AccountProvider::models`]. `reach` leaves by the account's route. */
+  models(query: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, keeper: k.ObjectHandle<typeof AccountKeeper>, reach: HostReachRemote): unknown;
   /**
-   * Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
-   * error.
+   * Whether the program's own login exists, as [`AccountProvider::signed_in`]. The query names no account, so `reach` is the
+   * host's own.
    */
-  withdraw(ticket: g.Ref, reach: HostReachRemote): void;
+  signedIn(query: g.Ref, reach: HostReachRemote): unknown;
 }
 
-/** A caller's handle on a `approver` table: a method per slot. */
-export interface ApproverRemote extends k.RemoteBase<typeof Approver> {
-  /** What it is. Cheap, and the same on every call. */
+/** A caller's handle on a `canoa_account_provider` table: a method per slot. */
+export interface CanoaAccountProviderRemote extends k.RemoteBase<typeof CanoaAccountProvider> {
+  /** Who the provider is, for a host listing its providers. Cheap, and the same on every call. */
   describe(): g.Value;
-  /** Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain. */
-  ask(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
-   * Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
-   * is gone. An instant approver answers an abstain.
+   * The kinds of account it makes, the ways to sign in, and which kinds report usage. Cheap, the same on every call, and answered
+   * as configured.
    */
-  wait(wait: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  offers(): g.Value;
+  /** The standards the account `account` provides, as [`AccountProvider::provides`]. */
+  provides(account: unknown): g.Value;
+  /** Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet. */
+  login(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, prompter: LoginPrompter | k.ObjectHandle<typeof LoginPrompter>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  /** Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route. */
+  renew(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  /** Starts watching an account, as [`AccountProvider::watch`]. `reach` ends when this returns, not when the watch does. */
+  watch(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, keeper: AccountKeeper | k.ObjectHandle<typeof AccountKeeper>, reach: HostReach | k.ObjectHandle<typeof HostReach>): k.ObjectHandle<typeof AccountWatch>;
+  /** What the plan behind `query.account` has used and has left, as [`AccountProvider::usage`]. `reach` leaves by the account's route. */
+  usage(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, keeper: AccountKeeper | k.ObjectHandle<typeof AccountKeeper>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  /** The models the account behind `query.account` may use, as [`AccountProvider::models`]. `reach` leaves by the account's route. */
+  models(query: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, keeper: AccountKeeper | k.ObjectHandle<typeof AccountKeeper>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /**
-   * Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
-   * error.
+   * Whether the program's own login exists, as [`AccountProvider::signed_in`]. The query names no account, so `reach` is the
+   * host's own.
    */
-  withdraw(ticket: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
+  signedIn(query: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
 }
 
 /**
- * An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
- * provider's own schema.
+ * Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.
  *
- * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
+ * Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
+ * it uses an object it was handed still destroys the object, as the kind it extends says.
  */
-export declare const Approver: k.DescribedKind<Approver, ApproverRemote, false>;
+export declare const CanoaAccountProvider: k.DescribedKind<CanoaAccountProvider, CanoaAccountProviderRemote, false>;
 
 /**
  * What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
@@ -1339,6 +1359,57 @@ export interface HostTerminalSessionRemote extends k.RemoteBase<typeof HostTermi
 
 /** One open terminal. Every method takes `&self`: the host reads on one thread and writes on another. */
 export declare const HostTerminalSession: k.DescribedKind<HostTerminalSession, HostTerminalSessionRemote, true>;
+
+/**
+ * An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
+ * provider's own schema.
+ *
+ * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
+ *
+ * The `approver` kind: what a provider of it implements.
+ */
+export interface Approver {
+  /** What it is. Cheap, and the same on every call. */
+  describe(): unknown;
+  /** Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain. */
+  ask(request: g.Ref, reach: HostReachRemote): unknown;
+  /**
+   * Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
+   * is gone. An instant approver answers an abstain.
+   */
+  wait(wait: g.Ref, reach: HostReachRemote): unknown;
+  /**
+   * Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
+   * error.
+   */
+  withdraw(ticket: g.Ref, reach: HostReachRemote): void;
+}
+
+/** A caller's handle on a `approver` table: a method per slot. */
+export interface ApproverRemote extends k.RemoteBase<typeof Approver> {
+  /** What it is. Cheap, and the same on every call. */
+  describe(): g.Value;
+  /** Puts `request` to it, and returns at once: an answer, a ticket to wait on, or an abstain. */
+  ask(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  /**
+   * Looks at a wait it gave a ticket for, for up to `wait` milliseconds: still waiting, an answer, or an abstain for a ticket that
+   * is gone. An instant approver answers an abstain.
+   */
+  wait(wait: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  /**
+   * Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
+   * error.
+   */
+  withdraw(ticket: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
+}
+
+/**
+ * An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
+ * provider's own schema.
+ *
+ * An error from `ask` or `wait` is an abstain: the host logs it and goes on to the others. It never answers.
+ */
+export declare const Approver: k.DescribedKind<Approver, ApproverRemote, false>;
 
 /**
  * Where a catalog's text is made from what a content source holds.

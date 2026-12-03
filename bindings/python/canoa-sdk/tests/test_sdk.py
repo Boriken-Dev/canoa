@@ -691,7 +691,7 @@ def test_account_provider_and_model_gateway_describe_and_answer_defaults() -> No
     assert sdk.login_present("DEMO_KEY") == {"state": "signed_in", "variable": "DEMO_KEY"}
     assert sdk.login_absent("no file") == {"state": "signed_out", "reason": "no file"}
     assert sdk.login_unknown("no keyring") == {"state": "unknown", "reason": "no keyring"}
-    assert provide.library("demo_accounts", "1", providers=[DemoAccounts]).kinds == ("account_provider",)
+    assert provide.library("demo_accounts", "1", providers=[DemoAccounts]).kinds == ("canoa_account_provider",)
 
     class LocalLease(sdk.GatewayLease):
         def address(self) -> str:

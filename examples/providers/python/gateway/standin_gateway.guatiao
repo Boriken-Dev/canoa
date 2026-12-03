@@ -1,4 +1,4 @@
 type = "python"
 module = "standin_gateway"
-kinds = ["account_provider"]
+kinds = ["canoa_account_provider"]
 paths = ["."]

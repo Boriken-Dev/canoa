@@ -180,7 +180,7 @@ test('AccountProvider, ModelGateway, and helpers build valid answers and destroy
   assert.equal(lease.models().known, false);
   assert.equal(destroyed.at(-1), 'gw-s');
   assert.deepEqual(library('account_gw_test', '1', { providers: [DemoAccounts, LocalGateway] }).kinds, [
-    'account_provider',
+    'canoa_account_provider',
     'model_gateway',
   ]);
 });

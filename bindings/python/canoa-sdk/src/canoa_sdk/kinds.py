@@ -867,6 +867,72 @@ class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=2707966333
         ...
 
 
+class CanoaAccountProvider(KindProtocol, Protocol, kind="canoa_account_provider", floor_hash=959909289):
+    """Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.
+
+    Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
+    it uses an object it was handed still destroys the object, as the kind it extends says.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """Who the provider is, for a host listing its providers. Cheap, and the same on every call."""
+        ...
+
+    @required
+    @fallible
+    def offers(self) -> ValueAnswer:
+        """The kinds of account it makes, the ways to sign in, and which kinds report usage. Cheap, the same on every call, and answered
+        as configured.
+        """
+        ...
+
+    @required
+    @fallible
+    def provides(self, account: Ref) -> ValueAnswer:
+        """The standards the account `account` provides, as [`AccountProvider::provides`]."""
+        ...
+
+    @required
+    @fallible
+    def login(self, request: Ref, spawner: Taken[ProcessSpawner], prompter: Taken[LoginPrompter], reach: Lent[HostReach]) -> ValueAnswer:
+        """Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet."""
+        ...
+
+    @required
+    @fallible
+    def renew(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
+        """Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route."""
+        ...
+
+    @required
+    @fallible
+    def watch(self, request: Ref, spawner: Taken[ProcessSpawner], keeper: Taken[AccountKeeper], reach: Lent[HostReach]) -> AccountWatch:
+        """Starts watching an account, as [`AccountProvider::watch`]. `reach` ends when this returns, not when the watch does."""
+        ...
+
+    @required
+    @fallible
+    def usage(self, query: Ref, spawner: Taken[ProcessSpawner], keeper: Taken[AccountKeeper], reach: Lent[HostReach]) -> ValueAnswer:
+        """What the plan behind `query.account` has used and has left, as [`AccountProvider::usage`]. `reach` leaves by the account's route."""
+        ...
+
+    @required
+    @fallible
+    def models(self, query: Ref, spawner: Taken[ProcessSpawner], keeper: Taken[AccountKeeper], reach: Lent[HostReach]) -> ValueAnswer:
+        """The models the account behind `query.account` may use, as [`AccountProvider::models`]. `reach` leaves by the account's route."""
+        ...
+
+    @required
+    @fallible
+    def signed_in(self, query: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """Whether the program's own login exists, as [`AccountProvider::signed_in`]. The query names no account, so `reach` is the
+        host's own.
+        """
+        ...
+
+
 class Approver(KindProtocol, Protocol, kind="approver", floor_hash=1719763204):
     """An approver. One instance is one configuration of one provider (an entry of `[permissions.approvers]`); its settings are the
     provider's own schema.
@@ -2079,4 +2145,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "HostReach", "CanoaAccountProvider", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
