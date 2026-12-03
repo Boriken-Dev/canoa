@@ -793,8 +793,9 @@ What it serves and refuses:
   requests per connection, how long a write may stall, each a setting of `[host.web]` with a default; one above
   the default is logged as configuration. A file whose name holds a hash, or whose folder is named for a build, is cached for
   a year and never asked about again; any other file is checked each time (answered 304 while it is unchanged). The app's
-  build names `main.dart.js` and the engine's `canvaskit/` that way, so a returning browser makes no request for the two
-  largest parts of the page, and a new build is a new name.
+  build names `main.dart.js`, `flutter_bootstrap.js`, `splash.js`, `splash.css` and `manifest.json` after their contents and
+  puts the engine's `canvaskit/` and the app's `assets/` (fonts, font list, asset list) in folders named for theirs, so a
+  returning browser asks about `index.html` and `canoa.json` and makes no request for the rest, and a new build is a new name.
 - **Compression.** The app's build writes a gzip form beside each large file the page loads (`main.dart.js.gz`,
   `canvaskit.wasm.gz`, the fonts), and a brotli form (`.br`) too where the build machine has the `brotli` module. The host
   sends the form the request's `Accept-Encoding` takes (brotli before gzip) with `Content-Encoding` and
