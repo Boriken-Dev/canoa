@@ -82,8 +82,8 @@ pub(crate) fn makers_in(registry: &Registry) -> Vec<Maker> {
         let info = offer.default_instance()?.describe().ok()?;
         Some(format!("{}{ACCOUNTS_SUFFIX}", info.agent))
     }));
-    registry
-        .offers::<dyn AccountProvider>()
+    crate::accounts::offered::offers(registry)
+        .into_iter()
         .filter(|offer| !owned.iter().any(|each| each == offer.id()))
         .filter_map(|offer| {
             let id = offer.id().to_owned();
@@ -96,7 +96,7 @@ pub(crate) fn makers_in(registry: &Registry) -> Vec<Maker> {
 
 /// Whether `[host.disabled]` leaves `maker`'s provider off: its kinds are then offered to no one.
 fn off(maker: &Maker) -> bool {
-    crate::disabled::off::<dyn AccountProvider>(&maker.provider)
+    crate::accounts::offered::off(&maker.provider)
 }
 
 /// The makers the bundled libraries offer, found once.

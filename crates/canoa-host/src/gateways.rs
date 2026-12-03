@@ -63,10 +63,11 @@ impl Offer {
 
 /// The gateways `registry` offers, each with the account provider of the same registry that makes the kind it serves.
 fn offers_in(registry: &Registry) -> Vec<Offer> {
-    let makers: Vec<(String, Arc<dyn AccountProvider>)> = registry
-        .offers::<dyn AccountProvider>()
-        .filter_map(|offer| Some((offer.id().to_owned(), offer.shared()?)))
-        .collect();
+    let makers: Vec<(String, Arc<dyn AccountProvider>)> =
+        crate::accounts::offered::offers(registry)
+            .into_iter()
+            .filter_map(|offer| Some((offer.id().to_owned(), offer.shared()?)))
+            .collect();
     registry
         .offers::<dyn ModelGateway>()
         .filter_map(|offer| {

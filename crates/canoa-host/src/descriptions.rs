@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use canoa::acp::CanoaAccountProviderVtable;
 use canoa::approver::ApproverVtable;
 use canoa::content::{
     CatalogGeneratorProviderVtable, ContentHostVtable, ContentSourceProviderVtable,
@@ -79,6 +80,7 @@ pub(crate) fn document() -> String {
         SpeechUtteranceVtable::description(),
         AcpHarnessVtable::description(),
         AccountProviderVtable::description(),
+        CanoaAccountProviderVtable::description(),
         AccountWatchVtable::description(),
         AccountKeeperVtable::description(),
         LoginPrompterVtable::description(),

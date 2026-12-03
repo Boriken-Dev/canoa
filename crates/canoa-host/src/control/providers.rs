@@ -145,8 +145,10 @@ pub(crate) fn registered(config: &Config) -> Registered {
                     off: config.disabled.is_off(kind, provider.id()),
                     kinds: None,
                 };
-                if kind
+                if (kind
                     == <dyn AccountProvider as coqui_acp_api::guatiao::library::kind::Kind>::NAME
+                    || kind
+                        == <dyn canoa::acp::CanoaAccountProvider as coqui_acp_api::guatiao::library::kind::Kind>::NAME)
                     && let Ok(Some(made)) = crate::kind::account_instance_unchecked(
                         registry,
                         provider.id(),
@@ -445,7 +447,7 @@ pub(crate) fn rows_of(
             .into_iter()
             .map(|maker| maker.provider)
             .collect();
-        for offer in registry.offers::<dyn AccountProvider>() {
+        for offer in crate::accounts::offered::offers(registry) {
             let provider_id = offer.id().to_owned();
             // The kinds of a maker's accounts join the listings of the harnesses that can run them: no agent is theirs.
             if made.contains(&provider_id) || makers.ids().contains(&provider_id) {
@@ -484,7 +486,7 @@ pub(crate) fn rows_of(
             let Some(slot) = rows.get_mut(&id) else {
                 continue;
             };
-            if crate::disabled::off::<dyn AccountProvider>(&provider_id) {
+            if crate::accounts::offered::off(&provider_id) {
                 slot.accounts_off = Some(provider_id);
                 continue;
             }

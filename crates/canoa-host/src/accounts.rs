@@ -16,10 +16,14 @@ pub(crate) mod commands;
 #[cfg(test)]
 mod edit_tests;
 mod gate;
+mod lent;
+#[cfg(test)]
+mod lent_tests;
 pub(crate) mod login;
 pub(crate) mod matching;
 #[cfg(test)]
 mod names_tests;
+pub(crate) mod offered;
 mod private;
 pub(crate) mod providers;
 #[cfg(test)]

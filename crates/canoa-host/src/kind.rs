@@ -1110,7 +1110,7 @@ pub(crate) fn account_instance(
     settings: &Settings,
     own: &Settings,
 ) -> Result<Option<Arc<dyn AccountProvider>>, ProviderError> {
-    if crate::disabled::off::<dyn AccountProvider>(id) {
+    if crate::accounts::offered::off(id) {
         return Ok(None);
     }
     account_instance_unchecked(registry, id, shared, settings, own)
@@ -1125,7 +1125,7 @@ pub(crate) fn account_instance_unchecked(
     settings: &Settings,
     own: &Settings,
 ) -> Result<Option<Arc<dyn AccountProvider>>, ProviderError> {
-    let Some(Ok(offer)) = registry.offer::<dyn AccountProvider>(id) else {
+    let Some(Ok(offer)) = crate::accounts::offered::offer(registry, id) else {
         return Ok(None);
     };
     let accounts = |error: ProviderError| match error {
@@ -1179,7 +1179,7 @@ pub(crate) fn account_instance_unchecked(
                 other => ProviderError::Settings(other.to_string()),
             })
         })?;
-        Ok(Some(crate::accounts::routed::wrap(Arc::new(built))))
+        Ok(Some(crate::accounts::routed::wrap(built)))
     } else if own.as_map().is_empty() {
         Ok(offer.shared().map(crate::accounts::routed::wrap))
     } else {
