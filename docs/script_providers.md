@@ -21,6 +21,7 @@ A script is shared between hosts as the files it is.
 | `telemetry_exporter` | somewhere the host's traces, metrics and events go | `TelemetryExporter` |
 | `speech_provider`, `speech_output` | dictation and a voice | `SpeechProvider`, `SpeechOutput` |
 | `account_speech` | the speech-to-text services the accounts of some kinds can call | `AccountSpeech` |
+| `canoa_account_provider` | an account kind, how a person signs in to make one, and how it renews, reports its plan and lists its models, with the host's reach lent to each of those | `AccountProvider` |
 
 The classes after the first of each row mirror what {{ name }} carries: subclass one to change a few words, or read it as the example.
 The SDK is in `bindings/js/canoa-sdk` (plain ES modules with `.d.ts` files, so TypeScript works too) and `bindings/python/canoa-sdk`; each
@@ -277,6 +278,54 @@ A library with TypeScript is read from a copy under `<home>/typescript`, named b
 once: a library whose files did not change is not stripped again. A message that names a position in that copy names the TypeScript's
 instead. Stripping a source of two thousand lines takes about a millisecond. The source that Guatiao builds into a program of its
 own, and a library loaded through it (not `source = "bundled:js"`), is not stripped: give it JavaScript.
+
+## An account provider
+
+An account provider owns the accounts of its kinds: what each holds, how a person signs in to make one, and how it is renewed, what its
+plan has left and which models it may use. `AccountProvider` (the SDK's class, `canoa_account_provider` in the table) is coqui-acp's
+account provider with the host's reach lent to each slot that works, so what a provider asks of a service (`fetch` and `http` in
+JavaScript, `http` in Python, `host()` and `env()` for programs and files) goes where the person's configuration sends it: by the route
+the account names (`[host.accounts.NAME] route`), and by the host's own when it names none.
+
+```js
+import { AccountProvider, accountKind, credentialSchema, loginMethod, loginOutcome, modelsListed, release } from './sdk/account.js';
+import { http } from './sdk/http.js';
+
+export class Accounts extends AccountProvider {
+  static title = 'My gateway';
+  static offeredKinds = [accountKind({ id: 'my-gateway', title: 'My gateway', provides: ['openai-api'],
+    settings: { type: 'object', properties: { base_url: { type: 'string' }, api_key: credentialSchema() } } })];
+  static logins = [loginMethod({ id: 'my-key', title: 'Ask the address', produces: 'my-gateway' })];
+
+  login(request, spawner, prompter) {          // the reach is not a parameter: http, fetch and host() find it
+    release(spawner, prompter);
+    const address = request.toJS().inputs.base_url;
+    const key = http.get(`${address}/key`).text().trim();
+    return loginOutcome({ kind: 'my-gateway', settings: { base_url: address }, credentials: { api_key: key } });
+  }
+
+  models(query, spawner, keeper) {             // asked for an account: its route
+    release(spawner, keeper);
+    const address = query.toJS().account.settings.base_url;
+    return modelsListed(http.get(`${address}/models`).json().data.map((model) => ({ id: model.id })));
+  }
+}
+```
+
+`examples/providers/js/account` is a working one and `examples/providers/python/gateway` its Python twin. What each slot is lent:
+
+| Slot | Reach |
+| --- | --- |
+| `describe`, `offers`, `provides` | none: they are cheap, the same on every call, and start nothing |
+| `login` | the host's own: the account does not exist yet, so it has no route to name |
+| `renew`, `usage`, `models` | the account's: the route it names, else the host's |
+| `signed_in` | the host's own: its query names no account |
+| `watch` | the account's, for the call that starts the watch only: the watch outlives the call, so what you got from the reach ends when `watch` returns, and the watch reads files through the spawner it was handed |
+
+A slot that is handed `spawner`, `prompter` or `keeper` owns it and destroys it (`release(...)` in JavaScript, `release(...)` in Python).
+A route that does not open refuses the request with the route's words and sends nothing: it never falls back to a direct request. The
+providers of Claude, Codex and Pi are coqui-acp's own and are offered as the same kind without being written again; their requests are
+made by coqui-acp's client on the account's network.
 
 ## Trying one
 

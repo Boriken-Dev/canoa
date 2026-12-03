@@ -143,11 +143,7 @@ fn each_slot_is_lent_the_reach_of_the_account_it_is_for_and_the_hosts_own_where_
     });
     let lent = Lent::over(Arc::clone(&inner) as Arc<dyn CanoaAccountProvider>);
     let grant = || AccountGrant::new("acct-1", "k");
-    let _ = lent.login(
-        LoginRequest::new("m", "d"),
-        spawner(),
-        Quiet.into_object(),
-    );
+    let _ = lent.login(LoginRequest::new("m", "d"), spawner(), Quiet.into_object());
     let _ = lent.renew(RenewRequest::new(grant()), spawner());
     let _ = lent.watch(WatchRequest::new(grant()), spawner(), keeper());
     let _ = lent.usage(AccountUsageQuery::new(grant()), spawner(), keeper());
@@ -235,7 +231,8 @@ impl AccountProvider for Plain {
 }
 
 #[test]
-fn a_coqui_acp_provider_is_offered_as_canoas_kind_and_back_to_the_one_interface_with_every_call_passed_on() {
+fn a_coqui_acp_provider_is_offered_as_canoas_kind_and_back_to_the_one_interface_with_every_call_passed_on()
+ {
     let adapted = adapt(Arc::new(Plain));
     assert_eq!(adapted.describe().expect("answers").title, "Plain");
     let reach = crate::reach::account("acct-1");

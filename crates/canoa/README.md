@@ -50,6 +50,7 @@ Not published (`publish = false`). A default build has no dependencies. Cargo fe
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution` | the `extension_contribution` kind: environment variables, default and enforced settings, shared values and host services an extension gives the host (implies `config-store`) |
 | `reach` | `canoa::reach` | the `host_reach` kind: places (this computer, an environment) for programs, terminals and files, and HTTP through the call's route, lent to a provider for one call (implies `environment`, `network`) |
+| `acp` | `canoa::acp` | the `canoa_account_provider` kind: coqui-acp's `account_provider` with the call's `host_reach` lent to each slot that works, and `adapt`, which offers a coqui-acp provider as it (implies `reach`, `coqui-acp-api`, `guatiao`) |
 | `typed` | `canoa::typed` | JSON text to and from the derived structs of a kind's slots: `settings::read`, `ControlCall::params`, `ControlReply::ok_with`, `ToolInfo::taking`, `ToolCall::arguments`, `GenerateRequest::fields`, `ConfigHeld::value` (implied by every feature that has such a slot; `guatiao`, `guatiao-serde`, `serde_json`) |
 
 ## Quick start

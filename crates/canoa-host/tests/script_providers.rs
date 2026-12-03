@@ -886,6 +886,167 @@ mod with_source {
         assert!(!logged.contains(KEY), "{logged}");
         drop(host);
     }
+
+    /// A proxy stand-in on loopback that refuses every tunnel (`403`) and records the request line it was asked for. Its address and
+    /// the lines it has seen.
+    pub fn proxy_standin() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read as _, Write as _};
+        use std::sync::{Arc, Mutex};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let address = listener.local_addr().expect("its address").to_string();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let held = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut head = Vec::new();
+                let mut byte = [0_u8; 1];
+                while !head.ends_with(
+                    b"
+
+",
+                ) && stream.read(&mut byte).is_ok_and(|n| n == 1)
+                {
+                    head.push(byte[0]);
+                }
+                let text = String::from_utf8_lossy(&head).into_owned();
+                held.lock()
+                    .expect("not poisoned")
+                    .push(text.lines().next().unwrap_or_default().to_owned());
+                let _ = stream.write_all(
+                    b"HTTP/1.1 403 Forbidden
+Content-Length: 0
+Connection: close
+
+",
+                );
+            }
+        });
+        (address, seen)
+    }
+
+    /// What a script account provider reaches through the host: `canoa accounts add` signs an account in, and the sign-in's request goes
+    /// out by the host's own route (no account exists yet), to a server that answers with the key. The plan of each of two accounts is
+    /// then asked of the script (`usage/read`), which fetches the address the account holds: the account with no route reaches the
+    /// server itself, and the account whose `route` names a proxy that refuses every tunnel is refused with the route's word `proxy`
+    /// and never reaches the server, the proxy having been asked for a tunnel to its address.
+    pub fn check_account_route(source: &Path, settings: &str, provider: &str) {
+        use std::process::Stdio;
+
+        use crate::support::{Scratch, host_command};
+
+        let backend = loopback_server();
+        let address = backend.trim_end_matches("/ping").to_owned();
+        let (proxy, seen) = proxy_standin();
+        let scratch = Scratch::new();
+        let program = scratch
+            .0
+            .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(example("harness_standin", false), &program).expect("the stand-in");
+        let config = scratch.0.join("canoa.cfg");
+        std::fs::write(
+            &config,
+            format!(
+                "[secrets]\naccounts = \"file\"\n\n\
+                 [host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n\n\
+                 [host.extensions.examples]\nsource = {}\nprovider = {}\n\
+                 [host.extensions.examples.source_settings]\n{settings}",
+                quoted(&program.to_string_lossy()),
+                quoted(&source.to_string_lossy()),
+                quoted(provider),
+            ),
+        )
+        .expect("canoa.cfg");
+        let home = scratch.0.join("home");
+        let canoa = |args: &[&str]| {
+            let done = host_command()
+                .args(args)
+                .arg("--config")
+                .arg(&config)
+                .env("AGENTIC_PEER_HOME", &home)
+                .stdin(Stdio::null())
+                .output()
+                .expect("canoa runs");
+            (
+                done.status.success(),
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&done.stdout),
+                    String::from_utf8_lossy(&done.stderr)
+                ),
+            )
+        };
+        for name in ["direct", "routed"] {
+            let (made, said) = canoa(&[
+                "accounts",
+                "add",
+                name,
+                "--provider",
+                provider,
+                "--method",
+                "loopback-ask",
+                "--input",
+                &format!("base_url={address}"),
+            ]);
+            assert!(
+                made && said.contains(&format!("added {name} (loopback-gateway)")),
+                "{said}"
+            );
+        }
+        assert!(
+            seen.lock().expect("not poisoned").is_empty(),
+            "a sign-in leaves by the host's own route, which names no proxy: {:?}",
+            seen.lock().expect("not poisoned")
+        );
+        // The second account names the route: a proxy the host sends loopback through too.
+        let text = std::fs::read_to_string(&config).expect("canoa.cfg");
+        let text = text.replacen(
+            "[host.accounts.routed]\n",
+            "[host.accounts.routed]\nroute = \"corp\"\n",
+            1,
+        );
+        assert!(text.contains("route = \"corp\""), "{text}");
+        let text = format!(
+            "{text}\n[network.routes.corp]\nprovider = \"manual\"\n\
+             settings = {{ http_proxy = {}, no_proxy = [\"<-loopback>\"] }}\n",
+            quoted(&proxy)
+        );
+        let hosted = Hosted::start_in_setup(scratch, |_| text, &[]);
+        let link = hosted.local.open("@control").expect("a link");
+        let read = |id: u64, name: &str| {
+            ask(&link, id, "usage/read", json!({"account": name})).map(|(answer, _)| {
+                answer["account"]["unsupported_because"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+        };
+        assert_eq!(
+            read(1, "direct").expect("answered"),
+            "the gateway said pong"
+        );
+        assert!(
+            seen.lock().expect("not poisoned").is_empty(),
+            "an account with no route reaches the address directly: {:?}",
+            seen.lock().expect("not poisoned")
+        );
+        let refused = read(2, "routed").expect_err("the route's proxy refuses the tunnel");
+        assert!(
+            refused.to_string().contains("the proxy refused"),
+            "the script was refused with the route's word: {refused}"
+        );
+        let lines = seen.lock().expect("not poisoned").clone();
+        let host_port = address.trim_start_matches("http://");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.starts_with(&format!("CONNECT {host_port} "))),
+            "the proxy was asked for a tunnel to the address the script fetched: {lines:?}"
+        );
+        drop(link);
+        hosted.stop();
+    }
 }
 
 #[cfg(canoa_test_python)]
@@ -1123,8 +1284,8 @@ mod python {
 #[cfg(canoa_test_js)]
 mod javascript {
     use super::with_source::{
-        build_source, check, check_mail, check_peers, check_reach, check_usage, config, list,
-        repository, shell_program, usage_config,
+        build_source, check, check_account_route, check_mail, check_peers, check_reach,
+        check_usage, config, list, repository, shell_program, usage_config,
     };
 
     /// A JavaScript catalog generator reaches a program, a folder and the network through the host, by `host()`, `env()` and `http` or on
@@ -1206,6 +1367,14 @@ mod javascript {
             list(&[examples.join("peer_probe"), examples.join("extension")]),
         );
         check_peers(&source, &settings, "peer_probe_js");
+    }
+
+    #[test]
+    fn an_account_provider_written_in_javascript_reaches_the_network_by_the_route_of_its_account() {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!("dirs = {}\n", list(&[examples.join("account")]));
+        check_account_route(&source, &settings, "loopback_gateway_accounts");
     }
 
     #[test]
