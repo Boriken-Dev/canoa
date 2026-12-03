@@ -25,6 +25,16 @@ fn javascript_providers_need_a_compiler() {
     panic!("CANOA_TEST_JS is not set");
 }
 
+/// Held while a test has a host in this process: a host installs the process's network routes when it starts, so two at once leave each
+/// other's accounts on whichever routes the last to start named.
+#[cfg(any(canoa_test_python, canoa_test_js))]
+fn one_host_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static HOSTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    HOSTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(any(canoa_test_python, canoa_test_js))]
 mod linked;
 #[cfg(any(canoa_test_python, canoa_test_js))]
@@ -189,6 +199,7 @@ mod with_source {
     /// What the host does with the reader the example offers: it starts with an entry that names it, and once a session has
     /// opened it reads the agent's quota through the script, a bucket for each model the agent listed.
     pub fn check_usage(config: String) {
+        let _alone = crate::one_host_at_a_time();
         let hosted = Hosted::start_with_setup(|_| config, &[]);
         let link = hosted.local.open("Probe").expect("a link");
         let dir = hosted.scratch.0.to_string_lossy().into_owned();
@@ -323,6 +334,7 @@ mod with_source {
                 quoted(&url),
             )
         };
+        let _alone = crate::one_host_at_a_time();
         let hosted = Hosted::start_with_setup(config, &[]);
         let link = hosted.local.open("@control").expect("a link");
         let (catalog, _) = ask(
@@ -422,6 +434,7 @@ mod with_source {
                 quoted(backend),
             )
         };
+        let _alone = crate::one_host_at_a_time();
         let hosted = Hosted::start_with_setup(config, &[]);
         let link = hosted.local.open("@control").expect("a link");
         let (catalog, _) = ask(
@@ -511,6 +524,7 @@ mod with_source {
                 quoted(generator),
             )
         };
+        let _alone = crate::one_host_at_a_time();
         let hosted = Hosted::start_with_setup(config, &[]);
         let link = hosted.local.open("@control").expect("a link");
         let (catalog, _) = ask(
@@ -547,6 +561,7 @@ mod with_source {
 
     /// What the host says of the examples: the Store types its extension adds, and the agent row its vendor describes.
     pub fn check(config: String) {
+        let _alone = crate::one_host_at_a_time();
         let hosted = Hosted::start_with_setup(|_| config, &[]);
         let link = hosted.local.open("@control").expect("a link");
         let (types, _) = ask(&link, 1, "store/extensions", json!({})).expect("the types");
@@ -934,7 +949,7 @@ Connection: close
     pub fn check_account_route(source: &Path, settings: &str, provider: &str) {
         use std::process::Stdio;
 
-        use crate::support::{Scratch, host_command};
+        use crate::support::{Scratch, antigravity_entry, host_command};
 
         let backend = loopback_server();
         let address = backend.trim_end_matches("/ping").to_owned();
@@ -949,10 +964,11 @@ Connection: close
             &config,
             format!(
                 "[secrets]\naccounts = \"file\"\n\n\
-                 [host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n\n\
+                 [host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n{}\n\
                  [host.extensions.examples]\nsource = {}\nprovider = {}\n\
                  [host.extensions.examples.source_settings]\n{settings}",
                 quoted(&program.to_string_lossy()),
+                antigravity_entry(&scratch.0, &program),
                 quoted(&source.to_string_lossy()),
                 quoted(provider),
             ),
@@ -1012,6 +1028,7 @@ Connection: close
              settings = {{ http_proxy = {}, no_proxy = [\"<-loopback>\"] }}\n",
             quoted(&proxy)
         );
+        let _alone = crate::one_host_at_a_time();
         let hosted = Hosted::start_in_setup(scratch, |_| text, &[]);
         let link = hosted.local.open("@control").expect("a link");
         let read = |id: u64, name: &str| {
@@ -1406,6 +1423,7 @@ mod typescript {
 ",
             list(dirs)
         );
+        let _alone = crate::one_host_at_a_time();
         let hosted = Hosted::start_with_setup(
             |_| config(Path::new("bundled:js"), "notes_extension_notes", &settings),
             &[],
