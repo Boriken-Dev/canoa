@@ -85,10 +85,9 @@ fn a_paired_key_reaches_the_ledger_only_as_far_as_its_grants_and_its_own_records
 }
 
 #[test]
-fn a_control_table_that_would_turn_everyone_away_or_names_what_is_unknown_is_refused() {
+fn a_control_table_that_names_what_is_unknown_is_refused() {
     let who = key();
     for config in [
-        "[host.control]\nlisten = \"127.0.0.1:0\"\n".to_owned(),
         format!(
             "[host.control]\ngrants = {{ \"{}\" = [\"worktree.everything\"] }}\n",
             who.peer_id()

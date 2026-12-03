@@ -1535,14 +1535,7 @@ fn build_subsystems(
         .transpose()?
         .unwrap_or_default();
     let raw_web = host.web.take();
-    let admits = raw_web
-        .as_ref()
-        .is_some_and(|web| web.office == Some(true) && web.office_local == Some(true));
-    let control = host
-        .control
-        .take()
-        .map(|raw| control_of(raw, admits))
-        .transpose()?;
+    let control = host.control.take().map(control_of).transpose()?;
     let native = host
         .native
         .take()

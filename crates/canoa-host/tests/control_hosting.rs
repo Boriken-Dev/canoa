@@ -313,3 +313,26 @@ fn a_key_the_person_marked_as_their_own_device_is_served_as_the_app_is_and_anoth
     let after = call(&host, &mine, "host/grants", json!({}));
     assert!(after.get("error").is_some(), "{after}");
 }
+
+#[test]
+fn a_listener_with_no_key_under_grants_serves_a_key_marked_as_the_persons_own_device_and_no_other()
+{
+    let (lent, mine) = (key(), key());
+    let host = Host::start("[host.control]\nlisten = \"127.0.0.1:0\"\n", 1);
+    host.pair(&lent);
+    host.pair(&mine);
+    let marked = host.command(&["own", &mine.peer_id().to_string()]);
+    assert!(marked.status.success(), "{marked:?}");
+    let granted = call(&host, &mine, "host/grants", json!({}));
+    assert!(
+        granted["result"]["grants"]
+            .as_array()
+            .is_some_and(|names| names.len() > 20),
+        "{granted}"
+    );
+    // A key nobody marked is turned away at the link, or after its proof, and is never served.
+    let refused = with_link(host.url("@control"), &lent, host.peer, |rpc| {
+        rpc.request("history/stores", json!({})).is_ok()
+    });
+    assert!(!matches!(refused, Ok(true)), "{refused:?}");
+}

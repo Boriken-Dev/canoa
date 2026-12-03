@@ -2724,22 +2724,19 @@ fn the_add_ins_secret_is_off_unless_asked_and_needs_the_page_to_be_admitted() {
 }
 
 #[test]
-fn a_control_channel_with_no_key_is_fine_when_the_add_in_page_is_admitted() {
+fn a_control_channel_with_no_key_under_grants_is_accepted_for_the_persons_own_devices() {
     let channel = "[host.control]\nlisten = \"127.0.0.1:0\"\n";
-    assert!(
-        parse(channel).is_err(),
-        "no key at all turns every key away"
-    );
+    let config = parse(channel).expect("a listener with no grants");
+    let control = config.control.expect("the table");
+    assert!(control.listen.is_some());
+    assert!(control.grants.is_empty());
     assert!(
         parse(&format!(
             "{channel}[host.web]\noffice = true\noffice_local = true\n"
         ))
         .is_ok()
     );
-    assert!(
-        parse(&format!("{channel}[host.web]\noffice = true\n")).is_err(),
-        "the add-in alone admits nobody"
-    );
+    assert!(parse(&format!("{channel}surprise = 1\n")).is_err());
 }
 
 #[test]

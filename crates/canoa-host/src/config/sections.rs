@@ -137,9 +137,8 @@ pub(super) fn native_of(raw: RawNative) -> Result<NativeConfig, ConfigError> {
     })
 }
 
-/// `[host.control]`; errors name a key, never a value. `admits` is whether the add-in's own page is admitted (`[host.web] office_local`), whose key is not known
-/// to canoa.cfg: a channel with no key under `grants` is then not one that turns every key away.
-pub(super) fn control_of(raw: RawControl, admits: bool) -> Result<ControlConfig, ConfigError> {
+/// `[host.control]`; errors name a key, never a value. A listener with no key under `grants` is served to the person's own devices and the add-in's page.
+pub(super) fn control_of(raw: RawControl) -> Result<ControlConfig, ConfigError> {
     let refused = |what: &str| ConfigError::Invalid {
         entry: None,
         what: format!("host.control: {what}"),
@@ -188,10 +187,10 @@ pub(super) fn control_of(raw: RawControl, admits: bool) -> Result<ControlConfig,
             "max_upload_bytes, max_upload_total_bytes and max_uploads are at least 1",
         ));
     }
-    if listen.is_some() && grants.is_empty() && !admits {
-        return Err(refused(
-            "listen without a key under grants would turn every key away",
-        ));
+    if listen.is_some() && grants.is_empty() {
+        tracing::info!(
+            "host.control: listen with no key under grants serves only the keys marked as your own devices (canoa own) until a key is named there"
+        );
     }
     Ok(ControlConfig {
         listen,
