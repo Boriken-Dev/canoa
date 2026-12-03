@@ -70,6 +70,22 @@ settings = { account = "work", to = ["me@example.com", "phone@carrier.example"] 
 
 - `[host.disabled] mail_backend = ["ews"]` turns a backend off inside this service: the catalog of backends (`BackendCatalog::of`) leaves out each id `ServiceHost::is_off("mail_backend", id)` answers for, so the library's other backends stay, an account of the one that is off cannot be added, and the accounts already in canoa.cfg are kept and listed.
 
+## SDKs for scripts (`include/`, `bindings/`)
+
+`tests/script_kinds.rs` writes the description of `mail_backend`, `mailbox` and the reach they are lent as `include/canoa-mail.kinds.json`, and the models'
+schemas as `include/canoa-mail.schemas.json` (`CANOA_WRITE_KINDS=1 cargo test -p canoa-mail --test script_kinds`; without the variable it fails when they are
+stale). From them `bindings/python/canoa-sdk/tools/write_extension_sdk.py extensions/canoa-mail` and `bindings/js/canoa-sdk/tools/write_extension_sdk.mjs
+extensions/canoa-mail` write the two SDKs, each a package on top of `canoa-sdk` for writing a backend in the language or calling the ones the host loaded
+(`--check` says whether they are current):
+
+| Shipped header | Covers |
+| --- | --- |
+| [`bindings/python/canoa-mail-sdk/AGENTS.md`](bindings/python/canoa-mail-sdk/AGENTS.md) | `canoa_mail_sdk` |
+| [`bindings/js/canoa-mail-sdk/AGENTS.md`](bindings/js/canoa-mail-sdk/AGENTS.md) | `canoa-mail-sdk` |
+
+`examples/providers/{python,js}/mail_backend` is a backend written with each, `examples/providers/{python,js}/mail_consumer` a script that calls the
+backends the host loaded, and `crates/canoa-host/tests/script_providers.rs` loads both through the host and drives `mail/accounts`, `mail/add` and `mail/test`.
+
 ## `mail_backend` (`canoa_mail::mail_backend`)
 
 The Guatiao extension kind for mailboxes (`mail_backend`, paired with the stateful Guatiao object `mailbox`), so mailbox connectors live in libraries outside `canoa-host` and `canoa` (the kind belongs to this crate; `canoa-microsoft-mail` implements it) and describe their add-account form via `guatiao-intake` schemas.
@@ -89,8 +105,8 @@ pub trait Mailbox: Send + Sync {
     fn read(&self, id: String) -> Result<Message, ProviderError>;
     fn find_by_message_id(&self, message_id: String) -> Result<Option<String>, ProviderError>;
     fn summaries(&self, ids: Vec<String>) -> Result<Vec<Summary>, ProviderError>;
-    fn thread(&self, id: String) -> Result<Vec<Summary>, ProviderError>;
-    fn draft(&self, draft: Draft) -> Result<String, ProviderError>;
+    fn thread(&self, summary: Summary) -> Result<Vec<Summary>, ProviderError>;
+    fn draft(&self, draft: Draft) -> Result<Summary, ProviderError>;
     fn change(&self, ids: Vec<String>, change: Change) -> Result<(), ProviderError>;
     fn send_message(&self, message: Draft) -> Result<(), ProviderError>;   // optional: a new message, sent; the default answers UNSUPPORTED
 }

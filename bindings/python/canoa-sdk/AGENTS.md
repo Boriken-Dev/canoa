@@ -135,6 +135,35 @@ A failure of the reach starts with a word; the exception is `not_found` `FileNot
 `ConnectionError`, `tls` `ssl.SSLError`, `too_large` `OSError(EFBIG)`. A transport raises only the contract's: `TimeoutError`, `ConnectionError`,
 `ssl.SSLError`, `ValueError`, `OSError(EIO|EFBIG)`, with no URL or header value in the text.
 
+## Calling the providers the host has loaded (`canoa_sdk.services`)
+
+```python
+providers_of(kind) -> list[Provider]         # every loaded provider serving `kind` (a client class, a kind class or a kind's name), unavailable ones included
+service(name, kind=None) -> Client           # the provider an extension declares as `name`, bound as `kind` (the service's own when None); UnknownServiceError (a LookupError) when none does, TypeError when it is another kind
+services() -> list[dict]                     # canoa_sdk.services.services(): name, kind, provider, title, extension of each
+host().service(name, kind=None); host().services(); host().providers_of(kind)   # the same through hostctl's host (needs the `host` extra); any place's
+class Provider: key, kinds, display_name, version, serves(kind), why_not(), available(), client(kind=None) -> Client
+class Client(kind=<a kind class>):           # subclass it to write the slots' signatures (the generated `consumers.py` of an extension SDK does)
+    remote; has(slot) -> bool; <slot>(*args) # every slot of the kind by name; plain data comes back plain, an object is a Client of its kind
+    _default_<slot>(*args)                   # what a slot the provider left unfilled does; Unsupported when not defined
+register(*modules_or_classes)                # teaches the two lookups the kinds of a generated `kinds.py` and the clients of a `consumers.py` by kind name; canoa_sdk's own are known
+```
+
+They go through `host_reach.services()`/`service(name)` and Guatiao's `guatiao.host` (`providers`, `get`, `bind`), which answers for the host
+that loaded the code calling, so call them from a slot, on every call, never at import. A slot whose last argument is the lent `host_reach` is
+given the one of the slot running. Each pin a lookup took and each object a call answered with is given back when the slot returns
+(`reach.bound(reach)` ends the same way, for a test). `kind` as a string needs the kind class registered: `canoa_sdk.kinds` is, and an
+extension's SDK registers its own when it is imported.
+
+## An SDK for an extension's kinds
+
+`tools/write_extension_sdk.py EXTENSION_FOLDER [--check]` writes `bindings/python/<crate>-sdk/src/<crate>_sdk/{kinds,providers,consumers,models}.py`
+from `include/<crate>.kinds.json` (and `.schemas.json`) of the extension: the kinds `canoa_sdk.kinds` has are imported, a provider kind gets a
+base class (`WithForm, provide.Provider, kinds.K`, its required slots `@abstract`), an object kind a base class whose required slots refuse with
+`Unsupported`, every kind a `<K>Client`, every schema a `TypedDict`. `pyproject.toml`, `__init__.py` and `py.typed` are written once and are the
+extension's own. Canoa-mail's is `extensions/canoa-mail/bindings/python/canoa-mail-sdk`; `tests/test_extension_sdk.py` holds the generator's
+tests and checks that what canoa-mail commits is current.
+
 ## Gotchas
 
 - A Python library shares one interpreter with every other: two libraries needing different versions of a package need separate hosts.

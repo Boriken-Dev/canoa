@@ -103,6 +103,33 @@ by its first call. `kinds.js` (and `kinds.d.ts`) are the kinds written from `cra
 `tools/write_kinds.mjs` (`--check` says whether they are current); the host's objects (`kinds.ProcessSpawner`, `kinds.InstallTools`)
 are the handles a slot receives.
 
+## Calling the providers the host has loaded (`services.js`)
+
+```js
+host(reach?) -> { services(), service(name, kind?), providersOf(kind) }    // the reach a slot was lent as its last argument; none: the one `bound` made current
+providersOf(kind, reach?) -> Provider[]      // every loaded provider serving `kind` (a client class, a kind, or a kind's name), unavailable ones included
+service(name, kind?, reach?) -> Client       // the provider an extension declares as `name`, bound as `kind` (the service's own when none); UnknownServiceError when none does, TypeError when it is another kind
+services(reach?) -> [{ name, kind, provider, title, extension }]
+bound(reach, () => ...)                       // runs the work with `reach` the one `host()` and the lookups use
+class Provider { key; kinds; displayName; version; serves(kind); whyNot(); available(); client(kind?) -> Client }
+class Client { static kind; remote; has(slot); invoke(slot, withReach, ...args); answered(answer) }   // an extension's `consumers.js` subclasses it, one method a slot
+//   defaultX(...args): what a slot the provider left unfilled does (X the slot's JavaScript name); Unsupported when not defined
+register(...modulesOrClasses)                 // teaches the lookups the kinds of a generated `kinds.js` and the clients of a `consumers.js` by name; canoa-sdk's own are known
+useHost(replacement?)                         // a test's stand-in for Guatiao's `guatiao/host`
+```
+
+They go through `host_reach.services()`/`service(name)` and Guatiao's `guatiao/host` (`providers`, `get`, `bind`), so call them from a slot. A
+JavaScript slot has no ambient reach: name the one it was lent. A pin goes when the handle is collected (QuickJS's collector); an object a call
+answered with has `destroy()`.
+
+## An SDK for an extension's kinds
+
+`tools/write_extension_sdk.mjs EXTENSION_FOLDER [--check]` (`GUATIAO_NODE` set) writes `bindings/js/<crate>-sdk/src/{kinds.js,kinds.d.ts,providers.js,consumers.js,models.d.ts}`
+from `include/<crate>.kinds.json` (and `.schemas.json`): a base class for each kind (`extends Provider`, its required slots refusing with
+`Unsupported`; an object kind a plain class), a client for each, the models as interfaces. `package.json`, `src/index.js` and `src/canoa.js` (the
+one line that names where canoa-sdk is, since the QuickJS source resolves only `guatiao*` and relative paths) are written once and are the extension's own. Canoa-mail's is
+`extensions/canoa-mail/bindings/js/canoa-mail-sdk`; `test/extension_sdk.test.mjs` holds the generator's tests.
+
 ## Forms (`forms.js`)
 
 `section(id, title, description?)`, `ui(sectionId)` (the `x-section` schema keyword, spread into an `s` builder's keywords),

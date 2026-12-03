@@ -127,6 +127,64 @@ the SDK's `index.js` or `web.js` adds the first three (a timer runs only while t
 `TimeoutError`, `ConnectionError`, `OSError` with a `code`, and the rest of the names Python raises. Everything these hand out belongs to the
 call: use a path, a program or a reply inside the slot that made it. Called where no slot is running they throw "no host call in progress".
 
+## Calling the providers the host has loaded, and an extension's own SDK
+
+A slot may call another provider: the backends of a kind the host loaded, or a service an extension declares under a name. The SDK
+asks the reach for the name (`host_reach.services()`: its `kind` and `provider`) and Guatiao's own `guatiao.host` (`guatiao/host` in
+JavaScript) finds the provider and binds it as the kind. Nothing here is a second route: a provider that is not loaded, or whose
+library cannot run, is the same refusal it would be anywhere.
+
+```python
+from canoa_sdk import providers_of, service
+from canoa_mail_sdk import MailBackendClient
+
+for provider in providers_of(MailBackendClient):         # every loaded provider of `mail_backend`, those that cannot run included
+    if provider.available():
+        print(provider.key, provider.client().describe()["title"])
+backend = service("mail", MailBackendClient)              # the provider an extension declares as `mail`; UnknownServiceError when none does
+```
+
+```js
+import { MailBackendClient, host } from '../mail-sdk/src/index.js';
+
+generate(request, spawner, content) {                     // the reach lent to the call is current, as for `host()` everywhere
+  const first = host().providersOf(MailBackendClient).find((p) => p.available());
+  return first.client().describe();
+}
+```
+
+A `Client` is a provider called the way its kind says. A slot whose last argument is the lent `host_reach` is given the reach of the slot
+running; an answer that is plain data comes back as plain data (a map, a list, a string); an object a slot hands over (a mailbox) is a
+client of its own kind. A slot the provider left unfilled runs the kind's default, which a script cannot (Guatiao's Python `Remote`
+raises `Unsupported` for a null slot), so the client class written for the kind says it: `Unsupported` for every default that is "the
+provider cannot".
+
+What a script sees is the providers of the source it was loaded by (the libraries named in the same `[host.extensions.NAME]`), not every provider
+the host holds: the ones {{ name }} carries in its own binary are in another registry, so a script lists its own extension's backends and
+not `ews`, `graph` or `outlook`.
+
+Look a provider up from a slot, on every call, never when the module loads. In Python what a call took (the pin on the other provider's
+library, each object it handed over) is given back when the slot returns, so a call that is abandoned cannot hold a library loaded; in
+JavaScript a pin goes when the handle is collected, as Guatiao's QuickJS source does, and an object is `destroy()`ed.
+
+**An SDK for the kinds an extension defines.** `canoa_sdk` carries the kinds Canoa comes with. An extension that defines kinds of its own
+(`canoa-mail`: `mail_backend` and its `mailbox`) commits their description (`include/<crate>.kinds.json`, with the models' schemas
+beside it), written by a test of the crate, and gets an SDK from it for each language, on top of `canoa_sdk`:
+
+```text
+python bindings/python/canoa-sdk/tools/write_extension_sdk.py extensions/canoa-mail [--check]
+GUATIAO_NODE=<bindings/node/guatiao> node bindings/js/canoa-sdk/tools/write_extension_sdk.mjs extensions/canoa-mail [--check]
+```
+
+The Python package is `extensions/canoa-mail/bindings/python/canoa-mail-sdk` (`canoa_mail_sdk`), the JavaScript one
+`extensions/canoa-mail/bindings/js/canoa-mail-sdk`: the kinds, a base class for each (`MailBackend` to implement, `Mailbox` for the
+object `open` answers with), a client for each (`MailBackendClient`, `MailboxClient`), the models (`TypedDict`s, TypeScript interfaces)
+and what the crate also ships (`WELL_KNOWN_FOLDERS`, `find_folder`, `plain_subject`, the refusals a backend makes). A script provider of
+`mail_backend` lists the SDK's folder in the source's `paths` the way it lists `canoa_sdk`'s (a JavaScript source also names the
+kinds' description in `kinds`, since only the host's own kinds are known to it: `kinds = [".../include/canoa-mail.kinds.json"]`); `examples/providers/python/mail_backend`
+and `examples/providers/js/mail_backend` are such a backend, `examples/providers/*/mail_consumer` a script that calls the backends
+the host loaded, and `crates/canoa-host/tests/script_providers.rs` runs both through the host.
+
 ## A provider in JavaScript
 
 ```js
