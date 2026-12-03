@@ -92,7 +92,7 @@ export class Host {
    * The provider the extension declares under `name`, bound as `kind` (a client class, a kind, or a kind's name).
    * @param {string} name
    * @param {any} [kind]
-   * @returns {import('./services.js').Client}
+   * @returns {any} a client of the kind
    */
   service(name, kind) {
     return service(name, kind);

@@ -191,7 +191,7 @@ export class LoadedProvider {
   /**
    * The provider as `kind` (a client class, a kind, or a kind's name); the kind it was listed for when none is given.
    * @param {any} [kind]
-   * @returns {Client}
+   * @returns {any} a client of the kind: an extension's `consumers.js` class when it has one
    */
   client(kind) {
     const wanted = kind ?? this.kind;
@@ -203,7 +203,7 @@ export class LoadedProvider {
 /**
  * @param {any} view
  * @param {any} kind
- * @returns {Client}
+ * @returns {any}
  */
 function bindClient(view, kind) {
   const remote = lookups.bind(view, protocol(kind));
@@ -236,7 +236,7 @@ export function services() {
  * another kind.
  * @param {string} name
  * @param {any} [kind]
- * @returns {Client}
+ * @returns {any} a client of the kind: an extension's `consumers.js` class when it has one
  */
 export function service(name, kind) {
   const lent = required();

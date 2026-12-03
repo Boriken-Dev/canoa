@@ -111,6 +111,34 @@ def _give_back(thing: Any) -> None:
         finalizer()
 
 
+def _lend(reach: Any) -> Any:
+    """The reach a slot was lent, as an argument to lend to another provider's slot.
+
+    Guatiao's Python binding serves any value that is not one of its own objects as an implementation of the kind, so a `Remote` it handed
+    this slot (a lent object is a `Remote`) would be asked for every slot of `host_reach`. An `Object` over the same table is lent as it is:
+    the host's, for the call. `_disarm` ends it without destroying anything, which the host owns.
+    """
+    table, size, ctx = getattr(reach, "_table_ptr", None), getattr(reach, "size", None), getattr(reach, "ctx", None)
+    spec = getattr(reach, "kind", None)
+    if table is None or size is None or spec is None:
+        return reach  # a stand-in, or an object this side owns already
+    from guatiao import _abi
+    from guatiao.kinds import _spec
+
+    if isinstance(reach, _spec.Object):
+        return reach
+    return _spec.Object(spec, _abi.Object(table, size, ctx))
+
+
+def _disarm(lent: Any, reach: Any) -> None:
+    """Lets go of what `_lend` made without calling `destroy` on the host's reach."""
+    if lent is not reach and hasattr(lent, "_release"):
+        try:
+            lent._release()
+        except Exception:
+            pass
+
+
 def _keep(release: Callable[[], None]) -> None:
     try:
         _state.hold(release)
@@ -152,15 +180,21 @@ class Client:
     def _invoke(self, slot: str, *args: Any) -> Any:
         remote = self._remote
         method = remote.kind._by_name[slot]
-        given = list(args)
-        if method.args and getattr(getattr(method.args[-1], "kind", None), "name", None) == "host_reach":
-            given.append(_state.current())
         if not remote.has(slot):
             default = getattr(self, f"_default_{slot}", None)
             if default is None:
                 raise Unsupported(f"this provider has no `{slot}`")
             return default(*args)
-        answer = getattr(remote, slot)(*given)
+        given = list(args)
+        reach = lent = None
+        if method.args and getattr(getattr(method.args[-1], "kind", None), "name", None) == "host_reach":
+            reach = _state.current()
+            lent = _lend(reach)
+            given.append(lent)
+        try:
+            answer = getattr(remote, slot)(*given)
+        finally:
+            _disarm(lent, reach)
         return self._answered(method, answer)
 
     def _answered(self, method: Any, answer: Any) -> Any:
