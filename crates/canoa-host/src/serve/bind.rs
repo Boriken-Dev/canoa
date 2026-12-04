@@ -1213,6 +1213,7 @@ impl Serving {
         crate::network::install(config).map_err(|error| ServeError::Network {
             what: error.to_string(),
         })?;
+        crate::reach::install_secret_access(config);
         // The agents the harness starts in this process are found on this process's PATH and in the Store's runtimes.
         crate::sources::set_verify_copies(config.store.verify_copies.unwrap_or(false));
         coqui_acp_harness::set_program_dirs(crate::sources::program_dirs);

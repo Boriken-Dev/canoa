@@ -134,6 +134,8 @@ pub struct Config {
     pub env: IndexMap<String, HostEnv>,
     /// `[host.service_providers]`: for a host service name that two extensions declare, the id of the provider the person chose.
     pub service_providers: IndexMap<String, String>,
+    /// `[host.secrets.ID]`, in the file's order: what the person says of the secrets of the host's store.
+    pub secrets_shared: IndexMap<String, SecretConfig>,
     /// The account makers the libraries this config names offer, found when first asked for.
     pub(crate) makers: crate::makers::Cell,
     /// Opened provider registries for this config, cached on first read.
@@ -206,6 +208,7 @@ impl Default for Config {
             ext: IndexMap::new(),
             env: IndexMap::new(),
             service_providers: IndexMap::new(),
+            secrets_shared: IndexMap::new(),
             makers: Default::default(),
             providers: Default::default(),
         }
@@ -1207,13 +1210,36 @@ impl RouteConfig {
     /// Whether a call made for `scope` (`host`, `account:NAME` or `session:ID`) may ask for this route as an egress.
     #[must_use]
     pub fn shared_with(&self, scope: &str) -> bool {
-        self.share_with.iter().any(|each| {
-            each == "*"
-                || each == scope
-                || each
-                    .strip_suffix('*')
-                    .is_some_and(|kind| kind.ends_with(':') && scope.starts_with(kind))
-        })
+        scope_listed(&self.share_with, scope)
+    }
+}
+
+/// Whether `scope` (`host`, `account:NAME` or `session:ID`) is named by one of `listed` (`share_with` lines): by itself, or by `*`,
+/// `account:*` or `session:*`.
+fn scope_listed(listed: &[String], scope: &str) -> bool {
+    listed.iter().any(|each| {
+        each == "*"
+            || each == scope
+            || each
+                .strip_suffix('*')
+                .is_some_and(|kind| kind.ends_with(':') && scope.starts_with(kind))
+    })
+}
+
+/// One `[host.secrets.ID]`: what the person says of a secret of the host's store, the one `{secret:ID}` and a `password_secret` name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SecretConfig {
+    /// `share_with`: the scopes besides the ones that own the secret (an account whose settings name it) whose providers may ask the
+    /// host for its value: `host`, `account:NAME`, `session:ID`, `account:*`, `session:*` or `*`. None by default.
+    pub share_with: Vec<String>,
+}
+
+impl SecretConfig {
+    /// Whether a call made for `scope` (`host`, `account:NAME` or `session:ID`) may read this secret.
+    #[must_use]
+    pub fn shared_with(&self, scope: &str) -> bool {
+        scope_listed(&self.share_with, scope)
     }
 }
 

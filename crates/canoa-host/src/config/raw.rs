@@ -11,7 +11,7 @@ use super::entries_parse::TransportSpec;
 use super::{
     AssistChoice, AssistConfig, AssistPool, ConfigError, DEFAULT_CHOICE, DIRECT_ROUTE,
     DelegateConfig, HarnessTable, KbConfig, KbEmbedder, KbRanker, KbSearch, NetworkRoutes,
-    OpenerConfig, Repeat, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable,
+    OpenerConfig, Repeat, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable, SecretConfig,
 };
 
 #[derive(Deserialize)]
@@ -309,6 +309,51 @@ pub(super) struct RawHost {
     /// `[host.service_providers]`: which provider answers a host service name two extensions declare.
     #[serde(default)]
     pub(super) service_providers: IndexMap<String, String>,
+    /// `[host.secrets.ID]`: what the person says of a secret of the host's store.
+    #[serde(default)]
+    pub(super) secrets: IndexMap<String, RawSecret>,
+}
+
+/// `[host.secrets.ID]`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawSecret {
+    #[serde(default)]
+    pub(super) share_with: Vec<String>,
+}
+
+/// `[host.secrets]`. Errors name a key, never a value.
+pub(super) fn secrets_shared_of(
+    raw: IndexMap<String, RawSecret>,
+) -> Result<IndexMap<String, SecretConfig>, ConfigError> {
+    let mut out = IndexMap::new();
+    for (id, secret) in raw {
+        if let Some(why) = canoa::config_store::id_problem(&id) {
+            return Err(ConfigError::Invalid {
+                entry: None,
+                what: format!("[host.secrets.{id}]: {why}"),
+            });
+        }
+        if let Some(bad) = secret
+            .share_with
+            .iter()
+            .find(|scope| !RouteConfig::scope_ok(scope))
+        {
+            return Err(ConfigError::Invalid {
+                entry: None,
+                what: format!(
+                    "secret {id}: share_with names {bad}, which is none of host, account:NAME, account:*, session:ID, session:* or *"
+                ),
+            });
+        }
+        out.insert(
+            id,
+            SecretConfig {
+                share_with: secret.share_with,
+            },
+        );
+    }
+    Ok(out)
 }
 
 /// `[host.env.NAME]`: one of `value`, `from_env`, `from_file` and `remove = true`, or `prepend` and `append` (each a list of paths).

@@ -28,8 +28,8 @@ use canoa::reach::{
     self as kind, ConfigHeld, HostReach, HttpReply, HttpRequest, Listing, PlaceInfo, ReachExchange,
     ReachScope, ServiceOffer, WriteModel,
 };
-use coqui_acp_api::guatiao::Bytes;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
+use coqui_acp_api::guatiao::{Bytes, Secret};
 use coqui_acp_env::Env;
 
 use crate::config::ReachConfig;
@@ -41,6 +41,7 @@ mod fileops;
 mod http;
 mod lend;
 mod scope;
+mod secret;
 mod track;
 
 #[cfg(test)]
@@ -54,6 +55,9 @@ mod lent_tests;
 
 pub(crate) use lend::{account, host, install, session};
 pub(crate) use scope::Resolver;
+pub(crate) use secret::install as install_secret_access;
+#[cfg(test)]
+pub(crate) use secret::{Access as SecretAccess, naming as naming_secret_access};
 use track::Shared;
 
 /// What a call may reach, for one scope.
@@ -477,6 +481,10 @@ impl HostReach for Reach {
 
     fn egress(&self, id: &str) -> Result<Object<dyn canoa::egress::Egress>, ProviderError> {
         self.egress_for(id)
+    }
+
+    fn secret(&self, id: &str) -> Result<Secret<String>, ProviderError> {
+        self.secret_for(id)
     }
 
     fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError> {

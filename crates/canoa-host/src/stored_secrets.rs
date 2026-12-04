@@ -143,27 +143,35 @@ fn current() -> Option<Arc<Installed>> {
 
 /// The secret `id`, when this process has a store and it holds one. A store that cannot be read is no secret, with the id in the log.
 pub(crate) fn get(id: &str) -> Option<Zeroizing<String>> {
-    let held = current()?;
+    match read(id) {
+        Ok(value) => value,
+        Err(why) => {
+            tracing::warn!(secret = id, "the secret cannot be read: {why}");
+            None
+        }
+    }
+}
+
+/// The secret `id`: `None` when the store holds none (or this process has no store), and the store's words, which hold no value, when
+/// it cannot be read (it is locked, or it did not answer). A failure is not remembered.
+pub(crate) fn read(id: &str) -> Result<Option<Zeroizing<String>>, String> {
+    let Some(held) = current() else {
+        return Ok(None);
+    };
     {
         let seen = held.seen.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((at, value)) = seen.get(id)
             && at.elapsed() < KEEP
         {
-            return value.clone();
+            return Ok(value.clone());
         }
     }
-    let value = match held.book.read(id) {
-        Ok(value) => value,
-        Err(why) => {
-            tracing::warn!(secret = id, "the secret cannot be read: {why}");
-            return None;
-        }
-    };
+    let value = held.book.read(id)?;
     held.seen
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(id.to_owned(), (Instant::now(), value.clone()));
-    value
+    Ok(value)
 }
 
 /// Makes the secret `id` at random (32 bytes, as hexadecimal) when `book` holds none.

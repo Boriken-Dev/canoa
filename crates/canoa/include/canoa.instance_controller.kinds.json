@@ -119,7 +119,7 @@
     },
     {
       "name": "host_reach",
-      "floor_hash": 3238954961,
+      "floor_hash": 1862970698,
       "object": true,
       "doc": "What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends\nwith the call, and a process or terminal still running then is killed with its tree.\n\nA `place` is `\"\"` for the scope's default (see [`ReachScope::place`]), [`HERE`], or the name of an environment. One that is not\nconfigured is `not_found: this host has no environment NAME`; one that is down or waiting for approval is `unavailable` with its\ndetail, never a prompt; a part it does not declare is `unsupported`. A path is absolute, in the syntax of the place. The host\nadds no limit on what the person's account reaches there.",
       "slots": [
@@ -514,6 +514,21 @@
             "kind": "egress"
           },
           "doc": "The egress `id`, to send requests by that route alone ([`crate::egress`]); `\"\"` is the one the call's scope uses. The host\ndecides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`."
+        },
+        {
+          "name": "secret",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The value of the secret `id` of the host's store (the id `{secret:ID}` and a `password_secret` name), for as long as the\ncaller holds it: it is wiped when dropped and shown as `[redacted]`, so it belongs in a header or a program's input, never in\na log, a reply the person did not ask for or a document.\n\nThe host decides which ones the scope may read: those its own account's settings name, and those the person shared with\nit (`[host.secrets.ID] share_with`). One it may not read answers as one the store does not hold, `not_found: no secret ID`.\nA store that is locked answers `locked: ...` and the host asks no one; one that cannot be read answers `unavailable: ...`."
         },
         {
           "name": "services",

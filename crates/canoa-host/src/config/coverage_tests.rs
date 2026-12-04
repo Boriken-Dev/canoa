@@ -64,6 +64,7 @@ fn tables() -> Vec<(&'static str, Vec<String>)> {
         ("host.history.stores.NAME", keys_of("RawHistoryStore")),
         ("network", keys_of("RawNetwork")),
         ("network.routes.NAME", keys_of("RawRoute")),
+        ("host.secrets.NAME", keys_of("RawSecret")),
         ("host.telemetry", keys_of("RawTelemetry")),
         (
             "host.telemetry.exporters.NAME",

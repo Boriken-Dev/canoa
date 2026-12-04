@@ -1314,3 +1314,225 @@ fn what_decides_a_route_is_allowed_is_its_own_or_the_persons_grant() {
     assert!(allowed(Some("corp"), "other", || true));
     assert!(!allowed(None, "corp", || false));
 }
+
+// ---- secrets ----
+
+/// A value no real secret looks like, so a leak is found by its text.
+const SECRET_VALUE: &str = "kx4-not-a-real-secret-77ab";
+
+/// A configuration with the accounts `work` (whose settings name two secrets) and `other` (one), and the person's shares.
+fn secret_config(shares: &str) -> Config {
+    Config::from_str_in(
+        &format!(
+            "[host.accounts.work]
+kind = \"anthropic-api-key\"
+id = \"id-work\"
+[host.accounts.work.settings]
+key = \"{{secret:work-key}}\"
+gateway = {{ token_secret = \"work-token\" }}
+[host.accounts.other]
+kind = \"anthropic-api-key\"
+id = \"id-other\"
+[host.accounts.other.settings]
+key = \"{{secret:other-key}}\"
+{shares}"
+        ),
+        Path::new("."),
+    )
+    .expect("a configuration")
+}
+
+/// A store of secrets whose reads a test can make fail, in the words a vault uses.
+struct Shelf {
+    held: Mutex<std::collections::BTreeMap<String, String>>,
+    failing: Mutex<Option<String>>,
+}
+
+impl crate::stored_secrets::Book for Shelf {
+    fn read(&self, id: &str) -> Result<Option<zeroize::Zeroizing<String>>, String> {
+        if let Some(why) = self.failing.lock().expect("a lock").clone() {
+            return Err(why);
+        }
+        Ok(self
+            .held
+            .lock()
+            .expect("a lock")
+            .get(id)
+            .cloned()
+            .map(zeroize::Zeroizing::new))
+    }
+
+    fn write(&self, id: &str, value: &str) -> Result<(), String> {
+        self.held
+            .lock()
+            .expect("a lock")
+            .insert(id.to_owned(), value.to_owned());
+        Ok(())
+    }
+}
+
+fn shelf(ids: &[&str]) -> Arc<Shelf> {
+    Arc::new(Shelf {
+        held: Mutex::new(
+            ids.iter()
+                .map(|id| ((*id).to_owned(), format!("{SECRET_VALUE}-{id}")))
+                .collect(),
+        ),
+        failing: Mutex::new(None),
+    })
+}
+
+fn value_of(reach: &Reach, id: &str) -> String {
+    reach.secret(id).expect("given").expose().clone()
+}
+
+#[test]
+fn an_account_reads_the_secrets_its_own_settings_name_and_no_other_account_does() {
+    let dir = Scratch::new("secret-own");
+    let _access = super::naming_secret_access(super::SecretAccess::of(&secret_config("")));
+    let _book =
+        crate::stored_secrets::naming(shelf(&["work-key", "work-token", "other-key", "unnamed"]));
+    let work = Reach::account(environments(&dir), ReachConfig::default(), "id-work");
+    assert_eq!(
+        value_of(&work, "work-key"),
+        format!("{SECRET_VALUE}-work-key")
+    );
+    assert_eq!(
+        value_of(&work, "work-token"),
+        format!("{SECRET_VALUE}-work-token"),
+        "a text under a member that ends in _secret names one"
+    );
+    // Another account's secret, one nobody names and one the store does not hold answer alike.
+    let said: Vec<String> = ["other-key", "unnamed", "ghost"]
+        .iter()
+        .map(|id| {
+            let error = refused(work.secret(id));
+            assert_eq!(word_of(&error), file_word::NOT_FOUND, "{id}");
+            error.message().replace(id, "ID")
+        })
+        .collect();
+    assert!(said.iter().all(|each| each == &said[0]), "{said:?}");
+    assert!(said[0].contains("no secret ID"), "{said:?}");
+    assert_eq!(word_of(&refused(work.secret(""))), file_word::NOT_FOUND);
+    let other = Reach::account(environments(&dir), ReachConfig::default(), "id-other");
+    assert_eq!(
+        value_of(&other, "other-key"),
+        format!("{SECRET_VALUE}-other-key")
+    );
+    assert_eq!(
+        refused(other.secret("work-key")).message(),
+        "not_found: no secret work-key"
+    );
+}
+
+#[test]
+fn the_host_and_a_session_own_no_secret_and_read_only_what_the_person_shared_with_them() {
+    let dir = Scratch::new("secret-shared");
+    let shares = "[host.secrets.unnamed]
+share_with = [\"host\", \"account:other\", \"session:s1\"]
+[host.secrets.everyone]
+share_with = [\"session:*\"]
+";
+    let _access = super::naming_secret_access(super::SecretAccess::of(&secret_config(shares)));
+    let _book = crate::stored_secrets::naming(shelf(&["unnamed", "everyone", "work-key"]));
+    let host = Reach::host(environments(&dir), ReachConfig::default());
+    assert_eq!(
+        value_of(&host, "unnamed"),
+        format!("{SECRET_VALUE}-unnamed")
+    );
+    assert_eq!(
+        word_of(&refused(host.secret("everyone"))),
+        file_word::NOT_FOUND
+    );
+    assert_eq!(
+        word_of(&refused(host.secret("work-key"))),
+        file_word::NOT_FOUND,
+        "the host owns no account's secret"
+    );
+    let session =
+        |id: &str| Reach::session(environments(&dir), ReachConfig::default(), id, None, None);
+    assert_eq!(
+        value_of(&session("s1"), "unnamed"),
+        format!("{SECRET_VALUE}-unnamed")
+    );
+    assert_eq!(
+        word_of(&refused(session("s2").secret("unnamed"))),
+        file_word::NOT_FOUND
+    );
+    assert_eq!(
+        value_of(&session("s2"), "everyone"),
+        format!("{SECRET_VALUE}-everyone")
+    );
+    // An account is named by its id or by its name in canoa.cfg.
+    let other = Reach::account(environments(&dir), ReachConfig::default(), "id-other");
+    assert_eq!(
+        value_of(&other, "unnamed"),
+        format!("{SECRET_VALUE}-unnamed")
+    );
+    let work = Reach::account(environments(&dir), ReachConfig::default(), "id-work");
+    assert_eq!(
+        word_of(&refused(work.secret("unnamed"))),
+        file_word::NOT_FOUND
+    );
+}
+
+#[test]
+fn a_locked_store_answers_locked_to_a_scope_that_may_read_and_not_found_to_one_that_may_not() {
+    let dir = Scratch::new("secret-locked");
+    let _access = super::naming_secret_access(super::SecretAccess::of(&secret_config("")));
+    let book = shelf(&["work-key", "other-key"]);
+    let _book = crate::stored_secrets::naming(book.clone());
+    let work = Reach::account(environments(&dir), ReachConfig::default(), "id-work");
+    *book.failing.lock().expect("a lock") = Some("the store is locked".to_owned());
+    let locked = refused(work.secret("work-key"));
+    assert_eq!(word_of(&locked), "locked", "{}", locked.message());
+    // The store is not asked for what the scope may not read: it learns nothing of the lock.
+    let hidden = refused(work.secret("other-key"));
+    assert_eq!(word_of(&hidden), file_word::NOT_FOUND);
+    *book.failing.lock().expect("a lock") = Some("the keyring did not answer".to_owned());
+    assert_eq!(word_of(&refused(work.secret("work-key"))), "unavailable");
+    *book.failing.lock().expect("a lock") = None;
+    assert_eq!(
+        value_of(&work, "work-key"),
+        format!("{SECRET_VALUE}-work-key")
+    );
+}
+
+#[test]
+fn a_secret_is_never_in_what_a_reach_shows_a_failure_says_or_a_debug_prints() {
+    let dir = Scratch::new("secret-redacted");
+    let _access = super::naming_secret_access(super::SecretAccess::of(&secret_config("")));
+    let book = shelf(&["work-key", "work-token"]);
+    let _book = crate::stored_secrets::naming(book.clone());
+    let work = Reach::account(environments(&dir), ReachConfig::default(), "id-work");
+    let held = work.secret("work-key").expect("given");
+    assert_eq!(format!("{held:?}"), "[redacted]");
+    assert!(!format!("{work:?}").contains(SECRET_VALUE));
+    *book.failing.lock().expect("a lock") = Some("the store is locked".to_owned());
+    // A failure names the id and the store's words, never a value that was cached.
+    let failed = refused(work.secret("work-token"));
+    assert!(
+        !failed.message().contains(SECRET_VALUE),
+        "{}",
+        failed.message()
+    );
+    // What a call was lent ends with it.
+    drop(work);
+}
+
+#[test]
+fn what_an_accounts_settings_name_is_every_template_and_every_member_that_ends_in_secret() {
+    let mut found = std::collections::BTreeSet::new();
+    super::secret::named_in_for_test(
+        &serde_json::json!({
+            "url": "https://x/{secret:a}/{secret:b}?k={secret:c",
+            "list": ["{secret:d}", {"password_secret": "e"}],
+            "plain": "no", "empty_secret": "", "count": 3,
+        }),
+        &mut found,
+    );
+    assert_eq!(
+        found.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["a", "b", "d", "e"]
+    );
+}

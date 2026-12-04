@@ -1174,7 +1174,7 @@ fn an_agent_entry_may_carry_a_title() {
 }
 
 #[test]
-fn a_harness_entry_sets_its_cache_lifetime_and_a_bad_one_is_refused_naming_the_key() {
+fn a_harness_entry_sets_its_cache_lifetime_and_a_bad_one_is_refused_naming_its_table() {
     use coqui_acp_api::CacheLifetime;
     let config = parse(
         r#"
@@ -1220,7 +1220,7 @@ cache_lifetime = "short"
 }
 
 #[test]
-fn a_harness_entry_names_its_own_shell_and_a_bad_one_is_refused_naming_the_key() {
+fn a_harness_entry_names_its_own_shell_and_a_bad_one_is_refused_naming_its_table() {
     let config = parse(
         r#"
 [host]
@@ -3212,4 +3212,33 @@ fn ext_tables_host_env_and_the_services_the_person_chose_are_read_and_the_wrong_
     ] {
         assert!(parse(bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_secret_is_shared_with_the_scopes_its_table_names_and_with_none_by_default() {
+    let none = parse("[host.accounts.work]\nkind = \"k\"\nid = \"id-1\"\n").expect("parses");
+    assert!(none.secrets_shared.is_empty());
+    let config = parse(
+        "[host.secrets.work-key]\nshare_with = [\"account:work\", \"session:*\"]\n[host.secrets.other]\n",
+    )
+    .expect("parses");
+    let shared = &config.secrets_shared["work-key"];
+    assert!(shared.shared_with("account:work"));
+    assert!(shared.shared_with("session:s1"));
+    assert!(!shared.shared_with("host"));
+    assert!(!shared.shared_with("account:other"));
+    assert!(!config.secrets_shared["other"].shared_with("host"));
+    let wild = parse("[host.secrets.k]\nshare_with = [\"*\"]\n").expect("parses");
+    assert!(wild.secrets_shared["k"].shared_with("host"));
+}
+
+#[test]
+fn a_secret_shared_with_a_scope_of_no_form_or_under_an_unknown_key_is_refused_naming_its_table() {
+    let bad = parse("[host.secrets.k]\nshare_with = [\"everyone\"]\n").expect_err("refused");
+    assert!(bad.to_string().contains("everyone"), "{bad}");
+    let unknown = parse("[host.secrets.k]\nshare = [\"host\"]\n").expect_err("refused");
+    assert!(unknown.to_string().contains("host.secrets.k"), "{unknown}");
+    let named =
+        parse("[host.secrets.\"has space\"]\nshare_with = [\"host\"]\n").expect_err("refused");
+    assert!(named.to_string().contains("has space"), "{named}");
 }

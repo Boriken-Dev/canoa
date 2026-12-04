@@ -596,6 +596,8 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
         "network.routes.NAME",
         &["provider", "settings", "share_with"],
     ),
+    ("host", &["secrets"]),
+    ("host.secrets.NAME", &["share_with"]),
     ("host.pools.NAME", &["standard", "accounts", "strategy"]),
     (
         "host.roles.NAME",

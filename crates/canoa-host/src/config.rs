@@ -71,7 +71,8 @@ pub use types::{
     Loadout, LocalProfiles, MAX_NAME, MAX_TITLE, McpChoice, McpListConfig, NativeConfig,
     NetworkRoutes, NotificationsConfig, NotifierConfig, OpenerConfig, Preset, ReachConfig,
     RemoteAgent, Repeat, ResolvedLoadout, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable,
-    StoreConfig, UnknownLoadout, UnknownPreset, UsageConfig, WarmConfig, WorktreeConfig,
+    SecretConfig, StoreConfig, UnknownLoadout, UnknownPreset, UsageConfig, WarmConfig,
+    WorktreeConfig,
 };
 pub use types::{
     DEFAULT_EXEC_SECONDS, DEFAULT_HOOK_HANDLERS, DEFAULT_HOOK_READ_MS, DEFAULT_HOOK_SECONDS,
@@ -251,17 +252,19 @@ impl Config {
         approvers_notifiers_exist(raw.permissions.as_ref(), &notifications)?;
         let schedules = schedules_of(&raw.schedules)?;
         let ext = ext_of(core::mem::take(&mut raw.ext))?;
-        let (env, service_providers) = match raw.host.as_mut() {
+        let (env, service_providers, secrets_shared) = match raw.host.as_mut() {
             Some(host) => (
                 host_env_of(core::mem::take(&mut host.env), base)?,
                 service_providers_of(core::mem::take(&mut host.service_providers))?,
+                raw::secrets_shared_of(core::mem::take(&mut host.secrets))?,
             ),
-            None => (IndexMap::new(), IndexMap::new()),
+            None => (IndexMap::new(), IndexMap::new(), IndexMap::new()),
         };
         let mut config = Self::from_raw_tables(raw, base)?;
         config.ext = ext;
         config.env = env;
         config.service_providers = service_providers;
+        config.secrets_shared = secrets_shared;
         config.assist = assist;
         config.notifications = notifications;
         config.schedules = schedules;
@@ -396,6 +399,7 @@ impl Config {
             ext: IndexMap::new(),
             env: IndexMap::new(),
             service_providers: IndexMap::new(),
+            secrets_shared: IndexMap::new(),
             makers: crate::makers::Cell::default(),
             providers: crate::control::providers::Cell::default(),
         })

@@ -106,8 +106,8 @@ pub use config::{
     DEFAULT_PRESET, DelegateConfig, ENTRIES, Entry, EntryKind, Extension, ExtensionCheck,
     HarnessOptions, INSTALLED_DIR_VARIABLE, KbConfig, Layers, Listen, Loadout, NativeConfig,
     NetworkRoutes, OpenerConfig, Origin, PoolConfig, Preset, ResolvedLoadout, RouteConfig,
-    Settings, StoreConfig, TransportListen, UnknownLoadout, UnknownPreset, WebConfig, WebMode,
-    cache_lifetime_label, cache_lifetime_name, cache_lifetime_named, merge_into,
+    SecretConfig, Settings, StoreConfig, TransportListen, UnknownLoadout, UnknownPreset, WebConfig,
+    WebMode, cache_lifetime_label, cache_lifetime_name, cache_lifetime_named, merge_into,
 };
 pub use config::{TelemetryConfig, TelemetryExporterConfig};
 pub use serve::MAX_MESSAGE_META;

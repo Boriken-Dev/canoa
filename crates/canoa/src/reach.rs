@@ -63,6 +63,14 @@ pub mod word {
     pub const ALL: [&str; 6] = [TIMEOUT, CONNECT, TLS, PROXY, ROUTE, TOO_LARGE];
 }
 
+/// The words a failure of [`HostReach::secret`] starts with besides the environment's `not_found`.
+pub mod secret_word {
+    /// The store that holds the secret is locked, and the host opens it only with what it already holds, never by asking.
+    pub const LOCKED: &str = "locked";
+    /// The store that holds the secret did not answer; the words after it are the store's own and hold no value.
+    pub const UNAVAILABLE: &str = "unavailable";
+}
+
 /// A failure that starts with `word` (one of [`word`]'s, or the environment's) and says `message`.
 #[must_use]
 pub fn failure(word: &str, message: &str) -> ProviderError {
@@ -530,6 +538,15 @@ pub trait HostReach: Send + Sync {
     /// decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
     fn egress(&self, id: &str) -> Result<Object<dyn Egress>, ProviderError>;
 
+    /// The value of the secret `id` of the host's store (the id `{secret:ID}` and a `password_secret` name), for as long as the
+    /// caller holds it: it is wiped when dropped and shown as `[redacted]`, so it belongs in a header or a program's input, never in
+    /// a log, a reply the person did not ask for or a document.
+    ///
+    /// The host decides which ones the scope may read: those its own account's settings name, and those the person shared with
+    /// it (`[host.secrets.ID] share_with`). One it may not read answers as one the store does not hold, `not_found: no secret ID`.
+    /// A store that is locked answers `locked: ...` and the host asks no one; one that cannot be read answers `unavailable: ...`.
+    fn secret(&self, id: &str) -> Result<Secret<String>, ProviderError>;
+
     /// The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
     /// one the host uses).
     fn services(&self) -> Result<Vec<ServiceOffer>, ProviderError>;
@@ -728,6 +745,13 @@ impl HostReach for NoReach {
         Err(crate::environment::files::failure(
             crate::environment::files::word::NOT_FOUND,
             &alloc::format!("no egress {id}"),
+        ))
+    }
+
+    fn secret(&self, id: &str) -> Result<Secret<String>, ProviderError> {
+        Err(crate::environment::files::failure(
+            crate::environment::files::word::NOT_FOUND,
+            &alloc::format!("no secret {id}"),
         ))
     }
 
