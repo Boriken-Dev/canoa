@@ -523,3 +523,31 @@ fn sessions_whose_profiles_name_the_same_route_share_a_proxy_and_a_per_session_r
     ends(&third);
     assert!(listens(&address(&d)));
 }
+
+#[test]
+fn the_sole_certificate_switch_reaches_the_settings_of_every_route_it_opens() {
+    let dir = Dir::new("sole");
+    let routes = "[network.routes.a]\nprovider = \"manual\"\nsettings = { all_proxy = \"http://127.0.0.1:9\" }\n";
+    let sent = |text: &str, route: &str| {
+        let state = state(&dir, text);
+        let held = held(&state, route, "host").expect("opens");
+        held.settings.send_sole_certificate
+    };
+    for route in ["system", "direct", "a"] {
+        assert!(!sent(routes, route), "{route} by default");
+        assert!(
+            !sent(
+                &format!("[network]\nsend_sole_certificate = false\n{routes}"),
+                route
+            ),
+            "{route} off"
+        );
+        assert!(
+            sent(
+                &format!("[network]\nsend_sole_certificate = true\n{routes}"),
+                route
+            ),
+            "{route} on"
+        );
+    }
+}

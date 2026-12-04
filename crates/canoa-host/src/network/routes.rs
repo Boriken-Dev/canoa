@@ -96,6 +96,8 @@ struct State {
     base_dir: Option<String>,
     open_seconds: u64,
     max_leases: Option<usize>,
+    /// `[network] send_sole_certificate`, applied to every route's settings.
+    send_sole_certificate: bool,
     /// The route of each account that names one, by the account's id.
     accounts: BTreeMap<String, String>,
     /// The same, by the account's name.
@@ -254,9 +256,10 @@ fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailur
     let reach = lease
         .reach()
         .map_err(|error| failure(name, FailureKind::Unreachable, error.to_string()))?;
-    let settings = reach
+    let mut settings = reach
         .settings()
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
+    settings.send_sole_certificate = state.send_sole_certificate;
     let network = Network::new(&settings)
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
     let status = lease.status().unwrap_or_else(|_| LeaseStatus::new("open"));
@@ -370,6 +373,7 @@ impl State {
             pinned: Mutex::new(Vec::new()),
             open_seconds: network.open_seconds.unwrap_or(OPEN_SECONDS),
             max_leases: network.max_leases,
+            send_sole_certificate: network.send_sole_certificate.unwrap_or(false),
             accounts: config
                 .accounts
                 .values()

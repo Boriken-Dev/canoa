@@ -107,6 +107,9 @@ pub struct NetworkSettings {
     pub negotiate: Option<bool>,
     /// Which client certificate is sent.
     pub client_certificate: ClientCertificate,
+    /// Whether, with `client_certificate` `system`, the keystores' only fitting certificate is sent to a server that asks for
+    /// one although no rule, policy or chooser picked it (default false).
+    pub send_sole_certificate: bool,
     /// Trust exactly the certificates of this PEM file, replacing the system's trust.
     pub ca_file: Option<PathBuf>,
     /// The git TLS library.
@@ -323,6 +326,10 @@ impl Network {
             tls = tls.trust(Trust::Roots(read_roots(path)?));
         }
         let mut file_identity = None;
+        tls = tls.send_sole_candidate(
+            settings.send_sole_certificate
+                && matches!(settings.client_certificate, ClientCertificate::System),
+        );
         tls = tls.client_certificates(match &settings.client_certificate {
             ClientCertificate::System => ClientCertificates::System,
             ClientCertificate::None => ClientCertificates::None,
@@ -771,4 +778,29 @@ fn read_identity(path: &Path) -> Result<Identity, NetworkError> {
             path.display()
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sole_sent(settings: &NetworkSettings) -> bool {
+        let network = Network::new(settings).expect("a network");
+        network
+            .tls
+            .non_defaults()
+            .iter()
+            .any(|each| each.value.contains("sole candidate"))
+    }
+
+    #[test]
+    fn the_keystores_only_fitting_certificate_is_sent_unasked_only_when_the_setting_says_so() {
+        let mut settings = NetworkSettings::default();
+        assert!(!sole_sent(&settings));
+        settings.send_sole_certificate = true;
+        assert!(sole_sent(&settings));
+        // A certificate that is not the keystores' choice is not what the switch is about.
+        settings.client_certificate = ClientCertificate::None;
+        assert!(!sole_sent(&settings));
+    }
 }

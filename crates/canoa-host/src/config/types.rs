@@ -1180,6 +1180,9 @@ pub struct NetworkRoutes {
     pub prefer_webtransport: Option<bool>,
     /// `connect_timeout`: the application's own setting, which the host leaves be.
     pub connect_timeout: Option<u64>,
+    /// `send_sole_certificate`: whether every route whose `client_certificate` is `system` sends the keystores' only fitting
+    /// certificate to a server that asks for one although no rule, policy or chooser picked it (default false).
+    pub send_sole_certificate: Option<bool>,
 }
 
 /// One `[network.routes.NAME]`: which provider of the `network_route` kind makes the route, and its settings.

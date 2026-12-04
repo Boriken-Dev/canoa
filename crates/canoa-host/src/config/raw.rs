@@ -439,6 +439,7 @@ pub(super) struct RawNetwork {
     pub(super) max_leases: Option<usize>,
     pub(super) prefer_webtransport: Option<bool>,
     pub(super) connect_timeout: Option<u64>,
+    pub(super) send_sole_certificate: Option<bool>,
 }
 
 /// `[network.routes.NAME]`.
@@ -523,6 +524,7 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
         base_dir: None,
         prefer_webtransport: raw.prefer_webtransport,
         connect_timeout: raw.connect_timeout,
+        send_sole_certificate: raw.send_sole_certificate,
     })
 }
 

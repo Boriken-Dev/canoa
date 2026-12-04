@@ -2753,7 +2753,7 @@ fn with_no_network_table_the_host_leaves_by_the_system_route() {
 fn the_network_table_names_the_default_route_and_the_routes() {
     let config = parse(
         "[network]\nroute = \"corp\"\nendpoints = [\"https://tools.example/\"]\nidle_seconds = 90\nopen_seconds = 5\nmax_leases = 4\n\
-         prefer_webtransport = false\nconnect_timeout = 3\n\
+         prefer_webtransport = false\nconnect_timeout = 3\nsend_sole_certificate = true\n\
          [network.routes.corp]\nprovider = \"manual\"\n\
          settings = { https_proxy = \"proxy.corp:8080\", no_proxy = [\"*.lan\"], user = \"alice\", password_env = \"PROXY_PW\" }\n\
          [host.accounts.work]\nkind = \"k\"\nid = \"id-1\"\nroute = \"corp\"\n",
@@ -2767,6 +2767,7 @@ fn the_network_table_names_the_default_route_and_the_routes() {
     assert_eq!(network.max_leases, Some(4));
     assert_eq!(network.prefer_webtransport, Some(false));
     assert_eq!(network.connect_timeout, Some(3));
+    assert_eq!(network.send_sole_certificate, Some(true));
     let corp = &network.routes["corp"];
     assert_eq!(corp.provider, "manual");
     assert_eq!(corp.settings["https_proxy"], "proxy.corp:8080");

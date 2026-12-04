@@ -590,6 +590,7 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
             "max_leases",
             "prefer_webtransport",
             "connect_timeout",
+            "send_sole_certificate",
         ],
     ),
     (
