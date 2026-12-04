@@ -94,3 +94,22 @@ fn a_harness_with_nothing_configured_is_not_signed_in_and_the_environment_is_the
         Ok("memory")
     );
 }
+
+#[test]
+fn the_proxy_variables_name_a_refusing_proxy_on_loopback_and_loopback_is_exempt() {
+    crate::test_isolation::ensure();
+    for name in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"] {
+        let value = std::env::var(name).unwrap_or_default();
+        assert!(
+            value.starts_with("http://127.0.0.1:"),
+            "{name} is {value:?}, not the refusing proxy"
+        );
+    }
+    let exempt = std::env::var("NO_PROXY").unwrap_or_default();
+    for host in ["localhost", "127.0.0.1", "::1"] {
+        assert!(
+            exempt.split(',').any(|entry| entry == host),
+            "{host} is not exempt: {exempt}"
+        );
+    }
+}
