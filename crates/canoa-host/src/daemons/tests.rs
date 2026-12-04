@@ -487,7 +487,8 @@ fn a_canary_secret_is_found_nowhere_but_in_the_store_and_the_program() {
 
 #[test]
 fn killing_the_daemon_restarts_it_by_backoff_and_takes_the_variable_out_meanwhile() {
-    let rig = Rig::new("kill", json!({"backoff_ms": [1500]}), &[]);
+    // The pause outlasts starting a program under load, so the checks made while it is down see it down.
+    let rig = Rig::new("kill", json!({"backoff_ms": [8000]}), &[]);
     let first = rig.ready_port();
     assert!(
         rig.program_sees("HTTPS_PROXY")
@@ -528,7 +529,7 @@ fn killing_the_daemon_restarts_it_by_backoff_and_takes_the_variable_out_meanwhil
     );
     let log = rig.log.text();
     assert!(
-        log.contains("WARN") && log.contains("starting it again in 1500 ms"),
+        log.contains("WARN") && log.contains("starting it again in 8000 ms"),
         "each restart is warned of: {log}"
     );
 }
