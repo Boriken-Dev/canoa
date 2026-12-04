@@ -66,6 +66,8 @@ void main() {
       layout.select(ShellLayout.conversations);
       await tester.pump();
       expect(_shown(tester), claudeLook);
+      // A page's code loads on a timer the first frame that shows it starts: run it out.
+      await tester.pump(const Duration(milliseconds: 1));
     });
 
     testWidgets('with the setting off the chosen family stays whatever agent is shown', (tester) async {
