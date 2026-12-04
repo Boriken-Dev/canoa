@@ -136,7 +136,9 @@ import 'shell/panel_tabs.dart';
 import 'settings/shell_settings.dart';
 import 'settings/history_settings.dart';
 import 'settings/telemetry_settings.dart';
-import 'settings/settings_page.dart';
+import 'settings/settings_page.dart' deferred as settings_page;
+import 'shell/deferred_page.dart';
+import 'shell/page_handles.dart';
 import 'rail/session_groups.dart';
 import 'desktop/hosting_panel.dart' show HostingPanel;
 import 'desktop/kb_offers.dart' show KbHost;
@@ -161,7 +163,7 @@ import 'client/start_picker.dart';
 import 'loadout/loadouts_index.dart';
 import 'loadout/loadouts_section.dart';
 import 'store/store_index_view.dart';
-import 'store/store_section.dart';
+import 'store/store_section.dart' deferred as store_section;
 import 'store/store_selection.dart';
 import 'store/programs.dart';
 import 'store/store_extension.dart' show ExtensionStoreType;
@@ -562,7 +564,7 @@ class _CanoaAppState extends State<CanoaApp> {
       if (await store.save(changed) && widget.served != null) _offerRestart();
     } on HostConfigChanged catch (error) {
       if (mounted) setState(() => config = error.config);
-      _settingsKey.currentState?.controller.adopt(error.config);
+      _adoptSettings(error.config);
       _messenger.currentState?.showSnackBar(SnackBar(content: Text(error.message)));
     } on ControlFailed catch (error) {
       _messenger.currentState?.showSnackBar(SnackBar(content: Text('The host did not save that: ${error.message}')));
@@ -663,17 +665,22 @@ class _CanoaAppState extends State<CanoaApp> {
       final changed = widget.served != null ? await widget.served!.loadConfig() : await _readConfig();
       if (changed == null || !mounted) return;
       setState(() => config = changed);
-      _settingsKey.currentState?.controller.adopt(changed);
+      _adoptSettings(changed);
     } on Object {
       // The change is written; what the app holds of it catches up the next time canoa.cfg is read.
     }
   }
 
-  final _settingsKey = GlobalKey<SettingsPageState>();
+  final _settingsKey = GlobalKey<State>();
+
+  /// Hands a configuration saved elsewhere to Settings when it is open (its code loads when it is first shown).
+  void _adoptSettings(CanoaConfig changed) {
+    if (_settingsKey.currentState case final SettingsHandle page) page.adopt(changed);
+  }
 
   /// The speech services this build has, held for the app's life so a test of the microphone survives a rebuild.
   final _speech = platformSpeechBackends();
-  final _loadoutKey = GlobalKey<StoreSectionState>();
+  final _loadoutKey = GlobalKey<State>();
 
   /// The loadout chosen in the Loadouts index and the one being edited, which a visit to the Store leaves as they were.
   late final _loadoutsSelection = LoadoutsSelection(layout: _layout);
@@ -691,7 +698,7 @@ class _CanoaAppState extends State<CanoaApp> {
         write: (all) async {
           final changed = config.copyWith(viewers: all);
           setState(() => config = changed);
-          _settingsKey.currentState?.controller.adopt(changed);
+          _adoptSettings(changed);
           await _write(changed);
         },
       ),
@@ -751,7 +758,7 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     await _write(changed);
     if (mounted) setState(() => config = changed);
-    _settingsKey.currentState?.controller.adopt(changed);
+    _adoptSettings(changed);
     await host.apply(configPath: path);
     return null;
   }
@@ -768,12 +775,12 @@ class _CanoaAppState extends State<CanoaApp> {
       if (problem != null) return problem;
       final restart = await served.configStore.save(changed);
       if (mounted) setState(() => config = changed);
-      _settingsKey.currentState?.controller.adopt(changed);
+      _adoptSettings(changed);
       if (restart) _offerRestart();
       return null;
     } on HostConfigChanged catch (error) {
       if (mounted) setState(() => config = error.config);
-      _settingsKey.currentState?.controller.adopt(error.config);
+      _adoptSettings(error.config);
       return error.message;
     } on ControlFailed catch (error) {
       return error.message;
@@ -806,7 +813,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (section != null) {
       // The page is built from what the app holds when it is first shown, so it is built again with the section to open at.
       setState(() => _settingsFirst = section);
-      _settingsKey.currentState?.show(section);
+      if (_settingsKey.currentState case final SettingsHandle page) page.show(section);
     }
     _layout.select('settings');
   }
@@ -819,7 +826,7 @@ class _CanoaAppState extends State<CanoaApp> {
       await _write(changed);
       if (mounted) setState(() => config = changed);
       _forgetRemotes();
-      _settingsKey.currentState?.controller.adopt(changed);
+      _adoptSettings(changed);
     },
     sessions: () => store.sessions,
     nearby: _control == null ? null : () async => nearbyOf(await _control!.ready(wait: false)),
@@ -868,7 +875,7 @@ class _CanoaAppState extends State<CanoaApp> {
           controller: _usage!,
           warnPermille: config.warnPermille,
           onWarnChanged: (value) => unawaited(
-            _applySettings(config.copyWith(warnPermille: value)).then((changed) => _settingsKey.currentState?.controller.adopt(changed)),
+            _applySettings(config.copyWith(warnPermille: value)).then((changed) => _adoptSettings(changed)),
           ),
           onManageAccounts: _accounts == null ? null : () => unawaited(_showSettings(section: 'accounts')),
           limits: _services.limitsHeld,
@@ -890,7 +897,7 @@ class _CanoaAppState extends State<CanoaApp> {
   }
 
   /// Settings as the section shows it.
-  Widget _settingsPage() => SettingsPage(
+  Widget _settingsPage() => DeferredPage(load: settings_page.loadLibrary, build: () => settings_page.SettingsPage(
       key: _settingsKey,
       config: config,
       apply: _applySettings,
@@ -920,7 +927,7 @@ class _CanoaAppState extends State<CanoaApp> {
         final changed = config.withOverlayPin(name, digest);
         await _write(changed);
         if (mounted) setState(() => config = changed);
-        _settingsKey.currentState?.controller.adopt(changed);
+        _adoptSettings(changed);
         return changed;
       },
       onLoadout: _showLoadout,
@@ -948,13 +955,13 @@ class _CanoaAppState extends State<CanoaApp> {
       voiceOutputs: _voiceOutputs,
       reader: _reader,
       version: const String.fromEnvironment('APP_VERSION'),
-    );
+    ));
 
   /// Moves the interface's zoom a step toward larger (above 0) or smaller (below 0), or back to its own size (0), and keeps it in canoa.cfg.
   void _zoom(int direction) {
     final next = direction == 0 ? 1.0 : steppedZoom(config.zoom, direction);
     if (next == config.zoom) return;
-    unawaited(_applySettings(config.copyWith(zoom: next)).then((changed) => _settingsKey.currentState?.controller.adopt(changed)));
+    unawaited(_applySettings(config.copyWith(zoom: next)).then((changed) => _adoptSettings(changed)));
   }
 
   /// The first run turns starting at sign-in on and writes that down; once canoa.cfg holds an answer, on or off, it is the person's
@@ -1107,7 +1114,7 @@ class _CanoaAppState extends State<CanoaApp> {
     await _refreshOverlays();
     if (!mounted) return;
     _layout.select('store');
-    if (_loadoutKey.currentState case final page?) unawaited(page.controller.adopt(config));
+    if (_loadoutKey.currentState case final StoreHandle page) unawaited(page.adopt(config));
   }
 
   /// Shows Loadouts: what new sessions start with.
@@ -1135,7 +1142,7 @@ class _CanoaAppState extends State<CanoaApp> {
   /// The Store as the section shows it.
   late final StoreSelection _storeSelection = StoreSelection(layout: _layout);
 
-  Widget _loadoutPage() => StoreSection(
+  Widget _loadoutPage() => DeferredPage(load: store_section.loadLibrary, build: () => store_section.StoreSection(
     key: _loadoutKey,
     embedded: true,
     selection: _storeSelection,
@@ -1155,7 +1162,7 @@ class _CanoaAppState extends State<CanoaApp> {
     index: ControlStoreIndex.over(_control)?.catalogs,
     catalogTypes: ControlCatalogTypes.over(_control)?.read,
     readCatalog: controlCatalogRead(_control),
-  );
+  ));
 
   /// The store types after the built-in ones: Programs, Models and Extensions, where the host grants installing programs.
   List<ExtensionStoreType> _storeTypes() {
@@ -1531,7 +1538,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (config.voice.speak.readReplies == on) return;
     final changed = config.copyWith(voice: config.voice.copyWith(speak: config.voice.speak.copyWith(readReplies: on)));
     setState(() => config = changed);
-    _settingsKey.currentState?.controller.adopt(changed);
+    _adoptSettings(changed);
     unawaited(_write(changed));
   }
 
@@ -1545,7 +1552,7 @@ class _CanoaAppState extends State<CanoaApp> {
     acknowledge: (id) {
       final changed = config.copyWith(voice: config.voice.copyWith(acknowledged: {...config.voice.acknowledged, id}));
       setState(() => config = changed);
-      _settingsKey.currentState?.controller.adopt(changed);
+      _adoptSettings(changed);
       unawaited(_write(changed));
     },
     // What the service noted goes with the message as a block the agent reads.
@@ -2029,7 +2036,7 @@ class _CanoaAppState extends State<CanoaApp> {
     final restart = offers.isNotEmpty && await _mayRestartForAccounts();
     final changed = await _readConfig();
     if (mounted) setState(() => config = changed);
-    _settingsKey.currentState?.controller.adopt(changed);
+    _adoptSettings(changed);
     await _accountsHeld?.refresh();
     _accounts?.changed();
     if (!restart) return;
@@ -2808,7 +2815,7 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     if (!mounted) return true;
     setState(() => config = changed);
-    _settingsKey.currentState?.controller.adopt(changed);
+    _adoptSettings(changed);
     return true;
   }
 

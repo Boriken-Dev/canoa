@@ -6,6 +6,7 @@ import '../surfaces/a2ui/overlay_views.dart' show OpenOverlayView;
 import 'package:flutter/scheduler.dart';
 
 import '../config/canoa_config.dart';
+import '../shell/page_handles.dart' show StoreHandle;
 import '../l10n/app_text.dart';
 import '../loadout/loadout_controller.dart';
 import '../loadout/mcp_registry.dart';
@@ -122,7 +123,10 @@ class StoreSection extends StatefulWidget {
   State<StoreSection> createState() => StoreSectionState();
 }
 
-class StoreSectionState extends State<StoreSection> with TickerProviderStateMixin {
+class StoreSectionState extends State<StoreSection> with TickerProviderStateMixin implements StoreHandle {
+  @override
+  Future<void> adopt(CanoaConfig config) => controller.adopt(config);
+
   late final LoadoutController controller = LoadoutController(
     config: widget.config,
     home: widget.home,

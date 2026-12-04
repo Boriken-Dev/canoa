@@ -39,6 +39,7 @@ import 'schedules_settings.dart';
 import 'shell_settings.dart';
 import 'setting_layers.dart';
 import 'settings_controller.dart';
+import '../shell/page_handles.dart' show SettingsHandle;
 
 /// One page of Settings in the list at its left.
 final class SettingsSection {
@@ -221,8 +222,11 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => SettingsPageState();
 }
 
-class SettingsPageState extends State<SettingsPage> {
+class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
   late final SettingsController controller = SettingsController(config: widget.config, apply: widget.apply)..addListener(_changed);
+
+  @override
+  void adopt(CanoaConfig config) => controller.adopt(config);
   final _search = TextEditingController();
   String? _selected;
 
@@ -332,6 +336,7 @@ class SettingsPageState extends State<SettingsPage> {
   }
 
   /// Shows the section [id], as when the page is already open and something sends the person to it.
+  @override
   void show(String id) {
     if (_available.any((section) => section.id == id)) setState(() => _selected = id);
   }
