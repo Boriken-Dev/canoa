@@ -1433,6 +1433,7 @@ dependencies = [
  "coqui-acp",
  "coqui-acp-api",
  "coqui-acp-bridge",
+ "coqui-acp-claude",
  "coqui-acp-env",
  "coqui-acp-harness",
  "coqui-acp-history",

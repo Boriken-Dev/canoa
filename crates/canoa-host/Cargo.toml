@@ -77,7 +77,7 @@ canoa-candle = { workspace = true, features = ["host"] }
 canoa-whisper.workspace = true
 clap.workspace = true
 coqui-acp = { workspace = true, features = ["secret"] }
-coqui-acp-api = { workspace = true, features = ["rpc"] }
+coqui-acp-api = { workspace = true, features = ["reader", "rpc"] }
 coqui-acp-bridge.workspace = true
 coqui-acp-harness.workspace = true
 coqui-acp-history.workspace = true
@@ -196,6 +196,7 @@ is_elevated.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Power", "Win32_Security", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+coqui-acp-claude.workspace = true
 coqui-acp-env = { workspace = true, features = ["testing"] }
 canoa-microsoft-mail = { path = "../../extensions/canoa-microsoft-mail", features = ["standin"] }
 canoa-containers = { path = "../../extensions/canoa-containers", features = ["standin"] }

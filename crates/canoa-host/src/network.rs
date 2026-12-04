@@ -11,6 +11,9 @@ use std::sync::{Mutex, PoisonError, RwLock};
 use canoa::network::{Network, NetworkSettings};
 
 pub(crate) mod proxy_ca;
+pub(crate) mod reader;
+#[cfg(test)]
+mod reader_tests;
 pub(crate) mod routes;
 pub(crate) mod session;
 #[cfg(test)]

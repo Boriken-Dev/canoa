@@ -352,6 +352,7 @@ pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
         what: format!("network: {error}"),
     })?;
     Network::install(installed);
+    super::reader::install();
     super::set_installed(settings);
     super::session::registry().set_idle(Duration::from_secs(network.idle_seconds.unwrap_or(0)));
     Ok(())
