@@ -1,5 +1,7 @@
 # Extensions that run a process
 
+This is one chapter of [Writing an extension](writing_extensions.md).
+
 An extension is a library that offers providers. Beside them it can give the host data ([What extensions give the host](configuration.md#what-extensions-give-the-host):
 variables, default and enforced settings, shared values, services) and it can have the host **run a process** for as long as the host
 runs. That is a **daemon**: the extension says what to run, and the host starts it, watches it, restarts it when it fails and ends it

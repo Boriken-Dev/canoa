@@ -33,7 +33,7 @@ has an `AGENTS.md` with the whole API, and `examples/providers` has a library of
 **Python is optional**: a Guatiao source for Python (`guatiao_source_py`) loads a library written in Python for a person who has Python,
 which the Store's Programs list installs. Nothing {{ name }} ships depends on it.
 
-A script has no files, network or programs of its own. It is handed what it may use:
+A script has no files, network or programs of its own. It is handed what it may use, and [Writing an extension](writing_extensions.md) says where each part fits:
 
 - a **spawner**, for a secret provider, a catalog generator, a program store and a speech engine: it starts a program as the person
   (`spawn`) and, for a catalog generator, reads a file anywhere the person's account can (`readFile` in JavaScript, `read_file` in Python,
@@ -160,9 +160,11 @@ client of its own kind. A slot the provider left unfilled runs the kind's defaul
 raises `Unsupported` for a null slot), so the client class written for the kind says it: `Unsupported` for every default that is "the
 provider cannot".
 
-What a script sees is the providers of the source it was loaded by (the libraries named in the same `[host.extensions.NAME]`), not every provider
-the host holds: the ones {{ name }} carries in its own binary are in another registry, so a script lists its own extension's backends and
-not `ews`, `graph` or `outlook`.
+What a script finds is every provider the host has loaded, whichever library or source offers it: the libraries the host carries (the mail
+backends of the Microsoft library, `ews`, `graph` and `outlook`, for one), those of `[host.extensions]` and the other origins'. The script's own
+source answers first, so a key it holds is its own, and a source the host scopes to some kinds sees only the providers all of whose kinds are
+named. Below the SDK this is Guatiao's host table: `from guatiao import host` in Python (`host.providers("mail_backend")`, `host.get(key)`,
+`host.bind(view, KindClass)`) and `import { providers, get, bind } from 'guatiao/host'` in JavaScript, inside a slot.
 
 Look a provider up from a slot, on every call, never when the module loads. In Python what a call took (the pin on the other provider's
 library, each object it handed over) is given back when the slot returns, so a call that is abandoned cannot hold a library loaded; in
@@ -185,16 +187,6 @@ and what the crate also ships (`WELL_KNOWN_FOLDERS`, `find_folder`, `plain_subje
 kinds' description in `kinds`, since only the host's own kinds are known to it: `kinds = [".../include/canoa-mail.kinds.json"]`); `examples/providers/python/mail_backend`
 and `examples/providers/js/mail_backend` are such a backend, `examples/providers/*/mail_consumer` a script that calls the backends
 the host loaded, and `crates/canoa-host/tests/script_providers.rs` runs both through the host.
-}
-
-### Other providers
-
-A script that needs a provider of another library asks its host: `from guatiao import host` in Python (`host.providers("mail_backend")`,
-`host.get(key)`, `host.bind(view, KindClass)`), `import { providers, get, bind } from 'guatiao/host'` in JavaScript, inside a slot. What it
-finds is every provider {{ name }} has loaded, whichever library or source offers it: the libraries {{ name }} carries (the mail backends of
-the Microsoft library, for one), those of `[host.extensions]` and the others' sources. The script's own source answers first, so a key it
-holds is its own. A source the host scopes to some kinds sees only the providers all of whose kinds are named. A provider found is held
-loaded while the script keeps it, and one whose library is gone is no longer found.
 
 ## A provider in JavaScript
 

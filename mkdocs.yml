@@ -54,6 +54,7 @@ nav:
       - Transport selection: transport.md
       - Desktop and configuration: configuration.md
       - Words, symbols and brands: themes_and_brands.md
+      - Writing an extension: writing_extensions.md
       - Providers written as scripts: script_providers.md
       - Extensions that run a process: extensions.md
       - Views from agents and overlays: a2ui_views.md

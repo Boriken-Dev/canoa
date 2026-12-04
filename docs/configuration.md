@@ -1126,7 +1126,7 @@ is dropped, and one whose repository has no `SKILL.md` for it says so. Turning t
 ### Extensions catalogs
 
 An extension is code the host loads to add to {{ name }}: a library that adds store types, or a [package of scripts](script_providers.md)
-that serves any kind of provider. Store, Extensions lists the extensions of
+that serves any kind of provider; [Writing an extension](writing_extensions.md) is the author's guide. Store, Extensions lists the extensions of
 the **extensions catalogs** you name in `[store.extensions.catalogs]`, a label of yours for each, written as a catalog is in
 `[store.overlays.catalogs]` (`git+<repository>!/<file>?ref=<ref>`) but a list of its own: none is offered until you add one, and a catalog of overlays is
 never read as one of extensions. {{ name }}'s own format, described here, is not the overlay catalog's.
