@@ -78,7 +78,12 @@ fn an_opted_in_session_is_given_both_tools_and_they_answer_behind_its_bearer() {
     let dir = Scratch::new();
     let work = dir.0.join("work");
     std::fs::create_dir_all(&work).expect("a folder");
-    let host = Hosted::start(&agent());
+    // No catalog is configured: the defaults that read from the network are turned off, so a search has nothing to dial.
+    let none = format!(
+        "{}\n[store.overlays.catalogs]\nboriken = false\n\n[store.skills.catalogs]\nanthropics = false\n\n[store.mcps.catalogs]\nofficial = false\n",
+        agent()
+    );
+    let host = Hosted::start(&none);
     let link = host.local.open("agent").expect("a link");
     let said = bearer_of(&link, true, &work);
     let (url, token) = said
