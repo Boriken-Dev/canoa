@@ -21,7 +21,7 @@ use coqui_acp_harness::antigravity::{
 };
 use serde_json::Value;
 
-use crate::login::{AgySettings, reader};
+use crate::AgySettings;
 
 /// Why a reading of the stored login gave nothing: there is none.
 pub const NOT_SIGNED_IN: &str = "Antigravity is not signed in: add its account to sign in";
@@ -107,9 +107,7 @@ impl Quota {
     /// The account and quota from the stored login, with no process. No login, or one that cannot be read, is final; a
     /// service that did not answer is worth asking again, and the account is said all the same.
     fn stored(&self, models: &[AcpModel]) -> Reading {
-        let shared = reader(&self.settings);
-        let read = crate::login::lock(&shared).read(models);
-        match read {
+        match self.settings.read_login(models) {
             Ok(LoginReading::SignedIn(signed)) => {
                 let account = account_details(&signed.account);
                 match signed.usage {

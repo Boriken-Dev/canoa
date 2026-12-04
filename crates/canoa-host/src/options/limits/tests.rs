@@ -309,6 +309,8 @@ fn a_refused_login_is_renewed_from_the_directory_the_stored_copy_was_written_to(
 
 #[test]
 fn antigravity_usage_read_without_session_starts_nothing_and_says_when_no_one_is_signed_in() {
+    use canoa_antigravity::NOT_SIGNED_IN;
+
     let dir = Dir::new();
     let store = accounts(&dir);
     let home = dir.0.join("agy-home");
@@ -353,7 +355,7 @@ fn antigravity_usage_read_without_session_starts_nothing_and_says_when_no_one_is
     assert!(!read.report.supported, "{:?}", read.report);
     assert_eq!(
         read.report.unsupported_because.as_deref(),
-        Some(canoa_antigravity::NOT_SIGNED_IN),
+        Some(NOT_SIGNED_IN),
         "{:?}",
         read.report
     );
