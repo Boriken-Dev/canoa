@@ -333,11 +333,17 @@ What a vendor's plan-limit reader shares; nothing in it knows a harness, a sessi
 pub const MAX_BODY_BYTES: u64 = 1 << 20;
 pub enum ReadError { BadAddress, Unreachable, Status(u16), Malformed }   // #[non_exhaustive], Display names nothing of the request
 pub fn get_json(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<serde_json::Value, ReadError>
+pub type AgentFactory = fn(ureq::config::Config) -> Result<ureq::Agent, String>;
+pub fn install_agent(factory: AgentFactory) -> Result<(), AgentFactory>   // process-wide, once; Err hands back the factory when one is installed
+pub fn agent(config: ureq::config::Config) -> Result<ureq::Agent, ReadError>   // the installed factory's client, else a plain ureq one
+pub use ureq;
 pub fn now_seconds() -> i64
 pub fn rfc3339_seconds(text: &str) -> Option<i64>   // `Z` or an offset, a fraction dropped
 ```
 
 `get_json` is a `GET` of a plain `http(s)` address, redirects never followed (a credential in `headers` goes nowhere else), the environment's proxy settings applied, at most `MAX_BODY_BYTES` read; a status other than 200 is `Status`.
+
+**The client is the host's to supply.** Every read, and the Antigravity login reader of `coqui-acp-harness` (feature `antigravity`), builds its client with `agent(config)`. A host that routes an account's traffic (proxy, PAC, client certificates, its own verifier) calls `install_agent` once at start with a function that builds the client from the config it is given; the function runs on the reading thread at each read, so a host that keeps the account in force in a thread-local needs nothing else (the installation is process-wide because the account is per call). An `Err` ends the read as `Unreachable`. Nothing installed, a read uses `ureq::Agent::new_with_config`, which applies the environment's proxy settings. Antigravity's read of its own language server on loopback never goes through it: that address is never routed.
 
 ## Accounts (`coqui_acp_api::account`)
 
@@ -376,7 +382,7 @@ pub trait AccountKeeper: Send + Sync {
 pub trait LoginPrompter: Send + Sync {
     fn say(&self, text: &str) -> Result<(), ProviderError>;
     fn open_url(&self, open: OpenUrl) -> Result<(), ProviderError>;            // OpenUrl { url, user_code: Option<String>, expires_ms: Option<u64> }
-    fn ask(&self, form: LoginForm) -> Result<LoginAnswer, ProviderError>;      // LoginForm { title, schema } (LoginForm::secret(title, key): one required sensitive text); LoginAnswer { values: Value, secrets: Secret<Credentials> }
+    fn ask(&self, form: LoginForm) -> Result<LoginAnswer, ProviderError>;      // LoginForm { title, schema } (LoginForm::secret(title, key) or LoginForm::secret_described(title, key, label, description): one required sensitive text answered under key); LoginAnswer { values: Value, secrets: Secret<Credentials> }
     fn cancelled(&self) -> Result<bool, ProviderError>;
 }
 ```
@@ -407,7 +413,7 @@ pub trait LoginPrompter: Send + Sync {
 
 An account provider owns accounts. It is not an ACP harness and runs no agent: it signs a person in, renews and watches the credentials it made, reports how much of the account's plan is used, and lists the models the account may use. A harness **accepts** standards (`AccountCatalog::accepts`); an account provider **provides** them (`AccountKindInfo::provides`), and a host lists an account for a harness exactly when the two lists meet. The host owns which accounts exist, their secrets at rest and who holds one. Every method is required (a provider with nothing to say answers so: `usage` "not offered", `models` unknown with its reason, `signed_in` unknown with its reason); the harness kind has none of them.
 
-**The automatic `local` account.** A provider whose program has a login of its own (the `harness-login` kind, `HARNESS_LOGIN`) says so with `offers().local`, and a host lists an account named `LOCAL_ACCOUNT` (`local`) of that kind for the harness without anyone adding it. It is not one of `offers().kinds` (the provider cannot sign in to it); `usage` and `models` accept a grant of that kind, and answer for the program run on the configuration as it stands with nothing applied. A provider that offers none refuses such a grant as a kind it does not list.
+**The automatic `local` account.** A provider whose program has a login of its own (the `harness-login` kind, `HARNESS_LOGIN`) says so with `offers().local`, and a host lists an account named `LOCAL_ACCOUNT` (`local`) of that kind for the harness without anyone adding it. Its kind is represented by `offers().local`. A provider may offer a sign-in that returns `harness-login` with empty credentials. `usage` and `models` accept a grant of that kind, and answer for the program run on the configuration as it stands with nothing applied. A provider that offers none refuses such a grant as a kind it does not list.
 
 ```rust
 #[guatiao::kind(name = "account_provider")]

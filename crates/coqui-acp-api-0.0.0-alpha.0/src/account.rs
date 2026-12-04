@@ -432,6 +432,9 @@ pub struct AccountKindInfo {
     /// can be used as. Empty: only this harness takes it.
     #[map(default)]
     pub provides: Vec<String>,
+    /// The account is an API key or auth token, read by its key's rate-limit headers, not a sign-in.
+    #[map(default)]
+    pub key: bool,
 }
 
 impl AccountKindInfo {
@@ -451,7 +454,16 @@ impl AccountKindInfo {
             renews: false,
             notices: Vec::new(),
             provides: Vec::new(),
+            key: false,
         }
+    }
+
+    /// The same kind, marked (or not) as an API key or auth token, read by its key's rate-limit headers and not a
+    /// sign-in.
+    #[must_use]
+    pub fn key(mut self, key: bool) -> Self {
+        self.key = key;
+        self
     }
 
     /// The same kind, providing these standards.
@@ -1009,11 +1021,33 @@ impl LoginForm {
     /// [`LoginAnswer::secrets`] under `key`.
     #[must_use]
     pub fn secret(title: impl Into<String>, key: &str) -> Self {
-        let field = guatiao::schema::FieldBuilder::new(key, guatiao::schema::KindBuilder::string())
-            .sensitive()
-            .required();
+        Self::secret_field(
+            title,
+            guatiao::schema::FieldBuilder::new(key, guatiao::schema::KindBuilder::string()),
+        )
+    }
+
+    /// A form titled `title` with one required secret text field under `key`.
+    /// `label` and `description` are shown with the field, and the host answers in
+    /// [LoginAnswer::secrets].
+    #[must_use]
+    pub fn secret_described(
+        title: impl Into<String>,
+        key: &str,
+        label: &str,
+        description: &str,
+    ) -> Self {
+        Self::secret_field(
+            title,
+            guatiao::schema::FieldBuilder::new(key, guatiao::schema::KindBuilder::string())
+                .title(label)
+                .description(description),
+        )
+    }
+
+    fn secret_field(title: impl Into<String>, field: guatiao::schema::FieldBuilder) -> Self {
         let schema = guatiao::schema::SchemaBuilder::new()
-            .field(field)
+            .field(field.sensitive().required())
             .finish()
             .expect("a schema of one field builds");
         Self::new(title, schema)
