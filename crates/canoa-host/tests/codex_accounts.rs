@@ -72,6 +72,7 @@ fn marking(dir: &Path) -> PathBuf {
 struct Backend {
     address: SocketAddr,
     heads: Arc<Mutex<Vec<String>>>,
+    body: Arc<Mutex<String>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -82,7 +83,8 @@ impl Backend {
         let address = listener.local_addr().expect("its address");
         let stop = Arc::new(AtomicBool::new(false));
         let heads = Arc::new(Mutex::new(Vec::new()));
-        let (stopping, seen) = (Arc::clone(&stop), Arc::clone(&heads));
+        let body = Arc::new(Mutex::new(DOCUMENT.to_owned()));
+        let (stopping, seen, answer) = (Arc::clone(&stop), Arc::clone(&heads), Arc::clone(&body));
         let thread = std::thread::spawn(move || {
             for stream in listener.incoming() {
                 if stopping.load(Ordering::SeqCst) {
@@ -100,10 +102,16 @@ impl Backend {
                 seen.lock()
                     .expect("not poisoned")
                     .push(String::from_utf8_lossy(&head).into_owned());
+                let body = answer.lock().expect("not poisoned").clone();
+                let status = if body.is_empty() {
+                    "503 Service Unavailable"
+                } else {
+                    "200 OK"
+                };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{DOCUMENT}",
-                    DOCUMENT.len()
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
                 );
                 let _ = stream.flush();
             }
@@ -111,9 +119,15 @@ impl Backend {
         Self {
             address,
             heads,
+            body,
             stop,
             thread: Some(thread),
         }
+    }
+
+    /// What the service answers from now on; an empty text makes it fail.
+    fn answer(&self, text: &str) {
+        *self.body.lock().expect("not poisoned") = text.to_owned();
     }
 
     fn heads(&self) -> Vec<String> {
@@ -133,6 +147,9 @@ impl Drop for Backend {
 
 #[test]
 fn a_stored_codex_login_is_read_for_its_plan_limits_and_nothing_is_started() {
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let home = codex_home();
     let backend = Backend::start();
     let address = backend.address;
@@ -180,6 +197,59 @@ fn a_stored_codex_login_is_read_for_its_plan_limits_and_nothing_is_started() {
     );
     let text: Value = read;
     assert!(!text.to_string().contains("fixture-refresh-token"));
+    host.stop();
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Both tests set the process's `CODEX_HOME`, so they run one after the other.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+#[test]
+fn a_refresh_reads_the_provider_again_inside_the_minute_and_a_failed_one_is_not_answered_from_the_old_reading()
+ {
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let home = codex_home();
+    let backend = Backend::start();
+    let address = backend.address;
+    let host = Hosted::start_with_setup(
+        |dir| {
+            let program = quoted(&marking(dir).to_string_lossy());
+            format!(
+                "[secrets]\naccounts = \"file\"\n\n[host.agents.Codex]\nharness = \"codex\"\nexecutable = {program}\n\
+                 account_settings = {{ executable = {program}, usage_endpoint = \"http://{address}/backend-api\" }}\n"
+            )
+        },
+        &[],
+    );
+    let link = host.local.open("@control").expect("a link");
+    let used = |id: u64, extra: Value| {
+        let mut params = json!({"account": "local", "harness": "codex"});
+        for (key, value) in extra.as_object().expect("an object") {
+            params[key] = value.clone();
+        }
+        linked::ask(&link, id, "usage/read", params).map(|(read, _)| {
+            let buckets = &read["account"]["buckets"];
+            buckets[0]["used"].clone()
+        })
+    };
+    let first = used(1, json!({})).expect("a first read");
+    backend.answer(&DOCUMENT.replace("\"used_percent\":17", "\"used_percent\":63"));
+    // An ordinary read inside the minute is the held answer: the view that is opened again and again starts nothing.
+    assert_eq!(used(2, json!({})).expect("held"), first);
+    assert_eq!(backend.heads().len(), 1);
+    // A refresh is the person asking for the latest: the provider is read again and the figure moved.
+    let fresh = used(3, json!({"refresh": true})).expect("a refresh");
+    assert_ne!(fresh, first, "the refresh read the provider again");
+    assert_eq!(backend.heads().len(), 2);
+    // The service fails: the figure held before is not served as current, by the refresh or by the read after it.
+    backend.answer("");
+    assert_eq!(
+        used(4, json!({"refresh": true})).expect("an answer"),
+        Value::Null
+    );
+    assert_eq!(used(5, json!({})).expect("an answer"), Value::Null);
     host.stop();
     let _ = std::fs::remove_dir_all(&home);
 }

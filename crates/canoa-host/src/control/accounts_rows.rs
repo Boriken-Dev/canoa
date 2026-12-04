@@ -70,6 +70,8 @@ pub(super) struct UsageParams {
     pub account: String,
     /// Whose `local` login is read; any other account's agent is its own.
     pub harness: Option<String>,
+    /// Read the provider again even when an answer less than a minute old is held.
+    pub refresh: Option<bool>,
 }
 
 /// A way an account provider signs in, as `accounts/providers` lists it.

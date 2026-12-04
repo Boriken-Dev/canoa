@@ -26,7 +26,7 @@ const KEEP: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 pub(super) struct Cache(Mutex<BTreeMap<String, (Instant, UsageRow)>>);
 
-/// `usage/read` `{"account", "harness"?}` (the account's name) -> `{"account": row}` with the row `usage/limits` lists. `local` is
+/// `usage/read` `{"account", "harness"?, "refresh"?}` (the account's name) -> `{"account": row}` with the row `usage/limits` lists. `local` is
 /// the login of each harness that has one, so it takes the `harness` it is read for; any other account's harness is its own.
 pub(super) fn call(
     accounts: &Accounts,
@@ -37,6 +37,7 @@ pub(super) fn call(
     let UsageParams {
         account: name,
         harness,
+        refresh,
     } = read("usage/read", params)?;
     let name = name.as_str();
     let config = accounts.config()?;
@@ -67,12 +68,20 @@ pub(super) fn call(
     };
     let id = Some((account.usage_id(), records_tokens(&account.kind)));
     let key = format!("{}\0{}", accounts.home_dir().display(), account.usage_id());
-    let held = cache
-        .0
-        .lock()
-        .ok()
-        .and_then(|held| held.get(&key).cloned())
-        .filter(|(at, _)| at.elapsed() < KEEP);
+    // A refresh asked for drops what is held, so a read that then fails is not followed by an answer from the old one.
+    let held = if refresh == Some(true) {
+        if let Ok(mut held) = cache.0.lock() {
+            held.remove(&key);
+        }
+        None
+    } else {
+        cache
+            .0
+            .lock()
+            .ok()
+            .and_then(|held| held.get(&key).cloned())
+            .filter(|(at, _)| at.elapsed() < KEEP)
+    };
     let provider = crate::accounts::matching::Catalogs::new(&config)
         .made(&account.kind)
         .map(|(made, _)| made.harness.unwrap_or(made.provider))
