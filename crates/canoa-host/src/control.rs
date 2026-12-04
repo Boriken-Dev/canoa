@@ -1359,6 +1359,9 @@ mod say;
 mod say_rows;
 #[cfg(test)]
 mod say_tests;
+mod secret_shares;
+#[cfg(test)]
+mod secret_shares_tests;
 #[cfg(test)]
 mod secrets_tests;
 #[cfg(test)]

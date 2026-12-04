@@ -258,7 +258,17 @@ abstract interface class SecretsHost {
   /// Unlocks the entry [provider]: with what the host holds, and when it holds nothing the host asks for the password in a form only it
   /// and this app can read.
   SecretSet unlock({required String provider});
+
+  /// The scopes each shared secret may be read by, from the secret's id (the one `{secret:ID}` names) to `host`, `account:NAME`,
+  /// `session:ID`, `account:*`, `session:*` or `*`. Never a value.
+  Future<Map<String, List<String>>> shares();
+
+  /// Shares the secret [id] with [scopes] besides its owners; an empty list takes the sharing away. The host reads it when it starts.
+  Future<void> share(String id, List<String> scopes);
 }
+
+/// The prefix of the name a secret of the host's store is listed under; what follows is the id `{secret:ID}` names.
+const String storedSecretPrefix = 'accounts/secret:';
 
 /// How long a set may wait for the person: the host gives up on a question after four minutes.
 const Duration secretSetWait = Duration(minutes: 11);
@@ -353,6 +363,22 @@ final class ControlSecretsHost implements SecretsHost {
   Future<bool> forget(String provider, String name) async {
     final result = await _call('secrets/forget', {'provider': provider, 'name': name});
     return result is Map && result['forgot'] == true;
+  }
+
+  @override
+  Future<Map<String, List<String>>> shares() async {
+    final result = await _call('secret_shares/list', const {});
+    final shared = result is Map ? result['shared'] : null;
+    return {
+      if (shared is List<Object?>)
+        for (final each in shared)
+          if (each is Map && each['id'] is String && each['share_with'] is List) each['id']! as String: [for (final scope in each['share_with']! as List) '$scope'],
+    };
+  }
+
+  @override
+  Future<void> share(String id, List<String> scopes) async {
+    await _call('secret_shares/set', {'id': id, 'share_with': scopes});
   }
 
   @override

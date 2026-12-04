@@ -373,6 +373,12 @@ impl Accounts {
                 params,
             ),
             "pools/turn" => super::pools::turn(self, params),
+            "secret_shares/list" => Ok(reply(&super::secret_shares::list(&config))),
+            "secret_shares/set" => super::secret_shares::set(
+                &crate::config_store::LayeredStore::of(&self.layers),
+                read(method, params)?,
+            )
+            .map(|answer| reply(&answer)),
             "routes/list" => Ok(super::network_routes::list(&config)),
             "routes/offers" => Ok(super::network_routes::offers(&config)),
             "routes/test" => super::network_routes::test(&config, params),

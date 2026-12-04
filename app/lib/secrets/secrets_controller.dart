@@ -17,6 +17,9 @@ class SecretsController extends ChangeNotifier {
   List<SecretKeep> keeps = const [];
   List<SecretEntry> entries = const [];
   List<SecretProviderInfo> providers = const [];
+
+  /// The scopes each shared secret may be read by, from its id.
+  Map<String, List<String>> shares = const {};
   bool loading = false;
 
   /// The vault (a provider entry's name) the page shows; null shows all of them.
@@ -36,6 +39,7 @@ class SecretsController extends ChangeNotifier {
       final listing = await host.list();
       final entries = await host.entries();
       providers = await host.providers();
+      shares = await host.shares();
       rows = listing.rows;
       keeps = listing.keeps;
       this.entries = entries;
@@ -99,6 +103,22 @@ class SecretsController extends ChangeNotifier {
       problem = '$error';
     }
     await refresh();
+  }
+
+  /// The id of the secret [row] is, when it is one the host's own parts name by id (`{secret:ID}`); null for any other row.
+  String? shareableId(SecretRow row) => row.name.startsWith(storedSecretPrefix) && row.name.length > storedSecretPrefix.length ? row.name.substring(storedSecretPrefix.length) : null;
+
+  /// Shares the secret [id] with [scopes], and reads the list again. The host's reason when it will not, or null when it did.
+  Future<String?> share(String id, List<String> scopes) async {
+    try {
+      await host.share(id, scopes);
+    } on ControlFailed catch (error) {
+      return error.message;
+    } on Object catch (error) {
+      return '$error';
+    }
+    await refresh();
+    return null;
   }
 
   /// Sets [name] in the entry [provider]: the host asks for the value, sealed. The table is read again when it ends.

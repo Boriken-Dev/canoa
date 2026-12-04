@@ -85,6 +85,10 @@ class _SecretsPageState extends State<SecretsPage> {
     }
   }
 
+  Future<void> _share(SecretRow row, String id) async {
+    await showDialog<void>(context: context, builder: (_) => ShareSecretDialog(controller: _secrets, id: id));
+  }
+
   Future<void> _editProvider(SecretEntry entry) async {
     await showSecretProviderSetup(context, _secrets, editing: entry);
     if (mounted) unawaited(_secrets.refresh());
@@ -240,6 +244,12 @@ class _SecretsPageState extends State<SecretsPage> {
             key: Key('secret-foreign ${row.key}'),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
+        if (_secrets.shareableId(row) case final id? when (_secrets.shares[id] ?? const <String>[]).isNotEmpty)
+          Text(
+            context.t('secrets.share.shown', {'scopes': _secrets.shares[id]!.join(', ')}),
+            key: Key('secret-shared ${row.key}'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
       ])),
       DataCell(Row(mainAxisSize: MainAxisSize.min, children: [
         ConstrainedBox(
@@ -256,13 +266,87 @@ class _SecretsPageState extends State<SecretsPage> {
         ),
       ])),
       DataCell(Text(secretKeptText(row), key: Key('secret-kept ${row.key}'))),
-      DataCell(IconButton(
-        key: Key('secret-forget ${row.key}'),
-        tooltip: 'Forget it',
-        icon: Icon(Icons.delete_outline, size: 18, color: scheme.error),
-        onPressed: () => unawaited(_forget(row)),
-      )),
+      DataCell(Row(mainAxisSize: MainAxisSize.min, children: [
+        if (_secrets.shareableId(row) case final id?)
+          IconButton(
+            key: Key('secret-share ${row.key}'),
+            tooltip: context.t('secrets.share.action'),
+            icon: const Icon(Icons.share_outlined, size: 18),
+            onPressed: () => unawaited(_share(row, id)),
+          ),
+        IconButton(
+          key: Key('secret-forget ${row.key}'),
+          tooltip: 'Forget it',
+          icon: Icon(Icons.delete_outline, size: 18, color: scheme.error),
+          onPressed: () => unawaited(_forget(row)),
+        ),
+      ])),
     ]);
+  }
+}
+
+/// Chooses the scopes besides its owners whose extensions may ask the host for the value of the secret [id]. The value is never shown here.
+class ShareSecretDialog extends StatefulWidget {
+  const ShareSecretDialog({super.key, required this.controller, required this.id});
+
+  final SecretsController controller;
+  final String id;
+
+  @override
+  State<ShareSecretDialog> createState() => _ShareSecretDialogState();
+}
+
+class _ShareSecretDialogState extends State<ShareSecretDialog> {
+  late final TextEditingController _scopes = TextEditingController(text: (widget.controller.shares[widget.id] ?? const <String>[]).join(', '));
+  String? _problem;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _scopes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _problem = null;
+    });
+    final scopes = [for (final scope in _scopes.text.split(RegExp(r'[,\s]+'))) if (scope.isNotEmpty) scope];
+    final problem = await widget.controller.share(widget.id, scopes);
+    if (!mounted) return;
+    if (problem == null) {
+      Navigator.pop(context);
+    } else {
+      setState(() {
+        _saving = false;
+        _problem = problem;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      key: const Key('secret-share-dialog'),
+      title: Text(context.t('secrets.share.title', {'id': widget.id})),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            key: const Key('secret-share-with'),
+            controller: _scopes,
+            decoration: InputDecoration(labelText: context.t('secrets.share.with'), helperText: context.t('secrets.share.help'), helperMaxLines: 4),
+          ),
+          if (_problem != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_problem!, key: const Key('secret-share-problem'), style: TextStyle(color: scheme.error))),
+        ]),
+      ),
+      actions: [
+        TextButton(key: const Key('secret-share-cancel'), onPressed: _saving ? null : () => Navigator.pop(context), child: Text(context.t('secrets.lock.cancel'))),
+        FilledButton(key: const Key('secret-share-save'), onPressed: _saving ? null : _save, child: Text(context.t('secrets.share.save'))),
+      ],
+    );
   }
 }
 

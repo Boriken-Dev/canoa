@@ -108,6 +108,23 @@ class _FakeSecrets implements SecretsHost {
     return run;
   }
 
+  /// The scopes each secret is shared with, by id, as the host holds them.
+  final shared = <String, List<String>>{};
+  String? shareFails;
+
+  @override
+  Future<Map<String, List<String>>> shares() async => {for (final each in shared.entries) each.key: List.of(each.value)};
+
+  @override
+  Future<void> share(String id, List<String> scopes) async {
+    if (shareFails case final why?) throw ControlFailed(-32002, why);
+    if (scopes.isEmpty) {
+      shared.remove(id);
+    } else {
+      shared[id] = scopes;
+    }
+  }
+
   /// What the host says of the lock of the entry `locked`, when a test gives it one.
   SecretLock? lock;
   final unlocks = <SecretSet>[];
@@ -215,6 +232,46 @@ void main() {
     expect(find.byKey(const Key('secret-hidden')), findsNWidgets(4));
     expect(find.textContaining(_value), findsNothing, reason: 'a value is read only when the person asks');
     expect(host.revealed, isEmpty);
+  });
+
+  testWidgets('a secret the host names by id is shared with scopes in a dialog, in the language of the page, and the value is never asked for', (tester) async {
+    final (_, host) = await _page(tester, const [
+      SecretRow(provider: 'system', name: 'accounts/secret:work-key', kept: 'stored'),
+      SecretRow(provider: 'form', name: 'api_key', kept: 'process'),
+    ], language: 'es');
+    await tester.binding.setSurfaceSize(const Size(1800, 700));
+    await tester.pump();
+    expect(find.byKey(const Key('secret-share form/api_key')), findsNothing, reason: 'only a secret the host names by id can be read by an extension');
+    await tester.tap(find.byKey(const Key('secret-share system/accounts/secret:work-key')));
+    await tester.pumpAndSettle();
+    expect(find.text('Quién puede leer work-key'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('secret-share-with')), 'account:work, session:*');
+    await tester.tap(find.byKey(const Key('secret-share-save')));
+    await tester.pumpAndSettle();
+    expect(host.shared, {'work-key': ['account:work', 'session:*']});
+    expect(find.byKey(const Key('secret-shared system/accounts/secret:work-key')), findsOneWidget);
+    expect(find.textContaining('account:work, session:*'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('secret-share system/accounts/secret:work-key')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('secret-share-with'))).controller!.text, 'account:work, session:*');
+    await tester.enterText(find.byKey(const Key('secret-share-with')), '');
+    await tester.tap(find.byKey(const Key('secret-share-save')));
+    await tester.pumpAndSettle();
+    expect(host.shared, isEmpty);
+    expect(host.revealed, isEmpty);
+  });
+
+  testWidgets('a refusal of a share by the host is shown in its own words and the dialog stays', (tester) async {
+    final (_, host) = await _page(tester, const [SecretRow(provider: 'system', name: 'accounts/secret:work-key', kept: 'stored')]);
+    host.shareFails = 'share_with names everyone, which is none of host';
+    await tester.tap(find.byKey(const Key('secret-share system/accounts/secret:work-key')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('secret-share-with')), 'everyone');
+    await tester.tap(find.byKey(const Key('secret-share-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('secret-share-problem')), findsOneWidget);
+    expect(find.byKey(const Key('secret-share-dialog')), findsOneWidget);
+    expect(host.shared, isEmpty);
   });
 
   testWidgets('the value is asked of the host when the person shows it, shown beside its row, and gone when hidden again', (tester) async {

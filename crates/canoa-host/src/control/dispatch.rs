@@ -862,6 +862,16 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_accounts,
     ),
     rpc(
+        "secret_shares/list",
+        Access::Require(Grant::ConfigRead),
+        Control::r_accounts,
+    ),
+    rpc(
+        "secret_shares/set",
+        Access::Require(Grant::ConfigWrite),
+        Control::r_accounts,
+    ),
+    rpc(
         "routes/list",
         Access::Require(Grant::ConfigRead),
         Control::r_accounts,
