@@ -26,8 +26,9 @@ abstract interface class UsageSource {
 /// account it lists, so an account no session has run on shows what the provider can say.
 abstract interface class UsageReader {
   /// The row `usage/limits` would list for the account called [name], or null when the host has none. [harness] says whose it is
-  /// when the name is not one account's but each harness's own (`local`, the login a harness has where it runs).
-  Future<Object?> read(String name, {String? harness});
+  /// when the name is not one account's but each harness's own (`local`, the login a harness has where it runs). [refresh] asks
+  /// the provider again even where the host holds an answer a moment old.
+  Future<Object?> read(String name, {String? harness, bool refresh = false});
 }
 
 /// The host this app's control link reaches.
@@ -52,8 +53,8 @@ final class ControlUsageSource implements UsageSource, UsageReader {
       (await _control.ready(wait: false)).call('usage/summary', params);
 
   @override
-  Future<Object?> read(String name, {String? harness}) async {
-    final result = await (await _control.ready(wait: false)).call('usage/read', {'account': name, 'harness': ?harness});
+  Future<Object?> read(String name, {String? harness, bool refresh = false}) async {
+    final result = await (await _control.ready(wait: false)).call('usage/read', {'account': name, 'harness': ?harness, if (refresh) 'refresh': true});
     return result is Map ? result['account'] : null;
   }
 }
@@ -109,6 +110,7 @@ final class AccountLimits {
     required this.report,
     required this.readAt,
     this.note,
+    this.readFailure,
     this.who,
     this.automatic = false,
     this.loginNote,
@@ -125,6 +127,9 @@ final class AccountLimits {
 
   /// Why there are no figures, when a host was asked and gave none; null when figures show or no host was asked.
   final ReadNote? note;
+
+  /// Why the last read gave no new figures, when figures from an earlier reading still show; null when it did.
+  final String? readFailure;
 
   /// The identity the agent reported; two hosts reporting the same one are the same allowance.
   final String id;
@@ -205,15 +210,16 @@ class UsageController extends ChangeNotifier {
     }
   }
 
-  /// Asks every host again.
-  Future<void> refresh() async {
+  /// Asks every host again, and each account's provider anew: [fresh] false lets a host answer from what it read a moment ago,
+  /// as when the page opens.
+  Future<void> refresh({bool fresh = true}) async {
     if (_loading) return;
     _loading = true;
     _notify();
     try {
       await Future.wait([for (final source in sources) _ask(source)]);
       _notify();
-      await _readEach();
+      await _readEach(fresh);
     } finally {
       _loading = false;
       _notify();
@@ -222,13 +228,16 @@ class UsageController extends ChangeNotifier {
 
   Future<void> _ask(UsageSource source) async {
     try {
-      final entries = await source.limits();
+      final entries = await source.limits().timeout(_patience);
       _heard[source.name] = [for (final each in entries) ?_Heard.parse(each)];
       _problems.remove(source.name);
     } on Object catch (error) {
       _problems[source.name] = '$error';
     }
   }
+
+  /// How long a host is waited for, so one that never answers does not leave the refresh spinning for ever.
+  static const _patience = Duration(seconds: 90);
 
   /// What each host's provider said when asked of an account with no session, by the host's name and the account's identity.
   final _read = <String, Map<String, _Heard>>{};
@@ -238,6 +247,17 @@ class UsageController extends ChangeNotifier {
 
   /// Who a host's provider said an account is, by the host's name and the account's identity.
   final _who = <String, Map<String, AccountWho>>{};
+
+  /// Why the last refresh gave no new figures for [id], by the first host that says.
+  String? _failureOf(String id) {
+    for (final source in sources) {
+      final note = _notes[source.name]?[id];
+      if (note == null) continue;
+      // A provider that answers with no figures, or none offered, has said nothing of the figures an earlier reading holds.
+      return note.kind == ReadNoteKind.failed ? note.text : 'the provider gave no figures this time (${note.text})';
+    }
+    return null;
+  }
 
   AccountWho? _whoOf(String id) {
     for (final source in sources) {
@@ -250,7 +270,7 @@ class UsageController extends ChangeNotifier {
   /// Asks each host that can for every account this computer lists, so an account no session has run on still says what its
   /// provider can report. A provider that reports only during a turn answers nothing, and an answer that fails leaves the account
   /// as it was.
-  Future<void> _readEach() async {
+  Future<void> _readEach(bool fresh) async {
     final listed = accounts?.listed ?? const <AccountInfo>[];
     await Future.wait([
       for (final source in sources)
@@ -258,7 +278,7 @@ class UsageController extends ChangeNotifier {
           for (final account in listed)
             () async {
               try {
-                final row = await (source as UsageReader).read(account.name, harness: account.automatic ? account.fits.firstOrNull : null);
+                final row = await (source as UsageReader).read(account.name, harness: account.automatic ? account.fits.firstOrNull : null, refresh: fresh).timeout(_patience);
                 final heard = _Heard.parse(row is Map ? {'account': account.id, ...row.cast<String, Object?>()} : null);
                 if (heard == null) return;
                 (_read[source.name] ??= {})[account.id] = heard;
@@ -305,7 +325,8 @@ class UsageController extends ChangeNotifier {
     for (final MapEntry(:key, :value) in byId.entries) {
       var newest = value.first.$2;
       for (final (_, heard) in value) {
-        if (heard.readAt > newest.readAt) newest = heard;
+        // The later one in the list is a provider's own reading, which stands over a session's report of the same second.
+        if (heard.readAt >= newest.readAt) newest = heard;
       }
       final resolved = _resolveAccount(key, value);
       merged.add(
@@ -317,6 +338,7 @@ class UsageController extends ChangeNotifier {
           report: newest.report,
           readAt: newest.readAt,
           who: _whoOf(key),
+          readFailure: _failureOf(key),
           automatic: resolved.automatic,
           loginNote: resolved.note,
         ),

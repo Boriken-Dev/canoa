@@ -36,7 +36,7 @@ final class _Host implements UsageSource, UsageReader {
   Future<Object?> summary(Map<String, Object?> params) async => const {};
 
   @override
-  Future<Object?> read(String name, {String? harness}) async {
+  Future<Object?> read(String name, {String? harness, bool refresh = false}) async {
     reads.add(name);
     harnesses[name] = harness;
     final row = rows[name];

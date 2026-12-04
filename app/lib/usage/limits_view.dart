@@ -97,7 +97,16 @@ class LimitsView extends StatelessWidget {
                     ),
                     if (each.note != null)
                       Text(each.note!.text, key: Key('usage-note ${each.id}'), style: each.note!.kind == ReadNoteKind.failed ? small?.copyWith(color: scheme.error) : text.bodyMedium)
-                    else
+                    else ...[
+                      if (each.readFailure case final why?)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Not read just now: $why. The figures are from the last reading.',
+                            key: Key('usage-failed ${each.id}'),
+                            style: small?.copyWith(color: scheme.error),
+                          ),
+                        ),
                       AccountUsageView(
                         report: each.report,
                         now: now,
@@ -105,6 +114,7 @@ class LimitsView extends StatelessWidget {
                         large: true,
                         readAt: each.readAt,
                       ),
+                    ],
                   ],
                 ),
               ),

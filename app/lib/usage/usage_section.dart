@@ -107,7 +107,7 @@ class _UsagePageState extends State<UsagePage> {
     super.initState();
     // Asking notifies, which a build in progress cannot take: ask once this frame is done.
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(_usage.refresh()),
+      (_) => unawaited(_usage.refresh(fresh: false)),
     );
   }
 
