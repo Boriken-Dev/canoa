@@ -102,7 +102,7 @@ class LimitsView extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Text(
-                            'Not read just now: $why. The figures are from the last reading.',
+                            context.t('usage.readFailed', {'why': why}),
                             key: Key('usage-failed ${each.id}'),
                             style: small?.copyWith(color: scheme.error),
                           ),
