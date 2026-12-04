@@ -23,6 +23,14 @@ connect_timeout = 12
     expect(parsed.preferWebTransport, false);
     expect(CanoaConfig.parse(parsed.encode()).connectTimeout, 12);
   });
+  test('send_sole_certificate is off unless the file says so, and the host\'s keys of [network] are kept beside it', () {
+    expect(CanoaConfig.parse('[network]\nroute = "corp"\n').sendSoleCertificate, isFalse);
+    final on = CanoaConfig.parse('[network]\nroute = "corp"\nsend_sole_certificate = true\n');
+    expect(on.sendSoleCertificate, isTrue);
+    final again = CanoaConfig.parse(on.encode());
+    expect(again.sendSoleCertificate, isTrue);
+    expect(again.encode(), contains("route = 'corp'"));
+  });
   test('saving Settings or pinning an overlay keeps the default mode and the notifications table of the host', () {
     final config = CanoaConfig.parse('[permissions]\ndefault_mode = "plan"\n[notifications]\nfinished = []\n'
         '[overlays]\nmine = { dir = "mine" }\n');

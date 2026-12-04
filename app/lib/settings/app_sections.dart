@@ -125,6 +125,13 @@ class _GeneralSectionState extends State<GeneralSection> {
             value: config.preferWebTransport,
             onChanged: (v) => c.change((x) => x.copyWith(preferWebTransport: v)),
           ),
+          SwitchRow(
+            title: context.t('settings.sole_certificate'),
+            configKey: const ['network', 'send_sole_certificate'],
+            description: context.t('settings.sole_certificate_description'),
+            value: config.sendSoleCertificate,
+            onChanged: (v) => c.change((x) => x.copyWith(sendSoleCertificate: v)),
+          ),
           NumberRow(
             title: 'Network timeout',
             configKey: const ['network', 'connect_timeout'],

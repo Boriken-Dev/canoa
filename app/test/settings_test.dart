@@ -300,6 +300,24 @@ void main() {
       expect(changedTables(every, h.last), {'desktop', 'sessions', 'network'});
     });
 
+    testWidgets('sending the keystores\' only fitting client certificate is a switch that is off, and writes [network] send_sole_certificate', (tester) async {
+      final h = await openSettings(tester, config: every, section: 'general');
+      final row = find.widgetWithText(SwitchRow, 'Send the only fitting client certificate');
+      expect(row, findsOneWidget);
+      expect(tester.widget<Switch>(find.descendant(of: row, matching: find.byType(Switch))).value, isFalse);
+      expect(every.encode(), isNot(contains('send_sole_certificate')));
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(h.last.sendSoleCertificate, isTrue);
+      expect(changedTables(every, h.last), {'network'});
+      expect(h.last.encode(), contains('send_sole_certificate = true'));
+      expect(CanoaConfig.parse(h.last.encode()).sendSoleCertificate, isTrue);
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(h.last.sendSoleCertificate, isFalse);
+      expect(h.last.encode(), isNot(contains('send_sole_certificate')));
+    });
+
     testWidgets('Enter while the agent works and how queued messages go are rows, and change only sessions', (tester) async {
       final h = await openSettings(tester, config: every);
       await choose(tester, 'settings-while-working', 'Steer the turn');

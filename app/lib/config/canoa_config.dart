@@ -41,6 +41,7 @@ final class CanoaConfig {
     this.localHost = true,
     this.startAtLogin,
     this.preferWebTransport = true,
+    this.sendSoleCertificate = false,
     this.connectTimeout = 10,
     this.look = LookId.canoa,
     this.followProvider = false,
@@ -96,6 +97,10 @@ final class CanoaConfig {
   final int embedLimit;
   static const defaultEmbedLimit = 1024 * 1024;
   final bool startHidden, closeToTray, minimizeToTray, preferWebTransport;
+
+  /// `[network] send_sole_certificate`: whether the host sends the keystores' only fitting client certificate to a server that asks
+  /// for one, as it did before a certificate had to be picked by a rule.
+  final bool sendSoleCertificate;
 
   /// `[desktop] local_host`: whether the desktop app runs its own host.
   final bool localHost;
@@ -182,7 +187,7 @@ final class CanoaConfig {
   };
 
   CanoaConfig copyWith({bool? startHidden, bool? closeToTray,
-      bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, num? connectTimeout,
+      bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, bool? sendSoleCertificate, num? connectTimeout,
       LookId? look, bool? followProvider, String? brightness, ChatDensity? density, OpenIn? openIn, String? language, Map<String, String>? viewers, double? zoom, LedgerSettings? sessions, String? defaultMode, bool clearDefaultMode = false, bool? allowOnceOnly,
       List<String>? protectedPaths, bool clearProtectedPaths = false, Approvers? approvers,
       VoiceSettings? voice, List<AgentCommand>? agents, Set<String>? hiddenSources, Map<String, String>? shortcuts, int? warnPermille}) =>
@@ -193,6 +198,7 @@ final class CanoaConfig {
         localHost: localHost,
         startAtLogin: startAtLogin ?? this.startAtLogin,
         preferWebTransport: preferWebTransport ?? this.preferWebTransport,
+        sendSoleCertificate: sendSoleCertificate ?? this.sendSoleCertificate,
         connectTimeout: connectTimeout ?? this.connectTimeout,
         look: look ?? this.look,
         followProvider: followProvider ?? this.followProvider,
@@ -231,6 +237,7 @@ final class CanoaConfig {
     localHost: localHost,
     startAtLogin: startAtLogin,
     preferWebTransport: preferWebTransport,
+    sendSoleCertificate: sendSoleCertificate,
     connectTimeout: connectTimeout,
     look: look,
     followProvider: followProvider,
@@ -1375,6 +1382,7 @@ final class CanoaConfig {
     localHost: localHost,
     startAtLogin: startAtLogin,
     preferWebTransport: preferWebTransport,
+    sendSoleCertificate: sendSoleCertificate,
     connectTimeout: connectTimeout,
     look: look,
     followProvider: followProvider,
@@ -1423,7 +1431,7 @@ final class CanoaConfig {
   /// kept as found, never refused here (the host says what it refuses, through `config/check`).
   static const _editedKeys = <String, Set<String>>{
     'desktop': {'start_hidden', 'close_to_tray', 'minimize_to_tray', 'local_host', 'start_at_login'},
-    'network': {'prefer_webtransport', 'connect_timeout'},
+    'network': {'prefer_webtransport', 'connect_timeout', 'send_sole_certificate'},
     'appearance': {'look', 'follow_provider', 'brightness', 'density', 'open_in', 'language', 'viewers', 'zoom'},
     'sessions': {'keep', 'workspace', 'while_working', 'queue_delivery'},
     'permissions': {'default_mode', 'full_access', 'allow_once_only', 'protected', 'approvers'},
@@ -1759,6 +1767,7 @@ final class CanoaConfig {
       localHost: flag(desktop, 'local_host', true),
       startAtLogin: desktop.containsKey('start_at_login') ? flag(desktop, 'start_at_login', false) : null,
       preferWebTransport: flag(network, 'prefer_webtransport', true),
+      sendSoleCertificate: flag(network, 'send_sole_certificate', false),
       connectTimeout: timeout,
       defaultMode: defaultMode as String?,
       allowOnceOnly: flag(permissions, 'allow_once_only', false),
@@ -1834,7 +1843,7 @@ local_host = $localHost
 ${startAtLogin == null ? '' : 'start_at_login = $startAtLogin\n'}
 [network]
 prefer_webtransport = $preferWebTransport
-connect_timeout = $connectTimeout
+connect_timeout = $connectTimeout${sendSoleCertificate ? '\nsend_sole_certificate = true' : ''}
 
 [appearance]
 look = "${look.name}"
