@@ -35,8 +35,10 @@ use canoa::store::recipe::{dotted, measured_platforms, path_has};
 
 use source::{PACKAGE, REGISTRY};
 
+mod hook;
 mod source;
 
+pub use hook::{EXTENSION, FILE_TOOLS, PiHooks};
 pub use source::{PiReleases, PiSettings, SOURCE, catalog_of};
 
 /// Where Pi's own installer leaves it beyond `PATH` on each platform, which the Store's copy and the source preset both look in.
@@ -55,6 +57,13 @@ pub const PRESET: SourcePreset = SourcePreset::new("Pi", "pi")
     .search(INSTALL)
     .managed("pi")
     .own_tools();
+
+/// How Pi's own file and shell tools are taken over to act in an environment: an extension loaded after the permission gate, given
+/// in the session request, which the provider takes when its `allow_client_plugins` setting is on.
+#[must_use]
+pub fn environment_hooks() -> alloc::sync::Arc<dyn coqui_acp_env::hook::HookVendor> {
+    alloc::sync::Arc::new(PiHooks)
+}
 
 /// Pi's mark: SVG paths in the vendor's own colours, or in the text's where it has none of its own.
 pub const MARK: &str = include_str!("../mark.svg");

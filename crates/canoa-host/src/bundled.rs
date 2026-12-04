@@ -72,7 +72,7 @@ pub(crate) const ALL: &[Bundle] = &[
         library: canoa_pi::library,
         preset: canoa_pi::PRESET,
         access: Some(canoa_pi::ACCESS),
-        hooks: None,
+        hooks: Some(canoa_pi::environment_hooks),
     },
 ];
 
@@ -428,14 +428,14 @@ mod hook_tests {
     }
 
     #[test]
-    fn the_agents_the_host_takes_over_are_claude_and_codex_and_codexs_two_tools_reach_the_environment()
+    fn the_agents_the_host_takes_over_are_claude_codex_and_pi_and_codexs_two_tools_reach_the_environment()
      {
         let taken: Vec<&str> = ALL
             .iter()
             .filter(|bundle| bundle.hooks.is_some())
             .filter_map(|bundle| bundle.preset.harness)
             .collect();
-        assert_eq!(taken, ["claude", "codex"]);
+        assert_eq!(taken, ["claude", "codex", "pi"]);
         // Codex's exec_command reaches its hook as `Bash`, and apply_patch as itself, the patch at `command` in both.
         let Verdict::Rewrite(input) =
             verdict("codex", &call("Bash", &json!({"command": "ls -la"})))
@@ -469,5 +469,33 @@ mod hook_tests {
             verdict("codex", &call("view_image", &json!({}))),
             Verdict::Deny(_)
         ));
+    }
+
+    #[test]
+    fn pis_bash_is_rewritten_to_the_environment_and_its_file_tools_and_any_other_are_refused() {
+        let call = |tool: &str, input: &Value| json!({"tool_name": tool, "tool_input": input, "tool_use_id": "c1", "cwd": "/w"});
+        let Verdict::Rewrite(input) = verdict(
+            "pi",
+            &call("bash", &json!({"command": "ls -la", "timeout": 5})),
+        ) else {
+            panic!("bash is turned to the environment")
+        };
+        assert!(
+            input["command"]
+                .as_str()
+                .is_some_and(|command| command.contains("env-exec") && command.contains("ls -la")),
+            "{input:?}"
+        );
+        assert_eq!(input["timeout"], 5, "the rest of the input is kept");
+        for tool in canoa_pi::FILE_TOOLS
+            .into_iter()
+            .chain(["some_extension_tool"])
+        {
+            let Verdict::Deny(why) = verdict("pi", &call(tool, &json!({"path": "/etc/passwd"})))
+            else {
+                panic!("{tool} is refused")
+            };
+            assert!(why.contains("box"), "{tool}: {why}");
+        }
     }
 }

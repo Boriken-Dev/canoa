@@ -1666,6 +1666,7 @@ dependencies = [
  "canoa",
  "canoa-node",
  "coqui-acp-api",
+ "coqui-acp-env",
  "coqui-acp-harness",
  "coqui-acp-pi",
  "data-encoding",
