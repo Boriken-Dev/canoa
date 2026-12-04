@@ -36,7 +36,7 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
       path: bindings/dart/coqui_transport_web
-      ref: 51ec0f127dbba5100ea709d36724e49c4829c351
+      ref: efe8eb2d939ff1f936d0d986cd8f79c9c14bfb3e
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native
