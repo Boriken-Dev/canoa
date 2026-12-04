@@ -73,7 +73,7 @@ gateway = ["reach", "dep:coqui-acp-api"]
 # The account kind of an address that speaks one or several credential standards (an API gateway or proxy: an address, a key and the
 # standards it speaks), the `account_provider` that makes it, and the pieces any account provider of such an address needs: a request
 # through the person's network, the OpenAI model list, the sign-in form of a key.
-api-gateway = ["network", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-serde", "dep:serde_json", "dep:percent-encoding"]
+api-gateway = ["network", "coqui-acp-api/service", "dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
 # How Canoa reaches the network: the system's proxy, proxy login, certificate verifier and client certificates, with the person's overrides.
 network = ["dep:coqui-syshttp", "dep:data-encoding", "dep:ureq", "dep:rustls", "dep:tracing", "dep:url"]
 # The `network_route` kind: how traffic leaves this computer (the system's choice, direct, a typed proxy, a PAC script, a program, or an extension's own), set for the host, an account or a profile's sessions.

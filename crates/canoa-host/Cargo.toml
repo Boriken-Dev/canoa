@@ -53,7 +53,6 @@ canoa-claude.workspace = true
 canoa-codex.workspace = true
 canoa-foundry.workspace = true
 canoa-git-bash.workspace = true
-canoa-anthropic.workspace = true
 canoa-litellm.workspace = true
 canoa-mail.workspace = true
 canoa-microsoft-mail.workspace = true
@@ -78,6 +77,8 @@ canoa-whisper.workspace = true
 clap.workspace = true
 coqui-acp = { workspace = true, features = ["secret"] }
 coqui-acp-api = { workspace = true, features = ["reader", "rpc"] }
+coqui-acp-anthropic.workspace = true
+coqui-acp-openai.workspace = true
 coqui-acp-bridge.workspace = true
 coqui-acp-harness.workspace = true
 coqui-acp-history.workspace = true

@@ -315,9 +315,9 @@ export class Accounts extends AccountProvider {
 | `watch` | the account's, for the call that starts the watch only: the watch outlives the call, so what you got from the reach ends when `watch` returns, and the watch reads files through the spawner it was handed |
 
 A slot that is handed `spawner`, `prompter` or `keeper` owns it and destroys it (`release(...)` in JavaScript, `release(...)` in Python).
-A route that does not open refuses the request with the route's words and sends nothing: it never falls back to a direct request. The
-providers of Claude, Codex and Pi are coqui-acp's own and are offered as the same kind without being written again; their requests are
-made by coqui-acp's client on the account's network.
+A route that fails to open refuses the request with the route's error. The host uses coqui-acp's account providers for Claude,
+Codex and Pi as well as Anthropic and OpenAI API keys. Their HTTP clients use the active account route through the host's
+reader factory.
 
 ## Asking for a route: an egress
 

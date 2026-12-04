@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/canoa", "crates/canoa-ffi", "crates/canoa-host", "crates/canoa-launch", "extensions/canoa-agentic-host", "extensions/canoa-anthropic", "extensions/canoa-antigravity", "extensions/canoa-bitwarden", "extensions/canoa-candle", "extensions/canoa-claude", "extensions/canoa-codex", "extensions/canoa-containers", "extensions/canoa-forge", "extensions/canoa-foundry", "extensions/canoa-git-bash", "extensions/canoa-grok", "extensions/canoa-huggingface", "extensions/canoa-litellm", "extensions/canoa-mail", "extensions/canoa-microsoft-mail", "extensions/canoa-node", "extensions/canoa-ntfy", "extensions/canoa-office", "extensions/canoa-openai", "extensions/canoa-opencode", "extensions/canoa-pi", "extensions/canoa-piper", "extensions/canoa-powershell", "extensions/canoa-proxy", "extensions/canoa-python", "extensions/canoa-secrets", "extensions/canoa-sqlite", "extensions/canoa-whisper", "extensions/canoa-whispercpp"]
+members = ["crates/canoa", "crates/canoa-ffi", "crates/canoa-host", "crates/canoa-launch", "extensions/canoa-agentic-host", "extensions/canoa-antigravity", "extensions/canoa-bitwarden", "extensions/canoa-candle", "extensions/canoa-claude", "extensions/canoa-codex", "extensions/canoa-containers", "extensions/canoa-forge", "extensions/canoa-foundry", "extensions/canoa-git-bash", "extensions/canoa-grok", "extensions/canoa-huggingface", "extensions/canoa-litellm", "extensions/canoa-mail", "extensions/canoa-microsoft-mail", "extensions/canoa-node", "extensions/canoa-ntfy", "extensions/canoa-office", "extensions/canoa-openai", "extensions/canoa-opencode", "extensions/canoa-pi", "extensions/canoa-piper", "extensions/canoa-powershell", "extensions/canoa-proxy", "extensions/canoa-python", "extensions/canoa-secrets", "extensions/canoa-sqlite", "extensions/canoa-whisper", "extensions/canoa-whispercpp"]
 
 [workspace.package]
 version = "0.0.0-alpha.0"
@@ -77,6 +77,8 @@ coqui-aos = { git = "https://github.com/Boriken-Dev/coqui-aos", rev = "7d0eff906
 # The stdio relay and the provider facade, on coqui-acp at one revision, and the bridge library, from agentic-peer. Not published yet.
 coqui-acp = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "3b73a272ee01d3159acf32456aa57820a6e3cf59" }
 coqui-acp-api = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "3b73a272ee01d3159acf32456aa57820a6e3cf59" }
+coqui-acp-anthropic = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "3b73a272ee01d3159acf32456aa57820a6e3cf59" }
+coqui-acp-openai = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "3b73a272ee01d3159acf32456aa57820a6e3cf59" }
 coqui-acp-bridge = { git = "https://github.com/Boriken-Dev/agentic-peer", rev = "cbbb4fa98c311631ae4c663753dcb7ae6420e588" }
 coqui-acp-provider = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "3b73a272ee01d3159acf32456aa57820a6e3cf59" }
 # Claude Code, Codex and Pi as ACP agents, run in this process with no Node: their translators and what they share.
@@ -197,7 +199,6 @@ rusqlite = { version = "0.41", default-features = false, features = ["bundled", 
 canoa = { path = "crates/canoa" }
 canoa-host = { path = "crates/canoa-host" }
 canoa-agentic-host = { path = "extensions/canoa-agentic-host" }
-canoa-anthropic = { path = "extensions/canoa-anthropic" }
 canoa-antigravity = { path = "extensions/canoa-antigravity" }
 canoa-bitwarden = { path = "extensions/canoa-bitwarden" }
 canoa-claude = { path = "extensions/canoa-claude" }

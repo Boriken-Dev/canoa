@@ -1,6 +1,6 @@
 [package]
 name = "canoa-openai"
-description = "OpenAI API-key accounts, models and speech for Canoa"
+description = "OpenAI speech and SDK providers for Canoa"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,8 +14,9 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["api-gateway", "speech", "speech-builtin", "sdk"] }
-coqui-acp-api = { workspace = true, features = ["reader"] }
+canoa = { workspace = true, features = ["speech", "speech-builtin", "sdk"] }
+coqui-acp-api.workspace = true
+coqui-acp-openai.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
 serde_json.workspace = true

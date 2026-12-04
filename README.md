@@ -52,9 +52,9 @@ The [developer documentation](https://boriken-dev.github.io/canoa/developers/) c
 | `crates/canoa-host/` | `canoa-host`: the `canoa` program, which serves the agents and providers canoa.cfg names to paired keys (loopback by default, or a pipe or socket), the web app, and `canoa portal` |
 | `extensions/canoa-{claude,codex,grok,pi,antigravity,opencode}/` | One agent each: its source preset and Store recipe (and its coqui-acp provider where it has one) |
 | `extensions/canoa-foundry/` | Foundry Local gateway (OpenAI and Anthropic APIs over a local model) and `foundry-local` account provider |
-| `extensions/canoa-anthropic/` | Anthropic API-key account provider (one key for the Anthropic API, models and rate limits) |
+| `coqui-acp-anthropic` and `coqui-acp-openai` (coqui-acp dependencies) | Anthropic and OpenAI API-key account providers |
 | `extensions/canoa-litellm/` | LiteLLM proxy account provider (one virtual key for OpenAI and Anthropic APIs, SSO or key, budget reporting) |
-| `extensions/canoa-openai/` | OpenAI `account_speech` provider for accounts that hold an OpenAI API key |
+| `extensions/canoa-openai/` | OpenAI speech and SDK providers |
 | `extensions/canoa-whispercpp/` | whisper.cpp's `speech_provider`, which runs a Whisper model inside the host, and the converter that writes the file it reads |
 | `extensions/canoa-candle/` | Whisper in pure Rust (Candle): the engine and the `speech_provider` that runs a Whisper model inside the host |
 | `crates/canoa-ffi/` | The host as a library inside an application, behind a small C ABI |

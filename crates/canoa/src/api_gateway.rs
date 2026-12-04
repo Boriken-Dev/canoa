@@ -22,19 +22,21 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder, SchemaRef};
+use coqui_acp_api::guatiao::schema::SchemaRef;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue, Value as GValue};
+use coqui_acp_api::service::{self, AddressError};
 use coqui_acp_api::standard::{ANTHROPIC_API, OPENAI_API, is_standard, well_known};
 use coqui_acp_api::{
     AccountKeeper, AccountKindInfo, AccountModelsQuery, AccountOffer, AccountProvider,
     AccountProviderInfo, AccountRef, AccountUsage, AccountUsageQuery, AccountWatch, Credentials,
-    EndpointSlot, LoginAnswer, LoginForm, LoginMethodInfo, LoginOutcome, LoginPrompter,
-    LoginRequest, MODEL_API, ModelInfo, ModelListing, ProcessSpawner, RenewReport, RenewRequest,
-    UnknownKind, WatchRequest,
+    EndpointSlot, LoginMethodInfo, LoginOutcome, LoginPrompter, LoginRequest, MODEL_API,
+    ModelListing, ProcessSpawner, RenewReport, RenewRequest, WatchRequest,
 };
 use serde_json::Value;
 
-pub mod http;
+pub use coqui_acp_api::service::{
+    CREDENTIAL, anthropic_models, http, key_form, key_of, models_url, openai_models, secret_form,
+};
 
 /// The id of the account kind, and of the sign-in method that makes it.
 pub const ACCOUNT_KIND: &str = "api-gateway";
@@ -42,11 +44,10 @@ pub const ACCOUNT_KIND: &str = "api-gateway";
 /// The name this library is registered under.
 pub const LIBRARY: &str = "canoa-api-gateway";
 
-/// The key of the credentials that holds the key the address is shown.
-pub const CREDENTIAL: &str = "api_key";
-
 /// The setting that holds the address.
 pub const BASE_URL: &str = "base_url";
+
+const AUTH_TOKEN_CREDENTIAL: &str = "auth_token";
 
 /// The setting that holds the standards the address speaks, which a host reads as what the account provides.
 pub const STANDARDS: &str = "standards";
@@ -89,7 +90,7 @@ pub enum Error {
     /// A credential key does not have a valid key identifier format.
     InvalidCredentialKey(String),
     /// An address is not a valid `http` or `https` URL.
-    Address(crate::address::Error),
+    Address(AddressError),
     /// The settings or inputs are not the shape the kind takes: a key it lacks, a value of another kind, a missing table.
     Shape(String),
     /// The required `base_url` setting is missing or empty.
@@ -110,12 +111,12 @@ pub enum Error {
         /// The standard identifier.
         standard: String,
         /// Why the address was rejected.
-        error: crate::address::Error,
+        error: AddressError,
     },
 }
 
-impl From<crate::address::Error> for Error {
-    fn from(error: crate::address::Error) -> Self {
+impl From<AddressError> for Error {
+    fn from(error: AddressError) -> Self {
         Self::Address(error)
     }
 }
@@ -165,60 +166,6 @@ impl core::error::Error for Error {}
 #[must_use]
 pub fn value(json: &Value) -> coqui_acp_api::guatiao::Value {
     guatiao_serde::from_serde(json.clone()).expect("JSON is a value")
-}
-
-/// The form a sign-in asks the person to fill for a key: one secret field named [`CREDENTIAL`], titled "Key" and described by `what`.
-/// The answer comes back sealed in [`LoginAnswer::secrets`].
-///
-/// # Panics
-///
-/// Never: the schema is one field.
-#[must_use]
-pub fn key_form(title: &str, what: &str) -> LoginForm {
-    secret_form(title, CREDENTIAL, "Key", what)
-}
-
-/// The form a sign-in asks the person to fill for one secret: a field named `name`, titled `label` and described by `what`, which
-/// the answer holds sealed in [`LoginAnswer::secrets`] under `name`.
-///
-/// # Panics
-///
-/// Never: the schema is one field.
-#[must_use]
-pub fn secret_form(title: &str, name: &str, label: &str, what: &str) -> LoginForm {
-    let field = FieldBuilder::new(name, KindBuilder::string())
-        .title(label)
-        .description(what)
-        .sensitive()
-        .required();
-    LoginForm::new(
-        title,
-        SchemaBuilder::new()
-            .field(field)
-            .finish()
-            .expect("a schema of one field builds"),
-    )
-}
-
-/// The key `answer` holds, trimmed.
-///
-/// # Errors
-///
-/// `BAD_VALUE`, saying nothing was entered.
-pub fn key_of(answer: &LoginAnswer) -> Result<String, ProviderError> {
-    let key = answer
-        .secrets
-        .expose()
-        .get(CREDENTIAL)
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    if key.is_empty() {
-        return Err(crate::status::bad_value(
-            "login refused: nothing was entered",
-        ));
-    }
-    Ok(key)
 }
 
 /// Splits `text` (ids separated by commas or white space) into standard ids, each once, in the order given.
@@ -301,118 +248,7 @@ pub fn check_credential(standard: &str, key: &str) -> Result<(), Error> {
 ///
 /// Why it is not.
 pub fn check_address(url: &str) -> Result<(), Error> {
-    crate::address::parse(url).map(|_| ()).map_err(Error::from)
-}
-
-/// The address of the model list of an OpenAI-API address `base`: `/v1/models`, or `/models` when `base` already ends in `/v1`.
-#[must_use]
-pub fn models_url(base: &str) -> String {
-    let base = base.trim_end_matches('/');
-    if base.ends_with("/v1") {
-        format!("{base}/models")
-    } else {
-        format!("{base}/v1/models")
-    }
-}
-
-const ANTHROPIC_VERSION: &str = "2023-06-01";
-const AUTH_TOKEN_CREDENTIAL: &str = "auth_token";
-
-/// The most models Anthropic's model list gives in one page; it lists twenty unless asked for more.
-const ANTHROPIC_PAGE: u32 = 1000;
-
-fn list_models(
-    base: &str,
-    headers: &[(&str, &str)],
-    format_name: &str,
-    paged: bool,
-) -> ModelListing {
-    if let Err(why) = check_address(base) {
-        return ModelListing::unavailable(UnknownKind::Failed, why.to_string());
-    }
-    let mut models = Vec::new();
-    let mut after: Option<String> = None;
-    loop {
-        let mut url = models_url(base);
-        if paged {
-            url.push_str(&format!("?limit={ANTHROPIC_PAGE}"));
-            if let Some(after) = &after {
-                url.push_str("&after_id=");
-                url.extend(percent_encoding::utf8_percent_encode(
-                    after,
-                    percent_encoding::NON_ALPHANUMERIC,
-                ));
-            }
-        }
-        let reply = match http::get_json_with(&url, headers) {
-            Ok(reply) => reply,
-            Err(why) => return ModelListing::unavailable(UnknownKind::Failed, why.to_string()),
-        };
-        if !(200..300).contains(&reply.status) {
-            return ModelListing::unavailable(
-                UnknownKind::Failed,
-                format!("the address answered {} to its model list", reply.status),
-            );
-        }
-        let Some(list) = reply.body.get("data").and_then(Value::as_array) else {
-            return ModelListing::unavailable(
-                UnknownKind::Failed,
-                format!("the address's model list is not an {format_name} one (no `data`)"),
-            );
-        };
-        models.extend(list.iter().filter_map(|each| {
-            let id = each.get("id").and_then(Value::as_str)?;
-            let mut model = ModelInfo::new(id);
-            if let Some(name) = each.get("display_name").and_then(Value::as_str)
-                && !name.is_empty()
-            {
-                model.name = Some(name.to_owned());
-            }
-            Some(model)
-        }));
-        // A page says there is more and where it ended; an address that does not page answers whole and says neither.
-        let next = reply
-            .body
-            .get("last_id")
-            .and_then(Value::as_str)
-            .filter(|_| paged && reply.body.get("has_more").and_then(Value::as_bool) == Some(true))
-            .filter(|last| after.as_deref() != Some(*last));
-        match next {
-            Some(last) => after = Some(last.to_owned()),
-            None => break,
-        }
-    }
-    ModelListing::of(models)
-}
-
-/// The models an OpenAI-API address serves, as its `GET /v1/models` lists them with `key`.
-///
-/// Anything it cannot say is an unknown with the reason (the address does not answer, refuses the key, answers what is not a list),
-/// never a guess.
-#[must_use]
-pub fn openai_models(base: &str, key: &str) -> ModelListing {
-    let authorization = format!("Bearer {key}");
-    list_models(base, &[("Authorization", &authorization)], "OpenAI", false)
-}
-
-/// The models an Anthropic-API address serves, as its `GET /v1/models` lists them, page after page while it says there is more, with `key` (sent as `Authorization: Bearer`
-/// when `bearer` is set, else `x-api-key`) and `anthropic-version: 2023-06-01`.
-///
-/// Anything it cannot say is an unknown with the reason (the address does not answer, refuses the key, answers what is not a list),
-/// never a guess.
-#[must_use]
-pub fn anthropic_models(base: &str, key: &str, bearer: bool) -> ModelListing {
-    let authorization;
-    let headers = if bearer {
-        authorization = format!("Bearer {key}");
-        [
-            ("Authorization", authorization.as_str()),
-            ("anthropic-version", ANTHROPIC_VERSION),
-        ]
-    } else {
-        [("x-api-key", key), ("anthropic-version", ANTHROPIC_VERSION)]
-    };
-    list_models(base, &headers, "Anthropic", true)
+    service::check_address(url).map_err(Error::from)
 }
 
 /// The settings of an account of this kind, as its table holds them.
@@ -566,7 +402,7 @@ impl Settings {
                 return Err(Error::StandardNotSpoken(standard.clone()));
             }
             if let Some(url) = &slot.base_url {
-                crate::address::parse(url).map_err(|error| Error::InvalidStandardAddress {
+                service::check_address(url).map_err(|error| Error::InvalidStandardAddress {
                     standard: standard.clone(),
                     error,
                 })?;

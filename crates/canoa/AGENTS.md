@@ -30,7 +30,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways (`httparse`, `serde_json`, `sha2`, `rustix`) |
 | `environment` | `canoa::environment` | the `environment` kind (`agentic-host`'s, re-exported): a place an agent works, which hands out the spawner programs start through, starts programs, opens folders and terminals |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
-| `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api`, `guatiao`, `guatiao-serde`, `serde_json`, `percent-encoding`) |
+| `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api/service`, `guatiao`, `guatiao-serde`, `serde_json`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution`, `canoa::host_daemon`, `canoa::setup` | the `extension_contribution` kind (environment variables, default and enforced settings, shared values, host services and daemons an extension gives the host) and the `host_daemon` kind (a process the host keeps), with `Need` (implies `config-store`) |
@@ -666,7 +666,10 @@ pub trait GatewayLease {   // object kind `gateway_lease`; destroying it ends th
 
 ## `canoa::api_gateway` (feature `api-gateway`)
 
-The account kind of an address that speaks one or several credential standards (a gateway or proxy in front of many models), the `account_provider` that makes it, and the pieces any account provider of such an address builds on. It is no relation to `model_gateway` above, which serves a model that runs on this computer. Needs `network`, `coqui-acp-api`, `guatiao`, `guatiao-serde`, `serde_json` and `percent-encoding`.
+The key forms, model listing helpers and `http` module are re-exports from `coqui_acp_api::service`.
+
+The `api-gateway` account kind represents a remote endpoint that speaks one or more credential standards. Its
+`account_provider` makes accounts from the address, standards and key.
 
 ```rust
 pub const ACCOUNT_KIND: &str = "api-gateway";   // the account kind, and the id of the sign-in method that makes it
@@ -687,7 +690,7 @@ pub fn settings_schema() -> guatiao::Value;  pub fn inputs_schema() -> guatiao::
 pub fn parse_standards(text: &str) -> Result<Vec<String>, Error>;   // each once, in the order given; none, or one that is not an id (`coqui_acp_api::standard::is_standard`), is refused
 pub fn parse_pairs(text: &str) -> Result<Vec<(String, String)>, Error>;   // `name=value` pairs separated by commas or white space
 pub fn check_credential(standard: &str, key: &str) -> Result<(), Error>;  // a key a well-known standard takes, else a name
-pub fn check_address(url: &str) -> Result<(), Error>;               // `address::parse` without the `Url`: any `http` or `https` address, no login in it, no space
+pub fn check_address(url: &str) -> Result<(), Error>;               // Uses `coqui_acp_api::service::check_address` and wraps its error
 pub fn models_url(base: &str) -> String;                              // `/v1/models`, or `/models` when `base` already ends in `/v1`
 pub fn openai_models(base: &str, key: &str) -> ModelListing;         // GET it with `Authorization: Bearer KEY`; anything it cannot say is an unknown with the reason (the address does not answer, answers its status, or a list with no `data`)
 pub fn anthropic_models(base: &str, key: &str, bearer: bool) -> ModelListing;   // GET it with `x-api-key: KEY` (or `Authorization: Bearer KEY` when `bearer` is set) and `anthropic-version: 2023-06-01`, reading optional `display_name`
@@ -701,7 +704,7 @@ pub mod http {
     pub const WAIT: Duration;                   // 30 s a request
     #[non_exhaustive] pub struct Reply { pub status: u16, pub body: Value }   // `body` is null when the answer was empty or not JSON
     #[non_exhaustive] pub enum Error { NetworkSetup(String), RequestFailed(String), ResponseCutOff(String) }
-    pub fn agent() -> Result<ureq::Agent, Error>;                          // through `network::Network::current()`, no redirect, no error for a status
+    pub fn agent() -> Result<ureq::Agent, Error>;                          // through the reader's factory, with redirects disabled
     pub fn get_json(url: &str, bearer: Option<&str>) -> Result<Reply, Error>;
     pub fn get_json_with(url: &str, headers: &[(&str, &str)]) -> Result<Reply, Error>;
     pub fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<Reply, Error>;
@@ -709,7 +712,7 @@ pub mod http {
 }
 ```
 
-- A request goes the way the host's every other does (the system's proxy and its login, the operating system's certificate verifier, the person's overrides) and follows no redirect, so a key is shown to the address it was given for and no other. What it says of a failure holds no key and no query.
+- The host installs a client factory backed by `network::Network::current()`, so requests use the active route and its proxy and certificate settings. Redirects are disabled.
 - `"x-provides": true` on a property of a kind's settings schema (an array of standard ids) says the account provides those standards in place of the kind's: a host reads it, and gives a harness the settings without it. The address is what a harness takes of such an account (`base_url`).
 - `"x-by-standard": true` on a property (an object keyed by standard id, each value `{base_url, credential}`) says the account names, for a standard it provides, the address a harness is given when it applies the account as that standard and the credential key the account's one credential is given under there (`auth_token` for a bearer token where the standard takes one): a host reads it, so a gateway that serves its standards at different addresses, or wants a bearer for one and a key for another, is one account. The maker (this provider) is still given the account as it holds it.
 - The kind's `provides` is empty and its endpoint slot is `base_url`, so the host checks the address as it does any endpoint setting and a harness that accepts any standard the account names runs on it.

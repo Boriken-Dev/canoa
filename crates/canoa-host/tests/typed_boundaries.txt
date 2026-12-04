@@ -447,10 +447,7 @@ crates/canoa-host/src/worktree.rs key_read 2
 crates/canoa-host/src/worktree/diff.rs json_macro 3
 crates/canoa-host/src/worktree/publish.rs json_macro 4
 crates/canoa/include/canoa.usage.kinds.json string_slot 1
-crates/canoa/src/api_gateway.rs key_read 4
 crates/canoa/src/api_gateway.rs value_sig 2
-crates/canoa/src/api_gateway/http.rs json_parse 1
-crates/canoa/src/api_gateway/http.rs value_sig 2
 crates/canoa/src/config_store.rs value_sig 8
 crates/canoa/src/config_store/contract.rs json_macro 11
 crates/canoa/src/config_store/contract.rs value_sig 1
@@ -503,7 +500,6 @@ crates/canoa/src/store/recipe.rs value_sig 4
 crates/canoa/src/telemetry.rs json_macro 20
 crates/canoa/src/telemetry.rs value_sig 3
 crates/canoa/src/vendor.rs value_sig 2
-extensions/canoa-anthropic/src/account.rs value_sig 3
 extensions/canoa-antigravity/src/source.rs key_read 3
 extensions/canoa-antigravity/src/source.rs value_sig 1
 extensions/canoa-antigravity/src/usage.rs json_parse 1
@@ -638,7 +634,6 @@ extensions/canoa-office/src/host.rs json_macro 1
 extensions/canoa-office/src/host.rs json_parse 1
 extensions/canoa-office/src/host.rs key_read 2
 extensions/canoa-office/src/host.rs value_sig 2
-extensions/canoa-openai/src/account.rs value_sig 1
 extensions/canoa-openai/src/description.rs json_parse 1
 extensions/canoa-openai/src/description.rs key_read 1
 extensions/canoa-openai/src/description.rs value_sig 3

@@ -1620,7 +1620,7 @@ fn an_account_says_which_standards_it_provides() {
 }
 
 #[test]
-fn a_pi_session_runs_on_an_anthropic_key_that_canoa_anthropic_made() {
+fn a_pi_session_runs_on_an_anthropic_key_that_coqui_acp_anthropic_made() {
     let fixture = pi_on_a_claude_key("");
     let scratch = fixture.scratch.0.clone();
     let log = scratch.join("pi.log");

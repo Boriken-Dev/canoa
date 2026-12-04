@@ -66,7 +66,11 @@ pub(super) fn call(
             .cloned()
             .ok_or_else(|| (NOT_FOUND, format!("no account called {name}")))?
     };
-    let id = Some((account.usage_id(), records_tokens(&account.kind)));
+    let kind = Catalogs::new(&config).kind(&account);
+    let id = Some((
+        account.usage_id(),
+        records_tokens(&account.kind, kind.as_ref()),
+    ));
     let key = format!("{}\0{}", accounts.home_dir().display(), account.usage_id());
     // A refresh asked for drops what is held, so a read that then fails is not followed by an answer from the old one.
     let held = if refresh == Some(true) {
@@ -125,15 +129,10 @@ pub(super) fn call(
     Ok(reply(&UsageAnswer { account: &row }))
 }
 
-/// Whether `kind` is an API key or a gateway's token, which a provider bills by use and which so has no plan to read.
-fn is_key(kind: &str) -> bool {
-    kind.ends_with("-api-key") || kind.ends_with("-auth-token")
-}
-
-/// Whether a row of an account of `kind` also shows the tokens the host recorded for it: a key, which has no plan to read, and the
-/// login a harness keeps for itself, whose plan the host does not hold.
-fn records_tokens(kind: &str) -> bool {
-    is_key(kind) || kind == HARNESS_LOGIN
+/// Whether a row of an account of kind `id` also shows the tokens the host recorded for it: a key (its kind says `key`), which has
+/// no plan to read, and the login a harness keeps for itself, whose plan the host does not hold.
+fn records_tokens(id: &str, kind: Option<&coqui_acp_api::AccountKindInfo>) -> bool {
+    kind.is_some_and(|kind| kind.key) || id == HARNESS_LOGIN
 }
 
 /// `row` with the buckets of the tokens the usage log holds for the account `id` added, as their own source. A row the
@@ -164,6 +163,20 @@ fn recorded(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kind_with_the_key_flag_and_no_suffix_is_a_key() {
+        let kind =
+            coqui_acp_api::AccountKindInfo::new("service-credential", "Service key").key(true);
+        assert!(records_tokens(&kind.id, Some(&kind)));
+    }
+
+    #[test]
+    fn a_suffix_without_the_key_flag_is_not_a_key() {
+        let kind = coqui_acp_api::AccountKindInfo::new("service-api-key", "Service sign-in");
+        assert!(!records_tokens(&kind.id, Some(&kind)));
+        assert!(!records_tokens("service-api-key", None));
+    }
 
     #[test]
     fn a_keys_row_gains_the_tokens_recorded_for_it_and_no_other_account_does() {
@@ -204,12 +217,9 @@ mod tests {
         let none = Some(("id-none".to_owned(), true));
         assert_eq!(recorded(off.clone(), Some(&log), none.as_ref()), off);
         assert_eq!(recorded(off.clone(), None, key.as_ref()), off);
-        assert!(is_key("anthropic-api-key") && is_key("anthropic-auth-token"));
-        assert!(is_key("openai-api-key"));
-        assert!(!is_key("claude-login"));
         // A key and the login a harness keeps for itself have their recorded tokens shown; a plan login's limits are its own.
-        assert!(records_tokens("anthropic-api-key") && records_tokens(HARNESS_LOGIN));
-        assert!(!records_tokens("claude-login"));
+        assert!(records_tokens(HARNESS_LOGIN, None));
+        assert!(!records_tokens("claude-login", None));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

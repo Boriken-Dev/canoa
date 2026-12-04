@@ -1,7 +1,6 @@
 # canoa-openai
 
-Canoa's package for OpenAI offers API-key accounts, the models and rate limits each key can read, and OpenAI speech services.
-An OpenAI API key can run Codex or another program that accepts the OpenAI API. The account store holds the key as a credential.
+Canoa's OpenAI library offers speech and SDK services. It uses OpenAI API-key accounts from `coqui-acp-openai`.
 
 `canoa-host` bundles the library. Every export is listed in [`AGENTS.md`](AGENTS.md).
 

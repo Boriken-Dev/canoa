@@ -1,8 +1,8 @@
 # `canoa-openai` — API header
 
-Header-file-style reference for `canoa-openai`, which offers OpenAI API-key accounts, models and speech. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
+Header-file-style reference for `canoa-openai`, which offers OpenAI speech and SDK services. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `api-gateway`, `speech`, `speech-builtin`, `sdk`), `coqui-acp-api` (feature `reader`), `guatiao`, `guatiao-intake` and `serde_json`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `speech`, `speech-builtin`, `sdk`), `coqui-acp-api`, `coqui-acp-openai`, `guatiao`, `guatiao-intake` and `serde_json`.
 
 What a host loads is `library` (below). The host names none of it: it carries the library as it carries any other, reads the description through the `account_speech` kind, offers each of the person's accounts whose kind it names and lends the key while a recording runs.
 
@@ -20,7 +20,6 @@ pub const MODELS: [(&str, &str); 4];        // id and label, the recommended fir
 /// What a host links: handed to `Registry::register_local`.
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;
 
-pub struct OpenAiAccounts; // an `account_provider` with id "openai_accounts"
 pub struct OpenAiSpeech;   // an `account_speech`, id "openai_speech": one service, `openai`, for the standard `openai-api`
 pub struct OpenAiSpeechOutput;   // an `account_speech_output`, id "openai_speech_output": offers OpenAI's voices to `openai-api` accounts at OpenAI's own address
 ```
@@ -40,17 +39,9 @@ pub mod description {                   // OpenAI's API description, read for sp
 }
 ```
 
-## The account
-
-`openai-api-key` provides `openai-api` to Codex and any other harness that accepts that standard. The optional `base_url` setting
-sets the `model_api` endpoint and defaults to `ADDRESS`. The `api-key` sign-in method asks for `api_key` through the app's secret
-form. Sign-in makes no network call. The account store holds the key, and the account's settings hold the endpoint.
-
-- `models` uses `GET /v1/models` with the key as a bearer token. An unavailable endpoint or a refused key yields an unknown listing with the reason.
-- `usage` reads the rate-limit headers of the model list and, for a custom gateway that offers `/key/info`, its budget. A response without usage information yields an unsupported report.
-- The kind supports portable history. Renewing, watching, and checking a program's own sign-in are unsupported.
-
 ## The service
+
+`KIND`, `ADDRESS` and `CREDENTIAL` are re-exported from `coqui-acp-openai`.
 
 `OpenAiSpeech::describe` answers one service: the accounts whose kind provides `openai-api` from OpenAI's own address (a key, not a ChatGPT sign-in, and not one whose settings move the address to a gateway) can call it. Models: `gpt-transcribe` (recommended), `gpt-4o-mini-transcribe`, `gpt-4o-transcribe` and `whisper-1`; the last three are announced to end on 2027-02-26, which their labels say. The list is a fact of OpenAI's service, not of Canoa, and changes on its schedule; the host asks no network for it.
 

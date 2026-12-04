@@ -231,8 +231,8 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: Some(canoa_foundry::run_helper),
     },
     Included {
-        name: canoa_anthropic::LIBRARY,
-        library: canoa_anthropic::library,
+        name: coqui_acp_anthropic::LIBRARY,
+        library: coqui_acp_anthropic::library,
         helper: None,
     },
     Included {
@@ -256,7 +256,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
-        // The OpenAI API-key account provider, SDK and speech services share a library.
+        name: coqui_acp_openai::LIBRARY,
+        library: coqui_acp_openai::library,
+        helper: None,
+    },
+    Included {
         name: canoa_openai::LIBRARY,
         library: canoa_openai::library,
         helper: None,

@@ -98,7 +98,7 @@ fn an_account_is_found_by_its_kind_in_the_provider_that_makes_it() {
 }
 
 #[test]
-fn an_anthropic_key_is_made_by_canoa_anthropic_and_claude_keeps_only_its_own_logins() {
+fn an_anthropic_key_is_made_by_coqui_acp_anthropic_and_claude_keeps_only_its_own_logins() {
     let config = config("");
     let catalogs = Catalogs::new(&config);
     let (made, _) = catalogs.made("anthropic-api-key").expect("the key kind");
