@@ -4422,7 +4422,7 @@
         "mode": "checkout",
         "package": "coqui_transport_web",
         "path": "bindings/dart/coqui_transport_web",
-        "ref": "51ec0f127dbba5100ea709d36724e49c4829c351",
+        "ref": "efe8eb2d939ff1f936d0d986cd8f79c9c14bfb3e",
         "url": "https://github.com/Boriken-Dev/coqui-transport-web.git"
       },
       {
@@ -4550,7 +4550,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "83b8e7e3e948ce0fd14e731439c52a3e1a170e3f",
+  "sourceCommit": "fb2da6a9776076ad63785edd8f15a0b7cde369ec",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8425,7 +8425,7 @@
       "crates": 839,
       "gitSources": 26,
       "lock": "Cargo.lock",
-      "lockSha256": "f687ab883d5ab006630efb77c4a1321438e801c2fa6d757041da92b689e40939"
+      "lockSha256": "b8425af22fb1be47770bfe6f26cbeb282afa6a1e762cc2b7863eab9c5bc8ae6d"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
