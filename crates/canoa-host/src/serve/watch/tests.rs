@@ -56,7 +56,7 @@ fn an_interval_watch_first_checks_one_interval_after_it_is_armed() {
 #[test]
 fn a_cron_line_names_its_next_minute_on_the_persons_clock() {
     let friday = (2026, 11, 20);
-    let office = Cron::parse("*/15 9-17 * * 1-5", 0).expect("a line");
+    let office = Cron::parse("*/15 9-17 * * 1-5", TimeZone::UTC).expect("a line");
     assert_eq!(
         office.next_after(at(friday, 10, 30, 0)),
         Some(at(friday, 10, 45, 0)),
@@ -67,14 +67,15 @@ fn a_cron_line_names_its_next_minute_on_the_persons_clock() {
         Some(at((2026, 11, 23), 9, 0, 0)),
         "the weekend is skipped"
     );
-    let nine = Cron::parse("0 9 * * *", 60).expect("a line");
+    let nine =
+        Cron::parse("0 9 * * *", TimeZone::get("Africa/Lagos").expect("a zone")).expect("a line");
     assert_eq!(
         nine.next_after(at(friday, 0, 0, 0)),
         Some(at(friday, 9, 0, 60)),
         "nine on a clock an hour ahead of UTC"
     );
     assert_eq!(at(friday, 9, 0, 60), at(friday, 8, 0, 0));
-    let sunday = Cron::parse("0 0 * * 7", 0).expect("a line");
+    let sunday = Cron::parse("0 0 * * 7", TimeZone::UTC).expect("a line");
     assert_eq!(
         sunday.next_after(at(friday, 0, 0, 0)),
         Some(at((2026, 11, 22), 0, 0, 0))
@@ -82,15 +83,77 @@ fn a_cron_line_names_its_next_minute_on_the_persons_clock() {
 }
 
 #[test]
+fn a_daily_watch_checks_at_nine_on_both_sides_of_each_clock_change() {
+    for (before, before_offset, after, after_offset) in [
+        ((2026, 3, 7), -300, (2026, 3, 8), -240),
+        ((2026, 10, 31), -240, (2026, 11, 1), -300),
+    ] {
+        let first = at(before, 9, 0, before_offset);
+        let second = at(after, 9, 0, after_offset);
+        let mut watch = watch(
+            json!({"cron": "0 9 * * *", "timeZone": "America/New_York"}),
+            first - 60_000,
+            None,
+        );
+        assert_eq!(watch.status()["schedule"]["timeZone"], "America/New_York");
+        for check_at in [first, second] {
+            assert_eq!(watch.status()["nextCheckAt"], check_at);
+            assert!(!watch.due(check_at - 1));
+            assert!(watch.due(check_at));
+            assert_eq!(
+                watch.check(check_at, &quiet()),
+                Check::Prompt("Continue".to_owned())
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cron_watch_skips_missing_minutes_and_checks_repeated_minutes_in_order() {
+    let zone = TimeZone::get("America/New_York").expect("a zone");
+    let spring = (2026, 3, 8);
+    let skipped = Cron::parse("30 2 * * *", zone.clone()).expect("a line");
+    assert_eq!(
+        skipped.next_after(at(spring, 1, 59, -300)),
+        Some(at((2026, 3, 9), 2, 30, -240))
+    );
+    let fall = (2026, 11, 1);
+    let twice = Cron::parse("15,45 1 * * *", zone).expect("a line");
+    let mut previous = at(fall, 0, 59, -240);
+    for (minute, offset) in [(15, -240), (45, -240), (15, -300), (45, -300)] {
+        let expected = at(fall, 1, minute, offset);
+        assert_eq!(twice.next_after(previous), Some(expected));
+        previous = expected;
+    }
+}
+
+#[test]
+fn a_cron_watch_without_a_zone_uses_the_hosts_zone() {
+    let watch = watch(
+        json!({"cron": "0 9 * * *"}),
+        at((2026, 6, 1), 0, 0, 0),
+        None,
+    );
+    let zone = TimeZone::system();
+    let next = watch.status()["nextCheckAt"].as_i64().expect("a check");
+    let local = zone.to_datetime(Timestamp::from_millisecond(next).expect("a time"));
+    assert_eq!((local.hour(), local.minute()), (9, 0));
+    assert_eq!(
+        watch.status()["schedule"]["timeZone"],
+        json!(zone.iana_name())
+    );
+}
+
+#[test]
 fn both_day_fields_restricted_take_a_day_either_one_names() {
     // The 10th, or any Friday: Tuesday the 10th, then Friday the 13th.
-    let either = Cron::parse("0 0 10 * 5", 0).expect("a line");
+    let either = Cron::parse("0 0 10 * 5", TimeZone::UTC).expect("a line");
     let saturday = at((2026, 11, 7), 0, 0, 0);
     let tenth = either.next_after(saturday).expect("a day");
     assert_eq!(tenth, at((2026, 11, 10), 0, 0, 0));
     assert_eq!(either.next_after(tenth), Some(at((2026, 11, 13), 0, 0, 0)));
     // One field restricted is that field alone.
-    let tenths = Cron::parse("0 0 10 * *", 0).expect("a line");
+    let tenths = Cron::parse("0 0 10 * *", TimeZone::UTC).expect("a line");
     assert_eq!(tenths.next_after(tenth), Some(at((2026, 12, 10), 0, 0, 0)));
 }
 
@@ -104,7 +167,7 @@ fn a_cron_line_that_is_not_one_or_never_comes_is_refused() {
         "* * * *",
         "* * * * 8",
     ] {
-        assert!(Cron::parse(line, 0).is_err(), "{line}");
+        assert!(Cron::parse(line, TimeZone::UTC).is_err(), "{line}");
     }
     let config = Config::from_params(&json!({"cron": "0 0 31 2 *"}))
         .expect("a line")
@@ -122,7 +185,8 @@ fn params_that_are_not_a_watch_are_refused_and_enabled_false_takes_it_away() {
         json!({"everyMs": -1}),
         json!({"whenIdle": "yes"}),
         json!({"prompt": "  "}),
-        json!({"utcOffsetMinutes": 1440}),
+        json!({"cron": "* * * * *", "timeZone": "Not/A_Zone"}),
+        json!({"cron": "* * * * *", "timeZone": -240}),
     ] {
         assert!(Config::from_params(&params).is_err(), "{params}");
     }

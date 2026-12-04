@@ -1,5 +1,7 @@
 import 'dart:async' show unawaited;
 
+import 'package:canoa_native/time_zone.dart'
+    if (dart.library.js_interop) 'session_watch_zone_web.dart' show localTimeZone;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
@@ -132,13 +134,13 @@ final class SessionWatches {
 /// The Watch section of a shared session's details: what the host measures of it, and a watch that prompts it again on a
 /// schedule when the conditions the person picks hold.
 class SessionWatchCard extends StatefulWidget {
-  const SessionWatchCard({super.key, required this.sessionId, required this.watches, this.utcOffset});
+  const SessionWatchCard({super.key, required this.sessionId, required this.watches, this.timeZone = localTimeZone});
 
   final String sessionId;
   final SessionWatches watches;
 
-  /// The clock a cron line is read on; this computer's when null.
-  final Duration? utcOffset;
+  /// The client's IANA time zone, or null to use the host's clock.
+  final String? Function() timeZone;
 
   @override
   State<SessionWatchCard> createState() => _SessionWatchCardState();
@@ -231,7 +233,7 @@ class _SessionWatchCardState extends State<SessionWatchCard> {
   Future<void> _arm(BuildContext context) => _configure({
     if (_cron) ...{
       'cron': _cronLine.text.trim(),
-      'utcOffsetMinutes': (widget.utcOffset ?? DateTime.now().timeZoneOffset).inMinutes,
+      'timeZone': ?widget.timeZone(),
     } else
       'everyMs': ?_whole(_every, unit: 1000),
     'prompt': _promptText(context),

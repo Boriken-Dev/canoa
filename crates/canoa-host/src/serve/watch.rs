@@ -5,8 +5,10 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use jiff::Timestamp;
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
-use time::{Date, Month, OffsetDateTime};
 
 use crate::usage_splice::TreeUse;
 
@@ -18,7 +20,7 @@ const DEFAULT_EVERY_MS: u64 = 60_000;
 /// prompt keeps the agent going for ever. `maxPrompts = 0` sends without a stop.
 const DEFAULT_MAX_PROMPTS: u32 = 5;
 /// How far ahead a cron line's next minute is looked for: the longest gap a line can have is a 29 February eight years on.
-const CRON_HORIZON_DAYS: u32 = 9 * 366;
+const CRON_HORIZON_MS: i64 = 9 * 366 * 24 * 60 * 60 * 1000;
 
 /// What the session looks like at a check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,12 +41,12 @@ enum Schedule {
     Cron(Cron),
 }
 
-/// A five-field cron line (`minute hour day-of-month month day-of-week`), read on a clock `offset_minutes` from UTC. As in
+/// A five-field cron line (`minute hour day-of-month month day-of-week`), read on the wall clock in `zone`. As in
 /// Vixie cron, when both day fields are restricted a day matching either one is taken, and `7` is Sunday as `0` is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Cron {
     line: String,
-    offset_minutes: i32,
+    zone: TimeZone,
     minutes: [bool; 60],
     hours: [bool; 24],
     days: [bool; 32],
@@ -55,7 +57,7 @@ struct Cron {
 }
 
 impl Cron {
-    fn parse(line: &str, offset_minutes: i32) -> Result<Self, String> {
+    fn parse(line: &str, zone: TimeZone) -> Result<Self, String> {
         let fields: Vec<&str> = line.split_whitespace().collect();
         let [minute, hour, day, month, weekday] = fields.as_slice() else {
             return Err(format!(
@@ -71,7 +73,7 @@ impl Cron {
         }
         Ok(Self {
             line: fields.join(" "),
-            offset_minutes,
+            zone,
             minutes: field(minute, 0)?,
             hours: field(hour, 0)?,
             days: field(day, 1)?,
@@ -83,46 +85,64 @@ impl Cron {
     }
 
     fn takes_day(&self, date: Date) -> bool {
-        let day = self.days[usize::from(date.day())];
-        let weekday = self.weekdays[usize::from(date.weekday().number_days_from_sunday())];
+        let day = self.days[date.day() as usize];
+        let weekday = self.weekdays[date.weekday().to_sunday_zero_offset() as usize];
         let on = match (self.days_restricted, self.weekdays_restricted) {
             (true, true) => day || weekday,
             _ => day && weekday,
         };
-        on && self.months[usize::from(u8::from(date.month()))]
+        on && self.months[date.month() as usize]
     }
 
     /// The first minute this line names after `unix_ms`, as milliseconds since the Unix epoch; `None` when none comes within
-    /// [`CRON_HORIZON_DAYS`].
+    /// [`CRON_HORIZON_MS`].
     fn next_after(&self, unix_ms: u64) -> Option<u64> {
-        let first = i64::try_from(unix_ms / 60_000).ok()?.checked_add(1)?;
-        let local = first.checked_add(i64::from(self.offset_minutes))?;
-        let start = OffsetDateTime::from_unix_timestamp(local.checked_mul(60)?).ok()?;
-        let epoch = Date::from_calendar_date(1970, Month::January, 1).ok()?;
+        let first = i64::try_from(unix_ms).ok()?.checked_add(1)?;
+        let mut start = Timestamp::from_millisecond(first).ok()?;
+        let horizon = Timestamp::from_millisecond(first.checked_add(CRON_HORIZON_MS)?)
+            .unwrap_or(Timestamp::MAX);
+        // Search each interval with a constant offset in UTC order. This skips missing
+        // wall times and finds both occurrences of a repeated minute.
+        loop {
+            let offset = self.zone.to_offset(start);
+            let end = self
+                .zone
+                .following(start)
+                .next()
+                .map_or(horizon, |change| change.timestamp().min(horizon));
+            if let Some(local) = self.next_local(offset.to_datetime(start), offset.to_datetime(end))
+            {
+                return u64::try_from(offset.to_timestamp(local).ok()?.as_millisecond()).ok();
+            }
+            if end == horizon {
+                return None;
+            }
+            start = end;
+        }
+    }
+
+    fn next_local(&self, start: DateTime, end: DateTime) -> Option<DateTime> {
         let mut date = start.date();
-        for day in 0..CRON_HORIZON_DAYS {
+        while date <= end.date() {
             if self.takes_day(date) {
-                let (from_hour, from_minute) = if day == 0 {
-                    (start.hour(), start.minute())
+                let (from_hour, from_minute) = if date == start.date() {
+                    let partial = start.second() != 0 || start.subsec_nanosecond() != 0;
+                    (start.hour(), start.minute() + i8::from(partial))
                 } else {
                     (0, 0)
                 };
                 for hour in from_hour..24 {
-                    if !self.hours[usize::from(hour)] {
+                    if !self.hours[hour as usize] {
                         continue;
                     }
                     let low = if hour == from_hour { from_minute } else { 0 };
-                    if let Some(minute) =
-                        (low..60).find(|minute| self.minutes[usize::from(*minute)])
-                    {
-                        let days = i64::from(date.to_julian_day() - epoch.to_julian_day());
-                        let local = days * 1440 + i64::from(hour) * 60 + i64::from(minute);
-                        let utc = local.checked_sub(i64::from(self.offset_minutes))?;
-                        return u64::try_from(utc).ok()?.checked_mul(60_000);
+                    if let Some(minute) = (low..60).find(|minute| self.minutes[*minute as usize]) {
+                        let local = date.at(hour, minute, 0, 0);
+                        return (local < end).then_some(local);
                     }
                 }
             }
-            date = date.next_day()?;
+            date = date.tomorrow().ok()?;
         }
         None
     }
@@ -224,20 +244,20 @@ impl Config {
                 .map(Some)
                 .ok_or_else(|| format!("{key} is a whole number of 0 or more")),
         };
-        let offset = match params.get("utcOffsetMinutes") {
-            None | Some(Value::Null) => 0,
-            Some(value) => value
-                .as_i64()
-                .and_then(|minutes| i32::try_from(minutes).ok())
-                .filter(|minutes| minutes.abs() < 24 * 60)
-                .ok_or("utcOffsetMinutes is the clock's distance from UTC, less than a day")?,
-        };
         let schedule = match (
             params.get("cron").and_then(Value::as_str),
             number("everyMs")?,
         ) {
             (Some(_), Some(_)) => return Err("name either cron or everyMs, not both".to_owned()),
-            (Some(line), None) => Schedule::Cron(Cron::parse(line, offset)?),
+            (Some(line), None) => {
+                let zone = match params.get("timeZone") {
+                    None | Some(Value::Null) => TimeZone::system(),
+                    Some(Value::String(name)) => TimeZone::get(name)
+                        .map_err(|_| format!("unknown IANA time zone `{name}`"))?,
+                    Some(_) => return Err("timeZone is an IANA time zone name".to_owned()),
+                };
+                Schedule::Cron(Cron::parse(line, zone)?)
+            }
             (None, Some(0)) => return Err("everyMs is how often it checks: 1 or more".to_owned()),
             (None, Some(every)) => Schedule::Every(every),
             (None, None) => Schedule::Every(DEFAULT_EVERY_MS),
@@ -441,7 +461,7 @@ impl Watch {
             match &config.schedule {
                 Schedule::Every(every) => json!({"everyMs": every}),
                 Schedule::Cron(cron) => {
-                    json!({"cron": cron.line, "utcOffsetMinutes": cron.offset_minutes})
+                    json!({"cron": cron.line, "timeZone": cron.zone.iana_name()})
                 }
             },
         );

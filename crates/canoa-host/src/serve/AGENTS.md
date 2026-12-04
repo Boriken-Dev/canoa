@@ -105,13 +105,14 @@ An agent or harness entry with `shared = true` keeps each session's agent runnin
   agent and everything below it, `usage_splice::tree_use`: CPU time and working set from Windows' process calls, `/proc` on
   Linux, `ps` elsewhere; `cpuMs` and `memoryBytes` are null when no process could be read; absent for a harness that runs in the
   host or an agent in an environment) and `watch` when one is armed. The processes are read after the session's lock is let go.
-- **Watching.** `sessions/watch` `{"session", "enabled"?, "everyMs"? | "cron"?, "utcOffsetMinutes"?, "prompt"?, "whenIdle"?,
+- **Watching.** `sessions/watch` `{"session", "enabled"?, "everyMs"? | "cron"?, "timeZone"?, "prompt"?, "whenIdle"?,
   "quietMs"?, "whileChildren"?, "cpuBelowMs"?, "memoryNotShrinking"?, "maxPrompts"?, "stopOnInput"?}` (`sessions.watch`; the key
   must also be one the session lets attach and prompt, `-32001` otherwise) arms a watch, replacing the session's last one, and
   answers `{"session", "watch"}`; `"enabled": false` takes it away (`"watch": null`). It checks every `everyMs` (60000 when
-  neither is named; the first check one interval after it is armed) or at each minute of a five-field `cron` line read on a clock
-  `utcOffsetMinutes` from UTC (0 by default; the app sends its own), where, as in Vixie cron, a day matching either day field is
-  taken when both are restricted and `7` is Sunday; a line that names no minute in the next nine years is refused. At each due
+  neither is named and the first check is one interval after arming) or at each minute of a five-field `cron` line in the IANA
+  `timeZone` the client sends. An omitted or null `timeZone` uses the host's system zone. Cron follows daylight saving, skipping
+  nonexistent minutes and checking each occurrence of a repeated minute. As in Vixie cron, a day matching either day field is
+  taken when both are restricted and `7` is Sunday. Unknown zones and lines with no minute in the next nine years are refused. At each due
   time the conditions are checked once, and a time whose conditions do not hold is skipped: no permission request waits; with
   `whenIdle` (true by default) no turn runs; nothing happened for `quietMs`; with `whileChildren` the agent runs a process
   besides itself; the agent's processes used less than `cpuBelowMs` of CPU time since the last check; with `memoryNotShrinking`
@@ -122,10 +123,11 @@ An agent or harness entry with `shared = true` keeps each session's agent runnin
   `maxPrompts` (5 by default; 0 is no stop) is how many prompts it sends between two prompts of any attached client before it
   holds off, so a prompt that keeps the agent going does not run for ever; a client's prompt lets it go on, or ends it with
   `stopOnInput`. A prompt the hub or the policy refuses (the key unpaired or no longer listed) ends the watch with the reason.
-  The watch, as both methods answer it: `{"armedBy", "armedAt", "schedule": {"everyMs"} | {"cron", "utcOffsetMinutes"}, "prompt",
+  Both methods answer with `{"armedBy", "armedAt", "schedule": {"everyMs"} | {"cron", "timeZone"}, "prompt",
   "maxPrompts", "promptsSent", "whenIdle", "quietMs", "whileChildren", "cpuBelowMs", "memoryNotShrinking", "stopOnInput",
   "nextCheckAt" (null once it stopped), "lastCheck"?: {"at", "prompted", "why"}, "stopped"?}`, times in milliseconds since the
-  Unix epoch. A due check runs when the driver has waited 50 ms for the agent, so it is never earlier than its time and is held
+  Unix epoch. `timeZone` is null if the host's zone has no IANA name. A due check runs when the driver has waited 50 ms for the
+  agent, so it is never earlier than its time and is held
   while the agent streams. Watches are not kept across a restart of the host.
 - `shared_permission_window_seconds` is the hub's `permission_window_ms`: once a permission request has waited that long with nobody answering, the host logs it at `info` (`has waited for an answer past the entry's window`) and leaves it open for whoever attaches next.
 - The hub's notes (a refused action, a permission answered, an unanswered one) are logged at `info` with the entry; nothing is auto-denied. Two sessions of one entry whose agent gave the same id are both kept, but only the older can be attached to.

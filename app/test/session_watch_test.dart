@@ -38,7 +38,9 @@ final class _Host {
     watch = {
       'armedBy': 'sha256:aa',
       'armedAt': at,
-      'schedule': params.containsKey('cron') ? {'cron': params['cron'], 'utcOffsetMinutes': params['utcOffsetMinutes']} : {'everyMs': params['everyMs']},
+      'schedule': params.containsKey('cron')
+          ? {'cron': params['cron'], if (params.containsKey('timeZone')) 'timeZone': params['timeZone']}
+          : {'everyMs': params['everyMs']},
       'prompt': params['prompt'],
       'maxPrompts': params['maxPrompts'] ?? 5,
       'promptsSent': 0,
@@ -51,7 +53,9 @@ final class _Host {
   List<Map<String, Object?>> get armed => [for (final (method, params) in calls) if (method == 'sessions/watch') params];
 }
 
-Future<void> _pumpCard(WidgetTester tester, _Host host) async {
+String _newYork() => 'America/New_York';
+
+Future<void> _pumpCard(WidgetTester tester, _Host host, {String? Function() timeZone = _newYork}) async {
   tester.view.physicalSize = const Size(700, 1200);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -59,7 +63,7 @@ Future<void> _pumpCard(WidgetTester tester, _Host host) async {
     theme: themeFor(LookId.canoa, Brightness.light),
     home: Scaffold(
       body: SingleChildScrollView(
-        child: SessionWatchCard(sessionId: 's1', watches: host.watches, utcOffset: const Duration(hours: -4)),
+        child: SessionWatchCard(sessionId: 's1', watches: host.watches, timeZone: timeZone),
       ),
     ),
   ));
@@ -102,7 +106,7 @@ void main() {
     expect(host.armed.single, {
       'session': 's1',
       'cron': '*/10 * * * *',
-      'utcOffsetMinutes': -240,
+      'timeZone': 'America/New_York',
       'prompt': 'Status',
       'whenIdle': true,
       'whileChildren': true,
@@ -113,6 +117,15 @@ void main() {
     });
     expect(_text(tester, const Key('session-watch-state')), 'Watching: sends "Status" (0 of ∞ sent), next check at 10:01:00');
     expect(_text(tester, const Key('session-watch-last')), 'At 09:59:59 it sent nothing: a turn is running');
+  });
+
+  testWidgets('cron uses the host clock when the client has no zone name', (tester) async {
+    final host = _Host();
+    await _pumpCard(tester, host, timeZone: () => null);
+    await _tap(tester, const Key('session-watch-cron'));
+    await _tap(tester, const Key('session-watch-arm'));
+    expect(host.armed.single['cron'], '*/5 * * * *');
+    expect(host.armed.single, isNot(contains('timeZone')));
   });
 
   testWidgets('an interval is sent in milliseconds, a custom prompt as typed, and stopping takes the watch away', (tester) async {
@@ -126,6 +139,7 @@ void main() {
     final armed = host.armed.single;
     expect(armed['everyMs'], 90000);
     expect(armed.containsKey('cron'), isFalse);
+    expect(armed, isNot(contains('timeZone')));
     expect(armed['quietMs'], 30000);
     expect(armed['maxPrompts'], 5);
     expect(armed['prompt'], 'Keep going if tests still fail');
