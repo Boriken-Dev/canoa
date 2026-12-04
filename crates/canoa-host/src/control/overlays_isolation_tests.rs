@@ -26,7 +26,7 @@ struct Person {
     control: Control,
 }
 
-/// A host whose git runs inherit a person's home: `.gitconfig` rewrites `https://skills.example.invalid/tools.git` to `upstream`
+/// A host whose git runs inherit a person's home: `.gitconfig` rewrites `https://127.0.0.1:9/tools.git` to `upstream`
 /// and records every call of its credential helper; `ssh` is a program that records and fails; an agent socket is set.
 fn person(upstream: &Path, tmp: PathBuf) -> Person {
     let home = tmp.join("person");
@@ -47,7 +47,7 @@ fn person(upstream: &Path, tmp: PathBuf) -> Person {
     fs::write(
         home.join(".gitconfig"),
         format!(
-            "[url \"{}\"]\n\tinsteadOf = https://skills.example.invalid/tools.git\n[core]\n\tsshCommand = sh \"{}\"\n[credential]\n\thelper =\n\thelper = !echo called >> \"{}\"; true\n",
+            "[url \"{}\"]\n\tinsteadOf = https://127.0.0.1:9/tools.git\n[core]\n\tsshCommand = sh \"{}\"\n[credential]\n\thelper =\n\thelper = !echo called >> \"{}\"; true\n",
             slashed(upstream),
             slashed(&standin),
             slashed(&helper_log)
@@ -146,7 +146,8 @@ fn overlay_at(p: &Person, repo: &str, reference: &str) -> Value {
     )
 }
 
-const REDIRECTED: &str = "https://skills.example.invalid/tools.git";
+/// A loopback address nothing listens on: a fetch that is not rewritten to `upstream` fails at once, without leaving the machine.
+const REDIRECTED: &str = "https://127.0.0.1:9/tools.git";
 
 #[test]
 fn a_skill_fetch_ignores_the_persons_url_rewrites_and_the_person_s_own_source_keeps_them() {
