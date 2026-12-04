@@ -78,7 +78,8 @@
       "provides": [
         "anthropic-api",
         "openai-api"
-      ]
+      ],
+      "key": false
     }
   ],
   "logins": [
