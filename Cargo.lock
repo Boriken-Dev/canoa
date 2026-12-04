@@ -1673,6 +1673,7 @@ dependencies = [
  "data-encoding",
  "guatiao",
  "guatiao-intake",
+ "serde",
  "serde_json",
 ]
 

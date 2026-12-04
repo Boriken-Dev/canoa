@@ -15,17 +15,42 @@ use coqui_acp_env::hook::{
     DeliveredFile, HookKind, HookTool, HookVendor, HooksDelivery, HooksRequest, PLUGIN_PATH,
     ShellFamily, ToolHook,
 };
-use serde_json::json;
+use serde::Serialize;
+use serde_json::{Map, Value};
 
 /// The extension's source, `__TOOL__`, `__START__` and `__SECONDS__` in place of its forwarder's two commands and time limit.
 pub const EXTENSION: &str = include_str!("../hook/extension.ts");
 
-/// The key of a session request's `_meta` that holds the folder, and the file of it Pi loads.
-const META_KEY: &str = "pi";
+/// The file of the delivered folder that Pi loads.
 const FILE: &str = "extension.ts";
 
 /// Pi's tools that act on files and are refused, by Pi's names.
 pub const FILE_TOOLS: [&str; 6] = ["read", "write", "edit", "grep", "find", "ls"];
+
+/// A deny answer's shape, given to the take-over as a template.
+#[derive(Serialize)]
+struct Deny {
+    decision: &'static str,
+    reason: &'static str,
+}
+
+/// A rewrite answer's shape, given to the take-over as a template.
+#[derive(Serialize)]
+struct Rewrite {
+    decision: &'static str,
+    input: Map<String, Value>,
+}
+
+/// What a session request's `_meta` carries for Pi: the folder to load.
+#[derive(Serialize)]
+struct PiMeta {
+    pi: Folder,
+}
+
+#[derive(Serialize)]
+struct Folder {
+    folder: &'static str,
+}
 
 /// Pi's hook, described for the take-over.
 #[derive(Debug, Default, Clone, Copy)]
@@ -42,11 +67,19 @@ impl PiHooks {
             tools,
             ("/tool_name", "/tool_input"),
             (
-                json!({"decision": "deny", "reason": ""}).to_string(),
+                serde_json::to_string(&Deny {
+                    decision: "deny",
+                    reason: "",
+                })
+                .expect("a deny answer is text"),
                 "/reason",
             ),
             (
-                json!({"decision": "rewrite", "input": {}}).to_string(),
+                serde_json::to_string(&Rewrite {
+                    decision: "rewrite",
+                    input: Map::new(),
+                })
+                .expect("a rewrite answer is text"),
                 "/input",
             ),
         )
@@ -60,7 +93,7 @@ impl PiHooks {
                 .commands
                 .iter()
                 .find(|each| each.kind == kind)
-                .map(|each| json!(each.command).to_string())
+                .and_then(|each| serde_json::to_string(&each.command).ok())
         };
         let source = EXTENSION
             .replace("__TOOL__", &command(HookKind::PreTool)?)
@@ -69,7 +102,12 @@ impl PiHooks {
         Some(HooksDelivery::new(
             Vec::<DeliveredFile>::from([DeliveredFile::new(FILE, source)]),
             "",
-            json!({META_KEY: {"folder": PLUGIN_PATH}}),
+            serde_json::to_value(PiMeta {
+                pi: Folder {
+                    folder: PLUGIN_PATH,
+                },
+            })
+            .expect("the folder is text"),
         ))
     }
 }

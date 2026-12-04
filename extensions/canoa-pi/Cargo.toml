@@ -23,6 +23,7 @@ guatiao-intake.workspace = true
 coqui-acp-env.workspace = true
 coqui-acp-harness.workspace = true
 coqui-acp-pi.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]
