@@ -1069,6 +1069,15 @@ The credentials of your agents' accounts and your mail passwords are kept the sa
 
 A value that comes with an end of its own (a token that expires) is kept no longer than that end, whatever you chose. Nothing is written to a log.
 
+A provider written as a script may ask the host for a secret of its store by id (the id a `{secret:ID}` or a `password_secret` names; see the script providers guide). The host gives an account's provider the secrets its own account's settings name, and any other only to the scopes you name:
+
+```toml
+[host.secrets.work-key]
+share_with = ["account:work", "session:*"]   # who else may ask the host for this secret (default none): host, account:NAME, session:ID, account:*, session:*, *
+```
+
+By default a secret is shared with no one, the host's own scope and a session own none, and a secret a scope may not read is answered as one the store does not hold. A secret in a store that is locked is answered as locked: the host opens the store with what it already holds and never asks you from inside a provider's call. The Secrets section's Share button on a secret of this kind writes the table; it applies when the host starts.
+
 ### Skill sources
 
 Skills are looked for in their own list, `[store.skills.catalogs]`, a label of yours for each source, written as a git

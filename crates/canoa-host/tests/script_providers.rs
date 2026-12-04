@@ -1212,6 +1212,177 @@ Connection: close
         drop(link);
         hosted.stop();
     }
+
+    /// What a script account provider is given when it asks the host for secrets. The home's store (made by `canoa setup`, a stand-in
+    /// of the test's own, never the person's) holds four secrets: `own-key`, which the account `keyed`'s settings name as
+    /// `{secret:own-key}`; `theirs`, which the account `other`'s settings name; `shared`, which the person shared with the account
+    /// `partner` by name; and `unnamed`, which nothing names. Each account asks for every id, and is given its own and what was
+    /// shared with it and told of all the rest that the host holds no such secret, in the words it uses for an id the store lacks.
+    pub fn check_secret(source: &Path, settings: &str, provider: &str) {
+        use std::process::Stdio;
+
+        use crate::support::{Scratch, antigravity_entry, host_command};
+
+        const VALUES: [(&str, &str); 4] = [
+            ("own-key", "v-own-91ab-not-real"),
+            ("theirs", "v-theirs-7c2d-not-real"),
+            ("shared", "v-shared-55ef-not-real"),
+            ("unnamed", "v-unnamed-1234-not-real"),
+        ];
+        let given = |value: &str| {
+            format!(
+                "ok:{}:{}",
+                value.chars().count(),
+                value.chars().map(u64::from).map(|c| c).sum::<u64>()
+            )
+        };
+
+        let scratch = Scratch::new();
+        let program = scratch
+            .0
+            .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(example("harness_standin", false), &program).expect("the stand-in");
+        let home = scratch.0.join("home");
+        std::fs::create_dir_all(&home).expect("a home");
+        let run = |config: &Path, args: &[&str], input: Option<&str>| {
+            let mut command = host_command();
+            command
+                .args(args)
+                .arg("--config")
+                .arg(config)
+                .env("AGENTIC_PEER_HOME", &home)
+                .stdin(if input.is_some() {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                })
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let mut child = command.spawn().expect("canoa runs");
+            if let Some(line) = input {
+                use std::io::Write as _;
+                writeln!(child.stdin.take().expect("piped"), "{line}").expect("a line");
+            }
+            let done = child.wait_with_output().expect("canoa ends");
+            (
+                done.status.success(),
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&done.stdout),
+                    String::from_utf8_lossy(&done.stderr)
+                ),
+            )
+        };
+        // Each secret is put in the store by the setup need of the proxy extension that names it.
+        for (id, value) in VALUES {
+            let setup = scratch.0.join(format!("setup-{id}.cfg"));
+            std::fs::write(
+                &setup,
+                format!(
+                    "[secrets]\naccounts = \"file\"\n\n[ext.proxy]\nenabled = true\nupstream = \"corp.example:8080\"\n\
+                     upstream_user = \"svc\"\nupstream_password_secret = {}\n",
+                    quoted(id)
+                ),
+            )
+            .expect("a setup configuration");
+            let (stored, said) = run(&setup, &["setup", "proxy.upstream_password"], Some(value));
+            assert!(stored, "{id}: {said}");
+            assert!(!said.contains(value), "{id}: the value was echoed: {said}");
+        }
+
+        let config = scratch.0.join("canoa.cfg");
+        std::fs::write(
+            &config,
+            format!(
+                "[secrets]\naccounts = \"file\"\n\n\
+                 [host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n{}\n\
+                 [host.extensions.examples]\nsource = {}\nprovider = {}\n\
+                 [host.extensions.examples.source_settings]\n{settings}",
+                quoted(&program.to_string_lossy()),
+                antigravity_entry(&scratch.0, &program),
+                quoted(&source.to_string_lossy()),
+                quoted(provider),
+            ),
+        )
+        .expect("canoa.cfg");
+        for name in ["keyed", "other", "partner"] {
+            let (made, said) = run(
+                &config,
+                &[
+                    "accounts",
+                    "add",
+                    name,
+                    "--provider",
+                    provider,
+                    "--method",
+                    "probe-secrets",
+                    "--input",
+                    "base_url=http://127.0.0.1:9",
+                ],
+                None,
+            );
+            assert!(made, "{said}");
+        }
+        // The settings of two accounts name a secret of the host, as a setting of an account does; the person shares `shared` with the
+        // third by the name its table has in canoa.cfg.
+        let mut text = std::fs::read_to_string(&config).expect("canoa.cfg");
+        for (account, id) in [("keyed", "own-key"), ("other", "theirs")] {
+            let header = format!("[host.accounts.{account}.settings]\n");
+            assert!(text.contains(&header), "{text}");
+            text = text.replacen(
+                &header,
+                &format!("{header}token_ref = \"{{secret:{id}}}\"\n"),
+                1,
+            );
+        }
+        text.push_str("\n[host.secrets.shared]\nshare_with = [\"account:partner\"]\n");
+        std::fs::write(&config, &text).expect("canoa.cfg");
+
+        let _alone = crate::one_host_at_a_time();
+        let hosted = Hosted::start_in_setup(scratch, |_| text, &[]);
+        let link = hosted.local.open("@control").expect("a link");
+        let read = |id: u64, name: &str| {
+            ask(&link, id, "usage/read", json!({"account": name}))
+                .map(|(answer, _)| {
+                    answer["account"]["unsupported_because"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                })
+                .expect("answered")
+        };
+        let lacks = |id: &str| format!("{id}=UnknownSecretError: no secret {id}");
+        let value_of = |id: &str| VALUES.iter().find(|(each, _)| *each == id).expect("held").1;
+        let line = |held: &[&str]| {
+            ["own-key", "theirs", "shared", "unnamed", "ghost"]
+                .iter()
+                .map(|id| {
+                    if held.contains(id) {
+                        format!("{id}={}", given(value_of(id)))
+                    } else {
+                        lacks(id)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        let keyed = read(1, "keyed");
+        assert_eq!(keyed, line(&["own-key"]), "{keyed}");
+        let other = read(2, "other");
+        assert_eq!(other, line(&["theirs"]), "{other}");
+        let partner = read(3, "partner");
+        assert_eq!(partner, line(&["shared"]), "{partner}");
+        for (_, value) in VALUES {
+            assert!(
+                ![&keyed, &other, &partner]
+                    .iter()
+                    .any(|said| said.contains(value)),
+                "a value was put in a reply"
+            );
+        }
+        drop(link);
+        hosted.stop();
+    }
 }
 
 #[cfg(canoa_test_python)]
@@ -1450,7 +1621,8 @@ mod python {
 mod javascript {
     use super::with_source::{
         build_source, check, check_account_route, check_egress, check_mail, check_peers,
-        check_reach, check_usage, config, list, repository, shell_program, usage_config,
+        check_reach, check_secret, check_usage, config, list, repository, shell_program,
+        usage_config,
     };
 
     /// A JavaScript catalog generator reaches a program, a folder and the network through the host, by `host()`, `env()` and `http` or on
@@ -1553,6 +1725,19 @@ mod javascript {
             list(&[examples.join("egress_probe")])
         );
         check_egress(&source, &settings, "egress_probe_accounts");
+    }
+
+    #[test]
+    fn an_account_provider_written_in_javascript_is_given_the_secrets_its_settings_name_and_the_ones_shared_with_it()
+     {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!(
+            "dirs = {}
+",
+            list(&[examples.join("secret_probe")])
+        );
+        check_secret(&source, &settings, "secret_probe_accounts");
     }
 
     #[test]

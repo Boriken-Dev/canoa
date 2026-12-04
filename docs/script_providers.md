@@ -345,6 +345,29 @@ to a direct one. An egress is the call's, as the reach is: it ends when the slot
 provider by its id; an egress is not found that way, since the host gives those out for the call's scope only.
 `examples/providers/js/egress_probe` asks for two.
 
+## Asking for a secret
+
+A provider that needs a key or a password the person keeps in the host's store asks the host for it by its id (the one a `{secret:ID}`
+or a `password_secret` names), and the host decides what it may have:
+
+```js
+const key = host().secret('work-key');    // a string: use it, then let it go
+```
+
+```python
+from canoa_sdk import read_secret
+key = read_secret("work-key")             # a str; host().secret("work-key") is the same call
+```
+
+An account's provider may read the secrets its own account's settings name (`{secret:work-key}` anywhere in a text, or the text under a
+member whose name ends in `_secret`). Any other secret is given only to the scopes `[host.secrets.ID] share_with` names (`host`,
+`account:NAME`, `session:ID`, `account:*`, `session:*` or `*`; none by default; the host's own scope and a session own none). A secret
+the scope may not read raises `UnknownSecretError`, the same error as for one the store holds nothing under, so a provider cannot tell the
+two apart or read another account's secret by naming it. A store that is locked raises `SecretUnavailableError` with `locked` true: the
+host opens it with what it already holds and never puts a question to the person from inside a call. The value is the call's: keep it
+no longer than the request that needs it, and never write it to a log, to a reply the person did not ask for or to a file; the host
+never does. `examples/providers/js/secret_probe` asks for five and reports each answer without the value.
+
 ## Trying one
 
 Name the folder in the host's `{{ config_file }}`. JavaScript uses the engine the host carries:
