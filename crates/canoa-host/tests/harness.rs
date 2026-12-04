@@ -1323,7 +1323,7 @@ fn a_codex_entry_says_its_provider_ignores_the_cache_lifetime() {
     std::fs::write(
         &config,
         format!(
-            "[host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\ncache_lifetime = \"short\"\n",
+            "[host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\ncache_lifetime = \"short\"\naccount_settings = {{ usage_endpoint = \"http://127.0.0.1:9/backend-api\" }}\n",
             quoted(&codex.to_string_lossy())
         ),
     )
@@ -1333,7 +1333,16 @@ fn a_codex_entry_says_its_provider_ignores_the_cache_lifetime() {
     let sentence = said["cache_lifetime"].as_str().expect("a sentence");
     assert!(sentence.starts_with("ignored:"), "{said}");
     assert_eq!(said["cache_lifetime_setting"], "short", "{said}");
-    let preset = options_of(&["codex"], &scratch);
+    // The preset runs the `codex` it finds on PATH: the stand-in, never a Codex of the machine's, which would call out.
+    let path = std::env::join_paths(std::iter::once(scratch.0.clone()).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .expect("a PATH");
+    let preset = options_with(
+        &["codex"],
+        &scratch,
+        &[("PATH", path.to_str().expect("text"))],
+    );
     assert!(preset["cache_lifetime"].is_string(), "{preset}");
     assert!(
         said.get("cache_choices").is_none(),

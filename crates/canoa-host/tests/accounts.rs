@@ -39,6 +39,11 @@ struct Fixture {
     record: PathBuf,
 }
 
+/// The entry's `account_settings` as `Fixture::bare` writes it: usage and models are read from a loopback address nothing
+/// listens on, so a fixture that names no stand-in of its own never reaches the vendor's service.
+const SETTINGS: &str =
+    "account_settings = { renew_poll_ms = 100, usage_endpoint = \"http://127.0.0.1:9\" }";
+
 impl Fixture {
     /// A canoa.cfg with the entry `Claude` and no account yet.
     fn bare() -> Self {
@@ -51,7 +56,7 @@ impl Fixture {
         std::fs::write(
             &config,
             format!(
-                "[secrets]\naccounts = \"file\"\n\n[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\naccount_settings = {{ renew_poll_ms = 100 }}\n{}",
+                "[secrets]\naccounts = \"file\"\n\n[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"http://127.0.0.1:9\" }}\n{}",
                 quoted(&claude.to_string_lossy()),
                 antigravity_entry(&scratch.0, &claude)
             ),
@@ -72,7 +77,7 @@ impl Fixture {
         std::fs::write(
             &fixture.config,
             cfg.replace(
-                "account_settings = { renew_poll_ms = 100 }",
+                SETTINGS,
                 &format!(
                     "accounts = [\"work\"]\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"{}\" }}",
                     model_api()
@@ -416,7 +421,7 @@ fn with_a_pool(accounts: &str) -> Fixture {
         format!(
             "{}\n[host.pools.both]\nstandard = \"claude-code\"\naccounts = [\"work\", \"work2\"]\n",
             cfg.replace(
-                "account_settings = { renew_poll_ms = 100 }",
+                SETTINGS,
                 &format!(
                     "accounts = [{accounts}]\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"{models}\" }}"
                 ),
@@ -1312,8 +1317,8 @@ fn a_credential_written_in_canoa_cfg_is_refused_naming_its_key() {
     let fixture = Fixture::bare();
     let cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
     let cfg = cfg.replace(
-        "account_settings = { renew_poll_ms = 100 }",
-        "accounts = [\"work\"]\naccount_settings = { renew_poll_ms = 100 }",
+        SETTINGS,
+        "accounts = [\"work\"]\naccount_settings = { renew_poll_ms = 100, usage_endpoint = \"http://127.0.0.1:9\" }",
     );
     std::fs::write(
         &fixture.config,
@@ -1399,12 +1404,18 @@ fn offering(method: &str, input: &str, extra: &str) -> Fixture {
         Some(input),
     );
     assert!(added.status.success(), "{}", text(&added.stderr));
-    let cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    let mut cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    if method == "api-key" {
+        // The key's models and limits are read from a loopback address nothing listens on, never from Anthropic.
+        let at = cfg.find("[host.accounts.one]").expect("the account");
+        let end = at + cfg[at..].find('\n').expect("a line") + 1;
+        cfg.insert_str(end, "settings = { base_url = \"http://127.0.0.1:9\" }\n");
+    }
     std::fs::write(
         &fixture.config,
         cfg.replace(
-            "account_settings = { renew_poll_ms = 100 }",
-            &format!("accounts = [\"one\"]\n{extra}account_settings = {{ renew_poll_ms = 100 }}"),
+            SETTINGS,
+            &format!("accounts = [\"one\"]\n{extra}account_settings = {{ renew_poll_ms = 100, usage_endpoint = \"http://127.0.0.1:9\" }}"),
         ),
     )
     .expect("the entry offers the account");

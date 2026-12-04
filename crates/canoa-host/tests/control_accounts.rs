@@ -54,7 +54,7 @@ fn host() -> Hosted {
             let program = dir.join(format!("claude{}", std::env::consts::EXE_SUFFIX));
             std::fs::copy(&claude, &program).expect("the stand-in is copied");
             format!(
-                "[secrets]\naccounts = \"file\"\n\n[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\naccount_settings = {{ renew_poll_ms = 100 }}\n{}",
+                "[secrets]\naccounts = \"file\"\n\n[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"http://127.0.0.1:9\" }}\n{}",
                 quoted(&program.to_string_lossy()),
                 antigravity_entry(dir, &program)
             )
@@ -153,6 +153,20 @@ fn configured(listed: &Value) -> usize {
 
 fn config_text(host: &Hosted) -> String {
     std::fs::read_to_string(host.scratch.0.join("canoa.cfg")).expect("canoa.cfg")
+}
+
+/// Gives each of the key accounts `names` of the host's canoa.cfg a `base_url` on a loopback address nothing listens on, so
+/// reading its models or limits never reaches Anthropic.
+fn point_keys_nowhere(host: &Hosted, names: &[&str]) {
+    let file = host.scratch.0.join("canoa.cfg");
+    let mut text = std::fs::read_to_string(&file).expect("canoa.cfg");
+    for name in names {
+        let header = format!("[host.accounts.{name}]");
+        let at = text.find(&header).expect("the account");
+        let end = at + text[at..].find('\n').expect("a line") + 1;
+        text.insert_str(end, "settings = { base_url = \"http://127.0.0.1:9\" }\n");
+    }
+    std::fs::write(&file, text).expect("written");
 }
 
 #[test]
@@ -1009,6 +1023,7 @@ fn the_next_turn_of_a_pool_session_is_asked_of_the_host_and_a_single_account_is_
         );
         added.expect("a key account");
     }
+    point_keys_nowhere(&host, &["one", "two"]);
     plain_call(
         &link,
         2,
