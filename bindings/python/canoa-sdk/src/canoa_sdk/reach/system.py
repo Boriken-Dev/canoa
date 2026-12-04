@@ -154,6 +154,12 @@ class _CanoaHostMixin:
 
         return services.provider(kind, id)
 
+    def secret(self, id: str) -> str:
+        """The value of the secret `id` of the host's store, if the host lets this call read it: see `canoa_sdk.read_secret`."""
+        from ..held_secret import read_secret
+
+        return read_secret(id)
+
     def egress(self, id: str = "") -> Any:
         """The egress `id`, one route of the host to send requests by (no id: the one the call's scope uses): see `canoa_sdk.egress`."""
         from ..egress import egress

@@ -200,7 +200,7 @@ const described = kindsOf({
       ]
     },
     {
-      "floor_hash": 3238954961,
+      "floor_hash": 1862970698,
       "name": "host_reach",
       "object": true,
       "slots": [
@@ -575,6 +575,20 @@ const described = kindsOf({
           ],
           "fallible": true,
           "name": "egress",
+          "required": true
+        },
+        {
+          "answer": {
+            "type": "value"
+          },
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
+          "fallible": true,
+          "name": "secret",
           "required": true
         },
         {

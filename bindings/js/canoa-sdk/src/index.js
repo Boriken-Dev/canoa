@@ -90,15 +90,17 @@ export {
   NotImplementedError,
   OSError,
   PermissionError,
+  SecretUnavailableError,
   TimeoutError,
   TlsError,
   UnknownEgressError,
   UnknownPlaceError,
+  UnknownSecretError,
   ValueError,
   translate,
 } from './errors.js';
 export { FileHandle, FileStat, Path } from './path.js';
-export { Host, egress, env, forgetHosts, host, places, provider, providersOf, scope, service, services } from './host.js';
+export { Host, egress, env, forgetHosts, host, places, provider, providersOf, readSecret, scope, service, services } from './host.js';
 export { Egress } from './egress.js';
 export { bound, current } from './reach.js';
 export { Exchange, Headers, HttpReply, MAX_REPLY_BYTES, StreamedReply, http } from './http.js';

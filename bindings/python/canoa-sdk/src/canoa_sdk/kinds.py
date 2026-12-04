@@ -744,7 +744,7 @@ class Egress(KindProtocol, Protocol, kind="egress", floor_hash=2744307408, is_ob
         ...
 
 
-class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=3238954961, is_object=True):
+class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=1862970698, is_object=True):
     """What a call reaches: places and the network, by the scope of the call. Lent to a provider for the call; what it hands out ends
     with the call, and a process or terminal still running then is killed with its tree.
 
@@ -871,6 +871,19 @@ class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=3238954961
     def egress(self, id: str) -> Egress:
         """The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
         decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
+        """
+        ...
+
+    @required
+    @fallible
+    def secret(self, id: str) -> ValueAnswer:
+        """The value of the secret `id` of the host's store (the id `{secret:ID}` and a `password_secret` name), for as long as the
+        caller holds it: it is wiped when dropped and shown as `[redacted]`, so it belongs in a header or a program's input, never in
+        a log, a reply the person did not ask for or a document.
+
+        The host decides which ones the scope may read: those its own account's settings name, and those the person shared with
+        it (`[host.secrets.ID] share_with`). One it may not read answers as one the store does not hold, `not_found: no secret ID`.
+        A store that is locked answers `locked: ...` and the host asks no one; one that cannot be read answers `unavailable: ...`.
         """
         ...
 

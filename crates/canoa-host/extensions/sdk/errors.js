@@ -190,3 +190,25 @@ export class UnknownEgressError extends Error {
     this.name = 'UnknownEgressError';
   }
 }
+
+/** `host().secret(id)` named a secret the host will not give this call: the store holds none of that id, or the call's scope may not read it. */
+export class UnknownSecretError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = 'UnknownSecretError';
+  }
+}
+
+/** The store that holds a secret this call may read is locked (`locked` is true) or did not answer. The host asked no one. */
+export class SecretUnavailableError extends Error {
+  /**
+   * @param {string} message
+   * @param {boolean} locked
+   */
+  constructor(message, locked) {
+    super(message);
+    this.name = 'SecretUnavailableError';
+    this.locked = locked;
+  }
+}

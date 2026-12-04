@@ -13,6 +13,7 @@ import { UnknownPlaceError } from './errors.js';
 import { Path } from './path.js';
 import { run, spawn } from './process.js';
 import { egress } from './egress.js';
+import { readSecret } from './held_secret.js';
 import { findPlace, places, scope } from './reach.js';
 import { provider, providersOf, service, services } from './services.js';
 
@@ -120,6 +121,17 @@ export class Host {
   }
 
   /**
+   * The value of the secret `id` of the host's store, for the call in progress. The host decides which ones the call may read:
+   * `UnknownSecretError` for one it will not give, the same as for one the store does not hold; `SecretUnavailableError` when the
+   * store is locked or did not answer. Like the services, it is the call's, whichever place this object names.
+   * @param {string} id
+   * @returns {string}
+   */
+  secret(id) {
+    return readSecret(id);
+  }
+
+  /**
    * The loaded provider `id`, bound as `kind` (a client class, a kind, or a kind's name); `UnknownProviderError` when there is none
    * or it does not serve the kind.
    * @param {any} kind
@@ -174,4 +186,4 @@ export function env(name) {
   return open(name ?? '');
 }
 
-export { egress, places, provider, providersOf, scope, service, services };
+export { egress, places, provider, providersOf, readSecret, scope, service, services };

@@ -835,6 +835,16 @@ export interface HostReach {
    */
   egress(id: string): Egress | k.ObjectHandle<typeof Egress>;
   /**
+   * The value of the secret `id` of the host's store (the id `{secret:ID}` and a `password_secret` name), for as long as the
+   * caller holds it: it is wiped when dropped and shown as `[redacted]`, so it belongs in a header or a program's input, never in
+   * a log, a reply the person did not ask for or a document.
+   *
+   * The host decides which ones the scope may read: those its own account's settings name, and those the person shared with
+   * it (`[host.secrets.ID] share_with`). One it may not read answers as one the store does not hold, `not_found: no secret ID`.
+   * A store that is locked answers `locked: ...` and the host asks no one; one that cannot be read answers `unavailable: ...`.
+   */
+  secret(id: string): unknown;
+  /**
    * The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
    * one the host uses).
    */
@@ -897,6 +907,16 @@ export interface HostReachRemote extends k.RemoteBase<typeof HostReach> {
    * decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
    */
   egress(id: string): k.ObjectHandle<typeof Egress>;
+  /**
+   * The value of the secret `id` of the host's store (the id `{secret:ID}` and a `password_secret` name), for as long as the
+   * caller holds it: it is wiped when dropped and shown as `[redacted]`, so it belongs in a header or a program's input, never in
+   * a log, a reply the person did not ask for or a document.
+   *
+   * The host decides which ones the scope may read: those its own account's settings name, and those the person shared with
+   * it (`[host.secrets.ID] share_with`). One it may not read answers as one the store does not hold, `not_found: no secret ID`.
+   * A store that is locked answers `locked: ...` and the host asks no one; one that cannot be read answers `unavailable: ...`.
+   */
+  secret(id: string): g.Value;
   /**
    * The host services extensions declare, in the order the host chose them (a name two extensions declare is listed once, as the
    * one the host uses).

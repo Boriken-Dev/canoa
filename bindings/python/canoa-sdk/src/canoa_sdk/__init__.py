@@ -56,6 +56,7 @@ from .viewer import FileViewer, PageViewer, SurfaceViewer, ViewedFile, viewed_fi
 from .telemetry import TelemetryExporter
 from .reach import PlaceInfo, ReachScope, UnknownPlaceError, env, host, places, scope
 from .egress import Egress, UnknownEgressError, egress
+from .held_secret import SecretUnavailableError, UnknownSecretError, read_secret
 from .services import Client, Provider, UnknownProviderError, UnknownServiceError, provider, providers_of, service
 from .profile import (
     EnvProfileItem,
@@ -101,6 +102,9 @@ __all__ = [
     "UnknownServiceError",
     "Egress",
     "UnknownEgressError",
+    "SecretUnavailableError",
+    "UnknownSecretError",
+    "read_secret",
     "UnknownProviderError",
     "egress",
     "provider",
