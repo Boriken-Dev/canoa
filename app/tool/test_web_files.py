@@ -18,10 +18,13 @@ INDEX = (
 )
 
 
-def site(root: Path, bootstrap: str = BOOTSTRAP, rebuild: bool = False) -> Path:
+def site(root: Path, bootstrap: str = BOOTSTRAP, rebuild: bool = False, parts: int = 0) -> Path:
     (root / "canvaskit" / "chromium").mkdir(parents=True, exist_ok=rebuild)
     (root / "flutter_bootstrap.js").write_text(bootstrap, encoding="utf-8")
-    (root / "main.dart.js").write_text("// code\n" * 400, encoding="utf-8")
+    asks = "".join(f'deferredPartUris:["main.dart.js_{n}.part.js"],\n' for n in range(1, parts + 1))
+    (root / "main.dart.js").write_text("// code\n" * 400 + asks, encoding="utf-8")
+    for n in range(1, parts + 1):
+        (root / f"main.dart.js_{n}.part.js").write_text(f"// library {n}\n" * 300, encoding="utf-8")
     (root / "canvaskit" / "canvaskit.wasm").write_bytes(b"\0asm" + b"\x01" * 3000)
     (root / "index.html").write_text(INDEX, encoding="utf-8")
     (root / "assets" / "fonts").mkdir(parents=True, exist_ok=True)
@@ -109,6 +112,50 @@ class VersionFilesTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in dist.glob("splash.*")), sorted([second["splash.js"], second["splash.css"]]))
             self.assertEqual(sorted(p.name for p in dist.iterdir() if p.is_dir()), sorted([second["canvaskit"], second["assets"].split("/")[0]]))
 
+    def test_each_deferred_part_is_named_for_its_contents_and_the_script_asks_for_it_by_that_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = site(Path(tmp), parts=2)
+            renamed = web_files.version_files(dist)
+            script = (dist / renamed["main.dart.js"]).read_text(encoding="utf-8")
+            for name in ("main.dart.js_1.part.js", "main.dart.js_2.part.js"):
+                self.assertRegex(renamed[name], r"^main\.dart\.js_\d\.[0-9a-f]{16}\.part\.js$")
+                self.assertTrue((dist / renamed[name]).is_file(), name)
+                self.assertFalse((dist / name).exists(), name)
+                self.assertIn(f'"{renamed[name]}"', script)
+                self.assertNotIn(f'"{name}"', script)
+
+    def test_a_change_to_a_part_changes_its_name_and_the_scripts_and_no_other_part(self):
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            first = web_files.version_files(site(Path(one), parts=2))
+            other = site(Path(two), parts=2)
+            (other / "main.dart.js_2.part.js").write_text("// other library\n" * 300, encoding="utf-8")
+            second = web_files.version_files(other)
+            self.assertEqual(first["main.dart.js_1.part.js"], second["main.dart.js_1.part.js"])
+            self.assertNotEqual(first["main.dart.js_2.part.js"], second["main.dart.js_2.part.js"])
+            self.assertNotEqual(first["main.dart.js"], second["main.dart.js"])
+
+    def test_a_part_the_script_does_not_ask_for_goes_and_one_it_asks_for_that_is_missing_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = site(Path(tmp), parts=1)
+            (dist / "main.dart.js_7.part.js").write_text("// left by an earlier build\n" * 100, encoding="utf-8")
+            web_files.version_files(dist)
+            self.assertEqual(len(list(dist.glob("main.dart.js_*.part.js"))), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = site(Path(tmp), parts=2)
+            (dist / "main.dart.js_2.part.js").unlink()
+            with self.assertRaisesRegex(RuntimeError, "main.dart.js_2.part.js"):
+                web_files.version_files(dist)
+
+    def test_the_parts_an_earlier_build_named_go_when_the_folder_is_built_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = site(Path(tmp), parts=1)
+            first = web_files.version_files(dist)
+            web_files.precompress(dist)
+            site(dist, rebuild=True, parts=1)
+            second = web_files.version_files(dist)
+            self.assertEqual(first, second)
+            self.assertEqual([p.name for p in dist.glob("main.dart.js_*")], [second["main.dart.js_1.part.js"]])
+
     def test_a_bootstrap_that_says_something_else_stops_the_build(self):
         for bootstrap in (BOOTSTRAP.replace("canvasKitBaseUrl", "canvasKit"), BOOTSTRAP.replace('"mainJsPath":"main.dart.js"', '"mainJsPath":"app.js"')):
             with tempfile.TemporaryDirectory() as tmp:
@@ -146,6 +193,14 @@ class PrecompressTests(unittest.TestCase):
             for left_alone in ("index.html.gz", "small.js.gz", "random.wasm.gz", "0123456789abcdef/assets/fonts/fallback/Noto.ttf.gz"):
                 self.assertFalse((dist / left_alone).exists(), left_alone)
             self.assertEqual(list(dist.rglob("Noto.ttf.gz")), [])
+
+    def test_a_deferred_part_gets_a_gzip_like_the_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = site(Path(tmp), parts=1)
+            renamed = web_files.version_files(dist)
+            web_files.precompress(dist)
+            part = dist / renamed["main.dart.js_1.part.js"]
+            self.assertEqual(gzip.decompress(part.with_name(part.name + ".gz").read_bytes()), part.read_bytes())
 
     def test_the_bytes_are_the_same_each_time_and_a_gzip_of_a_file_that_no_longer_compresses_goes(self):
         with tempfile.TemporaryDirectory() as tmp:

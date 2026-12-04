@@ -11,7 +11,11 @@
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_HOST=path/to/canoa CANOA_E2E_AGENT=path/to/stdio_agent \
 //   CANOA_E2E_WEB=app/build/web [CANOA_E2E_RUNS=3] [CANOA_E2E_METHOD=noise|webcrypto] [CANOA_E2E_THROTTLE=20,80] \
 //   [CANOA_E2E_LOADS=cold|warm] [CANOA_E2E_SETTLE_MS=20000] [CANOA_E2E_LOG=info] [CANOA_E2E_REPORT=<file.json>] \
-//   [CANOA_E2E_SHOT=<dir>] node e2e/web_startup.mjs
+//   [CANOA_E2E_SHOT=<dir>] [CANOA_E2E_OPEN=settings,store] node e2e/web_startup.mjs
+//
+// CANOA_E2E_OPEN=settings,store clicks the rail's button for each page once a load has settled and records, as `settingsOpen`, for each,
+// how long (`partsInMs`) the page took to fetch the parts of the script it loads on first use (`parts`, with their sizes), and any error the page
+// raised meanwhile. The positions are those of the rail in a 1280 x 800 window.
 //
 // CANOA_E2E_THROTTLE is `Mbit/s,round-trip ms` for DevTools' network emulation, which shapes the page's HTTP requests and not its
 // WebSocket links. The links are sealed, so their frames show only time, direction and size; a host that logs each control call
@@ -129,6 +133,10 @@ async function load(debug, url, label) {
     } else if (method === "Network.loadingFailed") {
       const r = requests.get(params.requestId);
       if (r) { r.end = params.timestamp; r.failed = params.errorText; }
+    } else if (method === "Runtime.exceptionThrown") {
+      (run.errors ??= []).push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+    } else if (method === "Runtime.consoleAPICalled" && params.type === "error") {
+      (run.errors ??= []).push(params.args.map((a) => a.value ?? a.description).join(" "));
     } else if (method === "Network.webSocketCreated") {
       sockets.set(params.requestId, params.url);
     } else if (method === "Network.webSocketFrameSent" || method === "Network.webSocketFrameReceived") {
@@ -146,7 +154,30 @@ async function load(debug, url, label) {
   await page.call("Page.addScriptToEvaluateOnNewDocument", { source: RECORD });
   const t0 = Date.now();
   await page.call("Page.navigate", { url });
-  return { page, targetId: made.id, requests, frames, sockets, t0, expectControl: true, clock: () => ({ wall0, mono0 }), label };
+  const run = { page, targetId: made.id, requests, frames, sockets, t0, expectControl: true, clock: () => ({ wall0, mono0 }), label };
+  return run;
+}
+
+/** Clicks the rail's button for a page (the app draws on a canvas, so by position) and waits for the parts of the script it loads. */
+async function openPage(run, name) {
+  const at = { settings: [28, 623], store: [28, 226] }[name];
+  const mouse = (type) => run.page.call("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 });
+  const parts = () => [...run.requests.values()].filter((r) => /\.part\.js$/.test(new URL(r.url).pathname));
+  const before = parts().length;
+  const pressed = Date.now();
+  await mouse("mouseMoved");
+  await mouse("mousePressed");
+  await mouse("mouseReleased");
+  const until = Date.now() + 30_000;
+  while (Date.now() < until && !(parts().length > before && parts().every((r) => r.end !== undefined))) await sleep(50);
+  const partsInMs = Date.now() - pressed;
+  await sleep(1500);
+  if (shotDir) writeFileSync(path.join(shotDir, `${run.label}-${name}.png`), Buffer.from((await run.page.call("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  return {
+    partsInMs,
+    parts: parts().map((r) => ({ path: new URL(r.url).pathname, wire: r.wire, decoded: r.decoded, failed: r.failed ?? null })),
+    errors: run.errors ?? [],
+  };
 }
 
 /** The numbers of a finished load, in milliseconds from the navigation. */
@@ -302,7 +333,9 @@ try {
     const t = await settle(run);
     // A beat for the late requests, then the numbers.
     await sleep(500);
-    const result = await collect(run, { ...extra, waitingKeyAt: t.waitingAt, firstHostAnswerAt: t.firstAnswerAt, lastHostFrameAt: t.settledAt });
+    const opens = process.env.CANOA_E2E_OPEN?.split(",").filter(Boolean) ?? [];
+    const settingsOpen = opens.length ? Object.fromEntries(await opens.reduce(async (all, name) => [...(await all), [name, await openPage(run, name)]], Promise.resolve([]))) : undefined;
+    const result = await collect(run, { ...extra, settingsOpen, waitingKeyAt: t.waitingAt, firstHostAnswerAt: t.firstAnswerAt, lastHostFrameAt: t.settledAt });
     if (shotDir) writeFileSync(path.join(shotDir, `${label}.png`), Buffer.from((await run.page.call("Page.captureScreenshot", { format: "png" })).data, "base64"));
     run.page.close();
     await fetch(`http://127.0.0.1:${debug}/json/close/${run.targetId}`).catch(() => null);

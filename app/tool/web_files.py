@@ -3,10 +3,11 @@
 Both run on the build's output folder after Flutter and write nothing but there; no network, no fetch.
 
 - `version_files` renames what a release build leaves under a fixed name and the host would have to ask about at every start:
-  `main.dart.js` becomes `main.dart.<digest>.js`, `canvaskit/` and `assets/` move under folders named by a digest, and the
-  bootstrap, the splash and the manifest carry theirs; `index.html` names them all. The host sends a file whose name or folder
-  holds such a digest with `Cache-Control: ... immutable`, so a returning browser reads them from its cache with no request,
-  and a new build is a new name. Only `index.html` (and `canoa.json`) is asked about at each start.
+  `main.dart.js` becomes `main.dart.<digest>.js`, each deferred part of it (`main.dart.js_N.part.js`, one for each library the
+  app loads on first use) becomes `main.dart.js_N.<digest>.part.js` and the script is told the new names, `canvaskit/` and
+  `assets/` move under folders named by a digest, and the bootstrap, the splash and the manifest carry theirs; `index.html`
+  names them all. The host sends a file whose name or folder holds such a digest with `Cache-Control: ... immutable`, so a
+  returning browser reads them from its cache with no request, and a new build is a new name. Only `index.html` (and `canoa.json`) is asked about at each start.
 - `precompress` writes `NAME.gz` (and `NAME.br` when the `brotli` module is installed) beside each large file the page loads;
   the host sends it, by `Accept-Encoding`, instead of the original.
 """
@@ -20,6 +21,8 @@ from pathlib import Path
 
 # What the bootstrap names today, and the line of app/web/flutter_bootstrap.js that says where the engine's files are.
 MAIN_NAME = "main.dart.js"
+# The files dart2js writes for the libraries imported `deferred as`; the script names them in `deferredPartUris`.
+PART_PATTERN = re.compile(r"main\.dart\.js_(\d+)\.part\.js")
 BUILD_CONFIG_MAIN = '"mainJsPath":"main.dart.js"'
 CANVASKIT_SETTING = 'canvasKitBaseUrl: "canvaskit"'
 FALLBACK_SETTING = 'fontFallbackBaseUrl: "assets/fonts/fallback/"'
@@ -62,10 +65,11 @@ def version_files(dist: Path) -> dict[str, str]:
     for line in (BUILD_CONFIG_MAIN, CANVASKIT_SETTING, FALLBACK_SETTING):
         if text.count(line) != 1:
             raise RuntimeError(f"flutter_bootstrap.js has no single {line}: Flutter's bootstrap changed, or app/web/flutter_bootstrap.js lost its setting")
+    forget_earlier(dist)
+    parts = name_parts(dist, main)
     script = f"main.dart.{digest(main)}.js"
     folder = digest(wasm)
     base = tree_digest(assets)
-    forget_earlier(dist)
     main.rename(dist / script)
     engine.rename(dist / folder)
     (dist / base).mkdir()
@@ -76,7 +80,7 @@ def version_files(dist: Path) -> dict[str, str]:
         .replace(FALLBACK_SETTING, f'assetBase: "{base}/", fontFallbackBaseUrl: "{base}/assets/fonts/fallback/"')
     )
     bootstrap.write_text(text, encoding="utf-8", newline="")
-    renamed = {MAIN_NAME: script, "canvaskit": folder, "assets": f"{base}/assets"}
+    renamed = {MAIN_NAME: script, **parts, "canvaskit": folder, "assets": f"{base}/assets"}
     page = index.read_text(encoding="utf-8")
     for name in PAGE_FILES:
         file = dist / name
@@ -89,6 +93,34 @@ def version_files(dist: Path) -> dict[str, str]:
         renamed[name] = named
     page = page.replace('href="assets/', f'href="{base}/assets/')
     index.write_text(page, encoding="utf-8", newline="")
+    return renamed
+
+
+def name_parts(dist: Path, main: Path) -> dict[str, str]:
+    """Renames each deferred part of `main` for its contents and writes the new names into `main`, which asks for them by name.
+
+    Answers old name to new name. A part the script does not ask for is a leftover of an earlier build and goes; a name the
+    script asks for that is not there stops the build, since the page would fail when the library is first opened.
+    """
+    script = main.read_bytes()
+    asked = {name.decode() for name in re.findall(rb'"(main\.dart\.js_\d+\.part\.js)"', script)}
+    present = {path.name: path for path in dist.iterdir() if PART_PATTERN.fullmatch(path.name)}
+    for name in sorted(set(present) - asked):
+        present[name].unlink()
+    renamed: dict[str, str] = {}
+    for name in sorted(asked):
+        part = present.get(name)
+        if part is None:
+            raise RuntimeError(f"{MAIN_NAME} loads {name}, which the web build did not write")
+        number = PART_PATTERN.fullmatch(name).group(1)  # type: ignore[union-attr]
+        named = f"main.dart.js_{number}.{digest(part)}.part.js"
+        part.rename(dist / named)
+        if script.count(f'"{name}"'.encode()) != 1:
+            raise RuntimeError(f"{MAIN_NAME} names {name} more than once: Flutter's deferred loading changed")
+        script = script.replace(f'"{name}"'.encode(), f'"{named}"'.encode())
+        renamed[name] = named
+    if renamed:
+        main.write_bytes(script)
     return renamed
 
 
@@ -111,7 +143,7 @@ def tree_digest(folder: Path) -> str:
 def forget_earlier(dist: Path) -> None:
     """Flutter leaves what an earlier build wrote in its output folder: the names this module gave then must not stay."""
     for path in dist.iterdir():
-        if re.fullmatch(r"(main\.dart|flutter_bootstrap|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?", path.name):
+        if re.fullmatch(r"(main\.dart|flutter_bootstrap|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?|main\.dart\.js_\d+\.[0-9a-f]{16}\.part\.js(\.gz|\.br)?", path.name):
             path.unlink()
         elif path.is_dir() and re.fullmatch(r"[0-9a-f]{16}", path.name) and ((path / "canvaskit.wasm").is_file() or (path / "assets" / "FontManifest.json").is_file()):
             shutil.rmtree(path)
