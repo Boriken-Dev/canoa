@@ -143,6 +143,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fca89247609239eeb6915e6991111866b92d7b31025e69302bbf430cc4d2c38"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -1391,7 +1392,6 @@ dependencies = [
  "canoa-git-bash",
  "canoa-grok",
  "canoa-huggingface",
- "canoa-litellm",
  "canoa-mail",
  "canoa-microsoft-mail",
  "canoa-node",
@@ -1426,6 +1426,7 @@ dependencies = [
  "coqui-acp-harness",
  "coqui-acp-history",
  "coqui-acp-hub",
+ "coqui-acp-litellm",
  "coqui-acp-openai",
  "coqui-acp-pool",
  "coqui-acp-provider",
@@ -1528,22 +1529,6 @@ dependencies = [
  "win-msgbox",
  "windows-permissions",
  "zip",
-]
-
-[[package]]
-name = "canoa-litellm"
-version = "0.0.0-alpha.0"
-dependencies = [
- "canoa",
- "coqui-acp-api",
- "coqui-acp-harness",
- "data-encoding",
- "getrandom 0.4.3",
- "guatiao-serde",
- "percent-encoding",
- "serde_json",
- "sha2 0.11.1",
- "time",
 ]
 
 [[package]]
@@ -2460,6 +2445,21 @@ version = "0.0.0-alpha.0"
 source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=9549f2da1ed19a155a8d121a8ae6f75b4a1015f0#9549f2da1ed19a155a8d121a8ae6f75b4a1015f0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "coqui-acp-litellm"
+version = "0.0.0-alpha.0"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=9549f2da1ed19a155a8d121a8ae6f75b4a1015f0#9549f2da1ed19a155a8d121a8ae6f75b4a1015f0"
+dependencies = [
+ "coqui-acp-api",
+ "coqui-acp-harness",
+ "data-encoding",
+ "getrandom 0.4.3",
+ "percent-encoding",
+ "serde_json",
+ "sha2 0.11.1",
+ "time",
 ]
 
 [[package]]
@@ -4743,7 +4743,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.61.2",
 ]
 
 [[package]]
@@ -7943,7 +7943,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.21.7",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser 1.3.0",
  "nohash-hasher",
@@ -7960,7 +7960,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.21.7",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser 2.2.0",
  "nohash-hasher",
@@ -8627,7 +8627,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

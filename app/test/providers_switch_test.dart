@@ -31,7 +31,7 @@ final class ScriptedProviders {
 
   static const _providers = [
     ('account_provider', 'claude_accounts', 'Claude accounts', 'canoa-claude', ['claude-login']),
-    ('account_provider', 'litellm_accounts', 'LiteLLM', 'canoa-litellm', ['litellm']),
+    ('account_provider', 'litellm_accounts', 'LiteLLM', 'coqui-acp-litellm', ['litellm']),
     ('acp_harness', 'claude', 'Claude', 'canoa-claude', <String>[]),
     ('store_extension', 'whisper_extension', 'Whisper', 'canoa-whisper', <String>[]),
     ('speech_output', 'speech_say_piper', 'Piper', 'canoa-piper', <String>[]),

@@ -594,11 +594,6 @@ extensions/canoa-foundry/src/worker.rs key_read 10
 extensions/canoa-foundry/src/worker.rs value_sig 6
 extensions/canoa-git-bash/src/source.rs key_read 1
 extensions/canoa-git-bash/src/source.rs value_sig 2
-extensions/canoa-litellm/src/account.rs value_sig 3
-extensions/canoa-litellm/src/capabilities.rs key_read 3
-extensions/canoa-litellm/src/capabilities.rs value_sig 2
-extensions/canoa-litellm/src/sso.rs json_macro 1
-extensions/canoa-litellm/src/sso.rs key_read 1
 extensions/canoa-mail/src/accounts.rs json_macro 1
 extensions/canoa-mail/src/accounts.rs key_read 1
 extensions/canoa-mail/src/accounts.rs value_sig 5

@@ -236,8 +236,8 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
-        name: canoa_litellm::LIBRARY,
-        library: canoa_litellm::library,
+        name: coqui_acp_litellm::LIBRARY,
+        library: coqui_acp_litellm::library,
         helper: None,
     },
     Included {

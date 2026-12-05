@@ -7,8 +7,6 @@
     reason = "tests name what they use from std"
 )]
 
-#[path = "../../../extensions/canoa-litellm/tests/standin/mod.rs"]
-mod standin;
 mod support;
 
 use std::io::{BufRead as _, BufReader, Write as _};
@@ -18,8 +16,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use canoa_host::ACCOUNT_META;
+use coqui_acp_litellm::standin::{Proxy, VIRTUAL_KEY};
 use serde_json::{Value, json};
-use standin::{Proxy, VIRTUAL_KEY};
 use support::{Host, Scratch, cwd, example, host_command, quoted, with_link};
 
 fn text(bytes: &[u8]) -> String {

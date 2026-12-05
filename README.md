@@ -53,7 +53,7 @@ The [developer documentation](https://boriken-dev.github.io/canoa/developers/) c
 | `extensions/canoa-{claude,codex,grok,pi,antigravity,opencode}/` | One agent each: its source preset and Store recipe (and its coqui-acp provider where it has one) |
 | `extensions/canoa-foundry/` | Foundry Local gateway (OpenAI and Anthropic APIs over a local model) and `foundry-local` account provider |
 | `coqui-acp-anthropic` and `coqui-acp-openai` (coqui-acp dependencies) | Anthropic and OpenAI API-key account providers |
-| `extensions/canoa-litellm/` | LiteLLM proxy account provider (one virtual key for OpenAI and Anthropic APIs, SSO or key, budget reporting) |
+| `coqui-acp-litellm` (dependency) | LiteLLM proxy account provider (one virtual key for OpenAI and Anthropic APIs, SSO or key, budget reporting) |
 | `extensions/canoa-openai/` | OpenAI speech and SDK providers |
 | `extensions/canoa-whispercpp/` | whisper.cpp's `speech_provider`, which runs a Whisper model inside the host, and the converter that writes the file it reads |
 | `extensions/canoa-candle/` | Whisper in pure Rust (Candle): the engine and the `speech_provider` that runs a Whisper model inside the host |

@@ -7,16 +7,13 @@
     reason = "tests name what they use from std"
 )]
 
-#[path = "../../../../extensions/canoa-litellm/tests/standin/mod.rs"]
-mod standin;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use coqui_acp_api::{Credentials, Status};
 use coqui_acp_api::{LoginPrompter as _, ProcessSpawner as _};
-use standin::{Proxy, VIRTUAL_KEY};
+use coqui_acp_litellm::standin::{self, Proxy, VIRTUAL_KEY};
 
 use crate::accounts::Accounts;
 use crate::accounts::store::FileStore;
@@ -241,7 +238,7 @@ fn a_key_the_proxy_stopped_accepting_is_renewed_by_the_host_through_the_refresh_
     let request = coqui_acp_api::LoginRequest::new("litellm-sso", "unused").inputs(
         canoa::api_gateway::value(&serde_json::json!({"base_url": proxy.address})),
     );
-    let made = canoa_litellm::LiteLlmAccounts
+    let made = coqui_acp_litellm::LiteLlmAccounts
         .login(
             request,
             coqui_acp_harness::LocalSpawner::new().into_object(),
