@@ -241,6 +241,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: coqui_acp_openwebui::LIBRARY,
+        library: coqui_acp_openwebui::library,
+        helper: None,
+    },
+    Included {
         name: canoa_containers::LIBRARY,
         library: canoa_containers::library,
         helper: None,

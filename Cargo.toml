@@ -80,6 +80,7 @@ coqui-acp-api = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "9549f
 coqui-acp-anthropic = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "9549f2da1ed19a155a8d121a8ae6f75b4a1015f0" }
 coqui-acp-openai = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "9549f2da1ed19a155a8d121a8ae6f75b4a1015f0" }
 coqui-acp-litellm = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "9549f2da1ed19a155a8d121a8ae6f75b4a1015f0" }
+coqui-acp-openwebui = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "9549f2da1ed19a155a8d121a8ae6f75b4a1015f0" }
 coqui-acp-bridge = { git = "https://github.com/Boriken-Dev/agentic-peer", rev = "cbbb4fa98c311631ae4c663753dcb7ae6420e588" }
 coqui-acp-provider = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "9549f2da1ed19a155a8d121a8ae6f75b4a1015f0" }
 # Claude Code, Codex and Pi as ACP agents, run in this process with no Node: their translators and what they share.

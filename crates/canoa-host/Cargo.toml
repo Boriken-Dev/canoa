@@ -79,6 +79,7 @@ coqui-acp-api = { workspace = true, features = ["reader", "rpc"] }
 coqui-acp-anthropic.workspace = true
 coqui-acp-openai.workspace = true
 coqui-acp-litellm.workspace = true
+coqui-acp-openwebui.workspace = true
 coqui-acp-bridge.workspace = true
 coqui-acp-harness.workspace = true
 coqui-acp-history.workspace = true

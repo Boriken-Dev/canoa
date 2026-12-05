@@ -1428,6 +1428,7 @@ dependencies = [
  "coqui-acp-hub",
  "coqui-acp-litellm",
  "coqui-acp-openai",
+ "coqui-acp-openwebui",
  "coqui-acp-pool",
  "coqui-acp-provider",
  "coqui-aos",
@@ -2469,6 +2470,16 @@ source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=9549f2da1ed19a155a8d1
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
+]
+
+[[package]]
+name = "coqui-acp-openwebui"
+version = "0.0.0-alpha.0"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=9549f2da1ed19a155a8d121a8ae6f75b4a1015f0#9549f2da1ed19a155a8d121a8ae6f75b4a1015f0"
+dependencies = [
+ "coqui-acp-api",
+ "coqui-acp-harness",
+ "serde_json",
 ]
 
 [[package]]
