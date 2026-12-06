@@ -50,16 +50,21 @@ void main() {
     expect(client.over, isTrue);
   });
 
-  test('a method whose answer carries descriptions names the language the person reads, and no other method does', () async {
+  test('a method whose answer carries descriptions, or one of a carried namespace, names the language the person reads, and no other method does', () async {
     final link = _Keeps();
     final client = ControlClient(link, timeout: const Duration(milliseconds: 20), language: () => 'es-PR');
-    for (final method in ['accounts/providers', 'speech/voices', 'sessions/running']) {
+    for (final method in ['accounts/providers', 'speech/voices', 'sessions/running', 'secrets/list', 'mail/accounts', 'kb/offers', 'secret_shares/list']) {
       await client.call(method, {'language': ?(method == 'speech/voices' ? 'it' : null)}).then((_) {}, onError: (Object _) {});
     }
     Map<String, Object?> params(int at) => (link.sent[at]['params'] as Map).cast<String, Object?>();
     expect(params(0), {'language': 'es-PR'});
     expect(params(1), {'language': 'it', 'words_language': 'es-PR'});
     expect(params(2), isEmpty);
+    // The secrets and the mail of the host are namespaces of libraries it carries, and `kb/offers` is described like the rest.
+    expect(params(3), {'language': 'es-PR'});
+    expect(params(4), {'language': 'es-PR'});
+    expect(params(5), {'language': 'es-PR'});
+    expect(params(6), isEmpty, reason: 'a name that only begins like a namespace is no namespace');
     await client.close();
   });
 }

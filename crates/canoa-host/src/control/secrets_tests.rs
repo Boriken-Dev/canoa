@@ -1095,3 +1095,83 @@ fn the_knowledge_layers_namespace_does_not_take_the_hosts_own_kb_methods() {
     let other = ask(&rig.control, &Caller::Owner, "kb/search", json!({}));
     assert_eq!(other["error"]["code"], NO_METHOD, "{other}");
 }
+
+#[test]
+fn a_call_that_names_a_language_is_answered_in_it_and_one_nobody_wrote_stays_english() {
+    let rig = rig("language");
+    let ask_in = |language: &str, method: &str, params: Value| {
+        let mut params = params;
+        params["language"] = json!(language);
+        ask(&rig.control, &Caller::Owner, method, params)
+    };
+    let labels = |answer: &Value| -> Vec<String> {
+        answer["result"]["keeps"]
+            .as_array()
+            .expect("keeps")
+            .iter()
+            .filter_map(|keep| keep["label"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let english = ask_in("en", "secrets/list", json!({}));
+    let spanish = ask_in("es-PR", "secrets/list", json!({}));
+    let unknown = ask_in("xx", "secrets/list", json!({}));
+    assert!(
+        labels(&english).contains(&"This session".to_owned()),
+        "{english}"
+    );
+    assert!(
+        labels(&spanish).contains(&"Esta sesión".to_owned()),
+        "{spanish}"
+    );
+    assert_eq!(unknown, english, "a language nobody wrote is English");
+    // The ids a client reads are never words.
+    assert_eq!(
+        spanish["result"]["keeps"][0]["id"],
+        english["result"]["keeps"][0]["id"]
+    );
+    // A provider says what it is in the person's language.
+    let providers = ask_in("es", "secrets/providers", json!({}));
+    let titles: Vec<&str> = providers["result"]["providers"]
+        .as_array()
+        .expect("providers")
+        .iter()
+        .filter_map(|each| each["title"].as_str())
+        .collect();
+    assert!(
+        !ask_in("en", "secrets/providers", json!({}))["result"]["providers"]
+            .to_string()
+            .contains("Formulario"),
+        "English stays English"
+    );
+    assert!(titles.contains(&"Formulario"), "{titles:?}");
+    // A refusal is worded too, with the values it names kept.
+    let refused = ask_in(
+        "es",
+        "secrets/reveal",
+        json!({"provider": "nothing", "name": "x"}),
+    );
+    assert_eq!(
+        refused["error"]["message"], "nothing no guarda ningún secreto llamado x",
+        "{refused}"
+    );
+    let plain = ask(
+        &rig.control,
+        &Caller::Owner,
+        "secrets/reveal",
+        json!({"provider": "nothing", "name": "x"}),
+    );
+    assert_eq!(
+        plain["error"]["message"],
+        "nothing holds no secret called x"
+    );
+    let missing = ask_in("es", "secrets/reveal", json!({"provider": "form"}));
+    assert_eq!(
+        missing["error"]["message"], "name debe ser un texto",
+        "{missing}"
+    );
+    let unlock = ask_in("es", "secrets/unlock", json!({"provider": "nothing"}));
+    assert_eq!(
+        unlock["error"]["message"], "nothing no es una entrada de proveedor que se pueda bloquear",
+        "{unlock}"
+    );
+}

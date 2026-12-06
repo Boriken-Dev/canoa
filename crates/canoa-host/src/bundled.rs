@@ -364,6 +364,7 @@ pub(crate) fn tables() -> Vec<canoa::texts::Texts> {
         spanish(canoa_piper::SPANISH),
         spanish(canoa_powershell::SPANISH),
         spanish(canoa_python::SPANISH),
+        spanish(canoa_secrets::SPANISH),
         spanish(canoa_sqlite::SPANISH),
         spanish(canoa_whisper::SPANISH),
         spanish(canoa_whispercpp::SPANISH),

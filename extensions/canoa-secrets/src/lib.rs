@@ -17,6 +17,7 @@ mod control;
 mod layer;
 mod link;
 mod starter;
+mod texts;
 mod tools;
 
 #[cfg(test)]
@@ -27,6 +28,7 @@ mod link_tests;
 mod testkit;
 
 pub use layer::{GRANT, ID, SecretsLayer};
+pub use texts::SPANISH;
 
 /// The name this crate's library is registered under.
 pub const LIBRARY: &str = "canoa-secrets";

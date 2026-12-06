@@ -58,7 +58,7 @@ final class ControlClient {
   /// How long an answer may take before the request is given up.
   final Duration timeout;
 
-  /// The language the person reads, as `es` or `es-PR`: the host answers the methods of [describedMethods] in it. Null asks for English.
+  /// The language the person reads, as `es` or `es-PR`: the host answers the methods of [describedMethods] and the namespaces of [describedNamespaces] in it. Null asks for English.
   final String Function()? language;
 
   /// The methods whose answer carries descriptions a person reads (a provider's form, a Store type's page, an account kind's sign-in),
@@ -83,7 +83,15 @@ final class ControlClient {
     'notify/notifiers',
     'notify/events',
     'speech/voices',
+    'kb/offers',
   };
+
+  /// The namespaces of the layers and services the host carries (the secrets, the mail): every method of one answers in the language
+  /// the call names, and a library behind it may read `language` too.
+  static const describedNamespaces = {'secrets', 'mail'};
+
+  /// Whether the host says the answer to [method] in the language a call names.
+  static bool describes(String method) => describedMethods.contains(method) || describedNamespaces.contains(method.split('/').first);
 
   /// The member of a call that names [language]: `language` except for `speech/voices`, whose own `language` picks the voices that
   /// speak it.
@@ -105,7 +113,7 @@ final class ControlClient {
   ]) async {
     if (_over) throw StateError('the link to the host has ended');
     final member = languageMember(method);
-    final said = describedMethods.contains(method) && !params.containsKey(member) ? language?.call() : null;
+    final said = describes(method) && !params.containsKey(member) ? language?.call() : null;
     if (said != null && said.isNotEmpty) params = {...params, member: said};
     final id = ++_next;
     final answer = Completer<Object?>();

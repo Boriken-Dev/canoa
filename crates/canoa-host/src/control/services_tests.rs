@@ -98,3 +98,32 @@ fn a_host_without_the_service_has_no_such_method_whoever_asks() {
     );
     assert!(!Services::new(TestHost::without_libraries()).offered_any());
 }
+
+#[test]
+fn a_service_answers_in_the_language_a_call_names_and_keeps_the_values_it_names() {
+    let control = control(Some(mail_over(&[])));
+    let setup = key(&[Grant::ServicesSetup]);
+    let refusal = |params: Value| {
+        let answer = ask(&control, &setup, "mail/test", params);
+        answer["error"]["message"]
+            .as_str()
+            .expect("refused")
+            .to_owned()
+    };
+    assert_eq!(
+        refusal(json!({"name": "work"})),
+        "no mail account is called work"
+    );
+    assert_eq!(
+        refusal(json!({"name": "work", "language": "es-PR"})),
+        "no hay ninguna cuenta de correo llamada work"
+    );
+    assert_eq!(
+        refusal(json!({"name": "work", "language": "xx"})),
+        "no mail account is called work",
+        "a language nobody wrote is English"
+    );
+    // What the host words itself, which the service does not know: the namespace is carried, the method is not its own.
+    let unknown = ask(&control, &setup, "mail/nothing", json!({"language": "es"}));
+    assert_eq!(unknown["error"]["code"], -32003, "{unknown}");
+}
