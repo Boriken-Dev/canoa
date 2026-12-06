@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-hub at 3b73a272ee01d3159acf32456aa57820a6e3cf59, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-hub at 9549f2da1ed19a155a8d121a8ae6f75b4a1015f0, with what it inherits written out.
 [package]
 name = "coqui-acp-hub"
 description = "One live Agent Client Protocol session served to any number of attached clients: attach, replay, queued prompts and shared permission requests, with no I/O of its own"

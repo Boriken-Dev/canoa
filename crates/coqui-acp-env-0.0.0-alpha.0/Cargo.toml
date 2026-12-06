@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-env at 3b73a272ee01d3159acf32456aa57820a6e3cf59, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-env at 9549f2da1ed19a155a8d121a8ae6f75b4a1015f0, with what it inherits written out.
 test = [{ name = "served", required-features = ["testing"] }, { name = "tools", required-features = ["testing"] }, { name = "layer", required-features = ["testing"] }, { name = "intercept", required-features = ["testing"] }]
 [package]
 name = "coqui-acp-env"
