@@ -1,7 +1,7 @@
 //! The description of the kinds a library written in Python or JavaScript may serve (`agent_vendor`, `store_extension`, `model_store`,
-//! `secret_provider`, `profile_item`, `settings_section`, `panel_tab`, `file_viewer`, `usage_reader`, `model_gateway` and
+//! `secret_provider`, `profile_item`, `settings_section`, `panel_tab`, `file_viewer`, `kb_provider`, `usage_reader`, `model_gateway` and
 //! `account_provider` and `canoa_account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
-//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution,acp --test script_kinds`.
+//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,kb-provider,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution,acp --test script_kinds`.
 #![cfg(all(
     feature = "store",
     feature = "vendor",
@@ -10,6 +10,7 @@
     feature = "settings-section",
     feature = "panel-tab",
     feature = "file-viewer",
+    feature = "kb-provider",
     feature = "usage",
     feature = "gateway",
     feature = "environment",
@@ -63,6 +64,9 @@ use canoa::instance_controller::{
     Activity, ControllerInfo, IdMap, InstanceControllerVtable, Limits, Link, LinkSecret, Listed,
     Maps, Person, Reason, RemoveStorage, Start, Started, State as InstanceState,
     Status as InstanceStatus, StatusOf, Stop, StorageState,
+};
+use canoa::kb_provider::{
+    KbDocument, KbHit, KbHits, KbProviderInfo, KbProviderVtable, KbReadRequest, KbSearchRequest,
 };
 use canoa::network_route::{
     Checked, HostVariable, LeaseStatus, LeaseVariable, NetworkRouteVtable, OpenRequest, Reach,
@@ -826,6 +830,29 @@ fn the_committed_host_daemon_schemas_are_what_this_build_describes() {
             ("Ready", schema_of::<DaemonReady>()),
             ("Restart", schema_of::<Restart>()),
             ("DaemonPlan", schema_of::<DaemonPlan>()),
+        ]),
+    );
+}
+
+#[test]
+fn the_committed_kb_provider_description_is_what_this_build_describes() {
+    committed(
+        "include/canoa.kb_provider.kinds.json",
+        &document(&with_reach(&KbProviderVtable::description())),
+    );
+}
+
+#[test]
+fn the_committed_kb_provider_schemas_are_what_this_build_describes() {
+    committed(
+        "include/canoa.kb_provider.schemas.json",
+        &schemas(vec![
+            ("KbProviderInfo", schema_of::<KbProviderInfo>()),
+            ("KbSearchRequest", schema_of::<KbSearchRequest>()),
+            ("KbHit", schema_of::<KbHit>()),
+            ("KbHits", schema_of::<KbHits>()),
+            ("KbReadRequest", schema_of::<KbReadRequest>()),
+            ("KbDocument", schema_of::<KbDocument>()),
         ]),
     );
 }

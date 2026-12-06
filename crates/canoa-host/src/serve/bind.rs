@@ -1397,6 +1397,7 @@ impl Serving {
             options.state_dir.clone(),
             delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
             Arc::clone(&assist),
+            crate::kb_providers::ProviderCatalog::of(config),
         );
         layers.host().serve_knowledge(Arc::clone(&knowledge));
         let environments = crate::environments::Environments::of(config);

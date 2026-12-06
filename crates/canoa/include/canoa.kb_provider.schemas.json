@@ -1,0 +1,181 @@
+{
+  "KbProviderInfo": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The id the provider is found by, and which names its hits: 1 to 32 lower-case letters, digits and `_`."
+      },
+      "title": {
+        "type": "string",
+        "description": "Its name for people."
+      },
+      "help": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "A line saying what it knows."
+      },
+      "overlays": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The overlays whose knowledge it covers, by the names canoa.cfg gives them. Empty: it is global, and every connection that has any knowledge may search it.",
+        "default": []
+      },
+      "reads": {
+        "type": "boolean",
+        "description": "Whether [`KbProvider::read`] answers: a provider that does not is searched only.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "title"
+    ]
+  },
+  "KbSearchRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "What the agent looks for, as it wrote it."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The most hits to answer (1 to [`MAX_LIMIT`]); more are dropped."
+      },
+      "overlays": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The overlays the connection applies that this provider covers: all of the connection's when the provider is global. A provider that holds knowledge of one overlay narrows its search to these.",
+        "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "query",
+      "limit"
+    ]
+  },
+  "KbHit": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "What it is called."
+      },
+      "text": {
+        "type": "string",
+        "description": "The part that matched, as text."
+      },
+      "reference": {
+        "type": "string",
+        "description": "What the agent cites or opens it by: an address, an id, a path in the provider's own space. [`KbProvider::read`] takes it."
+      },
+      "score": {
+        "type": "number",
+        "description": "How well it matches, from 0 (no match) to 1 (the best a search can say); comparable with the scores of other providers' hits."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "title",
+      "text",
+      "reference",
+      "score"
+    ]
+  },
+  "KbHits": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "hits": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "What it is called."
+            },
+            "text": {
+              "type": "string",
+              "description": "The part that matched, as text."
+            },
+            "reference": {
+              "type": "string",
+              "description": "What the agent cites or opens it by: an address, an id, a path in the provider's own space. [`KbProvider::read`] takes it."
+            },
+            "score": {
+              "type": "number",
+              "description": "How well it matches, from 0 (no match) to 1 (the best a search can say); comparable with the scores of other providers' hits."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "text",
+            "reference",
+            "score"
+          ]
+        },
+        "description": "The hits, best first; at most the request's `limit` are used."
+      },
+      "note": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Something to tell the agent about the search (a part of the knowledge that was not searched, why there are few hits)."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "hits"
+    ]
+  },
+  "KbReadRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "reference": {
+        "type": "string",
+        "description": "The reference of a hit."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "reference"
+    ]
+  },
+  "KbDocument": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "What it is called."
+      },
+      "text": {
+        "type": "string",
+        "description": "Its text."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "title",
+      "text"
+    ]
+  }
+}

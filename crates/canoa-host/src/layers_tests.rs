@@ -491,6 +491,7 @@ fn the_knowledge_library_gives_a_session_the_server_once_the_host_has_what_its_c
             Some(state.0.clone()),
             BridgeCommand::new(std::path::Path::new("canoa"), &[]),
             crate::assist::Assist::none(),
+            crate::kb_providers::ProviderCatalog::none(),
         ));
     let open = layers
         .for_connection(&host.peer_id(), true, false)

@@ -35,6 +35,7 @@ mod history;
 pub mod home;
 pub mod host_log;
 mod inproc;
+mod kb_providers;
 mod kind;
 mod launcher;
 mod layers;

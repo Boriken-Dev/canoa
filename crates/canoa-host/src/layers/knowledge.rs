@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use canoa::connection_layer::knowledge::{
-    KbConfig, Knowledge, KnowledgeHost, KnowledgeModels, ModelOperation, Served,
+    KbConfig, Knowledge, KnowledgeHost, KnowledgeModels, KnowledgeProviders, ModelOperation, Served,
 };
 use canoa::network::Network;
 use canoa::sdk::{ChatReply, ChatRequest, EmbedReply, EmbedRequest, RerankReply, RerankRequest};
@@ -21,6 +21,7 @@ use serde_json::Value;
 
 use crate::assist::{Assist, Operation};
 use crate::delegate::BridgeCommand;
+use crate::kb_providers::ProviderCatalog;
 
 fn operation(operation: ModelOperation) -> Operation {
     match operation {
@@ -86,6 +87,8 @@ pub(crate) struct HostKnowledge {
     state: Option<PathBuf>,
     bridge: BridgeCommand,
     models: Arc<AssistModels>,
+    /// The knowledge providers the host loaded.
+    providers: Arc<ProviderCatalog>,
     /// What each connection's profile applied, by the id its layers were opened with, until it ends.
     connections: Mutex<HashMap<String, Arc<Knowledge>>>,
 }
@@ -96,12 +99,14 @@ impl HostKnowledge {
         state: Option<PathBuf>,
         bridge: BridgeCommand,
         assist: Arc<Assist>,
+        providers: Arc<ProviderCatalog>,
     ) -> Arc<Self> {
         Arc::new(Self {
             config: config.clone(),
             state,
             bridge,
             models: Arc::new(AssistModels(assist)),
+            providers,
             connections: Mutex::new(HashMap::new()),
         })
     }
@@ -134,6 +139,10 @@ impl KnowledgeHost for HostKnowledge {
 
     fn models(&self) -> Arc<dyn KnowledgeModels> {
         Arc::clone(&self.models) as Arc<dyn KnowledgeModels>
+    }
+
+    fn providers(&self) -> Arc<dyn KnowledgeProviders> {
+        Arc::clone(&self.providers) as Arc<dyn KnowledgeProviders>
     }
 
     fn connection(&self, connection: &str) -> Option<Arc<Knowledge>> {
@@ -173,7 +182,13 @@ mod tests {
     fn host(assist: Arc<Assist>) -> Arc<HostKnowledge> {
         let mut config = KbConfig::default();
         config.chunk_bytes = Some(512);
-        HostKnowledge::new(&config, Some(PathBuf::from("state")), bridge(), assist)
+        HostKnowledge::new(
+            &config,
+            Some(PathBuf::from("state")),
+            bridge(),
+            assist,
+            ProviderCatalog::none(),
+        )
     }
 
     #[test]

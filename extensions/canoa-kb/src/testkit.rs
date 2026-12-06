@@ -14,8 +14,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use canoa::connection_layer::knowledge::{
-    KbConfig, Knowledge, KnowledgeHost, KnowledgeModels, ModelOperation, Served,
+    KbConfig, Knowledge, KnowledgeHost, KnowledgeModels, KnowledgeProviders, LoadedProvider,
+    ModelOperation, Served,
 };
+use canoa::kb_provider::{KbDocument, KbHits, KbProviderInfo, KbReadRequest, KbSearchRequest};
 use canoa::network::Network;
 use canoa::sdk::{
     ChatReply, ChatRequest, EmbedReply, EmbedRequest, Ranked, RerankReply, RerankRequest,
@@ -221,11 +223,115 @@ impl KnowledgeModels for Models {
     }
 }
 
+/// What a stand-in provider answers a search with.
+pub(crate) type SearchBy = Box<dyn Fn(&KbSearchRequest) -> Result<KbHits, String> + Send + Sync>;
+
+/// One provider of a test: what it says it is, how it searches, and the documents it reads.
+pub(crate) struct Stand {
+    pub(crate) info: KbProviderInfo,
+    pub(crate) search: SearchBy,
+    /// How long a search takes before it answers.
+    pub(crate) delay: Duration,
+    /// The documents by reference.
+    pub(crate) documents: Vec<(String, KbDocument)>,
+    /// The searches it was asked, in order.
+    pub(crate) asked: Mutex<Vec<KbSearchRequest>>,
+}
+
+impl Stand {
+    /// A provider described by `info` that finds nothing.
+    pub(crate) fn new(info: KbProviderInfo) -> Self {
+        Self {
+            info,
+            search: Box::new(|_| Ok(KbHits::new(Vec::new()))),
+            delay: Duration::ZERO,
+            documents: Vec::new(),
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Searches with `by`.
+    pub(crate) fn searching(mut self, by: SearchBy) -> Self {
+        self.search = by;
+        self
+    }
+
+    /// Takes `delay` to answer a search.
+    pub(crate) fn slowly(mut self, delay: Duration) -> Self {
+        self.delay = delay;
+        self
+    }
+
+    /// Reads `document` for `reference`.
+    pub(crate) fn reading(mut self, reference: &str, document: KbDocument) -> Self {
+        self.info.reads = true;
+        self.documents.push((reference.to_owned(), document));
+        self
+    }
+}
+
+/// The providers of a test.
+#[derive(Default)]
+pub(crate) struct Providers(pub(crate) Vec<Stand>);
+
+impl Providers {
+    fn find(&self, id: &str) -> Result<&Stand, String> {
+        self.0
+            .iter()
+            .find(|stand| stand.info.id == id)
+            .ok_or_else(|| format!("no knowledge provider {id}"))
+    }
+
+    /// The searches the provider `id` was asked.
+    pub(crate) fn asked(&self, id: &str) -> Vec<KbSearchRequest> {
+        self.find(id)
+            .map(|stand| {
+                stand
+                    .asked
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone()
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl KnowledgeProviders for Providers {
+    fn list(&self) -> Vec<LoadedProvider> {
+        self.0
+            .iter()
+            .map(|stand| LoadedProvider::new(stand.info.clone(), "stand"))
+            .collect()
+    }
+
+    fn search(&self, provider: &str, request: KbSearchRequest) -> Result<KbHits, String> {
+        let stand = self.find(provider)?;
+        stand
+            .asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(request.clone());
+        std::thread::sleep(stand.delay);
+        (stand.search)(&request)
+    }
+
+    fn read(&self, provider: &str, request: KbReadRequest) -> Result<KbDocument, String> {
+        let stand = self.find(provider)?;
+        stand
+            .documents
+            .iter()
+            .find(|(reference, _)| *reference == request.reference)
+            .map(|(_, document)| document.clone())
+            .ok_or_else(|| format!("no document {}", request.reference))
+    }
+}
+
 /// The host of a test.
 pub(crate) struct Host {
     config: KbConfig,
     state: Option<PathBuf>,
     models: Arc<Models>,
+    providers: Arc<Providers>,
     connections: Mutex<HashMap<String, Arc<Knowledge>>>,
 }
 
@@ -236,6 +342,23 @@ impl Host {
             config,
             state,
             models,
+            providers: Arc::new(Providers::default()),
+            connections: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// A host that has loaded the knowledge providers `providers`.
+    pub(crate) fn with_providers(
+        config: KbConfig,
+        state: Option<PathBuf>,
+        models: Arc<Models>,
+        providers: Arc<Providers>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            config,
+            state,
+            models,
+            providers,
             connections: Mutex::new(HashMap::new()),
         })
     }
@@ -265,6 +388,10 @@ impl KnowledgeHost for Host {
 
     fn models(&self) -> Arc<dyn KnowledgeModels> {
         Arc::clone(&self.models) as Arc<dyn KnowledgeModels>
+    }
+
+    fn providers(&self) -> Arc<dyn KnowledgeProviders> {
+        Arc::clone(&self.providers) as Arc<dyn KnowledgeProviders>
     }
 
     fn connection(&self, connection: &str) -> Option<Arc<Knowledge>> {

@@ -53,6 +53,9 @@ pub mod host_daemon;
 #[cfg(feature = "instance-controller")]
 #[cfg_attr(docsrs, doc(cfg(feature = "instance-controller")))]
 pub mod instance_controller;
+#[cfg(feature = "kb-provider")]
+#[cfg_attr(docsrs, doc(cfg(feature = "kb-provider")))]
+pub mod kb_provider;
 #[cfg(feature = "loopback")]
 #[cfg_attr(docsrs, doc(cfg(feature = "loopback")))]
 pub mod loopback;

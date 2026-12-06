@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use coqui_aos::{Document, OverlayTree};
 
+use crate::kb_provider::{KbDocument, KbHits, KbProviderInfo, KbReadRequest, KbSearchRequest};
 use crate::network::Network;
 use crate::sdk::{ChatReply, ChatRequest, EmbedReply, EmbedRequest, RerankReply, RerankRequest};
 
@@ -293,6 +294,48 @@ impl KbSearch {
     }
 }
 
+/// A `kb_provider` the host loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LoadedProvider {
+    /// What the provider says it is.
+    pub info: KbProviderInfo,
+    /// The entry or extension of canoa.cfg that loads it.
+    pub origin: String,
+}
+
+impl LoadedProvider {
+    /// A provider described by `info`, loaded by `origin`.
+    #[must_use]
+    pub fn new(info: KbProviderInfo, origin: impl Into<String>) -> Self {
+        Self {
+            info,
+            origin: origin.into(),
+        }
+    }
+}
+
+/// The `kb_provider`s the host loaded, which a search fans out to. A call blocks until the provider answers: the layer decides how
+/// long it waits.
+pub trait KnowledgeProviders: Send + Sync {
+    /// The providers, each once; one whose id an earlier took, or that cannot be described, is not listed.
+    fn list(&self) -> Vec<LoadedProvider>;
+
+    /// What the provider `provider` finds for `request`.
+    ///
+    /// # Errors
+    ///
+    /// Why it did not answer, in words.
+    fn search(&self, provider: &str, request: KbSearchRequest) -> Result<KbHits, String>;
+
+    /// The document the provider `provider` reads for `request`.
+    ///
+    /// # Errors
+    ///
+    /// Why it did not answer, in words.
+    fn read(&self, provider: &str, request: KbReadRequest) -> Result<KbDocument, String>;
+}
+
 /// What a layer reaches of its host to serve knowledge.
 pub trait KnowledgeHost: Send + Sync {
     /// The `[host.kb]` table.
@@ -303,6 +346,9 @@ pub trait KnowledgeHost: Send + Sync {
 
     /// The models that embed and order passages.
     fn models(&self) -> Arc<dyn KnowledgeModels>;
+
+    /// The `kb_provider`s the host loaded.
+    fn providers(&self) -> Arc<dyn KnowledgeProviders>;
 
     /// What the host knows of `connection` (the id its layers were opened with), once its profile is applied; `None` before, and
     /// for a connection that has no profile.
