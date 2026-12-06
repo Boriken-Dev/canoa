@@ -108,15 +108,61 @@ impl<'de> serde::Deserialize<'de> for Doc {
     }
 }
 
+/// A provider's form (a guatiao-intake form document) as guatiao's own value, kept whole until the control wire answers (a `null`
+/// when none was described).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Form(Described);
+
+impl Form {
+    /// What a provider described, as it described it.
+    pub(crate) fn new(form: Described) -> Self {
+        Self(form)
+    }
+
+    /// What a provider described, or the null a provider that described nothing is answered with.
+    pub(crate) fn maybe(form: Option<&Described>) -> Self {
+        form.map_or_else(Self::default, |form| Self(form.clone()))
+    }
+
+    /// A form written as JSON, for a test or a description that arrives as JSON.
+    pub(crate) fn from_json(form: &Value) -> Self {
+        Self(guatiao_serde::adapt::to_value_in(form, Alloc::rust()).unwrap_or_default())
+    }
+
+    /// The form of the settings `S`.
+    pub(crate) fn of<S: Screen>() -> Result<Self, String> {
+        S::form(Alloc::rust())
+            .map(Self)
+            .map_err(|error| error.to_string())
+    }
+
+    /// The form as the JSON the wire carries, for a test.
+    #[cfg(test)]
+    pub(crate) fn json(&self) -> Value {
+        json_of(&self.0).unwrap_or(Value::Null)
+    }
+}
+
+impl serde::Serialize for Form {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        guatiao_serde::Serializable::from(&self.0).serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Form {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <Value as serde::Deserialize>::deserialize(deserializer).map(|json| Self::from_json(&json))
+    }
+}
+
 /// The schema of the settings `S`.
 pub(crate) fn schema_of<S: Schema>() -> Result<Doc, String> {
     Doc::of::<S>()
 }
 
 /// The form of the settings `S`.
-pub(crate) fn form_of<S: Screen>() -> Result<Value, String> {
-    let value = S::form(Alloc::rust()).map_err(|error| error.to_string())?;
-    json_of(&value)
+pub(crate) fn form_of<S: Screen>() -> Result<Form, String> {
+    Form::of::<S>()
 }
 
 /// Whether `values` fit `schema`: every key a member, every value of its member's type, every required member there.

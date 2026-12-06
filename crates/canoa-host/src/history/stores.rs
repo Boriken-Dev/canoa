@@ -121,13 +121,6 @@ fn why(error: ProviderError) -> String {
     error.message.to_string()
 }
 
-/// A guatiao value (a settings schema or its form) as JSON.
-fn as_json(value: Option<&coqui_acp_api::guatiao::Value>) -> Value {
-    value
-        .and_then(|value| guatiao_serde::adapt::from_value::<Value>(value).ok())
-        .unwrap_or(Value::Null)
-}
-
 /// A typed answer as the JSON the control channel carries.
 fn shown<T: serde::Serialize>(answer: &T) -> Value {
     serde_json::to_value(answer).unwrap_or(Value::Null)
@@ -399,7 +392,7 @@ impl Store {
                 capabilities: info.capabilities.clone(),
                 dialect: info.dialect.clone(),
                 schema: crate::forms::Doc::maybe(info.schema.as_ref()),
-                form: as_json(info.form.as_ref()),
+                form: crate::forms::Form::maybe(info.form.as_ref()),
             })
             .collect();
         shown(&Stores {

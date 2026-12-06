@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use canoa::speech::output::{OutputInfo, Voice};
 use coqui_acp_api::guatiao::{FromValue, Value as Given};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::typed_wire::{Settings, Typed};
 
@@ -79,7 +78,7 @@ pub(super) struct SayType {
     pub title: String,
     pub description: String,
     pub schema: crate::forms::Doc,
-    pub form: Value,
+    pub form: crate::forms::Form,
 }
 
 /// One provider of `speech/voices`: the table that names it and what the provider says of itself.

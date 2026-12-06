@@ -142,7 +142,7 @@ struct OfferRow {
     secrets: Vec<String>,
     /// The settings' JSON Schema and its form: the provider's own description of them, which a page draws.
     schema: Option<crate::forms::Doc>,
-    form: Option<Value>,
+    form: Option<crate::forms::Form>,
 }
 
 /// `routes/offers`.

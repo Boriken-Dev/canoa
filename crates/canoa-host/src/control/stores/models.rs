@@ -348,7 +348,7 @@ impl Stores {
             form: settings
                 .form
                 .as_ref()
-                .and_then(|form| crate::forms::json_of(form).ok()),
+                .map(|form| crate::forms::Form::new(form.clone())),
         });
         Ok(reply(&ModelsAnswer {
             type_id: held.type_id.clone(),

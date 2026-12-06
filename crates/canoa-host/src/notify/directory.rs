@@ -110,13 +110,9 @@ impl Offered {
         crate::forms::Doc::maybe(self.info.schema.as_ref())
     }
 
-    /// The form of its settings as JSON, or null.
-    pub(crate) fn form(&self) -> Value {
-        self.info
-            .form
-            .as_ref()
-            .and_then(|form| crate::forms::json_of(form).ok())
-            .unwrap_or(Value::Null)
+    /// The form of its settings; null when it describes none.
+    pub(crate) fn form(&self) -> crate::forms::Form {
+        crate::forms::Form::maybe(self.info.form.as_ref())
     }
 }
 

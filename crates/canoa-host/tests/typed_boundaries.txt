@@ -214,7 +214,7 @@ crates/canoa-host/src/history/old.rs json_parse 1
 crates/canoa-host/src/history/old.rs key_read 2
 crates/canoa-host/src/history/stores.rs json_macro 8
 crates/canoa-host/src/history/stores.rs json_parse 1
-crates/canoa-host/src/history/stores.rs value_sig 12
+crates/canoa-host/src/history/stores.rs value_sig 10
 crates/canoa-host/src/home.rs json_macro 1
 crates/canoa-host/src/home.rs json_parse 1
 crates/canoa-host/src/home.rs key_read 1
@@ -236,7 +236,7 @@ crates/canoa-host/src/native.rs json_parse 6
 crates/canoa-host/src/native.rs key_read 5
 crates/canoa-host/src/notify/desktop.rs json_macro 2
 crates/canoa-host/src/notify/directory.rs json_macro 2
-crates/canoa-host/src/notify/directory.rs value_sig 2
+crates/canoa-host/src/notify/directory.rs value_sig 1
 crates/canoa-host/src/notify/hub.rs value_sig 1
 crates/canoa-host/src/notify/observer.rs json_parse 2
 crates/canoa-host/src/notify/observer.rs key_read 2

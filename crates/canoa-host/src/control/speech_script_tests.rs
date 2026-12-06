@@ -388,7 +388,7 @@ fn the_kind_is_offered_with_its_schema_and_form_for_a_settings_screen_to_draw() 
     assert_eq!(schema["required"], json!(["program"]));
     assert_eq!(schema["properties"]["input"]["default"], "wav");
     assert_eq!(
-        command.form["fields"]["program"]["placeholder"],
+        command.form.json()["fields"]["program"]["placeholder"],
         "whisper-cli"
     );
 }

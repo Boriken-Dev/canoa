@@ -2,7 +2,6 @@
 //! name, and a member is never left out of a row (an absent one is `null`) unless its field says so.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// An id and the name a person reads for it: a standard, a mode, an account kind, a sign-in method's kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +82,7 @@ pub(crate) struct GatewayRow {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Described {
     pub schema: crate::forms::Doc,
-    pub form: Value,
+    pub form: crate::forms::Form,
 }
 
 /// `providers/list`.

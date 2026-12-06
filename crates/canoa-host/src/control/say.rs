@@ -38,7 +38,7 @@ use super::say_rows::{
     AudioParams, Chunk, ConfigureParams, Removed, Saved, SayEntry, SayParams, SayType, Spoken,
     StopParams, Stopped, VoicesAnswer, VoicesParams,
 };
-use super::speech::{Doc, form_of, schema_of, valid_name};
+use super::speech::{Doc, Form, form_of, schema_of, valid_name};
 use super::speech_offers::Lend;
 use super::speech_rows::ProviderTable;
 use super::typed_wire::{Settings, Typed};
@@ -98,7 +98,7 @@ struct Kind {
     description: &'static str,
     build: fn(&Value) -> Result<Provider, String>,
     schema: fn() -> Result<Doc, String>,
-    form: fn() -> Result<Value, String>,
+    form: fn() -> Result<Form, String>,
 }
 
 fn kind_of<S, P>(settings: &Value) -> Result<Provider, String>
@@ -173,7 +173,7 @@ struct Resolved {
     title: String,
     description: String,
     schema: Doc,
-    form: Value,
+    form: Form,
     how: How,
 }
 

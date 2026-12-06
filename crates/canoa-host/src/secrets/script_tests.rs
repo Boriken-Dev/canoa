@@ -292,7 +292,7 @@ fn the_bundled_library_is_offered_as_a_built_in_provider_with_the_settings_it_de
         "every setting has a default, so a description needs none"
     );
     let form = bitwarden.form.as_ref().expect("a form");
-    assert_eq!(form["sections"][0]["id"], "vault");
+    assert_eq!(form.json()["sections"][0]["id"], "vault");
     // A setting the script does not declare is refused by the host before the script is asked.
     let mut surprise = Map::new();
     surprise.insert("surprise".to_owned(), json!(1));

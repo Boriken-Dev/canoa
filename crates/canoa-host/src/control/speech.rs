@@ -118,7 +118,7 @@ struct KindRow {
     title: String,
     description: String,
     schema: Doc,
-    form: Value,
+    form: Form,
 }
 
 /// One provider of `speech/providers`: the table that names it and what the provider says of itself.
@@ -196,7 +196,7 @@ struct Kind {
     /// Builds one from its settings, as canoa.cfg holds them.
     build: fn(&Value) -> Result<Arc<dyn SpeechProvider>, String>,
     schema: fn() -> Result<Doc, String>,
-    form: fn() -> Result<Value, String>,
+    form: fn() -> Result<Form, String>,
 }
 
 fn kind_of<S, P>(settings: &Value) -> Result<Arc<dyn SpeechProvider>, String>
@@ -210,7 +210,7 @@ where
     Ok(Arc::new(P::from(settings)))
 }
 
-pub(super) use crate::forms::{Doc, form_of, schema_of};
+pub(super) use crate::forms::{Doc, Form, form_of, schema_of};
 
 const KINDS: [Kind; 1] = [Kind {
     id: "speech_endpoint",
@@ -233,7 +233,7 @@ struct Resolved {
     title: String,
     description: String,
     schema: Doc,
-    form: Value,
+    form: Form,
     how: How,
 }
 

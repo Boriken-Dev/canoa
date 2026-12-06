@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::builtin;
 use crate::config::Config;
-use crate::forms::Doc;
+use crate::forms::{Doc, Form};
 
 /// The origin of the providers the host carries.
 pub(crate) const BUILT_IN: &str = "built-in";
@@ -33,7 +33,7 @@ struct Offered {
     id: String,
     info: ProviderInfo,
     schema: Option<Doc>,
-    form: Option<Value>,
+    form: Option<Form>,
 }
 
 /// A provider as the catalog lists it.
@@ -46,7 +46,7 @@ pub(crate) struct Listed {
     pub(crate) info: ProviderInfo,
     /// The schema of the settings an entry of it takes, and the form that says how to show them.
     pub(crate) schema: Option<Doc>,
-    pub(crate) form: Option<Value>,
+    pub(crate) form: Option<Form>,
 }
 
 impl Listed {
@@ -153,9 +153,7 @@ impl Catalog {
                 let form = offer
                     .meta()
                     .and_then(|meta| meta.get("form"))
-                    .and_then(|form| {
-                        serde_json::to_value(guatiao_serde::Serializable::from(form)).ok()
-                    });
+                    .map(|form| Form::new(form.clone()));
                 let described = instantiate(&registry, &key, &Map::new())
                     .and_then(|provider| provider.describe().map_err(|error| error.to_string()));
                 let info = match described {

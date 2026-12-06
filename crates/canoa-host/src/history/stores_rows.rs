@@ -65,7 +65,7 @@ pub(crate) struct Offered {
     pub capabilities: Vec<String>,
     pub dialect: Option<String>,
     pub schema: crate::forms::Doc,
-    pub form: Value,
+    pub form: crate::forms::Form,
 }
 
 /// `history/stores`.

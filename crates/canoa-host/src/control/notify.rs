@@ -157,7 +157,7 @@ fn row(
         "settings": settings,
         "secrets_set": set,
         "schema": schema,
-        "form": offered.map_or(Value::Null, |offered| offered.form()),
+        "form": offered.map_or_else(crate::forms::Form::default, |offered| offered.form()),
     })
 }
 

@@ -321,7 +321,7 @@ impl<'de> Deserialize<'de> for RowBody {
 pub(super) struct TypeSettings {
     pub help: Option<String>,
     pub schema: crate::forms::Doc,
-    pub form: Option<Value>,
+    pub form: Option<crate::forms::Form>,
 }
 
 /// The program a type's models run on.

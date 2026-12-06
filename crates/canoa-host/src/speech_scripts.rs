@@ -202,7 +202,7 @@ pub(crate) struct Described {
     pub(crate) description: String,
     /// The schema of its settings and the form that draws them.
     pub(crate) schema: crate::forms::Doc,
-    pub(crate) form: Value,
+    pub(crate) form: crate::forms::Form,
 }
 
 /// The providers of kind `K` that `registry` offers.
@@ -227,7 +227,12 @@ pub(crate) fn described<K: ?Sized + Kind>(registry: &Registry) -> Vec<Described>
                     || crate::forms::schema_of::<NoSettings>().unwrap_or_default(),
                     |schema| crate::forms::Doc::new(schema.clone()),
                 ),
-                form: meta("form").unwrap_or(Value::Null),
+                form: offer
+                    .meta()
+                    .and_then(|meta| meta.get("form"))
+                    .map_or_else(crate::forms::Form::default, |form| {
+                        crate::forms::Form::new(form.clone())
+                    }),
             })
         })
         .collect()
