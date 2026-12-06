@@ -7,11 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../surfaces/files_surface.dart';
-import '../surfaces/terminal_controller.dart';
-import '../surfaces/terminal_surface.dart';
+import '../shell/deferred_page.dart';
+import '../surfaces/terminal_kit.dart' deferred as terminal_kit;
 import '../theme/look.dart';
 import 'item_files.dart';
-import 'item_terminal.dart';
 import 'platform.dart' as platform;
 import 'popout_launch.dart';
 import 'popout_window.dart' show PopoutItem;
@@ -47,7 +46,7 @@ class ItemPopoutApp extends StatelessWidget {
       builder: (context, child) => AppTextHost(language: language == null || language.isEmpty ? null : language, child: child ?? const SizedBox.shrink()),
       home: switch (item.kind) {
         PopoutItem.file => _FileWindow(item: item, link: link),
-        PopoutItem.terminal => _TerminalWindow(link: link),
+        PopoutItem.terminal => Material(child: DeferredPage(load: terminal_kit.loadLibrary, build: () => terminal_kit.TerminalWindow(link: link))),
         _ => Scaffold(body: Center(child: Builder(builder: (context) => Text(context.t('window.cannot_show', {'kind': item.kind}), key: const Key('popout-problem'))))),
       },
     );
@@ -85,76 +84,5 @@ class _FileWindowState extends State<_FileWindow> {
         canWrite: _writable,
       ),
     );
-  }
-}
-
-class _TerminalWindow extends StatefulWidget {
-  const _TerminalWindow({required this.link});
-
-  final ChatViewLink link;
-
-  @override
-  State<_TerminalWindow> createState() => _TerminalWindowState();
-}
-
-class _TerminalWindowState extends State<_TerminalWindow> {
-  late final LinkedTerminals _host = LinkedTerminals(widget.link, onTabs: _tabs, onTab: _tab);
-  TerminalWorkspace? _workspace;
-  Timer? _asking;
-  var _asked = 0;
-  var _gaveUp = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // The page that holds the shells may not be listening in the first moment; it answers once it does.
-    _ask();
-    _asking = Timer.periodic(const Duration(milliseconds: 400), (_) => _ask());
-  }
-
-  void _ask() {
-    if (_workspace != null) return;
-    if (++_asked > 25) {
-      _asking?.cancel();
-      setState(() => _gaveUp = true);
-      return;
-    }
-    _host.hello();
-  }
-
-  void _tabs(List<LinkedTab> tabs, int active) {
-    if (_workspace != null || !mounted) return;
-    _asking?.cancel();
-    final workspace = TerminalWorkspace(host: _host, cwd: null);
-    for (final tab in tabs) {
-      _host.adopt(workspace, tab);
-    }
-    if (active >= 0 && active < workspace.tabs.length) workspace.activate(workspace.tabs[active]);
-    setState(() => _workspace = workspace);
-  }
-
-  void _tab(LinkedTab tab) => _workspace == null ? null : _host.adopt(_workspace!, tab);
-
-  @override
-  void dispose() {
-    _asking?.cancel();
-    // The shells are the other page's: they are left running, and only the link is let go.
-    unawaited(_host.close());
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final workspace = _workspace;
-    if (workspace == null) {
-      return Scaffold(
-        body: Center(
-          child: _gaveUp
-              ? Text(context.t('window.terminal_lost'), key: const Key('popout-problem'), textAlign: TextAlign.center)
-              : const CircularProgressIndicator(),
-        ),
-      );
-    }
-    return Scaffold(body: TerminalPanel(workspace: workspace, window: true, focusOnMount: true));
   }
 }

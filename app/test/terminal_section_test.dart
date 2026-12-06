@@ -14,9 +14,9 @@ import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart' show HostLink;
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/surfaces/terminal_controller.dart';
+import 'package:canoa/surfaces/terminal_section_view.dart';
 import 'package:canoa/surfaces/terminal_remote.dart';
 import 'package:canoa/surfaces/terminal_section.dart';
-import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -146,7 +146,7 @@ void main() {
     expect(tester.widget<Text>(_key('terminal-section title')).data, contains('Local'));
     world.local.opened.single.print('PS /work/app> ');
     await _settle(tester);
-    expect(world.controller.groups.first.workspace.focused!.terminal.buffer.getText(), contains('PS /work/app> '));
+    expect((world.controller.groups.first.workspace as TerminalWorkspace).focused!.terminal.buffer.getText(), contains('PS /work/app> '));
     expect(world.second.opened.single.closed, isFalse);
   });
 
@@ -159,7 +159,7 @@ void main() {
     await tester.runAsync(() => world.controller.open('local', '/work/app'));
     await _settle(tester);
     expect(world.controller.groups, hasLength(1));
-    expect(world.controller.groups.single.workspace.tabs, hasLength(2));
+    expect((world.controller.groups.single.workspace as TerminalWorkspace).tabs, hasLength(2));
     expect(find.descendant(of: find.byType(TerminalIndex), matching: find.text('Shell 1')), findsOneWidget);
     expect(find.descendant(of: find.byType(TerminalIndex), matching: find.text('Shell 2')), findsOneWidget);
 

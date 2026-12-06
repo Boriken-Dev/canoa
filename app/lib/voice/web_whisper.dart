@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'host_speech.dart' show AudioCapture;
 import 'speech_backend.dart';
+import 'web_whisper_info.dart';
 
 /// What the Whisper that runs in the page heard.
 final class WhisperHeard {
@@ -33,9 +34,6 @@ abstract interface class WhisperRuntime {
   });
 }
 
-/// The id `[voice] backend` names Whisper in the page by.
-const webWhisperId = 'web-whisper';
-
 /// The model used when the person chose none, or one the module does not list.
 const _fallbackModel = 'base';
 
@@ -61,15 +59,10 @@ final class WebWhisper implements SpeechBackend {
   String get id => webWhisperId;
 
   @override
-  String get name => 'Whisper in this browser';
+  String get name => webWhisperName;
 
   @override
-  SpeechWhere get where => const SpeechWhere(
-    place: SpeechPlace.thisDevice,
-    leaves: AudioLeaves.no,
-    words: 'Whisper runs in this page, on this device\'s processor, and the audio is never sent anywhere. The first time, the model is '
-        'downloaded from its publisher (Hugging Face) and kept in the browser; the host\'s page policy has to allow that address.',
-  );
+  SpeechWhere get where => webWhisperWhere;
 
   @override
   Future<List<SpeechChoice>> models() => _runtime.models();

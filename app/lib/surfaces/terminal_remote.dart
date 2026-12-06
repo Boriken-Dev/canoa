@@ -6,8 +6,7 @@ import '../config/connection.dart';
 import '../desktop/host_control.dart';
 import '../desktop/host_grants.dart';
 import '../served/served_control.dart';
-import 'terminal_controller.dart';
-import 'terminal_surface.dart';
+import 'terminal_host.dart';
 
 /// The control channel of a host reached at the address its list names.
 typedef ControlOfServedHost = HostControl Function(ServedHost host);

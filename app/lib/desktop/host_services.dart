@@ -29,7 +29,7 @@ import '../shell/panel_tabs.dart';
 import '../store/programs.dart';
 import '../store/store_jobs.dart';
 import '../store/store_extensions.dart';
-import '../surfaces/terminal_controller.dart' show ControlTerminals;
+import '../surfaces/terminal_host.dart' show ControlTerminals;
 import '../theme/vendor_looks.dart';
 import '../usage/usage_model.dart';
 import '../voice/host_speech.dart';

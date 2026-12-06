@@ -10,7 +10,7 @@ import 'dart:convert';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/surfaces/terminal_clipboard.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
-import 'package:canoa/surfaces/terminal_surface.dart';
+import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';

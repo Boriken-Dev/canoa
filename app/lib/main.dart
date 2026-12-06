@@ -79,8 +79,9 @@ import 'files/viewers/standard_viewers.dart';
 import 'surfaces/a2ui/overlay_views.dart' show OverlayView, OverlayViews;
 import 'surfaces/a2ui/views.dart' show A2uiViewSurface, placeA2uiView;
 import 'surfaces/files_surface.dart';
-import 'surfaces/terminal_controller.dart' show ControlTerminals;
+import 'surfaces/terminal_host.dart' show ControlTerminals;
 import 'surfaces/terminal_remote.dart';
+import 'surfaces/terminal_kit.dart' deferred as terminal_kit;
 import 'surfaces/terminal_section.dart';
 import 'surfaces/terminal_surface.dart';
 import 'served/host_files.dart' show HostFiles, WorkspaceFiles;
@@ -3840,7 +3841,8 @@ class _CanoaAppState extends State<CanoaApp> {
           loadoutsIndex: LoadoutsIndex(selection: _loadoutsSelection, config: config),
           usageIndex: _usageIndex(), usagePage: _usagePage(), secretsIndex: _secretsIndex(), secretsPage: _secretsPage(), sessionSpend: _usage?.sessionSpend,
           sessionWatches: _grants?.may(HostGrants.sessionsWatch) ?? false ? _services.watches : null,
-          terminalIndex: TerminalIndex(controller: _terminalSection), terminalMain: TerminalMain(controller: _terminalSection),
+          terminalIndex: DeferredPage(load: terminal_kit.loadLibrary, build: () => terminal_kit.TerminalIndex(controller: _terminalSection)),
+          terminalMain: DeferredPage(load: terminal_kit.loadLibrary, build: () => terminal_kit.TerminalMain(controller: _terminalSection)),
           conversation: _conversation,
           localHost: _localHost,
           chatOnly: _mode.chatOnly,

@@ -805,6 +805,11 @@ What it serves and refuses:
   a file with no such form, or a request that takes none, is answered as it is. A form older than its file, or no smaller, is
   never sent. This is the host's own work: behind a reverse proxy the proxy passes the encoded answer through, and
   needs no setting to compress the site. The page's start is about 14 MB uncompressed, 5 MB in gzip and about 4.3 MB in brotli.
+- **Loaded on first use.** The app's build splits what the first screen does not draw into parts of `main.dart.js`
+  (`main.dart.js_N.<digest>.part.js`): Settings, the Store, the Terminal with its emulator and the page's Whisper. The page
+  fetches a part when the person first opens what it holds, behind a spinner that shows only when that takes over a quarter of a
+  second, and the host sends each part immutable and compressed like the script.
+  The desktop app does not split its code.
 
 **On a machine others use**, the browser keeps the page's key under the page's origin, `http://127.0.0.1:7800` by
 default. While the host is not running, anyone on the machine can listen on that port and serve a page of their own in

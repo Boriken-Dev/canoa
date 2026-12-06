@@ -411,7 +411,7 @@ void main() {
 
     testWidgets('the actions menu opens it in a window, and the panel says where the shell went', (tester) async {
       final p = await panel(tester);
-      final workspace = p.surface.workspaceFor(p.open.find('terminal')!.controller, p.scene.session)!;
+      final workspace = p.surface.shellsFor(p.open.find('terminal')!.controller, p.scene.session)!;
       expect(_key('terminal in window'), findsNothing);
       await openWindow(tester);
 
@@ -424,7 +424,7 @@ void main() {
 
     testWidgets('a new shell from the + menu opens in the panel, or in the terminal window when the setting says new windows', (tester) async {
       final p = await panel(tester);
-      final workspace = p.surface.workspaceFor(p.open.find('terminal')!.controller, p.scene.session)!;
+      final workspace = p.surface.shellsFor(p.open.find('terminal')!.controller, p.scene.session)!;
       await tester.tap(_key('panel-add'));
       await tester.pumpAndSettle();
       await tester.tap(_key('open terminal'));
@@ -445,7 +445,7 @@ void main() {
 
     testWidgets('what is typed in the window reaches the host shell, and what the shell prints shows there', (tester) async {
       final p = await panel(tester);
-      final workspace = p.surface.workspaceFor(p.open.find('terminal')!.controller, p.scene.session)!;
+      final workspace = p.surface.shellsFor(p.open.find('terminal')!.controller, p.scene.session)!;
       await openWindow(tester);
 
       p.host.opened.single.print('PS /ws> ');
@@ -460,7 +460,7 @@ void main() {
 
     testWidgets('closing the window leaves the shell running, and the panel draws it again', (tester) async {
       final p = await panel(tester);
-      final workspace = p.surface.workspaceFor(p.open.find('terminal')!.controller, p.scene.session)!;
+      final workspace = p.surface.shellsFor(p.open.find('terminal')!.controller, p.scene.session)!;
       await openWindow(tester);
       p.host.opened.single.print('kept\r\n');
       await _settle(tester);
@@ -481,7 +481,7 @@ void main() {
 
     testWidgets('the panel action brings it back, closing the window, and a second window can be opened after', (tester) async {
       final p = await panel(tester);
-      final workspace = p.surface.workspaceFor(p.open.find('terminal')!.controller, p.scene.session)!;
+      final workspace = p.surface.shellsFor(p.open.find('terminal')!.controller, p.scene.session)!;
       await openWindow(tester);
       expect(workspace.inWindow, isTrue);
 

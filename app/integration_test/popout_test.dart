@@ -36,6 +36,7 @@ import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart' show PanelFrame;
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
+import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/tabs/session_tab_strip.dart';
 import 'package:canoa/workspace/open_in.dart' show workspaceOpener;
@@ -455,7 +456,7 @@ final class _Scene {
         await until(() => _first((e) => e.widget is TerminalPanel) != null, 'the terminal panel');
         await terminals.openInWindow(_first((e) => e.widget is TerminalPanel)!, second, open.controller);
         await until(() => windows.windows.any((w) => w.title == 'Shell 1: Second'), 'the terminal\'s window');
-        final workspace = TerminalSurface.openWorkspace(open.controller)!;
+        final workspace = terminalShellsOf(open.controller)!;
         await until(() => workspace.focused?.state == PaneState.running, 'the shell to start');
         await until(() => _elements((e) => e.widget is TerminalView).length == 1, 'one screen, the window\'s');
         extra['screens'] = _elements((e) => e.widget is TerminalView).length;
@@ -464,7 +465,7 @@ final class _Scene {
         await until(() => workspace.focused!.terminal.buffer.getText().contains('42'), 'the shell to print what was run in the window');
         extra['shells opened'] = _shells.opened.length;
       case 'close_terminal_window':
-        final workspace = TerminalSurface.openWorkspace(((_first((e) => e.widget is PanelFrame)!.widget) as PanelFrame).surfaces.find('terminal')!.controller)!;
+        final workspace = terminalShellsOf(((_first((e) => e.widget is PanelFrame)!.widget) as PanelFrame).surfaces.find('terminal')!.controller)!;
         if (Platform.isWindows) {
           if (!closeWindowTitled('Shell 1: Second - Canoa')) throw StateError('no terminal window to close among ${windowTitles()}');
         } else {

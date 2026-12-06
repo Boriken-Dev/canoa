@@ -203,7 +203,7 @@ Future<void> main(List<String> args) async {
     'openInNewWindows': items.openInNewWindows,
     'shellsOpened': shells.length,
     'shellWrites': [for (final shell in shells) shell.writes.join()],
-    'shellScreen': terminal.workspaceFor(controller, store.sessions.first)?.focused?.terminal.buffer.getText() ?? '',
+    'shellScreen': terminal.shellsFor(controller, store.sessions.first)?.focused?.terminal.buffer.getText() ?? '',
   });
 
   globalContext['canoaWindowsFocus'] = (() => _focusState().toJS).toJS;

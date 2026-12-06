@@ -16,6 +16,7 @@ import 'package:canoa/shell/panel_tabs.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
+import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
@@ -168,7 +169,7 @@ void main() {
     await _settle(tester);
 
     expect(host.cwds, ['/work/app']);
-    final pane = surface.workspaceFor(controller, session)!.focused!;
+    final pane = surface.shellsFor(controller, session)!.focused!;
     expect(pane.state, PaneState.running);
     host.opened.single.print('PS /work/app> ');
     await _settle(tester);
@@ -209,7 +210,7 @@ void main() {
     final session = _session(store, '/work/app');
     final shown = await _panel(tester, host, store, session);
     await _addTab(tester, 'open terminal');
-    final workspace = shown.surface.workspaceFor(shown.open.find('terminal')!.controller, session)!;
+    final workspace = shown.surface.shellsFor(shown.open.find('terminal')!.controller, session)!;
     workspace.split(workspace.active!);
     await _settle(tester);
     expect(host.cwds, ['/work/app', '/work/app', '/work/app']);
@@ -237,7 +238,7 @@ void main() {
     await _settle(tester);
     await _show(tester, panel());
     await _settle(tester);
-    final text = surface.workspaceFor(open.controller, session)!.focused!.terminal.buffer.getText();
+    final text = surface.shellsFor(open.controller, session)!.focused!.terminal.buffer.getText();
     expect(text, allOf(contains('first line'), contains('printed while hidden')));
     expect(host.opened, hasLength(1), reason: 'showing it again starts no second shell');
     expect(host.opened.single.closed, isFalse);
@@ -263,7 +264,7 @@ void main() {
     addTearDown(store.dispose);
     final session = _session(store, '/work/app');
     final shown = await _panel(tester, host, store, session);
-    final workspace = shown.surface.workspaceFor(shown.open.find('terminal')!.controller, session)!;
+    final workspace = shown.surface.shellsFor(shown.open.find('terminal')!.controller, session)!;
 
     // The first shell is the panel's tab; there is no tab of "Terminal" with another bar of shells under it.
     expect(_key('tab terminal:1'), findsOneWidget);
@@ -362,7 +363,7 @@ void main() {
     expect(attached, [('terminal output.txt', 'build ok\n3 tests passed')]);
     expect(host.opened.single.writes, isEmpty, reason: 'attaching types nothing into the shell');
 
-    final pane = shown.surface.workspaceFor(shown.open.find('terminal')!.controller, session)!.focused!;
+    final pane = shown.surface.shellsFor(shown.open.find('terminal')!.controller, session)!.focused!;
     final buffer = pane.terminal.buffer;
     pane.view.setSelection(buffer.createAnchor(0, 0), buffer.createAnchor(8, 0));
     await tester.pump();
@@ -422,7 +423,7 @@ void main() {
     final controller = SurfaceController('terminal');
     await _show(tester, Builder(builder: (context) => refusing.build(context, session, controller)));
     expect(find.text('This is a direct agent endpoint: it offers a session and no shell.'), findsOneWidget);
-    expect(refusing.workspaceFor(controller, session), isNull);
+    expect(refusing.shellsFor(controller, session), isNull);
     expect(const TerminalSurface(_none).available(session), isFalse);
   });
 
@@ -457,7 +458,7 @@ void main() {
     addTearDown(store.dispose);
     final session = _session(store, '/work/app');
     final shown = await _panel(tester, host, store, session, size: const Size(900, 300), onAttachText: (_, _) {});
-    final workspace = shown.surface.workspaceFor(shown.open.find('terminal')!.controller, session)!;
+    final workspace = shown.surface.shellsFor(shown.open.find('terminal')!.controller, session)!;
     workspace.newTab();
     await _settle(tester);
     workspace.split(workspace.active!);

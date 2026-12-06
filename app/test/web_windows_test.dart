@@ -19,7 +19,7 @@ import 'package:canoa/served/host_files.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/surfaces/terminal_controller.dart';
-import 'package:canoa/surfaces/terminal_surface.dart';
+import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

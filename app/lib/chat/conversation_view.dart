@@ -25,7 +25,6 @@ import '../shell/surface.dart';
 import '../shell/work_panel.dart';
 import '../surfaces/files_surface.dart';
 import '../surfaces/subagents_surface.dart' show SubagentsSurface;
-import '../surfaces/terminal_controller.dart' show TerminalWorkspace;
 import '../surfaces/terminal_surface.dart';
 import '../theme/look.dart';
 import '../usage/limits_group.dart' show LimitStopCard;
@@ -155,7 +154,7 @@ class _ConversationViewState extends State<ConversationView> {
     final openFile = _filesSurface(session) == null ? null : (String path) => _openInFiles(session, path);
     var renderers = highlightRenderers.merge(filePathRenderers(root: FilesSurface.workspaceOf(session), onOpenFile: openFile, reader: reader))
         .merge(delegationRenderers)
-        .merge(terminalRenderers(offered: () => _terminalSurface(session) != null, run: (command) => _runInTerminal(session, command)));
+        .merge(terminalRenderers(offered: () => _terminalSurface(session) != null, run: (command) => unawaited(_runInTerminal(session, command))));
     if (reader != null) renderers = renderers.merge(replyRenderers(reader));
     final handle = widget.handle;
     if (handle.rewind != null && handle.resend != null && (handle.canRewind?.call(session) ?? false)) {
@@ -197,7 +196,7 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   /// The shells open for [session], if its Terminal surface has made any.
-  TerminalWorkspace? _openTerminalWorkspace(ChatSession? session) {
+  TerminalWorkspaceHandle? _openTerminalWorkspace(ChatSession? session) {
     if (session == null || widget.chatOnly) return null;
     final open = widget.surfaces.of(session.id).find(TerminalSurface.surfaceId);
     return open == null ? null : TerminalSurface.openWorkspace(open.controller);
@@ -209,12 +208,16 @@ class _ConversationViewState extends State<ConversationView> {
     return surface != null && surface.accessFor(session) is TerminalOnHost ? surface : null;
   }
 
-  void _runInTerminal(ChatSession session, String command) {
+  Future<void> _runInTerminal(ChatSession session, String command) async {
     final surface = _terminalSurface(session);
+    if (!TerminalSurface.isLoaded) {
+      await TerminalSurface.load();
+      if (!mounted) return;
+    }
     if (surface == null) return;
     final opened = widget.surfaces.of(session.id).openSurface(surface);
     opened.slot == SurfaceSlot.bottom ? widget.layout.showBottom() : widget.layout.showRight();
-    surface.workspaceFor(opened.controller, session)?.focused?.type(command);
+    surface.workspaceFor(opened.controller, session)?.type(command);
   }
 
   FilesSurface? _filesSurface(ChatSession session) {
