@@ -194,7 +194,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('settings-nav-general')), findsOneWidget);
       expect(find.byKey(const Key('settings-nav-sources')), findsNothing);
-      await tester.enterText(find.byKey(const Key('settings-search')), 'bypass');
+      await tester.enterText(find.byKey(const Key('settings-search')), 'revoke');
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('settings-nav-permissions')), findsOneWidget);
       expect(find.byKey(const Key('settings-section-permissions')), findsOneWidget, reason: 'the first match is shown');
@@ -253,6 +253,52 @@ void main() {
     });
   });
 
+  group('Network', () {
+    testWidgets('General no longer holds the connection keys', (tester) async {
+      await openSettings(tester, config: every, section: 'general');
+      expect(find.text('Prefer WebTransport'), findsNothing);
+      expect(find.byKey(const Key('settings-timeout')), findsNothing);
+      expect(find.text('Send the only fitting client certificate'), findsNothing);
+    });
+
+    testWidgets('the Network page holds the Connection group, and no routes where there is no host', (tester) async {
+      await openSettings(tester, config: every, section: 'network');
+      expect(find.byKey(const Key('network-connection')), findsOneWidget);
+      expect(find.text('Prefer WebTransport'), findsOneWidget);
+      expect(find.byKey(const Key('settings-timeout')), findsOneWidget);
+      expect(find.text('Send the only fitting client certificate'), findsOneWidget);
+      expect(find.byKey(const Key('network-routes')), findsNothing, reason: 'with no host there are no routes to list');
+    });
+
+    testWidgets('WebTransport and the timeout are rows of the Connection group and write only [network]', (tester) async {
+      final h = await openSettings(tester, config: every, section: 'network');
+      final row = find.widgetWithText(SwitchRow, 'Prefer WebTransport');
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(h.last.preferWebTransport, !every.preferWebTransport);
+      expect(changedTables(every, h.last), {'network'});
+      expect(CanoaConfig.parse(h.last.encode()).preferWebTransport, !every.preferWebTransport);
+
+      // Any number above 0 is taken, typed; the presets are only suggestions.
+      await tester.enterText(find.byKey(const Key('settings-timeout')), '300');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(h.last.connectTimeout, 300);
+      await tester.tap(find.byKey(const ValueKey('settings-timeout-presets')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('30 s').last);
+      await tester.pumpAndSettle();
+      expect(h.last.connectTimeout, 30);
+      expect(tester.widget<TextField>(find.byKey(const Key('settings-timeout'))).controller!.text, '30');
+      await tester.enterText(find.byKey(const Key('settings-timeout')), '0');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(h.last.connectTimeout, 30, reason: 'a number that is not above 0 changes nothing');
+      expect(find.text('Above 0'), findsOneWidget);
+      expect(changedTables(every, h.last), {'network'});
+    });
+  });
+
   group('General', () {
     testWidgets('where chats keep their files is shown as the host works it out, for the template as it stands', (tester) async {
       final asked = <String>[];
@@ -281,27 +327,10 @@ void main() {
       expect(changedTables(every, h.last), {'desktop', 'sessions'});
       expect(h.last.sessions.harnesses, every.sessions.harnesses);
 
-      // Any number above 0 is taken, typed; the presets are only suggestions.
-      await tester.enterText(find.byKey(const Key('settings-timeout')), '300');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(h.last.connectTimeout, 300);
-      await tester.tap(find.byKey(const ValueKey('settings-timeout-presets')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('30 s').last);
-      await tester.pumpAndSettle();
-      expect(h.last.connectTimeout, 30);
-      expect(tester.widget<TextField>(find.byKey(const Key('settings-timeout'))).controller!.text, '30');
-      await tester.enterText(find.byKey(const Key('settings-timeout')), '0');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(h.last.connectTimeout, 30, reason: 'a number that is not above 0 changes nothing');
-      expect(find.text('Above 0'), findsOneWidget);
-      expect(changedTables(every, h.last), {'desktop', 'sessions', 'network'});
     });
 
     testWidgets('sending the keystores\' only fitting client certificate is a switch that is off, and writes [network] send_sole_certificate', (tester) async {
-      final h = await openSettings(tester, config: every, section: 'general');
+      final h = await openSettings(tester, config: every, section: 'network');
       final row = find.widgetWithText(SwitchRow, 'Send the only fitting client certificate');
       expect(row, findsOneWidget);
       expect(tester.widget<Switch>(find.descendant(of: row, matching: find.byType(Switch))).value, isFalse);

@@ -4,6 +4,8 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:io';
+
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/accounts/accounts_section.dart';
 import 'package:canoa/config/canoa_config.dart';
@@ -15,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/fake_accounts.dart';
 import 'fixtures/settings_fixture.dart';
+import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
 /// A host with the two routes every host has, one the person made, and the manual provider to make more.
 final class ScriptedRoutes {
@@ -217,6 +220,37 @@ void main() {
     expect(host.called('accounts/set_route').last, {'account': 'work', 'route': null});
     expect(host.accountRoutes, isEmpty);
   });
+
+  group('scenes', () {
+    setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/network_routes_test.dart')));
+
+    for (final (label, size) in [('desktop', const Size(1100, 1300)), ('phone', const Size(390, 1500))]) {
+      testWidgets('Settings > Network at $label width: the routes under Proxy, then Connection', (tester) async {
+        await openSettings(tester, section: 'network', size: size, networkRoutes: NetworkRoutes(ScriptedRoutes().call));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/settings_network_$label.png'));
+      });
+    }
+
+    testWidgets('the route an account leaves by, chosen from its menu', (tester) async {
+      final routes = NetworkRoutes(ScriptedRoutes().call);
+      await routes.refresh();
+      final controller = AccountsController(host: FakeAccountsHost(accounts: [account('work')]), config: () => const CanoaConfig(), change: (edit) async {});
+      tester.view.physicalSize = const Size(900, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: AccountsSection(controller: controller, routes: routes)))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('account-menu work')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('account-route work')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('account-route-dialog')), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/account_route_dialog_desktop.png'));
+    });
+  });
+
 
   test('a profile\'s route pick offers the host\'s routes by name, the host\'s own marked', () {
     final choices = NetworkRouteChoices();
