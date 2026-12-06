@@ -68,4 +68,14 @@ pub const SPANISH: &[(&str, &str)] = &[
         "the model runs in Foundry Local on this computer: load it there first, and unload it when you are done, since it holds memory other work needs",
         "el modelo corre en Foundry Local en este equipo: cárgalo allí primero y descárgalo al terminar, porque ocupa memoria que necesita otro trabajo",
     ),
+    (
+        "How many tokens a prompt and its answer may take together. It cannot go above the model's own context length. Empty runs the model with its own window.",
+        "Cuántos tokens pueden ocupar juntos un prompt y su respuesta. No puede superar la longitud de contexto propia del modelo. Si se deja vacío, el modelo corre con su propia ventana.",
+    ),
+    (
+        "The window a model is run with: how many tokens a prompt and its answer may take together.",
+        "La ventana con la que corre un modelo: cuántos tokens pueden ocupar juntos un prompt y su respuesta.",
+    ),
+    ("Window", "Ventana"),
+    ("the model's own", "el propio del modelo"),
 ];

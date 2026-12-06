@@ -132,6 +132,22 @@ fn sources() -> BTreeMap<&'static str, BTreeSet<String>> {
             info.form.as_ref(),
         )
     });
+    put("foundry model settings", {
+        use canoa::store::models::ModelStore as _;
+        let info = canoa_foundry::FoundryModels::default()
+            .describe()
+            .expect("described");
+        let settings = info.settings.expect("settings");
+        canoa::texts::of_description(
+            "",
+            settings.help.as_deref(),
+            Some(&settings.schema),
+            settings.form.as_ref(),
+        )
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .collect()
+    });
     put("routes", crate::network::routes::shown_texts());
     put("secret providers", crate::secrets::builtin::shown_texts());
     found
