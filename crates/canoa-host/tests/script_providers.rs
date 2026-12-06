@@ -1463,6 +1463,22 @@ Connection: close
         );
         let starts = std::fs::read_to_string(state.join("starts")).expect("it started");
         assert_eq!(starts.lines().count(), 1, "started once: {starts}");
+        // The running host's own control link lists the same layers as `canoa control` does, the extension's and its daemon's too.
+        let link = hosted.local.open("@control").expect("a link");
+        let (served, _) = ask(&link, 1, "config/layers", json!({})).expect("the layers");
+        let ids: Vec<&str> = served["layers"]
+            .as_array()
+            .expect("layers")
+            .iter()
+            .filter_map(|layer| layer["id"].as_str())
+            .collect();
+        for id in ["ext-defaults:beacon", "ext-defaults:beacon.relay"] {
+            assert!(
+                ids.contains(&id),
+                "{id} is a layer of the running host: {ids:?}"
+            );
+        }
+        drop(link);
         hosted.stop();
     }
 

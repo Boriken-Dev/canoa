@@ -962,46 +962,50 @@ fn store_caches(
 #[allow(clippy::too_many_arguments)]
 /// What a page may do with this computer's files, shared by the control channel and the layers that write canoa.cfg.
 fn make_files(config: &Config, options: &ServeOptions) -> Arc<control::Files> {
-    Arc::new(
-        control::Files::new(
-            options.home_dir.clone().or_else(home_from_environment),
-            config
-                .entries
-                .iter()
-                .filter(|entry| !entry.working_roots.is_empty())
-                .map(|entry| control::EntryRoots {
-                    peers: entry
-                        .peers
-                        .as_ref()
-                        .map(|peers| peers.iter().map(ToString::to_string).collect()),
-                    roots: entry.working_roots.clone(),
-                })
-                .collect(),
-            options.config_file.clone(),
-            options
-                .state_dir
+    let files = control::Files::new(
+        options.home_dir.clone().or_else(home_from_environment),
+        config
+            .entries
+            .iter()
+            .filter(|entry| !entry.working_roots.is_empty())
+            .map(|entry| control::EntryRoots {
+                peers: entry
+                    .peers
+                    .as_ref()
+                    .map(|peers| peers.iter().map(ToString::to_string).collect()),
+                roots: entry.working_roots.clone(),
+            })
+            .collect(),
+        options.config_file.clone(),
+        options
+            .state_dir
+            .as_ref()
+            .map(|dir| dir.join("control").join("uploads")),
+        control::UploadLimits {
+            file_bytes: config
+                .control
                 .as_ref()
-                .map(|dir| dir.join("control").join("uploads")),
-            control::UploadLimits {
-                file_bytes: config
-                    .control
-                    .as_ref()
-                    .map_or(control::DEFAULT_MAX_UPLOAD_BYTES, |c| c.max_upload_bytes),
-                total_bytes: config
-                    .control
-                    .as_ref()
-                    .map_or(control::DEFAULT_MAX_UPLOAD_TOTAL, |c| {
-                        c.max_upload_total_bytes
-                    }),
-                files: config
-                    .control
-                    .as_ref()
-                    .map_or(control::DEFAULT_MAX_UPLOADS, |c| c.max_uploads),
-            },
-        )
-        .with_openers(config.openers.clone())
-        .with_protected(config.protected_paths.clone()),
+                .map_or(control::DEFAULT_MAX_UPLOAD_BYTES, |c| c.max_upload_bytes),
+            total_bytes: config
+                .control
+                .as_ref()
+                .map_or(control::DEFAULT_MAX_UPLOAD_TOTAL, |c| {
+                    c.max_upload_total_bytes
+                }),
+            files: config
+                .control
+                .as_ref()
+                .map_or(control::DEFAULT_MAX_UPLOADS, |c| c.max_uploads),
+        },
     )
+    .with_openers(config.openers.clone())
+    .with_protected(config.protected_paths.clone());
+    // The configuration's layers are canoa.cfg's files and what the libraries contribute, as `canoa control` reads them; the one
+    // file alone would leave the extensions' defaults, enforced values and daemons' layers out of `config/layers`.
+    Arc::new(match &options.account_layers {
+        Some(layers) => files.with_store(Arc::new(crate::config_store::LayeredStore::of(layers))),
+        None => files,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
