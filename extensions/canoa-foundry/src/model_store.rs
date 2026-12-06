@@ -175,13 +175,19 @@ fn size_of(row: &models::Row) -> String {
         .map_or_else(String::new, |mb| format!(" ({})", size_text(mb)))
 }
 
-/// How much a model takes, as one size or the range its variants span.
+/// How much a model takes, as one size or the range its variants span: `4.9–9.9 GB` when both ends have one unit, `800 MB–1.2 GB`
+/// when they do not. An en dash says "to" in every language, so the range holds no word.
 fn span_of(entry: &models::Entry) -> Option<String> {
     entry.sizes_mb().map(|(least, most)| {
         if least == most {
-            size_text(least)
-        } else {
-            format!("{} to {}", size_text(least), size_text(most))
+            return size_text(least);
+        }
+        let (low, high) = (size_text(least), size_text(most));
+        match (low.rsplit_once(' '), high.rsplit_once(' ')) {
+            (Some((from, unit)), Some((to, other))) if unit == other => {
+                format!("{from}\u{2013}{to} {unit}")
+            }
+            _ => format!("{low}\u{2013}{high}"),
         }
     })
 }
@@ -791,6 +797,26 @@ mod tests {
     }
 
     #[test]
+    fn a_size_range_is_two_sizes_joined_by_a_dash_and_holds_no_word() {
+        let range = |small: u64, large: u64| {
+            let both = entry(vec![
+                build("m-generic-gpu:1", "Gpu", small, false, false),
+                build("m-generic-cpu:1", "Cpu", large, false, false),
+            ]);
+            row_of(&both, None).summary
+        };
+        assert!(
+            range(1229, 3072).contains("1.2\u{2013}3.0 GB"),
+            "{}",
+            range(1229, 3072)
+        );
+        assert!(range(200, 800).contains("200\u{2013}800 MB"));
+        assert!(range(800, 1229).contains("800 MB\u{2013}1.2 GB"));
+        assert!(!range(1229, 3072).contains(" to "));
+        assert!(range(512, 512).contains("512 MB") && !range(512, 512).contains('\u{2013}'));
+    }
+
+    #[test]
     fn a_row_is_one_model_with_its_builds_inside_and_lists_no_file() {
         let both = entry(vec![
             build("qwen3-14b-generic-gpu:2", "Gpu", 10137, true, false),
@@ -801,7 +827,7 @@ mod tests {
             row.id, "qwen3-14b",
             "the row is named by the alias the builds share"
         );
-        assert_eq!(row.summary, "Downloaded · chat, cpu/gpu, 4.9 GB to 9.9 GB");
+        assert_eq!(row.summary, "Downloaded · chat, cpu/gpu, 4.9\u{2013}9.9 GB");
         assert_eq!(row.tags, ["chat", "cpu", "gpu"]);
         assert!(row.on && row.state.as_deref() == Some("Downloaded"));
         assert!(
