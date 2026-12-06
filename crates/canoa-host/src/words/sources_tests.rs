@@ -134,9 +134,7 @@ fn sources() -> BTreeMap<&'static str, BTreeSet<String>> {
     });
     put("foundry model settings", {
         use canoa::store::models::ModelStore as _;
-        let info = canoa_foundry::FoundryModels::default()
-            .describe()
-            .expect("described");
+        let info = canoa_foundry::FoundryModels.describe().expect("described");
         let settings = info.settings.expect("settings");
         canoa::texts::of_description(
             "",

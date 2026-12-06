@@ -20,6 +20,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("reach/lend.rs", "static INSTALLED:"),
     // Which secrets of the host's store each scope may read, replaced by each install of the table
     ("reach/secret.rs", "static STATE:"),
+    // The words of this build's descriptions in other languages, merged once from the tables compiled in
+    ("words.rs", "static ALL:"),
     // Test builds only: what the stand-in providers saw of the reach they were lent
     ("reach/seen.rs", "static SEEN:"),
     // What the loaded libraries contribute and `[host.env]`, read when canoa.cfg is read and the libraries or `[ext.ID]` change
