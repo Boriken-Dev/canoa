@@ -131,3 +131,32 @@ Override `contribution(request)` or `build(request)` to answer the whole of it a
 through the host and checks that the variable reaches the program the daemon runs and that what it publishes is in force.
 
 `extensions/canoa-proxy/AGENTS.md` lists everything the crate exports, and `crates/canoa/AGENTS.md` the kind's models.
+
+## Speaking the person's language
+
+A page an extension owns (a Settings section, the form that adds a mailbox) is drawn from its description, so its words are the
+extension's, and it ships them in the languages it speaks. Write the description in English, then give the description a table beside it:
+for each language, the English text and what says it there. The table needs no key and no field type, and an extension written
+outside this repository ships its languages the same way as one inside it.
+
+```rust
+info.texts = Some(Texts::from([(
+    "es".to_owned(),
+    texts::language(&[("Mail", "Correo"), ("Server", "Servidor"), ("Add mailbox", "Agregar buzón")]),
+)]));
+```
+
+The application asks the host for the language the person reads (the setting `[appearance] language`, or the system's), the host
+answers every section with the texts the table has a word for replaced, and a text with no word, or a language with no table, stays
+English. The tag is matched whole first (`es-PR`), then by its language (`es`). Only what a person reads is replaced: titles and
+descriptions of a schema, the placeholders and units of a form, the titles of a form's sections, the choices of an enum, and a
+section's title, help, search words and the words of its list. Ids, member names and defaults are never touched.
+
+What a service's control method answers (a state, a message, a refusal) is the method's own text: the application adds `language`
+to the parameters of the methods a section's list names, and the method answers in it with the same `texts::say`. A form that comes
+from another extension (the mail backends' add forms) carries that extension's own table (`BackendInfo::texts`) and the service that
+lists it applies it. Write a test that every text of the description has a word in each language you ship, as
+`extensions/canoa-microsoft-mail/src/texts.rs` does, so a new field cannot be left in English by mistake.
+
+A script extension sets `texts` on its `SettingsSection` class in the same shape (`texts = {"es": {"Mail": "Correo"}}`).
+
