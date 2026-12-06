@@ -24,6 +24,7 @@ mod embedder;
 mod hub;
 mod layer;
 mod library;
+mod providers;
 mod rank;
 mod search;
 mod server;

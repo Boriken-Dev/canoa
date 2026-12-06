@@ -211,7 +211,7 @@ pub struct KbConfig {
     pub embedder: Option<KbEmbedder>,
     /// `[host.kb.ranker]`: what puts the best passages first.
     pub ranker: Option<KbRanker>,
-    /// `[host.kb.search]`: a provider that does the whole search its own way; read, and used from the knowledge provider kind on.
+    /// `[host.kb.search]`: the knowledge provider, by id, that a search asks beside the overlays' own index and no other.
     pub search: Option<KbSearch>,
 }
 

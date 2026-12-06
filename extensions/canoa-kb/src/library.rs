@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use canoa::connection_layer::knowledge::KnowledgeSource as Source;
+use canoa::connection_layer::knowledge::{KnowledgeProviders, KnowledgeSource as Source};
 use coqui_aos::index::{
     self, Corpus, Embedder, Index, Options, index_dir, previous_version, remove_other_versions,
     variant_dir,
@@ -47,6 +47,10 @@ pub(crate) struct Builder {
     pub(crate) ranker: Option<Ranker>,
     /// What the answers say when `[host.kb.search]` names a provider that is not loaded.
     pub(crate) search_note: Option<String>,
+    /// The id `[host.kb.search]` names, which limits the knowledge providers searched to it when one is loaded under it.
+    pub(crate) search_choice: Option<String>,
+    /// The knowledge providers the host loaded.
+    pub(crate) providers: Arc<dyn KnowledgeProviders>,
 }
 
 /// An overlay version's index as the tools read it.

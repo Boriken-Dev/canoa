@@ -17,8 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use canoa::connection_layer::knowledge::{
-    KbConfig, KbEmbedder, KbRanker, Knowledge, KnowledgeCaller, KnowledgeSource as Source,
+    KbConfig, KbEmbedder, KbRanker, KbSearch, Knowledge, KnowledgeCaller, KnowledgeSource as Source,
 };
+use canoa::kb_provider::{KbDocument, KbHit, KbHits, KbProviderInfo};
 use canoa::network::{Network, NetworkSettings};
 use coqui_aos::OverlayTree;
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ use serde_json::{Value, json};
 use crate::embedder;
 use crate::hub::{Hub, Link, META, SERVER_NAME, asked_in};
 use crate::layer::{Standing, State, link_of};
-use crate::testkit::{Host, Models, TOKEN_VAR, hashed_vector};
+use crate::testkit::{Host, Models, Providers, Stand, TOKEN_VAR, hashed_vector};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -1032,4 +1033,433 @@ fn a_connections_link_is_made_once_from_what_the_host_knows_of_it_when_its_clien
     assert!(link_of(&state, &standing(false), "c1").is_none());
     host.offer("c2", facts(Vec::new()));
     assert!(link_of(&state, &standing(true), "c2").is_none());
+}
+
+/// A global provider called `id` that finds the hits `found` (title, text, reference, score) for any query.
+fn finds(id: &str, found: &[(&str, &str, &str, f64)]) -> Stand {
+    let hits: Vec<KbHit> = found
+        .iter()
+        .map(|(title, text, reference, score)| KbHit::new(*title, *text, *reference, *score))
+        .collect();
+    Stand::new(KbProviderInfo::new(id, id))
+        .searching(Box::new(move |_| Ok(KbHits::new(hits.clone()))))
+}
+
+/// A provider tied to the overlays `overlays`.
+fn tied(stand: Stand, overlays: &[&str]) -> Stand {
+    let mut stand = stand;
+    stand.info.overlays = overlays.iter().map(|name| (*name).to_owned()).collect();
+    stand
+}
+
+/// A hub whose host loaded `providers`, and the session of a connection that applies `sources`.
+fn with_providers(
+    scratch: &Scratch,
+    config: &KbConfig,
+    models: Arc<Models>,
+    providers: Arc<Providers>,
+    sources: Vec<Source>,
+) -> (Arc<Link>, String, String) {
+    let hub = Hub::new(Host::with_providers(
+        config.clone(),
+        Some(scratch.0.clone()),
+        models,
+        providers,
+    ));
+    session(&hub, sources)
+}
+
+fn found_by(providers: Vec<Stand>) -> Arc<Providers> {
+    Arc::new(Providers(providers))
+}
+
+#[test]
+fn a_search_fans_out_to_the_providers_and_merges_their_hits_with_the_index_by_score() {
+    let scratch = Scratch::new();
+    let providers = found_by(vec![
+        finds(
+            "wiki",
+            &[
+                ("Deploys", "How a release is deployed.", "wiki/deploys", 0.9),
+                ("Cargo tips", "Use cargo check.", "wiki/cargo", 0.4),
+            ],
+        ),
+        finds("tickets", &[("T-12", "A cargo bug.", "T-12", 0.95)]),
+    ]);
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &KbConfig::default(),
+        Arc::new(Models::none()),
+        Arc::clone(&providers),
+        vec![team("sha256:aa")],
+    );
+    let found = said(&call(
+        &url,
+        &token,
+        "kb_search",
+        &json!({"query": "cargo", "top": 4}),
+    ));
+    // The index's own answer is what it was.
+    assert_eq!(found["results"][0]["passages"][0]["path"], "kb/rust.md");
+    // Each provider asked is listed, with what it found.
+    assert_eq!(found["providers"][0]["provider"], "wiki");
+    assert_eq!(found["providers"][0]["found"], 2);
+    assert_eq!(found["providers"][1]["provider"], "tickets");
+    // One list, best first, that names the provider of each hit; the index's passages are "kb" and carry no text.
+    let hits = found["hits"].as_array().expect("hits");
+    assert_eq!(hits.len(), 4, "{found}");
+    let order: Vec<(&str, &str)> = hits
+        .iter()
+        .map(|hit| {
+            (
+                hit["provider"].as_str().unwrap(),
+                hit["reference"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(order[0], ("kb", "team:kb/rust.md:1-3"), "{found}");
+    assert_eq!(order[1], ("tickets", "T-12"));
+    assert_eq!(order[2], ("wiki", "wiki/deploys"));
+    assert!(hits[0].get("text").is_none());
+    assert_eq!(hits[1]["text"], "A cargo bug.");
+    assert_eq!(hits[1]["title"], "T-12");
+    let scores: Vec<f64> = hits
+        .iter()
+        .map(|hit| hit["score"].as_f64().unwrap())
+        .collect();
+    assert!(
+        scores.windows(2).all(|pair| pair[0] >= pair[1]),
+        "{scores:?}"
+    );
+    // Each was asked for what the agent asked for, and told the overlays it covers (a global provider, all of the connection's).
+    let asked = providers.asked("wiki");
+    assert_eq!((asked[0].query.as_str(), asked[0].limit), ("cargo", 4));
+    assert_eq!(asked[0].overlays, ["team"]);
+}
+
+#[test]
+fn a_search_with_no_provider_to_ask_answers_as_it_always_did() {
+    let scratch = Scratch::new();
+    let hub = hub_in(&scratch.0, &KbConfig::default());
+    let (_link, url, token) = session(&hub, vec![team("sha256:aa")]);
+    let found = said(&call(&url, &token, "kb_search", &json!({"query": "cargo"})));
+    assert!(
+        found.get("providers").is_none() && found.get("hits").is_none(),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_provider_that_errors_or_is_too_slow_is_left_out_with_a_note_and_the_search_answers() {
+    let scratch = Scratch::new();
+    let down = Stand::new(KbProviderInfo::new("down", "Down"))
+        .searching(Box::new(|_| Err("the server is down".to_owned())));
+    let slow = finds("slow", &[("Late", "text", "late", 1.0)]).slowly(Duration::from_secs(5));
+    let bad = finds(
+        "bad",
+        &[
+            ("NaN", "text", "nan", f64::NAN),
+            ("No reference", "text", " ", 0.5),
+            ("Fine", "ok\u{202E}text", "fine", 7.0),
+        ],
+    );
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &KbConfig::default(),
+        Arc::new(Models::none()),
+        found_by(vec![down, slow, bad]),
+        vec![team("sha256:aa")],
+    );
+    let started = Instant::now();
+    let found = said(&call(&url, &token, "kb_search", &json!({"query": "cargo"})));
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "a provider was waited for"
+    );
+    assert_eq!(found["results"][0]["overlay"], "team");
+    assert_eq!(found["providers"][0]["provider"], "down");
+    assert_eq!(found["providers"][0]["error"], "the server is down");
+    assert_eq!(found["providers"][1]["provider"], "slow");
+    assert!(
+        found["providers"][1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("did not answer")
+    );
+    // What cannot be a hit is dropped, a score is held to 0..1 and text is made inert.
+    assert_eq!(found["providers"][2]["found"], 1);
+    let fine = found["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|hit| hit["provider"] == "bad")
+        .expect("the one usable hit");
+    assert_eq!(fine["score"], 1.0);
+    assert_eq!(fine["text"], "ok<U+202E>text");
+}
+
+#[test]
+fn a_provider_is_searched_only_by_the_connections_whose_overlays_it_covers() {
+    let scratch = Scratch::new();
+    let providers = found_by(vec![
+        tied(finds("wiki", &[("W", "w", "w", 0.5)]), &["team"]),
+        tied(finds("ops", &[("O", "o", "o", 0.5)]), &["ops"]),
+        finds("all", &[("A", "a", "a", 0.5)]),
+        tied(finds("both", &[("B", "b", "b", 0.5)]), &["team", "ops"]),
+    ]);
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &KbConfig::default(),
+        Arc::new(Models::none()),
+        Arc::clone(&providers),
+        vec![team("sha256:aa")],
+    );
+    let found = said(&call(&url, &token, "kb_search", &json!({"query": "cargo"})));
+    let asked: Vec<&str> = found["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|each| each["provider"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        asked,
+        ["wiki", "all", "both"],
+        "ops covers an overlay this connection does not apply"
+    );
+    assert!(providers.asked("ops").is_empty());
+    // A provider that covers two overlays is told the one this connection applies.
+    assert_eq!(providers.asked("both")[0].overlays, ["team"]);
+
+    // A connection that applies both overlays, and a search that names one.
+    let other = Source::new(
+        "ops",
+        "sha256:dd",
+        tree(&[("kb/ops.md", "# Ops\n\nPager rotation cargo.\n")]),
+    )
+    .served(false);
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &KbConfig::default(),
+        Arc::new(Models::none()),
+        Arc::clone(&providers),
+        vec![team("sha256:aa"), other],
+    );
+    let found = said(&call(
+        &url,
+        &token,
+        "kb_search",
+        &json!({"query": "cargo", "overlay": "ops"}),
+    ));
+    let asked: Vec<&str> = found["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|each| each["provider"].as_str().unwrap())
+        .collect();
+    assert_eq!(asked, ["ops", "all", "both"], "{found}");
+    let last = providers.asked("both").pop().unwrap();
+    assert_eq!(last.overlays, ["ops"]);
+}
+
+#[test]
+fn a_path_limit_names_an_overlays_file_so_the_providers_are_not_asked() {
+    let scratch = Scratch::new();
+    let providers = found_by(vec![finds("wiki", &[("W", "w", "w", 0.5)])]);
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &KbConfig::default(),
+        Arc::new(Models::none()),
+        Arc::clone(&providers),
+        vec![team("sha256:aa")],
+    );
+    let found = said(&call(
+        &url,
+        &token,
+        "kb_search",
+        &json!({"query": "cargo", "path": "kb"}),
+    ));
+    assert_eq!(found["providers"], json!([]));
+    assert!(found["providers_note"].as_str().unwrap().contains("path"));
+    assert!(providers.asked("wiki").is_empty());
+}
+
+#[test]
+fn the_model_the_person_chose_orders_the_index_and_the_providers_together() {
+    let scratch = Scratch::new();
+    let providers = found_by(vec![finds(
+        "wiki",
+        &[
+            ("Compiler bugs", "rust compiler bug", "wiki/bugs", 1.0),
+            ("River paddling", "paddle the river", "wiki/river", 0.2),
+        ],
+    )]);
+    let mut config = KbConfig::default();
+    config.ranker = Some(KbRanker::new("stand", "q"));
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &config,
+        Arc::new(Models::by_topic()),
+        Arc::clone(&providers),
+        vec![water()],
+    );
+    // By the words' score the bug comes before the river; the model, asked about a canoe, puts the river first.
+    let by_score = said(&call(
+        &url,
+        &token,
+        "kb_search",
+        &json!({"query": "canoe", "mode": "words"}),
+    ));
+    let titles = |found: &Value| -> Vec<String> {
+        found["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| hit["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        titles(&by_score),
+        ["kb/water.md > Water", "Compiler bugs", "River paddling"],
+        "{by_score}"
+    );
+    assert!(by_score.get("hits_note").is_none());
+    let by_model = said(&call(&url, &token, "kb_search", &json!({"query": "canoe"})));
+    assert_eq!(
+        titles(&by_model),
+        ["kb/water.md > Water", "River paddling", "Compiler bugs"],
+        "{by_model}"
+    );
+    assert!(by_model["hits_note"].as_str().unwrap().contains('q'));
+}
+
+#[test]
+fn a_provider_named_by_the_search_setting_is_the_only_one_asked_and_an_unknown_one_is_said() {
+    let scratch = Scratch::new();
+    let providers = found_by(vec![
+        finds("wiki", &[("W", "w", "w", 0.5)]),
+        finds("tickets", &[("T", "t", "t", 0.5)]),
+    ]);
+    let mut config = KbConfig::default();
+    config.search = Some(KbSearch::new("tickets"));
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &config,
+        Arc::new(Models::none()),
+        Arc::clone(&providers),
+        vec![team("sha256:aa")],
+    );
+    let found = said(&call(&url, &token, "kb_search", &json!({"query": "cargo"})));
+    assert_eq!(found["providers"].as_array().unwrap().len(), 1);
+    assert_eq!(found["providers"][0]["provider"], "tickets");
+    assert!(
+        found["results"][0].get("note").is_none(),
+        "a loaded provider has that id: no note"
+    );
+
+    config.search = Some(KbSearch::new("nothing"));
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &config,
+        Arc::new(Models::none()),
+        providers,
+        vec![team("sha256:aa")],
+    );
+    let found = said(&call(&url, &token, "kb_search", &json!({"query": "cargo"})));
+    assert_eq!(found["providers"].as_array().unwrap().len(), 2);
+    assert!(
+        found["results"][0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("no knowledge provider has that id")
+    );
+}
+
+#[test]
+fn a_provider_that_reads_gives_the_agent_a_tool_to_read_what_a_hit_names() {
+    let scratch = Scratch::new();
+    let wiki = tied(
+        finds("wiki", &[("Deploys", "How.", "wiki/deploys", 0.9)]).reading(
+            "wiki/deploys",
+            KbDocument::new("Deploys", "The whole page.\u{0007}"),
+        ),
+        &["team"],
+    );
+    let hidden = tied(
+        finds("hidden", &[]).reading("h", KbDocument::new("H", "secret")),
+        &["ops"],
+    );
+    let searchonly = finds("plain", &[]);
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &KbConfig::default(),
+        Arc::new(Models::none()),
+        found_by(vec![wiki, hidden, searchonly]),
+        vec![team("sha256:aa")],
+    );
+    let (_, body) = post(
+        &url,
+        &[("Authorization", &format!("Bearer {token}"))],
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+    );
+    let listed: Value = serde_json::from_str(&body).unwrap();
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["kb_list", "kb_read", "kb_search", "kb_provider_read"]
+    );
+
+    let page = said(&call(
+        &url,
+        &token,
+        "kb_provider_read",
+        &json!({"provider": "wiki", "reference": "wiki/deploys"}),
+    ));
+    assert_eq!(page["title"], "Deploys");
+    assert_eq!(page["text"], "The whole page.<U+0007>");
+    // A provider of another overlay, one that does not read, an unknown one and a reference it has not are each refused with why.
+    for (arguments, why) in [
+        (
+            json!({"provider": "hidden", "reference": "h"}),
+            "no knowledge provider hidden",
+        ),
+        (
+            json!({"provider": "plain", "reference": "x"}),
+            "does not read",
+        ),
+        (
+            json!({"provider": "missing", "reference": "x"}),
+            "no knowledge provider missing",
+        ),
+        (
+            json!({"provider": "wiki", "reference": "nope"}),
+            "no document nope",
+        ),
+        (json!({"provider": "wiki"}), "reference is a string"),
+    ] {
+        let refused = failed(&call(&url, &token, "kb_provider_read", &arguments));
+        assert!(refused.contains(why), "{arguments}: {refused}");
+    }
+}
+
+#[test]
+fn no_provider_that_reads_means_no_tool_to_read_with() {
+    let scratch = Scratch::new();
+    let (_link, url, token) = with_providers(
+        &scratch,
+        &KbConfig::default(),
+        Arc::new(Models::none()),
+        found_by(vec![finds("plain", &[])]),
+        vec![team("sha256:aa")],
+    );
+    let (_, body) = post(
+        &url,
+        &[("Authorization", &format!("Bearer {token}"))],
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+    );
+    assert!(!body.contains("kb_provider_read"), "{body}");
 }

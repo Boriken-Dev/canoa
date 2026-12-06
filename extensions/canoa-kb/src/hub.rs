@@ -231,12 +231,19 @@ impl Hub {
                 each.passage_chars.unwrap_or(DEFAULT_PASSAGE_CHARS),
             )
         });
-        let search_note = config.search.as_ref().map(|each| {
-            format!(
-                "[host.kb.search] names {}, and no knowledge provider is loaded: searched by the host's own index",
-                each.choice
-            )
-        });
+        let providers = host.providers();
+        let loaded = providers.list();
+        let search_choice = config.search.as_ref().map(|each| each.choice.clone());
+        let search_note = config
+            .search
+            .as_ref()
+            .filter(|each| !loaded.iter().any(|provider| provider.info.id == each.choice))
+            .map(|each| {
+                format!(
+                    "[host.kb.search] names {}, and no knowledge provider has that id: searched by the host's own index and every provider",
+                    each.choice
+                )
+            });
         if let Some(note) = &search_note {
             tracing::warn!("{note}");
         }
@@ -248,6 +255,8 @@ impl Hub {
                 knowledge: KnowledgeSettings::default(),
                 ranker,
                 search_note,
+                search_choice,
+                providers,
             })
         });
         Arc::new(Self {
