@@ -178,6 +178,10 @@ fn write_script(path: &Path, text: &str) -> Result<(), ProviderError> {
     Ok(())
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use canoa::store::ProgramStore;

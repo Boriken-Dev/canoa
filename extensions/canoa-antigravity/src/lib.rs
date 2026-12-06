@@ -239,6 +239,10 @@ impl Recipe for AgyRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use super::*;

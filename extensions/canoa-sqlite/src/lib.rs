@@ -161,3 +161,7 @@ coqui_acp_api::guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [SqliteStore]
 );
+
+mod texts;
+
+pub use texts::SPANISH;

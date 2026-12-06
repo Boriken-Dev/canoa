@@ -177,6 +177,10 @@ impl Recipe for PowerShellRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use canoa::store::ProgramStore;

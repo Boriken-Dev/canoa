@@ -42,3 +42,7 @@ pub const WHISPERCPP: &str = "whispercpp";
 
 /// The action the install asks for once the folder is downloaded, which writes whisper.cpp's GGML file from it.
 pub const WRITE_GGML: &str = "write_ggml";
+
+mod texts;
+
+pub use texts::SPANISH;

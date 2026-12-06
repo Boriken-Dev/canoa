@@ -212,6 +212,10 @@ impl Recipe for OpenCodeRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -36,3 +36,7 @@ pub const TOKENIZER: &str = "tokenizer.json";
 pub const WEIGHTS: &str = "model.safetensors";
 /// The three together.
 pub const FILE_NAMES: [&str; 3] = [CONFIG, TOKENIZER, WEIGHTS];
+
+mod texts;
+
+pub use texts::SPANISH;

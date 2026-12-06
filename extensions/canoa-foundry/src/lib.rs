@@ -64,3 +64,7 @@ pub fn sse(event: Option<&str>, data: &serde_json::Value) -> String {
 
 /// A comment the stream carries while a model is still answering, so that a client's idle timer does not run out.
 pub const KEEP_ALIVE: &str = ": keep-alive\n\n";
+
+mod texts;
+
+pub use texts::SPANISH;

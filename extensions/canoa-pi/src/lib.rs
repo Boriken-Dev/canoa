@@ -354,6 +354,10 @@ impl Recipe for PiRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use super::*;

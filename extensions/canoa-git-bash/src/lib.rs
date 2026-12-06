@@ -210,6 +210,10 @@ impl Recipe for GitBashRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use canoa::store::ProgramStore;

@@ -272,6 +272,10 @@ impl Recipe for ClaudeRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use super::*;

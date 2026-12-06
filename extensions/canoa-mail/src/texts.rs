@@ -42,6 +42,11 @@ pub(crate) fn all() -> &'static Texts {
     TEXTS.get_or_init(|| {
         let pairs = [
             ("Mail", "Correo"),
+            ("Mail account", "Cuenta de correo"),
+            ("A name in `[host.services.mail.accounts]`.", "Un nombre de `[host.services.mail.accounts]`."),
+            ("Send to", "Enviar a"),
+            ("Where notices go, as addresses.", "Adónde van los avisos, como direcciones."),
+            ("Sends each notice by mail from one of your mail accounts to the addresses you list. A notice names the session and says what happened, never a command or a path; the mail passes through your mail provider.", "Envía cada aviso por correo desde una de tus cuentas de correo a las direcciones que indiques. Un aviso nombra la sesión y dice qué ocurrió, nunca un comando ni una ruta; el correo pasa por tu proveedor de correo."),
             (
                 KEYWORDS,
                 "correo email exchange outlook ews buzón bandeja mensajes contraseña cuenta agregar quitar probar iniciar sesión",

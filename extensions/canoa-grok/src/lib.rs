@@ -161,6 +161,10 @@ impl Recipe for GrokRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use super::*;

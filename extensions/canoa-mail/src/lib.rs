@@ -25,6 +25,13 @@ mod tool_data;
 mod tool_data_tests;
 mod tools;
 
+/// The Spanish words of the Mail page and of the Mail notifier, by language, for a host that answers the notifier's description in the
+/// person's language.
+#[must_use]
+pub fn words() -> canoa::texts::Texts {
+    texts::all().clone()
+}
+
 pub use notifier::MailNotifier;
 pub use service::{MailSection, MailService, library};
 

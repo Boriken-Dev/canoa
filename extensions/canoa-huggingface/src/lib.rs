@@ -494,5 +494,9 @@ impl ContentSourceProvider for HuggingFace {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests;

@@ -103,6 +103,10 @@ coqui_acp_api::guatiao::local_providers!(
     providers = [OpenAiSpeech, OpenAiVoices, OpenAiSpeechOutput, OpenAiSdk]
 );
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use coqui_acp_api::guatiao::library::Registry;

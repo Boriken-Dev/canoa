@@ -18,7 +18,7 @@ publish = false
 standin = ["dep:httparse"]
 
 [dependencies]
-canoa = { workspace = true, features = ["notifier", "network"] }
+canoa = { workspace = true, features = ["notifier", "network", "settings-section"] }
 coqui-acp-api.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true

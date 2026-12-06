@@ -240,6 +240,10 @@ impl Recipe for BitwardenRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use canoa::store::ProgramStore;

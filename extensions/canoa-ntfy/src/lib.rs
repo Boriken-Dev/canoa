@@ -28,6 +28,9 @@ use serde_json::{Value, json};
 
 #[cfg(feature = "standin")]
 pub mod standin;
+mod texts;
+
+pub use texts::texts;
 
 /// The name this crate's library is registered under.
 pub const LIBRARY: &str = "canoa-ntfy";

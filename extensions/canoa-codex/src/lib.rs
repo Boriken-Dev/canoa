@@ -279,6 +279,10 @@ impl Recipe for CodexRecipe {
     }
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests {
     use coqui_acp_api::AccountProvider;

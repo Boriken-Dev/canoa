@@ -268,5 +268,9 @@ fn page_revision(read: &Read, address: &Address, fixed: Option<&str>) -> Result<
     repository::revision(read, address)
 }
 
+mod texts;
+
+pub use texts::SPANISH;
+
 #[cfg(test)]
 mod tests;

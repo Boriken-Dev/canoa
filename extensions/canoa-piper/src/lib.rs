@@ -24,3 +24,7 @@ pub const LIBRARY: &str = "canoa-piper";
 
 /// The id of the Store type that lists Piper.
 pub const STORE_TYPE: &str = "piper";
+
+mod texts;
+
+pub use texts::SPANISH;

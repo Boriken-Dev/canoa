@@ -27,3 +27,7 @@ pub const GGML_RECORD: &str = "ggml.json";
 
 /// The name this crate's library is registered under.
 pub const LIBRARY: &str = "canoa-whispercpp";
+
+mod texts;
+
+pub use texts::SPANISH;
