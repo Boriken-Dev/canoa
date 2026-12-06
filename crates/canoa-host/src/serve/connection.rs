@@ -32,7 +32,6 @@ use crate::delegate::{self, Delegating, Peek, Principal};
 use crate::environments::{self, observe::Observing};
 use crate::history::Recording;
 use crate::inproc::{self, InProcess};
-use crate::kb_mcp::{self, KbLayer};
 use crate::kind;
 use crate::layers::{self, Layer, Raw};
 use crate::mcp_list::{Given, Layer as McpListLayer};
@@ -461,7 +460,7 @@ fn attach_connection_tools(
     connection: Option<Connection>,
     store: Option<&store_mcp::Link>,
     (conn, layers): (Option<&Arc<delegate::Conn>>, Option<&Arc<layers::Open>>),
-) -> (Option<Connection>, Option<Arc<kb_mcp::Link>>) {
+) -> Option<Connection> {
     let connection = connection.map(|connection| {
         if store.is_some_and(store_mcp::Link::serves_store) && store_mcp::asked_in(first) {
             connection.with_skill(store_mcp::SKILL_NAME, store_mcp::skill_files())
@@ -480,20 +479,20 @@ fn attach_connection_tools(
         }
         connection
     });
-    let kb = connection.as_ref().and_then(|connection| {
+    // The knowledge tools are the layer `kb`'s, which reads what this connection applies from the host.
+    let kb = connection.as_ref().is_some_and(|connection| {
         let knowledge = connection.knowledge();
-        if let Some(layers) = layers {
-            layers.offer_knowledge(knowledge.clone());
+        let stands = layers.is_some_and(|open| open.stands(canoa_kb::ID));
+        if let Some(open) = layers {
+            open.offer_knowledge(knowledge.clone());
         }
-        shared
-            .kb_tools
-            .for_connection(&knowledge, kb_mcp::asked_in(first))
+        stands && !knowledge.sources.is_empty() && canoa_kb::asked_in(first)
     });
     let connection = connection.map(|connection| {
-        if kb.is_some() {
+        if kb {
             connection
                 .with_kb_tools()
-                .with_skill(kb_mcp::SKILL_NAME, kb_mcp::skill_files())
+                .with_skill(canoa_kb::SKILL_NAME, canoa_kb::skill_files())
         } else {
             connection
         }
@@ -501,14 +500,13 @@ fn attach_connection_tools(
     if let (Some(conn), Some(connection)) = (conn, &connection) {
         conn.suggest_with(connection.delegate_hints());
     }
-    (connection, kb)
+    connection
 }
 
 struct ConnectionLinks<'a> {
     conn: Option<&'a Arc<delegate::Conn>>,
     link: Option<&'a Arc<layers::Open>>,
     store: Option<&'a Arc<store_mcp::Link>>,
-    kb: Option<&'a Arc<kb_mcp::Link>>,
     tools: Option<&'a Arc<client_tools::Link>>,
     envs: Option<&'a Arc<environments::Envs>>,
 }
@@ -531,7 +529,6 @@ fn launch_agent_program<C: Channel>(
         conn,
         link,
         store,
-        kb,
         tools,
         envs,
     } = links;
@@ -589,12 +586,9 @@ fn launch_agent_program<C: Channel>(
                         &coqui_acp_env::EnvLayer::new(
                             &Observing::new(
                                 &ToolsLayer::new(
-                                    &KbLayer::new(
-                                        &StoreLayer::new(
-                                            &Layer::new(&Delegating::new(&hosted, conn), link),
-                                            store,
-                                        ),
-                                        kb,
+                                    &StoreLayer::new(
+                                        &Layer::new(&Delegating::new(&hosted, conn), link),
+                                        store,
                                     ),
                                     tools,
                                 ),
@@ -627,12 +621,9 @@ fn launch_agent_program<C: Channel>(
                         &coqui_acp_env::EnvLayer::new(
                             &Observing::new(
                                 &ToolsLayer::new(
-                                    &KbLayer::new(
-                                        &StoreLayer::new(
-                                            &Layer::new(&Delegating::new(&scoped, conn), link),
-                                            store,
-                                        ),
-                                        kb,
+                                    &StoreLayer::new(
+                                        &Layer::new(&Delegating::new(&scoped, conn), link),
+                                        store,
                                     ),
                                     tools,
                                 ),
@@ -834,7 +825,7 @@ pub(super) fn give_agent_flow<C: Channel>(
     } else {
         Vec::new()
     };
-    let (connection, kb) = attach_connection_tools(
+    let connection = attach_connection_tools(
         shared,
         first,
         connection,
@@ -858,7 +849,6 @@ pub(super) fn give_agent_flow<C: Channel>(
                     conn: conn.as_ref(),
                     link: link.as_ref(),
                     store: store.as_ref(),
-                    kb: kb.as_ref(),
                     tools: tools.as_ref(),
                     envs: envs.as_ref(),
                 },
@@ -877,7 +867,6 @@ pub(super) fn give_agent_flow<C: Channel>(
                 conn.as_ref(),
                 link.as_ref(),
                 store.as_ref(),
-                kb.as_ref(),
                 tools.as_ref(),
                 &identity,
                 (run_env.as_ref(), envs.as_ref()),
@@ -977,7 +966,6 @@ type Joined<'a> = (
     Option<&'a Arc<delegate::Conn>>,
     Option<&'a Arc<layers::Open>>,
     Option<&'a Arc<store_mcp::Link>>,
-    Option<&'a Arc<kb_mcp::Link>>,
     Option<&'a Arc<client_tools::Link>>,
     &'a [(String, String)],
     (
@@ -1007,7 +995,7 @@ fn give_harness<C: Channel>(
     (peer, first, any_account, pool): (&PeerId, &[u8], bool, Option<&str>),
     harness: &kind::Harness,
     scope: &Scope,
-    (connection, conn, link, store, kb, tools, identity, (run, envs)): Joined<'_>,
+    (connection, conn, link, store, tools, identity, (run, envs)): Joined<'_>,
 ) {
     let turn_away = |why: String| turn_away(channel, first, (&served.name, peer), why);
     let lifetime = match harness.lifetime_of(first) {
@@ -1101,25 +1089,22 @@ fn give_harness<C: Channel>(
                     &coqui_acp_env::EnvLayer::new(
                         &Observing::new(
                             &ToolsLayer::new(
-                                &KbLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(
-                                            &Delegating::new(
-                                                &Recording::new(
-                                                    &Hosted::in_process(&gated, scope, connection)
-                                                        .given(given.clone())
-                                                        .notices(Arc::clone(&shared.notices)),
-                                                    &shared.history,
-                                                    &served.name,
-                                                    harness.id(),
-                                                ),
-                                                conn,
+                                &StoreLayer::new(
+                                    &Layer::new(
+                                        &Delegating::new(
+                                            &Recording::new(
+                                                &Hosted::in_process(&gated, scope, connection)
+                                                    .given(given.clone())
+                                                    .notices(Arc::clone(&shared.notices)),
+                                                &shared.history,
+                                                &served.name,
+                                                harness.id(),
                                             ),
-                                            link,
+                                            conn,
                                         ),
-                                        store,
+                                        link,
                                     ),
-                                    kb,
+                                    store,
                                 ),
                                 tools,
                             ),
@@ -1144,23 +1129,20 @@ fn give_harness<C: Channel>(
                     &coqui_acp_env::EnvLayer::new(
                         &Observing::new(
                             &ToolsLayer::new(
-                                &KbLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(
-                                            &Delegating::new(
-                                                &Recording::new(
-                                                    &Scoped::new(&gated, scope),
-                                                    &shared.history,
-                                                    &served.name,
-                                                    harness.id(),
-                                                ),
-                                                conn,
+                                &StoreLayer::new(
+                                    &Layer::new(
+                                        &Delegating::new(
+                                            &Recording::new(
+                                                &Scoped::new(&gated, scope),
+                                                &shared.history,
+                                                &served.name,
+                                                harness.id(),
                                             ),
-                                            link,
+                                            conn,
                                         ),
-                                        store,
+                                        link,
                                     ),
-                                    kb,
+                                    store,
                                 ),
                                 tools,
                             ),

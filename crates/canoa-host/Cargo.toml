@@ -60,6 +60,7 @@ canoa-node.workspace = true
 canoa-containers.workspace = true
 canoa-forge.workspace = true
 canoa-huggingface.workspace = true
+canoa-kb.workspace = true
 canoa-ntfy.workspace = true
 canoa-proxy.workspace = true
 canoa-openai.workspace = true

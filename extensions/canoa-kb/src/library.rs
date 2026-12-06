@@ -17,7 +17,7 @@ use coqui_aos::{
     TemplateFacts,
 };
 
-use super::rank::Ranker;
+use crate::rank::Ranker;
 
 /// The overlay as the knowledge tools take it.
 pub(crate) fn overlay_of(source: &Source) -> KnowledgeOverlay {
@@ -42,7 +42,7 @@ pub(crate) fn overlay_of(source: &Source) -> KnowledgeOverlay {
 pub(crate) struct Builder {
     pub(crate) state: PathBuf,
     pub(crate) settings: index::Settings,
-    pub(crate) embedder: Option<super::embedder::AssistEmbedder>,
+    pub(crate) embedder: Option<crate::embedder::AssistEmbedder>,
     pub(crate) knowledge: KnowledgeSettings,
     pub(crate) ranker: Option<Ranker>,
     /// What the answers say when `[host.kb.search]` names a provider that is not loaded.

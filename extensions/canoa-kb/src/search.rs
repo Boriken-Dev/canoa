@@ -8,11 +8,11 @@ use coqui_aos::{
     SearchRequest,
 };
 
-use super::Access;
-use super::tools::WAIT;
+use crate::hub::Access;
+use crate::tools::WAIT;
 
 /// The backend of one connection's tools.
-pub(super) struct Backend<'a>(pub(super) &'a Access);
+pub(crate) struct Backend<'a>(pub(crate) &'a Access);
 
 impl Backend<'_> {
     /// The index search of `overlay`: its committed index, and the embeddings client when the host has one.

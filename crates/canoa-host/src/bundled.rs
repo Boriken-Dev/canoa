@@ -306,6 +306,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: canoa_kb::LIBRARY,
+        library: canoa_kb::library,
+        helper: None,
+    },
+    Included {
         name: canoa_sqlite::LIBRARY,
         library: canoa_sqlite::library,
         helper: None,

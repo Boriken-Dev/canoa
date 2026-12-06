@@ -18,8 +18,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
+mod mcp;
 #[cfg(target_os = "linux")]
 mod owner;
+
+pub use mcp::{error, initialize_with, rpc};
 
 /// Connections that have not yet shown a bearer, at once; past it a new one is closed unread.
 const MAX_CONNECTIONS: usize = 32;

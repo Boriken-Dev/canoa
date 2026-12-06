@@ -8,15 +8,15 @@ use coqui_aos::KnowledgeSession;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::Access;
-use super::search::Backend;
+use crate::hub::Access;
+use crate::search::Backend;
 
 /// How long a call waits for an index still being made.
-pub(super) const WAIT: Duration = Duration::from_secs(20);
+pub(crate) const WAIT: Duration = Duration::from_secs(20);
 
 /// The tools and their input, as `tools/list` answers. Their schemas are coqui-aos's, read as the members MCP names and the rest of
 /// what it says of a tool kept as it came.
-pub(super) fn list(access: &Access) -> ToolList {
+pub(crate) fn list(access: &Access) -> ToolList {
     let backend = Backend(access);
     let session =
         KnowledgeSession::new(&access.overlays, &access.builder.knowledge, &access.caller)
@@ -33,7 +33,7 @@ pub(super) fn list(access: &Access) -> ToolList {
 /// What coqui-aos's tools answer: the text block every client reads, the same result as structured content, and whether it is an
 /// error.
 #[derive(Serialize)]
-pub(super) struct Answered {
+pub(crate) struct Answered {
     content: Vec<ToolContent>,
     #[serde(rename = "structuredContent")]
     structured_content: Value,
@@ -42,7 +42,7 @@ pub(super) struct Answered {
 }
 
 /// Runs the tool `call` names and answers as `tools/call` does: the text, and whether it is an error.
-pub(super) fn call(access: &Access, call: &ToolCall) -> Answered {
+pub(crate) fn call(access: &Access, call: &ToolCall) -> Answered {
     let backend = Backend(access);
     // The arguments are coqui-aos's to read: it names the member of one that does not fit.
     let arguments = call

@@ -235,7 +235,7 @@ fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
             ))
         }
         "ranker" => {
-            let ranker = crate::kb_mcp::Ranker::new(
+            let ranker = canoa_kb::Ranker::new(
                 std::sync::Arc::new(crate::layers::AssistModels(std::sync::Arc::clone(assist))),
                 choice,
                 model,

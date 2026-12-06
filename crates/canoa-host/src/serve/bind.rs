@@ -37,7 +37,6 @@ use crate::config::{
 use crate::control;
 use crate::delegate::{self, Delegation};
 use crate::history;
-use crate::kb_mcp;
 use crate::kind;
 use crate::pipe;
 use crate::portal_link::PortalSockets;
@@ -1441,7 +1440,6 @@ impl Serving {
                     config.store.tools.unwrap_or(true),
                     delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
                 ),
-                kb_tools: kb_mcp::Hub::new(knowledge),
                 assist,
                 env_tools: crate::environments::hub::Hub::new(
                     Arc::clone(&environments),

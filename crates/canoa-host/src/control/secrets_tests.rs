@@ -1079,3 +1079,19 @@ fn an_entry_is_set_up_with_the_secret_that_unlocks_it_and_a_setup_that_cannot_wo
     );
     let _ = std::fs::remove_dir_all(&keys);
 }
+
+#[test]
+fn the_knowledge_layers_namespace_does_not_take_the_hosts_own_kb_methods() {
+    let rig = rig("kbspace");
+    // `kb/offers` and `kb/test` are the host's, which lists and tries the backends of Settings: with no accounts to ask it refuses,
+    // and the knowledge layer, which has the namespace `kb` and answers no method, is not asked.
+    for method in ["kb/offers", "kb/test"] {
+        let answer = ask(&rig.control, &Caller::Owner, method, json!({}));
+        assert_eq!(answer["error"]["code"], REFUSED, "{method}: {answer}");
+        let message = answer["error"]["message"].as_str().expect("a message");
+        assert!(!message.contains("answers no method"), "{message}");
+    }
+    // Any other method of the namespace is the layer's, which has none.
+    let other = ask(&rig.control, &Caller::Owner, "kb/search", json!({}));
+    assert_eq!(other["error"]["code"], NO_METHOD, "{other}");
+}

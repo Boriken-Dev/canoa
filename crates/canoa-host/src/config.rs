@@ -24,6 +24,8 @@ mod types;
 #[cfg(test)]
 mod coverage_tests;
 #[cfg(test)]
+mod kb_tests;
+#[cfg(test)]
 mod limits_tests;
 #[cfg(test)]
 mod tests;

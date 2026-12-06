@@ -1,14 +1,13 @@
-//! The knowledge tools' server: the bearers of a [`Hub`]'s connections on the host's shared loopback server.
+//! The knowledge tools' server: the bearers of a [`Hub`]'s connections on the loopback server of `canoa::loopback`.
 
+use alloc::sync::{Arc, Weak};
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Weak};
 
+use canoa::loopback::{self, Answer, Caller, Listener, Service};
 use serde_json::Value;
 
-use super::{Access, Hub, SERVER_NAME, Tokens, tools};
-use crate::loopback::{self, Answer, Caller, Service};
-
-pub(super) use crate::loopback::Listener;
+use crate::hub::{Access, Hub, SERVER_NAME, Tokens};
+use crate::tools;
 
 impl Caller for Access {
     fn calls(&self) -> &AtomicUsize {
@@ -36,6 +35,7 @@ impl Service for Served {
         16 * 1024
     }
 
+    // typed-boundary: free-form the loopback server hands over the client's JSON-RPC message as it came
     fn answer(self: &Arc<Self>, access: &Arc<Access>, message: &Value) -> Answer {
         // The host went away while the request was read.
         if self.hub.upgrade().is_none() {
@@ -52,7 +52,7 @@ impl Service for Served {
 }
 
 /// Starts the server for `hub`'s connections.
-pub(super) fn start(hub: &Arc<Hub>) -> std::io::Result<Listener> {
+pub(crate) fn start(hub: &Arc<Hub>) -> std::io::Result<Listener> {
     Listener::start(&Arc::new(Served {
         hub: Arc::downgrade(hub),
         tokens: Arc::clone(&hub.tokens),

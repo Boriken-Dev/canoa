@@ -220,10 +220,6 @@ crates/canoa-host/src/history/stores.rs value_sig 12
 crates/canoa-host/src/home.rs json_macro 1
 crates/canoa-host/src/home.rs json_parse 1
 crates/canoa-host/src/home.rs key_read 1
-crates/canoa-host/src/kb_mcp.rs json_macro 4
-crates/canoa-host/src/kb_mcp.rs json_parse 3
-crates/canoa-host/src/kb_mcp.rs key_read 1
-crates/canoa-host/src/kb_mcp/tools.rs json_macro 1
 crates/canoa-host/src/kind.rs json_parse 3
 crates/canoa-host/src/kind/settle.rs json_parse 3
 crates/canoa-host/src/launcher/login.rs json_macro 1
@@ -233,8 +229,7 @@ crates/canoa-host/src/layers.rs key_read 4
 crates/canoa-host/src/layers.rs value_sig 6
 crates/canoa-host/src/limits.rs json_macro 2
 crates/canoa-host/src/limits/evaluate.rs json_macro 10
-crates/canoa-host/src/loopback.rs json_macro 6
-crates/canoa-host/src/loopback.rs key_read 1
+crates/canoa-host/src/loopback.rs json_macro 5
 crates/canoa-host/src/mcp_list.rs json_macro 26
 crates/canoa-host/src/mcp_list.rs json_parse 5
 crates/canoa-host/src/mcp_list.rs key_read 17
@@ -594,6 +589,9 @@ extensions/canoa-foundry/src/worker.rs key_read 10
 extensions/canoa-foundry/src/worker.rs value_sig 6
 extensions/canoa-git-bash/src/source.rs key_read 1
 extensions/canoa-git-bash/src/source.rs value_sig 2
+extensions/canoa-kb/src/hub.rs json_macro 3
+extensions/canoa-kb/src/hub.rs json_parse 3
+extensions/canoa-kb/src/tools.rs json_macro 1
 extensions/canoa-mail/src/accounts.rs json_macro 1
 extensions/canoa-mail/src/accounts.rs key_read 1
 extensions/canoa-mail/src/accounts.rs value_sig 5

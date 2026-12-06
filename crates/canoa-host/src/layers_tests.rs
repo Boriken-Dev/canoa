@@ -466,3 +466,83 @@ fn a_connection_is_not_bound_to_a_layer_it_did_not_open() {
     );
     assert!(!layers.has_namespace("secrets/list"));
 }
+
+#[test]
+fn the_knowledge_library_gives_a_session_the_server_once_the_host_has_what_its_connection_applied()
+{
+    use canoa::connection_layer::knowledge::{
+        KbConfig, Knowledge, KnowledgeCaller, KnowledgeSource,
+    };
+
+    let dir = Dir::new("kb");
+    let state = Dir::new("kbstate");
+    let (layers, _, host) = layers_of(&dir, crate::control::providers::registries_of(None));
+    // A host that has made nothing to serve knowledge with has no knowledge layer on a connection.
+    assert!(
+        !layers
+            .for_connection(&host.peer_id(), true, false)
+            .expect("the secrets layer stands")
+            .stands(canoa_kb::ID)
+    );
+    layers
+        .host()
+        .serve_knowledge(crate::layers::HostKnowledge::new(
+            &KbConfig::default(),
+            Some(state.0.clone()),
+            BridgeCommand::new(std::path::Path::new("canoa"), &[]),
+            crate::assist::Assist::none(),
+        ));
+    let open = layers
+        .for_connection(&host.peer_id(), true, false)
+        .expect("the layers stand on it");
+    assert!(open.stands(canoa_kb::ID));
+    let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": 1, "_meta": {canoa_kb::META: true}}});
+    // What the profile applied is put where the layer reads it, and goes with the connection.
+    open.offer_knowledge(Knowledge::new(
+        vec![KnowledgeSource::new(
+            "team",
+            "sha256:aa",
+            coqui_aos::OverlayTree::from_texts([(
+                "kb/rust.md",
+                "# Rust\n\nCargo builds crates.\n",
+            )]),
+        )],
+        KnowledgeCaller::default(),
+        None,
+    ));
+    // The host's own launch line comes to the agent first and passes as it is; the client's `initialize` is what the layer decides on.
+    let launch = br#"{"canoa_host_launch":1,"env":[]}"#.to_vec();
+    assert_eq!(open.client_said(launch.clone()), launch);
+    assert!(!open.taken_from_client(initialize.to_string().as_bytes()));
+    open.client_said(initialize.to_string().into_bytes());
+    open.agent_said(
+        json!({"jsonrpc": "2.0", "id": 1, "result": {"agentCapabilities": {"mcpCapabilities": {"http": true}}}})
+            .to_string()
+            .as_bytes(),
+    );
+    let new = json!({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+        "params": {"cwd": std::env::temp_dir(), "mcpServers": []}});
+    let given: Value =
+        serde_json::from_slice(&open.client_said(new.to_string().into_bytes())).expect("JSON");
+    let server = given["params"]["mcpServers"]
+        .as_array()
+        .expect("servers")
+        .iter()
+        .find(|server| server["name"] == canoa_kb::SERVER_NAME)
+        .unwrap_or_else(|| panic!("the knowledge server was given: {given}"));
+    assert_eq!(server["type"], "http", "{server}");
+    assert!(
+        server["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("http://127.0.0.1:")),
+        "{server}"
+    );
+    assert!(
+        server["headers"][0]["value"]
+            .as_str()
+            .is_some_and(|bearer| bearer.starts_with("Bearer ")),
+        "{server}"
+    );
+    open.close();
+}

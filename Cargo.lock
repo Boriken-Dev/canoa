@@ -1393,6 +1393,7 @@ dependencies = [
  "canoa-git-bash",
  "canoa-grok",
  "canoa-huggingface",
+ "canoa-kb",
  "canoa-mail",
  "canoa-microsoft-mail",
  "canoa-node",
@@ -1517,6 +1518,21 @@ dependencies = [
  "guatiao",
  "serde",
  "url",
+]
+
+[[package]]
+name = "canoa-kb"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "coqui-aos",
+ "data-encoding",
+ "getrandom 0.4.3",
+ "guatiao-serde",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

@@ -31,7 +31,6 @@ use crate::delegate::Delegation;
 use crate::environments;
 use crate::history;
 use crate::inproc::InProcess;
-use crate::kb_mcp;
 use crate::kind;
 use crate::pipe;
 use crate::profile::hosted::{self, Offer};
@@ -233,7 +232,6 @@ struct Shared {
     layers: Arc<crate::layers::Layers>,
     /// What gives a connection's sessions the store tools (search and inspect).
     store_tools: Arc<store_mcp::Hub>,
-    kb_tools: Arc<kb_mcp::Hub>,
     /// The host's own model work: knowledge search and the jobs that need a model ask it, and its harness sessions end with the host.
     assist: Arc<crate::assist::Assist>,
     /// What gives a connection's sessions the environments they use as tools, and the environments themselves.

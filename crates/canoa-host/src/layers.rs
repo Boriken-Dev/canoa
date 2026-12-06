@@ -553,6 +553,11 @@ pub(crate) struct Open {
 }
 
 impl Open {
+    /// Whether the layer `id` stands on this connection.
+    pub(crate) fn stands(&self, id: &str) -> bool {
+        self.layers.iter().any(|entry| entry.info.id == id)
+    }
+
     /// Gives the layers what this connection's profile applied.
     pub(crate) fn offer_knowledge(&self, knowledge: canoa::connection_layer::knowledge::Knowledge) {
         if let Some(held) = &self.knowledge {

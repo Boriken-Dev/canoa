@@ -35,7 +35,6 @@ mod history;
 pub mod home;
 pub mod host_log;
 mod inproc;
-mod kb_mcp;
 mod kind;
 mod launcher;
 mod layers;
@@ -123,7 +122,7 @@ pub const DELEGATE_META: &str = delegate::META;
 /// The `_meta` key of `initialize` that asks a host for the `canoa-store` tools (search and inspect the Store).
 pub const STORE_META: &str = store::mcp::META;
 /// The `_meta` key of `initialize` that asks for the `canoa-kb` tools.
-pub const KB_META: &str = kb_mcp::META;
+pub const KB_META: &str = canoa_kb::META;
 pub use history::EPHEMERAL_META;
 pub use home::{Holder, Home, HomeLock, LockError};
 pub use kind::{CACHE_META, MODEL_META};

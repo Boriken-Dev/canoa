@@ -1,30 +1,17 @@
-//! The `canoa-kb` MCP server: what lets an agent search, list and read the knowledge files of the overlays its session has
-//! (`kb_search`, `kb_list`, `kb_read`). coqui-aos answers the tools and makes the indexes; this holds what a host adds: the
-//! loopback server and its bearers, the configuration, the indexes' place and the `llm` search mode.
+//! The knowledge tools' hub: what the layer holds for every connection of a host (whether the tools are on, how indexes are made, the
+//! server and its bearers) and the link of one connection that adds the server to its session requests.
 //!
-//! It is offered the way `canoa-store` is. A client asks for it in `initialize` (`_meta["dev.boriken.canoa/kb"]` true), the host
-//! adds one server to each session request over loopback HTTP behind a bearer minted for that session or, for an agent that
-//! takes only stdio, through `PROGRAM mcp-bridge` with the bearer in its environment, and the bearer ends with the connection.
-//! A session sees the overlays its connection applies, which its loadout chose, and nothing else. The tools only read.
-//! `[host.kb] tools = false` turns it off, and the host needs a state directory to keep its indexes in.
-#![allow(
-    clippy::std_instead_of_core,
-    clippy::std_instead_of_alloc,
-    reason = "locks, threads and the clock are std's"
-)]
-
-mod embedder;
-mod http;
-mod library;
-mod rank;
-mod search;
-mod tools;
-
+//! It is offered the way `canoa-store` is. A client asks for it in `initialize` (`_meta["dev.boriken.canoa/kb"]` true), the layer
+//! adds one server to each session request over loopback HTTP behind a bearer minted for that session or, for an agent that takes
+//! only stdio, through the host's bridge with the bearer in its environment, and the bearer ends with the connection. A session sees
+//! the overlays its connection applies, which its loadout chose, and nothing else. The tools only read. `[host.kb] tools = false`
+//! turns it off, and the host needs a state directory to keep its indexes in.
+use alloc::sync::Arc;
 use core::time::Duration;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use canoa::connection_layer::knowledge::{
     Knowledge, KnowledgeCaller, KnowledgeHost, KnowledgeSource as Source,
@@ -32,19 +19,19 @@ use canoa::connection_layer::knowledge::{
 use canoa::network::Network;
 use coqui_aos::index::Settings;
 use coqui_aos::{CallerFacts, KnowledgeOverlay, KnowledgeSettings};
-use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
-use self::library::{Builder, Library, Slot, overlay_of};
-pub(crate) use self::rank::Ranker;
+use crate::library::{Builder, Library, Slot, overlay_of};
+use crate::rank::Ranker;
+use crate::{embedder, server};
 
 /// The `_meta` key of `initialize` that asks for the knowledge tools.
-pub(crate) const META: &str = "dev.boriken.canoa/kb";
+pub const META: &str = "dev.boriken.canoa/kb";
 /// The name of the MCP server the host adds to a session.
-pub(crate) const SERVER_NAME: &str = canoa::brand::KB_SERVER;
+pub const SERVER_NAME: &str = canoa::brand::KB_SERVER;
 /// The built-in skill that says when to use the tools, delivered with a session that has them.
-pub(crate) const SKILL_NAME: &str = canoa::brand::KB_SERVER;
-const SKILL: &str = include_str!("kb_mcp/canoa-kb.md");
+pub const SKILL_NAME: &str = canoa::brand::KB_SERVER;
+const SKILL: &str = include_str!("canoa-kb.md");
 /// The most passages the model of the `llm` mode is shown, when `[host.kb]` does not say.
 const DEFAULT_CANDIDATES: usize = 10;
 /// The most characters of a passage the model of the `llm` mode is shown, when `[host.kb]` does not say.
@@ -70,12 +57,25 @@ fn skill() -> String {
 }
 
 /// The files of the built-in skill, by path, for a session's skills.
-pub(crate) fn skill_files() -> std::collections::BTreeMap<String, Vec<u8>> {
+pub fn skill_files() -> std::collections::BTreeMap<String, Vec<u8>> {
     [("SKILL.md".to_owned(), skill().into_bytes())].into()
 }
 
+/// The method of a message, which is all `is_initialize` reads of it.
+#[derive(serde::Deserialize)]
+struct Named {
+    method: Option<String>,
+}
+
+/// Whether `message` is the client's `initialize`.
+pub(crate) fn is_initialize(message: &[u8]) -> bool {
+    contains(message, b"initialize")
+        && serde_json::from_slice::<Named>(message)
+            .is_ok_and(|named| named.method.as_deref() == Some("initialize"))
+}
+
 /// Whether an `initialize` asks for the knowledge tools.
-pub(crate) fn asked_in(message: &[u8]) -> bool {
+pub fn asked_in(message: &[u8]) -> bool {
     if !contains(message, b"initialize") || !contains(message, META.as_bytes()) {
         return false;
     }
@@ -112,28 +112,65 @@ fn facts_of(caller: &KnowledgeCaller) -> CallerFacts {
 
 /// What one bearer may do: read the knowledge of the overlays its connection applies.
 pub(crate) struct Access {
-    sources: Vec<Source>,
+    pub(crate) sources: Vec<Source>,
     /// The sources as the knowledge tools take them, in the same order.
-    overlays: Vec<KnowledgeOverlay>,
-    caller: CallerFacts,
-    builder: Arc<Builder>,
-    library: Arc<Library>,
+    pub(crate) overlays: Vec<KnowledgeOverlay>,
+    pub(crate) caller: CallerFacts,
+    pub(crate) builder: Arc<Builder>,
+    pub(crate) library: Arc<Library>,
     /// The network the connection's profile chose, which the requests made for its searches go through: its query's embedding and
     /// the model that orders passages. An index is made once for every connection that applies the overlay, so the documents'
     /// embeddings are asked through the process's network.
-    network: Arc<Network>,
-    calls: AtomicUsize,
+    pub(crate) network: Arc<Network>,
+    pub(crate) calls: AtomicUsize,
 }
 
 impl Access {
     /// The index of `source`'s version, started the first time anyone asks.
-    fn slot(&self, source: &Source) -> Arc<Slot> {
+    pub(crate) fn slot(&self, source: &Source) -> Arc<Slot> {
         self.library.slot(&self.builder, source)
     }
 }
 
 /// The bearers in force, by the digest of the token: the token itself is never kept.
-pub(crate) type Tokens = crate::loopback::Tokens<Access>;
+pub(crate) type Tokens = BearerTable<Access>;
+
+/// Bearers in force for the loopback server, keyed by the SHA-256 digest of the token.
+pub(crate) struct BearerTable<A>(Mutex<HashMap<[u8; 32], Arc<A>>>);
+
+impl<A> Default for BearerTable<A> {
+    fn default() -> Self {
+        Self(Mutex::new(HashMap::new()))
+    }
+}
+
+impl<A> BearerTable<A> {
+    pub(crate) fn add(&self, digest: [u8; 32], access: Arc<A>) {
+        lock(&self.0).insert(digest, access);
+    }
+
+    pub(crate) fn find(&self, digest: &[u8; 32]) -> Option<Arc<A>> {
+        lock(&self.0).get(digest).cloned()
+    }
+
+    pub(crate) fn remove(&self, digest: &[u8; 32]) {
+        lock(&self.0).remove(digest);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        lock(&self.0).len()
+    }
+}
+
+/// Mints a random 32-byte bearer token as lowercase hex together with its SHA-256 digest.
+fn mint_bearer() -> Option<(String, [u8; 32])> {
+    let mut secret = [0_u8; 32];
+    getrandom::fill(&mut secret).ok()?;
+    let token = data_encoding::HEXLOWER.encode(&secret);
+    let digest = canoa::loopback::digest(&token);
+    Some((token, digest))
+}
 
 /// What the host holds for every connection: whether the tools are on, how indexes are made, and the server.
 pub(crate) struct Hub {
@@ -142,8 +179,8 @@ pub(crate) struct Hub {
     library: Arc<Library>,
     /// What the host gives sessions their server entry through, and the models.
     host: Arc<dyn KnowledgeHost>,
-    tokens: Arc<Tokens>,
-    server: Mutex<Option<http::Listener>>,
+    pub(crate) tokens: Arc<Tokens>,
+    server: Mutex<Option<canoa::loopback::Listener>>,
 }
 
 impl Hub {
@@ -223,11 +260,16 @@ impl Hub {
         })
     }
 
+    /// Whether the tools are offered at all: they are on and there is a state folder to keep indexes in.
+    pub(crate) fn is_on(&self) -> bool {
+        self.enabled && self.builder.is_some()
+    }
+
     /// The server's address, started the first time it is wanted.
     fn url(self: &Arc<Self>) -> Option<String> {
         let mut server = lock(&self.server);
         if server.is_none() {
-            *server = http::start(self).ok();
+            *server = server::start(self).ok();
         }
         server
             .as_ref()
@@ -313,7 +355,7 @@ impl Link {
         clippy::collapsible_match,
         reason = "the request id moves into the call, which a guard cannot do"
     )]
-    fn client_said(self: &Arc<Self>, message: Vec<u8>) -> Vec<u8> {
+    pub(crate) fn client_said(self: &Arc<Self>, message: Vec<u8>) -> Vec<u8> {
         // JSON may escape any character, so a message with a backslash is read whatever its bytes say.
         if !(contains(&message, b"session/")
             || contains(&message, b"initialize")
@@ -346,6 +388,7 @@ impl Link {
     }
 
     /// Adds the host's MCP server, with a bearer of its own, to a session request. Whether the request was changed.
+    // typed-boundary: free-form a session request is the client's own message, to which the server's entry is added
     fn open(self: &Arc<Self>, value: &mut Value, id: String) -> bool {
         let (http, stdio, count) = {
             let state = lock(&self.state);
@@ -357,7 +400,7 @@ impl Link {
         let Some(url) = self.hub.url() else {
             return false;
         };
-        let Some((token, digest)) = crate::loopback::mint_bearer() else {
+        let Some((token, digest)) = mint_bearer() else {
             return false;
         };
         let entry = self
@@ -382,7 +425,7 @@ impl Link {
     }
 
     /// A message from the agent, before it goes to the client.
-    fn agent_said(&self, message: &[u8]) {
+    pub(crate) fn agent_said(&self, message: &[u8]) {
         if lock(&self.state).pending.is_empty() {
             return;
         }
@@ -425,58 +468,3 @@ impl Link {
         }
     }
 }
-
-/// A channel that gives a session the knowledge server, sitting outside the scope and the profile where a session request has
-/// been checked, and that ends the bearers with the connection.
-pub(crate) struct KbLayer<'a, C: Channel + ?Sized> {
-    inner: &'a C,
-    link: Option<Arc<Link>>,
-}
-
-impl<'a, C: Channel + ?Sized> KbLayer<'a, C> {
-    pub(crate) fn new(inner: &'a C, link: Option<&Arc<Link>>) -> Self {
-        Self {
-            inner,
-            link: link.map(Arc::clone),
-        }
-    }
-}
-
-impl<C: Channel + ?Sized> Drop for KbLayer<'_, C> {
-    fn drop(&mut self) {
-        if let Some(link) = &self.link {
-            link.close();
-        }
-    }
-}
-
-impl<C: Channel + ?Sized> Channel for KbLayer<'_, C> {
-    fn send(&self, message: &[u8]) -> Result<(), Failure> {
-        if let Some(link) = &self.link {
-            link.agent_said(message);
-        }
-        self.inner.send(message)
-    }
-
-    fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
-        let received = self.inner.receive(timeout)?;
-        Ok(match (received, &self.link) {
-            (Some(message), Some(link)) => Some(link.client_said(message)),
-            (received, _) => received,
-        })
-    }
-
-    fn close(&self) {
-        if let Some(link) = &self.link {
-            link.close();
-        }
-        self.inner.close();
-    }
-
-    fn set_max_message(&self, bytes: usize) {
-        self.inner.set_max_message(bytes);
-    }
-}
-
-#[cfg(test)]
-mod tests;

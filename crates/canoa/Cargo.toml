@@ -61,7 +61,7 @@ speech = ["store", "content", "dep:guatiao", "dep:coqui-acp-api"]
 # The two providers that ship with it: a program the person names, and a speech-to-text HTTP endpoint the person names.
 speech-builtin = ["speech", "network", "dep:guatiao-intake", "dep:serde_json"]
 # The loopback HTTP server a host gives an agent: tools, or a local model's API, to a program of this user holding a bearer.
-loopback = ["dep:httparse", "dep:serde_json", "dep:sha2", "dep:rustix"]
+loopback = ["dep:httparse", "dep:serde", "dep:serde_json", "dep:sha2", "dep:rustix", "dep:coqui-acp-api", "coqui-acp-api/rpc"]
 # The `environment` kind: a place an agent works (a remote host, a machine over SSH, a container), which hands out the spawner programs start through and serves files.
 environment = ["dep:coqui-acp-api", "dep:agentic-host"]
 # The `host_reach` kind: what the host lets a provider reach (programs, terminals and files of this computer or an environment, and HTTP through the call's route), lent for one call.
