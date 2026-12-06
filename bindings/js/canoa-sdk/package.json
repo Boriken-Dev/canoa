@@ -58,6 +58,10 @@
       "types": "./types/notifier.d.ts",
       "import": "./src/notifier.js"
     },
+    "./contribution": {
+      "types": "./types/contribution.d.ts",
+      "import": "./src/contribution.js"
+    },
     "./panel": {
       "types": "./types/panel.d.ts",
       "import": "./src/panel.js"

@@ -22,6 +22,19 @@ export {
   usageUnsupported,
 } from './account.js';
 export { ConfigStore } from './config.js';
+export {
+  DEFAULT_BACKOFF_MS,
+  DaemonDecl,
+  EnvOp,
+  ExtensionContribution,
+  HostDaemon,
+  Need,
+  Ready,
+  Restart,
+  ServiceDecl,
+  contribution,
+  nested,
+} from './contribution.js';
 export { Sdk, SdkProvider } from './sdk.js';
 export {
   CatalogGenerator,

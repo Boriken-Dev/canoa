@@ -84,6 +84,17 @@ class AccountProvider extends Provider {      // account.js: the `canoa_account_
 }
 class AccountWatch   // account.js: stop()
 credentialSchema(title?, description?); accountKind(fields); loginMethod(fields); endpointSlot(fields); loginOutcome(fields); modelsListed(models, signedOut?) (a model: id, name, ..., capabilities, capabilities_from, limits); modelsUnknown(reason, unknownKind?); loginPresent(variable?); loginAbsent(reason); loginUnknown(reason); usageUnsupported(reason, account?); renewed(credentials, expiresAt?); renewUnchanged(reason); release(...handles)
+class ExtensionContribution extends Provider {   // contribution.js: what an extension gives the host besides providers (the `extension_contribution` kind): static extension (the key of `[ext.ID]`, 1-32 of a-z 0-9 _), title
+  // override any of these, each asked { os, arch, settings } (settings = the person's `[ext.ID]`): env -> EnvOp[], defaults / enforced / shared -> object, services -> ServiceDecl[], daemons -> DaemonDecl[], needs -> Need[]; or contribution(request)
+  // contribute() answers it as data; a call may use host(), starts nothing that outlives it
+}
+class HostDaemon extends Provider {              // contribution.js: a process the host keeps (the `host_daemon` kind); name the class with `static id`, the string a DaemonDecl gives as `provider`; program(request) -> string (Unsupported until overridden)
+  // override, each asked { name, os, arch, settings }: args -> string[], env -> EnvOp[], workingDir -> string | undefined, ready -> Ready, restart -> Restart, stopSeconds -> number (0: 5), generate -> secret ids the host makes at random once, publishes -> a contribution (in force only while ready; `{port}` in any text); or build(request) -> the plan
+}
+EnvOp.set | setDefault | prepend | append(name, value, { scope, places }?); EnvOp.remove(name, where?); EnvOp.fromSecret(name, secret, { action?, scope?, places? }?); EnvOp.fromTemplate(name, template, ...)   // template: `{secret:ID}`, `{port}`; scope: all | agents | harness:ID | reach; places: here | NAME | *
+Need.setting(id, title, path, more?) | secret(id, title, secret) | unlock(id, title, store) | signIn(id, title, account)   // more: { detail, blocks: ['daemon:EXT/NAME'], required, schema, form }
+ServiceDecl.of(name, kind, provider, title?); DaemonDecl.of(name, provider, { title, needs, required }?); contribution({ env, defaults, enforced, shared, services, daemons, needs }); nested('a.b', value) -> { a: { b: value } }
+Ready.immediately() | tcp(port) | line('listening on 127.0.0.1:{port}') | http(port, path)   // each takes timeout_seconds = 0 (10); Restart.standard() | never() | by([ms], max?); the plan's members keep the host's names (`working_dir`, `stop_seconds`, `on_failure`, `backoff_ms`)
 class ConfigStore extends Provider {           // config.js: where the host's configuration lives; describe, read, get, change, revision throw Unsupported until implemented
 class SdkProvider extends Provider {          // sdk.js: a vendor's client for an account type; describe, open(request, http) -> Sdk
 class Sdk                                     // sdk.js: the opened client; models, chat, embed, rerank throw Unsupported until overridden
