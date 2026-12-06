@@ -49,7 +49,7 @@ final class ControlPush {
 
 /// The host's control channel (`@control`) over a link: requests with the answers matched to them by number.
 final class ControlClient {
-  ControlClient(this._link, {this.timeout = const Duration(seconds: 30)}) {
+  ControlClient(this._link, {this.timeout = const Duration(seconds: 30), this.language}) {
     _listening = _link.messages.listen(_heard, onDone: _ended, onError: (Object _) => _ended());
   }
 
@@ -57,6 +57,37 @@ final class ControlClient {
 
   /// How long an answer may take before the request is given up.
   final Duration timeout;
+
+  /// The language the person reads, as `es` or `es-PR`: the host answers the methods of [describedMethods] in it. Null asks for English.
+  final String Function()? language;
+
+  /// The methods whose answer carries descriptions a person reads (a provider's form, a Store type's page, an account kind's sign-in),
+  /// which the host says in the language the call names. The same list as the host's.
+  static const describedMethods = {
+    'providers/list',
+    'profile_items/list',
+    'content/schemes',
+    'store/catalogs',
+    'store/list',
+    'store/overview',
+    'store/extensions',
+    'store/models',
+    'telemetry/catalog',
+    'history/stores',
+    'accounts/providers',
+    'accounts/catalog',
+    'routes/list',
+    'routes/offers',
+    'speech/offers',
+    'speech/providers',
+    'notify/notifiers',
+    'notify/events',
+    'speech/voices',
+  };
+
+  /// The member of a call that names [language]: `language` except for `speech/voices`, whose own `language` picks the voices that
+  /// speak it.
+  static String languageMember(String method) => method == 'speech/voices' ? 'words_language' : 'language';
   late final StreamSubscription<String> _listening;
   final _waiting = <int, Completer<Object?>>{};
   final _listeners = <int, ControlListener>{};
@@ -73,6 +104,9 @@ final class ControlClient {
     Duration? wait,
   ]) async {
     if (_over) throw StateError('the link to the host has ended');
+    final member = languageMember(method);
+    final said = describedMethods.contains(method) && !params.containsKey(member) ? language?.call() : null;
+    if (said != null && said.isNotEmpty) params = {...params, member: said};
     final id = ++_next;
     final answer = Completer<Object?>();
     _waiting[id] = answer;

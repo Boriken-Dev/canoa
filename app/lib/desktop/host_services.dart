@@ -61,6 +61,7 @@ final class HostServices {
   }) : hostFiles = hostFilesOverride ?? (control == null ? null : HostFiles(control)),
        hostFolders = hostFoldersOverride ?? (control == null ? null : HostFolders(control)) {
     final c = control;
+    if (language != null) c?.language ??= language;
     grants = c == null ? null : (HostGrants(() => c.ready(wait: false))..addListener(onGrantsChanged ?? () {}));
     running = c == null
         ? null

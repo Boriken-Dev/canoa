@@ -18,6 +18,9 @@ final class HostControl {
   final HostSupervisor? _host;
   final Future<HostLink> Function()? _dial;
 
+  /// The language the person reads, which the links made from now on ask the host to answer descriptions in.
+  String Function()? language;
+
   /// How long the host has to be up before a request gives up.
   final Duration wait;
 
@@ -87,7 +90,7 @@ final class HostControl {
         try {
           final link = await dial().timeout(this.wait);
           _restartUntil = null;
-          return ControlClient(link);
+          return ControlClient(link, language: language);
         } on Object {
           final until = _restartUntil;
           if (until == null || !DateTime.now().isBefore(until)) rethrow;
@@ -109,7 +112,7 @@ final class HostControl {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     if (_closed) throw StateError('the host is closed');
-    return ControlClient(host.openLink('@control'));
+    return ControlClient(host.openLink('@control'), language: language);
   }
 
   /// A client whose link is up.
