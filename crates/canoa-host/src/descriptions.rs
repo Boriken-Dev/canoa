@@ -19,8 +19,10 @@ use canoa::content::{
     CatalogGeneratorProviderVtable, ContentHostVtable, ContentSourceProviderVtable,
 };
 
+use canoa::contribution::ExtensionContributionVtable;
 use canoa::file_viewer::FileViewerVtable;
 use canoa::gateway::{GatewayLeaseVtable, ModelGatewayVtable};
+use canoa::host_daemon::HostDaemonVtable;
 use canoa::network_route::{NetworkRouteVtable, RouteLeaseVtable};
 use canoa::notifier::NotifierVtable;
 use canoa::panel_tab::PanelTabVtable;
@@ -63,6 +65,8 @@ pub(crate) fn document() -> String {
         PanelTabVtable::description(),
         NotifierVtable::description(),
         FileViewerVtable::description(),
+        ExtensionContributionVtable::description(),
+        HostDaemonVtable::description(),
         ApproverVtable::description(),
         TelemetryExporterVtable::description(),
         ModelGatewayVtable::description(),
@@ -159,6 +163,8 @@ mod tests {
             "panel_tab",
             "notifier",
             "file_viewer",
+            "extension_contribution",
+            "host_daemon",
             "approver",
             "telemetry_exporter",
             "model_gateway",
