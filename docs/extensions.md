@@ -132,6 +132,37 @@ through the host and checks that the variable reaches the program the daemon run
 
 `extensions/canoa-proxy/AGENTS.md` lists everything the crate exports, and `crates/canoa/AGENTS.md` the kind's models.
 
+## Searching more knowledge: a knowledge provider
+
+The knowledge tools an agent searches with ({{ name }}'s `kb_search`, `kb_list`, `kb_read`) search the files the person's overlays ship. An extension adds somewhere else to look (a wiki, a ticket system, a documentation site) by serving the **`kb_provider`** kind. It is data like the others, so a library in Rust, Python or JavaScript can serve it; nothing in {{ name }} names a wiki.
+
+A provider says what it is, answers a search, and, when it can, reads what a hit names:
+
+| Slot | Answers |
+| --- | --- |
+| `describe` | an id (1 to 32 lower-case letters, digits and `_`), a title, a help line, the overlays it covers (none: it is global) and whether it reads |
+| `search(query, limit, overlays)` | hits: a `title`, the `text` that matched, a `reference` the agent cites or opens it by, and a `score` from 0 to 1 that is comparable with other providers' scores; an optional note |
+| `read(reference)` | the document a reference names: a `title` and its `text` (leave it out and the provider searches only) |
+
+```python
+class Wiki(KbProvider):
+    provider = "wiki"
+    title = "Team wiki"
+    overlays = ["team"]            # only connections that apply the overlay `team` search it; leave it empty for every connection
+
+    def find(self, query, limit, overlays):
+        return [Hit("Deploys", "How a release is deployed ...", "wiki/deploys", 0.9)]
+
+    def document(self, reference):
+        return Document("Deploys", "The whole page ...")
+```
+
+What the agent sees is one search: {{ name }} asks the index of the overlays and every provider the connection may use, all at once, and answers the passages as always plus the providers it asked and one list of hits, best first, each naming its provider. When the person chose a model to order results, it orders that list. A provider that errors or does not answer within 15 seconds is left out of that answer with its reason, and the search still answers. An agent reads a hit with `kb_provider_read`, by the provider and the reference the hit gave; that tool is offered only when a provider it may use reads. A provider reaches the world through the host's reach (`host()`, `http`), so its requests leave by the person's own route.
+
+**Who may search a provider.** A provider tied to overlays is searched only by a connection whose profile applies at least one of them, and is told which; a global one is searched by every connection that has knowledge. Settings, Knowledge search lists the providers the host loaded and the overlays each is searched for, and {{ program }} can try one without an agent: `kb/test` with `role` `provider` searches it (`query`) or reads a `reference`.
+
+`examples/providers/python/knowledge` and `examples/providers/js/knowledge` each serve a global provider that reads and one tied to an overlay, over a fixed corpus, and `crates/canoa-host/tests/script_providers.rs` loads them through the host. `crates/canoa/AGENTS.md` lists the kind's models and `extensions/canoa-kb/AGENTS.md` what the tools answer.
+
 ## Speaking the person's language
 
 A page an extension owns (a Settings section, the form that adds a mailbox) is drawn from its description, so its words are the

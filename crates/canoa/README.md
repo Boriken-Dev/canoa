@@ -35,6 +35,7 @@ Not published (`publish = false`). A default build has no dependencies. Cargo fe
 | `approver` | `canoa::approver` | the `approver` kind: somewhere a permission request can be answered from, besides the window (`coqui-acp-api`, `guatiao`) |
 | `panel-tab` | `canoa::panel_tab` | the `panel_tab` kind: bottom-panel tabs (`coqui-acp-api`, `guatiao`) |
 | `file-viewer` | `canoa::file_viewer` | the `file_viewer` kind: a way to show a file of some type in the Files surface, as an A2UI surface or a sealed page (`coqui-acp-api`, `guatiao`) |
+| `kb-provider` | `canoa::kb_provider` | the `kb_provider` kind: knowledge an agent can search beside the overlays' own, served by an extension (a wiki, a ticket system) (`coqui-acp-api`, `guatiao`) |
 | `telemetry` | `canoa::telemetry` | the `telemetry_exporter` kind: somewhere the host's traces, metrics and events go (`coqui-acp-api`, `guatiao`, `serde_json`) |
 | `history-store` | `canoa::history_store` | the `history_store` kind: where recorded conversations and every turn's properties are kept, as typed tables with structured queries (`coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `data-encoding`, `coqui-acp-history`, `time`) |
 | `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secrets an agent may ask for) and what it reaches of its host (`coqui-acp`, `coqui-acp-api`, `guatiao`, `serde_json`, `zeroize`) |

@@ -19,10 +19,11 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `approver` | `canoa::approver` | the `approver` kind: somewhere a permission request can be answered from, besides the window (`coqui-acp-api`, `guatiao`) |
 | `panel-tab` | `canoa::panel_tab` | the `panel_tab` kind: bottom-panel tabs (`coqui-acp-api`, `guatiao`) |
 | `file-viewer` | `canoa::file_viewer` | the `file_viewer` kind: a way to show a file of some type in the Files surface, as an A2UI surface or a sealed page (`coqui-acp-api`, `guatiao`) |
+| `kb-provider` | `canoa::kb_provider` | the `kb_provider` kind: knowledge an agent can search beside the overlays' own, served by an extension (a wiki, a ticket system) (`coqui-acp-api`, `guatiao`) |
 | `telemetry` | `canoa::telemetry` | the `telemetry_exporter` kind: somewhere the host's traces, metrics and events go, and OTLP's JSON for a batch (`coqui-acp-api`, `guatiao`, `serde_json`) |
 | `history-store` | `canoa::history_store` | the `history_store` kind: where recorded conversations and every turn's properties are kept, as typed tables with structured queries (`coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `data-encoding`, `coqui-acp-history`, `time`, `sha2`) |
 | `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secret tools are one), and what it reaches of its host (`coqui-acp`, `coqui-acp-api`, `coqui-aos`, `guatiao`, `serde_json`, `zeroize`, and the `sdk` feature) |
-| `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secrets an agent may ask for, the knowledge tools) and what it reaches of its host, the knowledge seam included (`coqui-acp`, `coqui-acp-api`, `coqui-aos`, `guatiao`, `serde_json`, `zeroize`, and the `sdk` feature) |
+| `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secrets an agent may ask for, the knowledge tools) and what it reaches of its host, the knowledge seam included (`kb-provider`, `coqui-acp`, `coqui-acp-api`, `coqui-aos`, `guatiao`, `serde_json`, `zeroize`, and the `sdk` feature) |
 | `session-service` | `canoa::session_service` | the `session_service` kind: something a library runs for a host's sessions (an MCP server of tools, its control methods) and what it reaches of its host (`coqui-acp-api`, `guatiao`, `serde_json`) |
 | `speech` | `canoa::speech` | the `speech_provider`, `account_speech`, and `speech_output` kinds (`guatiao`, `coqui-acp-api`) |
 | `sdk` | `canoa::sdk` | the `sdk_provider` kind: a vendor's client for an account type over HTTP the host lends (implies `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`) |
@@ -206,7 +207,7 @@ Two more slots are optional (`"required": false` in the description; a provider 
 - **`GONE` is "cannot answer now"** (locked, signed out, not installed). The reason holds no value; the host then asks the person for the secret itself.
 - **Written in a script.** A library in Python or JavaScript subclasses the Canoa SDK's `SecretProvider` (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`): `get` is the one slot it must write; `title`, `can_list`, `can_store` and `needs_person` make `describe`; `names`, `put` and `forget` refuse with `UNSUPPORTED` until it overrides them, and `lock` answers unlocked and `unlock` refuses until it overrides them (`Lock`, `secret_of`); a slot receives the spawner as its last argument and the provider destroys it. `FormSecretProvider` is the person's form and `SystemStoreSecretProvider` a provider over a store of keys and texts the subclass supplies (`read`, `write`, `remove`), with the index of names such a store needs. A request and an answer cross as plain data: `{name}`, `{name, value}`, `{value, expires_in}` (`{}` for nothing held), `{names}`. The kind reaches a source of JavaScript in the host's one document of descriptions (`descriptions.rs`).
 
-Each kind's description is `include/canoa.<kind>.kinds.json` and every model's schema `include/canoa.<kind>.schemas.json`, checked current by `tests/script_kinds.rs` for `agent_vendor` (`vendor`), `store_extension`, `model_store` (`store`), `secret_provider` (`secret`), `profile_item` (`profile-item`), `settings_section` (`settings-section`) `panel_tab` (`panel-tab`) `notifier` (`notifier`) and `approver` (`approver`), `host_reach` (`reach`) and `canoa_account_provider` (`acp`), `extension_contribution` and `host_daemon` (`contribution`); regenerate with `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution,acp --test script_kinds`. A library written in Python or JavaScript is built against them with the Canoa SDK (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`), one base class per kind.
+Each kind's description is `include/canoa.<kind>.kinds.json` and every model's schema `include/canoa.<kind>.schemas.json`, checked current by `tests/script_kinds.rs` for `agent_vendor` (`vendor`), `store_extension`, `model_store` (`store`), `secret_provider` (`secret`), `profile_item` (`profile-item`), `settings_section` (`settings-section`) `panel_tab` (`panel-tab`) `notifier` (`notifier`) and `approver` (`approver`), `host_reach` (`reach`) and `canoa_account_provider` (`acp`), `extension_contribution` and `host_daemon` (`contribution`), `file_viewer` and `kb_provider`; regenerate with `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,kb-provider,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution,acp --test script_kinds`. A library written in Python or JavaScript is built against them with the Canoa SDK (`bindings/python/canoa-sdk`, `bindings/js/canoa-sdk`), one base class per kind.
 
 ## `canoa::settings_section` (feature `settings-section`)
 
@@ -358,6 +359,30 @@ pub mod otlp { pub const DURATION_BOUNDS: [f64; 10]; pub struct Documents { pub 
 - One instance is one configuration of one provider (a folder, an address and its headers): its settings are the provider's `config`, as for the other kinds that take settings. The host calls `export` from one thread at a time, keeps a batch that failed with `Unavailable` or `Auth` (a `GONE` status) and tries it again after a pause that doubles from a second to a minute, and drops one that failed with `Bad` or `Rejected` (a `BAD_VALUE` status) and counts it. `why` is one line with no secret and never the destination's own words.
 - A time is Unix nanoseconds, a trace id 32 and a span id 16 lower-case hexadecimal digits. A counter's point is what was added since the last (delta), a gauge's the value at its time, a histogram's one measurement.
 - `otlp::render` writes a batch as the bodies of OTLP's JSON encoding (`/v1/traces`, `/v1/metrics`, `/v1/logs`): nanosecond times and 64-bit integers as strings, counters as delta sums, a histogram of seconds with `DURATION_BOUNDS` buckets. The `file` exporter of `canoa-host` and an HTTP exporter share it.
+
+## `canoa::kb_provider` (feature `kb-provider`)
+
+The `kb_provider` kind: knowledge an agent searches beside the overlays' own files, served by an extension (a wiki, a ticket system, a documentation site). `canoa-kb`'s `kb_search` asks every provider the connection may use and puts their hits beside the index's passages, naming each hit's provider. A provider never sees a path of the person's; it reaches the world through the `HostReach` each call is lent.
+
+```rust
+pub const KIND: &str = "kb_provider";   pub const MAX_LIMIT: u32 = 100;
+#[non_exhaustive] pub struct KbProviderInfo { pub id: String, pub title: String, pub help: Option<String>, pub overlays: Vec<String> /* empty: global */, pub reads: bool }
+#[non_exhaustive] pub struct KbSearchRequest { pub query: String, pub limit: u32, pub overlays: Vec<String> }
+#[non_exhaustive] pub struct KbHit { pub title: String, pub text: String, pub reference: String, pub score: f64 /* 0 to 1 */ }
+#[non_exhaustive] pub struct KbHits { pub hits: Vec<KbHit>, pub note: Option<String> }
+#[non_exhaustive] pub struct KbReadRequest { pub reference: String }   #[non_exhaustive] pub struct KbDocument { pub title: String, pub text: String }
+#[guatiao::kind(name = "kb_provider")] pub trait KbProvider: Send + Sync {
+    fn describe(&self) -> Result<KbProviderInfo, ProviderError>;                                         // the same on every call, with nothing run
+    fn search(&self, request: KbSearchRequest, reach: &dyn HostReach) -> Result<KbHits, ProviderError>;
+    fn read(&self, request: KbReadRequest, reach: &dyn HostReach) -> Result<KbDocument, ProviderError>; // default: UNSUPPORTED; `reads` says whether it answers
+}
+impl KbProviderInfo { pub fn new(id, title) -> Self; pub fn problem(&self) -> Option<String>; pub fn serves(&self, applied: &[impl AsRef<str>]) -> bool }
+impl KbHit { pub fn new(title, text, reference, score) -> Self }   pub fn is_word(word: &str) -> bool;
+```
+
+- `id` is a word of lower-case letters, digits and `_` (1 to 32) and is what a hit names it by. `overlays` are the names canoa.cfg gives overlays whose knowledge it covers: empty, it is global. `KbProviderInfo::serves(applied)` is the rule that scopes a provider: a global one serves every connection that has knowledge, a tied one a connection that applies at least one of its overlays (a search that names one `overlay` reaches the global providers and the ones that cover it). `search` is told which of the connection's overlays it covers (`KbSearchRequest::overlays`; all of the connection's for a global one) and the `limit` (1 to `MAX_LIMIT`).
+- A hit's `score` is 0 to 1 and comparable with other providers' scores; `reference` is what the agent cites and what `read` takes, in the provider's own space (an address, an id). The host leaves a provider that errors, answers a hit with no reference or a score that is not a number, or takes too long out of that search with a note, and never fails the search. A search is never retried.
+- The kind's description and schemas are `include/canoa.kb_provider.{kinds,schemas}.json`, checked by `tests/script_kinds.rs`; a library in Python or JavaScript subclasses the SDK's `KbProvider` (`canoa_sdk.knowledge`, `canoa-sdk/knowledge`): `find(query, limit, overlays)` answers the hits and `document(reference)` reads, and a provider that overrides it says `reads`.
 
 ## `canoa::file_viewer` (feature `file-viewer`)
 
@@ -1404,6 +1429,7 @@ pub trait KnowledgeHost: Send + Sync {
     fn config(&self) -> KbConfig;                                   // the `[host.kb]` table, typed
     fn state_dir(&self) -> Option<PathBuf>;                         // where indexes are kept; none: the tools are off
     fn models(&self) -> Arc<dyn KnowledgeModels>;                   // embed, rerank, complete
+    fn providers(&self) -> Arc<dyn KnowledgeProviders>;             // the `kb_provider`s the host loaded
     fn connection(&self, connection: &str) -> Option<Arc<Knowledge>>;   // what the connection's profile applied, once it is; the id its layers were opened with
     fn mcp_entry(&self, name: &str, url: &str, token: &str, http: bool, acp_version: u64) -> Value;
 }
@@ -1413,6 +1439,12 @@ pub trait KnowledgeModels: Send + Sync {
     fn embed(&self, network: &Arc<Network>, choice: &str, request: EmbedRequest, timeout: Duration) -> Result<Served<EmbedReply>, String>;
     fn rerank(&self, network: &Arc<Network>, choice: &str, request: RerankRequest, timeout: Duration) -> Result<Served<RerankReply>, String>;
 }
+pub trait KnowledgeProviders: Send + Sync {                          // blocks until the provider answers; the layer decides how long it waits
+    fn list(&self) -> Vec<LoadedProvider>;                           // each once; one whose id an earlier took, or that cannot be described, is not listed
+    fn search(&self, provider: &str, request: KbSearchRequest) -> Result<KbHits, String>;
+    fn read(&self, provider: &str, request: KbReadRequest) -> Result<KbDocument, String>;
+}
+#[non_exhaustive] pub struct LoadedProvider { pub info: KbProviderInfo, pub origin: String }   // the entry or extension of canoa.cfg that loads it
 #[non_exhaustive] pub struct Knowledge { pub sources: Vec<KnowledgeSource>, pub caller: KnowledgeCaller, pub network: Option<Arc<Network>> }
 #[non_exhaustive] pub struct KnowledgeSource { pub identity: String, pub digest: String, pub tree: OverlayTree, pub served: bool, pub options: Document }   // ::new(identity, digest, tree).served(bool).options(doc)
 #[non_exhaustive] pub struct KnowledgeCaller { pub role: Option<String>, pub profile: Option<String>, pub env: Vec<(String, String)> }

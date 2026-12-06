@@ -77,6 +77,8 @@ class LogPanelTab extends PanelTab   // lines() -> the log's lines, oldest first
 class FileViewer extends Provider    // viewer.js: static viewer, title, help, mimeTypes, extensions, priority, shows = 'surface'|'page', opensSections; render(request)
 class SurfaceViewer extends FileViewer   // surface(file: ViewedFile) -> the A2UI messages, an array of objects
 class PageViewer extends FileViewer      // page(file: ViewedFile) -> one self-contained HTML document
+class KbProvider extends Provider      // knowledge.js: static provider, title, help, overlays (empty: global); find(query, limit, overlays) -> [{title, text, reference, score}]; document(reference) -> {title, text} (override it and `reads` is true; else Unsupported)
+hitsOf(found, note?)                   // what `search` answers
 class ViewedFile                         // name, size, data (Uint8Array the host read), mime, truncated, section; text(); never a path
 class TelemetryExporter extends Provider {    // telemetry.js: somewhere the host's traces, metrics and events go; static title, help, signals = ['spans','metrics','logs']; export(batch) (throw Gone to be tried again, BadValue to have the batch dropped); flush() does nothing unless overridden
 }

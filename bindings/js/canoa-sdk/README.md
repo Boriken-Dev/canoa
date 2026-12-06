@@ -36,6 +36,7 @@ nothing else, so a library imports the SDK by a relative path to where it is und
 | `notifier` | `Notifier`, `delivery`, `noticeOf`, `settingsOf` | `canoa-sdk/notifier` |
 | `panel_tab` | `PanelTab`, `TerminalPanelTab`, `LogPanelTab`, `PagePanelTab` | `canoa-sdk/panel` |
 | `file_viewer` | `FileViewer`, `SurfaceViewer`, `PageViewer` | `canoa-sdk/viewer` |
+| `kb_provider` | `KbProvider`, `hitsOf` | `canoa-sdk/knowledge` |
 | `usage_reader` | `UsageReader`, `UsageReading` | `canoa-sdk/usage` |
 
 A slot also reaches files, programs and the network through the host: `host()` is this computer and `env(name)` an environment, each with

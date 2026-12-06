@@ -63,6 +63,10 @@ class FileViewer:         # canoa_sdk.viewer: viewer, title, help, mime_types, e
 class SurfaceViewer(FileViewer)   # surface(file: ViewedFile) -> the A2UI messages, a list of dicts
 class PageViewer(FileViewer)      # page(file: ViewedFile) -> one self-contained HTML document
 class ViewedFile          # name, size, data (bytes the host read), mime, truncated, section; text(); never a path
+class KbProvider:         # canoa_sdk.knowledge: provider, title, help, overlays (empty: global); find(query, limit, overlays) -> [Hit | dict]; document(reference) -> Document | dict (override it and `reads` is true; else UNSUPPORTED)
+class Hit                 # canoa_sdk.knowledge: title, text, reference, score (0 to 1)
+class Document            # canoa_sdk.knowledge: title, text
+hits_of(found, note?)     # what `search` answers
 class TelemetryExporter:  # canoa_sdk.telemetry: somewhere the host's traces, metrics and events go; title, help, signals = ["spans", "metrics", "logs"]; abstract slot export(batch) (raise Gone to be tried again, BadValue to have the batch dropped); flush() does nothing unless overridden; the settings are the `__init__` arguments
 class AccountProvider:    # canoa_sdk.account: the `canoa_account_provider` kind (coqui-acp's account provider; each slot that works is lent the call's reach, so `http` and `host()` leave by the account's route: the host's own in `login` and `signed_in`, and for `watch` only while it starts); title, description, kinds_offered ([AccountKindInfo]), logins ([LoginMethodInfo]), usage_kinds, local; offer(), provides(account) (the `provides` of the kind it names; override when settings pick the standards), login/renew/watch refuse UNSUPPORTED, usage/models answer unsupported/unknown (and release handles); signed_in(query) says whether the program's own login exists (`login_present`, `login_absent`, `login_unknown`): UNSUPPORTED without `local`, unknown with it, until overridden
 class AccountWatch        # canoa_sdk.account: stop()
