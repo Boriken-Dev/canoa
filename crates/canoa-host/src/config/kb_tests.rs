@@ -8,7 +8,7 @@ fn the_configuration_names_a_knowledge_embedder_a_ranker_and_the_servers_they_us
     let both = raw(
         "[sdk.local]\nprovider = \"server\"\naddress = \"http://127.0.0.1:60570\"\nkey_env = \"LOCAL_KEY\"\ncapabilities = [\"embed\", \"chat\"]\n\
          [assist.embed]\nuse = \"local\"\nfallback = [\"openai:work\"]\n\
-         [host.kb]\nchunk_bytes = 512\n\
+         [host.kb]\nchunk_bytes = 512\nprovider_seconds = 7\n\
          [host.kb.embedder]\nuse = \"default\"\nmodel = \"m\"\ndimensions = 256\n\
          [host.kb.ranker]\nuse = \"local\"\nmodel = \"q\"\ncandidates = 6\ntimeout_seconds = 9\npassage_chars = 300\n\
          [host.kb.search]\nuse = \"company\"\n",
@@ -35,6 +35,7 @@ fn the_configuration_names_a_knowledge_embedder_a_ranker_and_the_servers_they_us
         ("local", "q", Some(6), Some(9), Some(300))
     );
     assert_eq!(both.kb.search.as_ref().unwrap().choice, "company");
+    assert_eq!(both.kb.provider_seconds, Some(7));
     let table = &both.assist.sdk["local"];
     assert_eq!(
         (

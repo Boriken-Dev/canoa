@@ -257,6 +257,9 @@ impl Hub {
                 search_note,
                 search_choice,
                 providers,
+                provider_wait: config
+                    .provider_seconds
+                    .map_or(crate::providers::WAIT, Duration::from_secs),
             })
         });
         Arc::new(Self {

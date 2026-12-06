@@ -1463,3 +1463,38 @@ fn no_provider_that_reads_means_no_tool_to_read_with() {
     );
     assert!(!body.contains("kb_provider_read"), "{body}");
 }
+
+#[test]
+fn provider_seconds_sets_how_long_a_provider_is_waited_for() {
+    let scratch = Scratch::new();
+    let late = |scratch: &Scratch, config: &KbConfig| {
+        let slow =
+            finds("slow", &[("Late", "text", "late", 1.0)]).slowly(Duration::from_millis(1500));
+        let (_link, url, token) = with_providers(
+            scratch,
+            config,
+            Arc::new(Models::none()),
+            found_by(vec![slow]),
+            vec![team("sha256:aa")],
+        );
+        said(&call(&url, &token, "kb_search", &json!({"query": "cargo"})))
+    };
+    // The default wait of a test is shorter than the provider takes: it is left out.
+    let left_out = late(&scratch, &KbConfig::default());
+    assert!(left_out["providers"][0]["error"].is_string(), "{left_out}");
+    // A longer wait keeps it.
+    let mut config = KbConfig::default();
+    config.provider_seconds = Some(5);
+    let kept = late(&Scratch::new(), &config);
+    assert_eq!(kept["providers"][0]["found"], 1, "{kept}");
+    // A shorter one than the default's seconds leaves it out and says how long it waited.
+    config.provider_seconds = Some(0);
+    let none = late(&Scratch::new(), &config);
+    assert!(
+        none["providers"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("within 0 seconds"),
+        "{none}"
+    );
+}

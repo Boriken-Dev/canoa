@@ -51,6 +51,8 @@ pub(crate) struct Builder {
     pub(crate) search_choice: Option<String>,
     /// The knowledge providers the host loaded.
     pub(crate) providers: Arc<dyn KnowledgeProviders>,
+    /// How long a search or a read waits for a provider (`[host.kb] provider_seconds`).
+    pub(crate) provider_wait: Duration,
 }
 
 /// An overlay version's index as the tools read it.

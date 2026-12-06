@@ -207,6 +207,8 @@ pub struct KbConfig {
     pub retry_seconds: Option<u64>,
     /// `query_cache`: how many query embeddings are remembered (default 256).
     pub query_cache: Option<usize>,
+    /// `provider_seconds`: how long a search or a read waits for a knowledge provider before leaving it out (default 15).
+    pub provider_seconds: Option<u64>,
     /// `[host.kb.embedder]`: what matches by meaning.
     pub embedder: Option<KbEmbedder>,
     /// `[host.kb.ranker]`: what puts the best passages first.

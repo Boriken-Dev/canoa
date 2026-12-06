@@ -537,6 +537,7 @@ pub(super) struct RawKb {
     pub(super) overlap_bytes: Option<usize>,
     pub(super) retry_seconds: Option<u64>,
     pub(super) query_cache: Option<usize>,
+    pub(super) provider_seconds: Option<u64>,
     pub(super) embedder: Option<RawKbEmbedder>,
     pub(super) ranker: Option<RawKbRanker>,
     pub(super) search: Option<RawKbSearch>,
@@ -656,6 +657,7 @@ impl RawKb {
         config.overlap_bytes = self.overlap_bytes;
         config.retry_seconds = self.retry_seconds;
         config.query_cache = self.query_cache;
+        config.provider_seconds = self.provider_seconds;
         config.embedder = embedder;
         config.ranker = ranker;
         config.search = search;

@@ -248,6 +248,7 @@ pub(crate) const TABLES: &[Table] = &[
             ("overlap_bytes", Int),
             ("retry_seconds", Int),
             ("query_cache", Int),
+            ("provider_seconds", Int),
         ],
     },
     Table {

@@ -3,7 +3,7 @@
 //!
 //! A provider is tied to overlays by name (`KbProviderInfo::overlays`) or global. A connection may search a provider when it is
 //! global or covers an overlay the connection applies; a search that names one `overlay` reaches the global providers and the ones
-//! that cover it. A provider that errors, takes longer than [`WAIT`] or answers what a hit cannot be made of is left out of that
+//! that cover it. A provider that errors, takes longer than `[host.kb] provider_seconds` (default 15) or answers what a hit cannot be made of is left out of that
 //! answer with a note; it never fails the search.
 
 use alloc::sync::Arc;
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hub::Access;
 
-/// How long a search or a read waits for a provider; a test does not wait that long.
+/// How long a search or a read waits for a provider when `[host.kb] provider_seconds` does not say; a test does not wait that long.
 pub(crate) const WAIT: Duration = if cfg!(test) {
     Duration::from_millis(500)
 } else {
@@ -178,7 +178,7 @@ struct Asked {
     outcome: Outcome,
 }
 
-/// Asks each of `providers` for `limit` hits of `query`, all at once, and waits for the answers until [`WAIT`] is over.
+/// Asks each of `providers` for `limit` hits of `query`, all at once, and waits for the answers until `provider_wait` is over.
 fn ask(
     access: &Access,
     providers: Vec<LoadedProvider>,
@@ -203,7 +203,8 @@ fn ask(
         });
     }
     drop(sender);
-    let deadline = Instant::now() + WAIT;
+    let wait = access.builder.provider_wait;
+    let deadline = Instant::now() + wait;
     let mut outcomes: Vec<Option<Outcome>> = providers.iter().map(|_| None).collect();
     while outcomes.iter().any(Option::is_none) {
         let Some(left) = deadline.checked_duration_since(Instant::now()) else {
@@ -221,7 +222,7 @@ fn ask(
             outcome: outcome.unwrap_or_else(|| {
                 Err(format!(
                     "it did not answer within {} seconds",
-                    WAIT.as_secs()
+                    wait.as_secs()
                 ))
             }),
             provider,
@@ -449,7 +450,7 @@ pub(crate) fn read(access: &Access, arguments: ReadArgs) -> Result<Document, Str
         let _ = sender.send(host.read(&id, KbReadRequest::new(asked)));
     });
     let document = receiver
-        .recv_timeout(WAIT)
+        .recv_timeout(access.builder.provider_wait)
         .map_err(|_| format!("the knowledge provider {provider} did not answer in time"))??;
     Ok(Document {
         provider,
