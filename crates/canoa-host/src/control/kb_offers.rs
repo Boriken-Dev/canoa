@@ -227,7 +227,8 @@ fn harnesses(config: &Config) -> Vec<Harness> {
         .collect()
 }
 
-/// `kb/test` `{"role": "embedder" | "ranker", "use"?, "model", "dimensions"?, "timeout_seconds"?}`: the sample through the backend.
+/// `kb/test` `{"role": "embedder" | "ranker", "use"?, "model", "dimensions"?, "timeout_seconds"?}`: the sample through the backend, with no knowledge provider to try.
+#[cfg(test)]
 pub(super) fn test(assist: &std::sync::Arc<Assist>, params: &Value) -> Outcome {
     test_with(
         assist,
