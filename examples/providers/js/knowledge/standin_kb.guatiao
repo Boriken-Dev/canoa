@@ -1,0 +1,7 @@
+type = "js"
+name = "standin_kb"
+version = "1.0.0"
+main = "standin_kb.js"
+kinds = ["kb_provider"]
+# This folder, and the SDK the module imports by a relative path.
+paths = [".", "../../../../bindings/js/canoa-sdk/src"]

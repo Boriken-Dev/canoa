@@ -1,0 +1,4 @@
+type = "python"
+module = "standin_kb"
+kinds = ["kb_provider"]
+paths = ["."]

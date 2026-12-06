@@ -1466,6 +1466,94 @@ Connection: close
         hosted.stop();
     }
 
+    /// A host that loaded the knowledge providers `{prefix}_docs` (global, reads) and `{prefix}_handbook` (tied to the overlay `team`,
+    /// searches only) from `source`: `kb/offers` lists them with what they cover, and `kb/test` searches and reads them through the host.
+    pub fn check_knowledge(source: &Path, settings: &str, prefix: &str) {
+        let _alone = crate::one_host_at_a_time();
+        let agent = example("stdio_agent", false);
+        let hosted = Hosted::start_with_setup(
+            |_| {
+                format!(
+                    "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
+                     [host.extensions.examples]\nsource = {}\nprovider = \"notes_extension_notes\"\n\
+                     [host.extensions.examples.source_settings]\n{settings}\n",
+                    quoted(&agent.to_string_lossy()),
+                    quoted(&source.to_string_lossy()),
+                )
+            },
+            &[],
+        );
+        let link = hosted.local.open("@control").expect("a link");
+        let (offers, _) = ask(&link, 1, "kb/offers", json!({})).expect("the offers");
+        let row = |id: &str| -> Value {
+            offers["providers"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|row| row["id"] == id))
+                .cloned()
+                .unwrap_or_else(|| panic!("{id} is a knowledge provider of {offers}"))
+        };
+        let docs = row(&format!("{prefix}_docs"));
+        assert_eq!(docs["overlays"], json!([]), "{docs}");
+        assert_eq!(docs["reads"], true, "{docs}");
+        assert_eq!(docs["help"], "Three pages that never change.", "{docs}");
+        let handbook = row(&format!("{prefix}_handbook"));
+        assert_eq!(handbook["overlays"], json!(["team"]), "{handbook}");
+        assert_eq!(handbook["reads"], false, "{handbook}");
+        // A search through the host: the pages that say the query's words, best first.
+        let (found, _) = ask(
+            &link,
+            2,
+            "kb/test",
+            json!({"role": "provider", "provider": format!("{prefix}_docs"), "query": "paddle canoe"}),
+        )
+        .expect("searched");
+        assert_eq!(found["ok"], true, "{found}");
+        let references: Vec<&str> = found["hits"]
+            .as_array()
+            .expect("hits")
+            .iter()
+            .filter_map(|hit| hit["reference"].as_str())
+            .collect();
+        assert_eq!(references, ["docs/canoes", "docs/rivers"], "{found}");
+        assert_eq!(found["hits"][0]["score"], 1.0, "{found}");
+        assert_eq!(found["hits"][0]["title"], "Canoes", "{found}");
+        // A read, and a provider that does not read.
+        let (read, _) = ask(
+            &link,
+            3,
+            "kb/test",
+            json!({"role": "provider", "provider": format!("{prefix}_docs"), "reference": "docs/bread"}),
+        )
+        .expect("read");
+        assert_eq!(read["ok"], true, "{read}");
+        assert_eq!(read["title"], "Bread", "{read}");
+        assert!(
+            read["text"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("Bread rises")),
+            "{read}"
+        );
+        let (refused, _) = ask(
+            &link,
+            4,
+            "kb/test",
+            json!({"role": "provider", "provider": format!("{prefix}_handbook"), "reference": "handbook/index"}),
+        )
+        .expect("answered");
+        assert_eq!(refused["ok"], false, "{refused}");
+        // The provider tied to `team` is told the overlay it covers.
+        let (tied, _) = ask(
+            &link,
+            5,
+            "kb/test",
+            json!({"role": "provider", "provider": format!("{prefix}_handbook"), "query": "x"}),
+        )
+        .expect("searched");
+        assert_eq!(tied["hits"][0]["text"], "asked for team", "{tied}");
+        drop(link);
+        hosted.stop();
+    }
+
     /// `config/layers` as `canoa control` answers it over `config`: the host running in this process has read what its libraries
     /// contribute into the process, so the layers include theirs, and a ready daemon's.
     fn layers_of(config: &Path) -> Value {
@@ -1519,9 +1607,9 @@ mod python {
     use std::process::Command;
 
     use super::with_source::{
-        build_source, check, check_account_maker, check_beacon, check_mail, check_peers,
-        check_reach, check_usage, checkout, config, extras, list, python_program, repository,
-        usage_config,
+        build_source, check, check_account_maker, check_beacon, check_knowledge, check_mail,
+        check_peers, check_reach, check_usage, checkout, config, extras, list, python_program,
+        repository, usage_config,
     };
 
     const PROBE: &str = "import sys; print(sys.executable); print(sys.base_prefix)";
@@ -1716,6 +1804,22 @@ mod python {
     }
 
     #[test]
+    fn a_knowledge_provider_written_in_python_is_listed_searched_and_read_through_the_host() {
+        let (source, prefix) = python_source();
+        let examples = repository().join("examples/providers/python");
+        let settings = format!(
+            "dirs = {}\npaths = {}\nimport_dirs = {}\n",
+            list(&[examples.join("knowledge"), examples.join("extension")]),
+            list(&[
+                checkout("guatiao").join("bindings/python/guatiao/src"),
+                repository().join("bindings/python/canoa-sdk/src"),
+            ]),
+            list(&[prefix]),
+        );
+        check_knowledge(&source, &settings, "py");
+    }
+
+    #[test]
     fn a_usage_reader_written_with_the_python_sdk_reads_an_agents_quota_for_the_host() {
         let named = env!("CANOA_TEST_PYTHON");
         let output = Command::new(named)
@@ -1767,8 +1871,8 @@ import_dirs = {}
 #[cfg(canoa_test_js)]
 mod javascript {
     use super::with_source::{
-        build_source, check, check_account_route, check_beacon, check_egress, check_mail,
-        check_peers, check_reach, check_secret, check_usage, config, list, repository,
+        build_source, check, check_account_route, check_beacon, check_egress, check_knowledge,
+        check_mail, check_peers, check_reach, check_secret, check_usage, config, list, repository,
         shell_program, usage_config,
     };
 
@@ -1840,6 +1944,17 @@ mod javascript {
             "standin_js",
             "Stand-in mail (JavaScript)",
         );
+    }
+
+    #[test]
+    fn a_knowledge_provider_written_in_javascript_is_listed_searched_and_read_through_the_host() {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!(
+            "dirs = {}\n",
+            list(&[examples.join("knowledge"), examples.join("extension")]),
+        );
+        check_knowledge(&source, &settings, "js");
     }
 
     #[test]
