@@ -35,6 +35,39 @@ class KnowledgeSearchPanel extends StatefulWidget {
 /// The operations the page edits, in the order it shows them.
 const _operations = ['embed', 'rerank', 'complete'];
 
+/// One hit of a provider tried from the page.
+class _Hit {
+  const _Hit(this.title, this.text, this.reference, this.score);
+
+  final String title;
+  final String text;
+  final String reference;
+  final double score;
+}
+
+/// What a try of a knowledge provider showed: its hits, or why it did not answer.
+class _Tried {
+  const _Tried({this.error, this.hits = const [], this.note, this.ms = 0});
+
+  factory _Tried.failed(String why) => _Tried(error: why);
+
+  factory _Tried.found(Map<String, Object?> answer) => _Tried(
+    hits: [
+      if (answer['hits'] is List)
+        for (final each in answer['hits'] as List)
+          if (each is Map)
+            _Hit('${each['title'] ?? ''}', '${each['text'] ?? ''}', '${each['reference'] ?? ''}', each['score'] is num ? (each['score'] as num).toDouble() : 0),
+    ],
+    note: answer['note'] is String ? answer['note'] as String : null,
+    ms: answer['ms'] is num ? (answer['ms'] as num).toInt() : 0,
+  );
+
+  final String? error;
+  final List<_Hit> hits;
+  final String? note;
+  final int ms;
+}
+
 /// One `[assist_harness.NAME]` the page holds.
 class _HarnessRow {
   _HarnessRow(this.name, Map<String, String> values)
@@ -66,6 +99,10 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
   final _harnesses = <_HarnessRow>[];
   late final TextEditingController _idle;
   late final TextEditingController _max;
+  late final TextEditingController _providerSeconds;
+  final _tryQuery = <String, TextEditingController>{};
+  final _tryResult = <String, _Tried>{};
+  final _trying = <String>{};
   bool busy = false;
   bool saved = false;
   String? message;
@@ -95,6 +132,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
     final pool = config.assistPool;
     _idle = TextEditingController(text: '${pool.idleSeconds ?? ''}')..addListener(_edited);
     _max = TextEditingController(text: '${pool.maxSessions ?? ''}')..addListener(_edited);
+    _providerSeconds = TextEditingController(text: '${config.hostKbProviderSeconds ?? ''}')..addListener(_edited);
     unawaited(_load());
   }
 
@@ -109,7 +147,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
 
   @override
   void dispose() {
-    for (final field in [..._fields.values, ..._use.values, _idle, _max]) {
+    for (final field in [..._fields.values, ..._use.values, ..._tryQuery.values, _idle, _max, _providerSeconds]) {
       field.dispose();
     }
     for (final row in _harnesses) {
@@ -145,8 +183,12 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
       final text = field.text.trim();
       if (text.isNotEmpty && (int.tryParse(text) ?? 0) < 1) return context.t('kb.problem.pool');
     }
+    final wait = _providerSeconds.text.trim();
+    if (wait.isNotEmpty && (int.tryParse(wait) ?? 0) < 1) return context.t('kb.problem.provider_seconds');
     return null;
   }
+
+  bool get _providerChanged => _providerSeconds.text.trim() != '${config.hostKbProviderSeconds ?? ''}';
 
   bool get _kbChanged {
     final held = config.hostKb;
@@ -179,7 +221,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
     return _idle.text.trim() != '${pool.idleSeconds ?? ''}' || _max.text.trim() != '${pool.maxSessions ?? ''}';
   }
 
-  bool get _changed => _kbChanged || _assistChanged;
+  bool get _changed => _kbChanged || _assistChanged || _providerChanged;
 
   CanoaConfig _next() {
     var next = _kbChanged ? config.withHostKb(_values) : config;
@@ -189,6 +231,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
           .withAssistHarnesses({for (final row in _harnesses) row.name: row.values})
           .withAssistPool(idleSeconds: int.tryParse(_idle.text.trim()), maxSessions: int.tryParse(_max.text.trim()));
     }
+    if (_providerChanged) next = next.withHostKbProviderSeconds(int.tryParse(_providerSeconds.text.trim()));
     return next;
   }
 
@@ -535,6 +578,90 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
           Text(provider.title, style: text.bodyMedium),
           Text('$covers$from', style: text.bodySmall),
           if (provider.help != null) Text(provider.help!, style: text.bodySmall),
+          if (widget.host != null) _tryProvider(context, provider),
+        ],
+      ),
+    );
+  }
+
+  /// Searches [provider] for a typed query through the host, as an agent's search would ask it, and shows what it found or why not.
+  Future<void> _tryIt(KbProviderRow provider) async {
+    final host = widget.host;
+    final query = _tryQuery[provider.id]?.text.trim() ?? '';
+    if (host == null || query.isEmpty) return;
+    setState(() {
+      _trying.add(provider.id);
+      _tryResult.remove(provider.id);
+    });
+    _Tried result;
+    try {
+      final answer = await host.test({'role': 'provider', 'provider': provider.id, 'query': query});
+      result = answer['ok'] == true ? _Tried.found(answer) : _Tried.failed('${answer['why'] ?? ''}');
+    } on Object catch (error) {
+      result = _Tried.failed('$error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _trying.remove(provider.id);
+      _tryResult[provider.id] = result;
+    });
+  }
+
+  Widget _tryProvider(BuildContext context, KbProviderRow provider) {
+    final text = Theme.of(context).textTheme;
+    final id = provider.id;
+    final query = _tryQuery.putIfAbsent(id, () => TextEditingController()..addListener(() => mounted ? setState(() {}) : null));
+    final result = _tryResult[id];
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 260,
+                child: TextField(
+                  key: Key('kb-provider-$id-query'),
+                  controller: query,
+                  onSubmitted: (_) => unawaited(_tryIt(provider)),
+                  decoration: InputDecoration(labelText: context.t('kb.provider.query'), border: const OutlineInputBorder(), isDense: true),
+                ),
+              ),
+              OutlinedButton(
+                key: Key('kb-provider-$id-try'),
+                onPressed: query.text.trim().isEmpty || _trying.contains(id) ? null : () => unawaited(_tryIt(provider)),
+                child: Text(_trying.contains(id) ? context.t('kb.testing') : context.t('kb.test')),
+              ),
+            ],
+          ),
+          if (result != null)
+            if (result.error case final error?)
+              Text(context.t('kb.test_failed', {'why': error}), key: Key('kb-provider-$id-error'), style: text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error))
+            else ...[
+              Text(
+                result.hits.isEmpty ? context.t('kb.provider.none', {'ms': result.ms}) : context.t('kb.provider.hits', {'count': result.hits.length, 'ms': result.ms}),
+                key: Key('kb-provider-$id-summary'),
+                style: text.bodySmall,
+              ),
+              if (result.note != null) Text(result.note!, style: text.bodySmall),
+              for (final (at, hit) in result.hits.indexed)
+                Padding(
+                  key: Key('kb-provider-$id-hit-$at'),
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(hit.title, style: text.bodyMedium),
+                      if (hit.text.isNotEmpty) Text(hit.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+                      Text('${hit.reference} · ${hit.score.toStringAsFixed(2)}', style: text.bodySmall),
+                    ],
+                  ),
+                ),
+            ],
         ],
       ),
     );
@@ -692,6 +819,18 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
         ),
         const SizedBox(height: 4),
         Text(context.t('kb.pool.hint'), style: text.bodySmall),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: 260,
+          child: TextField(
+            key: const Key('host-kb-provider_seconds'),
+            controller: _providerSeconds,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: context.t('kb.provider.seconds'), hintText: '15', border: const OutlineInputBorder(), isDense: true),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(context.t('kb.provider.seconds_hint'), style: text.bodySmall),
         const SizedBox(height: 12),
         Row(
           children: [

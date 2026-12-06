@@ -45,7 +45,7 @@ void main() {
       };
     }
 
-        expect(fieldsOf('RawKb').containsAll(['embedder', 'ranker']), isTrue);
+        expect(fieldsOf('RawKb').containsAll(['embedder', 'ranker', 'provider_seconds']), isTrue);
     for (final role in ['RawKbEmbedder', 'RawKbRanker']) {
       expect(
         fieldsOf(role).containsAll(['use', 'model']),

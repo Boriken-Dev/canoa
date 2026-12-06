@@ -64,6 +64,19 @@ void main() {
     offers: ([offer]) async => _offers(model: offer),
     test: (params) async {
       tried.add(params);
+      if (params['role'] == 'provider') {
+        return params['provider'] == 'wiki'
+            ? {
+                'ok': true,
+                'provider': 'wiki',
+                'ms': 42,
+                'hits': [
+                  {'title': 'Deploys', 'text': 'How a release is deployed.', 'reference': 'wiki/deploys', 'score': 0.9},
+                  {'title': 'Cargo tips', 'text': 'Use cargo check.', 'reference': 'wiki/cargo', 'score': 0.4},
+                ],
+              }
+            : {'ok': false, 'why': 'the server is down', 'ms': 3};
+      }
       return params['role'] == 'embedder' ? {'ok': true, 'length': 1536, 'ms': 120} : {'ok': false, 'why': 'the account needs a new sign-in'};
     },
   );
@@ -112,6 +125,48 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('kb-provider-wiki')), matching: find.textContaining('apply: team')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('kb-provider-wiki')), matching: find.text('The wiki of the team')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('kb-provider-tickets')), matching: find.textContaining('every connection')), findsOneWidget);
+  });
+
+  testWidgets('a provider is tried with a query: its hits are shown with their reference and score, and an error in words', (tester) async {
+    await show(tester, const CanoaConfig());
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('kb-provider-wiki-try'))).onPressed, isNull, reason: 'nothing to search for yet');
+    await tester.enterText(find.byKey(const Key('kb-provider-wiki-query')), 'deploy');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('kb-provider-wiki-try')));
+    await tester.pumpAndSettle();
+    expect(tried, [
+      {'role': 'provider', 'provider': 'wiki', 'query': 'deploy'},
+    ]);
+    expect(tester.widget<Text>(find.byKey(const Key('kb-provider-wiki-summary'))).data, allOf(contains('2'), contains('42')));
+    final first = find.byKey(const Key('kb-provider-wiki-hit-0'));
+    expect(find.descendant(of: first, matching: find.text('Deploys')), findsOneWidget);
+    expect(find.descendant(of: first, matching: find.text('How a release is deployed.')), findsOneWidget);
+    expect(find.descendant(of: first, matching: find.text('wiki/deploys · 0.90')), findsOneWidget);
+    expect(find.byKey(const Key('kb-provider-wiki-hit-1')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('kb-provider-tickets-query')), 'bug');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('kb-provider-tickets-try')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('kb-provider-tickets-error'))).data, contains('the server is down'));
+    expect(find.byKey(const Key('kb-provider-tickets-hit-0')), findsNothing);
+  });
+
+  testWidgets('the wait for a provider is a setting, saved to [host.kb] provider_seconds, and 0 is refused', (tester) async {
+    await show(tester, CanoaConfig.parse('[host.kb]\nprovider_seconds = 30\n'));
+    expect(held(tester, 'provider_seconds'), '30');
+    await tester.enterText(find.byKey(const Key('host-kb-provider_seconds')), '0');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('host-kb-save'))).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('host-kb-provider_seconds')), '5');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('host-kb-save')));
+    await tester.pumpAndSettle();
+    expect(CanoaConfig.parse(saved.single.encode()).hostKbProviderSeconds, 5);
+    await tester.enterText(find.byKey(const Key('host-kb-provider_seconds')), '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('host-kb-save')));
+    await tester.pumpAndSettle();
+    expect(CanoaConfig.parse(saved.last.encode()).hostKbProviderSeconds, isNull);
   });
 
   testWidgets('a host that loaded no knowledge provider shows no section for them', (tester) async {
@@ -201,5 +256,9 @@ void main() {
     expect(find.text('Buscar por significado'), findsWidgets);
     expect(find.text('Agregar un backend de agente'), findsOneWidget);
     expect(find.text('Add a harness backend'), findsNothing);
+    expect(find.text('Segundos de espera por un proveedor'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('kb-provider-wiki-query')), 'x');
+    await tester.pumpAndSettle();
+    expect(find.text('Palabras que buscar'), findsWidgets);
   });
 }

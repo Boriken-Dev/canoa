@@ -553,6 +553,22 @@ final class CanoaConfig {
     return withHost(copy.isEmpty ? null : copy)._withTable('sdk', sdk);
   }
 
+  /// `[host.kb] provider_seconds`: how long a knowledge search waits for a provider before leaving it out; null when the file says
+  /// nothing, which is the host's own 15.
+  int? get hostKbProviderSeconds {
+    final kb = host?['kb'];
+    return kb is Map && kb['provider_seconds'] is int ? kb['provider_seconds'] as int : null;
+  }
+
+  /// This configuration with `[host.kb] provider_seconds` set to [seconds], or taken out when it is null. Every other key stays.
+  CanoaConfig withHostKbProviderSeconds(int? seconds) {
+    final copy = _deepCopy(host ?? const {});
+    final kb = copy['kb'] is Map ? Map<String, dynamic>.of((copy['kb'] as Map).cast<String, dynamic>()) : <String, dynamic>{};
+    seconds == null ? kb.remove('provider_seconds') : kb['provider_seconds'] = seconds;
+    kb.isEmpty ? copy.remove('kb') : copy['kb'] = kb;
+    return withHost(copy.isEmpty ? null : copy);
+  }
+
   /// `[assist.OPERATION]`: for each operation (`complete`, `embed`, `rerank`) the backend the host asks first (`use`) and the ones it
   /// asks after it (`fallback`), in order.
   Map<String, ({String? use, List<String> fallback})> get assistOperations {
