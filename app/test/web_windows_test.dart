@@ -412,6 +412,9 @@ void main() {
       );
       final window = s.windows.opened.single;
       await tester.pumpWidget(ItemPopoutApp(launch: _launch(window), link: window.far!));
+      // The terminal's library arrives on the test clock before the window starts asking.
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(milliseconds: 1));
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       await tester.pump(const Duration(seconds: 12));
       expect(find.byKey(const Key('popout-problem')), findsOneWidget);
