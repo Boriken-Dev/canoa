@@ -4550,7 +4550,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "99612d56bdf5d7cb7a2c9a933b54a186482ef7c6",
+  "sourceCommit": "50153d852a94ab010dc26e42961020aa2fd39eaf",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8425,7 +8425,7 @@
       "crates": 831,
       "gitSources": 26,
       "lock": "Cargo.lock",
-      "lockSha256": "7e2659bdfb381cad69061c4f7d57aea49d9fae30bec0c2ba7f6ee81071922d90"
+      "lockSha256": "3701fe33443229099ec58f4d4702c226cd2368849bbaaf73dda47f49f9292bf4"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
