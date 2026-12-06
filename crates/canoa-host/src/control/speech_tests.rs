@@ -442,7 +442,11 @@ fn a_provider_made_from_an_offer_runs_lists_its_offer_and_keeps_it_when_its_sett
         "the offer is not one of the kind's settings: {engine}"
     );
     let cloud = by_name("cloud");
-    assert_eq!(cloud["models"][0]["id"], "gpt-transcribe", "{cloud}");
+    assert_eq!(
+        cloud["models"],
+        json!([]),
+        "a table of no account has no key to list the service's models with: {cloud}"
+    );
     assert!(
         by_name("says")["models"]
             .as_array()

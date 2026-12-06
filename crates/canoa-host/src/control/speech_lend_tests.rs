@@ -234,7 +234,8 @@ const ACCOUNTS: [(&str, &str, &str, &str); 4] = [
 fn each_openai_account_is_an_offer_with_its_name_and_a_login_of_another_provider_is_none() {
     let home = home("offers", &ACCOUNTS, Some("sk-test"), "");
     let files = files(&home);
-    let lend = Lend::from(&home.layers, &home.root, None);
+    let held = super::say_tests::stores_over(&home.root, openai_description());
+    let lend = key_lists(Lend::from(&home.layers, &home.root, Some(&held)));
     let rows = offers(&files, &lend);
 
     let work = by_id(&rows, "openai:work");
@@ -275,7 +276,8 @@ fn enabling_an_account_writes_its_name_and_never_its_key_and_the_key_reaches_the
  {
     let home = home("account", &ACCOUNTS, Some("sk-from-the-store"), "");
     let files = files(&home);
-    let lend = Lend::from(&home.layers, &home.root, None);
+    let held = super::say_tests::stores_over(&home.root, openai_description());
+    let lend = key_lists(Lend::from(&home.layers, &home.root, Some(&held)));
 
     let made = enable(
         &files,
@@ -1484,7 +1486,8 @@ retry_task = true
 fn an_account_offer_has_the_members_the_app_reads_and_no_more() {
     let home = home("members", &ACCOUNTS, Some("sk-test"), "");
     let files = files(&home);
-    let lend = Lend::from(&home.layers, &home.root, None);
+    let held = super::say_tests::stores_over(&home.root, openai_description());
+    let lend = key_lists(Lend::from(&home.layers, &home.root, Some(&held)));
     let rows = offers(&files, &lend);
     let work = by_id(&rows, "openai:work");
     let mut members: Vec<&str> = work
@@ -1527,4 +1530,145 @@ fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
     let (code, why) = enable(&files, &lend, &json!({})).expect_err("an offer is needed");
     assert_eq!(code, super::BAD_PARAMS);
     assert!(why.contains("offer"), "{why}");
+}
+
+/// OpenAI's `GET /v1/models` as it was served to a key that can use two models that transcribe.
+const OPENAI_MODELS: &str =
+    include_str!("../../../../extensions/canoa-openai/tests/fixtures/models.json");
+
+/// OpenAI's API description, trimmed, which a stand-in of GitHub serves.
+fn openai_description() -> Arc<super::say_tests::Description> {
+    Arc::new(super::say_tests::Description {
+        answer: Ok(include_str!(
+            "../../../../extensions/canoa-openai/tests/fixtures/openapi.json"
+        )),
+        asked: Arc::default(),
+    })
+}
+
+#[test]
+fn a_key_that_lists_two_transcription_models_is_offered_those_two_with_their_end_dates() {
+    let home = home("openai-listed", &ACCOUNTS, Some("sk-test"), "");
+    let files = files(&home);
+    let stores = super::say_tests::stores_over(&home.root, openai_description());
+    let lend = Lend::from(&home.layers, &home.root, Some(&stores)).with_listing(Arc::new(
+        |account, service| {
+            assert_eq!((account, service), ("work", "openai"));
+            let listed: Value = serde_json::from_str(OPENAI_MODELS).expect("models");
+            Ok(listed["data"]
+                .as_array()
+                .expect("data")
+                .iter()
+                .filter_map(|model| model["id"].as_str().map(str::to_owned))
+                .collect())
+        },
+    ));
+    let rows = offers(&files, &lend);
+    let work = by_id(&rows, "openai:work");
+    assert!(work["unavailable"].is_null(), "{work}");
+    let models: Vec<(&str, &str)> = work["models"]
+        .as_array()
+        .expect("models")
+        .iter()
+        .map(|model| {
+            (
+                model["id"].as_str().expect("id"),
+                model["label"].as_str().expect("label"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        models,
+        [
+            ("gpt-4o-transcribe", "gpt-4o-transcribe (ends 2027-02-26)"),
+            ("whisper-1", "whisper-1 (ends 2027-02-26)"),
+        ]
+    );
+    assert_eq!(work["default_model"], "gpt-4o-transcribe");
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
+fn an_account_whose_models_cannot_be_listed_is_offered_with_the_reason_and_no_list_of_the_hosts() {
+    let home = home("openai-down", &ACCOUNTS, Some("sk-test"), "");
+    let files = files(&home);
+    let stores = super::say_tests::stores_over(&home.root, openai_description());
+    let lend = Lend::from(&home.layers, &home.root, Some(&stores))
+        .with_listing(Arc::new(|_, _| Err("connection refused".to_owned())));
+    let rows = offers(&files, &lend);
+    let work = by_id(&rows, "openai:work");
+    assert_eq!(work["models"], json!([]), "{work}");
+    assert!(work["default_model"].is_null(), "{work}");
+    let why = work["unavailable"].as_str().expect("a reason");
+    assert!(
+        why.contains("work") && why.contains("connection refused"),
+        "{why}"
+    );
+    let err = enable(&files, &lend, &json!({"offer": "openai:work"})).expect_err("no model");
+    assert_eq!(err.0, REFUSED);
+    assert!(err.1.contains("connection refused"), "{}", err.1);
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
+fn the_models_are_read_from_the_accounts_own_model_api_with_its_key_and_an_unreachable_one_says_so()
+{
+    let (base, received) = standin("200 OK", OPENAI_MODELS, |_| {});
+    let moved = format!("settings = {{ base_url = \"{base}/v1\" }}\n");
+    let accounts = [("work", "codex", "openai-api-key", moved.as_str())];
+    let home = home("openai-loopback", &accounts, Some("sk-loopback"), "");
+    let stores = super::say_tests::stores_over(&home.root, openai_description());
+    let lend = Lend::from(&home.layers, &home.root, Some(&stores));
+    let service = lend
+        .services()
+        .find("openai")
+        .expect("the carried service")
+        .clone();
+    let models = lend.dictation_models(&service, "work").expect("listed");
+    let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
+    assert_eq!(ids, ["gpt-4o-transcribe", "whisper-1"]);
+    assert!(models[1].label.contains("ends 2027-02-26"), "{models:?}");
+    let request = received
+        .recv_timeout(Duration::from_secs(5))
+        .expect("a request");
+    assert!(
+        request.head.starts_with("GET /v1/models"),
+        "{}",
+        request.head
+    );
+    assert!(
+        request.head.contains("Bearer sk-loopback"),
+        "{}",
+        request.head
+    );
+
+    // The same account, its server gone: the reason, not a list.
+    let dead = {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        listener.local_addr().expect("address")
+    };
+    let gone = format!("settings = {{ base_url = \"http://{dead}/v1\" }}\n");
+    let accounts = [("lost", "codex", "openai-api-key", gone.as_str())];
+    let home_gone = self::home("openai-gone", &accounts, Some("sk-lost"), "");
+    let lend = Lend::from(&home_gone.layers, &home_gone.root, Some(&stores));
+    let why = lend
+        .dictation_models(&service, "lost")
+        .expect_err("unreachable");
+    assert!(
+        why.contains("lost") && why.contains("cannot be listed"),
+        "{why}"
+    );
+    let _ = fs::remove_dir_all(&home.root);
+    let _ = fs::remove_dir_all(&home_gone.root);
+}
+
+/// A lend whose accounts' keys list the models of OpenAI's shape: one that is not for speech, and three that transcribe.
+fn key_lists(lend: Lend<'_>) -> Lend<'_> {
+    lend.with_listing(Arc::new(|_, _| {
+        Ok(
+            ["gpt-4o", "gpt-transcribe", "gpt-4o-transcribe", "whisper-1"]
+                .map(str::to_owned)
+                .to_vec(),
+        )
+    }))
 }

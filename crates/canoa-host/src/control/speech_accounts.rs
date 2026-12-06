@@ -13,9 +13,11 @@ use core::borrow::Borrow;
 use std::path::Path;
 use std::sync::Arc;
 
-use canoa::speech::account::{AccountSpeech, AccountSpeechService};
+use canoa::content::ContentHost;
+use canoa::speech::account::{AccountSpeech, AccountSpeechModel, AccountSpeechService};
 use canoa::speech::output::account::{AccountSpeechOutput, AccountSpeechOutputService};
-use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::Status;
+use coqui_acp_api::guatiao::library::{Object, Registry};
 use coqui_acp_api::{AccountKindInfo, EndpointSlot, MODEL_API};
 use serde::Serialize;
 use serde_json::Value;
@@ -75,9 +77,27 @@ where
     services
 }
 
+/// The library offer that described a service, which the service's models are asked of.
+#[derive(Clone)]
+struct Origin {
+    registry: Arc<Registry>,
+    offer: String,
+}
+
+impl core::fmt::Debug for Origin {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Origin")
+            .field("offer", &self.offer)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The services the libraries this host loads describe.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Services {
+    /// The library that described each service, in the order of `services`; none for a service a test names.
+    origins: Vec<Option<Origin>>,
     services: Vec<AccountSpeechService>,
 }
 
@@ -89,7 +109,23 @@ pub(crate) struct SpeechModel {
     pub(crate) capabilities: Vec<String>,
 }
 
+impl SpeechModel {
+    /// The model `id` called `label`, which transcribes.
+    pub(crate) fn transcribing(id: String, label: String) -> Self {
+        Self {
+            id,
+            label,
+            capabilities: vec!["speech_to_text".to_owned()],
+        }
+    }
+}
+
 impl Services {
+    /// The service a recording is posted to at `url`.
+    pub(crate) fn service_at(&self, url: &str) -> Option<&AccountSpeechService> {
+        self.services.iter().find(|service| same(&service.url, url))
+    }
+
     /// The services of the libraries this build carries and, when the host has a canoa.cfg, of the ones its entries and extensions
     /// load.
     pub(crate) fn of(config: Option<&Config>) -> Self {
@@ -98,24 +134,91 @@ impl Services {
 
     /// The services `registries` offer, in the order they are given. A service that cannot be offered, or whose id an earlier one took,
     /// is left out and logged.
-    pub(crate) fn from_registries(registries: &[impl Borrow<Registry>]) -> Self {
-        let services = collect_services::<dyn AccountSpeech, _, _>(
-            registries,
-            |provider| {
-                let info = provider.describe().ok()?;
-                let problem = info.problem();
-                Some((info.services, problem))
-            },
-            |service| &service.id,
-            "recognition",
-        );
-        Self { services }
+    pub(crate) fn from_registries(registries: &[Arc<Registry>]) -> Self {
+        let mut services: Vec<AccountSpeechService> = Vec::new();
+        let mut origins = Vec::new();
+        for registry in registries {
+            for offer in registry.offers::<dyn AccountSpeech>() {
+                let id = offer.id().to_owned();
+                let Some(instance) = offer.default_instance() else {
+                    tracing::warn!(
+                        provider = id.as_str(),
+                        "its speech recognition services cannot be built"
+                    );
+                    continue;
+                };
+                let Ok(info) = instance.describe() else {
+                    tracing::warn!(
+                        provider = id.as_str(),
+                        "its speech recognition services cannot be described"
+                    );
+                    continue;
+                };
+                if let Some(problem) = info.problem() {
+                    tracing::warn!(
+                        provider = id.as_str(),
+                        "its speech recognition services are not offered: {problem}"
+                    );
+                    continue;
+                }
+                for service in info.services {
+                    if services.iter().any(|each| each.id == service.id) {
+                        tracing::warn!(
+                            provider = id.as_str(),
+                            "the speech service {} is already offered",
+                            service.id
+                        );
+                    } else {
+                        services.push(service);
+                        origins.push(Some(Origin {
+                            registry: Arc::clone(registry),
+                            offer: id.clone(),
+                        }));
+                    }
+                }
+            }
+        }
+        Self { services, origins }
     }
 
     /// Exactly these services, as a test that stands in for the libraries has them.
     #[cfg(test)]
     pub(crate) fn from_services(services: Vec<AccountSpeechService>) -> Self {
-        Self { services }
+        Self {
+            origins: services.iter().map(|_| None).collect(),
+            services,
+        }
+    }
+
+    /// The models of the service `id` as its library answers them for the models `listed` and the documents `content` reads: `None`
+    /// when the library has no list of its own to give, and the reason when it cannot say.
+    pub(crate) fn ask_models(
+        &self,
+        id: &str,
+        listed: Vec<String>,
+        content: Object<dyn ContentHost>,
+    ) -> Result<Option<Vec<AccountSpeechModel>>, String> {
+        let origin = self
+            .services
+            .iter()
+            .position(|service| service.id == id)
+            .and_then(|at| self.origins.get(at))
+            .and_then(Option::as_ref);
+        let Some(origin) = origin else {
+            return Ok(None);
+        };
+        let gone = || format!("the provider {} is no longer loaded", origin.offer);
+        let offer = origin
+            .registry
+            .offers::<dyn AccountSpeech>()
+            .find(|offer| offer.id() == origin.offer)
+            .ok_or_else(gone)?;
+        let instance = offer.default_instance().ok_or_else(gone)?;
+        match instance.models(id.to_owned(), listed, content, &crate::reach::host()) {
+            Ok(models) => Ok(Some(models)),
+            Err(error) if error.status == Status::GUATIAO_ERR_UNSUPPORTED => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     /// The service called `id`.
@@ -369,17 +472,25 @@ mod tests {
     fn services() -> Services {
         let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
         crate::bundled::register_included(&mut registry).expect("the carried libraries");
-        Services::from_registries(&[registry])
+        Services::from_registries(&[Arc::new(registry)])
     }
 
     #[test]
     fn the_models_of_a_service_are_listed_for_the_address_it_takes_a_recording_at_and_for_no_other()
     {
-        let all = services();
-        let described = all.services.first().expect("a carried service").clone();
+        let mut described = AccountSpeechService::new(
+            "acme",
+            "Acme",
+            "acme-api",
+            "https://api.acme.test/v1",
+            "https://api.acme.test/v1/audio/transcriptions",
+            "api_key",
+        );
+        described.models = vec![AccountSpeechModel::new("m1", "One")];
+        let all = Services::from_services(vec![described.clone()]);
         let rows = all.models_at(&described.url);
-        assert_eq!(rows.len(), described.models.len());
-        assert_eq!(rows[0].id, described.models[0].id);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "m1");
         assert_eq!(
             all.models_at(&format!("{}/", described.url)),
             rows,
@@ -393,12 +504,19 @@ mod tests {
     }
 
     #[test]
+    fn the_carried_openai_service_holds_no_list_of_models() {
+        let all = services();
+        let openai = all.find("openai").expect("a carried service");
+        assert!(openai.models.is_empty(), "the key's own list says them");
+    }
+
+    #[test]
     fn a_service_a_library_describes_once_is_not_taken_by_a_second_of_the_same_id() {
         let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
         crate::bundled::register_included(&mut registry).expect("the carried libraries");
         let mut again = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
         crate::bundled::register_included(&mut again).expect("the carried libraries");
-        let twice = Services::from_registries(&[registry, again]);
+        let twice = Services::from_registries(&[Arc::new(registry), Arc::new(again)]);
         assert_eq!(twice.services.len(), services().services.len());
     }
 }

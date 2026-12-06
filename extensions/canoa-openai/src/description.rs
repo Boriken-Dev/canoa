@@ -1,5 +1,7 @@
 //! What OpenAI's API description (its OpenAPI document) says of speech: the voices the call takes and the dates its models end.
 //!
+//! Transcription is read the same way: `CreateTranscriptionRequest`'s `model` names the models the call takes and their end dates.
+//!
 //! The document is OpenAI's, read at its `main` branch through the host's fetch, so a new voice or a new end date reaches a host with
 //! no release of this crate. Only two places are read: `CreateSpeechRequest`'s `voice` (every string enumeration it names,
 //! following `$ref`s, the first being `VoiceIdsShared`) and the `x-openai-enum-deprecations` of its `model`.
@@ -17,6 +19,13 @@ pub const REPOSITORY: &str = "github://openai/openai-openapi/";
 /// The most the description is read for; it is about 5 MB.
 pub const MOST: u64 = 32 << 20;
 
+/// The API description as a document.
+// typed-boundary: free-form OpenAI's API description is a 5 MB OpenAPI document, of which two schemas are read
+fn parse(document: &str) -> Result<Value, String> {
+    serde_json::from_str(document)
+        .map_err(|error| format!("the API description is not JSON: {error}"))
+}
+
 /// The speech parts of the description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Speech {
@@ -32,8 +41,7 @@ pub struct Speech {
 ///
 /// Why the text is not an API description that has the speech call's voices.
 pub fn read(document: &str) -> Result<Speech, String> {
-    let root: Value = serde_json::from_str(document)
-        .map_err(|error| format!("the API description is not JSON: {error}"))?;
+    let root = parse(document)?;
     let request = root
         .pointer("/components/schemas/CreateSpeechRequest/properties")
         .ok_or("the API description has no CreateSpeechRequest")?;
@@ -49,6 +57,35 @@ pub fn read(document: &str) -> Result<Speech, String> {
         deprecations(model, &mut shutdowns);
     }
     Ok(Speech { voices, shutdowns })
+}
+
+/// The transcription parts of the description.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transcription {
+    /// The models the call takes by name, in the order the description gives them.
+    pub models: Vec<String>,
+    /// The date (`YYYY-MM-DD`) a model's announced shutdown falls on, by model id.
+    pub shutdowns: BTreeMap<String, String>,
+}
+
+/// The transcription parts of `document`.
+///
+/// # Errors
+///
+/// Why the text is not an API description that has the transcription call's models.
+pub fn read_transcription(document: &str) -> Result<Transcription, String> {
+    let root = parse(document)?;
+    let model = root
+        .pointer("/components/schemas/CreateTranscriptionRequest/properties/model")
+        .ok_or("the API description has no CreateTranscriptionRequest")?;
+    let mut models = Vec::new();
+    collect(&root, model, &mut models, 0);
+    if models.is_empty() {
+        return Err("the API description lists no model for the transcription call".to_owned());
+    }
+    let mut shutdowns = BTreeMap::new();
+    deprecations(model, &mut shutdowns);
+    Ok(Transcription { models, shutdowns })
 }
 
 /// Every string an enumeration under `schema` names, in order, following references.
@@ -140,6 +177,33 @@ pub(crate) mod tests {
                 "cedar", "fable", "onyx", "nova"
             ]
         );
+    }
+
+    #[test]
+    fn the_transcription_models_and_their_end_dates_are_read_from_the_calls_model() {
+        let transcription = read_transcription(RECORDED).expect("read");
+        assert_eq!(
+            transcription.models,
+            [
+                "whisper-1",
+                "gpt-4o-transcribe",
+                "gpt-4o-mini-transcribe",
+                "gpt-transcribe"
+            ]
+        );
+        assert_eq!(transcription.shutdowns.len(), 3);
+        assert!(
+            transcription
+                .shutdowns
+                .values()
+                .all(|date| date == "2027-02-26")
+        );
+        assert!(!transcription.shutdowns.contains_key("gpt-transcribe"));
+        assert!(
+            read_transcription("{}").is_err_and(|why| why.contains("CreateTranscriptionRequest"))
+        );
+        let empty = r#"{"components":{"schemas":{"CreateTranscriptionRequest":{"properties":{"model":{"type":"string"}}}}}}"#;
+        assert!(read_transcription(empty).is_err_and(|why| why.contains("no model")));
     }
 
     #[test]

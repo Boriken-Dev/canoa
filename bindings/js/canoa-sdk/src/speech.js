@@ -16,19 +16,20 @@ import { yieldCalls } from './wait.js';
 /**
  * Subclass it with `services`, or override `info()`: the host offers each of the person's accounts whose kind a service names and lends
  * its key for a recording, so the host itself names no service. A service is `{id, title, standard, address, url, credential, summary,
- * location, models}`: `id` is lower-case letters and digits (an offer made of an account is `ID:ACCOUNT`), `standard` the credential
+ * location, models, endpoints}`: `id` is lower-case letters and digits (an offer made of an account is `ID:ACCOUNT`), `standard` the credential
  * standard an account's kind provides for it, `address` the address that kind's model API starts from, `url` where a recording is
- * posted, `credential` the credential that holds the key, and `models` are `{id, label}` with the recommended one first.
+ * posted, `credential` the credential that holds the key, `models` are `{id, label}` with the recommended one first (when no key's own list says them: override `models` of the kind to
+ * read the key's) and `endpoints` the places those may read documents from.
  */
 export class AccountSpeech extends Provider {
   static kinds = [kinds.AccountSpeech];
 
-  /** @type {{id: string, title: string, standard: string, address: string, url: string, credential: string, summary?: string, location?: string, models?: {id: string, label: string}[]}[]} */
+  /** @type {{id: string, title: string, standard: string, address: string, url: string, credential: string, summary?: string, location?: string, models?: {id: string, label: string}[], endpoints?: string[]}[]} */
   static services = [];
 
   info() {
     const c = /** @type {typeof AccountSpeech} */ (this.constructor);
-    return { services: c.services.map((service) => ({ summary: '', location: '', models: [], ...service })) };
+    return { services: c.services.map((service) => ({ summary: '', location: '', models: [], endpoints: [], ...service })) };
   }
 
   describe() {

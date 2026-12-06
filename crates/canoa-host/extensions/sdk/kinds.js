@@ -498,7 +498,7 @@ const described = kindsOf({
     },
     {
       "name": "account_speech",
-      "floor_hash": 2239884849,
+      "floor_hash": 2630454063,
       "object": false,
       "slots": [
         {
@@ -506,6 +506,38 @@ const described = kindsOf({
           "required": true,
           "fallible": true,
           "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "models",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "service",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "listed",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "content",
+              "type": "object",
+              "kind": "content_host",
+              "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
           "answer": {
             "type": "value"
           }

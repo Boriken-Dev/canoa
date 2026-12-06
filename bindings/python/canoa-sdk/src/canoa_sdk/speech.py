@@ -63,7 +63,8 @@ class AccountSpeechService(Model):
     """A speech-to-text service the accounts of some kind can call: its `id` (lower-case letters and digits; an offer made of an
     account is `ID:ACCOUNT`), its `title`, the credential `standard` an account's kind provides for it, the `address` that kind's
     model API starts from, the `url` a recording is posted to, the `credential` that holds the key, what it is (`summary`), where the
-    audio goes (`location`) and its `models`, the recommended one first."""
+    audio goes (`location`), its `models`, the recommended one first, when no key's own list says them (override `models` of the kind
+    to read the key's), and the `endpoints` its `models` may read documents from."""
 
     id: str
     title: str
@@ -74,6 +75,7 @@ class AccountSpeechService(Model):
     summary: str = ""
     location: str = ""
     models: List[AccountSpeechModel] = field(default_factory=list)
+    endpoints: List[str] = field(default_factory=list)
 
 
 class AccountSpeech(WithForm, provide.Provider, kinds.AccountSpeech):

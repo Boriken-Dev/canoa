@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "account_speech",
-      "floor_hash": 2239884849,
+      "floor_hash": 2630454063,
       "object": false,
       "doc": "Describes the speech-to-text services the accounts of some kinds can call. The same answer on every call, with nothing run and no\nconnection opened.",
       "slots": [
@@ -15,6 +15,39 @@
             "type": "value"
           },
           "doc": "The services."
+        },
+        {
+          "name": "models",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "service",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "listed",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "content",
+              "type": "object",
+              "kind": "content_host",
+              "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The models of the service `service` that an account's key can use now, the recommended one first. `listed` is every model id\nthe account's key lists at the service's model API, which the host read with the account's own route; the provider keeps the\nones that transcribe and may label them (an end date). `content` is the host's: a document read through its registry, client\nand proxy, from the places [`AccountSpeechService::endpoints`] declares and nowhere else; the provider destroys it.\n\nA provider that does not answer says `UNSUPPORTED`, and the host offers the models of the description. An error says why the\nmodels are not known, and the host offers none."
         }
       ]
     }

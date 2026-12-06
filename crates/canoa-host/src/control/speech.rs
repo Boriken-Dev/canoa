@@ -682,7 +682,12 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
                 }
             }
         }
-        entry.models = lend.models_at(&settings);
+        entry.models = lend.models_at(
+            &settings,
+            table
+                .get(speech_offers::ACCOUNT_KEY)
+                .and_then(Value::as_str),
+        );
         let text_of = |key: &str| table.get(key).and_then(Value::as_str).map(str::to_owned);
         entry.offer = text_of(speech_offers::OFFER_KEY);
         entry.account = text_of(speech_offers::ACCOUNT_KEY);

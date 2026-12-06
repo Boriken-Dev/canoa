@@ -74,7 +74,15 @@
             "label"
           ]
         },
-        "description": "The models the service transcribes with, the recommended one first.",
+        "description": "The models the service transcribes with, the recommended one first, when the library knows them without asking anyone. A service whose models depend on the key leaves it empty and answers [`AccountSpeech::models`].",
+        "default": []
+      },
+      "endpoints": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The `https` places the `content` host that [`AccountSpeech::models`] is handed may reach: an origin or a prefix with a path that a URL has to start with, redirects included. None says `models` reads no document.",
         "default": []
       }
     },
@@ -151,7 +159,15 @@
                   "label"
                 ]
               },
-              "description": "The models the service transcribes with, the recommended one first.",
+              "description": "The models the service transcribes with, the recommended one first, when the library knows them without asking anyone. A service whose models depend on the key leaves it empty and answers [`AccountSpeech::models`].",
+              "default": []
+            },
+            "endpoints": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The `https` places the `content` host that [`AccountSpeech::models`] is handed may reach: an origin or a prefix with a path that a URL has to start with, redirects included. None says `models` reads no document.",
               "default": []
             }
           },

@@ -38,7 +38,7 @@ pub fn rule(model: ModelInfo) -> ModelInfo {
             .with_capabilities([capability::EMBED], declared)
             .with_limits(ModelLimits::new().embedding(dimensions, third, Some(8191)));
     }
-    if id.contains("transcribe") || id.starts_with("whisper-") {
+    if transcribes(&id) {
         return model.with_capabilities([capability::SPEECH_TO_TEXT, "audio_input"], declared);
     }
     if id.starts_with("tts-") || id.contains("-tts") {
@@ -71,6 +71,11 @@ pub fn rule(model: ModelInfo) -> ModelInfo {
         return model.with_capabilities(can, declared);
     }
     model
+}
+
+/// Whether the id names a model that turns audio into text.
+pub(crate) fn transcribes(id: &str) -> bool {
+    id.contains("transcribe") || id.starts_with("whisper-")
 }
 
 fn is_o_series(id: &str) -> bool {

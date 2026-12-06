@@ -11,8 +11,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use coqui_acp_api::guatiao::library::ProviderError;
+use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
+
+use crate::content::ContentHost;
+use crate::reach::HostReach;
 
 /// The name of the `account_speech` kind.
 pub const KIND: &str = "account_speech";
@@ -61,9 +64,14 @@ pub struct AccountSpeechService {
     pub url: String,
     /// The credential of the account that holds the key, sent as the bearer.
     pub credential: String,
-    /// The models the service transcribes with, the recommended one first.
+    /// The models the service transcribes with, the recommended one first, when the library knows them without asking anyone. A
+    /// service whose models depend on the key leaves it empty and answers [`AccountSpeech::models`].
     #[map(default)]
     pub models: Vec<AccountSpeechModel>,
+    /// The `https` places the `content` host that [`AccountSpeech::models`] is handed may reach: an origin or a prefix with a path
+    /// that a URL has to start with, redirects included. None says `models` reads no document.
+    #[map(default)]
+    pub endpoints: Vec<String>,
 }
 
 /// What a provider describes: the services the accounts it knows can call.
@@ -98,6 +106,7 @@ impl AccountSpeechService {
             url: url.into(),
             credential: credential.into(),
             models: Vec::new(),
+            endpoints: Vec::new(),
         }
     }
 
@@ -174,6 +183,26 @@ impl AccountSpeechInfo {
 pub trait AccountSpeech: Send + Sync {
     /// The services.
     fn describe(&self) -> Result<AccountSpeechInfo, ProviderError>;
+
+    /// The models of the service `service` that an account's key can use now, the recommended one first. `listed` is every model id
+    /// the account's key lists at the service's model API, which the host read with the account's own route; the provider keeps the
+    /// ones that transcribe and may label them (an end date). `content` is the host's: a document read through its registry, client
+    /// and proxy, from the places [`AccountSpeechService::endpoints`] declares and nowhere else; the provider destroys it.
+    ///
+    /// A provider that does not answer says `UNSUPPORTED`, and the host offers the models of the description. An error says why the
+    /// models are not known, and the host offers none.
+    fn models(
+        &self,
+        service: String,
+        listed: Vec<String>,
+        content: Object<dyn ContentHost>,
+        reach: &dyn HostReach,
+    ) -> Result<Vec<AccountSpeechModel>, ProviderError> {
+        let _ = (service, listed, content, reach);
+        Err(crate::status::unsupported(
+            "this provider lists no models of its own",
+        ))
+    }
 }
 
 #[cfg(test)]

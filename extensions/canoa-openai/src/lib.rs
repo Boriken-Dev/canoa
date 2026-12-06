@@ -1,14 +1,15 @@
 //! OpenAI speech and SDK services for Canoa.
 //!
 //! [`library`] is what a Canoa host loads: an `account_speech` provider that says which accounts those are (a kind that provides the
-//! OpenAI API at OpenAI's own address), where a recording is posted, which credential holds the key and which models transcribe.
-//! The host names none of it. The models and their end dates are OpenAI's, which it changes on its own schedule.
+//! OpenAI API at OpenAI's own address), where a recording is posted and which credential holds the key. The host names none of it.
 //!
-//! The voices of [`OpenAiVoices`] and the models a key can speak with are not written here: the host lists the models from
-//! `GET /v1/models` with the account's key, and the voices and the models' end dates are read from OpenAI's API description.
+//! No model or voice is written here: the host lists the models from `GET /v1/models` with the account's key, and the voices and
+//! the models' end dates are read from OpenAI's API description, which OpenAI changes on its own schedule.
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+use alloc::collections::BTreeMap;
 
 pub mod description;
 mod sdk;
@@ -19,6 +20,8 @@ pub use sdk::{OpenAiSdk, rule};
 
 pub use voices::{OpenAiVoiceSettings, OpenAiVoices, SPEECH, SPEECH_PROVIDER, STYLES};
 
+use canoa::content::ContentHost;
+use canoa::reach::HostReach;
 use canoa::speech::account::{
     AccountSpeech, AccountSpeechInfo, AccountSpeechModel, AccountSpeechService,
 };
@@ -26,7 +29,7 @@ use canoa::speech::output::account::{
     AccountSpeechOutput, AccountSpeechOutputInfo, AccountSpeechOutputService,
 };
 use coqui_acp_api::guatiao::Provider;
-use coqui_acp_api::guatiao::library::ProviderError;
+use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::standard;
 
 /// The name this crate's library is registered under.
@@ -37,17 +40,6 @@ pub const SERVICE: &str = "openai";
 
 /// Where a recording is posted.
 pub const TRANSCRIPTIONS: &str = "https://api.openai.com/v1/audio/transcriptions";
-
-/// The models OpenAI's transcriptions take, the recommended one first. The older three are announced to end on 2027-02-26.
-pub const MODELS: [(&str, &str); 4] = [
-    ("gpt-transcribe", "GPT Transcribe (recommended)"),
-    (
-        "gpt-4o-mini-transcribe",
-        "GPT-4o mini Transcribe (ends 2027-02-26)",
-    ),
-    ("gpt-4o-transcribe", "GPT-4o Transcribe (ends 2027-02-26)"),
-    ("whisper-1", "Whisper (ends 2027-02-26)"),
-];
 
 /// OpenAI's speech-to-text, for the accounts that hold an API key.
 #[derive(Default, Debug, Clone, Copy, Provider)]
@@ -66,11 +58,50 @@ impl AccountSpeech for OpenAiSpeech {
         );
         service.summary = "Speech to text by OpenAI's service.".to_owned();
         service.location = "The audio goes over the internet to api.openai.com, and OpenAI's terms say what it does with it.".to_owned();
-        service.models = MODELS
-            .iter()
-            .map(|(id, label)| AccountSpeechModel::new(*id, *label))
-            .collect();
+        service.endpoints = vec![description::REPOSITORY.to_owned()];
         Ok(AccountSpeechInfo::new(vec![service]))
+    }
+
+    fn models(
+        &self,
+        service: String,
+        listed: Vec<String>,
+        content: Object<dyn ContentHost>,
+        _reach: &dyn HostReach,
+    ) -> Result<Vec<AccountSpeechModel>, ProviderError> {
+        if service != SERVICE {
+            return Err(canoa::status::unsupported(format!(
+                "this library has no service {service}"
+            )));
+        }
+        // The description names the models the call takes and when each ends. A description out of reach costs the end dates and
+        // the models it alone names, not the list: the key's own listing is what says which models it can use.
+        let transcription = content
+            .open_json(description::DESCRIPTION, description::MOST)
+            .map_err(|error| error.to_string())
+            .and_then(|document| description::read_transcription(&document));
+        let (named, shutdowns) = match transcription {
+            Ok(read) => (read.models, read.shutdowns),
+            Err(_) => (Vec::new(), BTreeMap::new()),
+        };
+        let mut models: Vec<AccountSpeechModel> = Vec::new();
+        for id in listed {
+            let takes = named.contains(&id) || sdk::transcribes(&id);
+            if takes && !models.iter().any(|model| model.id == id) {
+                let label = shutdowns
+                    .get(&id)
+                    .map_or_else(|| id.clone(), |date| format!("{id} (ends {date})"));
+                models.push(AccountSpeechModel::new(id, label));
+            }
+        }
+        // The ones OpenAI says are ending go last, so the first is one that stays.
+        models.sort_by_key(|model| shutdowns.contains_key(&model.id));
+        if models.is_empty() {
+            return Err(canoa::status::unavailable(
+                "the account's key lists no model that transcribes",
+            ));
+        }
+        Ok(models)
     }
 }
 
@@ -114,7 +145,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_description_is_one_service_a_host_can_offer_with_the_recommended_model_first() {
+    fn the_description_is_one_service_a_host_can_offer_that_lists_no_model_of_its_own() {
         let info = OpenAiSpeech.describe().expect("described");
         assert_eq!(info.problem(), None);
         let [service] = info.services.as_slice() else {
@@ -125,8 +156,11 @@ mod tests {
         assert_eq!(service.address, ADDRESS);
         assert_eq!(service.url, TRANSCRIPTIONS);
         assert_eq!(service.credential, "api_key");
-        assert_eq!(service.models[0].id, "gpt-transcribe");
-        assert!(service.models.iter().any(|model| model.id == "whisper-1"));
+        assert!(
+            service.models.is_empty(),
+            "the models are the key's to list"
+        );
+        assert_eq!(service.endpoints, [description::REPOSITORY]);
     }
 
     #[test]
@@ -155,5 +189,139 @@ mod tests {
         assert_eq!(output.problem(), None);
         assert_eq!(output.services[0].id, SERVICE);
         assert_eq!(output.services[0].provider, SPEECH_PROVIDER);
+    }
+
+    use std::sync::Mutex;
+
+    use canoa::content::{Listing, NoContent, Resolved, Stat};
+    use coqui_acp_api::guatiao::{Bytes, Status};
+
+    /// The host with OpenAI's description recorded, or with nothing reachable.
+    struct Recorded(Result<&'static str, &'static str>, Mutex<Vec<String>>);
+
+    impl ContentHost for Recorded {
+        fn stat(&self, uri: &str) -> Result<Stat, ProviderError> {
+            NoContent.stat(uri)
+        }
+        fn list(&self, uri: &str, max: u32) -> Result<Listing, ProviderError> {
+            NoContent.list(uri, max)
+        }
+        fn open_text(&self, uri: &str, _max: u64) -> Result<String, ProviderError> {
+            self.1.lock().expect("lock").push(uri.to_owned());
+            match self.0 {
+                Ok(text) => Ok(text.to_owned()),
+                Err(why) => Err(ProviderError::new(Status::GUATIAO_ERR_INTERNAL, why)),
+            }
+        }
+        fn open_json(&self, uri: &str, max: u64) -> Result<String, ProviderError> {
+            self.open_text(uri, max)
+        }
+        fn open_bytes(&self, uri: &str, max: u64) -> Result<Bytes, ProviderError> {
+            NoContent.open_bytes(uri, max)
+        }
+        fn resolve(&self, uri: &str) -> Result<Resolved, ProviderError> {
+            NoContent.resolve(uri)
+        }
+        fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
+            NoContent.child(base, name)
+        }
+    }
+
+    fn listed(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    fn models_of(
+        listed: Vec<String>,
+        description: Result<&'static str, &'static str>,
+    ) -> Result<Vec<(String, String)>, ProviderError> {
+        OpenAiSpeech
+            .models(
+                SERVICE.to_owned(),
+                listed,
+                Recorded(description, Mutex::default()).into_object(),
+                &canoa::reach::NoReach,
+            )
+            .map(|models| {
+                models
+                    .into_iter()
+                    .map(|model| (model.id, model.label))
+                    .collect()
+            })
+    }
+
+    #[test]
+    fn a_key_that_lists_two_transcription_models_is_offered_those_two() {
+        let models = models_of(
+            listed(&[
+                "gpt-5-mini",
+                "gpt-4o-transcribe",
+                "tts-1",
+                "text-embedding-3-small",
+                "gpt-transcribe",
+            ]),
+            Ok(description::tests::RECORDED),
+        )
+        .expect("listed");
+        let ids: Vec<&str> = models.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["gpt-transcribe", "gpt-4o-transcribe"]);
+    }
+
+    #[test]
+    fn a_models_end_date_from_the_description_shows_in_its_label_and_the_ones_that_stay_come_first()
+    {
+        let models = models_of(
+            listed(&["whisper-1", "gpt-4o-mini-transcribe", "gpt-transcribe"]),
+            Ok(description::tests::RECORDED),
+        )
+        .expect("listed");
+        assert_eq!(
+            models,
+            [
+                ("gpt-transcribe".to_owned(), "gpt-transcribe".to_owned()),
+                (
+                    "whisper-1".to_owned(),
+                    "whisper-1 (ends 2027-02-26)".to_owned()
+                ),
+                (
+                    "gpt-4o-mini-transcribe".to_owned(),
+                    "gpt-4o-mini-transcribe (ends 2027-02-26)".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_description_out_of_reach_costs_the_dates_and_not_the_models_the_key_lists() {
+        let models = models_of(
+            listed(&["whisper-1", "gpt-4o", "gpt-new-transcribe"]),
+            Err("the network is down"),
+        )
+        .expect("listed");
+        let ids: Vec<&str> = models.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["whisper-1", "gpt-new-transcribe"]);
+        assert!(models.iter().all(|(id, label)| id == label));
+    }
+
+    #[test]
+    fn a_key_that_lists_no_transcription_model_says_so_and_another_service_is_not_this_ones() {
+        let why = models_of(
+            listed(&["gpt-4o", "tts-1"]),
+            Ok(description::tests::RECORDED),
+        )
+        .expect_err("none");
+        assert!(
+            why.to_string().contains("no model that transcribes"),
+            "{why}"
+        );
+        let other = OpenAiSpeech
+            .models(
+                "acme".to_owned(),
+                listed(&["whisper-1"]),
+                Recorded(Ok("{}"), Mutex::default()).into_object(),
+                &canoa::reach::NoReach,
+            )
+            .expect_err("not ours");
+        assert_eq!(other.status, Status::GUATIAO_ERR_UNSUPPORTED);
     }
 }

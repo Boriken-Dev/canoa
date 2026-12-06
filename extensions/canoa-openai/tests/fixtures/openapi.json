@@ -53,6 +53,43 @@
           }
         ]
       },
+      "CreateTranscriptionRequest": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          },
+          "model": {
+            "description": "ID of the model to use: `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` or `gpt-transcribe`.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "whisper-1",
+                  "gpt-4o-transcribe",
+                  "gpt-4o-mini-transcribe",
+                  "gpt-transcribe"
+                ],
+                "x-openai-enum-deprecations": {
+                  "whisper-1": {
+                    "message": "Announced shutdown date: 2027-02-26. See https://developers.openai.com/api/docs/deprecations for details and recommended replacements."
+                  },
+                  "gpt-4o-transcribe": {
+                    "message": "Announced shutdown date: 2027-02-26. See https://developers.openai.com/api/docs/deprecations for details and recommended replacements."
+                  },
+                  "gpt-4o-mini-transcribe": {
+                    "message": "Announced shutdown date: 2027-02-26. See https://developers.openai.com/api/docs/deprecations for details and recommended replacements."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
       "CreateSpeechRequest": {
         "type": "object",
         "additionalProperties": false,

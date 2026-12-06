@@ -151,6 +151,7 @@ def test_an_account_speech_provider_lists_its_services_with_their_models() -> No
                 "summary": "",
                 "location": "",
                 "models": [{"id": "m", "label": "M"}],
+                "endpoints": [],
             }
         ]
     }

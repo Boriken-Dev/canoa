@@ -16,10 +16,12 @@
     reason = "paths are std's"
 )]
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
-use canoa::speech::account::AccountSpeechService;
+use canoa::speech::account::{AccountSpeechModel, AccountSpeechService};
 use canoa::store::models::{ServiceReport, SpeechRun, SpeechService};
 use serde_json::{Map, Value};
 
@@ -64,6 +66,19 @@ pub(super) const HOST_KEYS: [&str; 8] = [
 /// The most a model's name may be.
 const MAX_MODEL: usize = 100;
 
+/// How long the models an account's key lists for dictation are kept, and how long the reason they could not be listed is.
+const MODELS_KEPT: Duration = Duration::from_secs(300);
+const MODELS_FAILED_KEPT: Duration = Duration::from_secs(30);
+
+/// What each account's key listed for dictation, by home, service and account.
+type Kept = Mutex<HashMap<String, (Instant, Result<Vec<AccountSpeechModel>, String>)>>;
+static KEPT: LazyLock<Kept> = LazyLock::new(Mutex::default);
+
+/// The model ids an account's key lists at a service's model API, as a test names them in place of the network.
+#[cfg(test)]
+pub(super) type Listing =
+    std::sync::Arc<dyn Fn(&str, &str) -> Result<Vec<String>, String> + Send + Sync>;
+
 /// `speech/offers` and `speech/enable`.
 pub(super) fn call(
     caller: &Caller,
@@ -100,6 +115,39 @@ pub(super) fn with_model(table: &Value, model: Option<&str>) -> Result<Value, (i
     Ok(changed)
 }
 
+/// What an account's key lists at its model API.
+enum Listed {
+    /// The models, with what each reports it can do.
+    Models(Vec<coqui_acp_api::ModelInfo>),
+    /// The ids alone, as a test names them.
+    #[cfg(test)]
+    Ids(Vec<String>),
+}
+
+impl Listed {
+    /// Every id listed.
+    fn ids(&self) -> Vec<String> {
+        match self {
+            Self::Models(models) => models.iter().map(|model| model.id.clone()).collect(),
+            #[cfg(test)]
+            Self::Ids(ids) => ids.clone(),
+        }
+    }
+
+    /// The ids of the models that report `capability`.
+    fn offered(&self, capability: &str) -> Vec<String> {
+        match self {
+            Self::Models(models) => canoa::sdk::models_for(models, capability)
+                .offered
+                .into_iter()
+                .map(|model| model.id)
+                .collect(),
+            #[cfg(test)]
+            Self::Ids(ids) => ids.clone(),
+        }
+    }
+}
+
 /// What a provider's table is completed from: the accounts the host keeps, the services the libraries describe for them, and the Store
 /// types whose services it calls.
 pub(super) struct Lend<'a> {
@@ -111,6 +159,9 @@ pub(super) struct Lend<'a> {
     services: OnceLock<Services>,
     /// The text-to-speech services the libraries describe for accounts, read when first needed.
     output_services: OnceLock<OutputServices>,
+    /// What lists an account's models, when a test stands in for the network.
+    #[cfg(test)]
+    listing: Option<Listing>,
 }
 
 impl<'a> Lend<'a> {
@@ -121,6 +172,8 @@ impl<'a> Lend<'a> {
             stores,
             services: OnceLock::new(),
             output_services: OnceLock::new(),
+            #[cfg(test)]
+            listing: None,
         }
     }
 
@@ -132,7 +185,15 @@ impl<'a> Lend<'a> {
             stores,
             services: OnceLock::new(),
             output_services: OnceLock::new(),
+            listing: None,
         }
+    }
+
+    /// The same, with the models an account's key lists named by `listing` in place of the network.
+    #[cfg(test)]
+    pub(super) fn with_listing(mut self, listing: Listing) -> Self {
+        self.listing = Some(listing);
+        self
     }
 
     /// The same, with the services a test names in place of the libraries this build carries.
@@ -156,7 +217,7 @@ impl<'a> Lend<'a> {
 
     /// The services the libraries describe: those this build carries and, when the host has a canoa.cfg, the ones its entries and
     /// extensions load.
-    fn services(&self) -> &Services {
+    pub(super) fn services(&self) -> &Services {
         self.services
             .get_or_init(|| Services::of(self.config().ok().as_ref()))
     }
@@ -257,6 +318,17 @@ impl<'a> Lend<'a> {
         account: &str,
         service: &str,
     ) -> Result<Vec<String>, String> {
+        Ok(self
+            .account_listing(account, service)?
+            .offered(canoa::sdk::capability::TEXT_TO_SPEECH))
+    }
+
+    /// Every model the account `account` lists at its model API, by the `sdk_provider` that serves the service `service`.
+    fn account_listing(&self, account: &str, service: &str) -> Result<Listed, String> {
+        #[cfg(test)]
+        if let Some(listing) = &self.listing {
+            return listing(account, service).map(Listed::Ids);
+        }
         let config = self.config()?;
         let assist = crate::assist::Assist::of(&config, self.accounts);
         let id = format!("{service}:{account}");
@@ -270,25 +342,102 @@ impl<'a> Lend<'a> {
         let listing = backend
             .models(&canoa::network::Network::current())
             .map_err(|failure| failure.why)?;
-        Ok(
-            canoa::sdk::models_for(&listing.models, canoa::sdk::capability::TEXT_TO_SPEECH)
-                .offered
-                .into_iter()
-                .map(|model| model.id)
-                .collect(),
-        )
+        Ok(Listed::Models(listing.models))
     }
 
-    /// The models of the service a recording is posted to at the address in `settings`: none for an address no library describes.
+    /// The documents a library reads, through the host's content registry and from `endpoints` alone.
+    fn content_of(
+        &self,
+        endpoints: &[String],
+    ) -> coqui_acp_api::guatiao::library::Object<dyn canoa::content::ContentHost> {
+        if let Some(stores) = self.stores {
+            return stores.content_host_of(endpoints).0;
+        }
+        let mut sources = crate::store::sources::Sources::default();
+        if let Some(registry) = super::say::carried() {
+            let _ = sources.add(None, registry);
+        }
+        sources.host_of(endpoints)
+    }
+
+    /// The models of `service` the key of the account `account` can transcribe with, as the service's library says them: its own
+    /// list when it holds one, else what the key lists, read through the library (which keeps the ones that transcribe and says when
+    /// each ends). The reason when they are not known, which is never a list of this host's.
+    pub(super) fn dictation_models(
+        &self,
+        service: &AccountSpeechService,
+        account: &str,
+    ) -> Result<Vec<AccountSpeechModel>, String> {
+        if !service.models.is_empty() {
+            return Ok(service.models.clone());
+        }
+        let key = format!(
+            "{}\u{0}{}\u{0}{account}",
+            self.accounts
+                .map(|(_, home)| home.display().to_string())
+                .unwrap_or_default(),
+            service.id
+        );
+        #[cfg(test)]
+        let cached = self.listing.is_none();
+        #[cfg(not(test))]
+        let cached = true;
+        if cached
+            && let Some((at, answer)) = KEPT
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&key)
+            && at.elapsed()
+                < if answer.is_ok() {
+                    MODELS_KEPT
+                } else {
+                    MODELS_FAILED_KEPT
+                }
+        {
+            return answer.clone();
+        }
+        let answer = self
+            .account_listing(account, &service.id)
+            .map_err(|why| format!("the models of the account {account} cannot be listed: {why}"))
+            .and_then(|listed| {
+                let content = self.content_of(&service.endpoints);
+                match self
+                    .services()
+                    .ask_models(&service.id, listed.ids(), content)?
+                {
+                    Some(models) => Ok(models),
+                    None => Ok(service.models.clone()),
+                }
+            });
+        if cached {
+            KEPT.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key, (Instant::now(), answer.clone()));
+        }
+        answer
+    }
+
+    /// The models of the service a recording is posted to at the address in `settings`: none for an address no library describes, and
+    /// for the account `account` the ones its key can use.
     pub(super) fn models_at(
         &self,
         settings: &Map<String, Value>,
+        account: Option<&str>,
     ) -> Vec<super::speech_accounts::SpeechModel> {
-        settings
-            .get("url")
-            .and_then(Value::as_str)
-            .map(|url| self.services().models_at(url))
+        let Some(url) = settings.get("url").and_then(Value::as_str) else {
+            return Vec::new();
+        };
+        let Some(account) = account else {
+            return self.services().models_at(url);
+        };
+        let Some(service) = self.services().service_at(url) else {
+            return Vec::new();
+        };
+        self.dictation_models(service, account)
             .unwrap_or_default()
+            .into_iter()
+            .map(|model| super::speech_accounts::SpeechModel::transcribing(model.id, model.label))
+            .collect()
     }
 
     /// What the kind of the account `name` is called, for the provider made of it: none when the account is gone.
@@ -439,8 +588,15 @@ fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Offer>, (i32, St
     for (name, account) in &config.accounts {
         for (service, verdict) in lend.services().offered(&kinds, account) {
             let id = format!("{}:{name}", service.id);
-            let models: Vec<ModelChoice> = service
-                .models
+            // The models are asked of the account's key only for an account that may be offered at all.
+            let (listed, why) = match &verdict {
+                Ok(()) => match lend.dictation_models(service, name) {
+                    Ok(models) => (models, None),
+                    Err(why) => (Vec::new(), Some(why)),
+                },
+                Err(_) => (service.models.clone(), None),
+            };
+            let models: Vec<ModelChoice> = listed
                 .iter()
                 .map(|model| ModelChoice::transcribing(&model.id, &model.label))
                 .collect();
@@ -461,7 +617,7 @@ fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Offer>, (i32, St
                 models,
                 installed: None,
                 version: None,
-                unavailable: verdict.err(),
+                unavailable: verdict.err().or(why),
                 provider: enabled(files, &id)?,
                 id,
             });
@@ -779,15 +935,20 @@ fn enable_account(
         .take(40)
         .collect();
     let name = name_of(params, &fallback)?;
-    let model = model_of(
-        params,
-        service.models.first().map(|model| model.id.as_str()),
-    )?;
     // The key is read once so a missing one is said now and not at the first dictation, and dropped at once.
     drop(
         lend.key_of(account, Some(&service.id))
             .map_err(|why| (REFUSED, format!("{account}: {why}")))?,
     );
+    let model = match params.model.as_deref().filter(|model| !model.is_empty()) {
+        Some(_) => model_of(params, None)?,
+        None => {
+            let models = lend
+                .dictation_models(service, account)
+                .map_err(|why| (REFUSED, why))?;
+            model_of(params, models.first().map(|model| model.id.as_str()))?
+        }
+    };
     let mut settings = Map::new();
     settings.insert("url".to_owned(), Value::from(service.url.clone()));
     settings.insert("model".to_owned(), Value::from(model.clone()));

@@ -41,6 +41,8 @@ const ALLOWED: &[(&str, &str)] = &[
     // Control channel dispatch table & lazy Stores cell on Control instances
     ("control.rs", "stores: OnceLock::new(),"),
     ("control/dispatch.rs", "pub(super) static ROUTES:"),
+    // The models each account's key listed for dictation, kept for five minutes by home, service and account
+    ("control/speech_offers.rs", "static KEPT:"),
     // The registry of the libraries this build carries, built once and shared by every speech-output call
     ("control/say.rs", "static CARRIED:"),
     // The addresses the loaded libraries say their programs reach, gathered process-wide as libraries load

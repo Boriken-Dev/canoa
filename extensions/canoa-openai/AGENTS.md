@@ -15,12 +15,11 @@ pub const SERVICE: &str = "openai";         // the service's id: an offer made o
 pub const ADDRESS: &str;                    // https://api.openai.com/v1: where an account's kind calls its model API when nothing moves it
 pub const TRANSCRIPTIONS: &str;             // https://api.openai.com/v1/audio/transcriptions: where a recording is posted
 pub const CREDENTIAL: &str = "api_key";     // the credential that holds the key
-pub const MODELS: [(&str, &str); 4];        // id and label, the recommended first
 
 /// What a host links: handed to `Registry::register_local`.
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;
 
-pub struct OpenAiSpeech;   // an `account_speech`, id "openai_speech": one service, `openai`, for the standard `openai-api`
+pub struct OpenAiSpeech;   // an `account_speech`, id "openai_speech": one service, `openai`, for the standard `openai-api`; its `models` slot reads the key's models
 pub struct OpenAiSpeechOutput;   // an `account_speech_output`, id "openai_speech_output": offers OpenAI's voices to `openai-api` accounts at OpenAI's own address
 ```
 
@@ -36,6 +35,8 @@ pub mod description {                   // OpenAI's API description, read for sp
     pub const REPOSITORY: &str;         // https://raw.githubusercontent.com/openai/openai-openapi/: the place the content host is declared to reach (any branch or tag)
     pub struct Speech { pub voices: Vec<String>, pub shutdowns: BTreeMap<String, String> }   // shutdowns: model id to YYYY-MM-DD
     pub fn read(document: &str) -> Result<Speech, String>;
+    pub struct Transcription { pub models: Vec<String>, pub shutdowns: BTreeMap<String, String> }   // CreateTranscriptionRequest's `model`
+    pub fn read_transcription(document: &str) -> Result<Transcription, String>;
 }
 ```
 
@@ -43,7 +44,14 @@ pub mod description {                   // OpenAI's API description, read for sp
 
 `KIND`, `ADDRESS` and `CREDENTIAL` are re-exported from `coqui-acp-openai`.
 
-`OpenAiSpeech::describe` answers one service: the accounts whose kind provides `openai-api` from OpenAI's own address (a key, not a ChatGPT sign-in, and not one whose settings move the address to a gateway) can call it. Models: `gpt-transcribe` (recommended), `gpt-4o-mini-transcribe`, `gpt-4o-transcribe` and `whisper-1`; the last three are announced to end on 2027-02-26, which their labels say. The list is a fact of OpenAI's service, not of Canoa, and changes on its schedule; the host asks no network for it.
+`OpenAiSpeech::describe` answers one service: the accounts whose kind provides `openai-api` from OpenAI's own address (a key, not a ChatGPT sign-in, and not one whose settings move the address to a gateway) can call it. It lists no model, and its `endpoints` is `description::REPOSITORY`.
+
+The models are `OpenAiSpeech::models`, which the host asks for each account it may offer (kept five minutes, thirty seconds when the listing failed):
+
+- **`listed`** is every model id the account's key lists (`GET /v1/models` through the account's `openai_sdk`, by the account's own route). The call keeps the ones the description's `CreateTranscriptionRequest` names for `model` (`description::read_transcription`) and any id that says it transcribes (`gpt-*transcribe*`, `whisper-*`), once each, in the order the key lists them.
+- **End dates** are the description's `x-openai-enum-deprecations` of that `model`, shown in the label (`whisper-1 (ends 2027-02-26)`); the models that carry none come first, so the first is one that stays (the host's default model).
+- **The description out of reach** costs the dates and the models only it names, not the list: the key's own listing is what says which models it can use.
+- **A key that lists no model that transcribes**, or an account whose listing failed, is an error with the reason; the host offers the account as not available and invents no list. No model is named in this crate.
 
 ## The voices
 
@@ -59,10 +67,9 @@ pub mod description {                   // OpenAI's API description, read for sp
 ## Gotchas
 
 - A ChatGPT sign-in and a key that a setting moves to another address are listed by the host as not offered, with the reason: Canoa has not measured sending audio to OpenAI with either.
-- The description holds no network call: `describe` runs with nothing opened.
+- `describe` runs with nothing opened: the network is `models`'s, and the host's.
 
-- What stays written in this crate, as OpenAI gives it in no form a program reads: `MODELS`, the four transcription models and their end dates (`describe` of `account_speech` holds no network call, so nothing lists them live yet); `STYLES`, Canoa's own wording of what `instructions` asks of a model; and `rule`'s table of what a model does by its id (below). A change in OpenAI's transcription catalog is a release of this crate.
-
+- What stays written in this crate, as OpenAI gives it in no form a program reads: `STYLES`, Canoa's own wording of what `instructions` asks of a model; and `rule`'s table of what a model does by its id (below). 
 ## The `sdk_provider`
 
 `OpenAiSdk` (id `openai_sdk`, offer id `openai`, an offer made of an account is `openai:NAME`) serves the accounts whose kind provides `openai-api`, at the address their kind's model API setting says (OpenAI's own, or a gateway that speaks the shape: the offer is not pinned). It describes `chat` and `embed`; the host lends the HTTP and writes the key, and the crate sees neither. It is `canoa::sdk::OpenAiShaped` with a `Dialect` for OpenAI's own address (`max_completion_tokens`; no temperature for `gpt-5*` and the `o` series) and `rule`, the table that says what each model does, since `GET /v1/models` lists an id and an owner and nothing else, and OpenAI's API description names no capability of a model:

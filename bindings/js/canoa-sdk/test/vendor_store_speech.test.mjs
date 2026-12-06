@@ -111,6 +111,7 @@ test('AccountSpeech, SpeechProvider, SpeechOutput, and CommandSpeech helpers beh
         summary: '',
         location: '',
         models: [],
+        endpoints: [],
       },
     ],
   });

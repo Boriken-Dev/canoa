@@ -421,27 +421,57 @@ class AccountProvider(KindProtocol, Protocol, kind="account_provider", floor_has
         ...
 
 
-class AccountSpeech(KindProtocol, Protocol, kind="account_speech", floor_hash=2239884849):
-    """Describes the speech-to-text services the accounts of some kinds can call. The same answer on every call, with nothing run and no
-    connection opened.
+class ContentHost(KindProtocol, Protocol, kind="content_host", floor_hash=22167653, is_object=True):
+    """What the host lends a [`CatalogGeneratorProvider`] to read with: any registered scheme, through the same registry, route and
+    trust rules as the host's own readers, and only the places the generator may read (the entry's `source` and below, and the
+    `endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.
     """
 
     @required
     @fallible
-    def describe(self) -> ValueAnswer:
-        """The services."""
+    def stat(self, uri: str) -> ValueAnswer:
+        """What is at `uri`."""
         ...
 
-
-class AccountSpeechOutput(KindProtocol, Protocol, kind="account_speech_output", floor_hash=173022290):
-    """Describes the text-to-speech services the accounts of some kinds can call. The same answer on every call, with nothing run and
-    no connection opened.
-    """
+    @required
+    @fallible
+    def list(self, uri: str, max_entries: U32) -> ValueAnswer:
+        """The first page of the entries under `uri`, at most `max_entries`."""
+        ...
 
     @required
     @fallible
-    def describe(self) -> ValueAnswer:
-        """The services."""
+    def open_text(self, uri: str, max_bytes: U64) -> str:
+        """The text of the file at `uri`: `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text."""
+        ...
+
+    @required
+    @fallible
+    def open_json(self, uri: str, max_bytes: U64) -> str:
+        """The file at `uri` as JSON text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."""
+        ...
+
+    @required
+    @fallible
+    def open_bytes(self, uri: str, max_bytes: U64) -> ValueAnswer:
+        """The bytes of the file at `uri`."""
+        ...
+
+    @required
+    @fallible
+    def resolve(self, uri: str) -> ValueAnswer:
+        """`uri` with its revision fixed."""
+        ...
+
+    @required
+    @fallible
+    def child(self, base: str, name: str) -> str:
+        """`base` with one path segment appended and its query kept."""
+        ...
+
+    @fallible
+    def post_json(self, uri: str, body: str, max_bytes: U64) -> str:
+        """POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON."""
         ...
 
 
@@ -910,6 +940,42 @@ class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=1862970698
         ...
 
 
+class AccountSpeech(KindProtocol, Protocol, kind="account_speech", floor_hash=2630454063):
+    """Describes the speech-to-text services the accounts of some kinds can call. The same answer on every call, with nothing run and no
+    connection opened.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """The services."""
+        ...
+
+    @fallible
+    def models(self, service: Ref, listed: Ref, content: Taken[ContentHost], reach: Lent[HostReach]) -> ValueAnswer:
+        """The models of the service `service` that an account's key can use now, the recommended one first. `listed` is every model id
+        the account's key lists at the service's model API, which the host read with the account's own route; the provider keeps the
+        ones that transcribe and may label them (an end date). `content` is the host's: a document read through its registry, client
+        and proxy, from the places [`AccountSpeechService::endpoints`] declares and nowhere else; the provider destroys it.
+
+        A provider that does not answer says `UNSUPPORTED`, and the host offers the models of the description. An error says why the
+        models are not known, and the host offers none.
+        """
+        ...
+
+
+class AccountSpeechOutput(KindProtocol, Protocol, kind="account_speech_output", floor_hash=173022290):
+    """Describes the text-to-speech services the accounts of some kinds can call. The same answer on every call, with nothing run and
+    no connection opened.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """The services."""
+        ...
+
+
 class CanoaAccountProvider(KindProtocol, Protocol, kind="canoa_account_provider", floor_hash=959909289):
     """Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.
 
@@ -1009,60 +1075,6 @@ class Approver(KindProtocol, Protocol, kind="approver", floor_hash=1719763204):
         """Ends a wait that is no longer needed (the request was answered elsewhere, or the turn ended); ending one that is gone is no
         error.
         """
-        ...
-
-
-class ContentHost(KindProtocol, Protocol, kind="content_host", floor_hash=22167653, is_object=True):
-    """What the host lends a [`CatalogGeneratorProvider`] to read with: any registered scheme, through the same registry, route and
-    trust rules as the host's own readers, and only the places the generator may read (the entry's `source` and below, and the
-    `endpoints` the generator declares). A generator never opens a connection by itself. It destroys the object when it is done.
-    """
-
-    @required
-    @fallible
-    def stat(self, uri: str) -> ValueAnswer:
-        """What is at `uri`."""
-        ...
-
-    @required
-    @fallible
-    def list(self, uri: str, max_entries: U32) -> ValueAnswer:
-        """The first page of the entries under `uri`, at most `max_entries`."""
-        ...
-
-    @required
-    @fallible
-    def open_text(self, uri: str, max_bytes: U64) -> str:
-        """The text of the file at `uri`: `GUATIAO_ERR_BAD_VALUE` for one over `max_bytes` or not text."""
-        ...
-
-    @required
-    @fallible
-    def open_json(self, uri: str, max_bytes: U64) -> str:
-        """The file at `uri` as JSON text: `GUATIAO_ERR_BAD_VALUE` when it is not JSON."""
-        ...
-
-    @required
-    @fallible
-    def open_bytes(self, uri: str, max_bytes: U64) -> ValueAnswer:
-        """The bytes of the file at `uri`."""
-        ...
-
-    @required
-    @fallible
-    def resolve(self, uri: str) -> ValueAnswer:
-        """`uri` with its revision fixed."""
-        ...
-
-    @required
-    @fallible
-    def child(self, base: str, name: str) -> str:
-        """`base` with one path segment appended and its query kept."""
-        ...
-
-    @fallible
-    def post_json(self, uri: str, body: str, max_bytes: U64) -> str:
-        """POST a JSON query to an allowed HTTPS address and read at most `max_bytes` of JSON."""
         ...
 
 
@@ -2214,4 +2226,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "CanoaAccountProvider", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "KbProvider", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "ContentHost", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "AccountSpeech", "AccountSpeechOutput", "CanoaAccountProvider", "Approver", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "KbProvider", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

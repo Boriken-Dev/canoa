@@ -169,7 +169,7 @@ crates/canoa-host/src/control/skill_search.rs key_read 2
 crates/canoa-host/src/control/skill_search.rs value_sig 5
 crates/canoa-host/src/control/speech.rs key_read 2
 crates/canoa-host/src/control/speech.rs value_sig 14
-crates/canoa-host/src/control/speech_offers.rs value_sig 9
+crates/canoa-host/src/control/speech_offers.rs value_sig 3
 crates/canoa-host/src/control/speech_rows.rs value_sig 2
 crates/canoa-host/src/control/state.rs json_macro 7
 crates/canoa-host/src/control/state.rs key_read 2
@@ -620,7 +620,6 @@ extensions/canoa-office/src/host.rs json_macro 1
 extensions/canoa-office/src/host.rs json_parse 1
 extensions/canoa-office/src/host.rs key_read 2
 extensions/canoa-office/src/host.rs value_sig 2
-extensions/canoa-openai/src/description.rs json_parse 1
 extensions/canoa-openai/src/description.rs key_read 1
 extensions/canoa-openai/src/description.rs value_sig 3
 extensions/canoa-opencode/src/source.rs value_sig 2

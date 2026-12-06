@@ -667,12 +667,34 @@ export declare const SpawnedProcess: k.DescribedKind<SpawnedProcess, SpawnedProc
 export interface AccountSpeech {
   /** The services. */
   describe(): unknown;
+  /**
+   * The models of the service `service` that an account's key can use now, the recommended one first. `listed` is every model id
+   * the account's key lists at the service's model API, which the host read with the account's own route; the provider keeps the
+   * ones that transcribe and may label them (an end date). `content` is the host's: a document read through its registry, client
+   * and proxy, from the places [`AccountSpeechService::endpoints`] declares and nowhere else; the provider destroys it.
+   *
+   * A provider that does not answer says `UNSUPPORTED`, and the host offers the models of the description. An error says why the
+   * models are not known, and the host offers none.
+   */
+  models?(service: g.Ref, listed: g.Ref, content: k.ObjectHandle<typeof ContentHost>, reach: HostReachRemote): unknown;
 }
 
 /** A caller's handle on a `account_speech` table: a method per slot. */
 export interface AccountSpeechRemote extends k.RemoteBase<typeof AccountSpeech> {
   /** The services. */
   describe(): g.Value;
+  /**
+   * The models of the service `service` that an account's key can use now, the recommended one first. `listed` is every model id
+   * the account's key lists at the service's model API, which the host read with the account's own route; the provider keeps the
+   * ones that transcribe and may label them (an end date). `content` is the host's: a document read through its registry, client
+   * and proxy, from the places [`AccountSpeechService::endpoints`] declares and nowhere else; the provider destroys it.
+   *
+   * A provider that does not answer says `UNSUPPORTED`, and the host offers the models of the description. An error says why the
+   * models are not known, and the host offers none.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  models(service: unknown, listed: unknown, content: ContentHost | k.ObjectHandle<typeof ContentHost>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
 }
 
 /**

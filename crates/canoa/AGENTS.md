@@ -1309,21 +1309,24 @@ ended and the read says so; a non-zero exit is an error carrying the end of its 
 
 ## `account_speech` (`canoa::speech::account`, feature `speech`)
 
-The speech-to-text services the accounts of some kinds can call, described by a library, so a host holds no service's address, models or credential: it offers each of the person's accounts whose kind a service names, lends the key when a recording opens (a description whose `url` is not the `address` or under it is refused, so a key goes only to its own address) and never writes it down. A Guatiao kind, not ACP, of one slot with the same answer on every call and nothing run. The files an outside library is built against: `include/canoa.account_speech.kinds.json` and `include/canoa.account_speech.schemas.json`, checked current by `tests/account_speech.rs` (regenerate with `CANOA_SPEECH_WRITE_KINDS=1`).
+The speech-to-text services the accounts of some kinds can call, described by a library, so a host holds no service's address, models or credential: it offers each of the person's accounts whose kind a service names, lends the key when a recording opens (a description whose `url` is not the `address` or under it is refused, so a key goes only to its own address) and never writes it down. A Guatiao kind, not ACP: `describe` has the same answer on every call and runs nothing; `models` is the one slot that works. The files an outside library is built against: `include/canoa.account_speech.kinds.json` and `include/canoa.account_speech.schemas.json`, checked current by `tests/account_speech.rs` (regenerate with `CANOA_SPEECH_WRITE_KINDS=1`).
 
 ```rust
 #[guatiao::kind(name = "account_speech")]
 pub trait AccountSpeech: Send + Sync {
     fn describe(&self) -> Result<AccountSpeechInfo, ProviderError>;
+    // optional, `UNSUPPORTED` by default: the models an account's key can use, from every id it lists
+    fn models(&self, service: String, listed: Vec<String>, content: Object<dyn ContentHost>, reach: &dyn HostReach) -> Result<Vec<AccountSpeechModel>, ProviderError>;
 }
 pub const KIND: &str = "account_speech";
 pub struct AccountSpeechInfo { pub services: Vec<AccountSpeechService> }   // new(services); problem(): a service that cannot be offered, or an id used twice
-pub struct AccountSpeechService { pub id, pub title, pub summary, pub location, pub standard, pub address, pub url, pub credential: String, pub models: Vec<AccountSpeechModel> }
+pub struct AccountSpeechService { pub id, pub title, pub summary, pub location, pub standard, pub address, pub url, pub credential: String, pub models: Vec<AccountSpeechModel>, pub endpoints: Vec<String> }
     // new(id, title, standard, address, url, credential); problem()
 pub struct AccountSpeechModel { pub id: String, pub label: String }   // new(id, label)
 ```
 
-- A service's `id` is 1 to 32 lower-case letters and digits; the offer made of an account is `ID:ACCOUNT`. `standard` is the credential standard an account's kind provides (such as `openai-api`) and `address` the address that kind's model API is called at when nothing moves it: an account is offered when its provider has a kind that provides the standard from that address, and is listed as not offered, with the reason, when its own kind is not one or its settings move the address elsewhere. `url` is where a recording is posted (an http or https address, the key sent as `Authorization: Bearer`), `credential` the field of the account's stored credentials that holds the key, `summary` and `location` the words of the offer (what it is, and where the audio goes) and `models` the ones that transcribe, the recommended first.
+- A service's `id` is 1 to 32 lower-case letters and digits; the offer made of an account is `ID:ACCOUNT`. `standard` is the credential standard an account's kind provides (such as `openai-api`) and `address` the address that kind's model API is called at when nothing moves it: an account is offered when its provider has a kind that provides the standard from that address, and is listed as not offered, with the reason, when its own kind is not one or its settings move the address elsewhere. `url` is where a recording is posted (an http or https address, the key sent as `Authorization: Bearer`), `credential` the field of the account's stored credentials that holds the key, `summary` and `location` the words of the offer (what it is, and where the audio goes) and `models` the ones that transcribe, the recommended first, when the library knows them without asking anyone.
+- A service that leaves `models` empty has them asked: the host reads what the account's key lists (`GET` of its model API, by the account's own route, through the `sdk_provider` that serves the service's id), hands every id as `listed` and a `content` host that reaches `endpoints` and nothing else, and offers what `models` answers (its labels, the recommended first), kept five minutes. `UNSUPPORTED` leaves the description's list; any other error is the reason the account is offered as not available, never a list of the host's.
 - Every model is `#[non_exhaustive]` with `new` and public fields.
 
 ## `history_store` (`canoa::history_store`, feature `history-store`)
