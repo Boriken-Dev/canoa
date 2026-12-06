@@ -179,11 +179,7 @@ const RENEW: Duration = Duration::from_secs(ASK_WAIT.as_secs().saturating_sub(30
 
 /// Whether a form has a field the person types a secret into.
 fn has_secret(schema: &Value) -> bool {
-    schema["properties"].as_object().is_some_and(|fields| {
-        fields
-            .values()
-            .any(|field| field["writeOnly"] == true || field["x-sensitive"] == true)
-    })
+    !crate::forms::secrets_of(schema).is_empty()
 }
 
 /// Puts the question's key and form in `job`'s row: a new key bound to the form, the old one gone.

@@ -21,6 +21,11 @@ use serde_json::{Map, Value};
 use crate::config::{ImportSearch, Origin, Settings};
 use crate::scripts::Bundle;
 
+/// What a provider that describes no settings takes: none.
+#[derive(coqui_acp_api::guatiao::Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct NoSettings {}
+
 /// The keys of a table that name where its provider comes from: the host's, never settings of the provider.
 pub(crate) const ORIGIN_KEYS: [&str; 4] = ["library", "source", "source_settings", "import_search"];
 
@@ -218,10 +223,9 @@ pub(crate) fn described<K: ?Sized + Kind>(registry: &Registry) -> Vec<Described>
                 description: meta("description")
                     .and_then(|text| text.as_str().map(str::to_owned))
                     .unwrap_or_default(),
-                schema: offer
-                    .config_schema()
-                    .and_then(json)
-                    .unwrap_or_else(|| serde_json::json!({"type": "object", "properties": {}})),
+                schema: offer.config_schema().and_then(json).unwrap_or_else(|| {
+                    crate::forms::schema_of::<NoSettings>().unwrap_or(Value::Null)
+                }),
                 form: meta("form").unwrap_or(Value::Null),
             })
         })

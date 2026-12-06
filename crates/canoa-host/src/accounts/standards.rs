@@ -18,11 +18,12 @@
 //!
 //! The host names no kind and no standard.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use coqui_acp_api::AccountKindInfo;
 use coqui_acp_api::PROVIDES_BY_VALUE;
-use coqui_acp_api::guatiao::Value;
+use coqui_acp_api::guatiao::schema::SchemaRef;
+use coqui_acp_api::guatiao::{FromValue, Value};
 use coqui_acp_api::standard::is_standard;
 
 use crate::config::Settings;
@@ -41,18 +42,12 @@ fn annotated(info: &AccountKindInfo, note: &str) -> Option<String> {
 }
 
 /// The property of `info`'s settings whose value picks the standards, and what each value picks.
-fn by_value(
-    info: &AccountKindInfo,
-) -> Option<(String, serde_json::Map<String, serde_json::Value>)> {
-    let schema = guatiao_serde::adapt::from_value::<serde_json::Value>(&info.settings).ok()?;
-    schema
-        .get("properties")?
-        .as_object()?
-        .iter()
-        .find_map(|(name, field)| {
-            let picked = field.get(PROVIDES_BY_VALUE)?.as_object()?;
-            Some((name.clone(), picked.clone()))
-        })
+fn by_value(info: &AccountKindInfo) -> Option<(String, BTreeMap<String, Vec<String>>)> {
+    SchemaRef::new(&info.settings)?.fields().find_map(|field| {
+        let picked =
+            BTreeMap::<String, Vec<String>>::from_value(field.extra(PROVIDES_BY_VALUE)?).ok()?;
+        Some((field.key().to_owned(), picked))
+    })
 }
 
 /// Whether the standards an account provides are picked by the value of one of its settings.
@@ -65,14 +60,14 @@ pub(crate) fn picks_by_value(info: &AccountKindInfo) -> bool {
 fn provided_by_value(info: &AccountKindInfo, settings: Option<&Settings>) -> Vec<String> {
     let listed = by_value(info).and_then(|(key, picked)| {
         let held = settings?.as_map().get(&key)?.as_str()?.to_owned();
-        picked.get(&held)?.as_array().cloned()
+        picked.get(&held).cloned()
     });
     let Some(listed) = listed else {
         return info.provides.clone();
     };
     listed
         .iter()
-        .filter_map(serde_json::Value::as_str)
+        .map(String::as_str)
         .filter(|id| is_standard(id))
         .fold(Vec::new(), |mut found, id| {
             if !found.iter().any(|each| each == id) {

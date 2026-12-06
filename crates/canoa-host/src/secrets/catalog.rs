@@ -250,13 +250,9 @@ impl Catalog {
             .iter()
             .find(|offered| offered.id == id)
             .and_then(|offered| offered.schema.as_ref())
-            .and_then(|schema| schema.get("properties"))
-            .and_then(Value::as_object)
-            .map(|fields| {
-                fields
-                    .iter()
-                    .filter(|(_, field)| field.get("x-from-secret") == Some(&Value::Bool(true)))
-                    .map(|(key, _)| key.clone())
+            .map(|schema| {
+                crate::forms::marked(schema, "x-from-secret")
+                    .into_iter()
                     .collect()
             })
             .unwrap_or_default()

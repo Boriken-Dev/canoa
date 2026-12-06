@@ -544,19 +544,12 @@ impl Vault {
                     entry.provider
                 ));
             };
-            let members = provider
+            let secrets = provider
                 .schema
                 .as_ref()
-                .and_then(|schema| schema.get("properties"))
-                .and_then(Value::as_object);
-            let is_secret = |member: &str| {
-                members
-                    .and_then(|members| members.get(member))
-                    .is_some_and(|field| {
-                        field.get("writeOnly") == Some(&Value::Bool(true))
-                            || field.get("x-sensitive") == Some(&Value::Bool(true))
-                    })
-            };
+                .map(crate::forms::secrets_of)
+                .unwrap_or_default();
+            let is_secret = |member: &str| secrets.contains(member);
             for setting in entry.config.keys() {
                 if is_secret(setting) {
                     return Err(format!(
