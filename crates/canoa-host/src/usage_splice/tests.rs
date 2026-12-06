@@ -501,6 +501,35 @@ fn a_usage_request_before_the_initialize_answer_goes_to_the_agent() {
 }
 
 #[test]
+fn a_usage_request_the_client_makes_the_moment_it_has_the_initialize_answer_is_answered_by_the_host()
+ {
+    let splice = splice(None);
+    let capabilities = json!({"_meta": {USAGE_CAPABILITY: {"notify": false}}});
+    assert!(
+        read_client(
+            &splice,
+            &json!({"id": 0, "method": "initialize",
+        "params": {"protocolVersion": 1, "clientCapabilities": capabilities}})
+        )
+        .is_none()
+    );
+    let answer = bytes(&json!({"id": 0, "result": plain_answer()}));
+    let asked = RefCell::new(None);
+    splice
+        .relay(&answer, |_| {
+            // The client reads the answer on another thread and asks at once: nothing of the relay has run since.
+            *asked.borrow_mut() = Some(read_client(
+                &splice,
+                &json!({"id": 1, "method": USAGE_METHOD, "params": {}}),
+            ));
+            Ok(())
+        })
+        .expect("sent");
+    let asked = asked.into_inner().expect("the client asked");
+    assert!(asked.is_some(), "the request went on to the agent");
+}
+
+#[test]
 fn an_initialize_that_failed_leaves_the_host_out_of_it() {
     for answer in [
         json!({"id": 0, "error": {"code": -32603, "message": "no"}}),

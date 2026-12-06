@@ -870,7 +870,18 @@ impl Splice {
 
     /// Records what a turn's end says of the entry's limit. It runs before the answer reaches the client, which may ask for
     /// the report at once and must find the limit in it.
+    ///
+    /// The answer to `initialize` is learned here too: the client may ask for usage the moment it has the answer, and the
+    /// host must already stand for the agent then.
     fn learn(&self, event: &Event) {
+        if let Event::Initialized { advertised, .. } = event {
+            match advertised {
+                Some(true) => lock(&self.conn).stand = Stand::Agent,
+                Some(false) => lock(&self.conn).stand = Stand::Host,
+                None => {}
+            }
+            return;
+        }
         let Event::Ended { id, outcome } = event else {
             return;
         };
