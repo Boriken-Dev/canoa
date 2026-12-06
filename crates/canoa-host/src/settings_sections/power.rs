@@ -18,6 +18,9 @@ pub(crate) struct PowerValues {
     pub(crate) keep_awake: bool,
 }
 
+/// The words Settings' search finds the group by.
+pub(crate) const KEYWORDS: &str = "sleep idle awake suspend caffeinate inhibit";
+
 /// A group inside the General section, kept in canoa.cfg.
 #[derive(Default, Debug, Provider)]
 #[provider(SettingsSection, id = "power_section", crate = ::coqui_acp_api::guatiao)]
@@ -27,7 +30,8 @@ impl SettingsSection for PowerSection {
     fn describe(&self) -> Result<SectionInfo, ProviderError> {
         let mut info = SectionInfo::new("power", "Power");
         info.under = Some("general".to_owned());
-        info.keywords = Some("sleep idle awake suspend caffeinate inhibit".to_owned());
+        info.keywords = Some(KEYWORDS.to_owned());
+        info.texts = Some(crate::words::power());
         info.taking::<PowerValues>()
     }
 
@@ -60,4 +64,29 @@ pub(super) fn registry() -> Result<Registry, String> {
         return Err("canoa-host-settings was not accepted".to_owned());
     }
     Ok(registry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spanish_says_every_text_of_the_group() {
+        let info = PowerSection.describe().expect("described");
+        let table = canoa::texts::table(info.texts.as_ref().expect("a table"), "es")
+            .expect("a Spanish table");
+        let json =
+            |part: &Option<_>| crate::forms::json_of(part.as_ref().expect("a part")).expect("JSON");
+        let mut needed = canoa::texts::shown(&serde_json::json!({
+            "schema": json(&info.schema), "form": json(&info.form),
+        }));
+        needed.insert(info.title.clone());
+        needed.insert(info.keywords.clone().expect("search words"));
+        needed.extend(info.help.clone());
+        let missing: Vec<&String> = needed
+            .iter()
+            .filter(|text| !table.contains_key(*text))
+            .collect();
+        assert!(missing.is_empty(), "no Spanish word for {missing:?}");
+    }
 }

@@ -1435,6 +1435,8 @@ mod telemetry_tests;
 pub(crate) mod tunnel;
 #[cfg(test)]
 mod tunnel_tests;
+#[cfg(test)]
+mod words_tests;
 
 #[cfg(test)]
 mod concurrent_tests;

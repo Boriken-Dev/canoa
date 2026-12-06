@@ -566,5 +566,30 @@ pub(crate) fn names(config: &Config) -> Vec<String> {
         .collect()
 }
 
+/// What a person reads in the descriptions of the routes the host offers, for the test that holds each has a Spanish word.
+#[cfg(test)]
+pub(crate) fn shown_texts() -> std::collections::BTreeSet<String> {
+    use canoa::network_route::NetworkRoute as _;
+    use canoa::texts::of_settings;
+    let mut shown = std::collections::BTreeSet::new();
+    for info in [
+        SystemRoute::from(system::SystemSettings::default()).describe(),
+        DirectRoute::from(direct::DirectSettings::default()).describe(),
+        ManualRoute::from(manual::ManualSettings::default()).describe(),
+        PacRoute::from(pac::PacSettings::default()).describe(),
+        CommandRoute::from(command::CommandSettings::default()).describe(),
+    ] {
+        let info = info.expect("described");
+        shown.insert(info.title);
+        shown.extend(info.description);
+    }
+    shown.extend(of_settings::<system::SystemSettings>());
+    shown.extend(of_settings::<direct::DirectSettings>());
+    shown.extend(of_settings::<manual::ManualSettings>());
+    shown.extend(of_settings::<pac::PacSettings>());
+    shown.extend(of_settings::<command::CommandSettings>());
+    shown
+}
+
 #[cfg(test)]
 mod tests;

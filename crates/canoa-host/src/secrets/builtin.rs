@@ -495,6 +495,24 @@ coqui_acp_api::guatiao::local_providers!(
     providers = [FormProvider, SystemSecrets, FileSecrets]
 );
 
+/// What a person reads in the descriptions of the secret providers the host carries, for the test that holds each has a Spanish
+/// word. The operating system's store is described by its settings alone: building it would open the person's own store.
+#[cfg(test)]
+pub(crate) fn shown_texts() -> BTreeSet<String> {
+    let mut shown = BTreeSet::new();
+    for info in [
+        FormProvider.describe(),
+        FileSecrets::from(FileSettings::default()).describe(),
+    ] {
+        let info = info.expect("described");
+        shown.insert(info.title);
+        shown.extend(info.description);
+    }
+    shown.extend(canoa::texts::of_settings::<SystemSettings>());
+    shown.extend(canoa::texts::of_settings::<FileSettings>());
+    shown
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

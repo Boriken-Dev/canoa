@@ -339,6 +339,37 @@ pub(crate) fn register_included(registry: &mut Registry) -> Result<(), String> {
     Ok(())
 }
 
+/// The Spanish and other words each crate ships for the descriptions its providers offer, one table per crate. The crates that carry
+/// none (the agents, whose forms come from another repository) are not listed.
+pub(crate) fn tables() -> Vec<canoa::texts::Texts> {
+    let spanish = |pairs: &[(&str, &str)]| canoa::texts::in_language("es", pairs);
+    vec![
+        canoa::words::texts(),
+        canoa_ntfy::texts(),
+        canoa_mail::words(),
+        spanish(canoa_antigravity::SPANISH),
+        spanish(canoa_bitwarden::SPANISH),
+        spanish(canoa_candle::SPANISH),
+        spanish(canoa_claude::SPANISH),
+        spanish(canoa_codex::SPANISH),
+        spanish(canoa_forge::SPANISH),
+        spanish(canoa_foundry::SPANISH),
+        spanish(canoa_git_bash::SPANISH),
+        spanish(canoa_grok::SPANISH),
+        spanish(canoa_huggingface::SPANISH),
+        spanish(canoa_node::SPANISH),
+        spanish(canoa_openai::SPANISH),
+        spanish(canoa_opencode::SPANISH),
+        spanish(canoa_pi::SPANISH),
+        spanish(canoa_piper::SPANISH),
+        spanish(canoa_powershell::SPANISH),
+        spanish(canoa_python::SPANISH),
+        spanish(canoa_sqlite::SPANISH),
+        spanish(canoa_whisper::SPANISH),
+        spanish(canoa_whispercpp::SPANISH),
+    ]
+}
+
 /// Runs the helper command of the included library `name` with `args`, for a host that started this process.
 ///
 /// # Errors

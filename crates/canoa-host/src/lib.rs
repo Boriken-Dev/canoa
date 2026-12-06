@@ -98,6 +98,7 @@ mod usage_splice;
 mod utc;
 mod vendors;
 pub mod web;
+mod words;
 mod worktree;
 
 pub use accounts::ACCOUNT_META;

@@ -18,6 +18,7 @@ use crate::config::Config;
 
 mod built_in;
 mod power;
+pub(crate) use power::KEYWORDS as POWER_KEYWORDS;
 #[cfg(test)]
 pub(crate) mod standin;
 

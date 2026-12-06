@@ -1173,7 +1173,11 @@ impl Control {
             Err(_) => return Some(error_line(&Value::Null, NOT_JSON, "that is not JSON")),
         };
         let id = request.get("id")?.clone();
-        let params = request.get("params").cloned().unwrap_or(Value::Null);
+        let mut params = request.get("params").cloned().unwrap_or(Value::Null);
+        let language = request
+            .get("method")
+            .and_then(Value::as_str)
+            .and_then(|method| crate::words::take_language(method, &mut params));
         let outcome = match request.get("method").and_then(Value::as_str) {
             Some(method) => match ROUTES.iter().find(|route| route.method == method) {
                 Some(route) => match route.access.check(caller) {
@@ -1216,7 +1220,10 @@ impl Control {
             self.update_failed();
         }
         Some(match outcome {
-            Ok(result) => {
+            Ok(mut result) => {
+                if let Some(language) = &language {
+                    crate::words::localize(&mut result, language);
+                }
                 serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
                     .unwrap_or_default()
             }
