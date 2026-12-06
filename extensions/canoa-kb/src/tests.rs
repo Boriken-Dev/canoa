@@ -1439,7 +1439,7 @@ fn a_provider_that_reads_gives_the_agent_a_tool_to_read_what_a_hit_names() {
             json!({"provider": "wiki", "reference": "nope"}),
             "no document nope",
         ),
-        (json!({"provider": "wiki"}), "reference is a string"),
+        (json!({"provider": "wiki"}), "reference"),
     ] {
         let refused = failed(&call(&url, &token, "kb_provider_read", &arguments));
         assert!(refused.contains(why), "{arguments}: {refused}");

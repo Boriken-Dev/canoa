@@ -73,8 +73,13 @@ pub(super) fn call(
         None => Assist::of(&config, from),
     };
     let outcome = match method {
-        "kb/offers" => offers(&assist, &config, params),
-        "kb/test" => test_with(
+        "kb/offers" => offers(
+            &assist,
+            &config,
+            &crate::kb_providers::ProviderCatalog::of(&config),
+            params,
+        ),
+        "kb/test" => test(
             &assist,
             &crate::kb_providers::ProviderCatalog::of(&config),
             params,
@@ -105,17 +110,7 @@ fn models_of(backend: &dyn Backend, operation: Operation) -> Models {
 }
 
 /// `kb/offers` `{"offer"?}`.
-pub(super) fn offers(assist: &Assist, config: &Config, params: &Value) -> Outcome {
-    offers_with(
-        assist,
-        config,
-        &crate::kb_providers::ProviderCatalog::of(config),
-        params,
-    )
-}
-
-/// As [`offers`], with the knowledge providers `catalog` lists.
-pub(super) fn offers_with(
+pub(super) fn offers(
     assist: &Assist,
     config: &Config,
     catalog: &crate::kb_providers::ProviderCatalog,
@@ -227,18 +222,9 @@ fn harnesses(config: &Config) -> Vec<Harness> {
         .collect()
 }
 
-/// `kb/test` `{"role": "embedder" | "ranker", "use"?, "model", "dimensions"?, "timeout_seconds"?}`: the sample through the backend, with no knowledge provider to try.
-#[cfg(test)]
-pub(super) fn test(assist: &std::sync::Arc<Assist>, params: &Value) -> Outcome {
-    test_with(
-        assist,
-        &crate::kb_providers::ProviderCatalog::none(),
-        params,
-    )
-}
-
-/// As [`test`], with the knowledge providers `catalog` lists, which the role `provider` searches.
-pub(super) fn test_with(
+/// `kb/test` `{"role": "embedder" | "ranker", "use"?, "model", "dimensions"?, "timeout_seconds"?}`: the sample through the backend, or
+/// with the role `provider` a search of (or a read from) one of the knowledge providers `catalog` lists.
+pub(super) fn test(
     assist: &std::sync::Arc<Assist>,
     catalog: &crate::kb_providers::ProviderCatalog,
     params: &Value,

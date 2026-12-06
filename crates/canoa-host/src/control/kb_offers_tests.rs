@@ -2,11 +2,23 @@ use alloc::sync::Arc;
 
 use serde_json::json;
 
-use super::kb_offers::{call, offers, offers_with, test, test_with};
+use super::kb_offers::{call, offers as offers_of, test as test_of};
+use crate::kb_providers::ProviderCatalog;
+
 use super::{Caller, DENIED, Grant, REFUSED};
 use crate::assist::testing::StandIn;
 use crate::assist::{Assist, Backend, Operation};
 use crate::config::Config;
+
+type Answered = Result<serde_json::Value, (i32, String)>;
+
+fn offers(assist: &Assist, config: &Config, params: &serde_json::Value) -> Answered {
+    offers_of(assist, config, &ProviderCatalog::none(), params)
+}
+
+fn test(assist: &Arc<Assist>, params: &serde_json::Value) -> Answered {
+    test_of(assist, &ProviderCatalog::none(), params)
+}
 
 fn config(text: &str) -> Config {
     Config::from_str_in(text, std::path::Path::new("")).expect("parses")
@@ -200,7 +212,7 @@ fn the_knowledge_providers_the_host_loaded_are_listed_with_what_they_cover() {
     let none = offers(&assist, &config, &json!({})).expect("offers");
     assert_eq!(none["providers"], json!([]));
     let catalog = crate::kb_providers::standin::with_extension();
-    let answer = offers_with(&assist, &config, &catalog, &json!({})).expect("offers");
+    let answer = offers_of(&assist, &config, &catalog, &json!({})).expect("offers");
     assert_eq!(
         answer["providers"],
         json!([
@@ -214,7 +226,7 @@ fn the_knowledge_providers_the_host_loaded_are_listed_with_what_they_cover() {
 fn a_knowledge_provider_is_tried_with_a_query_and_what_it_found_is_said() {
     let assist = service(vec![], &config(""));
     let catalog = crate::kb_providers::standin::with_extension();
-    let found = test_with(
+    let found = test_of(
         &assist,
         &catalog,
         &json!({"role": "provider", "provider": "wiki", "query": "deploys"}),
@@ -226,7 +238,7 @@ fn a_knowledge_provider_is_tried_with_a_query_and_what_it_found_is_said() {
         found["hits"],
         json!([{"title": "Deploys", "text": "how deploys is deployed", "reference": "wiki/deploys", "score": 0.9}])
     );
-    let page = test_with(
+    let page = test_of(
         &assist,
         &catalog,
         &json!({"role": "provider", "provider": "wiki", "reference": "wiki/deploys"}),
@@ -237,7 +249,7 @@ fn a_knowledge_provider_is_tried_with_a_query_and_what_it_found_is_said() {
         (json!(true), json!("page wiki/deploys")),
         "{page}"
     );
-    let down = test_with(
+    let down = test_of(
         &assist,
         &catalog,
         &json!({"role": "provider", "provider": "tickets"}),
@@ -254,9 +266,7 @@ fn a_knowledge_provider_is_tried_with_a_query_and_what_it_found_is_said() {
         json!({"role": "provider"}),
     ] {
         assert_eq!(
-            test_with(&assist, &catalog, &params)
-                .expect_err("refused")
-                .0,
+            test_of(&assist, &catalog, &params).expect_err("refused").0,
             super::BAD_PARAMS,
             "{params}"
         );

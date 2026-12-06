@@ -13,8 +13,10 @@ use std::time::Instant;
 
 use canoa::connection_layer::knowledge::{KnowledgeProviders, LoadedProvider};
 use canoa::kb_provider::{KbHit, KbReadRequest, KbSearchRequest, MAX_LIMIT};
+use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
+use coqui_acp_api::mcp::ToolInfo;
 use coqui_aos::inert;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 use crate::hub::Access;
 
@@ -31,32 +33,103 @@ pub(crate) const OWN: &str = "kb";
 /// The tool that reads what a provider's hit names.
 pub(crate) const READ_TOOL: &str = "kb_provider_read";
 
-/// What the index and the providers found, in the one list a merge orders.
-struct Candidate {
-    /// `kb` for the index's own passages, else the provider's id.
+/// What a `kb_search` call asks, as far as the providers need it.
+#[derive(FromValue, Debug, Default)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct SearchArgs {
+    query: Option<String>,
+    top: Option<u64>,
+    overlay: Option<String>,
+    path: Option<String>,
+    mode: Option<String>,
+}
+
+/// What a `kb_provider_read` call takes.
+#[derive(FromValue, ToValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct ReadArgs {
+    /// The id of the provider that gave the hit.
+    provider: String,
+    /// The hit's reference.
+    reference: String,
+}
+
+/// The result of coqui-aos's `kb_search`, as far as the merge reads it.
+#[derive(Deserialize)]
+pub(crate) struct Searched {
+    #[serde(default)]
+    results: Vec<Overlay>,
+}
+
+#[derive(Deserialize)]
+struct Overlay {
+    overlay: String,
+    #[serde(default)]
+    passages: Vec<Passage>,
+}
+
+#[derive(Deserialize)]
+struct Passage {
+    path: String,
+    #[serde(default)]
+    heading: String,
+    from_line: u64,
+    to_line: u64,
+    score: f64,
+    #[serde(default)]
+    text: String,
+}
+
+/// What one provider asked did: how many hits it gave, or why not.
+#[derive(Serialize)]
+struct Status {
+    provider: String,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    found: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// One entry of the merged list.
+#[derive(Serialize)]
+struct Merged {
     provider: String,
     title: String,
     reference: String,
-    /// The text; the index's own passages leave it to `results`, where it is.
-    text: Option<String>,
     score: f64,
-    /// What the model that orders is shown.
-    shown: String,
+    /// The text; the index's own passages leave it to `results`, where it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
 }
 
-impl Candidate {
-    fn value(&self) -> Value {
-        let mut value = json!({
-            "provider": self.provider,
-            "title": self.title,
-            "reference": self.reference,
-            "score": self.score,
-        });
-        if let Some(text) = &self.text {
-            value["text"] = json!(text);
-        }
-        value
-    }
+/// What the providers add to the result of a `kb_search`.
+#[derive(Serialize)]
+pub(crate) struct Extra {
+    providers: Vec<Status>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    providers_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hits: Option<Vec<Merged>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hits_note: Option<String>,
+}
+
+/// What `kb_provider_read` answers.
+#[derive(Serialize)]
+pub(crate) struct Document {
+    provider: String,
+    reference: String,
+    title: String,
+    text: String,
+}
+
+/// What the index and the providers found, in the one list a merge orders.
+struct Candidate {
+    shown: String,
+    entry: Merged,
 }
 
 impl Access {
@@ -164,46 +237,48 @@ fn candidate(provider: &str, hit: KbHit) -> Option<Candidate> {
     let text: String = inert(&hit.text).chars().take(MAX_HIT_CHARS).collect();
     let title = inert(&hit.title);
     Some(Candidate {
-        provider: provider.to_owned(),
         shown: format!("{title}: {text}"),
-        title,
-        reference: inert(&hit.reference),
-        text: Some(text),
-        score: hit.score.clamp(0.0, 1.0),
+        entry: Merged {
+            provider: provider.to_owned(),
+            title,
+            reference: inert(&hit.reference),
+            score: hit.score.clamp(0.0, 1.0),
+            text: Some(text),
+        },
     })
 }
 
 /// The index's own passages of a `kb_search` result, as candidates: each overlay's scores are put from 0 to 1 by its best, since a
 /// score is comparable only within one answer.
-fn own(structured: &Value) -> Vec<Candidate> {
+fn own(searched: &Searched) -> Vec<Candidate> {
     let mut found = Vec::new();
-    let results = structured["results"].as_array().into_iter().flatten();
-    for entry in results {
-        let overlay = entry["overlay"].as_str().unwrap_or_default();
-        let passages = entry["passages"].as_array().cloned().unwrap_or_default();
-        let best = passages
+    for entry in &searched.results {
+        let best = entry
+            .passages
             .iter()
-            .filter_map(|passage| passage["score"].as_f64())
+            .map(|passage| passage.score)
             .fold(0.0_f64, f64::max);
-        for passage in passages {
-            let path = passage["path"].as_str().unwrap_or_default();
-            let heading = passage["heading"].as_str().unwrap_or_default();
-            let text = passage["text"].as_str().unwrap_or_default();
-            let score = passage["score"].as_f64().unwrap_or(0.0);
+        for passage in &entry.passages {
             found.push(Candidate {
-                provider: OWN.to_owned(),
-                title: if heading.is_empty() {
-                    path.to_owned()
-                } else {
-                    format!("{path} > {heading}")
+                shown: format!("{}: {}", passage.path, passage.text),
+                entry: Merged {
+                    provider: OWN.to_owned(),
+                    title: if passage.heading.is_empty() {
+                        passage.path.clone()
+                    } else {
+                        format!("{} > {}", passage.path, passage.heading)
+                    },
+                    reference: format!(
+                        "{}:{}:{}-{}",
+                        entry.overlay, passage.path, passage.from_line, passage.to_line
+                    ),
+                    score: if best > 0.0 {
+                        passage.score / best
+                    } else {
+                        0.0
+                    },
+                    text: None,
                 },
-                reference: format!(
-                    "{overlay}:{path}:{}-{}",
-                    passage["from_line"], passage["to_line"]
-                ),
-                text: None,
-                score: if best > 0.0 { score / best } else { 0.0 },
-                shown: format!("{path}: {text}"),
             });
         }
     }
@@ -219,10 +294,11 @@ fn merged(
     mut pool: Vec<Candidate>,
 ) -> (Vec<Candidate>, Option<String>) {
     pool.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.provider.cmp(&b.provider))
-            .then_with(|| a.reference.cmp(&b.reference))
+        b.entry
+            .score
+            .total_cmp(&a.entry.score)
+            .then_with(|| a.entry.provider.cmp(&b.entry.provider))
+            .then_with(|| a.entry.reference.cmp(&b.entry.reference))
     });
     let by_model = matches!(mode, None | Some("auto" | "llm"));
     let Some(ranker) = access.builder.ranker.as_ref().filter(|_| by_model) else {
@@ -243,7 +319,7 @@ fn merged(
             ordered.extend(slots.into_iter().flatten());
             let count = f64::from(u32::try_from(ordered.len()).unwrap_or(u32::MAX).max(1));
             for (rank, each) in ordered.iter_mut().enumerate() {
-                each.score = 1.0 - f64::from(u32::try_from(rank).unwrap_or(u32::MAX)) / count;
+                each.entry.score = 1.0 - f64::from(u32::try_from(rank).unwrap_or(u32::MAX)) / count;
             }
             ordered.truncate(top);
             (ordered, Some(format!("ordered by {}", ranker.model())))
@@ -263,79 +339,80 @@ fn merged(
     }
 }
 
-/// Adds what the providers this connection may search found to the result of a `kb_search`: `providers` (each one asked, with what
-/// it found or why it did not answer) and `hits` (the index's passages and the providers' hits in one list, best first, each naming
-/// its provider; the index's own passages carry no text there, since `results` has it). A result with no provider to ask is left as
-/// it is.
-pub(crate) fn augment(access: &Access, arguments: &Value, structured: &mut Value) {
-    let overlay = arguments.get("overlay").and_then(Value::as_str);
+/// What the providers this connection may search add to the result of a `kb_search`: `providers` (each one asked, with what it
+/// found or why it did not answer) and `hits` (the index's passages and the providers' hits in one list, best first, each naming
+/// its provider; the index's own passages carry no text there, since `results` has it). `None` when there is no provider to ask.
+pub(crate) fn augment(
+    access: &Access,
+    arguments: &SearchArgs,
+    searched: &Searched,
+) -> Option<Extra> {
+    let overlay = arguments.overlay.as_deref();
     let providers = access.providers_for(overlay);
     if providers.is_empty() {
-        return;
+        return None;
     }
-    if arguments.get("path").is_some_and(|path| !path.is_null()) {
-        structured["providers"] = json!([]);
-        structured["providers_note"] = json!(
-            "a path limit names a file of an overlay: the knowledge providers were not searched"
-        );
-        return;
+    if arguments.path.is_some() {
+        return Some(Extra {
+            providers: Vec::new(),
+            providers_note: Some(
+                "a path limit names a file of an overlay: the knowledge providers were not searched"
+                    .to_owned(),
+            ),
+            hits: None,
+            hits_note: None,
+        });
     }
-    let query = arguments["query"].as_str().unwrap_or_default();
+    let query = arguments.query.as_deref().unwrap_or_default();
     let top = arguments
-        .get("top")
-        .and_then(Value::as_u64)
+        .top
         .map_or(5, |top| usize::try_from(top).unwrap_or(usize::MAX));
     let limit = u32::try_from(top).unwrap_or(MAX_LIMIT).clamp(1, MAX_LIMIT);
-    let mut pool = own(structured);
+    let mut pool = own(searched);
     let mut statuses = Vec::new();
     for asked in ask(access, providers, query, limit, overlay) {
         let id = asked.provider.info.id.clone();
-        let mut status = json!({"provider": id, "title": asked.provider.info.title});
+        let mut status = Status {
+            provider: id.clone(),
+            title: asked.provider.info.title.clone(),
+            found: None,
+            note: None,
+            error: None,
+        };
         match asked.outcome {
             Ok((hits, note)) => {
                 let mut kept: Vec<Candidate> = hits
                     .into_iter()
                     .filter_map(|hit| candidate(&id, hit))
                     .collect();
-                kept.sort_by(|a, b| b.score.total_cmp(&a.score));
+                kept.sort_by(|a, b| b.entry.score.total_cmp(&a.entry.score));
                 kept.truncate(top);
-                status["found"] = json!(kept.len());
-                if let Some(note) = note {
-                    status["note"] = json!(inert(&note));
-                }
+                status.found = Some(kept.len());
+                status.note = note.map(|note| inert(&note));
                 pool.extend(kept);
             }
             Err(why) => {
                 tracing::debug!(provider = id, "a knowledge provider is left out: {why}");
-                status["error"] = json!(inert(&why));
+                status.error = Some(inert(&why));
             }
         }
         statuses.push(status);
     }
-    let mode = arguments.get("mode").and_then(Value::as_str);
-    let (ordered, note) = merged(access, query, mode, top, pool);
-    structured["providers"] = json!(statuses);
-    structured["hits"] = Value::Array(ordered.iter().map(Candidate::value).collect());
-    if let Some(note) = note {
-        structured["hits_note"] = json!(inert(&note));
-    }
+    let (ordered, note) = merged(access, query, arguments.mode.as_deref(), top, pool);
+    Some(Extra {
+        providers: statuses,
+        providers_note: None,
+        hits: Some(ordered.into_iter().map(|each| each.entry).collect()),
+        hits_note: note.map(|note| inert(&note)),
+    })
 }
 
-/// The description of the tool that reads what a provider's hit names.
-pub(crate) fn read_tool() -> Value {
-    json!({
-        "name": READ_TOOL,
-        "description": "Reads the document a hit of a knowledge provider names, by the provider and the reference the search gave.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "provider": {"type": "string", "description": "The id of the provider that gave the hit."},
-                "reference": {"type": "string", "description": "The hit's reference."},
-            },
-            "required": ["provider", "reference"],
-            "additionalProperties": false,
-        },
-    })
+/// The tool that reads what a provider's hit names.
+pub(crate) fn read_tool() -> Result<ToolInfo, String> {
+    ToolInfo::taking::<ReadArgs>(
+        READ_TOOL,
+        "Reads the document a hit of a knowledge provider names, by the provider and the reference the search gave.",
+    )
 }
 
 /// Whether a provider this connection may search reads documents, so the tool is offered.
@@ -347,15 +424,14 @@ pub(crate) fn reads(access: &Access) -> bool {
 }
 
 /// What `kb_provider_read` answers for `arguments`: the document, or why not.
-pub(crate) fn read(access: &Access, arguments: &Value) -> Result<Value, String> {
-    let field = |name: &str| {
-        arguments
-            .get(name)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .ok_or_else(|| format!("{name} is a string, and is required"))
-    };
-    let (provider, reference) = (field("provider")?, field("reference")?);
+pub(crate) fn read(access: &Access, arguments: ReadArgs) -> Result<Document, String> {
+    let ReadArgs {
+        provider,
+        reference,
+    } = arguments;
+    if provider.is_empty() || reference.is_empty() {
+        return Err("provider and reference are strings, and are required".to_owned());
+    }
     let allowed = access
         .providers_for(None)
         .into_iter()
@@ -368,17 +444,17 @@ pub(crate) fn read(access: &Access, arguments: &Value) -> Result<Value, String> 
     }
     let host = Arc::clone(&access.builder.providers);
     let (sender, receiver) = mpsc::channel();
-    let (id, reference) = (provider.to_owned(), reference.to_owned());
+    let (id, asked) = (provider.clone(), reference.clone());
     std::thread::spawn(move || {
-        let _ = sender.send(host.read(&id, KbReadRequest::new(reference)));
+        let _ = sender.send(host.read(&id, KbReadRequest::new(asked)));
     });
     let document = receiver
         .recv_timeout(WAIT)
         .map_err(|_| format!("the knowledge provider {provider} did not answer in time"))??;
-    Ok(json!({
-        "provider": provider,
-        "reference": arguments["reference"],
-        "title": inert(&document.title),
-        "text": inert(&document.text),
-    }))
+    Ok(Document {
+        provider,
+        reference,
+        title: inert(&document.title),
+        text: inert(&document.text),
+    })
 }
