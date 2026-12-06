@@ -9,6 +9,7 @@ pub const LIBRARY: &str = "canoa-secrets";
 pub const ID: &str = "secrets";                 // the layer's id and the namespace of its control methods
 pub const GRANT: &str = "secrets";              // the control grant a key needs to call them
 pub fn library(host: Host) -> Option<LibraryParts>;   // offers SecretsLayer
+pub const SPANISH: &[(&str, &str)];             // the Spanish words of what `secrets/*` refuses with, keyed by the English text
 pub struct SecretsLayer;                        // #[provider(ConnectionLayer, id = "secrets")]
 ```
 
@@ -21,6 +22,8 @@ pub struct SecretsLayer;                        // #[provider(ConnectionLayer, i
 - **A command that holds a secret.** `secret_use` starts commands through `LayerHost::start_process` (the host's own starter, in a group of its own) when the host says it starts them.
 
 ## Control methods (`secrets/*`, grant `secrets`)
+
+A call that names `language` is answered in it by the host, which says the result and the refusal through its words tables (`canoa-host` merges `SPANISH` with the rest; a text with a value in it names the value in braces, `{provider} holds no secret called {name}`); the layer receives `language` among the parameters and ignores it. The ways to keep a value and the vault's refusals are the host's words.
 
 `providers` (the providers this host offers and the entries its settings hold, never a value), `list` (each secret's provider, name, keep and time left, and the keeps a typed value may be given), `reveal {provider, name}` (the value, only when asked), `forget {provider, name}`, `configure {name, provider?, settings?, from?, unlock_with?, keep?, remove?}` (a setting that is a secret is refused and given as `from: {setting: {entry, name}}`) and, as long requests that put a form to the person, `set {provider, name}` and `unlock {provider}`. A typed value goes through a form sealed to the key that asked and never crosses the link in the clear. Each method reads its parameters into a struct (`ControlCall::params::<P>()`, a member of the wrong type is refused as `BadParams` naming it; `remove` is true or false) and answers a struct; `providers` and `list` pass the vault's own rows on as they are. The layer decides the parameters, the form and what to answer; the vault does the keeping (`canoa::connection_layer::Vault`).
 

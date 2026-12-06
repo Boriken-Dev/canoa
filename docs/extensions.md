@@ -189,6 +189,8 @@ from another extension (the mail backends' add forms) carries that extension's o
 lists it applies it. Write a test that every text of the description has a word in each language you ship, as
 `extensions/canoa-microsoft-mail/src/texts.rs` does, so a new field cannot be left in English by mistake.
 
+A table key may name a value in braces (`Remove {model}`) for a text the extension builds around a name or a size, and a text of several sentences is said by the word of each sentence. A service or a layer that answers control methods of its own namespace (`secrets/*`, `mail/*`) is answered in the language a call names by the host's tables, with the extension's table among them, and still receives the `language` member, so it may word a refusal that carries a value itself.
+
 A script extension sets `texts` on its `SettingsSection` class in the same shape (`texts = {"es": {"Mail": "Correo"}}`).
 
 The other descriptions an extension gives the host (an account kind's sign-in form, a notifier's or a history store's settings, a Store type's source, a speech provider) reach the person through other control methods, and the host words them in the language the application names (`language`) from one table per crate: a Rust extension ships a list of `(English, Spanish)` pairs beside its providers (`SPANISH`) and the host's `bundled.rs` merges it with the others. A text two tables say differently is a test failure, and a test of the host fails for any text a person reads in what the host describes that no table has a word for, so a new field cannot be left in English by mistake. Programs and servers word out what they say themselves (a vendor's accounts from another repository, a model's description, an agent's own modes), and those stay as they send them.
