@@ -1,4 +1,4 @@
-//! The embedder of the knowledge index (`[host.kb.embedder]`): texts to vectors through the host's `assist` service, so whatever the
+//! The embedder of the knowledge index (`[host.kb.embedder]`): texts to vectors through the host's models, so whatever the
 //! person chose serves it (an account's API, a server by address) and the host names none of them.
 
 use alloc::sync::Arc;
@@ -6,11 +6,10 @@ use core::time::Duration;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
+use canoa::connection_layer::knowledge::{KnowledgeModels, ModelOperation};
 use canoa::network::Network;
 use canoa::sdk::EmbedRequest;
 use coqui_aos::index::{Embedder, Error};
-
-use crate::assist::Assist;
 
 /// How long one request may take.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -58,10 +57,10 @@ impl QueryCache {
     }
 }
 
-/// An embedder served by `assist`.
+/// An embedder served by the host's models.
 #[derive(Clone)]
 pub(crate) struct AssistEmbedder {
-    assist: Arc<Assist>,
+    models: Arc<dyn KnowledgeModels>,
     choice: String,
     asked: String,
     dimensions: Option<u32>,
@@ -84,21 +83,21 @@ impl core::fmt::Debug for AssistEmbedder {
 impl AssistEmbedder {
     /// The embedder for `model` under `choice` (a backend id or `default`).
     pub(crate) fn new(
-        assist: Arc<Assist>,
+        models: Arc<dyn KnowledgeModels>,
         choice: &str,
         model: &str,
         dimensions: Option<u32>,
         cache: Arc<QueryCache>,
     ) -> Self {
-        let backend = assist
-            .first(crate::assist::Operation::Embed, choice)
+        let backend = models
+            .backend(ModelOperation::Embed, choice)
             .unwrap_or_else(|| choice.to_owned());
         let name = match dimensions {
             Some(length) => format!("{backend}/{model}@{length}"),
             None => format!("{backend}/{model}"),
         };
         Self {
-            assist,
+            models,
             choice: choice.to_owned(),
             asked: model.to_owned(),
             dimensions,
@@ -132,7 +131,7 @@ impl Embedder for AssistEmbedder {
         let mut request = EmbedRequest::new(&self.asked, inputs.to_vec());
         request.dimensions = self.dimensions;
         let done = self
-            .assist
+            .models
             .embed(&network, &self.choice, request, TIMEOUT)
             .map_err(Error::Embed)?;
         let vectors = done.value.vectors;

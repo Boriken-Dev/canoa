@@ -460,7 +460,7 @@ fn attach_connection_tools(
     first: &[u8],
     connection: Option<Connection>,
     store: Option<&store_mcp::Link>,
-    conn: Option<&Arc<delegate::Conn>>,
+    (conn, layers): (Option<&Arc<delegate::Conn>>, Option<&Arc<layers::Open>>),
 ) -> (Option<Connection>, Option<Arc<kb_mcp::Link>>) {
     let connection = connection.map(|connection| {
         if store.is_some_and(store_mcp::Link::serves_store) && store_mcp::asked_in(first) {
@@ -481,12 +481,13 @@ fn attach_connection_tools(
         connection
     });
     let kb = connection.as_ref().and_then(|connection| {
-        shared.kb_tools.for_connection(
-            connection.kb_sources(),
-            &connection.kb_caller(),
-            connection.network(),
-            kb_mcp::asked_in(first),
-        )
+        let knowledge = connection.knowledge();
+        if let Some(layers) = layers {
+            layers.offer_knowledge(knowledge.clone());
+        }
+        shared
+            .kb_tools
+            .for_connection(&knowledge, kb_mcp::asked_in(first))
     });
     let connection = connection.map(|connection| {
         if kb.is_some() {
@@ -833,8 +834,13 @@ pub(super) fn give_agent_flow<C: Channel>(
     } else {
         Vec::new()
     };
-    let (connection, kb) =
-        attach_connection_tools(shared, first, connection, store.as_deref(), conn.as_ref());
+    let (connection, kb) = attach_connection_tools(
+        shared,
+        first,
+        connection,
+        store.as_deref(),
+        (conn.as_ref(), link.as_ref()),
+    );
     match agent {
         Agent::Program { program, args } => launch_agent_program(
             shared,

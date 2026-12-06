@@ -1393,6 +1393,13 @@ impl Serving {
                 .as_ref()
                 .zip(options.state_dir.as_deref()),
         );
+        let knowledge = crate::layers::HostKnowledge::new(
+            &config.kb,
+            options.state_dir.clone(),
+            delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
+            Arc::clone(&assist),
+        );
+        layers.host().serve_knowledge(Arc::clone(&knowledge));
         let environments = crate::environments::Environments::of(config);
         crate::reach::install(Arc::clone(&environments), config.reach);
         let (notices, run_record) = bind_notices(config, options, services.handle(), &telemetry);
@@ -1434,12 +1441,7 @@ impl Serving {
                     config.store.tools.unwrap_or(true),
                     delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
                 ),
-                kb_tools: kb_mcp::Hub::new(
-                    &config.kb,
-                    options.state_dir.clone(),
-                    delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
-                    Arc::clone(&assist),
-                ),
+                kb_tools: kb_mcp::Hub::new(knowledge),
                 assist,
                 env_tools: crate::environments::hub::Hub::new(
                     Arc::clone(&environments),

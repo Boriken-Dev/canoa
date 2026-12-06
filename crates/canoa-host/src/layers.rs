@@ -26,6 +26,9 @@ use coqui_peer_webcrypto::PeerId;
 use coqui_transport::{Channel, Failure as LinkFailure};
 use serde_json::{Value, json};
 
+mod knowledge;
+
+pub(crate) use self::knowledge::{AssistModels, HostKnowledge};
 use crate::delegate::BridgeCommand;
 use crate::secrets::Hub;
 use crate::secrets::ask::{Asker, METHOD};
@@ -50,6 +53,8 @@ pub(crate) struct HostLayers {
     sealings: Mutex<HashMap<String, Sealing>>,
     /// The people behind the control calls under way, by the token the call carries.
     persons: Mutex<HashMap<String, Arc<dyn Person>>>,
+    /// What the host reaches to serve knowledge, once it has made it.
+    knowledge: Mutex<Option<Arc<HostKnowledge>>>,
 }
 
 impl core::fmt::Debug for HostLayers {
@@ -72,7 +77,13 @@ impl HostLayers {
             registries,
             sealings: Mutex::new(HashMap::new()),
             persons: Mutex::new(HashMap::new()),
+            knowledge: Mutex::new(None),
         })
+    }
+
+    /// Says what the layers that serve knowledge reach.
+    pub(crate) fn serve_knowledge(&self, knowledge: Arc<HostKnowledge>) {
+        *lock(&self.knowledge) = Some(knowledge);
     }
 }
 
@@ -113,6 +124,13 @@ impl LayerHost for HostLayers {
             let _ = launch;
             Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
         }
+    }
+
+    fn knowledge(&self) -> Option<Arc<dyn canoa::connection_layer::knowledge::KnowledgeHost>> {
+        let held: Option<Arc<HostKnowledge>> = lock(&self.knowledge).clone();
+        held.map(|knowledge| {
+            knowledge as Arc<dyn canoa::connection_layer::knowledge::KnowledgeHost>
+        })
     }
 }
 
@@ -223,6 +241,11 @@ impl Layers {
         }
     }
 
+    /// What the layers reach of this host.
+    pub(crate) fn host(&self) -> &Arc<HostLayers> {
+        &self.host
+    }
+
     /// Whether any layer is offered.
     #[cfg(test)]
     pub(crate) fn any(&self) -> bool {
@@ -268,6 +291,7 @@ impl Layers {
         }
         Some(Arc::new(Open {
             id,
+            knowledge: lock(&self.host.knowledge).clone(),
             layers: standing,
             broken: Mutex::new(HashSet::new()),
             closed: AtomicBool::new(false),
@@ -520,6 +544,8 @@ fn ask_person<C: Channel>(
 /// The layers standing on one connection, in order.
 pub(crate) struct Open {
     id: String,
+    /// Where what the connection's profile applied is put for the layers that serve knowledge.
+    knowledge: Option<Arc<HostKnowledge>>,
     layers: Vec<Arc<Entry>>,
     /// The layers a call of which failed: they are asked nothing more of this connection.
     broken: Mutex<HashSet<String>>,
@@ -527,6 +553,13 @@ pub(crate) struct Open {
 }
 
 impl Open {
+    /// Gives the layers what this connection's profile applied.
+    pub(crate) fn offer_knowledge(&self, knowledge: canoa::connection_layer::knowledge::Knowledge) {
+        if let Some(held) = &self.knowledge {
+            held.offer(&self.id, knowledge);
+        }
+    }
+
     /// Calls `body` on each layer still standing, in order (or the reverse), and gives what each answered to `each`. A call that
     /// fails takes its layer off the connection; the message goes on as it was.
     fn through<T>(
@@ -685,6 +718,9 @@ impl Open {
     pub(crate) fn close(&self) {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
+        }
+        if let Some(held) = &self.knowledge {
+            held.forget(&self.id);
         }
         for entry in &self.layers {
             let _ = entry.with(|layer| {

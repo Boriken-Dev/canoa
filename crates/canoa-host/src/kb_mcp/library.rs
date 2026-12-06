@@ -7,51 +7,35 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use canoa::connection_layer::knowledge::KnowledgeSource as Source;
 use coqui_aos::index::{
     self, Corpus, Embedder, Index, Options, index_dir, previous_version, remove_other_versions,
     variant_dir,
 };
 use coqui_aos::{
-    self as aos, CallerFacts, Document, KnowledgeOverlay, KnowledgeSettings, KnowledgeTree,
-    OverlayTree, Renderers, TemplateFacts,
+    self as aos, CallerFacts, KnowledgeOverlay, KnowledgeSettings, KnowledgeTree, Renderers,
+    TemplateFacts,
 };
 
 use super::rank::Ranker;
 
-/// An installed overlay as one connection applies it.
-#[derive(Clone, Debug)]
-pub(crate) struct Source {
-    /// The name canoa.cfg gives it.
-    pub(crate) identity: String,
-    /// The tree digest its install record names, which its files were checked against.
-    pub(crate) digest: String,
-    /// Its files.
-    pub(crate) tree: OverlayTree,
-    /// Whether its rules and context are served through the tools and not put in the context.
-    pub(crate) served: bool,
-    /// The values the person gave its declared options, which its templates read.
-    pub(crate) options: Document,
-}
-
-impl Source {
-    /// The overlay as the knowledge tools take it.
-    pub(crate) fn overlay(&self) -> KnowledgeOverlay {
-        // A tree that does not read as an overlay has no knowledge to declare; what lies where overlays keep it is still served.
-        let manifest = aos::read_overlay(&self.tree, &aos::Settings::default())
-            .map(|read| read.manifest)
-            .unwrap_or_default();
-        let mut tree = KnowledgeTree::new();
-        for path in self.tree.paths() {
-            if let Some(bytes) = self.tree.bytes(path) {
-                tree.insert(path, aos::KnowledgeEntry::File(bytes.to_vec()));
-            }
+/// The overlay as the knowledge tools take it.
+pub(crate) fn overlay_of(source: &Source) -> KnowledgeOverlay {
+    // A tree that does not read as an overlay has no knowledge to declare; what lies where overlays keep it is still served.
+    let manifest = aos::read_overlay(&source.tree, &aos::Settings::default())
+        .map(|read| read.manifest)
+        .unwrap_or_default();
+    let mut tree = KnowledgeTree::new();
+    for path in source.tree.paths() {
+        if let Some(bytes) = source.tree.bytes(path) {
+            tree.insert(path, aos::KnowledgeEntry::File(bytes.to_vec()));
         }
-        let mut facts = TemplateFacts::new();
-        facts.options.clone_from(&self.options);
-        KnowledgeOverlay::new(&self.identity, manifest, tree)
-            .served(self.served)
-            .facts(facts)
     }
+    let mut facts = TemplateFacts::new();
+    facts.options.clone_from(&source.options);
+    KnowledgeOverlay::new(&source.identity, manifest, tree)
+        .served(source.served)
+        .facts(facts)
 }
 
 /// How indexes are made: where they live, with what settings, by which embeddings endpoint, and what orders passages.
@@ -156,7 +140,7 @@ impl Library {
 fn build(builder: &Builder, source: &Source) -> Result<Ready, String> {
     // What a search finds is what `kb_read` serves with no caller: the served text of each knowledge file.
     let corpus = Corpus::from_overlay(
-        &source.overlay(),
+        &overlay_of(source),
         &builder.knowledge,
         &CallerFacts::new(),
         &Renderers::all(),

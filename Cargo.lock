@@ -1171,6 +1171,7 @@ dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
  "coqui-acp-history",
+ "coqui-aos",
  "coqui-syshttp",
  "data-encoding",
  "ed25519-dalek",

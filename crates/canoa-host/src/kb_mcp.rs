@@ -26,18 +26,17 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use canoa::connection_layer::knowledge::{
+    Knowledge, KnowledgeCaller, KnowledgeHost, KnowledgeSource as Source,
+};
 use canoa::network::Network;
 use coqui_aos::index::Settings;
 use coqui_aos::{CallerFacts, KnowledgeOverlay, KnowledgeSettings};
 use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
-pub(crate) use self::library::Source;
-use self::library::{Builder, Library, Slot};
+use self::library::{Builder, Library, Slot, overlay_of};
 pub(crate) use self::rank::Ranker;
-use crate::assist::Assist;
-use crate::config::KbConfig;
-use crate::delegate::BridgeCommand;
 
 /// The `_meta` key of `initialize` that asks for the knowledge tools.
 pub(crate) const META: &str = "dev.boriken.canoa/kb";
@@ -96,32 +95,19 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
-/// Who the agent is to the templates of the knowledge it reads: what the connection's profile and loadout are, and the
-/// session's own variables.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Caller {
-    /// The loadout the connection started with.
-    pub(crate) role: Option<String>,
-    /// The profile it applies.
-    pub(crate) profile: Option<String>,
-    /// The session's own variables and their values; a sensitive one is never given to a template.
-    pub(crate) env: Vec<(String, String)>,
-}
-
-impl Caller {
-    fn facts(&self) -> CallerFacts {
-        let mut facts = CallerFacts::new();
-        if let Some(role) = &self.role {
-            facts = facts.role(role);
-        }
-        if let Some(profile) = &self.profile {
-            facts = facts.profile(profile);
-        }
-        for (name, value) in &self.env {
-            facts = facts.env(name, value).allow(name);
-        }
-        facts
+/// Who the agent is to the templates of the knowledge it reads, as coqui-aos takes it.
+fn facts_of(caller: &KnowledgeCaller) -> CallerFacts {
+    let mut facts = CallerFacts::new();
+    if let Some(role) = &caller.role {
+        facts = facts.role(role);
     }
+    if let Some(profile) = &caller.profile {
+        facts = facts.profile(profile);
+    }
+    for (name, value) in &caller.env {
+        facts = facts.env(name, value).allow(name);
+    }
+    facts
 }
 
 /// What one bearer may do: read the knowledge of the overlays its connection applies.
@@ -154,20 +140,19 @@ pub(crate) struct Hub {
     enabled: bool,
     builder: Option<Arc<Builder>>,
     library: Arc<Library>,
-    /// What runs the stdio bridge, for an agent that takes no HTTP MCP server.
-    bridge: BridgeCommand,
+    /// What the host gives sessions their server entry through, and the models.
+    host: Arc<dyn KnowledgeHost>,
     tokens: Arc<Tokens>,
     server: Mutex<Option<http::Listener>>,
 }
 
 impl Hub {
-    /// The hub for `config`. Indexes are kept under `state`; with none the tools are off, since there is nowhere to keep them.
-    pub(crate) fn new(
-        config: &KbConfig,
-        state: Option<PathBuf>,
-        bridge: BridgeCommand,
-        assist: Arc<Assist>,
-    ) -> Arc<Self> {
+    /// The hub for `host`'s `[host.kb]` table. Indexes are kept under the host's state folder; with none the tools are off, since
+    /// there is nowhere to keep them.
+    pub(crate) fn new(host: Arc<dyn KnowledgeHost>) -> Arc<Self> {
+        let config = &host.config();
+        let state: Option<PathBuf> = host.state_dir();
+        let models = host.models();
         let mut settings = Settings::default();
         // The knowledge of a served overlay is every file the tools serve, whatever its name.
         settings.include = vec!["**/*".to_owned()];
@@ -192,7 +177,7 @@ impl Hub {
         ));
         let embedder = config.embedder.as_ref().map(|each| {
             embedder::AssistEmbedder::new(
-                Arc::clone(&assist),
+                Arc::clone(&models),
                 &each.choice,
                 &each.model,
                 each.dimensions,
@@ -201,7 +186,7 @@ impl Hub {
         });
         let ranker = config.ranker.as_ref().map(|each| {
             Ranker::new(
-                Arc::clone(&assist),
+                Arc::clone(&models),
                 &each.choice,
                 &each.model,
                 each.candidates.unwrap_or(DEFAULT_CANDIDATES),
@@ -232,7 +217,7 @@ impl Hub {
             enabled: config.tools.unwrap_or(true),
             builder,
             library: Arc::new(Library::default()),
-            bridge,
+            host,
             tokens: Arc::new(Tokens::default()),
             server: Mutex::new(None),
         })
@@ -249,29 +234,27 @@ impl Hub {
             .map(|listener| format!("http://{}/mcp", listener.addr()))
     }
 
-    /// The knowledge tools of one connection that applies `sources`, or `None` when they are off, there is no state to keep
-    /// indexes in, or no overlay has knowledge. `asked` is whether the client's `initialize` asked for them; `caller` is who
-    /// its templates see. `network` is the one its profile chose for the requests made for it; the process's when `None`.
+    /// The knowledge tools of one connection that applies what `knowledge` says, or `None` when they are off, there is no state to
+    /// keep indexes in, or no overlay has knowledge. `asked` is whether the client's `initialize` asked for them. The requests made
+    /// for its searches go through the network its profile chose, the process's when it chose none.
     pub(crate) fn for_connection(
         self: &Arc<Self>,
-        sources: Vec<Source>,
-        caller: &Caller,
-        network: Option<Arc<Network>>,
+        knowledge: &Knowledge,
         asked: bool,
     ) -> Option<Arc<Link>> {
         let builder = self.builder.as_ref().filter(|_| self.enabled && asked)?;
-        if sources.is_empty() {
+        if knowledge.sources.is_empty() {
             return None;
         }
         Some(Arc::new(Link {
             hub: Arc::clone(self),
             access: Arc::new(Access {
-                overlays: sources.iter().map(Source::overlay).collect(),
-                sources,
-                caller: caller.facts(),
+                overlays: knowledge.sources.iter().map(overlay_of).collect(),
+                sources: knowledge.sources.clone(),
+                caller: facts_of(&knowledge.caller),
                 builder: Arc::clone(builder),
                 library: Arc::clone(&self.library),
-                network: network.unwrap_or_else(Network::current),
+                network: knowledge.network.clone().unwrap_or_else(Network::current),
                 calls: AtomicUsize::new(0),
             }),
             state: Mutex::new(State::default()),
@@ -377,8 +360,10 @@ impl Link {
         let Some((token, digest)) = crate::loopback::mint_bearer() else {
             return false;
         };
-        let bridge = (!http).then_some(&self.hub.bridge);
-        let entry = crate::loopback::server_entry(SERVER_NAME, &url, &token, bridge, stdio);
+        let entry = self
+            .hub
+            .host
+            .mcp_entry(SERVER_NAME, &url, &token, http, stdio);
         let Some(servers) = value
             .get_mut("params")
             .and_then(Value::as_object_mut)

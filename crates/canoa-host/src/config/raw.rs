@@ -596,13 +596,11 @@ impl RawKb {
                 if raw.dimensions == Some(0) {
                     return Err(invalid("embedder dimensions is at least 1"));
                 }
-                Ok(KbEmbedder {
-                    choice: choice(raw.r#use, "embedder")?,
-                    model,
-                    dimensions: raw.dimensions,
-                    document_prefix: raw.document_prefix,
-                    query_prefix: raw.query_prefix,
-                })
+                let mut embedder = KbEmbedder::new(choice(raw.r#use, "embedder")?, model);
+                embedder.dimensions = raw.dimensions;
+                embedder.document_prefix = raw.document_prefix;
+                embedder.query_prefix = raw.query_prefix;
+                Ok(embedder)
             })
             .transpose()?;
         let ranker = self
@@ -624,21 +622,17 @@ impl RawKb {
                 if raw.passage_chars == Some(0) {
                     return Err(invalid("ranker passage_chars is at least 1"));
                 }
-                Ok(KbRanker {
-                    choice: choice(raw.r#use, "ranker")?,
-                    model,
-                    candidates: raw.candidates,
-                    timeout_seconds: raw.timeout_seconds,
-                    passage_chars: raw.passage_chars,
-                })
+                let mut ranker = KbRanker::new(choice(raw.r#use, "ranker")?, model);
+                ranker.candidates = raw.candidates;
+                ranker.timeout_seconds = raw.timeout_seconds;
+                ranker.passage_chars = raw.passage_chars;
+                Ok(ranker)
             })
             .transpose()?;
         let search = self
             .search
             .map(|raw| -> Result<KbSearch, ConfigError> {
-                Ok(KbSearch {
-                    choice: choice(raw.r#use, "search")?,
-                })
+                Ok(KbSearch::new(choice(raw.r#use, "search")?))
             })
             .transpose()?;
         let chunk = self.chunk_bytes.unwrap_or(1024);
@@ -656,16 +650,16 @@ impl RawKb {
                 "overlap_bytes is below the room a passage has after its document prefix",
             ));
         }
-        Ok(KbConfig {
-            tools: self.tools,
-            chunk_bytes: self.chunk_bytes,
-            overlap_bytes: self.overlap_bytes,
-            retry_seconds: self.retry_seconds,
-            query_cache: self.query_cache,
-            embedder,
-            ranker,
-            search,
-        })
+        let mut config = KbConfig::default();
+        config.tools = self.tools;
+        config.chunk_bytes = self.chunk_bytes;
+        config.overlap_bytes = self.overlap_bytes;
+        config.retry_seconds = self.retry_seconds;
+        config.query_cache = self.query_cache;
+        config.embedder = embedder;
+        config.ranker = ranker;
+        config.search = search;
+        Ok(config)
     }
 }
 

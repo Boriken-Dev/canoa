@@ -11,6 +11,7 @@ use canoa::brand::CONFIG_FILE;
 use std::ffi::OsString;
 use std::path::Path;
 
+use canoa::connection_layer::knowledge::{Knowledge, KnowledgeCaller, KnowledgeSource};
 use coqui_acp_harness::Target;
 use coqui_aos::{self as aos};
 use serde_json::{Value, json};
@@ -856,32 +857,40 @@ impl Connection {
 
     /// The overlays this connection applies, as the knowledge tools read them: each with the digest its files were checked
     /// against and whether its rules and context are served through the tools.
-    pub(crate) fn kb_sources(&self) -> Vec<crate::kb_mcp::Source> {
+    pub(crate) fn kb_sources(&self) -> Vec<KnowledgeSource> {
         self.overlays
             .iter()
-            .map(|overlay| crate::kb_mcp::Source {
-                identity: overlay.identity.clone(),
-                digest: overlay.digest.clone(),
-                tree: overlay.tree.clone(),
-                served: overlay.serve,
-                options: self
-                    .host
-                    .options
-                    .get(&overlay.identity)
-                    .cloned()
-                    .unwrap_or_default(),
+            .map(|overlay| {
+                KnowledgeSource::new(
+                    overlay.identity.clone(),
+                    overlay.digest.clone(),
+                    overlay.tree.clone(),
+                )
+                .served(overlay.serve)
+                .options(
+                    self.host
+                        .options
+                        .get(&overlay.identity)
+                        .cloned()
+                        .unwrap_or_default(),
+                )
             })
             .collect()
     }
 
     /// Who is asking, for the templates of the knowledge the tools serve: the profile, the loadout as the role, and the
     /// session's own variables.
-    pub(crate) fn kb_caller(&self) -> crate::kb_mcp::Caller {
-        crate::kb_mcp::Caller {
-            role: self.role.clone(),
-            profile: Some(self.name.clone()),
-            env: self.session_env.clone(),
-        }
+    pub(crate) fn kb_caller(&self) -> KnowledgeCaller {
+        KnowledgeCaller::new(
+            self.role.clone(),
+            Some(self.name.clone()),
+            self.session_env.clone(),
+        )
+    }
+
+    /// What the knowledge tools need of this connection: its overlays, who is asking and the network its profile chose.
+    pub(crate) fn knowledge(&self) -> Knowledge {
+        Knowledge::new(self.kb_sources(), self.kb_caller(), self.network())
     }
 
     /// Whether `context` is an overlay's file that is served through the knowledge tools and so not put in the context.

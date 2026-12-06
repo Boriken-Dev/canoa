@@ -21,6 +21,8 @@
 //! the person, a process started) is behind [`LayerHost`], which a call's [`Context`] names, so one process can run several hosts.
 //! The models are plain data, the same in every language; [`LayerHost`] is for a provider in the host's own process.
 
+pub mod knowledge;
+
 use crate::reach::HostReach;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -704,6 +706,11 @@ pub trait LayerHost: Send + Sync {
     ///
     /// Why it could not start.
     fn start_process(&self, launch: &Launch) -> std::io::Result<Started>;
+
+    /// What a layer that serves knowledge reaches, or `None` when this host serves none.
+    fn knowledge(&self) -> Option<Arc<dyn knowledge::KnowledgeHost>> {
+        None
+    }
 }
 
 type Hosts = std::sync::Mutex<BTreeMap<String, Arc<dyn LayerHost>>>;

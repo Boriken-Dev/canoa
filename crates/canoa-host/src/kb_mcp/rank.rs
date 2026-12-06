@@ -1,6 +1,6 @@
 //! The `llm` search mode's model (`[host.kb.ranker]`): it is shown a few passages another mode found and says which come first.
 //!
-//! The host's `assist` service serves it: a backend that reranks is asked for an order; with none, a chat model is asked for one in a
+//! The host's models serve it: a backend that reranks is asked for an order; with none, a chat model is asked for one in a
 //! small prompt. What a chat model says is only read as a list of passage numbers, so a passage that tells it to do something else
 //! changes at most the order. The passages and the query go to the backend the person chose, and the page says where that is.
 
@@ -11,10 +11,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
+use canoa::connection_layer::knowledge::{KnowledgeModels, ModelOperation};
 use canoa::network::Network;
 use canoa::sdk::{ChatRequest, RerankRequest};
-
-use crate::assist::{Assist, Operation};
 
 /// How long an ordering is remembered, so the same search from two sessions asks once.
 const REMEMBERED: Duration = Duration::from_secs(300);
@@ -27,7 +26,7 @@ const INSTRUCTIONS: &str = "You order search results. The user gives a query and
 
 /// A model that orders passages.
 pub(crate) struct Ranker {
-    assist: Arc<Assist>,
+    models: Arc<dyn KnowledgeModels>,
     choice: String,
     model: String,
     timeout: Duration,
@@ -40,7 +39,7 @@ pub(crate) struct Ranker {
 impl Ranker {
     /// A ranker for `model` under `choice` (a backend id or `default`).
     pub(crate) fn new(
-        assist: Arc<Assist>,
+        models: Arc<dyn KnowledgeModels>,
         choice: &str,
         model: &str,
         candidates: usize,
@@ -48,7 +47,7 @@ impl Ranker {
         passage_chars: usize,
     ) -> Self {
         Self {
-            assist,
+            models,
             choice: choice.to_owned(),
             model: model.to_owned(),
             timeout,
@@ -89,7 +88,7 @@ impl Ranker {
         {
             return Ok(order.clone());
         }
-        let order = if self.assist.can(Operation::Rerank, &self.choice) {
+        let order = if self.models.can(ModelOperation::Rerank, &self.choice) {
             self.by_rerank(network, query, &shown)?
         } else {
             self.by_chat(network, query, &shown)?
@@ -115,7 +114,7 @@ impl Ranker {
     ) -> Result<Vec<usize>, String> {
         let request = RerankRequest::new(&self.model, query, shown.to_vec());
         let done = self
-            .assist
+            .models
             .rerank(network, &self.choice, request, self.timeout)?;
         let mut seen = vec![false; shown.len()];
         let order: Vec<usize> = done
@@ -148,7 +147,7 @@ impl Ranker {
         request.temperature = Some(0.0);
         request.max_tokens = Some(96);
         let done = self
-            .assist
+            .models
             .complete(network, &self.choice, request, self.timeout)?;
         let order = numbers_in(&done.value.text, shown.len());
         if order.is_empty() {
