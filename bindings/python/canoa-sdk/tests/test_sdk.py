@@ -431,6 +431,22 @@ def test_a_settings_section_and_a_panel_tab_describe_themselves_from_their_class
     assert described["id"] == "region" and described["under"] == "network" and described["stored"] == "provider"
     assert described["schema"]["required"] == ["name"] and Region().read(None) == {}
     assert provide.library("sections", "1", providers=[Region]).kinds == ("settings_section",)
+    assert "collection" not in described
+
+    class Boxes(sdk.SettingsSection):
+        section = "boxes"
+        title = "Boxes"
+        collection = {
+            "list": "box/list",
+            "add": "box/add",
+            "remove": "box/remove",
+            "test": "box/test",
+            "items": "rows",
+            "kinds": "kinds",
+            "kind_member": "kind",
+        }
+
+    assert Boxes().describe()["collection"] == Boxes.collection
 
     class Builds(sdk.LogPanelTab):
         tab = "builds"

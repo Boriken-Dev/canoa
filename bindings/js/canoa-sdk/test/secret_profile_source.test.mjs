@@ -186,6 +186,13 @@ test('fieldsOf and SettingsSection describe and handle requests', () => {
     schema: { type: 'object', properties: { name: { type: 'string' } } },
   });
   assert.deepEqual(region.read(), {});
+
+  class Boxes extends SettingsSection {
+    static section = 'boxes';
+    static title = 'Boxes';
+    static collection = { list: 'box/list', add: 'box/add', remove: 'box/remove', test: 'box/test', items: 'rows', kinds: 'kinds', kind_member: 'kind' };
+  }
+  assert.deepEqual(new Boxes().describe().collection, Boxes.collection);
 });
 
 test('a SecretProvider is unlocked unless it says otherwise, and a lockable one takes the secret', () => {

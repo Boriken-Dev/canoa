@@ -67,7 +67,7 @@ class ContentSource extends Provider              // content.js: a file or folde
 class CatalogGenerator extends Provider           // content.js: static generator (the id canoa.cfg records), title, types, reads = 'required' | 'optional' | 'absent', grammar, endpoints, keys, values, form
                                                   // generate(request, spawner, host, reach?) -> the catalog's text; host reads (stat, list, openText, openJson, openBytes, resolve, child) under the entry's source; release both
 fieldsOf(request); releaseSpawner(handle)
-class SettingsSection extends Provider {      // section.js: static section, title, help, icon, group, under, keywords, texts, stored = 'config'|'provider', values, form
+class SettingsSection extends Provider {      // section.js: static section, title, help, icon, group, under, keywords, texts, collection, stored = 'config'|'provider', values, form
   read()  // {} for a config section; write(values)
 }
 class PanelTab extends Provider {             // panel.js: static tab, title, help, icon, shows = 'log'|'terminal'|'page', shell, url; tail(request)
