@@ -125,12 +125,26 @@ pub(super) struct Pool {
     pub max_sessions: usize,
 }
 
+/// A knowledge provider a library of this host offers: a `kb_provider` a search is also asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ProviderRow {
+    pub id: String,
+    pub title: String,
+    pub help: Option<String>,
+    /// The overlays it covers; none means every connection may search it.
+    pub overlays: Vec<String>,
+    pub reads: bool,
+    /// The entry or extension of canoa.cfg that loads it.
+    pub origin: String,
+}
+
 /// `kb/offers`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct KbOffers {
     pub operations: Vec<OperationRow>,
     pub harnesses: Vec<Harness>,
     pub pool: Pool,
+    pub providers: Vec<ProviderRow>,
 }
 
 /// `kb/test`: what came back from the sample, or `ok: false` and why.

@@ -49,6 +49,10 @@ KbOffers _offers({String? model}) => KbOffers.parse({
       'profiles': ['terse'],
     },
   ],
+  'providers': [
+    {'id': 'wiki', 'title': 'Team wiki', 'help': 'The wiki of the team', 'overlays': ['team'], 'reads': true, 'origin': 'wiki-ext'},
+    {'id': 'tickets', 'title': 'Tickets', 'help': null, 'overlays': <String>[], 'reads': false, 'origin': 'tickets-ext'},
+  ],
   'pool': {'idle_seconds': 120, 'max_sessions': 2},
 })!;
 
@@ -99,6 +103,19 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const Key('assist-embed-asked'))).data, contains('openai:work'));
     expect(tester.widget<Text>(find.byKey(const Key('assist-rerank-asked'))).data, contains('no backend is set up'));
     expect(find.byKey(const Key('assist-rerank-none')), findsOneWidget);
+  });
+
+  testWidgets('the knowledge providers the host loaded are listed with the overlays each is searched for', (tester) async {
+    await show(tester, const CanoaConfig());
+    expect(find.text('Knowledge providers'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kb-provider-wiki')), matching: find.text('Team wiki')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kb-provider-wiki')), matching: find.textContaining('apply: team')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kb-provider-wiki')), matching: find.text('The wiki of the team')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kb-provider-tickets')), matching: find.textContaining('every connection')), findsOneWidget);
+  });
+
+  testWidgets('a host that loaded no knowledge provider shows no section for them', (tester) async {
+    expect(KbOffers.parse({'operations': <Object>[]})!.providers, isEmpty);
   });
 
   testWidgets('a backend is picked from the offers, its models are split by what they report, and where the text goes is said', (tester) async {

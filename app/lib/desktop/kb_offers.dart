@@ -127,12 +127,46 @@ final class KbHarnessSource {
   final List<String> profiles;
 }
 
+/// A knowledge provider the host loaded: somewhere a knowledge search is also asked, beside the overlays' own files.
+final class KbProviderRow {
+  const KbProviderRow({required this.id, required this.title, this.help, this.overlays = const [], this.reads = false, this.origin = ''});
+
+  final String id;
+  final String title;
+  final String? help;
+
+  /// The overlays it covers; none means every connection may search it.
+  final List<String> overlays;
+
+  /// Whether the agent can read the documents its hits name.
+  final bool reads;
+
+  /// The entry or extension that loads it.
+  final String origin;
+
+  static KbProviderRow? parse(Object? json) {
+    if (json is! Map || json['id'] is! String) return null;
+    final id = json['id'] as String;
+    return KbProviderRow(
+      id: id,
+      title: json['title'] is String ? json['title'] as String : id,
+      help: json['help'] is String ? json['help'] as String : null,
+      overlays: _strings(json['overlays']),
+      reads: json['reads'] == true,
+      origin: json['origin'] is String ? json['origin'] as String : '',
+    );
+  }
+}
+
 /// `kb/offers`: everything that can do the host's own model work.
 final class KbOffers {
-  const KbOffers({required this.operations, this.harnesses = const [], this.idleSeconds, this.maxSessions});
+  const KbOffers({required this.operations, this.harnesses = const [], this.providers = const [], this.idleSeconds, this.maxSessions});
 
   final List<KbOperation> operations;
   final List<KbHarnessSource> harnesses;
+
+  /// The knowledge providers the host loaded.
+  final List<KbProviderRow> providers;
 
   /// What `[assist_pool]` means now, defaults included.
   final int? idleSeconds;
@@ -150,6 +184,7 @@ final class KbOffers {
           for (final each in json['harnesses'] as List)
             if (each is Map && each['source'] is String) KbHarnessSource(each['source'] as String, _strings(each['accounts']), _strings(each['profiles'])),
       ],
+      providers: [if (json['providers'] is List) for (final each in json['providers'] as List) ?KbProviderRow.parse(each)],
       idleSeconds: pool is Map && pool['idle_seconds'] is int ? pool['idle_seconds'] as int : null,
       maxSessions: pool is Map && pool['max_sessions'] is int ? pool['max_sessions'] as int : null,
     );

@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use serde_json::json;
 
-use super::kb_offers::{call, offers, test};
+use super::kb_offers::{call, offers, offers_with, test};
 use super::{Caller, DENIED, Grant, REFUSED};
 use crate::assist::testing::StandIn;
 use crate::assist::{Assist, Backend, Operation};
@@ -191,4 +191,21 @@ fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
     let (code, why) = offers(&assist, &config, &json!({"offer": 7})).expect_err("refused");
     assert_eq!(code, super::BAD_PARAMS);
     assert!(why.contains("offer"), "{why}");
+}
+
+#[test]
+fn the_knowledge_providers_the_host_loaded_are_listed_with_what_they_cover() {
+    let config = config("");
+    let assist = service(vec![], &config);
+    let none = offers(&assist, &config, &json!({})).expect("offers");
+    assert_eq!(none["providers"], json!([]));
+    let catalog = crate::kb_providers::standin::with_extension();
+    let answer = offers_with(&assist, &config, &catalog, &json!({})).expect("offers");
+    assert_eq!(
+        answer["providers"],
+        json!([
+            {"id": "wiki", "title": "Team wiki", "help": null, "overlays": ["team"], "reads": true, "origin": "knowledge"},
+            {"id": "tickets", "title": "Tickets", "help": null, "overlays": [], "reads": false, "origin": "knowledge"},
+        ])
+    );
 }

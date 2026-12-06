@@ -16,6 +16,7 @@
 
 use std::time::{Duration, Instant};
 
+use canoa::connection_layer::knowledge::KnowledgeProviders as _;
 use canoa::network::Network;
 use canoa::sdk::{EmbedRequest, models_for};
 use serde_json::Value;
@@ -23,7 +24,7 @@ use serde_json::Value;
 use super::accounts::Accounts;
 use super::kb_rows::{
     Backend as BackendRow, Harness, KbOffers, ModelRow, Models, OffersParams, OperationRow, Pool,
-    TestParams, Tried,
+    ProviderRow, TestParams, Tried,
 };
 use super::params::{read, reply};
 use super::{Caller, Grant, REFUSED, allow, bad};
@@ -101,11 +102,31 @@ fn models_of(backend: &dyn Backend, operation: Operation) -> Models {
 
 /// `kb/offers` `{"offer"?}`.
 pub(super) fn offers(assist: &Assist, config: &Config, params: &Value) -> Outcome {
-    let asked: OffersParams = read("kb/offers", params)?;
-    Ok(offered_by(assist, config, &asked))
+    offers_with(
+        assist,
+        config,
+        &crate::kb_providers::ProviderCatalog::of(config),
+        params,
+    )
 }
 
-fn offered_by(assist: &Assist, config: &Config, params: &OffersParams) -> Value {
+/// As [`offers`], with the knowledge providers `catalog` lists.
+pub(super) fn offers_with(
+    assist: &Assist,
+    config: &Config,
+    catalog: &crate::kb_providers::ProviderCatalog,
+    params: &Value,
+) -> Outcome {
+    let asked: OffersParams = read("kb/offers", params)?;
+    Ok(offered_by(assist, config, catalog, &asked))
+}
+
+fn offered_by(
+    assist: &Assist,
+    config: &Config,
+    catalog: &crate::kb_providers::ProviderCatalog,
+    params: &OffersParams,
+) -> Value {
     let wanted = params.offer.as_deref();
     let mut operations = Vec::new();
     for (operation, title) in OPERATIONS {
@@ -148,6 +169,7 @@ fn offered_by(assist: &Assist, config: &Config, params: &OffersParams) -> Value 
     reply(&KbOffers {
         operations,
         harnesses: harnesses(config),
+        providers: providers(catalog),
         pool: Pool {
             idle_seconds: config
                 .assist
@@ -161,6 +183,22 @@ fn offered_by(assist: &Assist, config: &Config, params: &OffersParams) -> Value 
                 .unwrap_or(crate::assist::DEFAULT_SESSIONS),
         },
     })
+}
+
+/// The knowledge providers the libraries of `config` offer, which every knowledge search is also asked.
+fn providers(catalog: &crate::kb_providers::ProviderCatalog) -> Vec<ProviderRow> {
+    catalog
+        .list()
+        .into_iter()
+        .map(|loaded| ProviderRow {
+            id: loaded.info.id,
+            title: loaded.info.title,
+            help: loaded.info.help,
+            overlays: loaded.info.overlays,
+            reads: loaded.info.reads,
+            origin: loaded.origin,
+        })
+        .collect()
 }
 
 /// The agents the person could offer as a harness backend, and the profiles and accounts each has.

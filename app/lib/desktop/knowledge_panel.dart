@@ -521,6 +521,25 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
     );
   }
 
+  /// One knowledge provider the host loaded, as it says it is: nothing here is set, since a provider is the extension's own.
+  Widget _provider(BuildContext context, KbProviderRow provider) {
+    final text = Theme.of(context).textTheme;
+    final covers = provider.overlays.isEmpty ? context.t('kb.provider.global') : context.t('kb.provider.covers', {'overlays': provider.overlays.join(', ')});
+    final from = provider.origin.isEmpty ? '' : ' · ${provider.origin}';
+    return Padding(
+      key: Key('kb-provider-${provider.id}'),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(provider.title, style: text.bodyMedium),
+          Text('$covers$from', style: text.bodySmall),
+          if (provider.help != null) Text(provider.help!, style: text.bodySmall),
+        ],
+      ),
+    );
+  }
+
   Widget _harness(BuildContext context, _HarnessRow row, int at) {
     final sources = _offers?.harnesses ?? const <KbHarnessSource>[];
     final source = sources.where((each) => each.source == row.fields['source']!.text.trim()).firstOrNull;
@@ -613,6 +632,14 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
         Text(context.t('kb.backends_intro'), style: text.bodySmall),
         const SizedBox(height: 8),
         for (final operation in _operations) _operation(context, operation),
+        if (_offers?.providers.isNotEmpty ?? false) ...[
+          Text(context.t('kb.providers'), style: text.titleSmall),
+          const SizedBox(height: 4),
+          Text(context.t('kb.providers_intro'), style: text.bodySmall),
+          const SizedBox(height: 8),
+          for (final provider in _offers!.providers) _provider(context, provider),
+          const SizedBox(height: 8),
+        ],
         Text(context.t('kb.harnesses'), style: text.titleSmall),
         const SizedBox(height: 4),
         Text(context.t('kb.harnesses_intro'), style: text.bodySmall),
