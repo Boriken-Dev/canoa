@@ -208,6 +208,9 @@ pub(crate) struct Harness {
     /// The instances that keep a warm process apart from another environment's, one for each environment a connection ran in,
     /// and whether it is the profiled one.
     placed: Mutex<BTreeMap<(String, bool), Arc<dyn AcpHarness>>>,
+    /// The cache lifetime the last connection of the entry asked, which the process kept ahead is started for; `None` before
+    /// any connection asked (kept in memory, so a restart of the host forgets it).
+    asked: Mutex<Option<CacheLifetime>>,
     /// Dropped after the instances, which point into what it loaded.
     _registry: Arc<Registry>,
 }
@@ -310,6 +313,7 @@ impl Harness {
             shell_env: Vec::new(),
             settings: settings.clone(),
             placed: Mutex::new(BTreeMap::new()),
+            asked: Mutex::new(None),
             _registry: Arc::clone(registry),
         })
     }
@@ -375,6 +379,21 @@ impl Harness {
         } else {
             self.lifetime.unwrap_or(asked)
         })
+    }
+
+    /// The lifetime the process kept ahead is started for: the last one a connection asked, else the entry's, else the
+    /// provider's own.
+    fn warm_lifetime(&self) -> CacheLifetime {
+        let asked = *self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.or(self.lifetime).unwrap_or_default()
+    }
+
+    /// Notes that a connection asks `lifetime`, so that the next process kept ahead is started for it. True when it is not the
+    /// one the process kept ahead was started for, which the caller starts another for.
+    pub(crate) fn note_lifetime(&self, lifetime: CacheLifetime) -> bool {
+        let before = self.warm_lifetime();
+        *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some(lifetime);
+        before != lifetime
     }
 
     /// The provider id the entry names.
@@ -855,7 +874,7 @@ impl Harness {
             None,
             (identity, false),
             None,
-            CacheLifetime::Default,
+            self.warm_lifetime(),
             placed.as_ref().map(|(name, _)| *name),
         );
         let spawner = placed.map_or(started.spawner, |(_, spawner)| spawner);

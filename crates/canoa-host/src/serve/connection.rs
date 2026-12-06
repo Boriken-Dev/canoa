@@ -1035,6 +1035,11 @@ fn give_harness<C: Channel>(
         Ok(Some((key, ()))) => key,
         Ok(None) | Err(_) => return,
     };
+    // This connection starts a process of its own, as nothing ahead was started for its lifetime; the one kept ahead from now
+    // on is started for it.
+    if harness.note_lifetime(lifetime) {
+        super::warm::top_up(shared, served);
+    }
     let mut started = harness.connection_as(
         connection.map(|connection| {
             let environment = connection

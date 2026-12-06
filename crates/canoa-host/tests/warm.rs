@@ -393,25 +393,102 @@ ahead = 1
     until("the one taken is replaced", || starts(&record).len() >= 2);
 }
 
-#[test]
-#[ignore = "the app asks for a long cache lifetime, and the provider starts its processes ahead for the default one: prewarm needs the lifetime"]
-fn a_new_claude_code_chat_with_the_apps_own_cache_lifetime_takes_the_process_started_when_the_host_began()
- {
-    let (host, record, dir) = rooted(
-        "claude",
-        "
+/// A host whose Claude Code stand-in records the cache variable each process starts with, and the folder its entry works in.
+fn recording_ttl() -> (Host, PathBuf, String) {
+    let scratch = Scratch::new();
+    let dir = cwd(&scratch);
+    let program = standin(&scratch, "claude");
+    let record = scratch.0.join("record.jsonl");
+    let config = format!(
+        "[host.agents.Agent]
+harness = \"claude\"
+executable = {}
+working_roots = [{}]
+
 [host.warm]
 ahead = 1
 ",
+        quoted(&program.to_string_lossy()),
+        quoted(&dir)
     );
+    let env = vec![
+        ("STANDIN_RECORD", OsString::from(record.clone())),
+        (
+            "STANDIN_ENV",
+            OsString::from("CLAUDE_CODE_PROMPT_CACHE_TTL"),
+        ),
+    ];
+    let host = Host::start_in_with(scratch, &config, 1, &["--until-stdin-closes"], &env);
+    (host, record, dir)
+}
+
+/// The session id of the process waiting, apart from `taken`, that was started with the cache variable `ttl`.
+fn waiting_with(record: &Path, ttl: &str, taken: &[&str]) -> Option<String> {
+    starts(record)
+        .iter()
+        .filter(|start| start["env"]["CLAUDE_CODE_PROMPT_CACHE_TTL"] == json!(ttl))
+        .map(session_id_of)
+        .find(|id| !taken.contains(&id.as_str()))
+}
+
+/// A session opened as the app opens one that stays connected until the process kept ahead for `ttl` waits: the session's id and
+/// the waiting process's.
+fn open_and_wait(
+    (host, record): (&Host, &Path),
+    client: &cabuya::auth::Identity,
+    dir: &str,
+    (meta, ttl): (Value, &str),
+) -> (String, String) {
+    with_link(host.url("Agent"), client, host.peer, |rpc| {
+        app_initialize(rpc, meta);
+        let id = new_session(rpc, dir);
+        until("a process is started for the lifetime asked", || {
+            waiting_with(record, ttl, &[&id]).is_some()
+        });
+        let waiting = waiting_with(record, ttl, &[&id]).expect("a process waits");
+        (id, waiting)
+    })
+    .expect("a paired key is served")
+}
+
+fn chosen(lifetime: &str) -> Value {
+    json!({"dev.boriken.canoa/cache_lifetime": {"lifetime": lifetime, "chosen": true}})
+}
+
+#[test]
+fn a_new_claude_code_chat_with_the_apps_own_cache_lifetime_takes_the_process_started_for_it_after_the_first()
+ {
+    // The app asks for a long lifetime when the person chose none; the host cannot know that before the first chat, which
+    // starts its own process, and the process kept ahead from then on is started for it.
+    let (host, record, dir) = recording_ttl();
     until("a process starts with no session asked for", || {
         !starts(&record).is_empty()
     });
     let client = support::key();
     host.pair(&client);
-    let waiting = starts(&record)[0].clone();
-    let first = open_as_app(&host, &client, &dir, app_meta(true, true));
-    assert_eq!(first, session_id_of(&waiting));
+    let (_, waiting) = open_and_wait(
+        (&host, &record),
+        &client,
+        &dir,
+        (app_meta(true, true), "1h"),
+    );
+    let second = open_as_app(&host, &client, &dir, app_meta(true, true));
+    assert_eq!(second, waiting);
+}
+
+#[test]
+fn the_process_kept_ahead_after_a_chat_asking_another_lifetime_is_started_for_that_lifetime() {
+    let (host, record, dir) = recording_ttl();
+    until("a process starts with no session asked for", || {
+        !starts(&record).is_empty()
+    });
+    let client = support::key();
+    host.pair(&client);
+    let (_, waiting) = open_and_wait((&host, &record), &client, &dir, (chosen("short"), "5m"));
+    let again = open_with_lifetime(&host, &client, &dir, "short");
+    assert_eq!(again, waiting, "the next chat for it takes that process");
+    // Asking another lifetime later moves what is kept ahead again.
+    open_and_wait((&host, &record), &client, &dir, (chosen("long"), "1h"));
 }
 
 #[test]
