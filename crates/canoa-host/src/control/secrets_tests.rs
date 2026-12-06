@@ -384,6 +384,53 @@ fn set_through(
 }
 
 #[test]
+fn a_secret_set_by_a_person_who_speaks_spanish_puts_a_form_in_spanish_and_english_otherwise() {
+    let ask_in = |language: Option<&str>| {
+        let rig = rig("set_in");
+        let mut params = json!({"provider": "form", "name": "deploy_token"});
+        if let Some(language) = language {
+            params["language"] = json!(language);
+        }
+        let mut form = None;
+        let (ended, _) = set_through(&rig, &params, |asked| {
+            form = Some((
+                asked["params"]["message"].as_str().unwrap_or("").to_owned(),
+                asked["params"]["schema"].as_str().unwrap_or("").to_owned(),
+            ));
+            Some(app_answers(
+                &rig.hub,
+                asked,
+                r#"{"keep":"close"}"#,
+                Some(VALUE),
+            ))
+        });
+        assert_eq!(ended["result"], json!({"set": true}), "{ended}");
+        form.expect("the form was put")
+    };
+    let (message, schema) = ask_in(Some("es"));
+    assert!(
+        message.contains("Definir el secreto deploy_token"),
+        "{message}"
+    );
+    assert!(
+        schema.contains("Valor") && schema.contains("Hasta que Canoa se cierre"),
+        "{schema}"
+    );
+    assert!(
+        schema.contains("\"keep\""),
+        "ids stay as they are: {schema}"
+    );
+    for unknown in [None, Some("xx")] {
+        let (message, schema) = ask_in(unknown);
+        assert!(message.contains("Set the secret deploy_token"), "{message}");
+        assert!(
+            schema.contains("Until Canoa closes") && !schema.contains("Valor"),
+            "{schema}"
+        );
+    }
+}
+
+#[test]
 fn a_secret_set_is_typed_into_a_form_sealed_to_the_key_that_asked_and_kept_as_chosen() {
     let rig = rig("set");
     let (ended, sent) = set_through(

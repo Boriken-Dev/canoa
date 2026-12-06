@@ -593,6 +593,12 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   @override
   AcpSecretsCapability? get secretsCapability => secretIdentity?.offer;
 
+  /// Names the language the person reads; set by the app, so a host puts its forms to them in it.
+  String Function()? languageOf;
+
+  @override
+  String get secretsLanguage => languageOf?.call() ?? '';
+
 
   @override
   Future<AcpSecretRequestReply> askSecret(

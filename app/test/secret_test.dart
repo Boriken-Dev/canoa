@@ -2,6 +2,7 @@
 // that matters: what the person types goes to the host sealed, in the answer to the host's own request, and nowhere else.
 import 'dart:convert';
 
+import 'package:canoa/acp/secret_wire.dart' show secretLanguageMeta;
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp/secret.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UpdateRecorder;
@@ -18,6 +19,20 @@ void main() {
     expect(((capabilities as Map)['_meta'] as Map)[acpSecretsCapability], {'version': 1, 'methods': ['request', 'show'], 'bindings': [acpBindingEcdsa]});
     final (bare, _, _) = await shown(tester, withIdentity: false);
     expect(jsonEncode(bare.initialize), isNot(contains(acpSecretsCapability)));
+  });
+
+  testWidgets('the app names the language the person reads beside its offer, and names none when it has none', (tester) async {
+    Map meta(SecretHost host) {
+      final params = host.initialize!['params'] as Map;
+      return ((params['clientCapabilities'] ?? params['capabilities']) as Map)['_meta'] as Map;
+    }
+
+    final (spanish, _, _) = await shown(tester, language: 'es-PR');
+    expect(meta(spanish)[secretLanguageMeta], 'es-PR');
+    final (plain, _, _) = await shown(tester);
+    expect(meta(plain).containsKey(secretLanguageMeta), isFalse);
+    final (blank, _, _) = await shown(tester, language: '');
+    expect(meta(blank).containsKey(secretLanguageMeta), isFalse);
   });
 
   testWidgets('a request is a form over the composer; what is typed reaches the host only, sealed, in the answer to its request', (tester) async {

@@ -375,3 +375,148 @@ fn set_and_unlock_keep_what_the_person_typed_as_they_chose() {
     assert_eq!(refusal, Some(Refusal::Refused));
     assert!(message.contains("cannot ask"), "{message}");
 }
+
+/// A person who records the title and the form each question was put with, and answers the value and the password.
+#[derive(Default)]
+struct Records {
+    asked: Mutex<Vec<(String, String)>>,
+}
+
+impl Person for Records {
+    fn ask(&self, title: &str, schema: &str, _: Duration) -> Result<Answer, String> {
+        self.asked
+            .lock()
+            .expect("lock")
+            .push((title.to_owned(), schema.to_owned()));
+        Ok(Answer {
+            plain: Map::new(),
+            secrets: [("value", "v-1"), ("secret", "p-1")]
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), Zeroizing::new(value.to_owned())))
+                .collect(),
+        })
+    }
+    fn wait(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+}
+
+/// The form the host writes for a typed value and for a password, with the keeps it offers.
+const FORM: &str = r#"{"type":"object","properties":{
+    "value":{"type":"string","title":"Value"},
+    "_keep":{"type":"string","title":"Keep it","default":"session",
+        "oneOf":[{"const":"session","title":"This session"},{"const":"once","title":"This once"}]}}}"#;
+
+#[derive(Default)]
+struct Forms(Rec);
+
+impl Vault for Forms {
+    fn max_wait(&self) -> Duration {
+        self.0.max_wait()
+    }
+    fn keeps(&self) -> Vec<Keep> {
+        Vec::new()
+    }
+    fn recall(&self, _: &str, _: &str) -> Option<Zeroizing<Vec<u8>>> {
+        None
+    }
+    fn remember(&self, _: Option<&str>, _: &str, _: &[u8], _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn end_session(&self, _: &str) {}
+    fn list(&self) -> Value {
+        json!({})
+    }
+    fn providers(&self) -> Value {
+        json!({})
+    }
+    fn configure(&self, _: &str, _: Option<Map<String, Value>>) -> Result<(), String> {
+        Ok(())
+    }
+    fn reveal(&self, _: &str, _: &str) -> Result<Option<Zeroizing<String>>, String> {
+        Ok(None)
+    }
+    fn forget(&self, _: &str, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn set_form(&self, _: &str) -> Result<String, VaultError> {
+        Ok(FORM.to_owned())
+    }
+    fn set(&self, _: &str, _: &str, _: &[u8], _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn unlock(&self, _: &str) -> Result<Unlocking, VaultError> {
+        Ok(Unlocking::Password(FORM.replace("Value", "Password")))
+    }
+    fn unlock_typed(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn questions(language: Option<&str>, method: &str) -> (String, Value) {
+    let vault: Arc<dyn Vault> = Arc::new(Forms::default());
+    let person = Records::default();
+    let mut params = json!({"provider": "vault", "name": "api-token"});
+    if let Some(language) = language {
+        params["language"] = json!(language);
+    }
+    let reply = control::run(
+        &vault,
+        Some(&person),
+        &ControlCall::new(method, params.to_string()),
+    );
+    assert!(reply.refusal.is_none(), "{:?}", reply.message);
+    let asked = person.asked.lock().expect("lock");
+    let (title, schema) = asked.first().expect("a question").clone();
+    (title, serde_json::from_str(&schema).expect("JSON"))
+}
+
+#[test]
+fn a_form_is_put_in_the_language_the_call_names_and_in_english_when_none_is_known() {
+    let (title, form) = questions(Some("es"), "set");
+    assert_eq!(title, "Definir el secreto api-token en vault");
+    assert_eq!(form["properties"]["value"]["title"], "Valor");
+    assert_eq!(form["properties"]["_keep"]["title"], "Conservarlo");
+    assert_eq!(
+        form["properties"]["_keep"]["oneOf"][1]["title"],
+        "Solo esta vez"
+    );
+    assert_eq!(form["properties"]["_keep"]["oneOf"][1]["const"], "once");
+    assert_eq!(form["properties"]["_keep"]["default"], "session");
+
+    let (title, form) = questions(Some("es-PR"), "unlock");
+    assert_eq!(title, "Desbloquear vault");
+    assert_eq!(form["properties"]["value"]["title"], "Contraseña");
+
+    let (english_title, english_form) = questions(Some("en"), "set");
+    assert_eq!(english_title, "Set the secret api-token in vault");
+    assert_eq!(english_form["properties"]["value"]["title"], "Value");
+    for unknown in [None, Some("xx"), Some("")] {
+        assert_eq!(
+            questions(unknown, "set"),
+            (english_title.clone(), english_form.clone()),
+            "{unknown:?}"
+        );
+    }
+}
+
+#[test]
+fn every_text_of_the_forms_the_host_writes_has_a_spanish_word() {
+    let (title, form) = questions(Some("es"), "set");
+    let (english, _) = questions(None, "set");
+    assert_ne!(title, english);
+    let said = canoa::texts::table(&canoa::texts::in_language("es", crate::SPANISH), "es")
+        .cloned()
+        .expect("a Spanish table");
+    let unsaid: Vec<String> = canoa::texts::shown(&serde_json::from_str(FORM).expect("JSON"))
+        .into_iter()
+        .filter(|text| canoa::texts::said(&said, text).is_none())
+        .collect();
+    assert!(unsaid.is_empty(), "no Spanish word for {unsaid:?}");
+    assert!(
+        canoa::texts::shown(&form)
+            .iter()
+            .all(|text| !text.is_empty()),
+        "{form}"
+    );
+}

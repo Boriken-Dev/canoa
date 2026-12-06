@@ -88,12 +88,13 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump();
 }
 
-Future<(SecretHost, ChatSession, SessionStore)> shown(WidgetTester tester, {bool withIdentity = true, Size size = const Size(1100, 1800), UpdateRecorder? recorder}) async {
+Future<(SecretHost, ChatSession, SessionStore)> shown(WidgetTester tester, {bool withIdentity = true, String? language, Size size = const Size(1100, 1800), UpdateRecorder? recorder}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final store = SessionStore(recorder: recorder);
   if (withIdentity) store.secretIdentity = identity();
+  if (language != null) store.languageOf = () => language;
   final host = SecretHost();
   final (session, _) = await tester.runAsync(() => host.connect(store)) as (ChatSession, VerifiedAgent);
   await tester.pumpWidget(CanoaApp(store: store));

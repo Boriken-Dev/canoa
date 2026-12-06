@@ -15,6 +15,8 @@ use coqui_acp_api::guatiao::{FromValue, ToValue};
 use guatiao_serde::Serde;
 use serde_json::{Map, Value};
 
+use crate::texts;
+
 /// The methods that put a form to the person.
 pub(crate) const ASKING: [&str; 2] = ["set", "unlock"];
 
@@ -42,6 +44,8 @@ fn required(value: Option<String>, name: &str) -> Result<String, ControlReply> {
 struct TargetParams {
     provider: Option<String>,
     name: Option<String>,
+    /// The person's language, in which a form is put to them.
+    language: Option<String>,
 }
 
 /// What `secrets/unlock` takes.
@@ -49,6 +53,7 @@ struct TargetParams {
 #[map(crate = ::coqui_acp_api::guatiao)]
 struct UnlockParams {
     provider: Option<String>,
+    language: Option<String>,
 }
 
 /// What `secrets/configure` takes: the entry `name` of `[secrets.providers]`, and either what to set it up with or `remove`.
@@ -127,15 +132,16 @@ fn keep_of(plain: &Map<String, Value>) -> String {
         .to_owned()
 }
 
-/// The provider entry and the secret's name a request names.
-fn target(call: &ControlCall) -> Result<(String, String), ControlReply> {
+/// The provider entry and the secret's name a request names, and the language it asks in.
+fn target(call: &ControlCall) -> Result<(String, String, String), ControlReply> {
     let params: TargetParams = call.params()?;
     let provider = required(params.provider, "provider")?;
     let name = required(params.name, "name")?;
     if let Some(why) = canoa::secret_provider::name_problem(&name) {
         return Err(ControlReply::refused(Refusal::BadParams, why));
     }
-    Ok((provider, name))
+    let language = texts::language_of(params.language.as_deref()).to_owned();
+    Ok((provider, name, language))
 }
 
 /// `secrets/configure` sets up the entry `name` of `[secrets.providers]`, or takes it away with `remove`.
@@ -182,7 +188,7 @@ pub(crate) fn call(vault: &dyn Vault, call: &ControlCall) -> Result<ControlReply
         "providers" => Ok(ControlReply::ok(vault.providers().to_string())),
         "list" => Ok(ControlReply::ok(vault.list().to_string())),
         "reveal" => {
-            let (provider, name) = target(call)?;
+            let (provider, name, _) = target(call)?;
             // The value is read for the person who asked, and goes nowhere else.
             match vault.reveal(&provider, &name) {
                 Ok(Some(value)) => Ok(ControlReply::ok_with(&RevealReply {
@@ -196,7 +202,7 @@ pub(crate) fn call(vault: &dyn Vault, call: &ControlCall) -> Result<ControlReply
             }
         }
         "forget" => {
-            let (provider, name) = target(call)?;
+            let (provider, name, _) = target(call)?;
             vault
                 .forget(&provider, &name)
                 .map(|forgot| ControlReply::ok_with(&ForgetReply { forgot }))
@@ -209,13 +215,20 @@ pub(crate) fn call(vault: &dyn Vault, call: &ControlCall) -> Result<ControlReply
     }
 }
 
-/// Puts `schema` to the person and waits for the answer.
+/// Puts `schema` to the person, said in `language` with `title`, and waits for the answer.
 fn ask(
     person: &dyn Person,
+    language: &str,
     title: &str,
     schema: &str,
 ) -> Result<canoa::connection_layer::Answer, ControlReply> {
-    person.ask(title, schema, person.wait()).map_err(refused)
+    person
+        .ask(
+            &texts::say(language, title),
+            &texts::say_schema(language, schema),
+            person.wait(),
+        )
+        .map_err(refused)
 }
 
 fn no_one_to_ask() -> ControlReply {
@@ -230,12 +243,12 @@ fn set(
     call: &ControlCall,
 ) -> Result<ControlReply, ControlReply> {
     let person = person.ok_or_else(no_one_to_ask)?;
-    let (provider, name) = target(call)?;
+    let (provider, name, language) = target(call)?;
     let schema = vault
         .set_form(&provider)
         .map_err(|why| vault_failed(&why))?;
     let title = format!("Set the secret {name} in {provider}");
-    let answer = ask(person, &title, &schema)?;
+    let answer = ask(person, &language, &title, &schema)?;
     let Some(value) = answer.secrets.get(VALUE_FIELD) else {
         return Err(bad("the form came back with no value"));
     };
@@ -256,6 +269,7 @@ fn unlock(
     call: &ControlCall,
 ) -> Result<ControlReply, ControlReply> {
     let params: UnlockParams = call.params()?;
+    let language = texts::language_of(params.language.as_deref()).to_owned();
     let provider = required(params.provider, "provider")?;
     let unlocked = ControlReply::ok_with(&UnlockReply { unlocked: true });
     let form = match vault.unlock(&provider).map_err(|why| vault_failed(&why))? {
@@ -264,7 +278,7 @@ fn unlock(
     };
     let person = person.ok_or_else(no_one_to_ask)?;
     let title = format!("Unlock {provider}");
-    let answer = ask(person, &title, &form)?;
+    let answer = ask(person, &language, &title, &form)?;
     let Some(secret) = answer.secrets.get(PASSWORD_FIELD) else {
         return Err(bad("the form came back with no password"));
     };

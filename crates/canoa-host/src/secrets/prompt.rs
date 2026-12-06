@@ -110,6 +110,39 @@ mod tests {
         assert_eq!(password["properties"]["secret"]["writeOnly"], true);
     }
 
+    /// Every text of the forms the host puts for a value or a password, with each way to keep one it offers, has a Spanish word in
+    /// the tables of this build.
+    #[test]
+    fn every_text_of_the_forms_has_a_spanish_word() {
+        use super::super::settings::Keep;
+        let keeps: Vec<KeepChoice> = [
+            Keep::Once,
+            Keep::Session,
+            Keep::Close,
+            Keep::Store,
+            Keep::Ttl(15 * 60),
+            Keep::Ttl(60 * 60),
+            Keep::Ttl(8 * 60 * 60),
+            Keep::Ttl(24 * 60 * 60),
+            Keep::Ttl(90),
+        ]
+        .into_iter()
+        .map(|keep| KeepChoice {
+            id: keep.id(),
+            title: keep.label(),
+        })
+        .collect();
+        let table = crate::words::all().get("es").expect("a Spanish table");
+        for (field, title) in [(VALUE_FIELD, "Value"), (PASSWORD_FIELD, "Password")] {
+            let text = form(field, title, Some(&keeps)).expect("writes");
+            let schema: Value = serde_json::from_str(&text).expect("JSON");
+            let unsaid: Vec<String> = canoa::texts::shown(&schema)
+                .into_iter()
+                .filter(|text| canoa::texts::said(table, text).is_none())
+                .collect();
+            assert!(unsaid.is_empty(), "{field}: no Spanish word for {unsaid:?}");
+        }
+    }
     #[test]
     fn a_form_with_an_empty_list_of_keeps_starts_at_the_session() {
         let form: Value =

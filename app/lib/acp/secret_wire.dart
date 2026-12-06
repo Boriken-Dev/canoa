@@ -15,6 +15,9 @@ abstract interface class AgentSecrets {
   /// its agents no secret tools.
   AcpSecretsCapability? get secretsCapability;
 
+  /// The language the person reads, as `es` or `pt-BR`; empty when the app has none to name (the host then words its forms in English).
+  String get secretsLanguage;
+
   Future<AcpSecretRequestReply> askSecret(AcpSecretRequestParams request, VerifiedAgent from);
   Future<AcpSecretShowOpened> openSecretShow(AcpSecretShowOpen open, VerifiedAgent from);
 
@@ -28,6 +31,9 @@ abstract interface class AgentSecrets {
 
 /// The host's notice that it gave up on a question nobody answered in time.
 const String secretWithdrawMethod = '_coqui_acp/secret_withdraw';
+
+/// The member of the offer in `initialize` that names the language the person reads, so the host words the forms it puts to them in it.
+const String secretLanguageMeta = 'dev.boriken.canoa/language';
 
 /// The secret-prompt extension on a connection to a host that was proven by its peer identity, beside the shared ACP client, which
 /// never sees these messages: the capability added to `initialize`, and the host's three requests, answered on the same connection.
@@ -63,6 +69,8 @@ final class SecretWire {
     final capabilities = params[key] is Map ? params[key] as Map : (params[key] = <String, Object?>{});
     final meta = capabilities['_meta'] is Map ? capabilities['_meta'] as Map : (capabilities['_meta'] = <String, Object?>{});
     meta[acpSecretsCapability] = offer.toJson();
+    final language = _secrets.secretsLanguage;
+    if (language.isNotEmpty) meta[secretLanguageMeta] = language;
     return jsonEncode(decoded);
   }
 

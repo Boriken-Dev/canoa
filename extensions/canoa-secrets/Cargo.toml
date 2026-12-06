@@ -14,7 +14,7 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["connection-layer", "loopback", "secret"] }
+canoa = { workspace = true, features = ["connection-layer", "loopback", "secret", "settings-section"] }
 coqui-acp = { workspace = true, features = ["secret"] }
 coqui-acp-api = { workspace = true, features = ["rpc"] }
 coqui-acp-secrets.workspace = true

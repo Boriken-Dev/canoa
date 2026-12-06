@@ -388,3 +388,77 @@ fn a_version_two_agent_can_be_put_in_full_access_by_the_person() {
     answer(&link, 3, &json!({"configOptions": options("bypass")}));
     assert!(link.bypass("s1"));
 }
+
+fn offer_in(link: &Link, language: Option<&str>) {
+    let mut meta = json!({CAPABILITY: {
+        "version": 1, "methods": ["request", "show"], "bindings": ["link-hmac-sha256"],
+    }});
+    if let Some(language) = language {
+        meta[crate::link::LANGUAGE_META] = json!(language);
+    }
+    let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": 1, "clientCapabilities": {"_meta": meta},
+    }});
+    assert!(!link.taken_from_client(initialize.to_string().as_bytes()));
+}
+
+fn front_of(link: &Arc<Link>) -> crate::link::Front {
+    crate::link::Front::for_test(link)
+}
+
+#[test]
+fn the_language_the_app_names_in_its_offer_is_the_one_the_forms_are_said_in() {
+    let named = link();
+    offer_in(&named, Some("es-PR"));
+    assert_eq!(named.language(), "es-PR");
+    let keeps = front_of(&named).keeps_for_test();
+    assert_eq!(keeps[0].label, "Esta sesión");
+    assert_eq!(keeps[0].id, "session", "an id is never a word");
+
+    for language in [None, Some("en"), Some("xx"), Some("  ")] {
+        let other = link();
+        offer_in(&other, language);
+        let keeps = front_of(&other).keeps_for_test();
+        assert_eq!(keeps[0].label, "This session", "{language:?} is English");
+    }
+    // An app that says nothing of its language, and a second offer that does not name one, leave English.
+    let again = link();
+    offer_in(&again, Some("es"));
+    offer_in(&again, None);
+    assert_eq!(again.language(), "");
+}
+
+#[test]
+fn every_text_of_the_card_that_asks_to_use_a_secret_has_a_spanish_word() {
+    for english in [
+        "Write the secret api to a file",
+        "Run a command with the secret api",
+        "Show the output of a command as the secret api",
+        "Show an environment variable as the secret api",
+        "Use the secret api",
+        "File: /work/key.txt",
+        "Mode: 600",
+        "Mode: 600 (not applied on this system)",
+        "An existing file is replaced.",
+        "The file is in the agent's working folder: its own tools can read it back.",
+        "Command: git push",
+        "The secret is in $TOKEN.",
+        "Program: /usr/bin/git",
+        "A link to: /opt/git",
+        "Folder: /work",
+        coqui_acp_secrets::FOLDER_NOTICE,
+        "Allow once",
+        "Allow for this session",
+        "Reject",
+    ] {
+        assert_ne!(
+            crate::texts::say("es", english),
+            english,
+            "{english} has no Spanish word"
+        );
+    }
+    assert_eq!(
+        crate::texts::say("es", "File: /work/key.txt"),
+        "Archivo: /work/key.txt"
+    );
+}

@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use sha2::{Digest as _, Sha256};
 
+use crate::texts;
 use crate::tools::{Grant, Shared, lock};
 
 /// The name of the MCP server the host adds to a session.
@@ -34,6 +35,8 @@ pub(crate) const ID_PREFIX: &str = "canoa-secret-";
 pub(crate) const WITHDRAW_METHOD: &str = "_coqui_acp/secret_withdraw";
 /// How long the host waits for the person, past the longest a binding lasts.
 const WAIT: Duration = Duration::from_secs(300);
+/// The member of the client's offer in `initialize` that names the language the person reads, as `es` or `pt-BR`.
+pub(crate) const LANGUAGE_META: &str = "dev.boriken.canoa/language";
 /// Requests the host remembers an answer for.
 const MAX_PENDING: usize = 64;
 /// Sessions of one connection that hold a bearer.
@@ -156,6 +159,8 @@ pub(crate) struct Link {
     owner: IdentityId,
     binding: &'static str,
     offered: Mutex<Option<Capability>>,
+    /// The language the client named in its offer; empty when it named none.
+    language: Mutex<String>,
     /// The agent takes MCP servers over HTTP.
     http: AtomicBool,
     /// The ACP version the agent answered in when it takes a stdio server, else 0.
@@ -186,6 +191,7 @@ impl Link {
             owner,
             binding,
             offered: Mutex::new(None),
+            language: Mutex::new(String::new()),
             http: AtomicBool::new(false),
             stdio: AtomicU64::new(0),
             closed: AtomicBool::new(false),
@@ -245,6 +251,15 @@ impl Link {
             .iter()
             .find_map(|key| params.get(*key)?.get("_meta")?.as_object());
         *lock(&self.offered) = meta.and_then(Capability::from_meta);
+        *lock(&self.language) = meta
+            .and_then(|meta| meta.get(LANGUAGE_META)?.as_str())
+            .map(|tag| tag.trim().to_owned())
+            .unwrap_or_default();
+    }
+
+    /// The language the person's app named when it connected, which the forms put to them are said in; empty for English.
+    pub(crate) fn language(&self) -> String {
+        lock(&self.language).clone()
     }
 
     /// Whether a session opened now is given the tools.
@@ -671,7 +686,7 @@ impl Link {
 }
 
 /// The person's app, as a session's one frontend.
-struct Front {
+pub(crate) struct Front {
     link: Weak<Link>,
     session: String,
     owner: IdentityId,
@@ -679,6 +694,23 @@ struct Front {
 }
 
 impl Front {
+    /// A frontend of `link`'s first session, for a test of what it asks.
+    #[cfg(test)]
+    pub(crate) fn for_test(link: &Arc<Link>) -> Self {
+        Self {
+            link: Arc::downgrade(link),
+            session: "s".to_owned(),
+            owner: link.owner,
+            offer: lock(&link.offered).clone().expect("an offer"),
+        }
+    }
+
+    /// The ways to keep a typed value, as the form of an agent's question names them.
+    #[cfg(test)]
+    pub(crate) fn keeps_for_test(&self) -> Vec<coqui_acp_secrets::Keep> {
+        Frontend::keeps(self)
+    }
+
     fn link(&self) -> Result<Arc<Link>, Error> {
         self.link
             .upgrade()
@@ -754,7 +786,10 @@ impl Frontend for Front {
 
     fn approve(&self, approval: &Approval) -> Result<Decision, Error> {
         let link = self.link()?;
-        let reply = link.ask("session/request_permission", permission(approval))?;
+        let reply = link.ask(
+            "session/request_permission",
+            permission(approval, &link.language()),
+        )?;
         let outcome = &reply["outcome"];
         if outcome["outcome"] != "selected" {
             return Ok(Decision::Deny);
@@ -783,11 +818,14 @@ impl Frontend for Front {
 
     fn keeps(&self) -> Vec<coqui_acp_secrets::Keep> {
         self.link.upgrade().map_or_else(Vec::new, |link| {
+            let language = link.language();
             link.shared
                 .vault
                 .keeps()
                 .into_iter()
-                .map(|keep| coqui_acp_secrets::Keep::new(keep.id, keep.label))
+                .map(|keep| {
+                    coqui_acp_secrets::Keep::new(keep.id, texts::say(&language, &keep.label))
+                })
                 .collect()
         })
     }
@@ -807,8 +845,10 @@ impl Frontend for Front {
     }
 }
 
-/// The permission request the person is asked, as any other card: what would be done, in full, and what that trusts.
-fn permission(approval: &Approval) -> Value {
+/// The permission request the person is asked, as any other card: what would be done, in full, and what that trusts, said in
+/// `language`.
+fn permission(approval: &Approval, language: &str) -> Value {
+    let say = |english: String| texts::say(language, &english);
     let (title, kind) = match &approval.action {
         Action::WriteFile { .. } => (
             format!("Write the secret {} to a file", approval.secret),
@@ -834,6 +874,7 @@ fn permission(approval: &Approval) -> Value {
         ),
         _ => (format!("Use the secret {}", approval.secret), "other"),
     };
+    let title = say(title);
     let mut lines = vec![title.clone()];
     match &approval.action {
         Action::WriteFile {
@@ -843,23 +884,20 @@ fn permission(approval: &Approval) -> Value {
             overwrite,
             under_roots,
         } => {
-            lines.push(format!("File: {}", path.display()));
-            lines.push(format!(
-                "Mode: {mode:o}{}",
-                if *mode_applied {
-                    ""
-                } else {
-                    " (not applied on this system)"
-                }
-            ));
+            lines.push(say(format!("File: {}", path.display())));
+            lines.push(say(if *mode_applied {
+                format!("Mode: {mode:o}")
+            } else {
+                format!("Mode: {mode:o} (not applied on this system)")
+            }));
             if *overwrite {
-                lines.push("An existing file is replaced.".to_owned());
+                lines.push(say("An existing file is replaced.".to_owned()));
             }
             if *under_roots {
-                lines.push(
+                lines.push(say(
                     "The file is in the agent's working folder: its own tools can read it back."
                         .to_owned(),
-                );
+                ));
             }
         }
         Action::RunCommand {
@@ -869,13 +907,13 @@ fn permission(approval: &Approval) -> Value {
             target,
             cwd,
         } => {
-            lines.push(format!("Command: {command}"));
-            lines.push(format!("The secret is in ${variable}."));
-            lines.push(format!("Program: {}", program.display()));
+            lines.push(say(format!("Command: {command}")));
+            lines.push(say(format!("The secret is in ${variable}.")));
+            lines.push(say(format!("Program: {}", program.display())));
             if let Some(target) = target {
-                lines.push(format!("A link to: {}", target.display()));
+                lines.push(say(format!("A link to: {}", target.display())));
             }
-            lines.push(format!("Folder: {}", cwd.display()));
+            lines.push(say(format!("Folder: {}", cwd.display())));
         }
         Action::ShowCommand {
             command,
@@ -883,18 +921,18 @@ fn permission(approval: &Approval) -> Value {
             target,
             cwd,
         } => {
-            lines.push(format!("Command: {command}"));
-            lines.push(format!("Program: {}", program.display()));
+            lines.push(say(format!("Command: {command}")));
+            lines.push(say(format!("Program: {}", program.display())));
             if let Some(target) = target {
-                lines.push(format!("A link to: {}", target.display()));
+                lines.push(say(format!("A link to: {}", target.display())));
             }
-            lines.push(format!("Folder: {}", cwd.display()));
+            lines.push(say(format!("Folder: {}", cwd.display())));
         }
-        Action::ShowEnv { name } => lines.push(format!("Variable: ${name}")),
+        Action::ShowEnv { name } => lines.push(say(format!("Variable: ${name}"))),
         _ => {}
     }
     if let Some(notice) = approval.notice {
-        lines.push(notice.to_owned());
+        lines.push(say(notice.to_owned()));
     }
     json!({
         "sessionId": approval.session_id,
@@ -906,9 +944,9 @@ fn permission(approval: &Approval) -> Value {
             "content": [{"type": "content", "content": {"type": "text", "text": lines.join("\n")}}],
         },
         "options": [
-            {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
-            {"optionId": "allow-session", "name": "Allow for this session", "kind": "allow_always"},
-            {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+            {"optionId": "allow-once", "name": texts::say(language, "Allow once"), "kind": "allow_once"},
+            {"optionId": "allow-session", "name": texts::say(language, "Allow for this session"), "kind": "allow_always"},
+            {"optionId": "reject", "name": texts::say(language, "Reject"), "kind": "reject_once"},
         ],
         "_meta": {"dev.boriken.canoa/secret": {"field": approval.secret}},
     })

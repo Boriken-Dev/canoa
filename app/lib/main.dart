@@ -3375,6 +3375,7 @@ class _CanoaAppState extends State<CanoaApp> {
     store.queueDelivery = config.sessions.queueDelivery;
     scheduleMicrotask(() => unawaited(_decideStartAtLogin()));
     store.starter = _startDraft;
+    store.languageOf = _language;
     if (_control != null) store.recordedText = _recordedText;
     store.limits = LimitsOf(() => (_grants?.may(HostGrants.usage) ?? false) ? _services.limitsHeld : null);
     store.onOpenLimits = () => _showSection('usage');
