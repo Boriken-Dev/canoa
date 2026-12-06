@@ -1,0 +1,4 @@
+type = "python"
+module = "beacon_ext"
+kinds = ["extension_contribution", "host_daemon"]
+paths = ["."]

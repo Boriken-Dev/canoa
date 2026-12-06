@@ -1,0 +1,7 @@
+type = "js"
+name = "beacon_ext"
+version = "1.0.0"
+main = "beacon_ext.js"
+kinds = ["extension_contribution", "host_daemon"]
+# This folder, and the SDK the module imports by a relative path.
+paths = [".", "../../../../bindings/js/canoa-sdk/src"]

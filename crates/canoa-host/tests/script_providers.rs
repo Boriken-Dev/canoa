@@ -1,7 +1,7 @@
 //! Providers written with the Canoa SDK in Python and in JavaScript, loaded by the host from the examples under `examples/providers`
 //! through Guatiao's sources: an `agent_vendor` the host lists as an agent, a `store_extension` that adds a Store type, one
 //! library that serves a `profile_item`, a `settings_section`, a `panel_tab` and `catalog_generator`s the host lists and reads, and a
-//! `usage_reader` the host reads an agent's quota through. Each
+//! `usage_reader` the host reads an agent's quota through, and an extension that contributes a variable and keeps a daemon. Each
 //! language builds its source from Cargo's checkout of Guatiao at the workspace's revision: Python against the interpreter
 //! `CANOA_TEST_PYTHON` names (a Python 3.9 or later with its shared library), JavaScript with a C compiler for QuickJS
 //! (`CANOA_TEST_JS` set to anything). Without a variable its test is ignored, and a run counts it as not run.
@@ -1383,6 +1383,134 @@ Connection: close
         drop(link);
         hosted.stop();
     }
+
+    /// What an extension written with the SDK's `ExtensionContribution` and `HostDaemon` does in the host: the variable it contributes
+    /// reaches the program its daemon keeps, the host waits for the daemon (it is `required`) and finds it ready, its credential is
+    /// made by the host and handed to the program, and what the plan publishes is in force while it runs, with the port it announced.
+    /// `settings` are the source's; `provider` is any provider of the library, which the entry names.
+    pub fn check_beacon(source: &Path, settings: &str, provider: &str) {
+        let _alone = crate::one_host_at_a_time();
+        let standin = example("daemon_standin", false);
+        let agent = example("stdio_agent", false);
+        let hosted = Hosted::start_with_setup(
+            |scratch| {
+                format!(
+                    "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
+                     [host.extensions.examples]\nsource = {}\nprovider = {}\n\
+                     [host.extensions.examples.source_settings]\n{settings}\n\
+                     [ext.beacon]\ngreeting = \"good morning\"\nprogram = {}\nstate = {}\n",
+                    quoted(&agent.to_string_lossy()),
+                    quoted(&source.to_string_lossy()),
+                    quoted(provider),
+                    quoted(&standin.to_string_lossy()),
+                    quoted(&scratch.join("beacon").to_string_lossy()),
+                )
+            },
+            &[],
+        );
+        // The host serves once the daemon is ready, and what it publishes is in force a moment after.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let read = loop {
+            let read = layers_of(&hosted.scratch.0.join("canoa.cfg"));
+            let published = read["layers"].as_array().is_some_and(|layers| {
+                layers
+                    .iter()
+                    .any(|layer| layer["id"] == "ext-defaults:beacon.relay")
+            });
+            if published || std::time::Instant::now() >= until {
+                break read;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        let layers = read["layers"].as_array().expect("layers");
+        let layer = |id: &str| {
+            layers
+                .iter()
+                .find(|layer| layer["id"] == id)
+                .unwrap_or_else(|| {
+                    let ids: Vec<&Value> = layers.iter().map(|layer| &layer["id"]).collect();
+                    panic!("no layer {id} among {ids:?}")
+                })
+        };
+        // What the extension shares is under its `[ext.beacon]` in a layer of defaults, read-only, named for the extension.
+        let own = layer("ext-defaults:beacon");
+        assert_eq!(own["role"], "defaults", "{own}");
+        assert_eq!(own["extension"], "beacon", "{own}");
+        assert_eq!(own["document"]["ext"]["beacon"]["label"], "Beacon", "{own}");
+        // The daemon went ready: its layer is in force, with the port the process announced in place of `{port}`.
+        let published = layer("ext-defaults:beacon.relay");
+        let endpoint = published["document"]["ext"]["beacon"]["endpoint"]
+            .as_str()
+            .unwrap_or_else(|| panic!("the daemon published an endpoint: {published}"));
+        let port: u16 = endpoint
+            .strip_prefix("127.0.0.1:")
+            .and_then(|port| port.parse().ok())
+            .unwrap_or_else(|| panic!("an address on loopback: {endpoint}"));
+        std::net::TcpStream::connect(("127.0.0.1", port)).expect("the daemon listens there");
+        // The program the host started was given the variables the contribution made, in order, and the credential the host made.
+        let state = hosted.scratch.0.join("beacon").join("relay");
+        let seen = |name: &str| {
+            std::fs::read_to_string(state.join(format!("env-{name}")))
+                .unwrap_or_else(|error| panic!("the daemon recorded {name}: {error}"))
+        };
+        assert_eq!(seen("BEACON_GREETING"), "good morning");
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        assert_eq!(seen("BEACON_PATH"), format!("one{separator}two"));
+        assert_eq!(
+            seen("BEACON_CREDENTIAL").len(),
+            64,
+            "made at random by the host"
+        );
+        let starts = std::fs::read_to_string(state.join("starts")).expect("it started");
+        assert_eq!(starts.lines().count(), 1, "started once: {starts}");
+        hosted.stop();
+    }
+
+    /// `config/layers` as `canoa control` answers it over `config`: the host running in this process has read what its libraries
+    /// contribute into the process, so the layers include theirs, and a ready daemon's.
+    fn layers_of(config: &Path) -> Value {
+        use std::sync::Mutex;
+
+        use canoa_host::cli::{self, Cli, Front, Program};
+
+        struct Printed(Mutex<Vec<String>>);
+        impl Front for Printed {
+            fn print(&self, line: &str) -> std::io::Result<()> {
+                self.0.lock().expect("not poisoned").push(line.to_owned());
+                Ok(())
+            }
+            fn say(&self, _line: &str) {}
+            fn when_input_closes(
+                &self,
+                _status: u8,
+                _then: Box<dyn FnOnce() + Send>,
+            ) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn program(&self) -> std::io::Result<Program> {
+                Ok(Program::new(PathBuf::from("canoa"), Vec::new()))
+            }
+            fn home(&self) -> Option<PathBuf> {
+                None
+            }
+            fn holder(&self) -> &str {
+                "a test"
+            }
+            fn ask(&self, _prompt: &str, _secret: bool) -> std::io::Result<Option<String>> {
+                Ok(None)
+            }
+        }
+        let request =
+            json!({"jsonrpc": "2.0", "id": 7, "method": "config/layers", "params": {}}).to_string();
+        let front = Printed(Mutex::new(Vec::new()));
+        let config = config.to_string_lossy().into_owned();
+        let cli = Cli::try_parse_from(["canoa", "control", "--config", &config, &request])
+            .expect("parses");
+        cli::run(cli, &front).expect("answered");
+        let lines = front.0.lock().expect("not poisoned");
+        let answer: Value = serde_json::from_str(lines.last().expect("an answer")).expect("JSON");
+        answer["result"].clone()
+    }
 }
 
 #[cfg(canoa_test_python)]
@@ -1391,8 +1519,9 @@ mod python {
     use std::process::Command;
 
     use super::with_source::{
-        build_source, check, check_account_maker, check_mail, check_peers, check_reach,
-        check_usage, checkout, config, extras, list, python_program, repository, usage_config,
+        build_source, check, check_account_maker, check_beacon, check_mail, check_peers,
+        check_reach, check_usage, checkout, config, extras, list, python_program, repository,
+        usage_config,
     };
 
     const PROBE: &str = "import sys; print(sys.executable); print(sys.base_prefix)";
@@ -1615,14 +1744,32 @@ mod python {
         );
         check_usage(usage_config(&source, "notes_extension_notes", &settings));
     }
+    #[test]
+    fn an_extension_written_with_the_python_sdk_contributes_a_variable_and_keeps_a_daemon() {
+        let (source, prefix) = python_source();
+        let examples = repository().join("examples/providers/python");
+        let settings = format!(
+            "dirs = {}
+paths = {}
+import_dirs = {}
+",
+            list(&[examples.join("beacon")]),
+            list(&[
+                checkout("guatiao").join("bindings/python/guatiao/src"),
+                repository().join("bindings/python/canoa-sdk/src"),
+            ]),
+            list(&[prefix]),
+        );
+        check_beacon(&source, &settings, "beacon_ext_beacon");
+    }
 }
 
 #[cfg(canoa_test_js)]
 mod javascript {
     use super::with_source::{
-        build_source, check, check_account_route, check_egress, check_mail, check_peers,
-        check_reach, check_secret, check_usage, config, list, repository, shell_program,
-        usage_config,
+        build_source, check, check_account_route, check_beacon, check_egress, check_mail,
+        check_peers, check_reach, check_secret, check_usage, config, list, repository,
+        shell_program, usage_config,
     };
 
     /// A JavaScript catalog generator reaches a program, a folder and the network through the host, by `host()`, `env()` and `http` or on
@@ -1749,6 +1896,17 @@ mod javascript {
             list(&[examples.join("usage"), examples.join("extension")]),
         );
         check_usage(usage_config(&source, "notes_extension_notes", &settings));
+    }
+    #[test]
+    fn an_extension_written_with_the_javascript_sdk_contributes_a_variable_and_keeps_a_daemon() {
+        let source = build_source("guatiao-source-js", "guatiao_source_js", &[]);
+        let examples = repository().join("examples/providers/js");
+        let settings = format!(
+            "dirs = {}
+",
+            list(&[examples.join("beacon")])
+        );
+        check_beacon(&source, &settings, "beacon_ext_beacon");
     }
 }
 
