@@ -11,8 +11,10 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::control::files::UploadLimits;
+use crate::store::contract::{World, WorldTransport};
 use crate::store::programs::{Options, Programs};
 use crate::store::shelf::Shelf;
+use crate::store::sources::Fetching;
 
 const ID: &str = "qwen3-14b-generic-gpu:2";
 /// The alias the one build `ID` has: the row of the model is named by it.
@@ -91,6 +93,13 @@ fn fixture_keeping(name: &str, installed: bool, models_ttl: Duration) -> Fixture
         .with_caches(Arc::new(kept))
         .with_included_extensions(&registry)
         .with_home(Some(home.clone()));
+    // The type's default catalog is read through a world that holds nothing, so no test here reaches Microsoft's service.
+    let sources = stores.sources().fetching(Fetching::through(
+        WorldTransport::new(World::new()),
+        Duration::from_secs(1),
+        Duration::from_secs(1),
+    ));
+    let stores = stores.with_sources(sources);
     let files = Files::new(
         Some(root.clone()),
         Vec::new(),
