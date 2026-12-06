@@ -1,7 +1,7 @@
 use alloc::sync::Arc;
 
 use coqui_acp::secret::{BINDING_LINK, CAPABILITY, LinkKey, LinkRole, Prover, Verifier};
-use coqui_acp_secrets::Secrets;
+use coqui_acp_secrets::{Frontend, Secrets};
 use serde_json::{Value, json};
 
 use crate::link::{Link, observe};
@@ -414,12 +414,14 @@ fn the_language_the_app_names_in_its_offer_is_the_one_the_forms_are_said_in() {
     let keeps = front_of(&named).keeps_for_test();
     assert_eq!(keeps[0].label, "Esta sesión");
     assert_eq!(keeps[0].id, "session", "an id is never a word");
+    assert_eq!(front_of(&named).keep_title(), "Conservarlo");
 
     for language in [None, Some("en"), Some("xx"), Some("  ")] {
         let other = link();
         offer_in(&other, language);
         let keeps = front_of(&other).keeps_for_test();
         assert_eq!(keeps[0].label, "This session", "{language:?} is English");
+        assert_eq!(front_of(&other).keep_title(), "Keep it");
     }
     // An app that says nothing of its language, and a second offer that does not name one, leave English.
     let again = link();

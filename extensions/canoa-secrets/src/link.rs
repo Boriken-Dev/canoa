@@ -816,6 +816,14 @@ impl Frontend for Front {
             .recall(&self.session, field)
     }
 
+    fn keep_title(&self) -> String {
+        let language = self
+            .link
+            .upgrade()
+            .map_or_else(String::new, |link| link.language());
+        texts::say(&language, "Keep it")
+    }
+
     fn keeps(&self) -> Vec<coqui_acp_secrets::Keep> {
         self.link.upgrade().map_or_else(Vec::new, |link| {
             let language = link.language();
