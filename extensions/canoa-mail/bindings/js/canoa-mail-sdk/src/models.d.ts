@@ -40,6 +40,10 @@ export interface BackendInfo {
    */
   schema?: unknown;
   /**
+   * The same texts in other languages (`canoa::texts`): for each language, the English text of the title, description, state words, schema and form and what says it there; English stays for a text with no word.
+   */
+  texts?: Record<string, unknown> | null;
+  /**
    * Its name for people (`Exchange Server`, `Microsoft Graph`, `Outlook`).
    */
   title: string;

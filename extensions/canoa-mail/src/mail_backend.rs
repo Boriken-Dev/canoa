@@ -143,6 +143,9 @@ pub struct BackendInfo {
     pub schema: Option<Value>,
     /// How the schema is shown in Setup/Settings, as a guatiao-intake form document; none shows the form the schema implies.
     pub form: Option<Value>,
+    /// The same texts in other languages (`canoa::texts`): for each language, the English text of the title, description, state words,
+    /// schema and form and what says it there; English stays for a text with no word.
+    pub texts: Option<canoa::texts::Texts>,
 }
 
 impl BackendInfo {
@@ -156,6 +159,7 @@ impl BackendInfo {
             no_secret_state: None,
             schema: None,
             form: None,
+            texts: None,
         }
     }
 

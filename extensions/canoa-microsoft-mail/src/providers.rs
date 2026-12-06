@@ -256,6 +256,7 @@ impl MailBackend for EwsBackend {
                 .to_owned(),
         );
         info.no_secret_state = Some("signs in with the Windows logon".to_owned());
+        info.texts = Some(crate::texts::all());
         info.taking::<EwsFields>()
     }
 
@@ -441,6 +442,7 @@ impl MailBackend for GraphBackend {
                 .to_owned(),
         );
         info.no_secret_state = Some("signed in by Microsoft".to_owned());
+        info.texts = Some(crate::texts::all());
         info.taking::<GraphFields>()
     }
 
@@ -543,6 +545,7 @@ impl MailBackend for OutlookBackend {
         info.description =
             Some("Connect to classic Outlook for Windows using your Outlook profile.".to_owned());
         info.no_secret_state = Some("signed in by Outlook".to_owned());
+        info.texts = Some(crate::texts::all());
         info.taking::<OutlookFields>()
     }
 

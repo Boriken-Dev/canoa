@@ -23,6 +23,8 @@ pub(crate) struct Failed {
     /// Whether the request itself was wrong (a name taken, a setting missing), rather than the host failing to carry it out.
     pub(crate) usage: bool,
     pub(crate) why: String,
+    /// The text `why` was made from and its values, for the ones that have a translation (`texts`).
+    said: Option<(&'static str, Vec<(&'static str, String)>)>,
 }
 
 impl Failed {
@@ -30,6 +32,7 @@ impl Failed {
         Self {
             usage: true,
             why: why.into(),
+            said: None,
         }
     }
 
@@ -37,6 +40,34 @@ impl Failed {
         Self {
             usage: false,
             why: why.into(),
+            said: None,
+        }
+    }
+
+    /// A request that was wrong, said by `template` (its `{name}`s filled by `values`), which `texts` can say in another language.
+    pub(crate) fn usage_of(template: &'static str, values: &[(&'static str, &str)]) -> Self {
+        let owned: Vec<(&'static str, String)> = values
+            .iter()
+            .map(|(name, value)| (*name, (*value).to_owned()))
+            .collect();
+        Self {
+            usage: true,
+            why: crate::texts::said("", template, values),
+            said: Some((template, owned)),
+        }
+    }
+
+    /// What to tell the person, in `language`.
+    pub(crate) fn in_language(&self, language: &str) -> String {
+        match &self.said {
+            Some((template, values)) => {
+                let values: Vec<(&str, &str)> = values
+                    .iter()
+                    .map(|(name, value)| (*name, value.as_str()))
+                    .collect();
+                crate::texts::said(language, template, &values)
+            }
+            None => self.why.clone(),
         }
     }
 }
@@ -177,14 +208,16 @@ pub(crate) fn add(
     new: &NewAccount,
 ) -> Result<Option<String>, Failed> {
     if !crate::config::valid_name(name) {
-        return Err(Failed::usage(
+        return Err(Failed::usage_of(
             "the name is 1 to 32 lower-case letters, digits, - and _",
+            &[],
         ));
     }
     if config.accounts.contains_key(name) {
-        return Err(Failed::usage(format!(
-            "a mail account called {name} exists"
-        )));
+        return Err(Failed::usage_of(
+            "a mail account called {name} exists",
+            &[("name", name)],
+        ));
     }
     let backend = catalog.get(&new.backend).ok_or_else(|| {
         Failed::usage(format!("no mail backend is offered for {:?}", new.backend))
@@ -243,7 +276,7 @@ pub(crate) fn add(
     let mut stored = None;
     let id = if prepared.needs_secret && !has_env && new.id.is_none() {
         let Some(mut secret) = inline_secret.take() else {
-            return Err(Failed::usage("a user name needs a password"));
+            return Err(Failed::usage_of("a user name needs a password", &[]));
         };
         backend
             .validate(ValidateRequest::new(settings_json, true), host)
@@ -286,7 +319,7 @@ pub(crate) fn remove(
     let account = config
         .accounts
         .get(name)
-        .ok_or_else(|| Failed::usage(format!("no mail account is called {name}")))?;
+        .ok_or_else(|| Failed::usage_of("no mail account is called {name}", &[("name", name)]))?;
     let before = block_of_account(account)?;
     set_account(host, name, None)?;
     if let Some(id) = &account.id
@@ -310,16 +343,16 @@ pub(crate) fn allow_send(
     let account = config
         .accounts
         .get(name)
-        .ok_or_else(|| Failed::usage(format!("no mail account is called {name}")))?;
+        .ok_or_else(|| Failed::usage_of("no mail account is called {name}", &[("name", name)]))?;
     let takes = catalog
         .get(&account.backend)
         .and_then(|entry| entry.info.schema.as_ref())
         .is_some_and(|schema| forms::takes(schema, "send"));
     if !takes {
-        return Err(Failed::usage(format!(
-            "the backend {} needs no permission to send: it sends as it signs in",
-            account.backend
-        )));
+        return Err(Failed::usage_of(
+            "the backend {backend} needs no permission to send: it sends as it signs in",
+            &[("backend", &account.backend)],
+        ));
     }
     let mut settings = account.settings.clone();
     settings.insert("send".to_owned(), json!(allow));

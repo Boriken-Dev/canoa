@@ -32,6 +32,7 @@ url.workspace = true
 
 [dev-dependencies]
 coqui-syshttp.workspace = true
+guatiao-serde.workspace = true
 httparse.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]

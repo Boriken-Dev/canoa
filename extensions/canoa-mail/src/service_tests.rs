@@ -431,3 +431,117 @@ fn each_tool_answers_the_members_it_always_did() {
         (&json!(true), &json!(false))
     );
 }
+
+#[test]
+fn a_control_call_asking_for_spanish_is_answered_in_spanish_and_any_other_language_in_english() {
+    let standin = Standin::start(Mailbox::sample(), Some((r"EXAMPLE\me", "s3cret")));
+    let world = world();
+    let mut spanish = exchange(&standin, "work", "s3cret");
+    spanish["language"] = json!("es-PR");
+    let added = world.control("add", spanish).expect("adds");
+    assert_eq!(added["account"]["state"], "contraseña guardada", "{added}");
+    assert_eq!(added["account"]["backend_title"], "Exchange Server");
+    world
+        .control("add", json!({"name": "late", "backend": "outlook"}))
+        .expect("adds");
+
+    let listed = world
+        .control("accounts", json!({"language": "es"}))
+        .expect("lists");
+    let ews = &listed["backends"][0];
+    assert_eq!(
+        ews["description"],
+        "Conecta con Exchange Web Services (EWS) con inicio de sesión básico o con la sesión de Windows."
+    );
+    assert_eq!(ews["schema"]["properties"]["server"]["title"], "Servidor");
+    assert_eq!(
+        ews["schema"]["properties"]["password"]["title"],
+        "Contraseña"
+    );
+    assert_eq!(
+        listed["backends"][2]["no_secret_state"],
+        "sesión iniciada por Outlook"
+    );
+    assert_eq!(
+        listed["accounts"][1]["state"],
+        "sesión iniciada por Outlook"
+    );
+    assert!(
+        ews.get("texts").is_none(),
+        "the table is not part of the answer: {ews}"
+    );
+
+    let (_, message) = world
+        .control(
+            "add",
+            json!({"name": "work", "backend": "outlook", "language": "es"}),
+        )
+        .expect_err("the name is taken");
+    assert_eq!(message, "ya existe una cuenta de correo llamada work");
+    let (_, message) = world
+        .control("test", json!({"name": "nobody", "language": "es"}))
+        .expect_err("no such account");
+    assert_eq!(message, "no hay ninguna cuenta de correo llamada nobody");
+
+    let tested = world
+        .control("test", json!({"name": "work", "language": "es"}))
+        .expect("tests");
+    assert!(
+        tested["problem"].is_string()
+            || tested["message"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("Sesión iniciada.")),
+        "{tested}"
+    );
+
+    for language in [json!("fr"), json!(null), json!("en")] {
+        let english = world
+            .control("accounts", json!({"language": language}))
+            .expect("lists");
+        assert_eq!(english["accounts"][0]["state"], "password stored");
+        assert_eq!(
+            english["backends"][0]["schema"]["properties"]["server"]["title"],
+            "Server"
+        );
+        assert_eq!(
+            english["backends"][2]["no_secret_state"],
+            "signed in by Outlook"
+        );
+        assert!(english["backends"][0].get("texts").is_none());
+    }
+    let (_, message) = world
+        .control(
+            "add",
+            json!({"name": "work", "backend": "outlook", "language": "fr"}),
+        )
+        .expect_err("the name is taken");
+    assert_eq!(message, "a mail account called work exists");
+}
+
+#[test]
+fn the_mail_page_carries_its_spanish_words_and_a_host_says_them_for_a_person_who_reads_spanish() {
+    use canoa::settings_section::SettingsSection as _;
+    let section = MailSection.describe().expect("describes");
+    assert_eq!(section.problem(), None);
+    let texts = section.texts.expect("texts");
+    let spanish = canoa::texts::table(&texts, "es").expect("Spanish");
+    for english in [
+        section.title.as_str(),
+        section.help.as_deref().unwrap_or_default(),
+        section.keywords.as_deref().unwrap_or_default(),
+    ] {
+        assert!(spanish.contains_key(english), "{english}");
+    }
+    let collection = section.collection.expect("a collection");
+    for english in [
+        collection.add_label,
+        collection.empty,
+        collection.empty_help,
+        collection.kind_label,
+        collection.test_label,
+        collection.remove_note,
+    ] {
+        let english = english.expect("the words are the provider's");
+        assert!(spanish.contains_key(&english), "{english}");
+    }
+}

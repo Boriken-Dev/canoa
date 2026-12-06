@@ -27,6 +27,7 @@ BackendInfo = TypedDict(  # always present: id, title
         "id": str,
         "no_secret_state": Optional[str],
         "schema": Any,
+        "texts": Optional[Dict[str, Any]],
         "title": str,
     },
     total=False,

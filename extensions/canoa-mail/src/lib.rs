@@ -19,6 +19,7 @@ mod service_tests;
 mod shapes;
 #[cfg(test)]
 mod testkit;
+mod texts;
 mod tool_data;
 #[cfg(test)]
 mod tool_data_tests;

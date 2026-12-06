@@ -1562,6 +1562,7 @@ dependencies = [
  "data-encoding",
  "guatiao",
  "guatiao-intake",
+ "guatiao-serde",
  "httparse",
  "percent-encoding",
  "serde_json",

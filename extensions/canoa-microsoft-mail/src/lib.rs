@@ -15,6 +15,7 @@ mod sspi_server;
 pub mod standin;
 #[cfg(test)]
 mod tests;
+mod texts;
 pub(crate) mod xml;
 
 pub use providers::{EwsBackend, GraphBackend, OutlookBackend, library};

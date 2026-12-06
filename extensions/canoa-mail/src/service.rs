@@ -26,6 +26,7 @@ use serde_json::{Map, Value};
 use crate::accounts::{self, Failed, NewAccount, Row};
 use crate::config::{MailConfig, SERVICE};
 use crate::mailboxes::{BackendCatalog, Mailboxes, Opened, open_account};
+use crate::texts;
 use crate::tools::{self, MailTools, SERVER_NAME, SKILL_NAME};
 
 /// Changes to the service's table are made one at a time, so two accounts added together do not undo one another.
@@ -130,14 +131,14 @@ fn failed_call(why: &str) -> Outcome {
     Outcome::answered(&ToolResult::refused(text))
 }
 
-fn refusal(failed: &Failed) -> Refused {
+fn refusal(failed: &Failed, language: &str) -> Refused {
     ControlReply::refused(
         if failed.usage {
             Refusal::BadParams
         } else {
             Refusal::Refused
         },
-        failed.why.clone(),
+        failed.in_language(language),
     )
 }
 
@@ -193,7 +194,8 @@ struct AddParams {
 }
 
 /// The members of `mail/add`'s call that are the account's own, and so are not settings of its backend.
-const ACCOUNT_MEMBERS: [&str; 6] = [
+const ACCOUNT_MEMBERS: [&str; 7] = [
+    "language",
     "name",
     "backend",
     "id",
@@ -244,10 +246,14 @@ struct RemoveReply {
     removed: bool,
 }
 
-fn not_called(name: &str) -> Refused {
+fn not_called(name: &str, language: &str) -> Refused {
     ControlReply::refused(
         Refusal::NotFound,
-        format!("no mail account is called {name}"),
+        texts::said(
+            language,
+            "no mail account is called {name}",
+            &[("name", name)],
+        ),
     )
 }
 
@@ -259,17 +265,21 @@ impl MailService {
         context: &Context,
         call: &ControlCall,
     ) -> Result<ControlReply, Refused> {
+        let language = language_of(call);
         let _one = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
         let config = config_of(&**host).map_err(refused)?;
         match call.method.as_str() {
             "accounts" => {
                 call.params::<NoParams>()?;
                 let catalog = BackendCatalog::of(&**host);
-                Ok(ControlReply::ok_with(&AccountsReply {
-                    accounts: accounts::rows(&config, &catalog, &**host),
-                    backends: accounts::backends(&catalog),
-                    tools: config.tools != Some(false),
-                }))
+                Ok(localized(
+                    &language,
+                    ControlReply::ok_with(&AccountsReply {
+                        accounts: accounts::rows(&config, &catalog, &**host),
+                        backends: accounts::backends(&catalog),
+                        tools: config.tools != Some(false),
+                    }),
+                ))
             }
             "add" => {
                 let parsed: AddParams = call.params()?;
@@ -296,20 +306,23 @@ impl MailService {
                 };
                 let catalog = BackendCatalog::of(&**host);
                 accounts::add(&**host, &config, &catalog, &name, &new)
-                    .map_err(|failed| refusal(&failed))?;
+                    .map_err(|failed| refusal(&failed, &language))?;
                 opened().forget(&context.host);
                 let config = config_of(&**host).map_err(refused)?;
                 let account = accounts::rows(&config, &catalog, &**host)
                     .into_iter()
                     .find(|row| row.name == name);
-                Ok(ControlReply::ok_with(&AddReply { account }))
+                Ok(localized(
+                    &language,
+                    ControlReply::ok_with(&AddReply { account }),
+                ))
             }
             "test" => {
                 let name = named(call.params::<NameParams>()?.name)?;
                 let account = config
                     .accounts
                     .get(&name)
-                    .ok_or_else(|| not_called(&name))?;
+                    .ok_or_else(|| not_called(&name, &language))?;
                 let catalog = BackendCatalog::of(&**host);
                 let outcome = open_account(&catalog, account, &**host)
                     .and_then(|backend| backend.folders().map_err(MailError::from));
@@ -318,8 +331,12 @@ impl MailService {
                         ok: true,
                         folders: Some(u64::try_from(folders.len()).unwrap_or(u64::MAX)),
                         message: Some(match folders.len() {
-                            1 => "Signed in. 1 folder.".to_owned(),
-                            count => format!("Signed in. {count} folders."),
+                            1 => texts::said(&language, "Signed in. 1 folder.", &[]),
+                            count => texts::said(
+                                &language,
+                                "Signed in. {count} folders.",
+                                &[("count", &count.to_string())],
+                            ),
                         }),
                         problem: None,
                     },
@@ -337,14 +354,14 @@ impl MailService {
                 let allow = params.allow.unwrap_or(true);
                 let catalog = BackendCatalog::of(&**host);
                 accounts::allow_send(&**host, &config, &catalog, &name, allow)
-                    .map_err(|failed| refusal(&failed))?;
+                    .map_err(|failed| refusal(&failed, &language))?;
                 // The mailbox is opened again with the new sign-in, which asks for the permission and so shows at once whether it was given.
                 opened().forget(&context.host);
                 let config = config_of(&**host).map_err(refused)?;
                 let account = config
                     .accounts
                     .get(&name)
-                    .ok_or_else(|| not_called(&name))?;
+                    .ok_or_else(|| not_called(&name, &language))?;
                 let outcome = open_account(&catalog, account, &**host)
                     .and_then(|backend| backend.folders().map_err(MailError::from));
                 Ok(ControlReply::ok_with(&AllowReply {
@@ -357,7 +374,8 @@ impl MailService {
             }
             "remove" => {
                 let name = named(call.params::<NameParams>()?.name)?;
-                accounts::remove(&**host, &config, &name).map_err(|failed| refusal(&failed))?;
+                accounts::remove(&**host, &config, &name)
+                    .map_err(|failed| refusal(&failed, &language))?;
                 opened().forget(&context.host);
                 Ok(ControlReply::ok_with(&RemoveReply { removed: true }))
             }
@@ -379,10 +397,7 @@ impl SettingsSection for MailSection {
         let mut info = SectionInfo::new("mail", "Mail");
         info.group = Some("Agents".to_owned());
         info.icon = Some("mail".to_owned());
-        info.help = Some(format!(
-            "An agent can search, read and draft in these mailboxes, and asks you before it moves or changes a message.              An agent never sends; only the Mail notifier of Notifications does. Passwords stay in this computer's credential store, never in {}.",
-            canoa::brand::CONFIG_FILE
-        ));
+        info.help = Some(texts::help());
         let mut mailboxes = Collection::new(
             "mail/accounts",
             "mail/add",
@@ -397,15 +412,10 @@ impl SettingsSection for MailSection {
         mailboxes.empty_help = Some("Agents have no mail to use until one is added.".to_owned());
         mailboxes.kind_label = Some("Backend".to_owned());
         mailboxes.test_label = Some("Test sign-in".to_owned());
-        mailboxes.remove_note = Some(format!(
-            "Takes the mailbox out of {} and forgets any saved password. Nothing in the mailbox itself changes.",
-            canoa::brand::CONFIG_FILE
-        ));
+        mailboxes.remove_note = Some(texts::remove_note());
         info.collection = Some(mailboxes);
-        info.keywords = Some(
-            "email exchange outlook ews mailbox inbox messages password account add remove test sign in"
-                .to_owned(),
-        );
+        info.keywords = Some(texts::KEYWORDS.to_owned());
+        info.texts = Some(texts::all().clone());
         Ok(info)
     }
 
@@ -423,3 +433,26 @@ coqui_acp_api::guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [MailService, MailSection, crate::notifier::MailNotifier]
 );
+
+/// What every control method may be given beside its own parameters.
+#[derive(FromValue, Debug, Default)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct Asked {
+    language: Option<String>,
+}
+
+/// The language a control call asks to be answered in (`language` among its parameters, as `es`), or none, which is English.
+fn language_of(call: &ControlCall) -> String {
+    call.params::<Asked>()
+        .ok()
+        .and_then(|asked| asked.language)
+        .unwrap_or_default()
+}
+
+/// A reply whose texts are said in `language` (see `texts::localize`).
+fn localized(language: &str, mut reply: ControlReply) -> ControlReply {
+    if let Some(result) = reply.result.take() {
+        reply.result = Some(texts::localize(&result, language));
+    }
+    reply
+}

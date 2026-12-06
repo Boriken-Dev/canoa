@@ -57,6 +57,19 @@
       "schema": {
         "description": "The settings the backend takes, as a guatiao schema of an object; sensitive fields are kept in the host account store."
       },
+      "texts": {
+        "additionalProperties": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "description": "The same texts in other languages (`canoa::texts`): for each language, the English text of the title, description, state words, schema and form and what says it there; English stays for a text with no word.",
+        "type": [
+          "object",
+          "null"
+        ]
+      },
       "title": {
         "description": "Its name for people (`Exchange Server`, `Microsoft Graph`, `Outlook`).",
         "type": "string"
