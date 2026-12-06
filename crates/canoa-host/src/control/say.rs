@@ -324,9 +324,7 @@ fn from_stores(stores: Option<&Stores>) -> Vec<(String, Value)> {
         .voice_services()
         .into_iter()
         .filter_map(|(name, provider)| {
-            let Value::Object(settings) = stores.voice_settings(&name)? else {
-                return None;
-            };
+            let settings = stores.voice_settings(&name)?;
             let table = ProviderTable {
                 provider: Some(provider),
                 settings,

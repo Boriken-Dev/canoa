@@ -396,8 +396,14 @@ impl Stores {
         request.folder = self.models_folder(&held.type_id);
         request.options = params
             .get("options")
-            .filter(|options| options.is_object())
-            .map(Value::to_string);
+            .and_then(Value::as_object)
+            .map(|options| {
+                options
+                    .iter()
+                    .filter_map(|(engine, form)| Some((engine.clone(), form.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
         let acted = held
             .ask(|store, spawner| store.act(request, spawner, &crate::reach::host()))
             .map_err(|error| failure(&error))?;
@@ -545,12 +551,13 @@ impl Stores {
             Some(_) => return Err((BAD_PARAMS, "values is an object".to_owned())),
         };
         crate::forms::check(Some(&settings.schema), &given).map_err(|why| (BAD_PARAMS, why))?;
-        let mut request = ModelKeep::new(model, Value::Object(given).to_string());
+        let members = crate::forms::members_in(&given).map_err(|why| (BAD_PARAMS, why))?;
+        let mut request = ModelKeep::new(model, members);
         request.home = self.home_text();
         let kept = held
             .ask(|store, spawner| store.keep(request, spawner, &crate::reach::host()))
             .map_err(|error| failure(&error))?;
-        let values: Map<String, Value> = serde_json::from_str(&kept.values).map_err(|_| {
+        let values = crate::forms::object_of(&kept.values).map_err(|_| {
             (
                 REFUSED,
                 format!("{} answered values that are not an object", held.provider),
@@ -589,7 +596,7 @@ impl Stores {
 
     /// The settings the type `type_id`'s voice provider is built from, for the copy of its program the host installed or found: none
     /// when there is no copy, or the provider could not say.
-    pub(crate) fn voice_settings(&self, type_id: &str) -> Option<Value> {
+    pub(crate) fn voice_settings(&self, type_id: &str) -> Option<Map<String, Value>> {
         let held = self
             .models
             .of(type_id)
@@ -602,7 +609,7 @@ impl Stores {
         let report = held
             .ask(|store, spawner| store.service(query, spawner, &crate::reach::host()))
             .ok()?;
-        crate::forms::json_of(&report.voice?).ok()
+        crate::forms::object_of(&report.voice?).ok()
     }
 
     /// The store a type's program is installed as when its speech service is that program: the type's first.

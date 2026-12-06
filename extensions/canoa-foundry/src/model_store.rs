@@ -22,7 +22,7 @@ use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status, ToValue};
 use guatiao_intake::Form;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::models::{self, Listing, ModelAction};
 use crate::providers::TABLE;
@@ -43,6 +43,10 @@ const MEMORY: &str = "A loaded model stays in memory until Foundry Local's servi
 /// Why the service cannot take a recording now.
 const NO_SERVICE: &str = "Foundry Local's service is not running: start it (`foundry server start`), then load a Whisper model on the Foundry models page.";
 const NO_WHISPER: &str = "Foundry Local's service lists no Whisper model: download and load one on the Foundry models page.";
+
+/// What a window that is not a number of tokens is refused with.
+const BAD_WINDOW: &str =
+    "window is a whole number of tokens, at least 1, or empty to remove the setting";
 
 /// The most of the program's words a refusal carries.
 const MOST_WORDS: usize = 600;
@@ -553,14 +557,13 @@ impl ModelStore for FoundryModels {
         if !models::valid_model(&request.model) {
             return Err(bad("a model is 1 to 128 letters, digits and . _ - : + /"));
         }
-        let given: Map<String, Value> = serde_json::from_str(&request.values)
-            .map_err(|_| bad("the values are not a JSON object"))?;
-        let mut kept = Map::new();
+        let given: ModelSetting = request.settings().map_err(|_| bad(BAD_WINDOW))?;
+        let mut kept = ModelSetting { window: None };
         let mut note = None;
-        if let Some(value) = given.get("window").filter(|value| !value.is_null()) {
-            let wanted = value.as_u64().filter(|tokens| *tokens > 0).ok_or_else(|| {
-                bad("window is a whole number of tokens, at least 1, or empty to remove the setting")
-            })?;
+        if let Some(wanted) = given.window {
+            if wanted == 0 {
+                return Err(bad(BAD_WINDOW));
+            }
             let limit = home_of(request.home.as_deref())
                 .and_then(|home| window::cached_folder(&cache_of(&home), &request.model))
                 .and_then(|folder| window::read(&folder).ok())
@@ -570,13 +573,10 @@ impl ModelStore for FoundryModels {
                 // A model that is not downloaded has no limit to check against, so the number is kept as given.
                 None => (wanted, None),
             };
-            kept.insert("window".to_owned(), json!(window));
+            kept.window = Some(window);
             note = said;
         }
-        let mut answer = ModelKept::default();
-        answer.values = Value::Object(kept).to_string();
-        answer.note = note;
-        Ok(answer)
+        ModelKept::of(&kept, note)
     }
 
     fn service(
@@ -654,6 +654,8 @@ fn whisper_models(_base: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     const RECORDED: &str = include_str!("../tests/fixtures/model_list_recorded.json");

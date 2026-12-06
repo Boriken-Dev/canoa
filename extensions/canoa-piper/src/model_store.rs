@@ -21,7 +21,7 @@ use canoa::store::models::{
 };
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{Provider, Status, ToValue};
+use coqui_acp_api::guatiao::{Provider, Status};
 
 use crate::speech::{PROVIDER, PiperSettings};
 
@@ -134,17 +134,19 @@ fn report_of(program: Option<&str>, folder: Option<&Path>) -> ServiceReport {
             return report;
         }
     };
-    let settings = PiperSettings::new(program, voices);
-    match settings.to_value() {
-        Ok(value) => report.voice = Some(value),
-        Err(error) => report.unavailable = Some(error.to_string()),
+    match report.with_voice(&PiperSettings::new(program, voices)) {
+        Ok(report) => report,
+        Err(error) => {
+            let mut report = ServiceReport::default();
+            report.unavailable = Some(error.to_string());
+            report
+        }
     }
-    report
 }
 
 #[cfg(test)]
 mod tests {
-    use coqui_acp_api::guatiao::FromValue;
+    use canoa::store::models::read_members;
 
     use super::*;
 
@@ -170,8 +172,8 @@ mod tests {
         let copy = Path::new("copy").join("piper").join("piper");
         let own = Path::new("models");
         let up = report_of(Some(&copy.to_string_lossy()), Some(own));
-        let value = up.voice.expect("settings");
-        let settings = PiperSettings::from_value(&value).expect("the provider's settings");
+        let members = up.voice.expect("settings");
+        let settings: PiperSettings = read_members(&members).expect("the provider's settings");
         assert_eq!(settings.program, copy.to_string_lossy());
         let dirs: Vec<PathBuf> = std::env::split_paths(&settings.voices_dir).collect();
         assert_eq!(
@@ -180,8 +182,8 @@ mod tests {
             "the host's folder, then the copy's"
         );
         let alone = report_of(Some(&copy.to_string_lossy()), None);
-        let settings =
-            PiperSettings::from_value(&alone.voice.expect("settings")).expect("settings");
+        let settings: PiperSettings =
+            read_members(&alone.voice.expect("settings")).expect("settings");
         assert_eq!(
             Path::new(&settings.voices_dir),
             Path::new("copy").join("voices")

@@ -164,7 +164,19 @@ impl ModelStore for Models {
         let target = std::path::Path::new(&folder)
             .join(&request.model)
             .join("made.bin");
-        std::fs::write(target, request.options.unwrap_or_default()).expect("written");
+        let choice: Vec<String> = request
+            .options
+            .iter()
+            .map(|(engine, form)| format!("{engine}={form}"))
+            .collect();
+        std::fs::write(
+            target,
+            choice.join(
+                "
+",
+            ),
+        )
+        .expect("written");
         Ok(ModelActed::default())
     }
 
@@ -534,7 +546,7 @@ fn a_row_shows_the_engines_its_catalog_names_and_installing_writes_what_the_seco
     let made = host.root.join("shelf/stand/models/m/made.bin");
     assert_eq!(
         std::fs::read_to_string(&made).expect("the file"),
-        "{\"second\":\"small\"}",
+        "second=small",
         "the provider was handed the choice and the models folder"
     );
     let written = host.row("m").expect("a row");

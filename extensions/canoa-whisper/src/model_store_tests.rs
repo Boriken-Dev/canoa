@@ -1,8 +1,8 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use canoa::store::models::{ModelAct, ModelStore};
+use canoa::store::models::{ModelAct, ModelStore, read_members};
 use canoa_candle::WhisperCandleSettings;
-use coqui_acp_api::guatiao::FromValue;
 use coqui_acp_harness::LocalSpawner;
 use safetensors::Dtype;
 use safetensors::tensor::TensorView;
@@ -86,7 +86,8 @@ fn the_service_lists_every_way_an_installed_model_runs_and_settles_on_the_one_as
         .collect();
     assert_eq!(labels[2], "Tiny, every language (Whisper.cpp, q5_0)");
     assert_eq!(all.provider.as_deref(), Some(canoa_candle::PROVIDER));
-    let first = WhisperCandleSettings::from_value(&all.settings.expect("settings")).expect("read");
+    let first =
+        read_members::<WhisperCandleSettings>(&all.settings.expect("settings")).expect("read");
     assert_eq!(first.model, "base", "the first installed");
     assert_eq!(Path::new(&first.models_dir), root);
 
@@ -96,8 +97,9 @@ fn the_service_lists_every_way_an_installed_model_runs_and_settles_on_the_one_as
         "the models are listed when asked for"
     );
     assert_eq!(cpp.provider.as_deref(), Some(canoa_whispercpp::PROVIDER));
-    let settings = canoa_whispercpp::WhisperSettings::from_value(&cpp.settings.expect("settings"))
-        .expect("read");
+    let settings =
+        read_members::<canoa_whispercpp::WhisperSettings>(&cpp.settings.expect("settings"))
+            .expect("read");
     assert_eq!(
         (settings.model.as_str(), Path::new(&settings.models_dir)),
         ("tiny", root.as_path())
@@ -111,7 +113,7 @@ fn the_service_lists_every_way_an_installed_model_runs_and_settles_on_the_one_as
     );
     let missing = report_over(Some(&root), Some("candle:small"), false);
     let fallback =
-        WhisperCandleSettings::from_value(&missing.settings.expect("settings")).expect("read");
+        read_members::<WhisperCandleSettings>(&missing.settings.expect("settings")).expect("read");
     assert_eq!(
         fallback.model, "base",
         "a model that is not installed is not run"
@@ -235,10 +237,12 @@ fn synthetic(root: &Path, id: &str) -> PathBuf {
     dir
 }
 
-fn write(root: &Path, model: &str, options: Option<&str>) -> Result<ModelActed, ProviderError> {
+fn write(root: &Path, model: &str, picked: Option<&str>) -> Result<ModelActed, ProviderError> {
     let mut request = ModelAct::new(model, WRITE_GGML);
     request.folder = Some(root.to_string_lossy().into_owned());
-    request.options = options.map(str::to_owned);
+    request.options = picked
+        .map(|form| BTreeMap::from([(WHISPERCPP.to_owned(), form.to_owned())]))
+        .unwrap_or_default();
     WhisperModels.act(
         request,
         LocalSpawner::new().into_object(),
@@ -289,7 +293,7 @@ fn installing_a_model_writes_the_ggml_file_in_the_form_picked_and_records_its_di
     let f16_bytes = std::fs::metadata(&ggml).expect("metadata").len();
 
     // The form the person picked in the install dialog, keyed by the engine, makes a smaller file.
-    write(&root, "synthetic", Some("{\"whispercpp\":\"q8_0\"}")).expect("written");
+    write(&root, "synthetic", Some("q8_0")).expect("written");
     let record: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("ggml.json")).expect("a record"))
             .expect("JSON");
@@ -320,8 +324,7 @@ fn installing_a_model_writes_the_ggml_file_in_the_form_picked_and_records_its_di
         "the downloaded folder runs on Candle as it is"
     );
 
-    let unknown =
-        write(&root, "synthetic", Some("{\"whispercpp\":\"q2_k\"}")).expect_err("a refusal");
+    let unknown = write(&root, "synthetic", Some("q2_k")).expect_err("a refusal");
     assert!(unknown.to_string().contains("q2_k"), "{unknown}");
     let escaping = write(&root, "../synthetic", None).expect_err("a refusal");
     assert!(escaping.to_string().contains("not the name"), "{escaping}");

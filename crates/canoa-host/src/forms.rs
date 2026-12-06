@@ -5,13 +5,28 @@
 use std::collections::BTreeSet;
 
 use coqui_acp_api::guatiao::schema::{SchemaRef, validate_map};
-use coqui_acp_api::guatiao::{Alloc, Schema, Value as Described};
+use coqui_acp_api::guatiao::{Alloc, Map as Members, Schema, Value as Described};
 use guatiao_intake::Screen;
 use serde_json::{Map, Value};
 
 /// The JSON a described `value` (a schema, a form) is answered as.
 pub(crate) fn json_of(value: &Described) -> Result<Value, String> {
     serde_json::to_value(guatiao_serde::Serializable::from(value)).map_err(|why| why.to_string())
+}
+
+/// The members of a provider's settings (a guatiao map) as the JSON object a table or an answer holds.
+pub(crate) fn object_of(members: &Members) -> Result<Map<String, Value>, String> {
+    match json_of(&Described::from(members.clone()))? {
+        Value::Object(object) => Ok(object),
+        _ => Err("settings are not an object".to_owned()),
+    }
+}
+
+/// The members a JSON object holds, as the guatiao map a provider's kind takes.
+pub(crate) fn members_in(object: &Map<String, Value>) -> Result<Members, String> {
+    let held = guatiao_serde::adapt::to_value_in(&Value::Object(object.clone()), Alloc::rust())
+        .map_err(|_| "its values cannot be read".to_owned())?;
+    Members::try_from(held).map_err(|_| "its values are not an object".to_owned())
 }
 
 /// The schema of the settings `S`.

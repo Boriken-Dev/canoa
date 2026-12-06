@@ -1428,11 +1428,12 @@
         "description": "The folder the host keeps the type's models in, as [`ModelQuery::folder`]: the files of the row are paths in it."
       },
       "options": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "description": "What the person picked in the install dialog, a JSON object that gives each engine's id the id of the variant chosen for it; none when the row offered no choice."
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "What the person picked in the install dialog: for each engine's id, the id of the variant chosen for it. Empty when the row offered no choice.",
+        "default": {}
       }
     },
     "additionalProperties": false,
@@ -1471,14 +1472,15 @@
         "description": "The row's id."
       },
       "values": {
-        "type": "string",
-        "description": "A JSON object keyed by the schema's members, already checked against it; a member left empty is absent, and no member at all takes the row's settings away."
+        "type": "object",
+        "additionalProperties": {},
+        "description": "The settings, keyed by the schema's members and already checked against it; a member left empty is absent, and no member at all takes the row's settings away. [`ModelKeep::settings`] reads them as the struct the schema was made from.",
+        "default": {}
       }
     },
     "additionalProperties": false,
     "required": [
-      "model",
-      "values"
+      "model"
     ]
   },
   "ModelKept": {
@@ -1486,8 +1488,10 @@
     "type": "object",
     "properties": {
       "values": {
-        "type": "string",
-        "description": "A JSON object of what the host writes: the values as given, or settled (a number held to the model's own limit). `{}` takes the row's settings away."
+        "type": "object",
+        "additionalProperties": {},
+        "description": "What the host writes: the values as given, or settled (a number held to the model's own limit). No member at all takes the row's settings away.",
+        "default": {}
       },
       "note": {
         "type": [
@@ -1497,10 +1501,7 @@
         "description": "A line saying what was changed (a value lowered to what the model allows)."
       }
     },
-    "additionalProperties": false,
-    "required": [
-      "values"
-    ]
+    "additionalProperties": false
   },
   "ServiceQuery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1619,10 +1620,20 @@
         "description": "How to run the copy of a `command` service, when there is a copy that can be."
       },
       "voice": {
-        "description": "The settings of the `speech_output` provider [`ModelStoreInfo::voice`] names, when the installed copy can read text aloud: an object that provider's schema accepts."
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": {},
+        "description": "The settings of the `speech_output` provider [`ModelStoreInfo::voice`] names, when the installed copy can read text aloud: the members that provider's schema accepts, which [`ServiceReport::with_voice`] writes from its settings struct."
       },
       "settings": {
-        "description": "The settings of the `speech_provider` [`SpeechService::provider`] names, for the model the person asked for when it is installed and else the first that is: an object that provider's schema accepts."
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": {},
+        "description": "The settings of the `speech_provider` [`SpeechService::provider`] names, for the model the person asked for when it is installed and else the first that is: the members that provider's schema accepts, which [`ServiceReport::with_settings`] writes from its settings struct."
       },
       "provider": {
         "type": [

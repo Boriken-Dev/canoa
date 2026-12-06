@@ -15,13 +15,14 @@
 )]
 
 use crate::reach::HostReach;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 use std::time::Instant;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{FromValue, Schema, Status, ToValue, Value};
+use coqui_acp_api::guatiao::{FromValue, Map, Schema, Status, ToValue, Value};
 use coqui_acp_api::{
     ErrorOutput, ProcessSpawner, READ_LINK_DOWN, READ_TIMED_OUT, SpawnSpec, SpawnedProcess,
 };
@@ -370,9 +371,10 @@ pub struct ModelAct {
     pub action: String,
     /// The folder the host keeps the type's models in, as [`ModelQuery::folder`]: the files of the row are paths in it.
     pub folder: Option<String>,
-    /// What the person picked in the install dialog, a JSON object that gives each engine's id the id of the variant chosen for
-    /// it; none when the row offered no choice.
-    pub options: Option<String>,
+    /// What the person picked in the install dialog: for each engine's id, the id of the variant chosen for it. Empty when the row
+    /// offered no choice.
+    #[map(default)]
+    pub options: BTreeMap<String, String>,
 }
 
 /// What an action did.
@@ -393,9 +395,10 @@ pub struct ModelKeep {
     pub home: Option<String>,
     /// The row's id.
     pub model: String,
-    /// A JSON object keyed by the schema's members, already checked against it; a member left empty is absent, and no member at
-    /// all takes the row's settings away.
-    pub values: String,
+    /// The settings, keyed by the schema's members and already checked against it; a member left empty is absent, and no member
+    /// at all takes the row's settings away. [`ModelKeep::settings`] reads them as the struct the schema was made from.
+    #[map(default)]
+    pub values: Map,
 }
 
 /// The settings to keep.
@@ -403,9 +406,10 @@ pub struct ModelKeep {
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct ModelKept {
-    /// A JSON object of what the host writes: the values as given, or settled (a number held to the model's own limit). `{}`
-    /// takes the row's settings away.
-    pub values: String,
+    /// What the host writes: the values as given, or settled (a number held to the model's own limit). No member at all takes the
+    /// row's settings away.
+    #[map(default)]
+    pub values: Map,
     /// A line saying what was changed (a value lowered to what the model allows).
     pub note: Option<String>,
 }
@@ -454,11 +458,12 @@ pub struct ServiceReport {
     /// How to run the copy of a `command` service, when there is a copy that can be.
     pub command: Option<SpeechRun>,
     /// The settings of the `speech_output` provider [`ModelStoreInfo::voice`] names, when the installed copy can read text aloud:
-    /// an object that provider's schema accepts.
-    pub voice: Option<Value>,
+    /// the members that provider's schema accepts, which [`ServiceReport::with_voice`] writes from its settings struct.
+    pub voice: Option<Map>,
     /// The settings of the `speech_provider` [`SpeechService::provider`] names, for the model the person asked for when it is
-    /// installed and else the first that is: an object that provider's schema accepts.
-    pub settings: Option<Value>,
+    /// installed and else the first that is: the members that provider's schema accepts, which [`ServiceReport::with_settings`]
+    /// writes from its settings struct.
+    pub settings: Option<Map>,
     /// The id of the `speech_provider` `settings` are for, when it is not [`SpeechService::provider`]: a service that several
     /// engines run the same model on names the one that runs it here.
     pub provider: Option<String>,
@@ -1056,7 +1061,7 @@ impl ModelAct {
             model: model.into(),
             action: action.into(),
             folder: None,
-            options: None,
+            options: BTreeMap::new(),
         }
     }
 }
@@ -1064,13 +1069,80 @@ impl ModelAct {
 impl ModelKeep {
     /// The settings `values` of the row `model`.
     #[must_use]
-    pub fn new(model: impl Into<String>, values: impl Into<String>) -> Self {
+    pub fn new(model: impl Into<String>, values: Map) -> Self {
         Self {
             home: None,
             model: model.into(),
-            values: values.into(),
+            values,
         }
     }
+
+    /// The values as the settings struct `S` the type's [`ModelSettings`] describes.
+    ///
+    /// # Errors
+    ///
+    /// The member that does not fit `S`.
+    pub fn settings<S: FromValue>(&self) -> Result<S, ProviderError> {
+        read_members(&self.values)
+    }
+}
+
+impl ModelKept {
+    /// What was kept: the settings struct `settings`, and the line saying what was changed.
+    ///
+    /// # Errors
+    ///
+    /// When `settings` has a member that has no value form.
+    pub fn of<S: ToValue>(settings: &S, note: Option<String>) -> Result<Self, ProviderError> {
+        Ok(Self {
+            values: members_of(settings)?,
+            note,
+        })
+    }
+}
+
+impl ServiceReport {
+    /// This report with the settings of the voice provider [`ModelStoreInfo::voice`] names.
+    ///
+    /// # Errors
+    ///
+    /// When `settings` is not a struct of members.
+    pub fn with_voice<S: ToValue>(mut self, settings: &S) -> Result<Self, ProviderError> {
+        self.voice = Some(members_of(settings)?);
+        Ok(self)
+    }
+
+    /// This report with the settings of the speech provider the service runs the model on.
+    ///
+    /// # Errors
+    ///
+    /// When `settings` is not a struct of members.
+    pub fn with_settings<S: ToValue>(mut self, settings: &S) -> Result<Self, ProviderError> {
+        self.settings = Some(members_of(settings)?);
+        Ok(self)
+    }
+}
+
+/// The members a settings struct writes.
+///
+/// # Errors
+///
+/// When the struct has a member with no value form, or is not a struct of members.
+pub fn members_of<S: ToValue>(settings: &S) -> Result<Map, ProviderError> {
+    let value = settings
+        .to_value()
+        .map_err(|error| crate::status::bad_value(error.to_string()))?;
+    Map::try_from(value).map_err(|_| crate::status::bad_value("settings are a struct of members"))
+}
+
+/// The settings struct `S` that `members` hold.
+///
+/// # Errors
+///
+/// The member that does not fit `S`.
+pub fn read_members<S: FromValue>(members: &Map) -> Result<S, ProviderError> {
+    S::from_value(&Value::from(members.clone()))
+        .map_err(|error| crate::status::bad_value(error.to_string()))
 }
 
 #[cfg(test)]
@@ -1092,6 +1164,63 @@ mod tests {
             last_words("a banner that is long\nthe real reason", 15),
             "…the real reason"
         );
+    }
+
+    #[derive(ToValue, FromValue, Debug, PartialEq, Eq)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    struct Window {
+        window: Option<u64>,
+        label: String,
+    }
+
+    #[test]
+    fn a_settings_struct_crosses_a_slot_as_members_and_is_read_back_as_the_struct() {
+        let given = Window {
+            window: Some(4096),
+            label: "long".to_owned(),
+        };
+        let keep = ModelKeep::new("m", members_of(&given).expect("members"));
+        assert_eq!(keep.values.len(), 2);
+        assert_eq!(keep.settings::<Window>().expect("read"), given);
+        let kept = ModelKept::of(&given, Some("lowered".to_owned())).expect("kept");
+        assert_eq!(read_members::<Window>(&kept.values).expect("read"), given);
+        let bare = Window {
+            window: None,
+            label: String::new(),
+        };
+        assert_eq!(
+            members_of(&bare).expect("members").len(),
+            1,
+            "an absent member is left out"
+        );
+        let report = ServiceReport::default().with_voice(&given).expect("voice");
+        assert!(report.voice.is_some() && report.settings.is_none());
+        let bare_keep = ModelKeep::new("m", members_of(&bare).expect("members"));
+        assert!(bare_keep.settings::<Window>().is_ok());
+        let mut odd = Map::new();
+        odd.set("window", "many");
+        odd.set("label", "x");
+        assert!(
+            read_members::<Window>(&odd).is_err(),
+            "a member of the wrong type is refused"
+        );
+    }
+
+    #[test]
+    fn the_install_choice_is_a_map_of_engine_to_form_and_none_made_is_empty() {
+        let mut act = ModelAct::new("m", "make");
+        assert!(act.options.is_empty());
+        act.options
+            .insert("whispercpp".to_owned(), "q8_0".to_owned());
+        let value = act.to_value().expect("a value");
+        let again = ModelAct::from_value(&value).expect("read");
+        assert_eq!(
+            again.options.get("whispercpp").map(String::as_str),
+            Some("q8_0")
+        );
+        let none = ModelAct::from_value(&ModelAct::new("m", "make").to_value().expect("a value"))
+            .expect("read");
+        assert!(none.options.is_empty());
     }
 
     fn info(speech: SpeechService) -> ModelStoreInfo {

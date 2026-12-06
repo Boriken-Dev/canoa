@@ -719,8 +719,8 @@ fn enable_in_process(
     let settings = report
         .settings
         .as_ref()
-        .and_then(|settings| crate::forms::json_of(settings).ok());
-    let Some(Value::Object(settings)) = settings else {
+        .and_then(|settings| crate::forms::object_of(settings).ok());
+    let Some(settings) = settings else {
         return Err((
             REFUSED,
             report

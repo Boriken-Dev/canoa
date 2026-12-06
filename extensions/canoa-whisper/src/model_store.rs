@@ -16,11 +16,11 @@ use std::path::Path;
 use crate::catalog::{ENDPOINTS, FILE_NAMES, describe_id, runs_model};
 use canoa::store::models::{
     ModelAct, ModelActed, ModelKeep, ModelKept, ModelList, ModelQuery, ModelStore, ModelStoreInfo,
-    ServedModel, ServiceQuery, ServiceReport, SpeechService,
+    ServedModel, ServiceQuery, ServiceReport, SpeechService, members_of,
 };
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{Provider, Status, ToValue};
+use coqui_acp_api::guatiao::{Map, Provider, Status, ToValue};
 
 #[cfg(feature = "whispercpp")]
 use crate::WHISPERCPP;
@@ -224,15 +224,8 @@ fn write_ggml(request: &ModelAct) -> Result<ModelActed, ProviderError> {
         )));
     }
     // What the person picked in the install dialog: the id of the form chosen for each engine.
-    let picked = request
-        .options
-        .as_deref()
-        .and_then(|options| {
-            serde_json::from_str::<std::collections::BTreeMap<String, String>>(options).ok()
-        })
-        .and_then(|mut options| options.remove(WHISPERCPP));
-    let precision = match picked {
-        Some(name) => Precision::parse(&name).ok_or_else(|| {
+    let precision = match request.options.get(WHISPERCPP) {
+        Some(name) => Precision::parse(name).ok_or_else(|| {
             bad(format!(
                 "{name:?} is not a form whisper.cpp's file can be written in"
             ))
@@ -325,17 +318,21 @@ fn report_over(folder: Option<&Path>, wanted: Option<&str>, models: bool) -> Ser
 }
 
 /// The settings of the speech provider of `runs`' engine, for its model in `folder`.
-fn settings_of(runs: &Runs, folder: &Path) -> Option<coqui_acp_api::guatiao::Value> {
+fn settings_of(runs: &Runs, folder: &Path) -> Option<Map> {
     let dir = folder.to_string_lossy();
     #[cfg(feature = "whispercpp")]
     if runs.engine == WHISPERCPP {
-        return canoa_whispercpp::WhisperSettings::new(runs.model.as_str(), dir)
-            .to_value()
-            .ok();
+        return members_of(&canoa_whispercpp::WhisperSettings::new(
+            runs.model.as_str(),
+            dir,
+        ))
+        .ok();
     }
-    canoa_candle::WhisperCandleSettings::new(runs.model.as_str(), dir)
-        .to_value()
-        .ok()
+    members_of(&canoa_candle::WhisperCandleSettings::new(
+        runs.model.as_str(),
+        dir,
+    ))
+    .ok()
 }
 
 #[cfg(all(test, feature = "whispercpp"))]
