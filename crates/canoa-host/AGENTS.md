@@ -113,6 +113,10 @@ One service the host's consumers ask for an operation (`complete`, `embed`, `rer
 - **The seam for state.** A `Backend` has `&self` methods, `reap` (called to end what has been idle too long) and `close`, so a backend that holds sessions open can be one, as the harness backend is.
 - **`assist::testing::StandIn`** answers deterministically with no network (a vector of how much a text says of four topics) and can be told to fail.
 
+## Words (`src/words.rs`, `src/words/`)
+
+The descriptions the host answers (a provider's form, a Store type's source, an account kind's sign-in) are English; `words::DESCRIBED` lists the control methods that carry them (`providers/list`, `profile_items/list`, `content/schemes`, `store/catalogs`, `store/list`, `store/overview`, `store/extensions`, `store/models`, `telemetry/catalog`, `history/stores`, `accounts/providers`, `accounts/catalog`, `routes/list`, `routes/offers`, `speech/offers`, `speech/providers`, `speech/voices`, `notify/notifiers`, `notify/events`). A call that names `language` (`words_language` for `speech/voices`, whose `language` picks voices) is answered by `dispatch` with `canoa::texts::translate` over the merged tables: `words::tables()` is the host's own (`words/es.rs`: the Power group, the pages the host describes itself) and `bundled::tables()`, one per crate that ships words. `control/words_tests.rs` fails for a text of these answers with no word and for two tables that say one text two ways; `words/sources_tests.rs` does it for the providers that describe themselves only on a set-up host (history stores, account kinds, notifiers, routes, secret providers). A new bundled extension adds its table to `bundled::tables()`.
+
 ## Errors
 
 - `ConfigError` (`#[non_exhaustive]`): `Read { path, source }`; `Parse { line, column, what }`, 1-based, `what` in the schema's words; `Invalid { entry, what }`. No variant quotes a value from the file; an entry's name is quoted.

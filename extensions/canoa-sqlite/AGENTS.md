@@ -43,3 +43,7 @@ A JSON object, every key optional, no other key accepted; they live in `canoa.cf
 - `sql` runs one `SELECT` or `WITH` statement on a second, read-only connection (`query_only`); anything that would change the database, or a second statement, is `Bad`.
 - `revision()` moves when any connection changes data or schema. `compact()` checkpoints the log and runs `VACUUM`.
 - `search`: `migrate` makes an FTS5 index of `events.text` (`events_fts`, kept by triggers, filled from the rows already there) the first time the `events` table exists; `Op::Matches` on `events.text` reads it. Any other column answers no rows.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

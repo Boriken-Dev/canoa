@@ -27,3 +27,7 @@ pub fn library(...);   // the Guatiao library that offers `BitwardenStore`, the 
 - `BitwardenStore` is made by `canoa::store_provider!` and offered by this crate's library under the name `bitwarden_store`; `canoa-host` names the library in one line of `bundled.rs` and derives its runtime, `PATH`, command and secret-program lists from what the registered stores describe.
 - The digest is the one GitHub lists: the publisher's signature is not checked.
 - `SCRIPT_FILES` is the Bitwarden secret provider: a `secret_provider` written in JavaScript (`script/bitwarden/`), reading one part of a vault item through `bw get`. A host that serves JavaScript libraries keeps the files in a folder and offers the provider with its other secret providers; a host built without this crate has no Bitwarden vault. The SDK modules under `script/bitwarden/sdk/` are copies made by `tools/sync_host_sdk.py`.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

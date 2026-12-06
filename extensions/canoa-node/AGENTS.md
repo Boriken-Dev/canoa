@@ -22,3 +22,7 @@ pub fn library(...);   // offers the Store, its releases catalog and the npm con
 - `NodeStore` is made by `canoa::store_provider!` and offered by this crate's library under the name `node_store`; `canoa-host` names the library in one line of `bundled.rs` and derives its runtime, `PATH`, command and secret-program lists from what the registered stores describe.
 - The signature is the release team's: a checksums file whose signature fails, or is by a key an entry's `keys` do not name, refuses the catalog. Keys of releasers who join are added to `keys/release-keys.asc` with the extension's release.
 - `NpmSource` accepts `npm://[@scope/]name[?tag=TAG|version=V]`. The default tag is `latest`. Resolving a tag makes a URI at the exact registry version. The registry's `dist.integrity` gives a published SHA-512, and opening the package hands the host a public registry tarball locator.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

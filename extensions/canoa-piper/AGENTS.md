@@ -59,3 +59,7 @@ The type registers one catalog, `rhasspy` (`canoa.models/1`), following the publ
 - The program prints `1.2.0` alone; `parse_version` accepts that and nothing around it.
 - The program's digests are the one list Canoa still holds: the release publishes none, so they are measured and pinned here, and its scope (`piper`) is the type's, which the voices' catalogs use.
 - The recipe's plan checks run in `canoa-host`'s `tests/store_piper.rs`; the provider's tests run in this crate's `tests/speech.rs` against `examples/piper_standin.rs`, which needs the examples built first.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

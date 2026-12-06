@@ -63,3 +63,7 @@ The crate lists and downloads nothing: a model is a folder `<models_dir>/<id>/` 
 - A quantized precision needs each weight row to divide into blocks of 32; a model whose rows do not is refused with the tensor's name, and f16 still works.
 - A tensor the folder lacks is named in the error (`model.safetensors has no tensor for decoder.blocks.0.mlp.2.weight`). Tensors whisper.cpp has no use for (`proj_out.weight`, tied to the embedding) are left out. Weights in a type other than f32, f16 or bf16, and folders with only a `pytorch_model.bin` or a sharded `model.safetensors.index.json`, are not read.
 - `tests/convert.rs` makes a small model of its own and reads the file back (always run), and its ignored tests download `openai/whisper-tiny` at `main` into a temporary folder, compare f16, q8_0 and q5_1 with whisper.cpp's published tiny files (q5_1 may differ in bytes 44 and 45, the quantization version) and transcribe a recording with every precision.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

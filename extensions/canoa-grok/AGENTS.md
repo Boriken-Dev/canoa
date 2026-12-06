@@ -38,3 +38,7 @@ The host lists the crate in `bundled.rs` and nowhere else names the agent: its n
 - A recipe fetches only through the `InstallTools` it is handed, so a download is bounded and checked by the host, and starts no process of its own (a test in `canoa-host` scans this crate for `std::process::Command`).
 - The preset's name is what a client lists; a name `canoa.cfg` already uses is left to the config. Its program is `GrokRecipe`'s first name, which a test keeps true.
 - The host starts the program with the profile's access: `GROK_SANDBOX` in its environment (`off`, `workspace` or `read-only`) and, for `approvals = "never"`, `_meta` `yoloMode` on each session request. The preset's arguments are not changed (Grok's options go before the word `stdio`, which is why the access uses neither).
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

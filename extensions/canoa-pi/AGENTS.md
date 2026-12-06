@@ -53,3 +53,7 @@ The host lists the crate in `bundled.rs` and nowhere else names the agent: its n
 ## Where its releases are listed
 
 `PiRecipe` holds no version or digest. The releases are the catalog of its scope (`pi`): `PiReleases` (a `catalog_generator`, id `pi_releases`, default label `npm`) resolves the version from `npm://@earendil-works/pi-coding-agent`, and Node's long-term-support archive through `canoa_node::content_catalog` (signature verified) for the files the host downloads: the release is Pi's version, its files are Node's. npm installs the package itself with install scripts off and checks it by the integrity the registry lists, which the plan's notice repeats; the host does not see those bytes. `PiSettings { node }` names a mirror of Node's distribution and the catalog's `endpoints` must include it.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

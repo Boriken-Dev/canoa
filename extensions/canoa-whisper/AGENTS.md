@@ -54,3 +54,7 @@ The install is the host's `fetch_files` step (the three files, checked) and then
 - The install of a large model runs the converter inside the host's process (tens of seconds, under 1 GB for the largest model, which is mapped, not read whole).
 - A folder the person drops in the models folder with the three files (or a `ggml.bin`) is offered by the speech offer, whatever catalog it came from.
 - Hugging Face's own listing is the only source of what exists: with no network and nothing read before, the page is empty, with the reason.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

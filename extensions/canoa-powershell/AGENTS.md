@@ -21,3 +21,7 @@ pub fn library(...);   // the Guatiao library that offers `PowerShellStore`, the
 - `PowerShellRecipe`: PowerShell 7 as a Store program, `powershell_store` (Windows and Linux), kept as `powershell` with `pwsh` on the `PATH`. The releases are the catalog of its scope (`powershell`): `PowerShellReleases` (a `catalog_generator`, id `powershell_releases`, default label `github`, `source = "github-release://PowerShell/PowerShell"`) reads the repository's release listing and lists each stable release's zip or `tar.gz` with the SHA-256 GitHub lists for it.
 - `PowerShellStore` is made by `canoa::store_provider!` and offered by this crate's library under the name `powershell_store`; `canoa-host` names the library in one line of `bundled.rs` and derives its runtime, `PATH`, command and secret-program lists from what the registered stores describe.
 - The digest is the one GitHub lists: the publisher's signature is not checked.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

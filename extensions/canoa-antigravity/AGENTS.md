@@ -47,3 +47,7 @@ The host lists the crate in `bundled.rs` and nowhere else names the agent: its n
 ## Where its releases are listed
 
 `AgyRecipe` holds no URL, version or digest. The releases are the catalog of its scope (`agy`): `AgyReleases` (a `catalog_generator`, id `agy_releases`, default label `google`) reads the publisher's updater manifest for each platform (`<origin>/<os>_<arch>.json`: version, address, SHA-512) and lists a release for each version they name, newest first. Only the newest build is served, so a version that is not listed cannot be named; a Linux archive is unpacked as `bin`, and its program is `bin/agy` (the archive's `antigravity`, renamed by the unpack step). `catalog_of(manifests)` is what the source does, for a test.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

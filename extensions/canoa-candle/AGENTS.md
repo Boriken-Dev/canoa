@@ -61,3 +61,7 @@ The crate lists and downloads nothing: a model is a folder `<models_dir>/<id>/` 
 - The mel spectrogram is this crate's own (`mel.rs`: Slaney filters computed, a mixed-radix FFT), single-threaded: Candle's own one spawns threads, which WebAssembly lacks.
 - A clip is read at its real length, not padded to 30 seconds.
 - The tests that run a model (`tests/speech.rs`) download `openai/whisper-tiny`'s three files and a recording with `curl` into a temporary folder and are ignored without the network: `cargo test -p canoa-candle -- --ignored` (use `--release`: Candle is slow unoptimized).
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

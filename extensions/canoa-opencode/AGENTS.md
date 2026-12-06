@@ -41,3 +41,7 @@ The host lists the crate in `bundled.rs` and nowhere else names the agent: its n
 - The preset's name is what a client lists; a name `canoa.cfg` already uses is left to the config. Its program is `OpenCodeRecipe`'s first name, which a test keeps true.
 - OpenCode has no sandbox: the host starts it with the profile's access as the one variable `OPENCODE_PERMISSION` (a JSON object of tool to `allow`, `ask` or `deny`), from the access table in `coqui-acp-harness`. The variable is read after the person's own `opencode.json` `permission`, so it wins over it for the session.
 - OpenCode reads skills from the real `~/.claude/skills` and `~/.agents/skills` of the account it runs under, whatever `HOME` is; `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` stops that.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

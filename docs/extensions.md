@@ -191,3 +191,5 @@ lists it applies it. Write a test that every text of the description has a word 
 
 A script extension sets `texts` on its `SettingsSection` class in the same shape (`texts = {"es": {"Mail": "Correo"}}`).
 
+The other descriptions an extension gives the host (an account kind's sign-in form, a notifier's or a history store's settings, a Store type's source, a speech provider) reach the person through other control methods, and the host words them in the language the application names (`language`) from one table per crate: a Rust extension ships a list of `(English, Spanish)` pairs beside its providers (`SPANISH`) and the host's `bundled.rs` merges it with the others. A text two tables say differently is a test failure, and a test of the host fails for any text a person reads in what the host describes that no table has a word for, so a new field cannot be left in English by mistake. Programs and servers word out what they say themselves (a vendor's accounts from another repository, a model's description, an agent's own modes), and those stay as they send them.
+

@@ -73,3 +73,7 @@ pub fn rule(model: ModelInfo) -> ModelInfo; // capabilities (declared) and limit
 ```
 
 `text-embedding-*`: `embed`, with `dimensions` (1536, 3072 for `-3-large`), adjustable for `-3-*`, 8191 input tokens. `*transcribe*` and `whisper-*`: `speech_to_text`, `audio_input`. `tts-*` and `*-tts*`: `text_to_speech`, `audio_output` and, for every one but the `tts-` models (whose `instructions` OpenAI's documentation says do not work), the four styles. No voice is declared per model. `*realtime*` and `*-audio-*`: `audio_input`, `audio_output`. `gpt-*`, `chatgpt-*` and the `o` series: `chat`, `tool_use`, `structured_output`, with `reasoning` where the model takes no temperature and `image_input` for `gpt-4o`, `gpt-4.1` and `gpt-5`. A change in OpenAI's catalog is a release of this crate. The tests run the contract over recorded answers (`tests/fixtures/*.json`, readable, no key; `openapi.json` is OpenAI's API description trimmed to the speech call, and `models.json` a `GET /v1/models` answer); one `#[ignore]` test reads the real description.
+
+## Spanish
+
+`pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

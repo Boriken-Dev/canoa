@@ -60,3 +60,7 @@ The entry's `settings`, as the provider's schema says (the host checks them agai
 - A notice passes through the server: anyone who can read the topic reads it. The page of a notifier says so; a token, a topic nobody guesses and `redact` keep it narrower.
 - The answer topic is not protected by the token: the phone's button posts without it, so on a server that denies anonymous writes an approval's buttons are refused. Allow writes to `*-r-*` topics, or answer in the window.
 - An answer is trusted only through the nonce, which is 128 random bits made by the host for one request and present only in the notice's actions and the topic name.
+
+## Spanish
+
+`pub fn texts() -> canoa::texts::Texts` is the notifier's title, help and every field's title and description in Spanish, keyed by the English text; the host merges it with the other crates' tables, and a test of this crate fails when a text the notifier describes has no word.
