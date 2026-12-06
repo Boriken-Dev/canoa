@@ -971,10 +971,11 @@ account_provider = ["claude_accounts"]   # Claude's accounts are not offered; th
 store_extension = ["whisper_extension"]  # the Whisper type leaves the Store
 catalog_generator = ["command"]          # entries that name this generator show that it is off
 mail_backend = ["ews"]                   # the mail service leaves this backend out; its other backends stay
+connection_layer = ["kb"]                # no session is given the knowledge tools (the secret tools stay)
 ```
 
 A provider that is off is not listed or started (account makers, harnesses, program stores, Store types, content sources, catalog generators, session services,
-settings sections, panel tabs, profile items, secret providers, the speech kinds the scripts offer, and the mail backends the mail service loads). The accounts of an account provider
+settings sections, panel tabs, profile items, secret providers, connection layers, the speech kinds the scripts offer, and the mail backends the mail service loads). The accounts of an account provider
 that is off stay in {{ config_file }}, are shown as off in Settings, Accounts and `accounts/list` (`disabled`), and are back when it is turned on.
 The host reads `[host]` when it starts; a kind or an id no library offers is a warning that lists the ones it knows, not a refusal.
 Settings, Providers lists every registered provider by kind with a switch that writes this table (`providers/switch`).

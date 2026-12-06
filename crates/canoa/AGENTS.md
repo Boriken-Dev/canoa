@@ -21,13 +21,13 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `file-viewer` | `canoa::file_viewer` | the `file_viewer` kind: a way to show a file of some type in the Files surface, as an A2UI surface or a sealed page (`coqui-acp-api`, `guatiao`) |
 | `telemetry` | `canoa::telemetry` | the `telemetry_exporter` kind: somewhere the host's traces, metrics and events go, and OTLP's JSON for a batch (`coqui-acp-api`, `guatiao`, `serde_json`) |
 | `history-store` | `canoa::history_store` | the `history_store` kind: where recorded conversations and every turn's properties are kept, as typed tables with structured queries (`coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `data-encoding`, `coqui-acp-history`, `time`, `sha2`) |
-| `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secret tools are one), and what it reaches of its host (`coqui-acp`, `coqui-acp-api`, `guatiao`, `serde_json`, `zeroize`) |
-| `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secrets an agent may ask for) and what it reaches of its host (`coqui-acp`, `coqui-acp-api`, `guatiao`, `serde_json`, `zeroize`) |
+| `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secret tools are one), and what it reaches of its host (`coqui-acp`, `coqui-acp-api`, `coqui-aos`, `guatiao`, `serde_json`, `zeroize`, and the `sdk` feature) |
+| `connection-layer` | `canoa::connection_layer` | the `connection_layer` kind: something a library puts between a client and the agent of a connection (the secrets an agent may ask for, the knowledge tools) and what it reaches of its host, the knowledge seam included (`coqui-acp`, `coqui-acp-api`, `coqui-aos`, `guatiao`, `serde_json`, `zeroize`, and the `sdk` feature) |
 | `session-service` | `canoa::session_service` | the `session_service` kind: something a library runs for a host's sessions (an MCP server of tools, its control methods) and what it reaches of its host (`coqui-acp-api`, `guatiao`, `serde_json`) |
 | `speech` | `canoa::speech` | the `speech_provider`, `account_speech`, and `speech_output` kinds (`guatiao`, `coqui-acp-api`) |
 | `sdk` | `canoa::sdk` | the `sdk_provider` kind: a vendor's client for an account type over HTTP the host lends (implies `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`) |
 | `speech-builtin` | `canoa::speech::builtin` | built-in speech-to-text and speech-output providers (implies `speech`, `network`, `guatiao-intake`, `serde_json`) |
-| `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways (`httparse`, `serde_json`, `sha2`, `rustix`) |
+| `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways, and the JSON-RPC envelope of an MCP server of tools (`rpc`, `initialize_with`, `error`) (`httparse`, `coqui-acp-api`, `serde`, `serde_json`, `sha2`, `rustix`) |
 | `environment` | `canoa::environment` | the `environment` kind (`agentic-host`'s, re-exported): a place an agent works, which hands out the spawner programs start through, starts programs, opens folders and terminals |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
 | `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api/service`, `guatiao`, `guatiao-serde`, `serde_json`) |
@@ -1382,7 +1382,8 @@ pub struct Frame { pub connection: String, pub message: String }          // one
 pub struct ControlCall { pub method: String, pub params: String, pub person: Option<String> }
 pub struct Sealing { pub prover: Prover, pub verifier: Verifier, pub owner: IdentityId, pub binding: &'static str }
 pub trait LayerHost: Send + Sync { fn sealing(&self, connection: &str) -> Option<Sealing>; fn mcp_entry(&self, name: &str, url: &str, token: &str, http: bool, acp_version: u64) -> Value;
-    fn vault(&self) -> Option<Arc<dyn Vault>>; fn person(&self, token: &str) -> Option<Arc<dyn Person>>; fn starts_processes(&self) -> bool; fn start_process(&self, launch: &Launch) -> io::Result<Started>; }
+    fn vault(&self) -> Option<Arc<dyn Vault>>; fn person(&self, token: &str) -> Option<Arc<dyn Person>>; fn starts_processes(&self) -> bool; fn start_process(&self, launch: &Launch) -> io::Result<Started>;
+    fn knowledge(&self) -> Option<Arc<dyn KnowledgeHost>>; /* none by default */ }
 pub trait Vault { /* keeps, recall, remember, end_session, list, providers, configure, reveal, forget, set_form, set, unlock, unlock_typed */ }
 pub trait Person { fn ask(&self, title: &str, schema: &str, wait: Duration) -> Result<Answer, String>; fn wait(&self) -> Duration; }
 pub fn register(host: Arc<dyn LayerHost>) -> Registration;   pub fn host(context: &Context) -> Option<Arc<dyn LayerHost>>;
@@ -1393,6 +1394,33 @@ pub fn modes_of(result: &Value) -> Modes;                      // the modes a `s
 `LayerInfo::problem()` says why a layer cannot be offered (an id that is no word, no title, a request prefix shorter than 4). Layers are ordered by `order` (lower is nearer the client) and then id: a client's message passes them in that order, an agent's in reverse. A layer is handed only the messages of the connection it opened, by the id the host minted for it, and a call that fails takes it off that connection with the message unchanged.
 
 What a layer may say to the client is its outbox, and only a request whose id starts with `request_prefix` or a notification whose method starts with `_`; the host drops the rest and never forwards an answer to a request with that prefix to the agent. It never writes to the agent and cannot change or drop what the agent says; the one change it makes to the client's words is what `client_said` returns (an `mcpServers` entry added to a session request). `LayerInfo::grant` names the control grant a key needs for `ID/METHOD` (`services.setup` when none); a method in `asking` gets a `Person` through `ControlCall::person`, a form put to the person sealed to the key that made the call.
+
+### The knowledge seam (`canoa::connection_layer::knowledge`)
+
+What a layer that serves the knowledge of a connection's overlays reaches of its host, through `LayerHost::knowledge()`. `canoa-kb` is the one that does; the host (`crates/canoa-host/src/layers/knowledge.rs`) implements it over its `assist` service and each connection's profile.
+
+```rust
+pub trait KnowledgeHost: Send + Sync {
+    fn config(&self) -> KbConfig;                                   // the `[host.kb]` table, typed
+    fn state_dir(&self) -> Option<PathBuf>;                         // where indexes are kept; none: the tools are off
+    fn models(&self) -> Arc<dyn KnowledgeModels>;                   // embed, rerank, complete
+    fn connection(&self, connection: &str) -> Option<Arc<Knowledge>>;   // what the connection's profile applied, once it is; the id its layers were opened with
+    fn mcp_entry(&self, name: &str, url: &str, token: &str, http: bool, acp_version: u64) -> Value;
+}
+pub trait KnowledgeModels: Send + Sync {
+    fn can(&self, operation: ModelOperation, choice: &str) -> bool;  fn backend(&self, operation: ModelOperation, choice: &str) -> Option<String>;
+    fn complete(&self, network: &Arc<Network>, choice: &str, request: ChatRequest, timeout: Duration) -> Result<Served<ChatReply>, String>;
+    fn embed(&self, network: &Arc<Network>, choice: &str, request: EmbedRequest, timeout: Duration) -> Result<Served<EmbedReply>, String>;
+    fn rerank(&self, network: &Arc<Network>, choice: &str, request: RerankRequest, timeout: Duration) -> Result<Served<RerankReply>, String>;
+}
+#[non_exhaustive] pub struct Knowledge { pub sources: Vec<KnowledgeSource>, pub caller: KnowledgeCaller, pub network: Option<Arc<Network>> }
+#[non_exhaustive] pub struct KnowledgeSource { pub identity: String, pub digest: String, pub tree: OverlayTree, pub served: bool, pub options: Document }   // ::new(identity, digest, tree).served(bool).options(doc)
+#[non_exhaustive] pub struct KnowledgeCaller { pub role: Option<String>, pub profile: Option<String>, pub env: Vec<(String, String)> }
+#[non_exhaustive] pub enum ModelOperation { Complete, Embed, Rerank }   #[non_exhaustive] pub struct Served<T> { pub value: T, pub backend: String }
+// `[host.kb]`, as the host reads it and hands it on (`canoa-host`'s config re-exports them): KbConfig { tools, chunk_bytes, overlap_bytes, retry_seconds, query_cache, embedder: Option<KbEmbedder>, ranker: Option<KbRanker>, search: Option<KbSearch> }; KbEmbedder::new(choice, model), KbRanker::new(choice, model), KbSearch::new(choice)
+```
+
+The facts of a connection come after its layers have opened (the profile is applied from the client's first message), so a layer reads `connection(id)` when the client's `initialize` reaches the agent, not in `open`; the host's own launch line comes first and means nothing to a layer. A `choice` is a backend id or `default` (what `[assist.OPERATION]` says). The models are asked through the network the connection's profile chose.
 
 `Vault` is the host's vault as a layer reaches it, never more: what accounts keep their credentials in stays the host's. A host with no layer library carries no secret tools, answers none of the `secrets/*` methods and lists no vaults to a page; its accounts work as before.
 
