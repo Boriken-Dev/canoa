@@ -275,20 +275,17 @@ fn the_bundled_library_is_offered_as_a_built_in_provider_with_the_settings_it_de
     assert_eq!(bitwarden.origin, "built-in");
     assert_eq!(bitwarden.info.title, "Bitwarden");
     assert!(bitwarden.info.can_list && !bitwarden.info.can_store && !bitwarden.info.needs_person);
-    let schema = serde_json::to_value(bitwarden.schema.as_ref().expect("a schema")).expect("JSON");
-    let session = &schema["properties"]["session"];
+    let schema = bitwarden.schema.as_ref().expect("a schema");
     assert!(
-        session["writeOnly"] == true && session["x-sensitive"] == true,
-        "the session key is a secret, so a form hides it: {session}"
+        schema.secrets().contains("session"),
+        "the session key is a secret, so a form hides it"
     );
-    assert_eq!(
-        session["x-from-secret"], true,
+    assert!(
+        schema.marked("x-from-secret").contains("session"),
         "and it may be taken from another provider"
     );
     assert!(
-        schema
-            .get("required")
-            .is_none_or(|required| required == &json!([])),
+        schema.doc().expect("a schema").required().is_empty(),
         "every setting has a default, so a description needs none"
     );
     let form = bitwarden.form.as_ref().expect("a form");

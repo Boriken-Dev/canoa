@@ -56,7 +56,7 @@ impl Doc {
     }
 
     /// The schema as an editable document; none when it is not a schema.
-    fn doc(&self) -> Option<SchemaDoc> {
+    pub(crate) fn doc(&self) -> Option<SchemaDoc> {
         SchemaDoc::from_value(&self.0).ok()
     }
 

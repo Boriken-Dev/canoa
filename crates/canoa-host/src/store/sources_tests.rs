@@ -164,13 +164,13 @@ fn a_generator_an_extension_adds_is_listed_with_its_extension_and_the_form_it_de
         .expect("listed");
     assert_eq!(found.1, Some("standin_ext"));
     assert_eq!(found.0.types, ["skills"]);
-    let team = crate::forms::json_of(found.0.schema.as_ref().expect("a schema")).expect("JSON");
-    assert_eq!(team["properties"]["team"]["title"], "Team name");
-    assert_eq!(
-        team["properties"]["team"]["description"],
-        "Which team's list"
-    );
-    assert_eq!(team["required"], json!(["team"]));
+    let team = crate::forms::Doc::maybe(found.0.schema.as_ref())
+        .doc()
+        .expect("a schema");
+    let member = team.property("team").expect("team");
+    assert_eq!(member.title(), Some("Team name"));
+    assert_eq!(member.description(), Some("Which team's list"));
+    assert_eq!(team.required(), ["team"]);
     assert!(
         content
             .generators()
@@ -254,16 +254,17 @@ fn the_command_generator_serves_every_type_with_the_form_it_asks() {
         .iter()
         .all(|kind| info.serves(kind))
     );
-    let command = crate::forms::json_of(info.schema.as_ref().expect("a schema")).expect("JSON");
-    let names: Vec<&str> = command["properties"]
-        .as_object()
-        .expect("members")
-        .keys()
-        .map(String::as_str)
-        .collect();
+    let command = crate::forms::Doc::maybe(info.schema.as_ref())
+        .doc()
+        .expect("a schema");
+    let names: Vec<&str> = command.properties().map(|(key, _)| key).collect();
     assert_eq!(names, ["command", "cwd", "file", "timeout"]);
-    assert_eq!(command["required"], json!(["command"]));
-    assert_eq!(command["properties"]["command"]["type"], "array");
+    assert_eq!(command.required(), ["command"]);
+    let program = command.property("command").expect("command");
+    assert_eq!(
+        crate::forms::json_of(program.extra("type").expect("a type")),
+        Ok(json!("array"))
+    );
 }
 
 #[test]
