@@ -103,6 +103,31 @@ need exists and what it is called.
   `schema` and `form` (`Need::asking`) when one line of text is not what it asks for: the first-start screen, the page and
   `{{ program }} setup` all draw from them, so the extension draws nothing.
 - Nothing in a plan is a UI: a command line or a terminal setup can answer a need the same way a window does.
-- The kind is data, so a library written in Python or JavaScript can serve it: both SDKs' generated kinds hold `host_daemon`.
+- The kind is data, so a library written in Python or JavaScript can serve it, with the SDKs' `ExtensionContribution` and `HostDaemon`
+  (below).
+
+### From Python or JavaScript
+
+Both SDKs have a base class for each of the two kinds, so an extension writes small methods and builds its answer from typed helpers,
+never from hand-made dictionaries. Each method is asked the request (`os`, `arch` and the person's `[ext.ID]` table as `settings`; a
+daemon's also its `name`) and answers one part:
+
+| `ExtensionContribution` (`extension` is the key of `[ext.ID]`, `title` its name) | answers |
+| --- | --- |
+| `env` | `EnvOp`s: `set`, `set_default`, `prepend`, `append` (the value is a path list), `remove`, `from_secret`, `from_template` (`fromSecret`, `fromTemplate` in JavaScript), each with an optional `scope` and `places` |
+| `defaults`, `enforced`, `shared` | tables merged like a canoa.cfg layer below and above the person's own, and values other providers read under `[ext.ID]`; `nested("a.b", value)` writes one at a dotted path |
+| `services`, `daemons`, `needs` | `ServiceDecl`s, `DaemonDecl`s and `Need`s (`Need.setting`, `secret`, `unlock`, `sign_in`) |
+
+| `HostDaemon` (named by `id=` in Python, `static id` in JavaScript, the string a `DaemonDecl` gives as its `provider`) | answers |
+| --- | --- |
+| `program` (required), `args`, `env`, `working_dir` | what to run |
+| `ready` | `Ready.immediately()`, `tcp(port)`, `on_line(text)` (`line` in JavaScript) with `{port}` in it, or `http(port, path)` |
+| `restart`, `stop_seconds` | `Restart.standard()`, `never()`, `by([ms], max)` and how long it has to end |
+| `generate` | the ids of secrets the host makes at random once; hand one to the process with `EnvOp.from_secret` |
+| `publishes` | a `Contribution` in force only while the process is ready; `{port}` in any text is the port it announced |
+
+Override `contribution(request)` or `build(request)` to answer the whole of it at once. `examples/providers/python/beacon` and
+`examples/providers/js/beacon` contribute a variable and keep a daemon; `crates/canoa-host/tests/script_providers.rs` loads each
+through the host and checks that the variable reaches the program the daemon runs and that what it publishes is in force.
 
 `extensions/canoa-proxy/AGENTS.md` lists everything the crate exports, and `crates/canoa/AGENTS.md` the kind's models.

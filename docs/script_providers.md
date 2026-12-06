@@ -21,6 +21,7 @@ A script is shared between hosts as the files it is.
 | `telemetry_exporter` | somewhere the host's traces, metrics and events go | `TelemetryExporter` |
 | `speech_provider`, `speech_output` | dictation and a voice | `SpeechProvider`, `SpeechOutput` |
 | `account_speech` | the speech-to-text services the accounts of some kinds can call | `AccountSpeech` |
+| `extension_contribution`, `host_daemon` | what an extension gives the host besides providers (variables, settings, shared values, services, needs) and a process the host keeps for it | `ExtensionContribution`, `HostDaemon` |
 | `canoa_account_provider` | an account kind, how a person signs in to make one, and how it renews, reports its plan and lists its models, with the host's reach lent to each of those | `AccountProvider` |
 
 The classes after the first of each row mirror what {{ name }} carries: subclass one to change a few words, or read it as the example.
