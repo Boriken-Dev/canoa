@@ -37,7 +37,7 @@ contribution = ["config-store"]
 # The `instance_controller` kind: how the portal runs one person's host (the system's service manager, a container engine, a cluster).
 instance-controller = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:serde_json"]
 # The settings_section kind: a page, or a group on a page, of the application Settings.
-settings-section = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake"]
+settings-section = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde_json"]
 # The `approver` kind: somewhere an agent's permission request can be answered from (a rule, a phone).
 approver = ["reach", "dep:coqui-acp-api", "dep:guatiao"]
 # The `telemetry_exporter` kind: somewhere the host's traces, metrics and events go when the person turned that on, and OTLP's JSON for them.

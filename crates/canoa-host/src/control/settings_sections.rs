@@ -23,19 +23,19 @@ type Outcome = Result<Value, (i32, String)>;
 /// The table of canoa.cfg the values of a section kept there are in, one table for each section.
 pub(crate) const TABLE: &str = "settings";
 
-/// `{"sections": [...]}`: each with its `id`, `title`, `help`, `icon`, `group`, `under`, `keywords`, `origin` (`bundled`, or the
+/// `{"sections": [...]}` for `{language?}` (the person's, as `es`; English when it is none or the provider has no words in it): each with its `id`, `title`, `help`, `icon`, `group`, `under`, `keywords`, `origin` (`bundled`, or the
 /// name of the entry or extension that loads it), `stored` (`config` or `provider`), its form's `schema` and `form`, and its `collection` (the lists a service's
 /// control methods manage: `list`, `add`, `remove`, `test`, `items`, `kinds`, `kind_member` and the words it says), null when it has none.
 ///
 /// With `all` false only the application's own pages are listed: the names, headings and icons of the preferences it draws itself,
 /// and none of what a provider adds.
-pub(crate) fn list(catalog: &SectionCatalog, all: bool) -> Value {
+pub(crate) fn list(catalog: &SectionCatalog, all: bool, language: &str) -> Value {
     json!({
         "sections": catalog
             .list()
             .iter()
             .filter(|section| all || section.is_built_in())
-            .map(Section::json)
+            .map(|section| section.json(language))
             .collect::<Vec<_>>()
     })
 }

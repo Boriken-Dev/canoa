@@ -80,14 +80,15 @@ impl Section<'_> {
         self.entry.origin == BUILT_IN
     }
 
-    /// The section as `settings/sections` answers.
-    pub(crate) fn json(&self) -> Value {
+    /// The section as `settings/sections` answers, in `language` (a tag as `es`, `es-PR`): the texts its provider has words for in
+    /// that language replace the English ones, and any other stays English.
+    pub(crate) fn json(&self, language: &str) -> Value {
         let described = |value: &Option<_>| match value {
             Some(value) => crate::forms::json_of(value).unwrap_or(Value::Null),
             None => Value::Null,
         };
         let info = &self.entry.info;
-        json!({
+        let mut answer = json!({
             "id": info.id, "title": info.title, "help": info.help, "icon": info.icon,
             "group": info.group, "under": info.under, "keywords": info.keywords,
             "origin": self.entry.origin,
@@ -101,7 +102,15 @@ impl Section<'_> {
                 "kind_label": collection.kind_label, "test_label": collection.test_label,
                 "remove_note": collection.remove_note,
             })),
-        })
+        });
+        if let Some(table) = info
+            .texts
+            .as_ref()
+            .and_then(|texts| canoa::texts::table(texts, language))
+        {
+            translate_section(&mut answer, table);
+        }
+        answer
     }
 
     /// What the provider holds, for a section stored with it.
@@ -230,5 +239,38 @@ impl SectionCatalog {
             .iter()
             .find(|entry| entry.info.id == id)
             .map(|entry| Section { entry })
+    }
+}
+
+/// The words of a section's answer a table says in another language: its title, help, search words, the words of its collection,
+/// and the shown texts of its schema and form.
+fn translate_section(answer: &mut Value, table: &std::collections::BTreeMap<String, String>) {
+    for key in ["title", "help", "keywords"] {
+        if let Some(text) = answer.get_mut(key)
+            && let Some(said) = text.as_str().and_then(|english| table.get(english))
+        {
+            *text = Value::String(said.clone());
+        }
+    }
+    for key in ["schema", "form"] {
+        if let Some(part) = answer.get_mut(key) {
+            canoa::texts::translate(part, table);
+        }
+    }
+    if let Some(Value::Object(collection)) = answer.get_mut("collection") {
+        for key in [
+            "add_label",
+            "empty",
+            "empty_help",
+            "kind_label",
+            "test_label",
+            "remove_note",
+        ] {
+            if let Some(text) = collection.get_mut(key)
+                && let Some(said) = text.as_str().and_then(|english| table.get(english))
+            {
+                *text = Value::String(said.clone());
+            }
+        }
     }
 }

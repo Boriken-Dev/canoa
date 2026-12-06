@@ -4,6 +4,7 @@ use canoa::reach::HostReach;
 use std::sync::Mutex;
 
 use canoa::settings_section::{SectionInfo, SettingsSection, Stored};
+use canoa::texts::Texts;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Secret, ToValue};
 use guatiao_intake::Form;
@@ -54,6 +55,19 @@ impl SettingsSection for RegionSection {
         info.icon = Some("map".to_owned());
         info.group = Some("Regions".to_owned());
         info.keywords = Some("tier cloud".to_owned());
+        info.texts = Some(Texts::from([(
+            "es".to_owned(),
+            canoa::texts::language(&[
+                ("Region", "Región"),
+                ("Where the extension runs.", "Dónde corre la extensión."),
+                ("tier cloud", "nivel nube"),
+                ("Where", "Dónde"),
+                ("Name", "Nombre"),
+                ("eu-west", "eu-oeste"),
+                ("Tier", "Nivel"),
+                ("The usual.", "El habitual."),
+            ]),
+        )]));
         info.taking::<RegionValues>()
     }
 

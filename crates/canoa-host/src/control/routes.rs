@@ -325,21 +325,24 @@ impl Control {
         &self,
         caller: &Caller,
         _: &str,
-        _: &Value,
+        params: &Value,
     ) -> Result<Value, (i32, String)> {
         // The list of pages is the application's own preferences too, so any key reads it; the pages a provider adds, whose forms
         // hold what the host keeps, are listed only to a key that reads the configuration.
+        let language = text_param(params, "language")?.unwrap_or("");
         if caller.may(Grant::ConfigRead) {
             self.loaded_config().map(|config| {
                 settings_sections::list(
                     &crate::settings_sections::SectionCatalog::of(&config),
                     true,
+                    language,
                 )
             })
         } else {
             Ok(settings_sections::list(
                 &crate::settings_sections::SectionCatalog::from_registries(Vec::new()),
                 false,
+                language,
             ))
         }
     }

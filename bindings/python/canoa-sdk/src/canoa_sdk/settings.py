@@ -45,6 +45,7 @@ class SettingsSection(WithForm, provide.Provider, kinds.SettingsSection, abstrac
     group: ClassVar[Optional[str]] = None
     under: ClassVar[Optional[str]] = None
     keywords: ClassVar[Optional[str]] = None
+    texts: ClassVar[Optional[Dict[str, Dict[str, str]]]] = None  # language -> English text -> its words there
     stored: ClassVar[str] = "config"
     values: ClassVar[Optional[type]] = None
     values_schema: ClassVar[Optional[Dict[str, Any]]] = None
@@ -66,6 +67,7 @@ class SettingsSection(WithForm, provide.Provider, kinds.SettingsSection, abstrac
                 "group": self.group,
                 "under": self.under,
                 "keywords": self.keywords,
+                "texts": self.texts,
                 "stored": self.stored,
                 "schema": schema,
                 "form": form or None,

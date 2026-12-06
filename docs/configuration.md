@@ -1371,7 +1371,7 @@ of its own (`Extensions` when it names none) or is a titled group at the end of 
 kept in `[settings.ID]` of {{ config_file }}, or by the provider itself; a field the schema marks sensitive is never shown again, only said to
 be set, and is not written to {{ config_file }}: it is kept as the secret `settings/ID/MEMBER` by the provider `[secrets] accounts` names (the
 operating system's store unless you chose another), where the Secrets section lists it. A secret an older {{ config_file }} holds in
-`[settings.ID]` is moved there the first time the section is opened. The host lists the sections it loaded with `settings/sections`. A section disappears from Settings with the extension that
+`[settings.ID]` is moved there the first time the section is opened. The host lists the sections it loaded with `settings/sections`, worded in the language the app asks for (`language`) where the extension ships its words in it, and in English otherwise. A section disappears from Settings with the extension that
 offered it, and the values it kept stay in {{ config_file }} until you remove the table. The pages {{ name }} draws itself (General, Appearance,
 Accounts and the rest) are listed by the host the same way, so the app learns what Settings has from the host and not from a list of its own.
 

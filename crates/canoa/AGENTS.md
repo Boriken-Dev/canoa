@@ -217,7 +217,7 @@ pub const KIND: &str = "settings_section";   pub const DEFAULT_GROUP: &str = "Ex
 pub enum Stored { Config, Provider }    // where the values live: `[settings.ID]` of the host's canoa.cfg, or with the provider
 #[non_exhaustive] pub struct SectionInfo { pub id: String, pub title: String, pub help: Option<String>, pub icon: Option<String>,
     pub group: Option<String>, pub under: Option<String>, pub keywords: Option<String>, pub stored: Stored,
-    pub schema: Option<Value>, pub form: Option<Value>, pub collection: Option<Collection> }
+    pub schema: Option<Value>, pub form: Option<Value>, pub collection: Option<Collection>, pub texts: Option<Texts> }
 #[non_exhaustive] pub struct Collection { pub list: String, pub add: String, pub remove: String, pub test: Option<String>,
     pub items: String, pub kinds: String, pub kind_member: String, pub add_label: Option<String>, pub empty: Option<String>,
     pub empty_help: Option<String>, pub kind_label: Option<String>, pub test_label: Option<String>, pub remove_note: Option<String> }
@@ -234,6 +234,23 @@ impl SectionInfo { pub fn new(id, title) -> Self; pub fn taking<S: Schema + Scre
 - `Stored::Config` values are written by the host into `[settings.ID]` after it checked them, except a member the schema marks sensitive, which the host keeps as the named secret `settings/ID/MEMBER` of the secret providers (the system store by default) and never writes to the file; `read` and `write` are then not asked and answer nothing. `Stored::Provider` values are the provider's: the host calls `read` to show them and `write` with the checked values to keep them.
 - `collection` is a list of rows the section manages through the control methods of a session service (`SERVICE/METHOD`, answered under `services.setup`): `list` answers an object whose member `items` names holds the rows (`name`, `state`, optional `details`, and the member `kind_member` naming the row's kind, with an optional `<kind_member>_title`) and whose member `kinds` names holds the kinds a row may be of (`id`, `title`, optional `description`, `schema`, `form`); `add` takes `name`, the kind under `kind_member` and the values of the kind's form; `test` (optional) and `remove` take the row's `name`, and `test` answers `ok` with a `message`, or a `problem`. The application draws the rows and the add form, and knows nothing of what the rows are; the words (`add_label`, `empty`, `empty_help`, `kind_label`, `test_label`, `remove_note`) are the provider's, and the application's own where none is given. The values the section's own schema holds are drawn below it.
 - `SectionInfo::problem` says why a description cannot be used (a bad id, no title, a section under itself, an empty group, a form its schema does not fit).
+- `texts` holds the section's words in other languages (`canoa::texts`, below): the host answers `settings/sections` in the language the person reads (the request's `language`) with each text the table has a word for replaced, and any other stays English. The `group` heading is the application's to word and is not translated.
+
+## `canoa::texts` (feature `settings-section`)
+
+A provider's description is English; a provider that also speaks another language ships a table beside it, keyed by the English text, so there is no key to invent and no new field type: a form is still a guatiao schema and a guatiao-intake form.
+
+```rust
+pub type Texts = BTreeMap<String, BTreeMap<String, String>>;   // language -> English text -> the same in that language
+pub fn language(pairs: &[(&str, &str)]) -> BTreeMap<String, String>;               // one language's table from (English, translated) pairs
+pub fn table<'a>(texts: &'a Texts, wanted: &str) -> Option<&'a BTreeMap<String, String>>;   // `es-PR`, `es_PR`, then `es`; None for English and an unknown language
+pub fn say(texts: Option<&Texts>, wanted: &str, english: &str) -> String;                   // `english` in `wanted`, or itself
+pub fn translate(description: &mut serde_json::Value, table: &BTreeMap<String, String>);    // a description as JSON, its shown texts replaced
+```
+
+- `translate` replaces only the texts a person reads: a schema's `title` and `description`, a form's `placeholder` and `unit`, a form section's `title` and `description`, and every text under `x-enum-labels`. An id, a member name, a default or an enum value is never replaced, whatever the table holds.
+- A control method answers in a language when its call names one: the host's `settings/sections` takes `language?`, and the application adds `language` (its own, as `es`) to the parameters of the control methods a section's `collection` names. A method reads it as any parameter (`mail/accounts {language}`), says its words with `texts::say` and leaves English for a language it has no table for. `BackendInfo::texts` (`canoa-mail`) is the same table for a `mail_backend`'s title, state words, schema and form, applied by the service that lists the backends.
+- The SDKs' `SettingsSection` has a `texts` class member (`texts` in JavaScript) of the same shape.
 
 ## `canoa::approver` (feature `approver`)
 

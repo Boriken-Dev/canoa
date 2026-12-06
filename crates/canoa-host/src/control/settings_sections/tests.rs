@@ -46,7 +46,7 @@ fn row<'a>(answer: &'a Value, id: &str) -> &'a Value {
 
 #[test]
 fn an_extensions_section_is_listed_as_its_own_and_another_as_a_group_under_an_existing_section() {
-    let answer = list(&with_extension(), true);
+    let answer = list(&with_extension(), true, "");
     let region = row(&answer, "region");
     assert_eq!(region["origin"], "regions");
     assert_eq!(region["group"], "Regions");
@@ -103,9 +103,9 @@ fn ids(answer: &Value) -> Vec<String> {
 #[test]
 fn the_sections_the_application_draws_are_listed_as_providers_first_and_an_extension_taken_away_takes_only_its_own()
  {
-    let without = list(&SectionCatalog::from_registries(Vec::new()), true);
+    let without = list(&SectionCatalog::from_registries(Vec::new()), true, "");
     assert_eq!(ids(&without), BUILT_IN);
-    let with = ids(&list(&with_extension(), true));
+    let with = ids(&list(&with_extension(), true, ""));
     assert_eq!(with[..BUILT_IN.len()], BUILT_IN);
     assert_eq!(with[BUILT_IN.len()..], ["cache", "region"]);
     for id in BUILT_IN {
@@ -141,7 +141,7 @@ fn fallback_source(listed: &Value) -> String {
 
 #[test]
 fn the_apps_fallback_is_what_this_build_lists_of_its_own() {
-    let listed = list(&SectionCatalog::from_registries(Vec::new()), false);
+    let listed = list(&SectionCatalog::from_registries(Vec::new()), false, "");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../app/lib/settings/built_in_sections.dart");
     let text = fallback_source(&listed);
@@ -157,8 +157,8 @@ fn the_apps_fallback_is_what_this_build_lists_of_its_own() {
 #[test]
 fn a_key_that_reads_no_configuration_is_listed_the_applications_own_pages_and_none_a_provider_adds()
 {
-    let with = list(&with_extension(), true);
-    let without = list(&with_extension(), false);
+    let with = list(&with_extension(), true, "");
+    let without = list(&with_extension(), false, "");
     assert_eq!(ids(&without), BUILT_IN);
     assert!(ids(&with).len() > BUILT_IN.len());
     for each in without["sections"].as_array().expect("a list") {
@@ -488,7 +488,7 @@ fn the_power_group_is_a_group_of_general_kept_where_the_host_reads_it() {
     let config = sealed(&tmp);
     let keeper = Keeper::new(&config, Some(&tmp));
     let catalog = SectionCatalog::of(&config);
-    let answer = list(&catalog, true);
+    let answer = list(&catalog, true, "");
     let power = row(&answer, "power");
     assert_eq!(power["under"], "general");
     assert_eq!(power["stored"], "config");
@@ -497,11 +497,11 @@ fn the_power_group_is_a_group_of_general_kept_where_the_host_reads_it() {
         "boolean"
     );
     assert!(
-        row(&list(&catalog, false), "general")["id"] == "general",
+        row(&list(&catalog, false, ""), "general")["id"] == "general",
         "General is still the application's own page"
     );
     assert!(
-        list(&catalog, false)["sections"]
+        list(&catalog, false, "")["sections"]
             .as_array()
             .expect("a list")
             .iter()
@@ -524,4 +524,35 @@ fn the_power_group_is_a_group_of_general_kept_where_the_host_reads_it() {
         Config::from_str_in(&text, &tmp).expect("parses").keep_awake,
         "{text}"
     );
+}
+
+#[test]
+fn a_section_is_listed_in_the_language_asked_for_and_in_english_for_any_other() {
+    let spanish = list(&with_extension(), true, "es-PR");
+    let region = row(&spanish, "region");
+    assert_eq!(region["title"], "Región");
+    assert_eq!(region["help"], "Dónde corre la extensión.");
+    assert_eq!(region["keywords"], "nivel nube");
+    assert_eq!(
+        region["group"], "Regions",
+        "a heading is the application's to say"
+    );
+    assert_eq!(region["schema"]["properties"]["name"]["title"], "Nombre");
+    assert_eq!(region["schema"]["properties"]["tier"]["title"], "Nivel");
+    assert_eq!(region["form"]["fields"]["name"]["placeholder"], "eu-oeste");
+    assert_eq!(region["id"], "region", "an id is never translated");
+    assert!(region.get("texts").is_none(), "{region}");
+    for language in ["", "en", "fr", "zz"] {
+        let english = list(&with_extension(), true, language);
+        let region = row(&english, "region");
+        assert_eq!(region["title"], "Region", "{language}");
+        assert_eq!(
+            region["schema"]["properties"]["name"]["title"], "Name",
+            "{language}"
+        );
+        assert_eq!(
+            region["form"]["fields"]["name"]["placeholder"], "eu-west",
+            "{language}"
+        );
+    }
 }

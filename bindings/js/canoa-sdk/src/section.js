@@ -33,6 +33,7 @@ export class SettingsSection extends Provider {
   /** @type {string | undefined} the heading it sits under in the list, for a section of its own */ static group;
   /** @type {string | undefined} the id of the section this is a group in */ static under;
   /** @type {string | undefined} words the search over Settings finds it by */ static keywords;
+  /** @type {Record<string, Record<string, string>> | undefined} language -> the English text of the title, help, schema and form -> its words there */ static texts;
   /** @type {'config' | 'provider'} where its values are kept */ static stored = 'config';
   /** @type {object | undefined} a guatiao schema of an object */ static values;
   /** @type {object | undefined} a guatiao-intake form document */ static form;
@@ -48,6 +49,7 @@ export class SettingsSection extends Provider {
       group: c.group,
       under: c.under,
       keywords: c.keywords,
+      texts: c.texts,
       stored: c.stored,
       schema: c.values,
       form: c.form,

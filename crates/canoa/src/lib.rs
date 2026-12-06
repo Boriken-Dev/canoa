@@ -130,6 +130,9 @@ pub mod setup;
     )))
 )]
 pub mod status;
+#[cfg(feature = "settings-section")]
+#[cfg_attr(docsrs, doc(cfg(feature = "settings-section")))]
+pub mod texts;
 
 #[cfg(feature = "reach")]
 #[cfg_attr(docsrs, doc(cfg(feature = "reach")))]

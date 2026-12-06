@@ -177,6 +177,9 @@ pub struct SectionInfo {
     pub form: Option<Value>,
     /// A list of rows the section manages through a service's control methods, drawn above its form.
     pub collection: Option<Collection>,
+    /// The same texts in other languages: for each language, the English text of the title, help, keywords, collection words, schema and form
+    /// and what says it there. The host answers in the language the person reads and keeps English for a text this has no word for.
+    pub texts: Option<crate::texts::Texts>,
 }
 
 impl SectionInfo {
@@ -195,6 +198,7 @@ impl SectionInfo {
             schema: None,
             form: None,
             collection: None,
+            texts: None,
         }
     }
 

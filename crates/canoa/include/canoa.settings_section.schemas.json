@@ -154,6 +154,19 @@
           "kind_member"
         ],
         "description": "A list of rows the section manages through a service's control methods, drawn above its form."
+      },
+      "texts": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": "The same texts in other languages: for each language, the English text of the title, help, keywords, collection words, schema and form and what says it there. The host answers in the language the person reads and keeps English for a text this has no word for."
       }
     },
     "additionalProperties": false,
