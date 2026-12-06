@@ -163,6 +163,25 @@ What the agent sees is one search: {{ name }} asks the index of the overlays and
 
 `examples/providers/python/knowledge` and `examples/providers/js/knowledge` each serve a global provider that reads and one tied to an overlay, over a fixed corpus, and `crates/canoa-host/tests/script_providers.rs` loads them through the host. `crates/canoa/AGENTS.md` lists the kind's models and `extensions/canoa-kb/AGENTS.md` what the tools answer.
 
+## A Settings section with a list of rows
+
+A section that manages things one by one (mailboxes, accounts) says so with `collection` in its description, and the application draws
+the list, the button that adds a row, each row's check and Remove, with the one list every such section shares; the extension writes no
+interface. The collection names the control methods of a session service as `SERVICE/METHOD`: `list` (asked with nothing, answers an
+object with the rows under the member `items` names and the kinds a row may be of under the member `kinds` names), `add` (asked with
+`name`, the kind under `kind_member` and the values of that kind's form), `remove` and the optional `test` (each asked with the row's
+`name`; `test` answers `ok` with a `message`, or a `problem`). Each kind carries a guatiao schema and a guatiao-intake form, so an
+add that offers several backends shows the form of the one the person picks, and a refusal or a check's answer is shown in the
+row or the form in the service's own words. The words (`add_label`, `empty`, `empty_help`, `kind_label`, `test_label`,
+`remove_note`) go through the same `texts` table as the rest of the section.
+
+```rust
+let mut info = SectionInfo::new("mail", "Mail");
+info.collection = Some(Collection::new("mail/accounts", "mail/add", "mail/remove", "accounts", "backends", "backend"));
+```
+
+A script extension sets `collection` on its `SettingsSection` class to the same object (`collection = {"list": "mail/accounts", ...}`).
+
 ## Speaking the person's language
 
 A page an extension owns (a Settings section, the form that adds a mailbox) is drawn from its description, so its words are the
