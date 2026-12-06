@@ -1233,7 +1233,7 @@ Connection: close
             format!(
                 "ok:{}:{}",
                 value.chars().count(),
-                value.chars().map(u64::from).map(|c| c).sum::<u64>()
+                value.chars().map(u64::from).sum::<u64>()
             )
         };
 
