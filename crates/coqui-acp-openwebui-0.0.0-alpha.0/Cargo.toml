@@ -1,4 +1,5 @@
-# coqui-acp/crates/coqui-acp-openwebui at 9549f2da1ed19a155a8d121a8ae6f75b4a1015f0, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-openwebui at 590e031ce98ed40fba61054b4d615a6372ff77de, with what it inherits written out.
+test = [{ name = "openwebui", required-features = ["standin"] }]
 [package]
 name = "coqui-acp-openwebui"
 description = "Open WebUI accounts: an API key, or an email and password or LDAP sign-in that makes one, with model listings and token totals"
@@ -13,6 +14,8 @@ keywords = ["acp", "agent", "openwebui"]
 categories = ["development-tools"]
 exclude = [".*", "*.local.*"]
 publish = false
+[features]
+standin = []
 [dependencies]
 [dependencies.coqui-acp-api]
 path = "crates/coqui-acp-api"
