@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/surfaces/terminal_clipboard.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
@@ -168,6 +169,9 @@ void _on(String name, TargetPlatform platform, Future<void> Function(WidgetTeste
 }
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   group('paste', () {
     for (final (platform, chords) in [
       (TargetPlatform.windows, [('Ctrl+Shift+V', [_ctrl, _shift], LogicalKeyboardKey.keyV), ('Ctrl+V', [_ctrl], LogicalKeyboardKey.keyV), ('Shift+Insert', [_shift], LogicalKeyboardKey.insert)]),

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/config/connection.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/desktop/host_control.dart';
@@ -119,6 +120,9 @@ Future<void> _show(WidgetTester tester, TerminalSectionController controller) as
 }
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/terminal_section_test.dart')));
 
   testWidgets('a shell on Local and one on a second host are listed apart, each under its host and folder, and run on its own host', (tester) async {

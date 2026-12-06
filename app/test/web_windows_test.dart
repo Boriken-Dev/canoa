@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/popout/item_files.dart';
 import 'package:canoa/popout/item_page.dart';
 import 'package:canoa/popout/item_terminal.dart';
@@ -152,6 +153,9 @@ Future<LinkedFiles> _linkedFiles(({SessionStore store, ChatSession session, Fake
 PopoutLaunch _launch(FakeWindow window) => PopoutLaunch(link: 'test', title: window.title, item: window.item);
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   group('the seam of a platform whose windows are other pages', () {
     test('a file or a terminal is shown only where a window can link one', () {
       expect(_scene().items.available, isTrue);

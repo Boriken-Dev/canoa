@@ -63,6 +63,9 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   testWidgets('a workspace counts its running shells and tells its listeners when the count moves, not when a title does', (tester) async {
     final host = _Host();
     final workspace = TerminalWorkspace(host: host, cwd: '/work');

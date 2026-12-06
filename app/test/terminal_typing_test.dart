@@ -128,6 +128,9 @@ Future<void> _typeText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   _frameTests();
   _sectionTests();
   for (final asApp in [false, true]) {

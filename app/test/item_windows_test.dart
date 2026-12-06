@@ -140,6 +140,9 @@ Widget _app(Widget child, {String? language}) => MaterialApp(
 );
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   setUpAll(() async {
     goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/item_windows_test.dart'));
     await loadTerminalFont();

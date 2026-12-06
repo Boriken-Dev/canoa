@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/selectable.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/surfaces/terminal_clipboard.dart';
@@ -89,6 +90,9 @@ Future<void> _chord(WidgetTester tester, List<LogicalKeyboardKey> mods, LogicalK
 }
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   setUp(() {
     _copied = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {

@@ -149,6 +149,9 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  // The terminal's library is loaded here, outside the test clock, which a load started inside one never finishes under.
+  setUpAll(TerminalSurface.load);
+
   setUpAll(() async {
     goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/terminal_surface_test.dart'));
     await loadTerminalFont();
