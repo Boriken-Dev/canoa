@@ -297,6 +297,99 @@ void main() {
       expect(find.text('Above 0'), findsOneWidget);
       expect(changedTables(every, h.last), {'network'});
     });
+
+    group('endpoints', () {
+      final listed = CanoaConfig.parse(everything.replaceFirst('connect_timeout = 15', 'connect_timeout = 15\nendpoints = ["https://tools.example/", "wss://live.example/socket"]'));
+
+      testWidgets('the row reads [network] endpoints', (tester) async {
+        expect(listed.endpoints, ['https://tools.example/', 'wss://live.example/socket']);
+        await openSettings(tester, config: listed, section: 'network');
+        expect(find.text('Addresses programs reach'), findsOneWidget);
+        expect(find.byKey(const Key('endpoint 0')), findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(const Key('endpoint 1'))).data, 'wss://live.example/socket');
+      });
+
+      testWidgets('an address is added, edited and removed, each written to [network] only', (tester) async {
+        final h = await openSettings(tester, config: listed, section: 'network');
+        await tester.enterText(find.byKey(const Key('endpoint-add')), '  http://proxy.example:8080/x ');
+        await tester.tap(find.byKey(const Key('endpoint-add-button')));
+        await tester.pumpAndSettle();
+        expect(h.last.endpoints, ['https://tools.example/', 'wss://live.example/socket', 'http://proxy.example:8080/x']);
+        expect(changedTables(listed, h.last), {'network'});
+        expect(CanoaConfig.parse(h.last.encode()).endpoints, h.last.endpoints, reason: 'the file reads back as written');
+
+        await tester.tap(find.byKey(const Key('endpoint-edit 0')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('endpoint-edit')), 'https://other.example/');
+        await tester.tap(find.byKey(const Key('endpoint-save')));
+        await tester.pumpAndSettle();
+        expect(h.last.endpoints.first, 'https://other.example/');
+
+        await tester.tap(find.byKey(const Key('endpoint-remove 1')));
+        await tester.pumpAndSettle();
+        expect(h.last.endpoints, ['https://other.example/', 'http://proxy.example:8080/x']);
+        for (var i = 0; i < 2; i++) {
+          await tester.tap(find.byKey(const Key('endpoint-remove 0')));
+          await tester.pumpAndSettle();
+        }
+        expect(h.last.endpoints, isEmpty);
+        expect(CanoaConfig.parse(h.last.encode()).endpoints, isEmpty);
+        expect(h.last.encode(), isNot(contains('endpoints')), reason: 'an empty list is no key');
+      });
+
+      testWidgets('a bad address is refused before anything is written', (tester) async {
+        final h = await openSettings(tester, config: listed, section: 'network');
+        for (final (bad, key) in [
+          ('', 'Type an address'),
+          ('tools.example', 'Not an address'),
+          ('ftp://files.example/', 'The scheme must be http'),
+          ('https://a b.example/', 'Not an address'),
+          ('https://tools.example/', 'Already in the list'),
+        ]) {
+          await tester.enterText(find.byKey(const Key('endpoint-add')), bad);
+          await tester.tap(find.byKey(const Key('endpoint-add-button')));
+          await tester.pumpAndSettle();
+          expect(tester.widget<Text>(find.byKey(const Key('endpoint-add-problem'))).data, contains(key), reason: bad);
+        }
+        await tester.tap(find.byKey(const Key('endpoint-edit 1')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('endpoint-edit')), 'nope');
+        await tester.tap(find.byKey(const Key('endpoint-save')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('endpoint-edit-problem')), findsOneWidget);
+        expect(h.applied, isEmpty, reason: 'nothing was written');
+      });
+
+      testWidgets('the host\'s refusal of the write is shown in its words', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1100, 1800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(MaterialApp(
+          home: SettingsPage(config: listed, section: 'network', apply: (changed) async => throw const FormatException('network: endpoints is refused here')),
+        ));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('endpoint-add')), 'https://new.example/');
+        await tester.tap(find.byKey(const Key('endpoint-add-button')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('network: endpoints is refused here'), findsOneWidget);
+        expect(find.byKey(const Key('settings-write-problem')), findsOneWidget);
+      });
+
+      testWidgets('in Spanish', (tester) async {
+        await openSettings(tester, config: listed, section: 'network', language: 'es');
+        expect(find.text('Direcciones a las que llegan los programas'), findsOneWidget);
+        await tester.enterText(find.byKey(const Key('endpoint-add')), 'ftp://x.example/');
+        await tester.tap(find.byKey(const Key('endpoint-add-button')));
+        await tester.pumpAndSettle();
+        expect(find.text('El esquema debe ser http, https, ws o wss'), findsOneWidget);
+      });
+
+      test('other keys of [network] are kept as found', () {
+        final config = CanoaConfig.parse('[network]\nroute = "corp"\nendpoints = ["https://a.example/"]\n');
+        final again = CanoaConfig.parse(config.copyWith(endpoints: ['https://b.example/']).encode());
+        expect(again.endpoints, ['https://b.example/']);
+        expect(again.encode(), contains("route = 'corp'"));
+      });
+    });
   });
 
   group('General', () {

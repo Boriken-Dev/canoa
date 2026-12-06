@@ -11,6 +11,7 @@ import '../desktop/control_client.dart' show hostWords;
 import '../forms/schema_fields.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
+import 'endpoints_row.dart';
 import 'settings_controller.dart';
 import 'settings_row.dart';
 
@@ -312,6 +313,7 @@ class _NetworkSectionState extends State<NetworkSection> {
             presets: const [5, 10, 15, 30, 60],
             onChanged: (v) => config.change((x) => x.copyWith(connectTimeout: v)),
           ),
+          EndpointsRow(endpoints: config.config.endpoints, onChanged: (v) => config.change((x) => x.copyWith(endpoints: v))),
         ]),
       ],
     ),

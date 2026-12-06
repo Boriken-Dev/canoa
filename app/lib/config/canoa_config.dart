@@ -43,6 +43,7 @@ final class CanoaConfig {
     this.preferWebTransport = true,
     this.sendSoleCertificate = false,
     this.connectTimeout = 10,
+    this.endpoints = const [],
     this.look = LookId.canoa,
     this.followProvider = false,
     this.brightness = 'dark',
@@ -110,6 +111,10 @@ final class CanoaConfig {
   final bool? startAtLogin;
   /// `[network] connect_timeout`: seconds a connection may take before the app gives up; any number above 0.
   final num connectTimeout;
+
+  /// `[network] endpoints`: URLs the programs the host starts will reach, added to the list a PAC script is asked about for their
+  /// proxy variables.
+  final List<String> endpoints;
 
   /// [connectTimeout] as a duration.
   Duration get connectTimeoutDuration => Duration(milliseconds: (connectTimeout * 1000).round());
@@ -187,7 +192,7 @@ final class CanoaConfig {
   };
 
   CanoaConfig copyWith({bool? startHidden, bool? closeToTray,
-      bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, bool? sendSoleCertificate, num? connectTimeout,
+      bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, bool? sendSoleCertificate, num? connectTimeout, List<String>? endpoints,
       LookId? look, bool? followProvider, String? brightness, ChatDensity? density, OpenIn? openIn, String? language, Map<String, String>? viewers, double? zoom, LedgerSettings? sessions, String? defaultMode, bool clearDefaultMode = false, bool? allowOnceOnly,
       List<String>? protectedPaths, bool clearProtectedPaths = false, Approvers? approvers,
       VoiceSettings? voice, List<AgentCommand>? agents, Set<String>? hiddenSources, Map<String, String>? shortcuts, int? warnPermille}) =>
@@ -200,6 +205,7 @@ final class CanoaConfig {
         preferWebTransport: preferWebTransport ?? this.preferWebTransport,
         sendSoleCertificate: sendSoleCertificate ?? this.sendSoleCertificate,
         connectTimeout: connectTimeout ?? this.connectTimeout,
+        endpoints: endpoints ?? this.endpoints,
         look: look ?? this.look,
         followProvider: followProvider ?? this.followProvider,
         brightness: brightness ?? this.brightness,
@@ -239,6 +245,7 @@ final class CanoaConfig {
     preferWebTransport: preferWebTransport,
     sendSoleCertificate: sendSoleCertificate,
     connectTimeout: connectTimeout,
+    endpoints: endpoints,
     look: look,
     followProvider: followProvider,
     brightness: brightness,
@@ -1400,6 +1407,7 @@ final class CanoaConfig {
     preferWebTransport: preferWebTransport,
     sendSoleCertificate: sendSoleCertificate,
     connectTimeout: connectTimeout,
+    endpoints: endpoints,
     look: look,
     followProvider: followProvider,
     brightness: brightness,
@@ -1447,7 +1455,7 @@ final class CanoaConfig {
   /// kept as found, never refused here (the host says what it refuses, through `config/check`).
   static const _editedKeys = <String, Set<String>>{
     'desktop': {'start_hidden', 'close_to_tray', 'minimize_to_tray', 'local_host', 'start_at_login'},
-    'network': {'prefer_webtransport', 'connect_timeout', 'send_sole_certificate'},
+    'network': {'prefer_webtransport', 'connect_timeout', 'send_sole_certificate', 'endpoints'},
     'appearance': {'look', 'follow_provider', 'brightness', 'density', 'open_in', 'language', 'viewers', 'zoom'},
     'sessions': {'keep', 'workspace', 'while_working', 'queue_delivery'},
     'permissions': {'default_mode', 'full_access', 'allow_once_only', 'protected', 'approvers'},
@@ -1597,6 +1605,11 @@ final class CanoaConfig {
     if (timeout is! num || !timeout.isFinite || timeout <= 0) {
       throw const FormatException('${Brand.configFile}: network.connect_timeout must be a number of seconds above 0');
     }
+    final rawEndpoints = network['endpoints'] ?? const [];
+    if (rawEndpoints is! List || rawEndpoints.any((each) => each is! String)) {
+      throw const FormatException('${Brand.configFile}: network.endpoints must be a list of URLs');
+    }
+    final endpoints = [for (final each in rawEndpoints) each as String];
     final lookName = appearance['look'] ?? LookId.canoa.name;
     final look = lookName is String ? LookId.named(lookName) : null;
     if (look == null) {
@@ -1785,6 +1798,7 @@ final class CanoaConfig {
       preferWebTransport: flag(network, 'prefer_webtransport', true),
       sendSoleCertificate: flag(network, 'send_sole_certificate', false),
       connectTimeout: timeout,
+      endpoints: endpoints,
       defaultMode: defaultMode as String?,
       allowOnceOnly: flag(permissions, 'allow_once_only', false),
       protectedPaths: protectedPaths,
@@ -1859,7 +1873,7 @@ local_host = $localHost
 ${startAtLogin == null ? '' : 'start_at_login = $startAtLogin\n'}
 [network]
 prefer_webtransport = $preferWebTransport
-connect_timeout = $connectTimeout${sendSoleCertificate ? '\nsend_sole_certificate = true' : ''}
+connect_timeout = $connectTimeout${sendSoleCertificate ? '\nsend_sole_certificate = true' : ''}${endpoints.isEmpty ? '' : '\nendpoints = ${jsonEncode(endpoints)}'}
 
 [appearance]
 look = "${look.name}"
