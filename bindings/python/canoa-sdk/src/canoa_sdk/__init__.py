@@ -1,7 +1,7 @@
 """Write a Canoa provider in Python: subclass a kind's base class, set a few attributes or override a few methods, and list the class
 in the module's `__all__`; a guatiao source loads the module like any other, and the host offers the provider.
 
-Each kind lives in its own module (`canoa_sdk.vendor`, `.store`, `.speech`, `.secret`, `.profile`, `.content`, `.settings`, `.panel`, `.viewer`, `.notifier`, `.telemetry`, `.usage`, `.account`, `.gateway`, `.contribution`); `canoa_sdk.acp` re-exports coqui-acp's. `host()`, `env()` and `canoa_sdk.http` reach paths, programs and the network through the host. A settings form
+Each kind lives in its own module (`canoa_sdk.vendor`, `.store`, `.speech`, `.secret`, `.profile`, `.content`, `.settings`, `.panel`, `.viewer`, `.knowledge`, `.notifier`, `.telemetry`, `.usage`, `.account`, `.gateway`, `.contribution`); `canoa_sdk.acp` re-exports coqui-acp's. `host()`, `env()` and `canoa_sdk.http` reach paths, programs and the network through the host. A settings form
 is written on a dataclass with `canoa_sdk.forms`. `canoa_sdk.kinds` holds the typed `Protocol` classes written from the kinds'
 descriptions, which the base classes sit on.
 """
@@ -68,6 +68,7 @@ from .content import (
 )
 from .forms import Section, form_meta, form_of, section, ui
 from .gateway import GatewayInfo, GatewayLease, ModelGateway, request_of
+from .knowledge import KbProvider
 from .notifier import Notifier, delivery, notice_of, settings_of
 from .panel import LogPanelTab, PagePanelTab, PanelTab, TerminalPanelTab
 from .viewer import FileViewer, PageViewer, SurfaceViewer, ViewedFile, viewed_file
@@ -166,6 +167,7 @@ __all__ = [
     "ModelInfo",
     "ModelLimits",
     "NetworkProfileItem",
+    "KbProvider",
     "Notifier",
     "RouteEffect",
     "OpenUrl",

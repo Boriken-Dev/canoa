@@ -1407,6 +1407,32 @@ class InstanceController(KindProtocol, Protocol, kind="instance_controller", flo
         ...
 
 
+class KbProvider(KindProtocol, Protocol, kind="kb_provider", floor_hash=3162336825):
+    """Somewhere to search for knowledge.
+
+    `describe` answers the same on every call with nothing run. `read` has a default that says the provider does not read.
+    """
+
+    @required
+    @fallible
+    def describe(self) -> ValueAnswer:
+        """What this provider is and which overlays it covers."""
+        ...
+
+    @required
+    @fallible
+    def search(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """What the provider finds for `request`. The host asks it once for each search an agent makes and leaves it out of an answer
+        that errors or takes too long, with a note.
+        """
+        ...
+
+    @fallible
+    def read(self, request: Ref, reach: Lent[HostReach]) -> ValueAnswer:
+        """The document `request` names. The default: this provider does not read ([`KbProviderInfo::reads`] is false)."""
+        ...
+
+
 class ModelStore(KindProtocol, Protocol, kind="model_store", floor_hash=1917444576):
     """The models of a Store type, and what the person does with each.
 
@@ -2188,4 +2214,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "CanoaAccountProvider", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "AccountSpeech", "AccountSpeechOutput", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "CanoaAccountProvider", "Approver", "ContentHost", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "KbProvider", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

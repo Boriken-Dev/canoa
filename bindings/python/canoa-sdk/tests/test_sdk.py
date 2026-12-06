@@ -910,6 +910,39 @@ def test_a_file_viewer_describes_itself_and_answers_from_the_file_the_host_read(
     assert provide.library("viewers", "1", providers=[Stamp, Page]).kinds == ("file_viewer",)
 
 
+def test_a_knowledge_provider_describes_itself_and_answers_a_search_and_a_read() -> None:
+    from canoa_sdk.knowledge import Document, Hit
+
+    class Wiki(sdk.KbProvider):
+        provider = "wiki"
+        title = "Team wiki"
+        overlays = ["team"]
+
+        def find(self, query: str, limit: int, overlays: List[str]) -> List[Any]:
+            return [Hit("Deploys", f"{query} {limit} {','.join(overlays)}", "wiki/deploys", 0.9)]
+
+        def document(self, reference: str) -> Any:
+            return Document("Deploys", f"page {reference}")
+
+    assert Wiki().describe() == {"id": "wiki", "title": "Team wiki", "overlays": ["team"], "reads": True}
+    asked = {"query": "ship", "limit": 3, "overlays": ["team"]}
+    assert Wiki().search(asked, None) == {
+        "hits": [{"title": "Deploys", "text": "ship 3 team", "reference": "wiki/deploys", "score": 0.9}]
+    }
+    assert Wiki().read({"reference": "wiki/deploys"}, None) == {"title": "Deploys", "text": "page wiki/deploys"}
+
+    class Plain(sdk.KbProvider):
+        provider = "plain"
+        title = "Plain"
+        help = "Finds nothing"
+
+    assert Plain().describe() == {"id": "plain", "title": "Plain", "help": "Finds nothing", "overlays": [], "reads": False}
+    assert Plain().search({"query": "x", "limit": 1}, None) == {"hits": []}
+    with pytest.raises(Unsupported):
+        Plain().read({"reference": "x"}, None)
+    assert provide.library("knowledge", "1", providers=[Wiki, Plain]).kinds == ("kb_provider",)
+
+
 def test_a_secret_provider_is_unlocked_unless_it_says_otherwise_and_a_lockable_one_takes_the_secret() -> None:
     from guatiao.errors import BadValue, Unsupported
 
