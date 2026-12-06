@@ -21,7 +21,7 @@ pub struct Ranker;                               // Ranker::new(models, choice, 
 
 Everything through `canoa::connection_layer::knowledge::KnowledgeHost` (`LayerHost::knowledge()`), and nothing of the host's own:
 
-- `config()`: the typed `[host.kb]` table (`KbConfig`: `tools`, `chunk_bytes`, `overlap_bytes`, `retry_seconds`, `query_cache`, `embedder`, `ranker`, `search`). `tools = false` turns the layer off.
+- `config()`: the typed `[host.kb]` table (`KbConfig`: `tools`, `chunk_bytes`, `overlap_bytes`, `retry_seconds`, `query_cache`, `provider_seconds`, `embedder`, `ranker`, `search`). `tools = false` turns the layer off.
 - `state_dir()`: where indexes are kept (`<state>/kb/<overlay>/<tree digest>/<words | m-MODEL>/`). With none the layer is off.
 - `providers()`: the `kb_provider`s the host loaded (`KnowledgeProviders`: `list`, `search`, `read`), which a search fans out to.
 - `models()`: the models that embed (`Embed`), order passages (`Rerank`) and answer a chat (`Complete`), asked through the connection's network; `[host.kb.embedder]` and `[host.kb.ranker]` name a backend and a model, and the host chooses nothing for them.
@@ -40,7 +40,7 @@ Everything through `canoa::connection_layer::knowledge::KnowledgeHost` (`LayerHo
 
 A `kb_provider` (`canoa::kb_provider`, written in Rust, Python or JavaScript) is somewhere else to search beside the overlays' index: a wiki, a ticket system. `kb_search` asks the ones the connection may use and keeps its answer as it was (`results`, by overlay), adding two members:
 
-- `providers`: each one asked, as `{provider, title, found}` with an optional `note` of its own, or `{provider, title, error}` when it errored or did not answer within 15 seconds. A provider that fails never fails the search.
+- `providers`: each one asked, as `{provider, title, found}` with an optional `note` of its own, or `{provider, title, error}` when it errored or did not answer within `[host.kb] provider_seconds` seconds (default 15). A provider that fails never fails the search.
 - `hits`: the index's passages and the providers' hits in one list of at most `top`, best first, each `{provider, title, reference, score}` with `text` for a provider's hit (`provider` is `kb` for the index's own, whose `text` is in `results` and whose `reference` is `OVERLAY:PATH:FROM-TO`). Scores are put from 0 to 1 (an overlay's by its best passage; a provider's are held to 0 to 1) and ordered by score, then provider id. When the search may use the person's model (no `mode`, `auto` or `llm`, and `[host.kb.ranker]`) the model orders the pool instead and the scores are replaced by rank, with `hits_note` saying so, or why not. A text is made inert and cut at 4,000 characters.
 
 A result with no provider to ask is unchanged. A search with a `path` limit (a file of an overlay) does not ask the providers and says so (`providers_note`). `kb_provider_read {provider, reference}` reads what a hit names; it is listed only when a provider the connection may use reads.

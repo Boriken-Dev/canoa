@@ -1457,7 +1457,7 @@ pub trait KnowledgeProviders: Send + Sync {                          // blocks u
 #[non_exhaustive] pub struct KnowledgeSource { pub identity: String, pub digest: String, pub tree: OverlayTree, pub served: bool, pub options: Document }   // ::new(identity, digest, tree).served(bool).options(doc)
 #[non_exhaustive] pub struct KnowledgeCaller { pub role: Option<String>, pub profile: Option<String>, pub env: Vec<(String, String)> }
 #[non_exhaustive] pub enum ModelOperation { Complete, Embed, Rerank }   #[non_exhaustive] pub struct Served<T> { pub value: T, pub backend: String }
-// `[host.kb]`, as the host reads it and hands it on (`canoa-host`'s config re-exports them): KbConfig { tools, chunk_bytes, overlap_bytes, retry_seconds, query_cache, embedder: Option<KbEmbedder>, ranker: Option<KbRanker>, search: Option<KbSearch> }; KbEmbedder::new(choice, model), KbRanker::new(choice, model), KbSearch::new(choice)
+// `[host.kb]`, as the host reads it and hands it on (`canoa-host`'s config re-exports them): KbConfig { tools, chunk_bytes, overlap_bytes, retry_seconds, query_cache, provider_seconds, embedder: Option<KbEmbedder>, ranker: Option<KbRanker>, search: Option<KbSearch> }; KbEmbedder::new(choice, model), KbRanker::new(choice, model), KbSearch::new(choice)
 ```
 
 The facts of a connection come after its layers have opened (the profile is applied from the client's first message), so a layer reads `connection(id)` when the client's `initialize` reaches the agent, not in `open`; the host's own launch line comes first and means nothing to a layer. A `choice` is a backend id or `default` (what `[assist.OPERATION]` says). The models are asked through the network the connection's profile chose.

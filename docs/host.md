@@ -400,6 +400,8 @@ credential_variables = ["*TOKEN", "*_API_KEY"]               # variables an inst
 # context as a search instead of in the agent's context. The backends are the ones {{ name }} offers for the operations it asks of
 # a model (`embed`, `rerank`, `complete`): an account's API such as `openai:work`, or a server of your own named below.
 # Every passage of the knowledge goes to the embedder once (and again when it changes), and each query goes to both.
+# [host.kb]
+# provider_seconds = 15   # how long a search or a read waits for a knowledge provider before leaving it out of the answer
 [host.kb.embedder]
 use = "local"                                     # a backend, or "default": what [assist.embed] chooses
 model = "qwen3-embedding-0.6b-generic-cpu:1"      # the exact id; required
