@@ -139,6 +139,7 @@ import 'settings/history_settings.dart';
 import 'settings/telemetry_settings.dart';
 import 'settings/settings_page.dart' deferred as settings_page;
 import 'shell/deferred_page.dart';
+import 'shell/idle_prefetch.dart';
 import 'shell/page_handles.dart';
 import 'rail/session_groups.dart';
 import 'desktop/hosting_panel.dart' show HostingPanel;
@@ -197,6 +198,7 @@ import 'voice/outputs.dart';
 import 'voice/pcm_player.dart';
 import 'voice/reply_reader.dart';
 import 'voice/system_speech.dart';
+import 'voice/web_whisper_lazy.dart' show prefetchWebWhisper;
 
 /// The folder [file] is in, else null.
 String? _parentFolder(String? file) {
@@ -3365,6 +3367,11 @@ class _CanoaAppState extends State<CanoaApp> {
   @override
   void initState() {
     super.initState();
+    // Once the first frame is drawn and the browser is idle, the libraries the web build loads on first use (the desktop app has none) are fetched, so a page the
+    // person opens later is already there.
+    if (kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(prefetchWhenIdle([settings_page.loadLibrary, store_section.loadLibrary, TerminalSurface.prefetch, prefetchWebWhisper])));
+    }
     ownsStore = widget.store == null;
     config = widget.config;
     if (_control case final control? when widget.served == null) _desktopConfig = HostConfigStore.ofDesktop(HostFiles(control), config);

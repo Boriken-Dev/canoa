@@ -808,7 +808,9 @@ What it serves and refuses:
 - **Loaded on first use.** The app's build splits what the first screen does not draw into parts of `main.dart.js`
   (`main.dart.js_N.<digest>.part.js`): Settings, the Store, the Terminal with its emulator and the page's Whisper. The page
   fetches a part when the person first opens what it holds, behind a spinner that shows only when that takes over a quarter of a
-  second, and the host sends each part immutable and compressed like the script.
+  second, and the host sends each part immutable and compressed like the script. Once the first frame is drawn and the browser
+  is idle (`requestIdleCallback`), the page fetches the parts one after another in the background, so the first opening is
+  usually instant; a connection that asks to save data (`navigator.connection.saveData`) fetches a part only when it is opened.
   The desktop app does not split its code.
 
 **On a machine others use**, the browser keeps the page's key under the page's origin, `http://127.0.0.1:7800` by
