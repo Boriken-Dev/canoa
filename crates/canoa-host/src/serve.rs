@@ -93,6 +93,9 @@ enum Agent {
     Program {
         program: OsString,
         args: Vec<OsString>,
+        /// The command as the entry names it when that is a bare name, which an environment that is another computer looks
+        /// up for itself instead of taking the file this computer found.
+        named: Option<OsString>,
     },
     /// An `acp_harness` provider, in this process.
     Harness(Arc<kind::Harness>),
@@ -324,10 +327,24 @@ impl Shared {
     fn start_in(
         &self,
         env: &Arc<coqui_acp_env::Env>,
-        program: &OsString,
+        (program, named): (&OsString, Option<&OsString>),
         args: &[OsString],
         identity: &[(String, String)],
     ) -> std::io::Result<Option<(u64, Arc<BridgeAgent>)>> {
+        let there = named.map(|name| {
+            let text = name.to_string_lossy();
+            let preset = crate::sources::preset_of_program(&text);
+            let found =
+                environments::lookup::of_program(env, &text, preset.map(|each| each.search));
+            (name, found)
+        });
+        // In another computer the program is the file found there, else its name for that computer's `PATH`.
+        let program = match &there {
+            Some((_, environments::lookup::Program::There(Some(file)))) => OsString::from(file),
+            Some((name, environments::lookup::Program::There(None))) => (*name).clone(),
+            _ => program.clone(),
+        };
+        let program = &program;
         self.record(|| {
             let spawner = environments::agent::InEnvironment::new(Arc::clone(env))
                 .with_variables(identity.to_vec());

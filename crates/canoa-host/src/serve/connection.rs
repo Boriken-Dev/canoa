@@ -517,7 +517,7 @@ fn launch_agent_program<C: Channel>(
     served: &Served,
     channel: &C,
     (peer, first): (&PeerId, &[u8]),
-    (program, args): (&OsString, &[OsString]),
+    (program, args, named): (&OsString, &[OsString], Option<&OsString>),
     scope: &Scope,
     offer: Option<&Offer>,
     connection: Option<&Connection>,
@@ -554,7 +554,7 @@ fn launch_agent_program<C: Channel>(
     // In an environment the program is started there, with the session's identity in its environment: the `canoa launch` that
     // would give it on a first line of input is a program of this computer.
     let started = match run_env {
-        Some(env) => shared.start_in(env, program, args, identity),
+        Some(env) => shared.start_in(env, (program, named), args, identity),
         None => shared.start(launcher, &launched),
     };
     let (key, agent) = match started {
@@ -833,12 +833,16 @@ pub(super) fn give_agent_flow<C: Channel>(
         (conn.as_ref(), link.as_ref()),
     );
     match agent {
-        Agent::Program { program, args } => launch_agent_program(
+        Agent::Program {
+            program,
+            args,
+            named,
+        } => launch_agent_program(
             shared,
             served,
             channel,
             (peer, first),
-            (program, args),
+            (program, args, named.as_ref()),
             scope,
             offer.map(Arc::as_ref),
             connection.as_ref(),
@@ -1052,7 +1056,10 @@ fn give_harness<C: Channel>(
         (identity, plugins),
         account.as_ref(),
         lifetime,
-        run.map(|env| env.name()),
+        run.map(|env| kind::Placed {
+            name: env.name(),
+            program: environments::lookup::of_harness(env, harness.id()),
+        }),
     );
     if let Some(spawner) = env_spawner {
         started.spawner = spawner;

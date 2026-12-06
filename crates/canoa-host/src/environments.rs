@@ -29,6 +29,7 @@ use crate::config::{Config, EnvironmentConfig};
 pub(crate) mod agent;
 pub(crate) mod contribute;
 pub(crate) mod hub;
+pub(crate) mod lookup;
 pub(crate) mod observe;
 mod person;
 mod places;

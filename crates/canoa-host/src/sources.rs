@@ -33,6 +33,17 @@ fn presets() -> impl Iterator<Item = &'static Preset> {
     crate::bundled::ALL.iter().map(|bundle| &bundle.preset)
 }
 
+/// The preset of the bundled agent that runs harness `id`.
+pub(crate) fn preset_of_harness(id: &str) -> Option<&'static Preset> {
+    presets().find(|preset| preset.harness == Some(id))
+}
+
+/// The preset of the bundled agent whose program is called `name` (with or without `.exe`).
+pub(crate) fn preset_of_program(name: &str) -> Option<&'static Preset> {
+    let stem = name.strip_suffix(".exe").unwrap_or(name);
+    presets().find(|preset| preset.program.eq_ignore_ascii_case(stem))
+}
+
 /// The names of the sources, in the order they are offered.
 #[cfg(test)]
 pub(crate) fn names() -> Vec<&'static str> {

@@ -152,7 +152,13 @@ fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm
     let cache = coqui_acp_api::CacheLifetime::Default;
     let of = |built: &Harness, environment: Option<&str>| {
         built
-            .connection_as(None, (&[], false), None, cache, environment)
+            .connection_as(
+                None,
+                (&[], false),
+                None,
+                cache,
+                environment.map(super::Placed::named),
+            )
             .harness
     };
     let here = of(&warmed, None);
@@ -170,6 +176,38 @@ fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm
     // With nothing started ahead there is nothing to keep apart.
     let cold = harness("claude", &Settings::default(), &Settings::default()).expect("builds");
     assert!(Arc::ptr_eq(&of(&cold, Some("far")), &cold.plain));
+}
+
+#[test]
+fn an_environment_that_is_another_computer_has_an_instance_for_the_program_found_there() {
+    use crate::environments::lookup::Program;
+    let cache = coqui_acp_api::CacheLifetime::Default;
+    let of = |built: &Harness, program: Program| {
+        built
+            .connection_as(
+                None,
+                (&[], false),
+                None,
+                cache,
+                Some(super::Placed {
+                    name: "far",
+                    program,
+                }),
+            )
+            .harness
+    };
+    let found = || Program::There(Some("/home/ana/.local/bin/claude".to_owned()));
+    let cold = harness("claude", &Settings::default(), &Settings::default()).expect("builds");
+    // Its own computer's lookup stands where the environment is this computer, and a file the entry names runs as written.
+    assert!(Arc::ptr_eq(&of(&cold, Program::Here), &cold.plain));
+    let there = of(&cold, found());
+    assert!(!Arc::ptr_eq(&there, &cold.plain));
+    assert!(Arc::ptr_eq(&there, &of(&cold, found())));
+    assert!(!Arc::ptr_eq(&there, &of(&cold, Program::There(None))));
+    let pinned = harness("claude", &Settings::default(), &Settings::default())
+        .expect("builds")
+        .with_pinned_executable(true);
+    assert!(Arc::ptr_eq(&of(&pinned, found()), &pinned.plain));
 }
 
 #[test]

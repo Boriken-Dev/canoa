@@ -24,10 +24,15 @@ const META: &str = "dev.boriken.canoa/environments";
 
 /// The stand-in library, as the table of an environment names it.
 fn standin(name: &str, kind: &str, dir: &Path) -> String {
+    standin_with(name, kind, dir, "")
+}
+
+/// [`standin`] with more lines of its table (`extra`).
+fn standin_with(name: &str, kind: &str, dir: &Path, extra: &str) -> String {
     let root = dir.join(name);
     std::fs::create_dir_all(&root).expect("a folder");
     format!(
-        "[host.environments.{name}]\nkind = \"{kind}\"\nlibrary = {}\nroot = {}\nlog = {}\n\n",
+        "[host.environments.{name}]\nkind = \"{kind}\"\nlibrary = {}\nroot = {}\nlog = {}\n{extra}\n\n",
         quoted(&example("environment_standin", true).to_string_lossy()),
         quoted(&root.to_string_lossy()),
         quoted(&dir.join(format!("{name}.log")).to_string_lossy()),
@@ -451,6 +456,19 @@ fn a_terminal_opens_in_an_environment_that_offers_one_and_is_refused_by_one_that
     host.stop();
 }
 
+/// Gives Claude's provider a login of the tests' own, in a folder every test of this process shares, so it asks nobody.
+fn claude_has_a_login() {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = std::env::temp_dir().join(format!("ct{}-claude-home", std::process::id()));
+        std::fs::create_dir_all(&home).expect("a folder");
+        std::fs::write(home.join(".credentials.json"), "{\"fixture\":true}").expect("a login");
+        // SAFETY: set once, before the host of any test that reads it starts.
+        unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &home) };
+        home
+    });
+}
+
 /// Waits until `name`'s log has a line that `wanted` accepts.
 fn log_holds(dir: &Path, name: &str, wanted: impl Fn(&str) -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(20);
@@ -472,11 +490,7 @@ fn a_harness_entry_in_an_environment_has_its_program_started_through_the_environ
         .0
         .join(format!("claude{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(example("harness_standin", false), &claude).expect("the stand-in is copied");
-    let home = dir.0.join("claude-home");
-    std::fs::create_dir_all(&home).expect("a folder");
-    std::fs::write(home.join(".credentials.json"), "{\"fixture\":true}").expect("a login");
-    // SAFETY: set before any host of this test starts, and no other test reads it.
-    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &home) };
+    claude_has_a_login();
     let host = Hosted::start_with_setup(
         |path| {
             format!(
@@ -497,6 +511,70 @@ fn a_harness_entry_in_an_environment_has_its_program_started_through_the_environ
             == format!("standin_b spawn {started}")),
         "the harness's program was started through the environment: {:?}",
         log(&path, "beta")
+    );
+    host.stop();
+}
+
+#[test]
+fn an_agents_program_is_looked_up_in_the_install_folders_of_the_environments_own_system() {
+    let dir = Scratch::new();
+    let work = work(&dir);
+    let installed = dir.0.join("claude");
+    std::fs::copy(example("harness_standin", false), &installed).expect("the stand-in is copied");
+    claude_has_a_login();
+    // What this computer reads of the agent (its login, its models) goes to a stand-in too; the variable is this computer's own
+    // and the environment's lookup does not use it.
+    // SAFETY: set before the host starts, and no other test of this file starts an unpinned Claude entry.
+    unsafe { std::env::set_var("COQUI_ACP_CLAUDE_EXECUTABLE", &installed) };
+    let host = Hosted::start_with_setup(
+        |path| {
+            let text = standin_with(
+                "alpha",
+                "standin_a",
+                path,
+                "os = \"linux\"\nhome = \"/home/ana\"",
+            );
+            // Claude's install folder on Linux, under the folder the environment's files are in; on this computer the file that
+            // is run has the suffix its system asks for.
+            let bin = path.join("alpha/home/ana/.local/bin");
+            std::fs::create_dir_all(&bin).expect("a folder");
+            std::fs::copy(&installed, bin.join("claude")).expect("the program is there");
+            if cfg!(windows) {
+                std::fs::copy(&installed, bin.join("claude.exe")).expect("and here");
+            }
+            format!(
+                "{text}[host.agents.Claude]\nharness = \"claude\"\nlisten = \"127.0.0.1:0\"\nenvironment = \"alpha\"\n"
+            )
+        },
+        &[],
+    );
+    let path = host.scratch.0.clone();
+    let link = host.local.open("Claude").expect("a link");
+    // What the session does after the program starts is not the point; where it was looked for is.
+    let _ = ask(
+        &link,
+        1,
+        "initialize",
+        json!({"protocolVersion": 1, "clientCapabilities": {}}),
+    );
+    let _ = ask(
+        &link,
+        2,
+        "session/new",
+        json!({"cwd": work.to_string_lossy(), "mcpServers": []}),
+    );
+    assert!(
+        log_holds(&path, "alpha", |line| line
+            == "standin_a spawn /home/ana/.local/bin/claude"),
+        "the program was found in the Linux install folder and started by its Linux path: {:?}",
+        log(&path, "alpha")
+    );
+    assert!(
+        log(&path, "alpha")
+            .iter()
+            .all(|line| !line.contains(".exe") && !line.contains('\\')),
+        "no path or suffix of this computer's reached the environment: {:?}",
+        log(&path, "alpha")
     );
     host.stop();
 }

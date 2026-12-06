@@ -30,6 +30,7 @@ use coqui_acp_api::{
 use crate::accounts::matching::Runs;
 use crate::accounts::{ACCOUNT_META, Accounts, Held, Watcher};
 use crate::config::{AccountConfig, Config, Origin, Settings, cache_lifetime_named};
+use crate::environments::lookup::Program;
 use crate::makers::Makers;
 use crate::provider::{ProviderError, map_of, open};
 use coqui_acp_pool::accounts::EntryPool;
@@ -207,12 +208,35 @@ pub(crate) struct Harness {
     settings: Settings,
     /// The instances that keep a warm process apart from another environment's, one for each environment a connection ran in,
     /// and whether it is the profiled one.
-    placed: Mutex<BTreeMap<(String, bool), Arc<dyn AcpHarness>>>,
+    placed: Mutex<BTreeMap<PlacedKey, Arc<dyn AcpHarness>>>,
+    /// Whether the entry (or its settings) names the program's file itself, which then runs as written wherever the entry runs.
+    pinned: bool,
     /// The cache lifetime the last connection of the entry asked, which the process kept ahead is started for; `None` before
     /// any connection asked (kept in memory, so a restart of the host forgets it).
     asked: Mutex<Option<CacheLifetime>>,
     /// Dropped after the instances, which point into what it loaded.
     _registry: Arc<Registry>,
+}
+
+/// An instance for an environment: its name, whether it is the profiled one, and the program file found there.
+type PlacedKey = (String, bool, Option<String>);
+
+/// The environment a connection runs in, and where its agent's program is there.
+#[derive(Debug, Clone)]
+pub(crate) struct Placed<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) program: Program,
+}
+
+impl<'a> Placed<'a> {
+    /// An environment whose program is the one this host already looked for on its own computer.
+    #[cfg(test)]
+    pub(crate) fn named(name: &'a str) -> Self {
+        Self {
+            name,
+            program: Program::Here,
+        }
+    }
 }
 
 /// An account an entry offers: its name, its configuration and its kind in the provider's catalog.
@@ -313,6 +337,7 @@ impl Harness {
             shell_env: Vec::new(),
             settings: settings.clone(),
             placed: Mutex::new(BTreeMap::new()),
+            pinned: false,
             asked: Mutex::new(None),
             _registry: Arc::clone(registry),
         })
@@ -321,6 +346,12 @@ impl Harness {
     /// This harness serving the entry `entry`, whose name the log carries with a notice.
     pub(crate) fn with_entry(mut self, entry: &str) -> Self {
         entry.clone_into(&mut self.entry);
+        self
+    }
+
+    /// This harness with the program's file named by the entry itself (`pinned`), which an environment's lookup does not replace.
+    pub(crate) fn with_pinned_executable(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
         self
     }
 
@@ -786,19 +817,34 @@ impl Harness {
             .is_some_and(|ahead| ahead > 0)
     }
 
-    /// The instance `from` stands for, as it keeps the warm processes of `environment`: a process started through one
-    /// environment's spawner is never taken by a session that runs in another, or on this computer. Built once for each
-    /// environment, with the entry's settings and `warm_scope` naming it. When it cannot be built the connection warms nothing.
-    fn in_environment(&self, from: &Arc<dyn AcpHarness>, environment: &str) -> Arc<dyn AcpHarness> {
-        if !self.warms() {
+    /// The instance `from` stands for, as it runs in the environment `placed`:
+    /// - a process started through one environment's spawner is never taken by a session that runs in another, or on this
+    ///   computer, so an entry that keeps processes ahead has an instance for each environment, with `warm_scope` naming it;
+    /// - an environment that is another computer has the program of its own (`executable` is the file found there, or none, so
+    ///   the program is started by its name) unless the entry names the file itself.
+    ///
+    /// Built once for each environment and program found there, with the entry's settings. When it cannot be built the
+    /// connection warms nothing and takes the entry's own.
+    fn in_environment(
+        &self,
+        from: &Arc<dyn AcpHarness>,
+        placed: &Placed<'_>,
+    ) -> Arc<dyn AcpHarness> {
+        let environment = placed.name;
+        let located = match &placed.program {
+            Program::There(found) if !self.pinned => Some(found),
+            _ => None,
+        };
+        if !self.warms() && located.is_none() {
             return Arc::clone(from);
         }
         let profiled = self
             .profiled
             .as_ref()
             .is_some_and(|profiled| Arc::ptr_eq(profiled, from));
-        let mut placed = self.placed.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = placed.get(&(environment.to_owned(), profiled)) {
+        let key = (environment.to_owned(), profiled, located.cloned().flatten());
+        let mut kept = self.placed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = kept.get(&key) {
             return Arc::clone(found);
         }
         let build = |map: serde_json::Map<String, serde_json::Value>| {
@@ -808,15 +854,29 @@ impl Harness {
         if profiled {
             map.insert(CLIENT_PLUGINS.to_owned(), serde_json::Value::Bool(true));
         }
+        match located {
+            Some(Some(file)) => {
+                map.insert(
+                    "executable".to_owned(),
+                    serde_json::Value::String(file.clone()),
+                );
+            }
+            Some(None) => {
+                map.remove("executable");
+            }
+            None => {}
+        }
         let mut scoped = map.clone();
-        let own = scoped
-            .get("warm_scope")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        scoped.insert(
-            "warm_scope".to_owned(),
-            serde_json::Value::String(format!("{own}environment:{environment}")),
-        );
+        if self.warms() {
+            let own = scoped
+                .get("warm_scope")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            scoped.insert(
+                "warm_scope".to_owned(),
+                serde_json::Value::String(format!("{own}environment:{environment}")),
+            );
+        }
         let built = build(scoped).or_else(|error| {
             tracing::warn!(
                 "entry {}: no warm processes in environment {environment}: {error}",
@@ -828,7 +888,7 @@ impl Harness {
         let Ok(built) = built else {
             return Arc::clone(from);
         };
-        placed.insert((environment.to_owned(), profiled), Arc::clone(&built));
+        kept.insert(key, Arc::clone(&built));
         built
     }
 
@@ -863,7 +923,7 @@ impl Harness {
         &self,
         cwd: &str,
         identity: &[(String, String)],
-        placed: Option<(&str, Object<dyn ProcessSpawner>)>,
+        placed: Option<(Placed<'_>, Object<dyn ProcessSpawner>)>,
     ) -> Result<(), coqui_acp_api::guatiao::library::ProviderError> {
         // An account other than the program's own login changes how its process starts (its variables, its files), which a
         // process started with none does not match.
@@ -875,7 +935,7 @@ impl Harness {
             (identity, false),
             None,
             self.warm_lifetime(),
-            placed.as_ref().map(|(name, _)| *name),
+            placed.as_ref().map(|(place, _)| place.clone()),
         );
         let spawner = placed.map_or(started.spawner, |(_, spawner)| spawner);
         started
@@ -897,7 +957,7 @@ impl Harness {
         (identity, plugins): (&[(String, String)], bool),
         account: Option<&Held>,
         lifetime: CacheLifetime,
-        environment: Option<&str>,
+        environment: Option<Placed<'_>>,
     ) -> Connection {
         let mut request = StartRequest::builder();
         for root in &self.roots {
@@ -940,7 +1000,7 @@ impl Harness {
             }
         };
         let harness = match environment {
-            Some(name) => self.in_environment(&harness, name),
+            Some(placed) => self.in_environment(&harness, &placed),
             None => harness,
         };
         request = request.cache_lifetime(honoured(harness.as_ref(), lifetime));

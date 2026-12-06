@@ -487,6 +487,9 @@ fn bind_harness_entry(
         .iter()
         .map(|root| root.to_string_lossy().into_owned())
         .collect();
+    // The entry names the program's file itself (as a key or in its own settings), as opposed to the one found for it.
+    let pinned =
+        executable.is_some() || settings.is_some_and(|own| own.as_map().contains_key("executable"));
     let build = |settings: &Settings| {
         kind::Harness::new(
             &registry,
@@ -504,6 +507,7 @@ fn bind_harness_entry(
             built
                 .with_lifetime(asks.cache_lifetime)
                 .with_entry(&entry.name)
+                .with_pinned_executable(pinned)
         })
         .map_err(|error| refused(error.to_string()))
     };
@@ -651,6 +655,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             let harness = std::path::Path::new(program)
                 .file_stem()
                 .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+            let named = (!program.to_string_lossy().contains(['/', '\\'])).then(|| program.clone());
             let program = &crate::sources::resolve_agent_program(None, None, Some(program))
                 .unwrap_or_else(|| program.clone());
             let scope = Scope::new(entry.working_roots.clone())
@@ -703,6 +708,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                     agent: Agent::Program {
                         program: program.clone(),
                         args: args.clone(),
+                        named,
                     },
                     scope,
                     offer: hosted::offer(
@@ -776,6 +782,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                 agent: Agent::Program {
                     program: state.options.provider_program.as_os_str().to_owned(),
                     args: tool_args(&state.options.program_args, &entry.name, spec),
+                    named: None,
                 },
                 scope: Scope::new(entry.working_roots.clone())
                     .account(entry.name.clone())

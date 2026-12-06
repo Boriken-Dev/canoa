@@ -10,7 +10,7 @@ use std::thread;
 
 use super::{Agent, Run, Served, Serving, Shared};
 use crate::environments::{self, HERE};
-use crate::kind::Harness;
+use crate::kind::{Harness, Placed};
 use crate::profile::hosted;
 use crate::profile::{Session, Who};
 
@@ -131,7 +131,13 @@ fn warm_entry(
     };
     let placed = match name {
         Some(name) => match hub.environments().get(name).and_then(|env| env.spawner()) {
-            Ok(spawner) => Some((name, spawner)),
+            Ok(spawner) => {
+                let env = hub.environments().get(name);
+                let program = env.map_or(environments::lookup::Program::Here, |env| {
+                    environments::lookup::of_harness(&env, harness.id())
+                });
+                Some((Placed { name, program }, spawner))
+            }
             Err(why) => {
                 tracing::debug!(entry, "no process is started ahead: {why}");
                 return;

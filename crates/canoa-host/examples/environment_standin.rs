@@ -31,6 +31,12 @@ struct Settings {
     root: String,
     /// The file each request is appended to.
     log: String,
+    /// The operating system it says it runs on, as another computer than this one: its files are the folder's, its paths follow
+    /// that system's and a program it is asked to start is the file of that name under the folder. This computer's own when
+    /// absent.
+    os: Option<String>,
+    /// The home folder it says its account has, in its system's syntax; only with `os`.
+    home: Option<String>,
 }
 
 /// What the two share.
@@ -38,6 +44,8 @@ struct Core {
     name: &'static str,
     root: PathBuf,
     log: PathBuf,
+    /// The system it says it is, when it is not this computer: `(os, home)`.
+    remote: Option<(String, Option<String>)>,
     /// This computer, which does the work.
     inner: Local,
 }
@@ -48,6 +56,7 @@ impl Core {
             name,
             root: PathBuf::from(settings.root),
             log: PathBuf::from(settings.log),
+            remote: settings.os.map(|os| (os, settings.home)),
             inner: Local::new(LocalSettings::default()).expect("the default settings are valid"),
         }
     }
@@ -75,6 +84,7 @@ impl Core {
         Ok(Noting {
             name: self.name,
             log: self.log.clone(),
+            root: self.remote.as_ref().map(|_| self.root.clone()),
             inner: self.inner.spawner()?,
         }
         .into_object())
@@ -85,6 +95,17 @@ impl Core {
         let mut info = self.inner.describe()?;
         info.title = title.to_owned();
         info.cwd = Some("/".to_owned());
+        if let Some((os, home)) = &self.remote {
+            info.os.clone_from(os);
+            info.paths = if os == "windows" {
+                agentic_host::environment::paths::WINDOWS
+            } else {
+                agentic_host::environment::paths::POSIX
+            }
+            .to_owned();
+            info.local = false;
+            info.home.clone_from(home);
+        }
         if whole {
             info.shells = vec![if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.to_owned()];
         } else {
@@ -113,6 +134,8 @@ fn note(log: &Path, what: &str) {
 struct Noting {
     name: &'static str,
     log: PathBuf,
+    /// The folder a program of another computer's name is a file under, when this stands for one.
+    root: Option<PathBuf>,
     inner: Object<dyn ProcessSpawner>,
 }
 
@@ -131,6 +154,18 @@ impl ProcessSpawner for Noting {
             &self.log,
             &format!("{} spawn {}{terminal}", self.name, spec.program),
         );
+        // A program of the computer this stands for is the file of that path under the folder, which this one can run.
+        if let Some(root) = &self.root
+            && spec.program.starts_with('/')
+        {
+            let file = root.join(spec.program.trim_start_matches('/'));
+            let file = if cfg!(windows) {
+                file.with_extension("exe")
+            } else {
+                file
+            };
+            spec.program = file.to_string_lossy().into_owned();
+        }
         self.inner.spawn(spec)
     }
 
