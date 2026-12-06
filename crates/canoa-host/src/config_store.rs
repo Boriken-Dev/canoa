@@ -559,6 +559,14 @@ impl ConfigStore for LayeredStore {
                 )));
             }
         }
+        let mut changes = changes;
+        // The revision a caller read is the layered view's; the file's store checks its own, which is the one the write is made against.
+        if let Some(expected) = changes.expect_revision.take() {
+            if expected != self.revision(reach)? {
+                return Err(changed(format!("{CONFIG_FILE} changed since it was read")));
+            }
+            changes.expect_revision = Some(self.files()?.revision(reach)?);
+        }
         let mut done = self.files()?.change(changes, reach)?;
         done.revision = self.revision(reach)?;
         Ok(done)
@@ -932,6 +940,36 @@ verify_copies = true
         assert!(hidden.to_string().contains("default of Beta"), "{hidden}");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir_two);
+    }
+
+    #[test]
+    fn a_write_is_checked_against_the_revision_the_layered_view_gave() {
+        let (store, dir, _) = layered(
+            "layered-write-revision",
+            "[desktop]
+start_hidden = true
+",
+        );
+        let reach = crate::reach::host();
+        let read = store.read(&reach).expect("read").revision;
+        let mut stale = Changes::of(vec![Op::set(
+            ["desktop", "start_hidden"],
+            canoa::config_store::value_of(&serde_json::json!(false)),
+        )]);
+        stale.expect_revision = Some("not-the-revision".to_owned());
+        assert!(
+            store.change(stale, &reach).is_err(),
+            "a stale revision is refused"
+        );
+        let mut fresh = Changes::of(vec![Op::set(
+            ["desktop", "start_hidden"],
+            canoa::config_store::value_of(&serde_json::json!(false)),
+        )]);
+        fresh.expect_revision = Some(read);
+        store
+            .change(fresh, &reach)
+            .expect("the revision that was read is accepted");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
