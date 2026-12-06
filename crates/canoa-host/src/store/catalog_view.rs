@@ -11,8 +11,8 @@ use canoa::store::catalog::{
 use serde_json::Value;
 
 use super::catalog_rows::{
-    CatalogInfo, Check, Fact, FileRow, ItemRow, ModelsView, PartRow, PlatformRow, ReleaseRow,
-    ReleasesView, Signed,
+    CatalogInfo, Check, EngineRow, Fact, FileRow, ItemRow, ModelsView, PartRow, PlatformRow,
+    ReleaseRow, ReleasesView, Signed, VariantRow,
 };
 use super::catalog_run::Reading;
 use super::catalogs::{Entry, TypeCatalogs};
@@ -62,6 +62,24 @@ pub(crate) fn catalog_info(
     }
 }
 
+fn engine_row(engine: &ItemEngine) -> EngineRow {
+    EngineRow {
+        id: engine.id.clone(),
+        label: engine.label.clone(),
+        files: engine.files.clone(),
+        make: engine.make.clone(),
+        variants: engine
+            .variants
+            .iter()
+            .map(|variant| VariantRow {
+                id: variant.id.clone(),
+                label: variant.label.clone(),
+                detail: variant.detail.clone(),
+            })
+            .collect(),
+    }
+}
+
 fn item_row(item: &ModelItem, catalog: &CatalogInfo) -> ItemRow {
     ItemRow {
         id: item.id.clone(),
@@ -78,7 +96,7 @@ fn item_row(item: &ModelItem, catalog: &CatalogInfo) -> ItemRow {
             })
             .collect(),
         files: item.files.iter().map(file_row).collect(),
-        engines: item.engines.iter().map(ItemEngine::to_value).collect(),
+        engines: item.engines.iter().map(engine_row).collect(),
         verified: item.verified_with(),
         catalog: catalog.clone(),
     }

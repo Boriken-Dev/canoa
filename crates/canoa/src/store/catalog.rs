@@ -9,7 +9,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use serde_json::{Map, Value};
+use coqui_acp_api::guatiao::{FromValue, ToValue};
 
 /// The `format` of a list of models.
 pub const MODELS_FORMAT: &str = "canoa.models/1";
@@ -101,30 +101,36 @@ pub fn verified_with<'a>(files: impl IntoIterator<Item = &'a CatalogFile>) -> Op
 
 /// One way of running a model: a name for the person, the files it reads from the model's folder, and, when some of those are
 /// written after the download rather than downloaded, the action that writes them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct ItemEngine {
     /// Its name in the catalog, unique among the item's engines.
     pub id: String,
-    /// What the person reads on the item's pill.
+    /// What the person reads on the item's pill; the id when the catalog gives none.
+    #[map(default)]
     pub label: String,
     /// The files it reads, in the folder the item's files are kept in (the item's `file` paths). A file here that no download
     /// supplies is one `make` writes.
+    #[map(default)]
     pub files: Vec<String>,
     /// The action the provider of the type is asked for, once the download is done, to write the files `files` names that no
     /// download supplies; none when everything it reads is downloaded.
     pub make: Option<String>,
     /// The forms `make` can write, which the person picks in the install dialog: the first is the default. None when there is one.
+    #[map(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<EngineVariant>,
 }
 
 /// One form an engine's file can be written in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct EngineVariant {
     /// What the action is told, unique among the engine's variants.
     pub id: String,
-    /// What the person reads.
+    /// What the person reads; the id when the catalog gives none.
+    #[map(default)]
     pub label: String,
     /// What the dialog says beside it (its size, what it costs in accuracy).
     pub detail: Option<String>,
@@ -153,35 +159,6 @@ impl ItemEngine {
         self.make = Some(action.into());
         self.variants = variants;
         self
-    }
-
-    /// This engine as the object a `canoa.models/1` document holds.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
-        let mut map = Map::new();
-        map.insert("id".into(), Value::String(self.id.clone()));
-        map.insert("label".into(), Value::String(self.label.clone()));
-        map.insert("files".into(), Value::from(self.files.clone()));
-        if let Some(make) = &self.make {
-            map.insert("make".into(), Value::String(make.clone()));
-        }
-        if !self.variants.is_empty() {
-            let variants = self
-                .variants
-                .iter()
-                .map(|variant| {
-                    let mut each = Map::new();
-                    each.insert("id".into(), Value::String(variant.id.clone()));
-                    each.insert("label".into(), Value::String(variant.label.clone()));
-                    if let Some(detail) = &variant.detail {
-                        each.insert("detail".into(), Value::String(detail.clone()));
-                    }
-                    Value::Object(each)
-                })
-                .collect();
-            map.insert("variants".into(), Value::Array(variants));
-        }
-        Value::Object(map)
     }
 }
 
@@ -292,40 +269,148 @@ pub struct ReleasesCatalog {
     pub signed: Option<(String, String)>,
 }
 
-fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
-    value
-        .as_object()
-        .ok_or_else(|| format!("{what} is not an object"))
+/// The `format` member alone, which is read first so a document of another format is named before its members are judged.
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct Header {
+    format: Option<String>,
 }
 
-fn text<'a>(map: &'a Map<String, Value>, key: &str, what: &str) -> Result<&'a str, String> {
-    map.get(key)
-        .and_then(Value::as_str)
+/// What checks a file, as a catalog writes it: one member, named by the algorithm.
+#[derive(Default, ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+struct CheckDoc {
+    sha256: Option<String>,
+    sha512: Option<String>,
+    md5: Option<String>,
+    git_blob: Option<String>,
+    unverified: Option<String>,
+}
+
+/// A file of an item or a part of a release, as a catalog writes it.
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct FileDoc {
+    #[map(default)]
+    uri: String,
+    file: Option<String>,
+    bytes: Option<u64>,
+    check: Option<CheckDoc>,
+    #[map(default, skip_serializing_if = "is_false")]
+    derived: bool,
+}
+
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct FactDoc {
+    #[map(default)]
+    label: String,
+    #[map(default)]
+    value: String,
+}
+
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ItemDoc {
+    #[map(default)]
+    id: String,
+    label: Option<String>,
+    by: Option<String>,
+    #[map(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<String>,
+    license: Option<String>,
+    #[map(default, skip_serializing_if = "Vec::is_empty")]
+    facts: Vec<FactDoc>,
+    files: Vec<FileDoc>,
+    #[map(default, skip_serializing_if = "Vec::is_empty")]
+    engines: Vec<ItemEngine>,
+}
+
+/// A `canoa.models/1` document.
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ModelsDoc {
+    #[map(default)]
+    format: String,
+    revision: Option<String>,
+    items: Vec<ItemDoc>,
+}
+
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct PartDoc {
+    #[map(flatten)]
+    file: FileDoc,
+    #[map(default)]
+    path: String,
+    #[map(default, skip_serializing_if = "is_false")]
+    executable: bool,
+}
+
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct PlatformDoc {
+    launch: Option<String>,
+    parts: Vec<PartDoc>,
+}
+
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ReleaseDoc {
+    #[map(default)]
+    version: String,
+    #[map(default, skip_serializing_if = "Vec::is_empty")]
+    channels: Vec<String>,
+    #[map(default, skip_serializing_if = "Vec::is_empty")]
+    notices: Vec<String>,
+    #[map(default)]
+    platforms: BTreeMap<String, PlatformDoc>,
+}
+
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct SignedDoc {
+    #[map(default)]
+    by: String,
+    #[map(default)]
+    over: String,
+}
+
+/// A `canoa.releases/1` document.
+#[derive(ToValue, FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ReleasesDoc {
+    #[map(default)]
+    format: String,
+    #[map(default)]
+    channels: BTreeMap<String, String>,
+    releases: Vec<ReleaseDoc>,
+    signed: Option<SignedDoc>,
+}
+
+// The derive's `skip_serializing_if` hands the field by reference.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature the derive calls"
+)]
+const fn is_false(flag: &bool) -> bool {
+    !*flag
+}
+
+/// Text a member must hold: present and not blank.
+fn named<'a>(text: &'a str, key: &str, what: &str) -> Result<&'a str, String> {
+    if text.trim().is_empty() {
+        Err(format!("{what} has no {key}"))
+    } else {
+        Ok(text)
+    }
+}
+
+/// A member that reads as `label` or `id` when the catalog leaves it blank.
+fn or_id(label: Option<String>, id: &str) -> String {
+    label
         .filter(|text| !text.trim().is_empty())
-        .ok_or_else(|| format!("{what} has no {key}"))
-}
-
-fn optional(map: &Map<String, Value>, key: &str, what: &str) -> Result<Option<String>, String> {
-    match map.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(text.clone())),
-        Some(_) => Err(format!("{what}: {key} is not text")),
-    }
-}
-
-fn words(map: &Map<String, Value>, key: &str, what: &str) -> Result<Vec<String>, String> {
-    match map.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(each)) => each
-            .iter()
-            .map(|word| {
-                word.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| format!("{what}: {key} holds something that is not text"))
-            })
-            .collect(),
-        Some(_) => Err(format!("{what}: {key} is not a list")),
-    }
+        .unwrap_or_else(|| id.to_owned())
 }
 
 fn hex(text: &str, length: usize) -> Option<String> {
@@ -361,72 +446,99 @@ fn has_scheme(uri: &str) -> bool {
     })
 }
 
-fn check_of(
-    map: &Map<String, Value>,
-    uri: &str,
-    what: &str,
-) -> Result<(Option<FileCheck>, bool), String> {
-    let derived = matches!(map.get("derived"), Some(Value::Bool(true)));
-    let Some(check) = map.get("check") else {
+/// Whether `name` is a relative path of plain names: no empty, `.` or `..` part and no backslash.
+fn plain_path(name: &str) -> bool {
+    !name.contains('\\')
+        && !name
+            .split('/')
+            .any(|part| part.is_empty() || part == ".." || part == ".")
+}
+
+fn check_of(file: &FileDoc, uri: &str, what: &str) -> Result<(Option<FileCheck>, bool), String> {
+    let Some(check) = &file.check else {
         return Ok((None, false));
     };
-    let check = object(check, &format!("{what}: check"))?;
-    let digest = |key: &str, length: usize| -> Result<String, String> {
-        let given = check
-            .get(key)
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("{what}: {key} is not text"))?;
+    let digest = |given: &str, key: &str, length: usize| -> Result<String, String> {
         hex(given, length)
             .ok_or_else(|| format!("{what}: {key} is not {length} hexadecimal digits"))
     };
-    let kinds: Vec<&str> = check.keys().map(String::as_str).collect();
-    let one = match kinds.as_slice() {
-        ["sha256"] => FileCheck::Sha256(digest("sha256", 64)?),
-        ["sha512"] => FileCheck::Sha512(digest("sha512", 128)?),
-        ["md5"] => FileCheck::Md5(digest("md5", 32)?),
-        ["git_blob"] => {
+    let one = match check {
+        CheckDoc {
+            sha256: Some(given),
+            sha512: None,
+            md5: None,
+            git_blob: None,
+            unverified: None,
+        } => FileCheck::Sha256(digest(given, "sha256", 64)?),
+        CheckDoc {
+            sha256: None,
+            sha512: Some(given),
+            md5: None,
+            git_blob: None,
+            unverified: None,
+        } => FileCheck::Sha512(digest(given, "sha512", 128)?),
+        CheckDoc {
+            sha256: None,
+            sha512: None,
+            md5: Some(given),
+            git_blob: None,
+            unverified: None,
+        } => FileCheck::Md5(digest(given, "md5", 32)?),
+        CheckDoc {
+            sha256: None,
+            sha512: None,
+            md5: None,
+            git_blob: Some(given),
+            unverified: None,
+        } => {
             if !names_commit(uri) {
                 return Err(format!(
                     "{what}: a git blob id checks a file only at a URI that names a full commit"
                 ));
             }
-            FileCheck::GitBlob(digest("git_blob", 40)?)
+            FileCheck::GitBlob(digest(given, "git_blob", 40)?)
         }
-        ["unverified"] => FileCheck::Unverified(
-            check
-                .get("unverified")
-                .and_then(Value::as_str)
-                .unwrap_or("the publisher gives no checksum")
-                .to_owned(),
-        ),
+        CheckDoc {
+            sha256: None,
+            sha512: None,
+            md5: None,
+            git_blob: None,
+            unverified: Some(why),
+        } => FileCheck::Unverified(why.clone()),
         other => {
+            let given: Vec<&str> = [
+                ("sha256", &other.sha256),
+                ("sha512", &other.sha512),
+                ("md5", &other.md5),
+                ("git_blob", &other.git_blob),
+                ("unverified", &other.unverified),
+            ]
+            .into_iter()
+            .filter_map(|(key, member)| member.as_ref().map(|_| key))
+            .collect();
             return Err(format!(
                 "{what}: a check is one of sha256, sha512, md5, git_blob or unverified, not {}",
-                other.join(", ")
+                given.join(", ")
             ));
         }
     };
-    if derived && !names_commit(uri) {
+    if file.derived && !names_commit(uri) {
         return Err(format!(
             "{what}: a derived digest is believed only at a URI that names a full commit"
         ));
     }
-    Ok((Some(one), derived))
+    Ok((Some(one), file.derived))
 }
 
-fn file_of(
-    map: &Map<String, Value>,
-    default_name: Option<&str>,
-    what: &str,
-) -> Result<CatalogFile, String> {
-    let uri = text(map, "uri", what)?;
+fn file_of(doc: &FileDoc, default_name: Option<&str>, what: &str) -> Result<CatalogFile, String> {
+    let uri = named(&doc.uri, "uri", what)?;
     if !has_scheme(uri) {
         return Err(format!(
             "{what}: {uri:?} names no scheme (a file is named by an address such as https://host/file)"
         ));
     }
-    let name = match optional(map, "file", what)? {
-        Some(name) if !name.is_empty() => name,
+    let name = match &doc.file {
+        Some(name) if !name.is_empty() => name.clone(),
         _ => default_name
             .map(str::to_owned)
             .or_else(|| {
@@ -438,110 +550,79 @@ fn file_of(
             .filter(|name| !name.is_empty())
             .ok_or_else(|| format!("{what} has no file name"))?,
     };
-    if name.contains('\\')
-        || name
-            .split('/')
-            .any(|part| part.is_empty() || part == ".." || part == ".")
-    {
+    if !plain_path(&name) {
         return Err(format!(
             "{what}: {name:?} is not a relative path of plain names"
         ));
     }
-    let bytes = match map.get("bytes") {
-        None | Some(Value::Null) => None,
-        Some(value) => Some(
-            value
-                .as_u64()
-                .ok_or_else(|| format!("{what}: bytes is not a whole number"))?,
-        ),
-    };
-    let (check, derived) = check_of(map, uri, what)?;
+    let (check, derived) = check_of(doc, uri, what)?;
     Ok(CatalogFile {
         uri: uri.to_owned(),
         file: name,
-        bytes,
+        bytes: doc.bytes,
         check,
         derived,
     })
 }
 
-fn engines_of(item: &Map<String, Value>, what: &str) -> Result<Vec<ItemEngine>, String> {
-    let Some(listed) = item.get("engines") else {
-        return Ok(Vec::new());
-    };
+fn engines_of(listed: Vec<ItemEngine>, what: &str) -> Result<Vec<ItemEngine>, String> {
     let mut engines: Vec<ItemEngine> = Vec::new();
-    for engine in listed
-        .as_array()
-        .ok_or_else(|| format!("{what}: engines is not a list"))?
-    {
-        let engine = object(engine, &format!("{what}: an engine"))?;
-        let id = text(engine, "id", &format!("{what}: an engine"))?.to_owned();
+    for mut engine in listed {
+        named(&engine.id, "id", &format!("{what}: an engine"))?;
+        let id = engine.id.clone();
         let here = format!("{what}: the engine {id:?}");
         if engines.iter().any(|each| each.id == id) {
             return Err(format!("{what}: the engine {id:?} is listed twice"));
         }
-        let files = words(engine, "files", &here)?;
-        if let Some(bad) = files.iter().find(|file| {
-            file.contains('\\')
-                || file
-                    .split('/')
-                    .any(|part| part.is_empty() || part == ".." || part == ".")
-        }) {
+        if let Some(bad) = engine.files.iter().find(|file| !plain_path(file)) {
             return Err(format!(
                 "{here}: {bad:?} is not a relative path of plain names"
             ));
         }
         let mut variants: Vec<EngineVariant> = Vec::new();
-        if let Some(listed) = engine.get("variants") {
-            for variant in listed
-                .as_array()
-                .ok_or_else(|| format!("{here}: variants is not a list"))?
-            {
-                let variant = object(variant, &format!("{here}: a variant"))?;
-                let name = text(variant, "id", &format!("{here}: a variant"))?.to_owned();
-                if variants.iter().any(|each| each.id == name) {
-                    return Err(format!("{here}: the variant {name:?} is listed twice"));
-                }
-                variants.push(EngineVariant {
-                    label: text(variant, "label", &here)
-                        .map_or_else(|_| name.clone(), str::to_owned),
-                    detail: optional(variant, "detail", &here)?,
-                    id: name,
-                });
+        for mut variant in core::mem::take(&mut engine.variants) {
+            named(&variant.id, "id", &format!("{here}: a variant"))?;
+            if variants.iter().any(|each| each.id == variant.id) {
+                return Err(format!(
+                    "{here}: the variant {:?} is listed twice",
+                    variant.id
+                ));
             }
+            variant.label = or_id(Some(variant.label), &variant.id);
+            variants.push(variant);
         }
-        let make = optional(engine, "make", &here)?.filter(|action| !action.trim().is_empty());
-        if make
+        engine.make = engine.make.filter(|action| !action.trim().is_empty());
+        if engine
+            .make
             .as_deref()
             .is_some_and(|action| matches!(action, "fetch_files" | "delete_files"))
         {
             return Err(format!("{here}: make names a step the host does itself"));
         }
-        if make.is_none() && !variants.is_empty() {
+        if engine.make.is_none() && !variants.is_empty() {
             return Err(format!("{here}: variants without an action to write them"));
         }
-        engines.push(ItemEngine {
-            label: text(engine, "label", &here).map_or_else(|_| id.clone(), str::to_owned),
-            files,
-            make,
-            variants,
-            id,
-        });
+        engine.label = or_id(Some(engine.label), &id);
+        engine.variants = variants;
+        engines.push(engine);
     }
     Ok(engines)
 }
 
-fn document(source: &str, format: &str) -> Result<Map<String, Value>, String> {
-    let value: Value = serde_json::from_str(source)
-        .map_err(|error| format!("the catalog is not JSON: {error}"))?;
-    let map = object(&value, "the catalog")?.clone();
-    match map.get("format").and_then(Value::as_str) {
-        Some(found) if found == format => Ok(map),
-        Some(other) => Err(format!("the catalog is {other:?}, not {format:?}")),
-        None => Err(format!(
-            "the catalog names no format; it should be {format:?}"
-        )),
+/// Reads `source` as a `T`, after checking that it names `format`.
+fn document<T: FromValue>(source: &str, format: &str) -> Result<T, String> {
+    let header: Header = crate::typed::from_json(source)
+        .map_err(|why| format!("the catalog is not a JSON object: {why}"))?;
+    match header.format {
+        Some(found) if found == format => {}
+        Some(other) => return Err(format!("the catalog is {other:?}, not {format:?}")),
+        None => {
+            return Err(format!(
+                "the catalog names no format; it should be {format:?}"
+            ));
+        }
     }
+    crate::typed::from_json(source).map_err(|why| format!("the catalog: {why}"))
 }
 
 /// Reads a `canoa.models/1` document.
@@ -550,65 +631,47 @@ fn document(source: &str, format: &str) -> Result<Map<String, Value>, String> {
 ///
 /// The reason the text is not one.
 pub fn parse_models(source: &str) -> Result<ModelsCatalog, String> {
-    let map = document(source, MODELS_FORMAT)?;
-    let items = map
-        .get("items")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "the catalog has no items list".to_owned())?;
-    if items.len() > MAX_ITEMS {
+    let doc: ModelsDoc = document(source, MODELS_FORMAT)?;
+    if doc.items.len() > MAX_ITEMS {
         return Err(format!("the catalog lists more than {MAX_ITEMS} items"));
     }
     let mut parsed: Vec<ModelItem> = Vec::new();
-    for item in items {
-        let item = object(item, "an item")?;
-        let id = text(item, "id", "an item")?.to_owned();
+    for item in doc.items {
+        let id = named(&item.id, "id", "an item")?.to_owned();
         let what = format!("the item {id:?}");
         if parsed.iter().any(|each| each.id == id) {
             return Err(format!("{what} is listed twice"));
         }
         let mut facts = Vec::new();
-        if let Some(listed) = item.get("facts") {
-            for fact in listed
-                .as_array()
-                .ok_or_else(|| format!("{what}: facts is not a list"))?
-            {
-                let fact = object(fact, &format!("{what}: a fact"))?;
-                facts.push((
-                    text(fact, "label", &format!("{what}: a fact"))?.to_owned(),
-                    text(fact, "value", &format!("{what}: a fact"))?.to_owned(),
-                ));
-            }
+        for fact in &item.facts {
+            let here = format!("{what}: a fact");
+            facts.push((
+                named(&fact.label, "label", &here)?.to_owned(),
+                named(&fact.value, "value", &here)?.to_owned(),
+            ));
         }
         let mut files = Vec::new();
-        for file in item
-            .get("files")
-            .and_then(Value::as_array)
-            .ok_or_else(|| format!("{what} has no files list"))?
-        {
-            files.push(file_of(
-                object(file, &format!("{what}: a file"))?,
-                None,
-                &format!("{what}: a file"),
-            )?);
+        for file in &item.files {
+            files.push(file_of(file, None, &format!("{what}: a file"))?);
         }
-        let engines = engines_of(item, &what)?;
+        let engines = engines_of(item.engines, &what)?;
         // An item with no file is one an engine's action installs.
         if files.is_empty() && !engines.iter().any(|engine| engine.make.is_some()) {
             return Err(format!("{what} has no files"));
         }
         parsed.push(ModelItem {
             engines,
-            label: text(item, "label", &what).map_or_else(|_| id.clone(), str::to_owned),
-            by: optional(item, "by", &what)?,
-            tags: words(item, "tags", &what)?,
-            license: optional(item, "license", &what)?,
+            label: or_id(item.label, &id),
+            by: item.by,
+            tags: item.tags,
+            license: item.license,
             facts,
             files,
             id,
         });
     }
     Ok(ModelsCatalog {
-        revision: optional(&map, "revision", "the catalog")?,
+        revision: doc.revision,
         items: parsed,
     })
 }
@@ -619,74 +682,51 @@ pub fn parse_models(source: &str) -> Result<ModelsCatalog, String> {
 ///
 /// The reason the text is not one.
 pub fn parse_releases(source: &str) -> Result<ReleasesCatalog, String> {
-    let map = document(source, RELEASES_FORMAT)?;
-    let mut channels = BTreeMap::new();
-    if let Some(listed) = map.get("channels") {
-        for (name, version) in object(listed, "channels")? {
-            channels.insert(
-                name.clone(),
-                version
-                    .as_str()
-                    .ok_or_else(|| format!("the channel {name:?} is not at a version"))?
-                    .to_owned(),
-            );
-        }
-    }
+    let doc: ReleasesDoc = document(source, RELEASES_FORMAT)?;
     let mut releases = Vec::new();
-    for release in map
-        .get("releases")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "the catalog has no releases list".to_owned())?
-    {
-        let release = object(release, "a release")?;
-        let version = text(release, "version", "a release")?.to_owned();
+    for release in doc.releases {
+        let version = named(&release.version, "version", "a release")?.to_owned();
         let what = format!("the release {version:?}");
         let mut platforms = BTreeMap::new();
-        if let Some(listed) = release.get("platforms") {
-            for (name, platform) in object(listed, &format!("{what}: platforms"))? {
-                let platform = object(platform, &format!("{what}: {name}"))?;
-                let mut parts = Vec::new();
-                for part in platform
-                    .get("parts")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| format!("{what}: {name} has no parts"))?
-                {
-                    let part = object(part, &format!("{what}: {name}: a part"))?;
-                    let place = text(part, "path", &format!("{what}: {name}: a part"))?.to_owned();
-                    parts.push(ReleasePart {
-                        file: file_of(part, Some(&place), &format!("{what}: {name}: {place}"))?,
-                        executable: matches!(part.get("executable"), Some(Value::Bool(true))),
-                        path: place,
-                    });
-                }
-                platforms.insert(
-                    name.clone(),
-                    ReleasePlatform {
-                        launch: optional(platform, "launch", &what)?,
-                        parts,
-                    },
-                );
+        for (name, platform) in &release.platforms {
+            let mut parts = Vec::new();
+            for part in &platform.parts {
+                let here = format!("{what}: {name}: a part");
+                let place = named(&part.path, "path", &here)?.to_owned();
+                parts.push(ReleasePart {
+                    file: file_of(
+                        &part.file,
+                        Some(&place),
+                        &format!("{what}: {name}: {place}"),
+                    )?,
+                    executable: part.executable,
+                    path: place,
+                });
             }
+            platforms.insert(
+                name.clone(),
+                ReleasePlatform {
+                    launch: platform.launch.clone(),
+                    parts,
+                },
+            );
         }
         releases.push(Release {
-            channels: words(release, "channels", &what)?,
-            notices: words(release, "notices", &what)?,
+            channels: release.channels,
+            notices: release.notices,
             platforms,
             version,
         });
     }
-    let signed = match map.get("signed") {
-        None | Some(Value::Null) => None,
-        Some(signed) => {
-            let signed = object(signed, "signed")?;
-            Some((
-                text(signed, "by", "signed")?.to_owned(),
-                text(signed, "over", "signed")?.to_owned(),
-            ))
-        }
+    let signed = match doc.signed {
+        None => None,
+        Some(signed) => Some((
+            named(&signed.by, "by", "signed")?.to_owned(),
+            named(&signed.over, "over", "signed")?.to_owned(),
+        )),
     };
     Ok(ReleasesCatalog {
-        channels,
+        channels: doc.channels,
         releases,
         signed,
     })
@@ -776,30 +816,26 @@ impl CatalogFile {
         self
     }
 
-    fn to_value(&self, with_name: bool) -> Value {
-        let mut map = Map::new();
-        map.insert("uri".into(), Value::String(self.uri.clone()));
-        if with_name {
-            map.insert("file".into(), Value::String(self.file.clone()));
+    fn doc(&self, with_name: bool) -> FileDoc {
+        let (mut check, mut derived) = (CheckDoc::default(), false);
+        match &self.check {
+            Some(FileCheck::Sha256(value)) => check.sha256 = Some(value.clone()),
+            Some(FileCheck::Sha512(value)) => check.sha512 = Some(value.clone()),
+            Some(FileCheck::Md5(value)) => check.md5 = Some(value.clone()),
+            Some(FileCheck::GitBlob(value)) => check.git_blob = Some(value.clone()),
+            Some(FileCheck::Unverified(why)) => check.unverified = Some(why.clone()),
+            None => {}
         }
-        if let Some(bytes) = self.bytes {
-            map.insert("bytes".into(), Value::from(bytes));
+        if self.check.is_some() {
+            derived = self.derived;
         }
-        let (key, text) = match &self.check {
-            Some(FileCheck::Sha256(value)) => ("sha256", value),
-            Some(FileCheck::Sha512(value)) => ("sha512", value),
-            Some(FileCheck::Md5(value)) => ("md5", value),
-            Some(FileCheck::GitBlob(value)) => ("git_blob", value),
-            Some(FileCheck::Unverified(why)) => ("unverified", why),
-            None => return Value::Object(map),
-        };
-        let mut check = Map::new();
-        check.insert(key.into(), Value::String(text.clone()));
-        map.insert("check".into(), Value::Object(check));
-        if self.derived {
-            map.insert("derived".into(), Value::Bool(true));
+        FileDoc {
+            uri: self.uri.clone(),
+            file: with_name.then(|| self.file.clone()),
+            bytes: self.bytes,
+            check: self.check.is_some().then_some(check),
+            derived,
         }
-        Value::Object(map)
     }
 }
 
@@ -830,55 +866,33 @@ impl ModelsCatalog {
     /// This catalog as the text of a `canoa.models/1` document.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let items: Vec<Value> = self
+        let items = self
             .items
             .iter()
-            .map(|item| {
-                let mut map = Map::new();
-                map.insert("id".into(), Value::String(item.id.clone()));
-                map.insert("label".into(), Value::String(item.label.clone()));
-                if let Some(by) = &item.by {
-                    map.insert("by".into(), Value::String(by.clone()));
-                }
-                if !item.tags.is_empty() {
-                    map.insert("tags".into(), Value::from(item.tags.clone()));
-                }
-                if let Some(license) = &item.license {
-                    map.insert("license".into(), Value::String(license.clone()));
-                }
-                if !item.facts.is_empty() {
-                    let facts = item
-                        .facts
-                        .iter()
-                        .map(|(label, value)| {
-                            let mut fact = Map::new();
-                            fact.insert("label".into(), Value::String(label.clone()));
-                            fact.insert("value".into(), Value::String(value.clone()));
-                            Value::Object(fact)
-                        })
-                        .collect();
-                    map.insert("facts".into(), Value::Array(facts));
-                }
-                map.insert(
-                    "files".into(),
-                    Value::Array(item.files.iter().map(|file| file.to_value(true)).collect()),
-                );
-                if !item.engines.is_empty() {
-                    map.insert(
-                        "engines".into(),
-                        Value::Array(item.engines.iter().map(ItemEngine::to_value).collect()),
-                    );
-                }
-                Value::Object(map)
+            .map(|item| ItemDoc {
+                id: item.id.clone(),
+                label: Some(item.label.clone()),
+                by: item.by.clone(),
+                tags: item.tags.clone(),
+                license: item.license.clone(),
+                facts: item
+                    .facts
+                    .iter()
+                    .map(|(label, value)| FactDoc {
+                        label: label.clone(),
+                        value: value.clone(),
+                    })
+                    .collect(),
+                files: item.files.iter().map(|file| file.doc(true)).collect(),
+                engines: item.engines.clone(),
             })
             .collect();
-        let mut document = Map::new();
-        document.insert("format".into(), Value::String(MODELS_FORMAT.into()));
-        if let Some(revision) = &self.revision {
-            document.insert("revision".into(), Value::String(revision.clone()));
-        }
-        document.insert("items".into(), Value::Array(items));
-        serde_json::to_string_pretty(&Value::Object(document)).unwrap_or_default()
+        crate::typed::to_json_pretty(&ModelsDoc {
+            format: MODELS_FORMAT.to_owned(),
+            revision: self.revision.clone(),
+            items,
+        })
+        .unwrap_or_default()
     }
 }
 
@@ -936,63 +950,47 @@ impl ReleasesCatalog {
     /// This catalog as the text of a `canoa.releases/1` document.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let releases: Vec<Value> = self
+        let releases = self
             .releases
             .iter()
-            .map(|release| {
-                let mut map = Map::new();
-                map.insert("version".into(), Value::String(release.version.clone()));
-                if !release.channels.is_empty() {
-                    map.insert("channels".into(), Value::from(release.channels.clone()));
-                }
-                if !release.notices.is_empty() {
-                    map.insert("notices".into(), Value::from(release.notices.clone()));
-                }
-                let mut platforms = Map::new();
-                for (name, platform) in &release.platforms {
-                    let mut each = Map::new();
-                    if let Some(launch) = &platform.launch {
-                        each.insert("launch".into(), Value::String(launch.clone()));
-                    }
-                    let parts = platform
-                        .parts
-                        .iter()
-                        .map(|part| {
-                            let Value::Object(mut one) =
-                                part.file.to_value(part.file.file != part.path)
-                            else {
-                                return Value::Null;
-                            };
-                            one.insert("path".into(), Value::String(part.path.clone()));
-                            if part.executable {
-                                one.insert("executable".into(), Value::Bool(true));
-                            }
-                            Value::Object(one)
-                        })
-                        .collect();
-                    each.insert("parts".into(), Value::Array(parts));
-                    platforms.insert(name.clone(), Value::Object(each));
-                }
-                map.insert("platforms".into(), Value::Object(platforms));
-                Value::Object(map)
+            .map(|release| ReleaseDoc {
+                version: release.version.clone(),
+                channels: release.channels.clone(),
+                notices: release.notices.clone(),
+                platforms: release
+                    .platforms
+                    .iter()
+                    .map(|(name, platform)| {
+                        let parts = platform
+                            .parts
+                            .iter()
+                            .map(|part| PartDoc {
+                                file: part.file.doc(part.file.file != part.path),
+                                path: part.path.clone(),
+                                executable: part.executable,
+                            })
+                            .collect();
+                        (
+                            name.clone(),
+                            PlatformDoc {
+                                launch: platform.launch.clone(),
+                                parts,
+                            },
+                        )
+                    })
+                    .collect(),
             })
             .collect();
-        let mut document = Map::new();
-        document.insert("format".into(), Value::String(RELEASES_FORMAT.into()));
-        let channels: Map<String, Value> = self
-            .channels
-            .iter()
-            .map(|(name, version)| (name.clone(), Value::String(version.clone())))
-            .collect();
-        document.insert("channels".into(), Value::Object(channels));
-        document.insert("releases".into(), Value::Array(releases));
-        if let Some((by, over)) = &self.signed {
-            let mut signed = Map::new();
-            signed.insert("by".into(), Value::String(by.clone()));
-            signed.insert("over".into(), Value::String(over.clone()));
-            document.insert("signed".into(), Value::Object(signed));
-        }
-        serde_json::to_string_pretty(&Value::Object(document)).unwrap_or_default()
+        crate::typed::to_json_pretty(&ReleasesDoc {
+            format: RELEASES_FORMAT.to_owned(),
+            channels: self.channels.clone(),
+            releases,
+            signed: self.signed.as_ref().map(|(by, over)| SignedDoc {
+                by: by.clone(),
+                over: over.clone(),
+            }),
+        })
+        .unwrap_or_default()
     }
 }
 
@@ -1221,7 +1219,7 @@ mod tests {
                 r#"[{"id": "a", "make": "w", "variants": [{"id": "v"}, {"id": "v"}]}]"#,
                 "listed twice",
             ),
-            (r#"{"id": "a"}"#, "not a list"),
+            (r#"{"id": "a"}"#, "where a list was needed"),
         ] {
             let why = with(engines).expect_err(engines);
             assert!(why.contains(says), "{engines}: {why}");
@@ -1234,7 +1232,7 @@ mod tests {
             (MODELS_SCHEMA, MODELS_FORMAT),
             (RELEASES_SCHEMA, RELEASES_FORMAT),
         ] {
-            let schema: Value = serde_json::from_str(schema).expect("JSON");
+            let schema: serde_json::Value = serde_json::from_str(schema).expect("JSON");
             assert_eq!(schema["properties"]["format"]["const"], format);
         }
     }

@@ -3,7 +3,6 @@
 use alloc::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// What checks a file, as the control channel words it: the algorithm and the digest, or why nothing does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +65,27 @@ pub(crate) struct Fact {
     pub value: String,
 }
 
+/// One form an engine's file can be written in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct VariantRow {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// One way of running an item: the files it reads and the action that writes the ones no download supplies.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct EngineRow {
+    pub id: String,
+    pub label: String,
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub make: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<VariantRow>,
+}
+
 /// An item (a model) of a models catalog.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ItemRow {
@@ -77,7 +97,7 @@ pub(crate) struct ItemRow {
     pub facts: Vec<Fact>,
     pub files: Vec<FileRow>,
     /// The engines that run it, as the `canoa.models/1` document writes them.
-    pub engines: Vec<Value>,
+    pub engines: Vec<EngineRow>,
     pub verified: Option<String>,
     pub catalog: CatalogInfo,
 }

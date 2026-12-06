@@ -482,9 +482,6 @@ crates/canoa/src/speech.rs value_sig 2
 crates/canoa/src/speech/builtin/endpoint.rs json_parse 1
 crates/canoa/src/speech/builtin/endpoint.rs value_sig 2
 crates/canoa/src/store.rs value_sig 1
-crates/canoa/src/store/catalog.rs json_parse 1
-crates/canoa/src/store/catalog.rs key_read 1
-crates/canoa/src/store/catalog.rs value_sig 11
 crates/canoa/src/store/extension.rs json_parse 1
 crates/canoa/src/store/feed.rs json_parse 2
 crates/canoa/src/store/feed.rs key_read 1

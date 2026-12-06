@@ -43,6 +43,17 @@ pub fn to_json<T: ToValue>(value: &T) -> Result<String, String> {
     serde_json::to_string(&guatiao_serde::Serializable::from(&value)).map_err(|why| why.to_string())
 }
 
+/// [`to_json`] indented, for a document a person may open.
+///
+/// # Errors
+///
+/// As [`to_json`].
+pub fn to_json_pretty<T: ToValue>(value: &T) -> Result<String, String> {
+    let value = value.to_value().map_err(|why| why.to_string())?;
+    serde_json::to_string_pretty(&guatiao_serde::Serializable::from(&value))
+        .map_err(|why| why.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use guatiao::{FromValue, Schema, ToValue};
