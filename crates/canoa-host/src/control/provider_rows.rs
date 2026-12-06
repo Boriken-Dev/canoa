@@ -82,7 +82,7 @@ pub(crate) struct GatewayRow {
 /// The schema and the form of what an entry takes, or `null` when it cannot be described.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Described {
-    pub schema: Value,
+    pub schema: crate::forms::Doc,
     pub form: Value,
 }
 

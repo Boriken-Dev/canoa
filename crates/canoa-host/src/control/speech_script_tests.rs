@@ -384,8 +384,9 @@ fn the_kind_is_offered_with_its_schema_and_form_for_a_settings_screen_to_draw() 
         command.description,
         "Runs a program that reads audio and writes text"
     );
-    assert_eq!(command.schema["required"], json!(["program"]));
-    assert_eq!(command.schema["properties"]["input"]["default"], "wav");
+    let schema = serde_json::to_value(&command.schema).expect("JSON");
+    assert_eq!(schema["required"], json!(["program"]));
+    assert_eq!(schema["properties"]["input"]["default"], "wav");
     assert_eq!(
         command.form["fields"]["program"]["placeholder"],
         "whisper-cli"

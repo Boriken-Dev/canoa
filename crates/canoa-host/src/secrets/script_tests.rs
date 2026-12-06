@@ -275,7 +275,7 @@ fn the_bundled_library_is_offered_as_a_built_in_provider_with_the_settings_it_de
     assert_eq!(bitwarden.origin, "built-in");
     assert_eq!(bitwarden.info.title, "Bitwarden");
     assert!(bitwarden.info.can_list && !bitwarden.info.can_store && !bitwarden.info.needs_person);
-    let schema = bitwarden.schema.as_ref().expect("a schema");
+    let schema = serde_json::to_value(bitwarden.schema.as_ref().expect("a schema")).expect("JSON");
     let session = &schema["properties"]["session"];
     assert!(
         session["writeOnly"] == true && session["x-sensitive"] == true,

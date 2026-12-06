@@ -120,8 +120,8 @@ fn row(
     if name == events::DESKTOP && !hub.has_window() {
         state = "no window is open".to_owned();
     }
-    let schema = offered.map_or(Value::Null, |offered| offered.schema());
-    let secrets = crate::forms::secrets_of(&schema);
+    let schema = offered.map_or_else(crate::forms::Doc::default, |offered| offered.schema());
+    let secrets = schema.secrets();
     let set: Vec<&String> = secrets
         .iter()
         .filter(|member| {
@@ -235,8 +235,8 @@ pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) 
         .ok_or_else(|| (NOT_FOUND, format!("this host has no notifier entry {name}")))?;
     let schema = directory
         .provider(&entry.provider)
-        .map_or(Value::Null, |offered| offered.schema());
-    let secrets = crate::forms::secrets_of(&schema);
+        .map_or_else(crate::forms::Doc::default, |offered| offered.schema());
+    let secrets = schema.secrets();
     let values = match params.get("values") {
         Some(Value::Object(map)) => map.clone(),
         None | Some(Value::Null) => Map::new(),

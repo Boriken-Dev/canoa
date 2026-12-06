@@ -547,7 +547,7 @@ impl Vault {
             let secrets = provider
                 .schema
                 .as_ref()
-                .map(crate::forms::secrets_of)
+                .map(crate::forms::Doc::secrets)
                 .unwrap_or_default();
             let is_secret = |member: &str| secrets.contains(member);
             for setting in entry.config.keys() {

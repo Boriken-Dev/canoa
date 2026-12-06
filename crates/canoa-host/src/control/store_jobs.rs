@@ -178,8 +178,8 @@ pub(crate) struct Jobs {
 const RENEW: Duration = Duration::from_secs(ASK_WAIT.as_secs().saturating_sub(30));
 
 /// Whether a form has a field the person types a secret into.
-fn has_secret(schema: &Value) -> bool {
-    !crate::forms::secrets_of(schema).is_empty()
+fn has_secret(schema: &crate::forms::Doc) -> bool {
+    !schema.secrets().is_empty()
 }
 
 /// Puts the question's key and form in `job`'s row: a new key bound to the form, the old one gone.
@@ -519,8 +519,7 @@ impl Sink for JobSink {
     }
 
     fn ask(&self, form: LoginForm) -> Result<LoginAnswer, String> {
-        let schema = serde_json::to_value(guatiao_serde::Serializable::from(&form.schema))
-            .map_err(|error| error.to_string())?;
+        let schema = crate::forms::Doc::new(form.schema.clone());
         let (reply, answer) = mpsc::channel();
         let row = {
             let mut list = locked(&self.jobs.list);

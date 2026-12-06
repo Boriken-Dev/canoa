@@ -201,7 +201,7 @@ pub(crate) struct Described {
     pub(crate) title: String,
     pub(crate) description: String,
     /// The schema of its settings and the form that draws them.
-    pub(crate) schema: Value,
+    pub(crate) schema: crate::forms::Doc,
     pub(crate) form: Value,
 }
 
@@ -223,9 +223,10 @@ pub(crate) fn described<K: ?Sized + Kind>(registry: &Registry) -> Vec<Described>
                 description: meta("description")
                     .and_then(|text| text.as_str().map(str::to_owned))
                     .unwrap_or_default(),
-                schema: offer.config_schema().and_then(json).unwrap_or_else(|| {
-                    crate::forms::schema_of::<NoSettings>().unwrap_or(Value::Null)
-                }),
+                schema: offer.config_schema().map_or_else(
+                    || crate::forms::schema_of::<NoSettings>().unwrap_or_default(),
+                    |schema| crate::forms::Doc::new(schema.clone()),
+                ),
                 form: meta("form").unwrap_or(Value::Null),
             })
         })

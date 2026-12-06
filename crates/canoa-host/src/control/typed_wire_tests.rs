@@ -160,7 +160,7 @@ fn a_job_row_names_every_member_with_the_ones_not_yet_known_as_null() {
         result: None,
         question: Some(JobQuestion {
             title: "Login".to_owned(),
-            schema: json!({"type": "object"}),
+            schema: crate::forms::Doc::from_json(&json!({"type": "object"})),
             sealing: None,
         }),
         error: None,

@@ -64,7 +64,7 @@ pub(crate) struct Offered {
     pub default: bool,
     pub capabilities: Vec<String>,
     pub dialect: Option<String>,
-    pub schema: Value,
+    pub schema: crate::forms::Doc,
     pub form: Value,
 }
 

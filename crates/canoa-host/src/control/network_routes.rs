@@ -141,7 +141,7 @@ struct OfferRow {
     sharing: String,
     secrets: Vec<String>,
     /// The settings' JSON Schema and its form: the provider's own description of them, which a page draws.
-    schema: Option<Value>,
+    schema: Option<crate::forms::Doc>,
     form: Option<Value>,
 }
 

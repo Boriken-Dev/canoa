@@ -342,17 +342,14 @@ impl Stores {
                 builds,
             });
         }
-        let settings = match &held.info.settings {
-            Some(settings) => Some(TypeSettings {
-                help: settings.help.clone(),
-                schema: crate::forms::json_of(&settings.schema).map_err(|why| (REFUSED, why))?,
-                form: settings
-                    .form
-                    .as_ref()
-                    .and_then(|form| crate::forms::json_of(form).ok()),
-            }),
-            None => None,
-        };
+        let settings = held.info.settings.as_ref().map(|settings| TypeSettings {
+            help: settings.help.clone(),
+            schema: crate::forms::Doc::new(settings.schema.clone()),
+            form: settings
+                .form
+                .as_ref()
+                .and_then(|form| crate::forms::json_of(form).ok()),
+        });
         Ok(reply(&ModelsAnswer {
             type_id: held.type_id.clone(),
             provider: held.provider.clone(),

@@ -29,57 +29,94 @@ pub(crate) fn members_in(object: &Map<String, Value>) -> Result<Members, String>
     Members::try_from(held).map_err(|_| "its values are not an object".to_owned())
 }
 
+/// A provider's schema as guatiao's own value, kept whole until it is answered: a read goes through [`SchemaDoc`], and only the
+/// control wire turns it into JSON (a `null` when none was described).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Doc(Described);
+
+impl Doc {
+    /// What a provider described, as it described it.
+    pub(crate) fn new(schema: Described) -> Self {
+        Self(schema)
+    }
+
+    /// What a provider described, or the null a provider that described nothing is answered with.
+    pub(crate) fn maybe(schema: Option<&Described>) -> Self {
+        schema.map_or_else(Self::default, |schema| Self(schema.clone()))
+    }
+
+    /// A schema written as JSON, for a test or a description that arrives as JSON.
+    pub(crate) fn from_json(schema: &Value) -> Self {
+        Self(guatiao_serde::adapt::to_value_in(schema, Alloc::rust()).unwrap_or_default())
+    }
+
+    /// The schema the settings `S` derive.
+    pub(crate) fn of<S: Schema>() -> Result<Self, String> {
+        S::schema().map(Self).map_err(|error| error.to_string())
+    }
+
+    /// The schema as an editable document; none when it is not a schema.
+    fn doc(&self) -> Option<SchemaDoc> {
+        SchemaDoc::from_value(&self.0).ok()
+    }
+
+    /// The settings it marks as secrets: a read never answers them.
+    pub(crate) fn secrets(&self) -> BTreeSet<String> {
+        self.doc()
+            .map(|doc| {
+                doc.properties()
+                    .filter(|(_, field)| field.write_only() || field.sensitive())
+                    .map(|(key, _)| key.to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The names of the members it declares.
+    pub(crate) fn members(&self) -> BTreeSet<String> {
+        self.doc()
+            .map(|doc| doc.properties().map(|(key, _)| key.to_owned()).collect())
+            .unwrap_or_default()
+    }
+
+    /// The settings it marks with the annotation `note` set to true (`x-from-secret`).
+    pub(crate) fn marked(&self, note: &str) -> BTreeSet<String> {
+        self.doc()
+            .map(|doc| {
+                doc.properties()
+                    .filter(|(_, field)| {
+                        field
+                            .extra(note)
+                            .is_some_and(|mark| bool::from_value(mark) == Ok(true))
+                    })
+                    .map(|(key, _)| key.to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl serde::Serialize for Doc {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        guatiao_serde::Serializable::from(&self.0).serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Doc {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <Value as serde::Deserialize>::deserialize(deserializer).map(|json| Self::from_json(&json))
+    }
+}
+
 /// The schema of the settings `S`.
-pub(crate) fn schema_of<S: Schema>() -> Result<Value, String> {
-    let value = S::schema().map_err(|error| error.to_string())?;
-    json_of(&value)
+pub(crate) fn schema_of<S: Schema>() -> Result<Doc, String> {
+    Doc::of::<S>()
 }
 
 /// The form of the settings `S`.
 pub(crate) fn form_of<S: Screen>() -> Result<Value, String> {
     let value = S::form(Alloc::rust()).map_err(|error| error.to_string())?;
     json_of(&value)
-}
-
-/// `schema`, the JSON a provider's description is answered as, as an editable guatiao schema; none when it is not one.
-fn doc_of(schema: &Value) -> Option<SchemaDoc> {
-    let held = guatiao_serde::adapt::to_value_in(schema, Alloc::rust()).ok()?;
-    SchemaDoc::from_value(&held).ok()
-}
-
-/// The settings a schema marks as secrets: a read never answers them.
-pub(crate) fn secrets_of(schema: &Value) -> BTreeSet<String> {
-    doc_of(schema)
-        .map(|doc| {
-            doc.properties()
-                .filter(|(_, field)| field.write_only() || field.sensitive())
-                .map(|(key, _)| key.to_owned())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The names of the members a schema declares.
-pub(crate) fn members_of(schema: &Value) -> BTreeSet<String> {
-    doc_of(schema)
-        .map(|doc| doc.properties().map(|(key, _)| key.to_owned()).collect())
-        .unwrap_or_default()
-}
-
-/// The settings a schema marks with the annotation `note` set to true (`x-from-secret`).
-pub(crate) fn marked(schema: &Value, note: &str) -> BTreeSet<String> {
-    doc_of(schema)
-        .map(|doc| {
-            doc.properties()
-                .filter(|(_, field)| {
-                    field
-                        .extra(note)
-                        .is_some_and(|mark| bool::from_value(mark) == Ok(true))
-                })
-                .map(|(key, _)| key.to_owned())
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Whether `values` fit `schema`: every key a member, every value of its member's type, every required member there.
@@ -117,14 +154,20 @@ mod tests {
 
     #[test]
     fn a_schema_is_read_for_its_members_its_secrets_and_a_mark_without_indexing_it() {
-        let members = members_of(&schema());
+        let doc = Doc::from_json(&schema());
+        let members = doc.members();
         assert_eq!(members.len(), 5);
         assert!(members.contains("host"));
-        let secrets: Vec<String> = secrets_of(&schema()).into_iter().collect();
+        let secrets: Vec<String> = doc.secrets().into_iter().collect();
         assert_eq!(secrets, ["key", "token"], "either mark is a secret");
-        let marked = marked(&schema(), "x-from-secret");
+        let marked = doc.marked("x-from-secret");
         assert_eq!(marked.into_iter().collect::<Vec<_>>(), ["other"]);
-        assert!(members_of(&json!("no schema")).is_empty());
-        assert!(secrets_of(&Value::Null).is_empty());
+        assert!(Doc::from_json(&json!("no schema")).members().is_empty());
+        assert!(Doc::default().secrets().is_empty());
+        assert_eq!(
+            serde_json::to_value(&doc).expect("JSON"),
+            schema(),
+            "the wire is the schema it was read from"
+        );
     }
 }

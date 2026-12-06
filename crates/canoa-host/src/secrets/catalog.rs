@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::builtin;
 use crate::config::Config;
+use crate::forms::Doc;
 
 /// The origin of the providers the host carries.
 pub(crate) const BUILT_IN: &str = "built-in";
@@ -31,7 +32,7 @@ struct Offered {
     key: String,
     id: String,
     info: ProviderInfo,
-    schema: Option<Value>,
+    schema: Option<Doc>,
     form: Option<Value>,
 }
 
@@ -44,7 +45,7 @@ pub(crate) struct Listed {
     pub(crate) id: String,
     pub(crate) info: ProviderInfo,
     /// The schema of the settings an entry of it takes, and the form that says how to show them.
-    pub(crate) schema: Option<Value>,
+    pub(crate) schema: Option<Doc>,
     pub(crate) form: Option<Value>,
 }
 
@@ -148,9 +149,7 @@ impl Catalog {
                     continue;
                 };
                 let id = offer.id().to_owned();
-                let schema = offer.config_schema().and_then(|schema| {
-                    serde_json::to_value(guatiao_serde::Serializable::from(schema)).ok()
-                });
+                let schema = offer.config_schema().map(|schema| Doc::new(schema.clone()));
                 let form = offer
                     .meta()
                     .and_then(|meta| meta.get("form"))
@@ -250,11 +249,7 @@ impl Catalog {
             .iter()
             .find(|offered| offered.id == id)
             .and_then(|offered| offered.schema.as_ref())
-            .map(|schema| {
-                crate::forms::marked(schema, "x-from-secret")
-                    .into_iter()
-                    .collect()
-            })
+            .map(|schema| schema.marked("x-from-secret").into_iter().collect())
             .unwrap_or_default()
     }
 
@@ -301,7 +296,7 @@ mod tests {
             system
                 .schema
                 .as_ref()
-                .is_some_and(|schema| schema["properties"]["service"].is_object())
+                .is_some_and(|schema| schema.members().contains("service"))
         );
         assert!(system.form.is_some());
         assert!(catalog.info("ghost").is_none());

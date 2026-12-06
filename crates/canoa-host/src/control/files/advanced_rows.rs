@@ -92,7 +92,7 @@ pub(crate) struct TableRow {
     /// `flat`, `entries`, `list` or `pairs`.
     pub shape: &'static str,
     /// The guatiao schema of one entry, the form the editor draws.
-    pub schema: Value,
+    pub schema: crate::forms::Doc,
     /// What the person's own file holds; `null` when it holds none.
     pub own: Value,
     pub inherited: indexmap::IndexMap<String, Inherited>,

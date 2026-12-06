@@ -398,7 +398,7 @@ impl Store {
                 default: info.default,
                 capabilities: info.capabilities.clone(),
                 dialect: info.dialect.clone(),
-                schema: as_json(info.schema.as_ref()),
+                schema: crate::forms::Doc::maybe(info.schema.as_ref()),
                 form: as_json(info.form.as_ref()),
             })
             .collect();

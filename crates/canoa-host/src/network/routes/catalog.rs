@@ -13,6 +13,7 @@ use coqui_acp_api::guatiao::library::Registry;
 use serde_json::Value;
 
 use crate::config::Config;
+use crate::forms::Doc;
 
 /// The origin of the providers the host itself carries.
 pub(crate) const BUILT_IN: &str = "built-in";
@@ -24,7 +25,7 @@ struct Offered {
     key: String,
     id: String,
     info: RouteInfo,
-    schema: Option<Value>,
+    schema: Option<Doc>,
     form: Option<Value>,
 }
 
@@ -34,7 +35,7 @@ pub(crate) struct Listed {
     pub(crate) origin: String,
     pub(crate) id: String,
     pub(crate) info: RouteInfo,
-    pub(crate) schema: Option<Value>,
+    pub(crate) schema: Option<Doc>,
     pub(crate) form: Option<Value>,
 }
 
@@ -113,9 +114,7 @@ impl RouteCatalog {
                     continue;
                 };
                 let id = offer.id().to_owned();
-                let schema = offer.config_schema().and_then(|schema| {
-                    serde_json::to_value(guatiao_serde::Serializable::from(schema)).ok()
-                });
+                let schema = offer.config_schema().map(|schema| Doc::new(schema.clone()));
                 let form = offer
                     .meta()
                     .and_then(|meta| meta.get("form"))

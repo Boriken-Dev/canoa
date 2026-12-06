@@ -47,13 +47,8 @@ fn section<'a>(catalog: &'a SectionCatalog, params: &Value) -> Result<Section<'a
         .ok_or_else(|| (NOT_FOUND, format!("this host has no settings section {id}")))
 }
 
-fn schema_json(section: &Section<'_>) -> Value {
-    section
-        .info()
-        .schema
-        .as_ref()
-        .and_then(|schema| crate::forms::json_of(schema).ok())
-        .unwrap_or(Value::Null)
+fn schema_of(section: &Section<'_>) -> crate::forms::Doc {
+    crate::forms::Doc::maybe(section.info().schema.as_ref())
 }
 
 /// Where the secret values of a section kept in canoa.cfg rest: named secrets of the provider `[secrets] accounts` chooses (the
@@ -187,7 +182,7 @@ pub(crate) fn get(
     let section = section(catalog, params)?;
     let id = section.info().id.clone();
     let stored = section.info().stored;
-    let secrets = crate::forms::secrets_of(&schema_json(&section));
+    let secrets = schema_of(&section).secrets();
     let mut problem = None;
     let mut set = Vec::new();
     if stored == Stored::Config
@@ -263,9 +258,9 @@ pub(crate) fn set(
         Some(_) => return Err(bad("values is an object")),
     };
     let clear = text_list(params, "clear")?;
-    let schema = schema_json(&section);
-    let members = crate::forms::members_of(&schema);
-    let secrets = crate::forms::secrets_of(&schema);
+    let schema = schema_of(&section);
+    let members = schema.members();
+    let secrets = schema.secrets();
     if let Some(unknown) = values.keys().find(|key| !members.contains(*key)) {
         return Err(bad(&format!("{unknown} is not a setting of {id}")));
     }

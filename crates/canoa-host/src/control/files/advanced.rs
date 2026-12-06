@@ -688,7 +688,7 @@ fn table_title(table: &Table) -> String {
 }
 
 /// The guatiao schema of one entry of `table`: one member per key, in the order [`TABLES`] gives them.
-fn schema_of(table: &Table) -> Value {
+fn schema_of(table: &Table) -> crate::forms::Doc {
     use coqui_acp_api::guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder};
     let mut schema = SchemaBuilder::new().title(&table_title(table));
     for (key, kind) in table.fields {
@@ -708,8 +708,8 @@ fn schema_of(table: &Table) -> Value {
     schema
         .finish()
         .ok()
-        .and_then(|value| json_of(&value))
-        .unwrap_or(Value::Null)
+        .map(crate::forms::Doc::new)
+        .unwrap_or_default()
 }
 
 /// Whether `value` is something a setting of `kind` holds.

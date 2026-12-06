@@ -233,7 +233,7 @@ pub(crate) struct JobError {
 pub(crate) struct JobQuestion {
     pub title: String,
     /// The form, a JSON Schema: guatiao's own description of it, which the application draws.
-    pub schema: Value,
+    pub schema: crate::forms::Doc,
     /// The request params that seal the answer to the question's own key; absent when the form has no secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealing: Option<Value>,
@@ -320,7 +320,7 @@ impl<'de> Deserialize<'de> for RowBody {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct TypeSettings {
     pub help: Option<String>,
-    pub schema: Value,
+    pub schema: crate::forms::Doc,
     pub form: Option<Value>,
 }
 

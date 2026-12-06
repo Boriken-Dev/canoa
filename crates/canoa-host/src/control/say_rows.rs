@@ -78,7 +78,7 @@ pub(super) struct SayType {
     pub id: String,
     pub title: String,
     pub description: String,
-    pub schema: Value,
+    pub schema: crate::forms::Doc,
     pub form: Value,
 }
 

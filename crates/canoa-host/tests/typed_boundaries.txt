@@ -90,7 +90,7 @@ crates/canoa-host/src/control/files.rs json_macro 6
 crates/canoa-host/src/control/files.rs key_read 1
 crates/canoa-host/src/control/files.rs value_sig 3
 crates/canoa-host/src/control/files/advanced.rs json_macro 3
-crates/canoa-host/src/control/files/advanced.rs value_sig 7
+crates/canoa-host/src/control/files/advanced.rs value_sig 6
 crates/canoa-host/src/control/files/config.rs json_macro 5
 crates/canoa-host/src/control/files/config.rs key_read 1
 crates/canoa-host/src/control/files/config.rs value_sig 25
@@ -160,7 +160,7 @@ crates/canoa-host/src/control/routes.rs value_sig 151
 crates/canoa-host/src/control/say.rs key_read 7
 crates/canoa-host/src/control/say.rs value_sig 12
 crates/canoa-host/src/control/settings_sections.rs json_macro 4
-crates/canoa-host/src/control/settings_sections.rs value_sig 7
+crates/canoa-host/src/control/settings_sections.rs value_sig 6
 crates/canoa-host/src/control/setup.rs json_macro 3
 crates/canoa-host/src/control/setup.rs value_sig 2
 crates/canoa-host/src/control/skill_search.rs json_macro 2
@@ -174,7 +174,7 @@ crates/canoa-host/src/control/speech_rows.rs value_sig 2
 crates/canoa-host/src/control/state.rs json_macro 7
 crates/canoa-host/src/control/state.rs key_read 2
 crates/canoa-host/src/control/state.rs value_sig 6
-crates/canoa-host/src/control/store_jobs.rs value_sig 2
+crates/canoa-host/src/control/store_jobs.rs value_sig 1
 crates/canoa-host/src/control/stores.rs value_sig 19
 crates/canoa-host/src/control/stores/models.rs value_sig 9
 crates/canoa-host/src/control/tunnel.rs json_macro 3
@@ -236,7 +236,7 @@ crates/canoa-host/src/native.rs json_parse 6
 crates/canoa-host/src/native.rs key_read 5
 crates/canoa-host/src/notify/desktop.rs json_macro 2
 crates/canoa-host/src/notify/directory.rs json_macro 2
-crates/canoa-host/src/notify/directory.rs value_sig 3
+crates/canoa-host/src/notify/directory.rs value_sig 2
 crates/canoa-host/src/notify/hub.rs value_sig 1
 crates/canoa-host/src/notify/observer.rs json_parse 2
 crates/canoa-host/src/notify/observer.rs key_read 2

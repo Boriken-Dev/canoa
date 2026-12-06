@@ -38,7 +38,7 @@ use super::say_rows::{
     AudioParams, Chunk, ConfigureParams, Removed, Saved, SayEntry, SayParams, SayType, Spoken,
     StopParams, Stopped, VoicesAnswer, VoicesParams,
 };
-use super::speech::{form_of, members_of, schema_of, secrets_of, valid_name};
+use super::speech::{Doc, form_of, schema_of, valid_name};
 use super::speech_offers::Lend;
 use super::speech_rows::ProviderTable;
 use super::typed_wire::{Settings, Typed};
@@ -97,7 +97,7 @@ struct Kind {
     title: &'static str,
     description: &'static str,
     build: fn(&Value) -> Result<Provider, String>,
-    schema: fn() -> Result<Value, String>,
+    schema: fn() -> Result<Doc, String>,
     form: fn() -> Result<Value, String>,
 }
 
@@ -172,7 +172,7 @@ struct Resolved {
     id: String,
     title: String,
     description: String,
-    schema: Value,
+    schema: Doc,
     form: Value,
     how: How,
 }
@@ -505,7 +505,7 @@ impl Say {
                 );
             }
             if !map.contains_key("models")
-                && members_of(&resolved.schema).contains("models")
+                && resolved.schema.members().contains("models")
                 && let Some(Ok(models)) = self.account_models(lend, table)
                 && !models.is_empty()
             {
@@ -630,7 +630,7 @@ impl Say {
         );
         let found = resolve_table(files, table);
         let secrets = match &found {
-            Ok((resolved, _)) => secrets_of(&resolved.schema),
+            Ok((resolved, _)) => resolved.schema.secrets(),
             Err(_) => BTreeSet::new(),
         };
         if let Ok((resolved, _)) = &found
@@ -682,7 +682,7 @@ impl Say {
             info.0.title = title.to_owned();
         }
         if let Ok((resolved, _)) = &found
-            && members_of(&resolved.schema).contains("models")
+            && resolved.schema.members().contains("models")
             && let Some(Err(why)) = self.account_models(lend, table)
         {
             entry.models_problem = Some(why);
@@ -956,8 +956,8 @@ impl Say {
             speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
         let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
         let settings = Settings::given(params.settings.as_ref())?.0;
-        let members = members_of(&kind.schema);
-        let secrets = secrets_of(&kind.schema);
+        let members = kind.schema.members();
+        let secrets = kind.schema.secrets();
         if let Some(unknown) = settings.keys().find(|key| !members.contains(*key)) {
             return Err(bad(&format!("{unknown} is not a setting of {id}")));
         }

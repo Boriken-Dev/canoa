@@ -117,7 +117,7 @@ struct KindRow {
     id: String,
     title: String,
     description: String,
-    schema: Value,
+    schema: Doc,
     form: Value,
 }
 
@@ -195,7 +195,7 @@ struct Kind {
     description: &'static str,
     /// Builds one from its settings, as canoa.cfg holds them.
     build: fn(&Value) -> Result<Arc<dyn SpeechProvider>, String>,
-    schema: fn() -> Result<Value, String>,
+    schema: fn() -> Result<Doc, String>,
     form: fn() -> Result<Value, String>,
 }
 
@@ -210,7 +210,7 @@ where
     Ok(Arc::new(P::from(settings)))
 }
 
-pub(super) use crate::forms::{form_of, members_of, schema_of, secrets_of};
+pub(super) use crate::forms::{Doc, form_of, schema_of};
 
 const KINDS: [Kind; 1] = [Kind {
     id: "speech_endpoint",
@@ -232,7 +232,7 @@ struct Resolved {
     id: String,
     title: String,
     description: String,
-    schema: Value,
+    schema: Doc,
     form: Value,
     how: How,
 }
@@ -665,7 +665,7 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
         };
         let found = resolve_table(files, &table);
         let secrets = match &found {
-            Ok((resolved, _)) => secrets_of(&resolved.schema),
+            Ok((resolved, _)) => resolved.schema.secrets(),
             Err(_) => BTreeSet::new(),
         };
         let mut settings = Map::new();
@@ -769,8 +769,8 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
         speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
     let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
     let settings = Settings::given(asked.settings.as_ref())?.0;
-    let members = members_of(&kind.schema);
-    let secrets = secrets_of(&kind.schema);
+    let members = kind.schema.members();
+    let secrets = kind.schema.secrets();
     if let Some(unknown) = settings.keys().find(|key| !members.contains(*key)) {
         return Err(bad(&format!("{unknown} is not a setting of {id}")));
     }

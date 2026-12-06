@@ -105,13 +105,9 @@ impl Offered {
             .map_err(|error| NotifierError::from(error).to_string())
     }
 
-    /// The schema of its settings as JSON, or null.
-    pub(crate) fn schema(&self) -> Value {
-        self.info
-            .schema
-            .as_ref()
-            .and_then(|schema| crate::forms::json_of(schema).ok())
-            .unwrap_or(Value::Null)
+    /// The schema of its settings; null when it describes none.
+    pub(crate) fn schema(&self) -> crate::forms::Doc {
+        crate::forms::Doc::maybe(self.info.schema.as_ref())
     }
 
     /// The form of its settings as JSON, or null.
@@ -295,7 +291,7 @@ impl Directory {
         })?;
         if offered.origin != BUILT_IN {
             let schema = offered.schema();
-            for member in crate::forms::secrets_of(&schema) {
+            for member in schema.secrets() {
                 if let Some(secret) = self
                     .keeping
                     .as_ref()
