@@ -49,6 +49,7 @@ final class HostServices {
     AudioCapture? speechCapture,
     AgentMoves? agentMovesOverride,
     this._accountsController,
+    String Function()? language,
     VoidCallback? onGrantsChanged,
     VoidCallback? onFoldersChanged,
     VoidCallback? onProgramsChanged,
@@ -100,6 +101,7 @@ final class HostServices {
         ? HostSections.withoutHost()
         : HostSections(
             (method, params) async => (await c.ready(wait: false)).call(method, params),
+            language: language,
             // A call that waits on a server (a sign-in test) has a link of its own, so nothing else the app asks of the host waits behind it.
             slow: (method, params) async {
               final client = await c.open(wait: false);

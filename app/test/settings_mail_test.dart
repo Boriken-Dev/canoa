@@ -53,6 +53,38 @@ void main() {
     }
   });
 
+  testWidgets('a person who reads Spanish sees the Spanish the host says for the section and its form, and the host is asked for it', (tester) async {
+    final host = FakeMailService(accounts: [mailAccount('work', user: r'EXAMPLE\ana')]);
+    // The app asks the host for the sections in the language it shows, and the host words them.
+    final sections = host.sections(language: () => 'es');
+    await sections.load();
+    expect(host.asked['settings/sections'], 'es');
+    await openSettings(tester, section: 'mail', hostSections: sections, language: 'es');
+    await tester.pumpAndSettle();
+    expect(host.asked['mail/accounts'], 'es', reason: 'each method of the collection is asked in the language too');
+    expect(find.text('Correo'), findsWidgets);
+    expect(find.text('Agregar buzón'), findsOneWidget);
+    expect(find.textContaining('contraseña guardada'), findsOneWidget);
+    expect(find.text('Mail'), findsNothing);
+    expect(find.text('Add mailbox'), findsNothing);
+    await tester.tap(find.byKey(const Key('section-mail-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('Servidor'), findsWidgets);
+    expect(find.text('Contraseña'), findsWidgets);
+    expect(find.text('Server'), findsNothing);
+  });
+
+  testWidgets('with no language the host is asked for none and the section reads in English', (tester) async {
+    final host = FakeMailService(accounts: [mailAccount('work')]);
+    final sections = host.sections();
+    await sections.load();
+    expect(host.asked['settings/sections'], isNull);
+    await openSettings(tester, section: 'mail', hostSections: sections);
+    await tester.pumpAndSettle();
+    expect(find.text('Add mailbox'), findsOneWidget);
+    expect(host.asked['mail/accounts'], isNull);
+  });
+
   testWidgets('with no mailbox the section says so and offers to add one', (tester) async {
     await _show(tester, FakeMailService());
     expect(find.text('No mailbox'), findsOneWidget);

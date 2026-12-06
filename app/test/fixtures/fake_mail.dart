@@ -90,8 +90,9 @@ const defaultMailBackends = <Map<String, Object?>>[
 ];
 
 /// The Mail page as the host lists it once the mail extension is loaded: a library the host carries offers it, so its origin is
-/// `bundled`, and its rows are managed through the `mail/*` control methods the extension answers.
-Map<String, Object?> mailSectionJson() => {
+/// `bundled`, and its rows are managed through the `mail/*` control methods the extension answers. With [spanish] it is worded as the
+/// host words it for a person who reads Spanish.
+Map<String, Object?> mailSectionJson({bool spanish = false}) => spanish ? _spanishMailSection() : {
   'id': 'mail',
   'title': 'Mail',
   'help':
@@ -122,6 +123,20 @@ Map<String, Object?> mailSectionJson() => {
   },
 };
 
+Map<String, Object?> _spanishMailSection() => {
+  ...mailSectionJson(),
+  'title': 'Correo',
+  'help': 'Un agente puede buscar, leer y redactar borradores en estos buzones, y te pregunta antes de mover o cambiar un mensaje.',
+  'collection': {
+    ...(mailSectionJson()['collection']! as Map<String, Object?>),
+    'add_label': 'Agregar buzón',
+    'empty': 'Ningún buzón',
+    'empty_help': 'Los agentes no tienen correo que usar hasta que agregues un buzón.',
+    'kind_label': 'Conexión',
+    'test_label': 'Probar el inicio de sesión',
+  },
+};
+
 /// What the host's `mail/*` control methods answer, kept in memory: the accounts, what each test finds, and what was asked.
 final class FakeMailService {
   FakeMailService({
@@ -149,14 +164,46 @@ final class FakeMailService {
   final List<String> removed = [];
   final List<Map<String, Object?>> added = [];
 
+  /// The language each call asked to be answered in, by method.
+  final Map<String, String?> asked = {};
+
   Future<Object?> call(String method, Map<String, Object?> params) async {
     if (unreachable) throw StateError('no link');
     if (denied) throw const ControlFailed(-32001, 'not allowed');
+    asked[method] = params['language'] as String?;
+    final spanish = params['language'] == 'es';
     switch (method) {
+      case 'settings/sections':
+        return {'sections': [...builtInSectionsJson(), mailSectionJson(spanish: spanish)]};
       case 'settings/section_get':
         return {'values': <String, Object?>{}};
       case 'mail/accounts':
-        return {'accounts': [...accounts], 'backends': [...backends], 'tools': true};
+        return {
+          'accounts': [
+            for (final each in accounts)
+              if (spanish) {...each, 'state': each['state'] == 'password stored' ? 'contraseña guardada' : each['state']} else each,
+          ],
+          'backends': [
+            for (final each in backends)
+              if (spanish && each['id'] == 'ews')
+                {
+                  ...each,
+                  'description': 'Conecta con Exchange Web Services (EWS) con inicio de sesión básico o con la sesión de Windows.',
+                  'schema': {
+                    'type': 'object',
+                    'properties': {
+                      'server': {'type': 'string', 'title': 'Servidor'},
+                      'email': {'type': 'string', 'title': 'Correo electrónico'},
+                      'user': {'type': 'string', 'title': 'Nombre de usuario'},
+                      'password': {'type': 'string', 'title': 'Contraseña', 'writeOnly': true, 'x-sensitive': true},
+                    },
+                  },
+                }
+              else
+                each,
+          ],
+          'tools': true,
+        };
       case 'mail/add':
         if (refuseAdd case final why?) throw ControlFailed(-32602, why);
         added.add(params);
@@ -187,8 +234,8 @@ final class FakeMailService {
   }
 
   /// The host's own sections and the mail extension's page, with this service answering the page's methods.
-  HostSections sections() {
+  HostSections sections({String Function()? language}) {
     final listing = {'sections': [...builtInSectionsJson(), mailSectionJson()]};
-    return HostSections(call, slow: call)..adopt(listing);
+    return HostSections(call, slow: call, language: language)..adopt(listing);
   }
 }

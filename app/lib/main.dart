@@ -1247,7 +1247,7 @@ class _CanoaAppState extends State<CanoaApp> {
       notifier: notifier,
       onSetupChanged: _services.setupHeld?.heard,
       onAttached: _services.setupHeld?.pushing,
-      language: () => AppText.resolveLanguage(config.language.isEmpty ? null : config.language, null),
+      language: _language,
       localSession: (remote) {
         final held = store.sessions.where((session) => session.remoteSessionId == remote).firstOrNull;
         return held == null ? null : (id: held.id, title: held.title);
@@ -1444,6 +1444,7 @@ class _CanoaAppState extends State<CanoaApp> {
     speechCapture: widget.speechCapture,
     agentMovesOverride: widget.agentMoves,
     accountsController: () => _accountsHeld,
+    language: _language,
     onGrantsChanged: _grantsChanged,
     onFoldersChanged: _foldersChanged,
     onProgramsChanged: _programsChanged,
@@ -1468,6 +1469,11 @@ class _CanoaAppState extends State<CanoaApp> {
   PortableAgents? get _portable => _services.portable;
   ProgramStores? get _programsHeld => _services.programsHeld;
   StoreExtensions? get _extensionsHeld => _services.extensionsHeld;
+  /// The language the person reads, as the host is asked to answer in it.
+  String _language() => AppText.resolveLanguage(config.language.isEmpty ? null : config.language, null);
+
+  String? _sectionsLanguage;
+
   HostSections get _hostSections => _services.hostSections;
 
   /// Reads what the host's speech providers are, once, before a dictation looks for its service: a page that has just opened has
@@ -3788,6 +3794,12 @@ class _CanoaAppState extends State<CanoaApp> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _windowStyle.value++);
     }
     _windowStyleShown = style;
+    final language = _language();
+    if (_sectionsLanguage != null && _sectionsLanguage != language) {
+      // The host words what its providers describe in the person's language, so it is asked again.
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_hostSections.load()));
+    }
+    _sectionsLanguage = language;
     return ListenableBuilder(
       listenable: Listenable.merge([vendorLooks, providerCatalog]),
       builder: (_, _) => config.followProvider

@@ -2,6 +2,7 @@ import 'package:canoa/served/portal_session.dart';
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/attention/notifications_host.dart';
 import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/l10n/app_text.dart' show AppTextHost;
 import 'package:canoa/permissions/permission_rules.dart';
 import 'package:canoa/profile/profile_home.dart';
 import 'package:canoa/settings/advanced_config.dart';
@@ -67,6 +68,7 @@ Future<SettingsHarness> openSettings(
   AdvancedConfig? advancedConfig,
   NotificationsController? notifications,
   NetworkRoutes? networkRoutes,
+  String? language,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -74,7 +76,7 @@ Future<SettingsHarness> openSettings(
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: theme ?? themeFor(LookId.canoa, sampleBrightness),
-    home: SettingsPage(
+    home: _inLanguage(language, SettingsPage(
       config: config,
       apply: (changed) async {
         harness.applied.add(changed);
@@ -107,11 +109,14 @@ Future<SettingsHarness> openSettings(
       advancedConfig: advancedConfig,
       notifications: notifications,
       networkRoutes: networkRoutes,
-    ),
+    )),
   ));
   await tester.pumpAndSettle();
   return harness;
 }
+
+/// [child] drawn in the app's words for [language] (a code), or as it is when none is given.
+Widget _inLanguage(String? language, Widget child) => language == null ? child : AppTextHost(language: language, child: child);
 
 /// Picks a section from the list at the left (or the list page at phone width).
 Future<void> goTo(WidgetTester tester, String id) async {

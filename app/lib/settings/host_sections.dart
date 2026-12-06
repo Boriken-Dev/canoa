@@ -140,7 +140,7 @@ final class HostSections extends ChangeNotifier {
   /// grants.
   ///
   /// [slow] is how a call that may take minutes is made (a sign-in test), on a link of its own; it is the ordinary call when not given.
-  HostSections(this._call, {SectionCall? slow}) : _slow = slow ?? _call, _sections = builtIn();
+  HostSections(this._call, {SectionCall? slow, this.language}) : _slow = slow ?? _call, _sections = builtIn();
 
   /// The application's own pages, as the host lists them.
   static List<HostSection> builtIn() {
@@ -152,6 +152,10 @@ final class HostSections extends ChangeNotifier {
   HostSections.withoutHost() : this((method, params) async => throw const ControlFailed(-32601, 'this app has no host'));
 
   final SectionCall _call, _slow;
+
+  /// The language the person reads, as its code (`en`, `es`): asked of the host with the sections and with each method of a
+  /// collection, which answers in it where its provider has words in it. Null asks for English.
+  final String Function()? language;
   List<HostSection> _sections;
   bool _disposed = false;
 
@@ -191,7 +195,7 @@ final class HostSections extends ChangeNotifier {
   /// Asks the host for the sections again; a host that cannot answer or refuses leaves the list as it was.
   Future<void> load() async {
     try {
-      adopt(await _call('settings/sections', const {}));
+      adopt(await _call('settings/sections', {'language': ?language?.call()}));
     } on Object {
       return;
     }
@@ -199,7 +203,8 @@ final class HostSections extends ChangeNotifier {
 
   /// Calls the control method [method] of a session service, the way a section's collection names them; [slow] for one that may
   /// take minutes.
-  Future<Object?> service(String method, Map<String, Object?> params, {bool slow = false}) => (slow ? _slow : _call)(method, params);
+  Future<Object?> service(String method, Map<String, Object?> params, {bool slow = false}) =>
+      (slow ? _slow : _call)(method, {'language': ?language?.call(), ...params});
 
   /// What the section [id] holds.
   Future<SectionValues> values(String id) async {
