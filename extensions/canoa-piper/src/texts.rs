@@ -32,4 +32,19 @@ pub const SPANISH: &[(&str, &str)] = &[
         "The voice used when a request names none; absent is the first voice, in the request's language when it has one.",
         "La voz que se usa cuando una petición no nombra ninguna; si falta, la primera voz, en el idioma de la petición cuando lo tiene.",
     ),
+    ("Piper voices", "Voces de Piper"),
+    ("Piper's voices", "Voces de Piper"),
+    (
+        "Install Piper from the Store to read replies aloud.",
+        "Instala Piper desde la Tienda para leer las respuestas en voz alta.",
+    ),
+    (
+        "A local neural voice that reads replies aloud on this computer; the text is sent nowhere. Its voices are installed from the Models page.",
+        "Una voz neuronal local que lee las respuestas en voz alta en este equipo; el texto no se envía a ninguna parte. Sus voces se instalan desde la página de Modelos.",
+    ),
+    ("Language", "Idioma"),
+    ("Quality", "Calidad"),
+    ("Size", "Tamaño"),
+    ("Speakers", "Hablantes"),
+    ("SHA-256", "SHA-256"),
 ];

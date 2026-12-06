@@ -543,3 +543,16 @@ fn the_real_descriptions_at_the_pinned_commit_match_the_recorded_sha256_digests(
         assert!(file.derived);
     }
 }
+
+#[test]
+fn every_fact_label_of_a_voice_has_a_spanish_word() {
+    let mut missing = Vec::new();
+    for item in &default_voices().items {
+        for (label, _) in &item.facts {
+            if !crate::SPANISH.iter().any(|(english, _)| english == label) {
+                missing.push(label.clone());
+            }
+        }
+    }
+    assert!(missing.is_empty(), "no Spanish word for {missing:?}");
+}

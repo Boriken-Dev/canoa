@@ -78,4 +78,107 @@ pub const SPANISH: &[(&str, &str)] = &[
     ),
     ("Window", "Ventana"),
     ("the model's own", "el propio del modelo"),
+    ("Foundry models", "Modelos de Foundry"),
+    (
+        "Foundry Local's program (`foundry`) is not installed, and it is what lists these models and downloads them: the Store only shows its answers. Install it from the Store's Programs list and the models are listed here.",
+        "El programa de Foundry Local (`foundry`) no está instalado, y es el que lista estos modelos y los descarga: la Tienda solo muestra sus respuestas. Instálalo desde la lista de Programas de la Tienda y aquí se listarán los modelos.",
+    ),
+    (
+        "Runs language models on this computer, for the agents that use a Foundry Local account.",
+        "Ejecuta modelos de lenguaje en este equipo, para los agentes que usan una cuenta de Foundry Local.",
+    ),
+    (
+        "Speech to text by a Whisper model that Foundry Local runs on this computer. Load the model on the Foundry models page first: Canoa never loads one for you.",
+        "Voz a texto con un modelo Whisper que Foundry Local ejecuta en este equipo. Primero carga el modelo en la página de Modelos de Foundry: Canoa nunca carga uno por ti.",
+    ),
+    (
+        "The audio is written to a temporary file on this computer, handed to Foundry Local's service on a loopback address and removed afterwards: nothing is sent to another service.",
+        "El audio se escribe en un archivo temporal en este equipo, se entrega al servicio de Foundry Local en una dirección de loopback y se borra después: no se envía nada a otro servicio.",
+    ),
+    ("Loaded", "Cargado"),
+    ("Downloaded", "Descargado"),
+    ("Not downloaded", "No descargado"),
+    ("Loaded · {details}", "Cargado · {details}"),
+    ("Downloaded · {details}", "Descargado · {details}"),
+    ("Not downloaded · {details}", "No descargado · {details}"),
+    ("Task", "Tarea"),
+    ("Hardware", "Hardware"),
+    ("Runtime", "Motor de ejecución"),
+    ("Name", "Nombre"),
+    ("Size", "Tamaño"),
+    ("Builds", "Compilaciones"),
+    ("Install {model}", "Instalar {model}"),
+    ("Install", "Instalar"),
+    ("Remove {model}", "Quitar {model}"),
+    ("Remove", "Quitar"),
+    ("Load {model}", "Cargar {model}"),
+    ("Load", "Cargar"),
+    ("Unload {model}", "Descargar de memoria {model}"),
+    ("Unload", "Descargar de memoria"),
+    (
+        "Foundry Local takes {model} out of its cache (`foundry cache rm`).",
+        "Foundry Local saca {model} de su caché (`foundry cache rm`).",
+    ),
+    (
+        "Foundry Local downloads {model} ({size}) into its cache, choosing the build that suits this computer.",
+        "Foundry Local descarga {model} ({size}) en su caché, eligiendo la compilación que conviene a este equipo.",
+    ),
+    (
+        "Foundry Local downloads {model} into its cache, choosing the build that suits this computer.",
+        "Foundry Local descarga {model} en su caché, eligiendo la compilación que conviene a este equipo.",
+    ),
+    (
+        "Foundry Local downloads {model} ({size}) into its cache.",
+        "Foundry Local descarga {model} ({size}) en su caché.",
+    ),
+    (
+        "Foundry Local downloads {model} into its cache.",
+        "Foundry Local descarga {model} en su caché.",
+    ),
+    (
+        "The download is Foundry Local's own and Canoa checks nothing of it, so it is shown as not verified.",
+        "La descarga es propia de Foundry Local y Canoa no comprueba nada de ella, por eso se muestra como no verificada.",
+    ),
+    ("It can take long.", "Puede tardar mucho."),
+    (
+        "Foundry Local loads {model}.",
+        "Foundry Local carga {model}.",
+    ),
+    (
+        "A loaded model stays in memory until Foundry Local's service is stopped (`foundry server stop`), and takes about as much as its download.",
+        "Un modelo cargado sigue en memoria hasta que se detiene el servicio de Foundry Local (`foundry server stop`) y ocupa más o menos lo mismo que su descarga.",
+    ),
+    (
+        "Foundry Local takes the model out of memory. The service may keep what it reserved until it is stopped.",
+        "Foundry Local saca el modelo de la memoria. El servicio puede conservar lo que reservó hasta que se detenga.",
+    ),
+    (
+        "Most the model takes (context length)",
+        "Lo máximo que admite el modelo (longitud de contexto)",
+    ),
+    (
+        "Prompt and answer together, as cached (max length)",
+        "Prompt y respuesta juntos, como están en la caché (longitud máxima)",
+    ),
+    (
+        "The model's own files did not say.",
+        "Los archivos del propio modelo no lo dicen.",
+    ),
+    (
+        "Not downloaded: its own window is read once it is.",
+        "No descargado: su propia ventana se lee cuando se descargue.",
+    ),
+    (
+        "A longer window lets a longer prompt through and keeps more memory for the text so far; a shorter one keeps less. It cannot go above the model's context length.",
+        "Una ventana más larga deja pasar un prompt más largo y guarda más memoria del texto hasta ahora; una más corta guarda menos. No puede superar la longitud de contexto del modelo.",
+    ),
+    (
+        "It applies when an account runs this model with the sdk engine: Canoa then makes a folder of its own for the model, with links to Foundry Local's files and its own configuration, and runs the model in a models folder of its own as well, so Foundry Local's cache and its catalog file are not changed (only when Canoa's folder is on another drive than Foundry Local's cache does it use Foundry Local's folder and put its catalog file back afterwards). It takes effect the next time the account's gateway starts. The Foundry Local service engine runs the model as it is cached and does not use this setting.",
+        "Se aplica cuando una cuenta ejecuta este modelo con el motor sdk: Canoa hace entonces una carpeta propia para el modelo, con enlaces a los archivos de Foundry Local y a su propia configuración, y ejecuta el modelo también en una carpeta de modelos propia, de modo que la caché de Foundry Local y su archivo de catálogo no cambian (solo cuando la carpeta de Canoa está en otra unidad que la caché de Foundry Local usa la carpeta de Foundry Local y después vuelve a poner su archivo de catálogo). Surte efecto la próxima vez que arranque la pasarela de la cuenta. El motor de servicio de Foundry Local ejecuta el modelo tal como está en la caché y no usa este ajuste.",
+    ),
+    (
+        "Dictation can send its audio to this model through the Foundry Local service on the host: the audio is written to a temporary file there, handed to the service and removed afterwards, and nothing is sent to another service. Canoa never loads a model for you, so load it on this page first.",
+        "El dictado puede enviar su audio a este modelo mediante el servicio de Foundry Local en el host: el audio se escribe allí en un archivo temporal, se entrega al servicio y se borra después, y no se envía nada a otro servicio. Canoa nunca carga un modelo por ti, así que cárgalo primero en esta página.",
+    ),
+    ("It is not loaded now.", "Ahora no está cargado."),
 ];

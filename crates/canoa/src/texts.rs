@@ -7,6 +7,7 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString as _};
+use alloc::vec::Vec;
 
 use serde_json::Value;
 
@@ -72,6 +73,140 @@ pub fn say(texts: Option<&Texts>, wanted: &str, english: &str) -> String {
         .and_then(|texts| table(texts, wanted))
         .and_then(|table| table.get(english))
         .map_or_else(|| english.to_string(), Clone::clone)
+}
+
+/// One piece of a text with values in it.
+enum Piece<'a> {
+    Words(&'a str),
+    Value(&'a str),
+}
+
+/// A key that names its values in braces (`Remove {model}`), as the words and values it is made of. `None` for a key with no value in
+/// it, one that is only a value, and a brace that names no value (`{secret:ID}` is words).
+fn pieces(key: &str) -> Option<Vec<Piece<'_>>> {
+    let mut found = Vec::new();
+    let mut rest = key;
+    let mut words = false;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let named = after.find('}').filter(|close| {
+            *close > 0
+                && after[..*close]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        });
+        let Some(close) = named else {
+            let skip = open + 1;
+            found.push(Piece::Words(&rest[..skip]));
+            rest = &rest[skip..];
+            words = true;
+            continue;
+        };
+        if open > 0 {
+            found.push(Piece::Words(&rest[..open]));
+            words = true;
+        }
+        found.push(Piece::Value(&after[..close]));
+        rest = &after[close + 1..];
+    }
+    if !rest.is_empty() {
+        found.push(Piece::Words(rest));
+        words = true;
+    }
+    let has_value = found.iter().any(|piece| matches!(piece, Piece::Value(_)));
+    (has_value && words).then_some(found)
+}
+
+/// The values of `text` where `pieces` has them, when `text` is made of the same words.
+fn values_of<'a>(pieces: &[Piece<'_>], text: &'a str) -> Option<Vec<(String, &'a str)>> {
+    let mut at = 0;
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < pieces.len() {
+        match &pieces[index] {
+            Piece::Words(words) => {
+                text[at..].starts_with(words).then_some(())?;
+                at += words.len();
+            }
+            Piece::Value(name) => {
+                let end = match pieces.get(index + 1) {
+                    Some(Piece::Words(next)) if index + 2 == pieces.len() => {
+                        text[at..].ends_with(next).then_some(())?;
+                        text.len() - next.len()
+                    }
+                    Some(Piece::Words(next)) => at + text[at..].find(next)?,
+                    _ => text.len(),
+                };
+                (end > at).then_some(())?;
+                found.push(((*name).to_string(), &text[at..end]));
+                at = end;
+            }
+        }
+        index += 1;
+    }
+    (at == text.len()).then_some(found)
+}
+
+/// `text` said by a table key that names its values: `Remove {model}` says `Remove Whisper tiny` by what its word for it makes of the
+/// value.
+fn by_template(table: &BTreeMap<String, String>, text: &str) -> Option<String> {
+    // The key with the most words of its own is the one that says what the text is: `there is no entry {name} to remove` before
+    // `there is no entry {name}`.
+    table
+        .iter()
+        .filter(|(key, _)| key.contains('{'))
+        .filter_map(|(key, said)| {
+            let pieces = pieces(key)?;
+            let values = values_of(&pieces, text)?;
+            let own: usize = pieces
+                .iter()
+                .map(|piece| match piece {
+                    Piece::Words(words) => words.len(),
+                    Piece::Value(_) => 0,
+                })
+                .sum();
+            Some((own, said, values))
+        })
+        .max_by_key(|(own, _, _)| *own)
+        .map(|(_, said, values)| {
+            let mut out = said.clone();
+            for (name, value) in values {
+                let mut hole = String::from("{");
+                hole.push_str(&name);
+                hole.push('}');
+                out = out.replace(&hole, value);
+            }
+            out
+        })
+}
+
+/// `text` in the table's words: the word the table holds for it, or the one a key that names its values holds, or each sentence of it
+/// said so. `None` when some part has no word, which [`translate`] leaves as it is.
+#[must_use]
+pub fn said(table: &BTreeMap<String, String>, text: &str) -> Option<String> {
+    if let Some(word) = table.get(text) {
+        return Some(word.clone());
+    }
+    if let Some(word) = by_template(table, text) {
+        return Some(word);
+    }
+    if !text.contains(". ") {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let end = rest.find(". ").map_or(rest.len(), |at| at + 1);
+        let (sentence, after) = rest.split_at(end);
+        out.push(
+            table
+                .get(sentence)
+                .cloned()
+                .or_else(|| by_template(table, sentence))?,
+        );
+        rest = after.trim_start();
+    }
+    Some(out.join(" "))
 }
 
 /// Several providers' tables as one: for each language, every text any of them says. A text two tables say differently keeps the
@@ -178,8 +313,8 @@ pub fn translate(description: &mut Value, table: &BTreeMap<String, String>) {
 fn walk(value: &mut Value, table: &BTreeMap<String, String>, shown: bool) {
     match value {
         Value::String(text) if shown => {
-            if let Some(said) = table.get(text.as_str()) {
-                text.clone_from(said);
+            if let Some(said) = said(table, text) {
+                *text = said;
             }
         }
         Value::Object(members) => {
@@ -270,6 +405,65 @@ mod tests {
         });
         let found: Vec<String> = shown(&description).into_iter().collect();
         assert_eq!(found, ["Basic", "Mail", "Server", "host"]);
+    }
+
+    #[test]
+    fn a_text_with_a_value_in_it_is_said_by_the_key_that_names_the_value_and_a_text_of_sentences_by_each()
+     {
+        let table = language(&[
+            ("Remove {model}", "Quitar {model}"),
+            (
+                "{catalog} lists no file.",
+                "{catalog} no lista ningún archivo.",
+            ),
+            ("Loaded · {details}", "Cargado · {details}"),
+            ("The files are downloaded.", "Los archivos se descargan."),
+            ("Then {engine} reads them.", "Luego {engine} los lee."),
+            ("{call}", "no"),
+            ("There is no entry {name}", "No hay ninguna entrada {name}"),
+            (
+                "There is no entry {name} to remove",
+                "No hay ninguna entrada {name} que quitar",
+            ),
+            ("Words with {secret:ID}.", "Palabras con {secret:ID}."),
+        ]);
+        let said = |text: &str| said(&table, text);
+        assert_eq!(
+            said("Remove Whisper tiny").as_deref(),
+            Some("Quitar Whisper tiny")
+        );
+        assert_eq!(
+            said("Hugging Face lists no file.").as_deref(),
+            Some("Hugging Face no lista ningún archivo.")
+        );
+        assert_eq!(
+            said("Loaded · LLM, GPU").as_deref(),
+            Some("Cargado · LLM, GPU")
+        );
+        assert_eq!(
+            said("The files are downloaded. Then Candle reads them.").as_deref(),
+            Some("Los archivos se descargan. Luego Candle los lee.")
+        );
+        assert_eq!(said("The files are downloaded. Something else."), None);
+        assert_eq!(said("Remove "), None, "a value is never empty");
+        assert_eq!(
+            said("There is no entry work to remove").as_deref(),
+            Some("No hay ninguna entrada work que quitar"),
+            "the key with the most words of its own says it"
+        );
+        assert_eq!(
+            said("There is no entry work").as_deref(),
+            Some("No hay ninguna entrada work")
+        );
+        assert_eq!(
+            said("anything"),
+            None,
+            "a key that is only a value says nothing"
+        );
+        assert_eq!(
+            said("Words with {secret:ID}.").as_deref(),
+            Some("Palabras con {secret:ID}.")
+        );
     }
 
     #[test]

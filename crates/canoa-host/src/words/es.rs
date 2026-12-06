@@ -2,7 +2,7 @@
 
 use canoa::texts::{self, Texts};
 
-fn spanish(pairs: &[(&str, &str)]) -> Texts {
+pub(super) fn spanish(pairs: &[(&str, &str)]) -> Texts {
     let mut every = Texts::new();
     every.insert("es".to_owned(), texts::language(pairs));
     every
@@ -29,7 +29,7 @@ pub(crate) fn power() -> Texts {
 
 /// What the host describes itself beyond its sections: its network routes, content generators, profile items and the like.
 pub(super) fn host() -> Texts {
-    texts::merge([power(), pages()])
+    texts::merge([power(), pages(), super::es_store::words()])
 }
 
 /// The pages the host answers from its own descriptions: Store catalog types and generators, content schemes, profile items,

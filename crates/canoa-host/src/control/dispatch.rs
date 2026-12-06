@@ -1147,6 +1147,19 @@ struct Called<'a> {
 }
 
 impl Control {
+    /// Whether `method` is one a layer or a service of this host answers, which no route of the dispatcher does.
+    fn in_carried_namespace(&self, method: &str) -> bool {
+        !ROUTES.iter().any(|route| route.method == method)
+            && (self
+                .services
+                .as_ref()
+                .is_some_and(|services| services.has_namespace(method))
+                || self
+                    .layers
+                    .as_ref()
+                    .is_some_and(|layers| layers.has_namespace(method)))
+    }
+
     /// The answer to one request line. A host logging at `debug` says, for each, its `method` and how long it took in `ms`.
     pub(crate) fn handle(&self, caller: &Caller, line: &[u8]) -> Option<Vec<u8>> {
         if !tracing::enabled!(tracing::Level::DEBUG) {
@@ -1177,7 +1190,14 @@ impl Control {
         let language = request
             .get("method")
             .and_then(Value::as_str)
-            .and_then(|method| crate::words::take_language(method, &mut params));
+            .and_then(|method| {
+                crate::words::take_language(method, &mut params).or_else(|| {
+                    // A layer's or a service's method keeps `language` among its parameters: the library behind it may word its own
+                    // refusals, and the host says the rest.
+                    crate::words::asked_language(&params)
+                        .filter(|_| self.in_carried_namespace(method))
+                })
+            });
         let outcome = match request.get("method").and_then(Value::as_str) {
             Some(method) => match ROUTES.iter().find(|route| route.method == method) {
                 Some(route) => match route.access.check(caller) {
@@ -1222,12 +1242,26 @@ impl Control {
         Some(match outcome {
             Ok(mut result) => {
                 if let Some(language) = &language {
-                    crate::words::localize(&mut result, language);
+                    crate::words::localize(
+                        request
+                            .get("method")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default(),
+                        &mut result,
+                        language,
+                    );
                 }
                 serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
                     .unwrap_or_default()
             }
-            Err((code, message)) => error_line(&id, code, &message),
+            Err((code, message)) => match &language {
+                Some(language) => error_line(
+                    &id,
+                    code,
+                    &crate::words::localize_message(&message, language),
+                ),
+                None => error_line(&id, code, &message),
+            },
         })
     }
 }

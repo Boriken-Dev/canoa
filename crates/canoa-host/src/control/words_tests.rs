@@ -35,9 +35,10 @@ accounts = \"file\"
 ",
     )
     .expect("a configuration");
+    let registry = crate::store::registry::built_in().expect("the built-in stores");
     let programs = Programs::new(
         Shelf::unchecked(rig.tmp.join("programs")),
-        crate::store::registry::built_in().expect("the built-in stores"),
+        Arc::clone(&registry),
     );
     Control::open(
         None,
@@ -53,7 +54,12 @@ accounts = \"file\"
         Some(rig.tmp.join("uploads")),
         UploadLimits::default(),
     ))
-    .with_stores(Stores::new(Arc::new(programs), Vec::new()))
+    .with_stores(
+        Stores::new(Arc::new(programs), Vec::new())
+            .with_included_extensions(&registry)
+            .with_included_runtimes(&registry)
+            .with_home(Some(rig.tmp.join("home"))),
+    )
 }
 
 #[test]
@@ -123,6 +129,19 @@ const NAMES: &[&str] = &[
     "GitLab",
     "Gitea",
     "Node.js",
+    "Bitwarden",
+    "Foundry Local",
+    "Whisper",
+    "Piper",
+    "PowerShell",
+    "Python",
+    "Git Bash",
+    "Antigravity",
+    "Claude Code",
+    "Codex",
+    "Grok",
+    "OpenCode",
+    "Pi",
 ];
 
 /// What each described method answers on a host with nothing set up, with what its answer holds for the person to read.
@@ -140,6 +159,17 @@ fn shown_by_method(control: &Control) -> BTreeMap<String, BTreeSet<String>> {
         }
         found.insert((*method).to_owned(), shown);
     }
+    // The programs the libraries offer: the Store's list of them carries the recipes' own words.
+    let answer = ask(
+        control,
+        &Caller::Owner,
+        "store/list",
+        json!({"kind": "programs"}),
+    );
+    found.insert(
+        "store/list (programs)".to_owned(),
+        canoa::texts::shown(&answer["result"]),
+    );
     found
 }
 
@@ -202,4 +232,59 @@ fn no_two_tables_say_the_same_text_differently() {
 "
         )
     );
+}
+
+#[test]
+fn the_offers_of_the_knowledge_work_are_worded_in_the_language_a_call_names() {
+    use super::kb_offers::offers;
+    use crate::assist::Assist;
+    use crate::config::Config;
+    use crate::kb_providers::ProviderCatalog;
+
+    let config = Config::from_str_in("", std::path::Path::new("")).expect("parses");
+    let assist = Assist::new(
+        Vec::new(),
+        config.assist.operations.clone(),
+        std::time::Duration::from_secs(60),
+    );
+    let english = offers(&assist, &config, &ProviderCatalog::none(), &json!({})).expect("offers");
+    let mut spanish = english.clone();
+    crate::words::localize("kb/offers", &mut spanish, "es");
+    let titles = |answer: &serde_json::Value| -> Vec<String> {
+        answer["operations"]
+            .as_array()
+            .expect("operations")
+            .iter()
+            .filter_map(|operation| operation["title"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(
+        titles(&english),
+        ["Answer a prompt", "Match by meaning", "Put the best first"]
+    );
+    assert_eq!(
+        titles(&spanish),
+        [
+            "Responder a un prompt",
+            "Comparar por significado",
+            "Poner lo mejor primero"
+        ]
+    );
+    let problem = spanish["operations"][1]["problem"]
+        .as_str()
+        .expect("a problem");
+    assert!(
+        problem.starts_with("no hay ningún backend configurado para embed"),
+        "{problem}"
+    );
+    assert_eq!(
+        spanish["operations"][1]["id"], "embed",
+        "an id is never a word"
+    );
+    let said = |text: &str| crate::words::localize_message(text, "es");
+    assert_eq!(
+        said("this host has no such method"),
+        "este host no tiene ese método"
+    );
+    assert_eq!(said("something no table has"), "something no table has");
 }

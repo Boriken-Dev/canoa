@@ -550,3 +550,36 @@ fn a_row_shows_the_engines_its_catalog_names_and_installing_writes_what_the_seco
     assert!(!host.root.join("shelf/stand/models/m/a.bin").exists());
     assert_eq!(pills(&host.row("m").expect("a row"))[0].2, "available");
 }
+
+#[test]
+fn spanish_says_every_text_the_host_makes_of_a_catalogs_rows_before_and_after_a_download() {
+    // The items' own names and the stand-in's, which no language words.
+    let names = ["Acme", "Stand", "Base", "Bare"];
+    let host = fixture("words");
+    let mut lines = Vec::new();
+    let mut said = |state: &str, answer: &Value| {
+        for text in crate::words::unsaid("store/models", answer, &names) {
+            lines.push(format!("{text:?} <- {state}"));
+        }
+    };
+    said("not downloaded", &host.list());
+    host.act("base", "fetch_files").expect("downloaded");
+    said("downloaded", &host.list());
+    lines.sort();
+    lines.dedup();
+    assert!(
+        lines.is_empty(),
+        "{} texts have no Spanish word:\n{}",
+        lines.len(),
+        lines.join("\n")
+    );
+    // And the words are the ones a person's language reads: the titles of the buttons name the model.
+    let mut page = json!({"models": [host.row("bare").expect("a row")]});
+    crate::words::localize("store/models", &mut page, "es");
+    assert_eq!(page["models"][0]["actions"][0]["label"], "Instalar");
+    assert_eq!(page["models"][0]["actions"][0]["title"], "Instalar Bare");
+    assert!(
+        page["models"][0]["facts"][0]["label"] == "Catálogo",
+        "{page}"
+    );
+}

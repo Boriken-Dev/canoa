@@ -10,4 +10,8 @@ pub const SPANISH: &[(&str, &str)] = &[
     ),
     ("Node.js address", "Dirección de Node.js"),
     ("An npm package", "Un paquete de npm"),
+    (
+        "A JavaScript runtime: what MCP servers and agents written for it start with node, npm or npx.",
+        "Un entorno de ejecución de JavaScript: con lo que arrancan los servidores MCP y los agentes escritos para él, con node, npm o npx.",
+    ),
 ];

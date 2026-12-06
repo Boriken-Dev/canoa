@@ -797,3 +797,40 @@ fn the_renewal_lists_the_models_of_a_type_again_once_their_time_is_past_with_no_
         .expect("answered from what the renewal kept");
     assert!(kept.models.iter().any(|row| row.id == ALIAS));
 }
+
+#[test]
+fn spanish_says_every_text_the_foundry_models_page_shows_in_each_state_a_model_is_in() {
+    // Product, program and format names are the same in every language.
+    let names = ["Foundry Local", "Microsoft", "Whisper"];
+    let missing = fixture("words-missing", false);
+    let held = fixture("words", true);
+    for rig in [&missing, &held] {
+        rig.files
+            .config_set(
+                &json!({"section": "store", "value": {TYPE: {"catalogs": {"microsoft": false}}}}),
+                true,
+            )
+            .expect("the default catalog is off");
+    }
+    let mut lines = Vec::new();
+    let mut said = |state: &str, answer: &Value| {
+        for text in crate::words::unsaid("store/models", answer, &names) {
+            lines.push(format!("{text:?} <- {state}"));
+        }
+    };
+    said("program not found", &missing.list().expect("listed"));
+    said("not downloaded", &held.list().expect("listed"));
+    held.act(ALIAS, "download").expect("downloaded");
+    held.cached_model(ID, 4096, 8192);
+    said("downloaded", &held.list().expect("listed"));
+    held.act(ID, "load").expect("loaded");
+    said("loaded", &held.list().expect("listed"));
+    lines.sort();
+    lines.dedup();
+    assert!(
+        lines.is_empty(),
+        "{} texts have no Spanish word:\n{}",
+        lines.len(),
+        lines.join("\n")
+    );
+}
