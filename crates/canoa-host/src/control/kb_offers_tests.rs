@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use serde_json::json;
 
-use super::kb_offers::{call, offers, offers_with, test};
+use super::kb_offers::{call, offers, offers_with, test, test_with};
 use super::{Caller, DENIED, Grant, REFUSED};
 use crate::assist::testing::StandIn;
 use crate::assist::{Assist, Backend, Operation};
@@ -204,8 +204,62 @@ fn the_knowledge_providers_the_host_loaded_are_listed_with_what_they_cover() {
     assert_eq!(
         answer["providers"],
         json!([
-            {"id": "wiki", "title": "Team wiki", "help": null, "overlays": ["team"], "reads": true, "origin": "knowledge"},
             {"id": "tickets", "title": "Tickets", "help": null, "overlays": [], "reads": false, "origin": "knowledge"},
+            {"id": "wiki", "title": "Team wiki", "help": null, "overlays": ["team"], "reads": true, "origin": "knowledge"},
         ])
     );
+}
+
+#[test]
+fn a_knowledge_provider_is_tried_with_a_query_and_what_it_found_is_said() {
+    let assist = service(vec![], &config(""));
+    let catalog = crate::kb_providers::standin::with_extension();
+    let found = test_with(
+        &assist,
+        &catalog,
+        &json!({"role": "provider", "provider": "wiki", "query": "deploys"}),
+    )
+    .expect("tried");
+    assert_eq!(found["ok"], true, "{found}");
+    assert_eq!(found["provider"], "wiki");
+    assert_eq!(
+        found["hits"],
+        json!([{"title": "Deploys", "text": "how deploys is deployed", "reference": "wiki/deploys", "score": 0.9}])
+    );
+    let page = test_with(
+        &assist,
+        &catalog,
+        &json!({"role": "provider", "provider": "wiki", "reference": "wiki/deploys"}),
+    )
+    .expect("read");
+    assert_eq!(
+        (page["ok"].clone(), page["text"].clone()),
+        (json!(true), json!("page wiki/deploys")),
+        "{page}"
+    );
+    let down = test_with(
+        &assist,
+        &catalog,
+        &json!({"role": "provider", "provider": "tickets"}),
+    )
+    .expect("tried");
+    assert_eq!(down["ok"], false, "{down}");
+    assert!(
+        down["why"].as_str().is_some_and(|why| why.contains("down")),
+        "{down}"
+    );
+    // A provider this host does not have, and a call that names none, are refused; a host with no providers has none.
+    for params in [
+        json!({"role": "provider", "provider": "missing"}),
+        json!({"role": "provider"}),
+    ] {
+        assert_eq!(
+            test_with(&assist, &catalog, &params)
+                .expect_err("refused")
+                .0,
+            super::BAD_PARAMS,
+            "{params}"
+        );
+    }
+    assert!(test(&assist, &json!({"role": "provider", "provider": "wiki"})).is_err());
 }

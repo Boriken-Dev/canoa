@@ -16,13 +16,19 @@ pub(super) struct OffersParams {
 #[derive(FromValue, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct TestParams {
-    /// `embedder` or `ranker`.
+    /// `embedder`, `ranker` or `provider`.
     pub role: String,
     /// The backend choice to try; the default choice when absent.
     #[map(rename = "use")]
     pub choice: Option<String>,
-    /// The model to try.
-    pub model: String,
+    /// The model to try, which an embedder and a ranker need.
+    pub model: Option<String>,
+    /// The knowledge provider to search, which the role `provider` needs.
+    pub provider: Option<String>,
+    /// What to search it for; a word of the host's own when absent.
+    pub query: Option<String>,
+    /// A reference to read from the provider instead of searching it.
+    pub reference: Option<String>,
     /// The length of the vectors an embedder is asked for.
     pub dimensions: Option<u64>,
     /// How long to wait, in seconds.
@@ -167,9 +173,33 @@ pub(super) enum Tried {
         model: String,
         ms: u64,
     },
+    Provided {
+        ok: bool,
+        provider: String,
+        hits: Vec<HitRow>,
+        note: Option<String>,
+        ms: u64,
+    },
+    Read {
+        ok: bool,
+        provider: String,
+        reference: String,
+        title: String,
+        text: String,
+        ms: u64,
+    },
     Failed {
         ok: bool,
         why: String,
         ms: u64,
     },
+}
+
+/// A hit of a knowledge provider tried with `kb/test`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct HitRow {
+    pub title: String,
+    pub text: String,
+    pub reference: String,
+    pub score: f64,
 }

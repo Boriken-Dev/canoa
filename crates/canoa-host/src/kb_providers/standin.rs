@@ -127,10 +127,10 @@ mod tests {
         let ids: Vec<&str> = listed.iter().map(|each| each.info.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["wiki", "tickets"],
+            ["tickets", "wiki"],
             "a provider whose id is no word is left out"
         );
-        assert_eq!(listed[0].origin, "knowledge");
+        assert_eq!(listed[1].origin, "knowledge");
         let found = catalog
             .search("wiki", KbSearchRequest::new("canoa", 5))
             .expect("answers");

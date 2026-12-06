@@ -23,8 +23,8 @@ use serde_json::Value;
 
 use super::accounts::Accounts;
 use super::kb_rows::{
-    Backend as BackendRow, Harness, KbOffers, ModelRow, Models, OffersParams, OperationRow, Pool,
-    ProviderRow, TestParams, Tried,
+    Backend as BackendRow, Harness, HitRow, KbOffers, ModelRow, Models, OffersParams, OperationRow,
+    Pool, ProviderRow, TestParams, Tried,
 };
 use super::params::{read, reply};
 use super::{Caller, Grant, REFUSED, allow, bad};
@@ -74,7 +74,11 @@ pub(super) fn call(
     };
     let outcome = match method {
         "kb/offers" => offers(&assist, &config, params),
-        "kb/test" => test(&assist, params),
+        "kb/test" => test_with(
+            &assist,
+            &crate::kb_providers::ProviderCatalog::of(&config),
+            params,
+        ),
         _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
     };
     // What the call started is not kept: the sessions of a test end with it.
@@ -225,14 +229,87 @@ fn harnesses(config: &Config) -> Vec<Harness> {
 
 /// `kb/test` `{"role": "embedder" | "ranker", "use"?, "model", "dimensions"?, "timeout_seconds"?}`: the sample through the backend.
 pub(super) fn test(assist: &std::sync::Arc<Assist>, params: &Value) -> Outcome {
+    test_with(
+        assist,
+        &crate::kb_providers::ProviderCatalog::none(),
+        params,
+    )
+}
+
+/// As [`test`], with the knowledge providers `catalog` lists, which the role `provider` searches.
+pub(super) fn test_with(
+    assist: &std::sync::Arc<Assist>,
+    catalog: &crate::kb_providers::ProviderCatalog,
+    params: &Value,
+) -> Outcome {
     let asked: TestParams = read("kb/test", params)?;
+    if asked.role == "provider" {
+        return try_provider(catalog, &asked);
+    }
     tried(assist, &asked)
+}
+
+/// `kb/test` for the role `provider`: what the provider finds for the query, which is what a search by an agent would ask it, or
+/// the document a `reference` names.
+fn try_provider(catalog: &crate::kb_providers::ProviderCatalog, params: &TestParams) -> Outcome {
+    let id = params
+        .provider
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| bad("provider is the knowledge provider to try"))?;
+    let listed = catalog.list();
+    let Some(loaded) = listed.iter().find(|each| each.info.id == id) else {
+        return Err(bad(&format!("this host has no knowledge provider {id}")));
+    };
+    if let Some(reference) = params.reference.as_deref() {
+        let started = Instant::now();
+        let outcome = catalog.read(id, canoa::kb_provider::KbReadRequest::new(reference));
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        return Ok(reply(&match outcome {
+            Ok(document) => Tried::Read {
+                ok: true,
+                provider: id.to_owned(),
+                reference: reference.to_owned(),
+                title: document.title,
+                text: document.text,
+                ms,
+            },
+            Err(why) => Tried::Failed { ok: false, why, ms },
+        }));
+    }
+    let query = params.query.as_deref().unwrap_or("test");
+    let mut request = canoa::kb_provider::KbSearchRequest::new(query, 5);
+    request.overlays = loaded.info.overlays.clone();
+    let started = Instant::now();
+    let outcome = catalog.search(id, request);
+    let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    Ok(reply(&match outcome {
+        Ok(found) => Tried::Provided {
+            ok: true,
+            provider: id.to_owned(),
+            hits: found
+                .hits
+                .into_iter()
+                .map(|hit| HitRow {
+                    title: hit.title,
+                    text: hit.text,
+                    reference: hit.reference,
+                    score: hit.score,
+                })
+                .collect(),
+            note: found.note,
+            ms,
+        },
+        Err(why) => Tried::Failed { ok: false, why, ms },
+    }))
 }
 
 fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
     let role = params.role.as_str();
     let choice = params.choice.as_deref().unwrap_or(DEFAULT_CHOICE);
-    let model = Some(params.model.as_str())
+    let model = params
+        .model
+        .as_deref()
         .filter(|model| !model.trim().is_empty())
         .ok_or_else(|| bad("model is the model to try"))?;
     let timeout = Duration::from_secs(
@@ -300,6 +377,6 @@ fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
                 },
             ))
         }
-        _ => Err(bad("role is embedder or ranker")),
+        _ => Err(bad("role is embedder, ranker or provider")),
     }
 }
