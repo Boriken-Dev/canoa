@@ -273,7 +273,7 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
     'extensions': (ready: widget.extensions != null, build: () => ExtensionsSection(key: const Key('settings-extensions'), settings: widget.extensions!)),
     'catalog_sources': (ready: widget.catalogSources != null, build: () => CatalogSourcesSection(key: const Key('settings-catalog-sources'), sources: widget.catalogSources!)),
     'content': (ready: widget.contentSettings != null, build: () => ContentSection(key: const Key('settings-content'), content: widget.contentSettings!)),
-    'network': (ready: widget.networkRoutes != null, build: () => NetworkSection(key: const Key('settings-network-section'), routes: widget.networkRoutes!)),
+    'network': (ready: true, build: () => NetworkSection(key: const Key('settings-network-section'), controller: controller, routes: widget.networkRoutes)),
     'advanced': (ready: widget.advancedConfig != null, build: () => AdvancedSection(key: const Key('settings-advanced'), config: widget.advancedConfig!)),
     'providers': (ready: widget.providers != null, build: () => ProvidersSection(key: const Key('settings-providers'), switches: widget.providers!)),
     'telemetry': (ready: widget.telemetry != null, build: () => TelemetrySection(key: const Key('settings-telemetry'), settings: widget.telemetry!)),

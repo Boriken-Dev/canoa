@@ -11,6 +11,7 @@ import '../desktop/control_client.dart' show hostWords;
 import '../forms/schema_fields.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
+import 'settings_controller.dart';
 import 'settings_row.dart';
 
 /// What the app asks the host with: the `routes/*` methods.
@@ -163,30 +164,34 @@ class NetworkRoutes extends ChangeNotifier {
       _map(await _call('routes/test', {'name': name, if (url != null && url.isNotEmpty) 'url': url}));
 }
 
-/// The Network section: the Proxy page.
+/// The Network section: the Proxy group (the host's routes, where there is a host to ask) and the Connection group, the
+/// application's own keys of `[network]`.
 class NetworkSection extends StatefulWidget {
-  const NetworkSection({super.key, required this.routes});
+  const NetworkSection({super.key, required this.controller, this.routes});
 
-  final NetworkRoutes routes;
+  final SettingsController controller;
+
+  /// The host's routes; null where there is no host to ask, and the Proxy group is left out.
+  final NetworkRoutes? routes;
 
   @override
   State<NetworkSection> createState() => _NetworkSectionState();
 }
 
 class _NetworkSectionState extends State<NetworkSection> {
-  NetworkRoutes get _routes => widget.routes;
+  NetworkRoutes get _routes => widget.routes!;
   final Map<String, String> _tried = {};
 
   @override
   void initState() {
     super.initState();
-    _routes.addListener(_changed);
-    unawaited(_routes.refresh());
+    widget.routes?.addListener(_changed);
+    if (widget.routes case final routes?) unawaited(routes.refresh());
   }
 
   @override
   void dispose() {
-    _routes.removeListener(_changed);
+    widget.routes?.removeListener(_changed);
     super.dispose();
   }
 
@@ -257,11 +262,14 @@ class _NetworkSectionState extends State<NetworkSection> {
   Widget build(BuildContext context) {
     final text = AppText.of(context);
     final scheme = Theme.of(context).colorScheme;
-    return Column(
+    final config = widget.controller;
+    return ListenableBuilder(
+      listenable: config,
+      builder: (context, _) => Column(
       key: const Key('settings-network'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsGroup(
+        if (widget.routes != null) SettingsGroup(
           key: const Key('network-routes'),
           title: text('network.title'),
           leading: const Icon(Icons.alt_route, size: 20),
@@ -278,7 +286,35 @@ class _NetworkSectionState extends State<NetworkSection> {
             for (final route in _routes.routes) _row(context, route),
           ],
         ),
+        SettingsGroup(key: const Key('network-connection'), title: text('network.connection'), children: [
+          SwitchRow(
+            title: text('network.prefer_webtransport'),
+            configKey: const ['network', 'prefer_webtransport'],
+            description: text('network.prefer_webtransport_description'),
+            value: config.config.preferWebTransport,
+            onChanged: (v) => config.change((x) => x.copyWith(preferWebTransport: v)),
+          ),
+          SwitchRow(
+            title: text('settings.sole_certificate'),
+            configKey: const ['network', 'send_sole_certificate'],
+            description: text('settings.sole_certificate_description'),
+            value: config.config.sendSoleCertificate,
+            onChanged: (v) => config.change((x) => x.copyWith(sendSoleCertificate: v)),
+          ),
+          NumberRow(
+            title: text('network.timeout'),
+            configKey: const ['network', 'connect_timeout'],
+            description: text('network.timeout_description'),
+            child: true,
+            fieldKey: const ValueKey('settings-timeout'),
+            unit: 's',
+            value: config.config.connectTimeout,
+            presets: const [5, 10, 15, 30, 60],
+            onChanged: (v) => config.change((x) => x.copyWith(connectTimeout: v)),
+          ),
+        ]),
       ],
+    ),
     );
   }
 

@@ -17,7 +17,7 @@ import '../workspace/workspace_template.dart';
 import 'settings_controller.dart';
 import 'settings_row.dart';
 
-/// Tray and window, the network, and what the session list keeps.
+/// Tray and window, and what the session list keeps.
 class GeneralSection extends StatefulWidget {
   const GeneralSection({super.key, required this.controller, this.hostWorkspacePreview});
 
@@ -117,33 +117,6 @@ class _GeneralSectionState extends State<GeneralSection> {
               onChanged: (v) => c.change((x) => x.copyWith(minimizeToTray: v)),
             ),
           ]),
-        SettingsGroup(title: 'Network', children: [
-          SwitchRow(
-            title: 'Prefer WebTransport',
-            configKey: const ['network', 'prefer_webtransport'],
-            description: 'Falls back to WSS when WebTransport does not connect',
-            value: config.preferWebTransport,
-            onChanged: (v) => c.change((x) => x.copyWith(preferWebTransport: v)),
-          ),
-          SwitchRow(
-            title: context.t('settings.sole_certificate'),
-            configKey: const ['network', 'send_sole_certificate'],
-            description: context.t('settings.sole_certificate_description'),
-            value: config.sendSoleCertificate,
-            onChanged: (v) => c.change((x) => x.copyWith(sendSoleCertificate: v)),
-          ),
-          NumberRow(
-            title: 'Network timeout',
-            configKey: const ['network', 'connect_timeout'],
-            description: 'How long a connection may take before ${Brand.name} gives up',
-            child: true,
-            fieldKey: const ValueKey('settings-timeout'),
-            unit: 's',
-            value: config.connectTimeout,
-            presets: const [5, 10, 15, 30, 60],
-            onChanged: (v) => c.change((x) => x.copyWith(connectTimeout: v)),
-          ),
-        ]),
         SettingsGroup(title: 'Sessions', children: [
           ChoiceRow<int>(
             title: 'Sessions remembered',
