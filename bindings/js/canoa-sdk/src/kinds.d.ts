@@ -1971,6 +1971,49 @@ export interface InstanceControllerRemote extends k.RemoteBase<typeof InstanceCo
 export declare const InstanceController: k.DescribedKind<InstanceController, InstanceControllerRemote, false>;
 
 /**
+ * Somewhere to search for knowledge.
+ *
+ * `describe` answers the same on every call with nothing run. `read` has a default that says the provider does not read.
+ *
+ * The `kb_provider` kind: what a provider of it implements.
+ */
+export interface KbProvider {
+  /** What this provider is and which overlays it covers. */
+  describe(): unknown;
+  /**
+   * What the provider finds for `request`. The host asks it once for each search an agent makes and leaves it out of an answer
+   * that errors or takes too long, with a note.
+   */
+  search(request: g.Ref, reach: HostReachRemote): unknown;
+  /** The document `request` names. The default: this provider does not read ([`KbProviderInfo::reads`] is false). */
+  read?(request: g.Ref, reach: HostReachRemote): unknown;
+}
+
+/** A caller's handle on a `kb_provider` table: a method per slot. */
+export interface KbProviderRemote extends k.RemoteBase<typeof KbProvider> {
+  /** What this provider is and which overlays it covers. */
+  describe(): g.Value;
+  /**
+   * What the provider finds for `request`. The host asks it once for each search an agent makes and leaves it out of an answer
+   * that errors or takes too long, with a note.
+   */
+  search(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  /**
+   * The document `request` names. The default: this provider does not read ([`KbProviderInfo::reads`] is false).
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  read(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+}
+
+/**
+ * Somewhere to search for knowledge.
+ *
+ * `describe` answers the same on every call with nothing run. `read` has a default that says the provider does not read.
+ */
+export declare const KbProvider: k.DescribedKind<KbProvider, KbProviderRemote, false>;
+
+/**
  * The models of a Store type, and what the person does with each.
  *
  * Every method is required and synchronous, and every object a method is handed is the provider's to destroy. A provider with no

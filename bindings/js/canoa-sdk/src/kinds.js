@@ -2490,6 +2490,64 @@ const described = kindsOf({
       ]
     },
     {
+      "name": "kb_provider",
+      "floor_hash": 3162336825,
+      "object": false,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "search",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "read",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        }
+      ]
+    },
+    {
       "name": "model_store",
       "floor_hash": 1917444576,
       "object": false,
@@ -4274,6 +4332,13 @@ export const HostDaemon = described["host_daemon"];
  * time, with names its own sign-in checked, and ends a call that takes too long. Every slot takes `&self`.
  */
 export const InstanceController = described["instance_controller"];
+
+/**
+ * Somewhere to search for knowledge.
+ *
+ * `describe` answers the same on every call with nothing run. `read` has a default that says the provider does not read.
+ */
+export const KbProvider = described["kb_provider"];
 
 /**
  * The models of a Store type, and what the person does with each.

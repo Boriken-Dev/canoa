@@ -70,6 +70,10 @@
       "types": "./types/viewer.d.ts",
       "import": "./src/viewer.js"
     },
+    "./knowledge": {
+      "types": "./types/knowledge.d.ts",
+      "import": "./src/knowledge.js"
+    },
     "./telemetry": {
       "types": "./types/telemetry.d.ts",
       "import": "./src/telemetry.js"
