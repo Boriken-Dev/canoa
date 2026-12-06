@@ -1,7 +1,7 @@
 """Write a Canoa provider in Python: subclass a kind's base class, set a few attributes or override a few methods, and list the class
 in the module's `__all__`; a guatiao source loads the module like any other, and the host offers the provider.
 
-Each kind lives in its own module (`canoa_sdk.vendor`, `.store`, `.speech`, `.secret`, `.profile`, `.content`, `.settings`, `.panel`, `.viewer`, `.notifier`, `.telemetry`, `.usage`, `.account`, `.gateway`); `canoa_sdk.acp` re-exports coqui-acp's. `host()`, `env()` and `canoa_sdk.http` reach paths, programs and the network through the host. A settings form
+Each kind lives in its own module (`canoa_sdk.vendor`, `.store`, `.speech`, `.secret`, `.profile`, `.content`, `.settings`, `.panel`, `.viewer`, `.notifier`, `.telemetry`, `.usage`, `.account`, `.gateway`, `.contribution`); `canoa_sdk.acp` re-exports coqui-acp's. `host()`, `env()` and `canoa_sdk.http` reach paths, programs and the network through the host. A settings form
 is written on a dataclass with `canoa_sdk.forms`. `canoa_sdk.kinds` holds the typed `Protocol` classes written from the kinds'
 descriptions, which the base classes sit on.
 """
@@ -9,6 +9,24 @@ descriptions, which the base classes sit on.
 from __future__ import annotations
 
 from .config import ConfigStore
+from .contribution import (
+    ContributeRequest,
+    Contribution,
+    ContributionInfo,
+    DaemonDecl,
+    DaemonPlan,
+    DaemonRequest,
+    EnvAction,
+    EnvOp,
+    ExtensionContribution,
+    HostDaemon,
+    Need,
+    NeedKind,
+    Ready,
+    Restart,
+    ServiceDecl,
+    nested,
+)
 from .sdk import Sdk, SdkProvider
 from .account import (
     AccountKindInfo,
@@ -219,4 +237,20 @@ __all__ = [
     "values_of",
     "viewed_file",
     "words_of",
+    "ContributeRequest",
+    "Contribution",
+    "ContributionInfo",
+    "DaemonDecl",
+    "DaemonPlan",
+    "DaemonRequest",
+    "EnvAction",
+    "EnvOp",
+    "ExtensionContribution",
+    "HostDaemon",
+    "Need",
+    "NeedKind",
+    "Ready",
+    "Restart",
+    "ServiceDecl",
+    "nested",
 ]
