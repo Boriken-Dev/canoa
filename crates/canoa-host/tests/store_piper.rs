@@ -337,12 +337,11 @@ fn the_real_release_installs_and_speaks() {
     let catalog = canoa_piper::catalog_of(
         canoa_piper::catalog::DEFAULT_REPO,
         "4a409e3cbfd0a189930b38f127a38e107677e8ac",
-        include_str!("../../../extensions/canoa-piper/tests/fixtures/voices_all_4a409e3c.json"),
+        canoa_piper::testing::VOICES_ALL,
         &include,
         &[],
         |folder| {
-            let tree =
-                include_str!("../../../extensions/canoa-piper/tests/fixtures/trees_4a409e3c.json");
+            let tree = canoa_piper::testing::TREES;
             let trees: serde_json::Value = serde_json::from_str(tree).expect("JSON");
             Ok(trees[folder].to_string())
         },

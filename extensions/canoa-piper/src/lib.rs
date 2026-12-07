@@ -12,6 +12,14 @@ mod model_store;
 mod providers;
 mod source;
 mod speech;
+/// Piper's voice listing as this crate's tests read it, for a host's tests to serve.
+#[cfg(feature = "testing")]
+pub mod testing {
+    /// Every voice of the catalog at one revision.
+    pub const VOICES_ALL: &str = include_str!("../tests/fixtures/voices_all_4a409e3c.json");
+    /// The file trees of that revision, by voice folder.
+    pub const TREES: &str = include_str!("../tests/fixtures/trees_4a409e3c.json");
+}
 pub mod store;
 
 pub use model_store::PiperModels;

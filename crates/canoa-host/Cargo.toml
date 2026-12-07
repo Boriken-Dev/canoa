@@ -199,6 +199,7 @@ is_elevated.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Power", "Win32_Security", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+canoa-piper = { workspace = true, features = ["testing"] }
 canoa-openai = { workspace = true, features = ["testing"] }
 coqui-acp-litellm = { workspace = true, features = ["standin"] }
 coqui-acp-claude.workspace = true
