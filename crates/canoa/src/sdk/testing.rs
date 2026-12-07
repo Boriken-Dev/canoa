@@ -20,13 +20,13 @@ pub struct Route {
     /// The status answered.
     pub status: u16,
     /// The body answered.
-    pub body: String,
+    pub body: Vec<u8>,
 }
 
 impl Route {
     /// A `method` request of `path` answered `status` with `body`.
     #[must_use]
-    pub fn new(method: &str, path: &str, status: u16, body: impl Into<String>) -> Self {
+    pub fn new(method: &str, path: &str, status: u16, body: impl Into<Vec<u8>>) -> Self {
         Self {
             method: method.to_owned(),
             path: path.to_owned(),

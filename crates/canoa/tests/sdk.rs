@@ -14,9 +14,9 @@ use canoa::sdk::contract::{self, Fixtures};
 use canoa::sdk::testing::Route;
 use canoa::sdk::{
     Audio, Auth, Capability, ChatMessage, ChatReply, ChatRequest, EmbedReply, EmbedRequest, Header,
-    HttpReply, HttpRequest, LentHttpVtable, OpenRequest, Ranked, RerankReply, RerankRequest,
-    SdkInfo, SdkProviderVtable, SdkVtable, Server, SpeakReply, SpeakRequest, TranscribeReply,
-    TranscribeRequest,
+    HttpReply, HttpRequest, LentHttpVtable, Multipart, OpenRequest, Ranked, RerankReply,
+    RerankRequest, SdkInfo, SdkProviderVtable, SdkVtable, Server, SpeakReply, SpeakRequest,
+    TranscribeReply, TranscribeRequest,
 };
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_serde::Serializable;
@@ -279,4 +279,39 @@ fn audio_crosses_as_bytes_and_a_transcribe_request_survives_the_trip() {
     let reply = SpeakReply::new(Audio::pcm(22_050, vec![9; 8]));
     let value = reply.to_value().expect("a value");
     assert_eq!(SpeakReply::from_value(&value).expect("read back"), reply);
+}
+
+#[test]
+fn a_request_and_a_reply_carry_bytes_that_are_not_text() {
+    let request =
+        HttpRequest::post_bytes("/audio/x", "application/octet-stream", vec![0, 159, 255]);
+    let value = request.to_value().expect("a value");
+    assert_eq!(HttpRequest::from_value(&value).expect("read back"), request);
+    assert_eq!(request.body.as_ref().expect("a body").0, [0, 159, 255]);
+    let reply = HttpReply::new(200, vec![255, 254, 0]).with_content_type("audio/pcm");
+    let value = reply.to_value().expect("a value");
+    assert_eq!(HttpReply::from_value(&value).expect("read back"), reply);
+    assert_eq!(HttpReply::new(200, "{\"a\":1}").text(), "{\"a\":1}");
+    assert_eq!(
+        HttpRequest::post_json("/x", "{}").body.expect("a body").0,
+        b"{}"
+    );
+}
+
+#[test]
+fn a_multipart_form_holds_its_parts_in_order_and_ends_with_the_last_boundary() {
+    let form =
+        Multipart::new("B")
+            .text("model", "m")
+            .file("file", "a\"b.wav", "audio/wav", &[1, 0, 255]);
+    assert_eq!(form.content_type(), "multipart/form-data; boundary=B");
+    let body = form.finish();
+    let expected: Vec<u8> = [
+        &b"--B\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nm\r\n"[..],
+        b"--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a%22b.wav\"\r\nContent-Type: audio/wav\r\n\r\n",
+        &[1, 0, 255],
+        b"\r\n--B--\r\n",
+    ]
+    .concat();
+    assert_eq!(body, expected);
 }

@@ -253,10 +253,10 @@
       },
       "body": {
         "type": [
-          "string",
+          "bytes",
           "null"
         ],
-        "description": "The body, text."
+        "description": "The body: bytes, so a recording or a multipart upload goes as it is (text is its UTF-8; see [`Multipart`] for an upload)."
       },
       "max_bytes": {
         "type": [
@@ -294,8 +294,15 @@
         "description": "The status code."
       },
       "body": {
-        "type": "string",
-        "description": "The body, text."
+        "type": "bytes",
+        "description": "The body, as the service sent it: bytes (see [`HttpReply::text`] for text)."
+      },
+      "content_type": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The `content-type` header of the answer, when it had one."
       }
     },
     "additionalProperties": false,

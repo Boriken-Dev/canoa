@@ -303,8 +303,8 @@ pub struct HttpRequest {
     /// Headers beside the credential's (`content-type`, a version header).
     #[map(default)]
     pub headers: Vec<Header>,
-    /// The body, text.
-    pub body: Option<String>,
+    /// The body: bytes, so a recording or a multipart upload goes as it is (text is its UTF-8; see [`Multipart`] for an upload).
+    pub body: Option<Bytes>,
     /// The most bytes of the answer to read; the host's limit when absent.
     pub max_bytes: Option<u64>,
     /// The seconds the request may take; the host's limit when absent.
@@ -319,10 +319,34 @@ impl HttpRequest {
             method: "POST".to_owned(),
             path: path.into(),
             headers: alloc::vec![Header::new("content-type", "application/json")],
-            body: Some(body.into()),
+            body: Some(Bytes(body.into().into_bytes())),
             max_bytes: None,
             timeout_secs: None,
         }
+    }
+
+    /// A `POST` of `body` to `path` with the `content_type` header.
+    #[must_use]
+    pub fn post_bytes(
+        path: impl Into<String>,
+        content_type: impl Into<String>,
+        body: Vec<u8>,
+    ) -> Self {
+        Self {
+            method: "POST".to_owned(),
+            path: path.into(),
+            headers: alloc::vec![Header::new("content-type", content_type)],
+            body: Some(Bytes(body)),
+            max_bytes: None,
+            timeout_secs: None,
+        }
+    }
+
+    /// A `POST` of the `form` to `path` as `multipart/form-data`.
+    #[must_use]
+    pub fn post_multipart(path: impl Into<String>, form: Multipart) -> Self {
+        let content_type = form.content_type();
+        Self::post_bytes(path, content_type, form.finish())
     }
 
     /// A `GET` of `path`.
@@ -346,18 +370,104 @@ impl HttpRequest {
 pub struct HttpReply {
     /// The status code.
     pub status: u16,
-    /// The body, text.
-    pub body: String,
+    /// The body, as the service sent it: bytes (see [`HttpReply::text`] for text).
+    pub body: Bytes,
+    /// The `content-type` header of the answer, when it had one.
+    pub content_type: Option<String>,
 }
 
 impl HttpReply {
-    /// An answer with `status` and `body`.
+    /// An answer with `status` and `body` (text or bytes), with no content type.
     #[must_use]
-    pub fn new(status: u16, body: impl Into<String>) -> Self {
+    pub fn new(status: u16, body: impl Into<Vec<u8>>) -> Self {
         Self {
             status,
-            body: body.into(),
+            body: Bytes(body.into()),
+            content_type: None,
         }
+    }
+
+    /// The same answer with its `content_type`.
+    #[must_use]
+    pub fn with_content_type(mut self, content_type: impl Into<String>) -> Self {
+        self.content_type = Some(content_type.into());
+        self
+    }
+
+    /// The body as text; a byte that is not UTF-8 is replaced.
+    #[must_use]
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body.0).into_owned()
+    }
+}
+
+/// A `multipart/form-data` body, built into bytes: text fields and files, in the order added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Multipart {
+    boundary: String,
+    body: Vec<u8>,
+}
+
+impl Multipart {
+    /// An empty form whose parts are separated by `boundary`, which no part may contain.
+    #[must_use]
+    pub fn new(boundary: impl Into<String>) -> Self {
+        Self {
+            boundary: boundary.into(),
+            body: Vec::new(),
+        }
+    }
+
+    /// The `content-type` header of the form.
+    #[must_use]
+    pub fn content_type(&self) -> String {
+        alloc::format!("multipart/form-data; boundary={}", self.boundary)
+    }
+
+    /// Adds the text field `name`.
+    #[must_use]
+    pub fn text(mut self, name: &str, value: &str) -> Self {
+        self.body.extend_from_slice(
+            alloc::format!(
+                "--{}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{value}\r\n",
+                self.boundary,
+                Self::quoted(name)
+            )
+            .as_bytes(),
+        );
+        self
+    }
+
+    /// Adds the file `name` called `file_name`, of `content_type`, holding `data`.
+    #[must_use]
+    pub fn file(mut self, name: &str, file_name: &str, content_type: &str, data: &[u8]) -> Self {
+        self.body.extend_from_slice(
+            alloc::format!(
+                "--{}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {content_type}\r\n\r\n",
+                self.boundary,
+                Self::quoted(name),
+                Self::quoted(file_name)
+            )
+            .as_bytes(),
+        );
+        self.body.extend_from_slice(data);
+        self.body.extend_from_slice(b"\r\n");
+        self
+    }
+
+    /// The finished body, closed with the last boundary.
+    #[must_use]
+    pub fn finish(mut self) -> Vec<u8> {
+        self.body
+            .extend_from_slice(alloc::format!("--{}--\r\n", self.boundary).as_bytes());
+        self.body
+    }
+
+    fn quoted(value: &str) -> String {
+        value
+            .replace('\\', "\\\\")
+            .replace('"', "%22")
+            .replace(['\r', '\n'], " ")
     }
 }
 

@@ -57,7 +57,7 @@ session-service = ["typed", "reach", "dep:coqui-acp-api", "coqui-acp-api/rpc", "
 # The `connection_layer` kind: something a library puts between a client and the agent of a connection (the secrets an agent may ask for), and what it reaches of its host.
 connection-layer = ["typed", "reach", "sdk", "kb-provider", "dep:coqui-acp", "dep:coqui-acp-api", "dep:coqui-aos", "dep:guatiao", "dep:serde_json", "dep:zeroize"]
 # The `sdk_provider` kind: a vendor's client for an account type (chat, embeddings, rerank), over HTTP the host lends, and the built-in `server`.
-sdk = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde_json"]
+sdk = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde", "dep:serde_json"]
 # The `speech_provider` kind: audio streamed in, text and front matter out.
 speech = ["store", "content", "dep:guatiao", "dep:coqui-acp-api"]
 # The two providers that ship with it: a program the person names, and a speech-to-text HTTP endpoint the person names.

@@ -128,7 +128,7 @@ impl LentHttp for HostHttp {
                 if let Some(value) = &credential {
                     call = call.header(self.auth.header.as_str(), value);
                 }
-                call.send(request.body.as_deref().unwrap_or(""))
+                call.send(request.body.as_ref().map_or(&[][..], |body| &body.0[..]))
                     .map_err(failed)?
             }
             other => {
@@ -138,15 +138,22 @@ impl LentHttp for HostHttp {
             }
         };
         let status = response.status().as_u16();
+        let content_type = response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
         let body = response
             .body_mut()
             .with_config()
             .limit(request.max_bytes.unwrap_or(MAX_ANSWER))
-            .read_to_string()
+            .read_to_vec()
             .map_err(|error| {
                 canoa::status::internal(format!("{}{}: {error}", self.address, request.path))
             })?;
-        Ok(HttpReply::new(status, body))
+        let mut reply = HttpReply::new(status, body);
+        reply.content_type = content_type;
+        Ok(reply)
     }
 }
 
@@ -192,5 +199,174 @@ mod tests {
     #[test]
     fn a_debug_print_never_shows_the_key() {
         assert!(!format!("{:?}", http("http://h")).contains("secret"));
+    }
+
+    /// One request a loopback stand-in of OpenAI read.
+    #[derive(Debug, Clone)]
+    struct Seen {
+        line: String,
+        authorization: Option<String>,
+        content_type: Option<String>,
+        body: Vec<u8>,
+    }
+
+    /// A stand-in of OpenAI's audio endpoints on loopback: it answers only to `Bearer sk-good`, transcribes to "heard", and speaks
+    /// four bytes that are not UTF-8. Returns the address and what it was asked.
+    fn openai() -> (String, Arc<std::sync::Mutex<Vec<Seen>>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().expect("a clone"));
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let (mut length, mut authorization, mut content_type) = (0, None, None);
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).expect("a header");
+                    let header = header.trim_end().to_owned();
+                    if header.is_empty() {
+                        break;
+                    }
+                    let Some((name, value)) = header.split_once(": ") else {
+                        continue;
+                    };
+                    match name.to_ascii_lowercase().as_str() {
+                        "content-length" => length = value.parse().expect("a length"),
+                        "authorization" => authorization = Some(value.to_owned()),
+                        "content-type" => content_type = Some(value.to_owned()),
+                        _ => {}
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).expect("the body");
+                let line = line.trim_end().to_owned();
+                let signed = authorization.as_deref() == Some("Bearer sk-good");
+                log.lock().expect("not poisoned").push(Seen {
+                    line: line.clone(),
+                    authorization,
+                    content_type,
+                    body,
+                });
+                let (status, kind, payload): (&str, &str, Vec<u8>) = if !signed {
+                    (
+                        "401 Unauthorized",
+                        "application/json",
+                        br#"{"error":{"message":"bad key"}}"#.to_vec(),
+                    )
+                } else if line.starts_with("POST /v1/audio/transcriptions ") {
+                    (
+                        "200 OK",
+                        "application/json",
+                        br#"{"text":"heard"}"#.to_vec(),
+                    )
+                } else if line.starts_with("POST /v1/audio/speech ") {
+                    ("200 OK", "audio/pcm", vec![0, 159, 255, 1])
+                } else {
+                    ("404 Not Found", "application/json", b"{}".to_vec())
+                };
+                let head = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    payload.len()
+                );
+                stream.write_all(head.as_bytes()).expect("a head");
+                stream.write_all(&payload).expect("a body");
+            }
+        });
+        (address, seen)
+    }
+
+    fn client(
+        address: &str,
+        key: &str,
+    ) -> coqui_acp_api::guatiao::library::Object<dyn canoa::sdk::Sdk> {
+        use canoa::sdk::SdkProvider as _;
+        let provider = canoa_openai::OpenAiSdk;
+        let info = provider.describe().expect("described");
+        let http = HostHttp::new(
+            address,
+            info.auth.clone(),
+            Some(key.to_owned()),
+            Network::current(),
+            Duration::from_secs(10),
+        );
+        provider
+            .open(
+                canoa::sdk::OpenRequest::new(address, "{}"),
+                http.into_object(),
+                &canoa::reach::NoReach,
+            )
+            .expect("opens")
+    }
+
+    #[test]
+    fn a_recording_goes_to_openai_as_a_multipart_file_with_the_key_the_host_applies() {
+        let (address, seen) = openai();
+        let sdk = client(&address, "sk-good");
+        let mut request = canoa::sdk::TranscribeRequest::new(canoa::sdk::Audio::pcm(
+            16_000,
+            vec![0, 255, 128, 1],
+        ));
+        request.model = Some("gpt-4o-transcribe".to_owned());
+        assert_eq!(sdk.transcribe(request).expect("heard").text, "heard");
+        let seen = seen.lock().expect("not poisoned");
+        let sent = &seen[0];
+        assert_eq!(sent.line, "POST /v1/audio/transcriptions HTTP/1.1");
+        assert_eq!(sent.authorization.as_deref(), Some("Bearer sk-good"));
+        let content_type = sent.content_type.as_deref().expect("a content type");
+        let boundary = content_type
+            .strip_prefix("multipart/form-data; boundary=")
+            .expect("multipart");
+        let text = String::from_utf8_lossy(&sent.body);
+        assert!(text.starts_with(&format!("--{boundary}\r\n")), "{text:?}");
+        assert!(text.contains("name=\"model\"\r\n\r\ngpt-4o-transcribe\r\n"));
+        assert!(text.contains(
+            "name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFF"
+        ));
+        assert!(
+            sent.body
+                .windows(4)
+                .any(|window| window == [0, 255, 128, 1]),
+            "the samples arrive as the bytes they are"
+        );
+    }
+
+    #[test]
+    fn speech_comes_back_as_the_bytes_openai_sent() {
+        let (address, seen) = openai();
+        let sdk = client(&address, "sk-good");
+        let mut request = canoa::sdk::SpeakRequest::new("hello");
+        request.model = Some("tts-1".to_owned());
+        request.voice = Some("alloy".to_owned());
+        let reply = sdk.speak(request).expect("spoken");
+        assert_eq!(reply.audio.data.0, [0, 159, 255, 1]);
+        let seen = seen.lock().expect("not poisoned");
+        assert_eq!(seen[0].content_type.as_deref(), Some("application/json"));
+        let body: serde_json::Value = serde_json::from_slice(&seen[0].body).expect("JSON");
+        assert_eq!(body["input"], "hello");
+        assert_eq!(body["voice"], "alloy");
+    }
+
+    #[test]
+    fn a_key_openai_refuses_says_to_sign_in_again_for_both_operations() {
+        let (address, _) = openai();
+        let sdk = client(&address, "sk-bad");
+        let mut hear =
+            canoa::sdk::TranscribeRequest::new(canoa::sdk::Audio::pcm(8_000, vec![0; 4]));
+        hear.model = Some("whisper-1".to_owned());
+        let mut say = canoa::sdk::SpeakRequest::new("hi");
+        say.model = Some("tts-1".to_owned());
+        for error in [
+            sdk.transcribe(hear).expect_err("refused").to_string(),
+            sdk.speak(say).expect_err("refused").to_string(),
+        ] {
+            assert!(error.contains(canoa::sdk::SIGNED_OUT_PREFIX), "{error}");
+        }
     }
 }

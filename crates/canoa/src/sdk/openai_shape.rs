@@ -15,10 +15,81 @@ use guatiao_intake::Form;
 use serde_json::{Value, json};
 
 use super::{
-    Capability, ChatReply, ChatRequest, EmbedReply, EmbedRequest, HttpReply, HttpRequest, LentHttp,
-    OpenRequest, Ranked, RerankReply, RerankRequest, SIGNED_OUT_PREFIX, Sdk, SdkInfo, SdkProvider,
-    SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest, capability,
+    Audio, Capability, ChatReply, ChatRequest, EmbedReply, EmbedRequest, HttpReply, HttpRequest,
+    LentHttp, Multipart, OpenRequest, Ranked, RerankReply, RerankRequest, SIGNED_OUT_PREFIX, Sdk,
+    SdkInfo, SdkProvider, SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest, capability,
 };
+
+/// The body of `POST /audio/speech`.
+#[derive(serde::Serialize)]
+struct SpeechBody<'a> {
+    model: &'a str,
+    input: &'a str,
+    response_format: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voice: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speed: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instructions: Option<&'a str>,
+}
+
+/// The samples a second of the audio `/audio/speech` answers with `response_format` `pcm`.
+const SPEECH_RATE: u32 = 24_000;
+
+/// The file a recording is sent as: its name, its content type and its bytes. Raw samples are wrapped as a WAV file.
+fn recording(audio: &Audio) -> Result<(&'static str, &'static str, Vec<u8>), ProviderError> {
+    let data = &audio.data.0;
+    Ok(match audio.encoding.as_str() {
+        "pcm_s16le" => {
+            let length = u32::try_from(data.len())
+                .map_err(|_| crate::status::bad_value("the recording is too long"))?;
+            let channels = u16::from(audio.channels.max(1));
+            let block = channels * 2;
+            let mut wav = Vec::with_capacity(data.len() + 44);
+            wav.extend_from_slice(b"RIFF");
+            wav.extend_from_slice(&length.saturating_add(36).to_le_bytes());
+            wav.extend_from_slice(b"WAVEfmt ");
+            wav.extend_from_slice(&16_u32.to_le_bytes());
+            wav.extend_from_slice(&1_u16.to_le_bytes());
+            wav.extend_from_slice(&channels.to_le_bytes());
+            wav.extend_from_slice(&audio.rate.to_le_bytes());
+            wav.extend_from_slice(&audio.rate.saturating_mul(u32::from(block)).to_le_bytes());
+            wav.extend_from_slice(&block.to_le_bytes());
+            wav.extend_from_slice(&16_u16.to_le_bytes());
+            wav.extend_from_slice(b"data");
+            wav.extend_from_slice(&length.to_le_bytes());
+            wav.extend_from_slice(data);
+            ("audio.wav", "audio/wav", wav)
+        }
+        "wav" => ("audio.wav", "audio/wav", data.clone()),
+        "mp3" => ("audio.mp3", "audio/mpeg", data.clone()),
+        "flac" => ("audio.flac", "audio/flac", data.clone()),
+        "opus" | "ogg" => ("audio.ogg", "audio/ogg", data.clone()),
+        "webm" => ("audio.webm", "audio/webm", data.clone()),
+        "m4a" => ("audio.m4a", "audio/mp4", data.clone()),
+        other => {
+            return Err(crate::status::unsupported(alloc::format!(
+                "the encoding {other:?} is not one the service takes"
+            )));
+        }
+    })
+}
+
+/// A boundary that no byte of `data` spells: the text of the form never holds it either.
+fn boundary(data: &[u8]) -> String {
+    let mut count = 0_u32;
+    loop {
+        let boundary = alloc::format!("canoa-boundary-{count:08x}");
+        if !data
+            .windows(boundary.len())
+            .any(|window| window == boundary.as_bytes())
+        {
+            return boundary;
+        }
+        count += 1;
+    }
+}
 
 /// The id of the `server` provider, which an offer of the person's own is made of (`[sdk.NAME] provider = "server"`).
 pub const SERVER_ID: &str = "server";
@@ -50,6 +121,7 @@ pub struct OpenAiShaped {
     dialect: Dialect,
     rule: Option<fn(ModelInfo) -> ModelInfo>,
     declared: Vec<String>,
+    styles: &'static [&'static str],
 }
 
 impl core::fmt::Debug for OpenAiShaped {
@@ -77,7 +149,15 @@ impl OpenAiShaped {
             dialect: Dialect::plain(),
             rule: None,
             declared: Vec::new(),
+            styles: &[],
         }
+    }
+
+    /// The same client where a speech style is one of `styles` (`name=instruction`); with none, a style is sent as the instruction.
+    #[must_use]
+    pub fn styles(mut self, styles: &'static [&'static str]) -> Self {
+        self.styles = styles;
+        self
     }
 
     /// The same client in `dialect`.
@@ -101,11 +181,12 @@ impl OpenAiShaped {
         self
     }
 
-    fn call(&self, request: HttpRequest) -> Result<Value, ProviderError> {
+    /// The answer of `request` when its status is a success, and the error that says why otherwise.
+    fn answer(&self, request: HttpRequest) -> Result<HttpReply, ProviderError> {
         let path = request.path.clone();
         let reply: HttpReply = self.http.request(request)?;
         if !(200..300).contains(&reply.status) {
-            let said: String = reply.body.chars().take(200).collect();
+            let said: String = reply.text().chars().take(200).collect();
             let why = alloc::format!("{path} answered {}: {said}", reply.status);
             return Err(if matches!(reply.status, 401 | 403) {
                 crate::status::internal(alloc::format!("{SIGNED_OUT_PREFIX}{why}"))
@@ -113,9 +194,31 @@ impl OpenAiShaped {
                 crate::status::internal(why)
             });
         }
-        serde_json::from_str(&reply.body).map_err(|error| {
+        Ok(reply)
+    }
+
+    fn call(&self, request: HttpRequest) -> Result<Value, ProviderError> {
+        let path = request.path.clone();
+        let reply = self.answer(request)?;
+        serde_json::from_slice(&reply.body.0).map_err(|error| {
             crate::status::internal(alloc::format!("{path}: the answer is not JSON: {error}"))
         })
+    }
+
+    /// The instruction a style asks of the voice: the table's, or the word itself when the client has no table.
+    fn instructions(&self, style: &str) -> Result<String, ProviderError> {
+        if self.styles.is_empty() {
+            return Ok(style.to_owned());
+        }
+        self.styles
+            .iter()
+            .find_map(|entry| {
+                entry
+                    .split_once('=')
+                    .filter(|(name, _)| *name == style)
+                    .map(|(_, text)| text.to_owned())
+            })
+            .ok_or_else(|| crate::status::bad_value(alloc::format!("no style {style:?}")))
     }
 
     fn path(&self, tail: &str) -> String {
@@ -209,12 +312,81 @@ impl Sdk for OpenAiShaped {
         Ok(reply)
     }
 
-    fn transcribe(&self, _request: TranscribeRequest) -> Result<TranscribeReply, ProviderError> {
-        Err(super::undeclared("transcribe"))
+    fn transcribe(&self, request: TranscribeRequest) -> Result<TranscribeReply, ProviderError> {
+        let model = request
+            .model
+            .filter(|model| !model.is_empty())
+            .ok_or_else(|| crate::status::bad_value("a transcription names its model"))?;
+        let (file_name, content_type, data) = recording(&request.audio)?;
+        let mut form = Multipart::new(boundary(&data))
+            .text("model", &model)
+            .text("response_format", "json");
+        if let Some(language) = request.language.as_deref().filter(|tag| !tag.is_empty()) {
+            // The call names a language by its primary subtag.
+            form = form.text(
+                "language",
+                language.split(['-', '_']).next().unwrap_or(language),
+            );
+        }
+        if !request.vocabulary.is_empty() {
+            form = form.text("prompt", &request.vocabulary.join(", "));
+        }
+        let form = form.file("file", file_name, content_type, &data);
+        let value = self.call(HttpRequest::post_multipart(
+            self.path("/audio/transcriptions"),
+            form,
+        ))?;
+        let text = value
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("the answer has no text"))?;
+        let mut reply = TranscribeReply::new(text.trim());
+        reply.language = value
+            .get("language")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        reply.duration_ms = value
+            .get("duration")
+            .and_then(Value::as_f64)
+            .filter(|seconds| *seconds >= 0.0)
+            .map(|seconds| {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let millis = (seconds * 1000.0).round() as u64;
+                millis
+            });
+        Ok(reply)
     }
 
-    fn speak(&self, _request: SpeakRequest) -> Result<SpeakReply, ProviderError> {
-        Err(super::undeclared("speak"))
+    fn speak(&self, request: SpeakRequest) -> Result<SpeakReply, ProviderError> {
+        let model = request
+            .model
+            .filter(|model| !model.is_empty())
+            .ok_or_else(|| crate::status::bad_value("a speech request names its model"))?;
+        let instructions = request
+            .style
+            .as_deref()
+            .filter(|style| !style.is_empty())
+            .map(|style| self.instructions(style))
+            .transpose()?;
+        let body = SpeechBody {
+            model: &model,
+            input: &request.text,
+            response_format: "pcm",
+            voice: request.voice.as_deref().filter(|voice| !voice.is_empty()),
+            speed: request.speed.map(|speed| speed.clamp(0.25, 4.0)),
+            instructions: instructions.as_deref(),
+        };
+        let body = serde_json::to_string(&body).map_err(|error| bad(error.to_string()))?;
+        let reply = self.answer(HttpRequest::post_json(self.path("/audio/speech"), body))?;
+        if reply.body.0.is_empty() {
+            return Err(bad("the answer holds no audio"));
+        }
+        Ok(SpeakReply::new(Audio::new(
+            "pcm_s16le",
+            SPEECH_RATE,
+            1,
+            reply.body.0,
+        )))
     }
 
     fn rerank(&self, request: RerankRequest) -> Result<RerankReply, ProviderError> {
