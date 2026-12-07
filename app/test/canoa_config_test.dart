@@ -23,6 +23,22 @@ connect_timeout = 12
     expect(parsed.preferWebTransport, false);
     expect(CanoaConfig.parse(parsed.encode()).connectTimeout, 12);
   });
+  test('failover and bad_proxy_ttl keep the library\'s defaults unless the file says otherwise, are read, and are written only when changed', () {
+    final plain = CanoaConfig.parse('[network]\nroute = "corp"\n');
+    expect(plain.failover, isTrue);
+    expect(plain.badProxyTtl, 300);
+    expect(plain.encode(), isNot(contains('failover')));
+    expect(plain.encode(), isNot(contains('bad_proxy_ttl')));
+    final set = CanoaConfig.parse('[network]\nfailover = false\nbad_proxy_ttl = 45\n');
+    expect(set.failover, isFalse);
+    expect(set.badProxyTtl, 45);
+    final again = CanoaConfig.parse(set.encode());
+    expect(again.failover, isFalse);
+    expect(again.badProxyTtl, 45);
+    expect(set.encode(), contains('failover = false'));
+    expect(set.encode(), contains('bad_proxy_ttl = 45'));
+    expect(() => CanoaConfig.parse('[network]\nbad_proxy_ttl = -1\n'), throwsFormatException);
+  });
   test('send_sole_certificate is off unless the file says so, and the host\'s keys of [network] are kept beside it', () {
     expect(CanoaConfig.parse('[network]\nroute = "corp"\n').sendSoleCertificate, isFalse);
     final on = CanoaConfig.parse('[network]\nroute = "corp"\nsend_sole_certificate = true\n');

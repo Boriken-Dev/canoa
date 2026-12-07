@@ -42,6 +42,8 @@ final class CanoaConfig {
     this.startAtLogin,
     this.preferWebTransport = true,
     this.sendSoleCertificate = false,
+    this.failover = true,
+    this.badProxyTtl = defaultBadProxyTtl,
     this.connectTimeout = 10,
     this.endpoints = const [],
     this.look = LookId.canoa,
@@ -102,6 +104,13 @@ final class CanoaConfig {
   /// `[network] send_sole_certificate`: whether the host sends the keystores' only fitting client certificate to a server that asks
   /// for one, as it did before a certificate had to be picked by a rule.
   final bool sendSoleCertificate;
+
+  /// `[network] failover`: whether the host tries the next proxy of a PAC answer when one does not connect.
+  final bool failover;
+
+  /// `[network] bad_proxy_ttl`: whole seconds a proxy that did not connect is tried after the others.
+  final int badProxyTtl;
+  static const defaultBadProxyTtl = 300;
 
   /// `[desktop] local_host`: whether the desktop app runs its own host.
   final bool localHost;
@@ -192,7 +201,7 @@ final class CanoaConfig {
   };
 
   CanoaConfig copyWith({bool? startHidden, bool? closeToTray,
-      bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, bool? sendSoleCertificate, num? connectTimeout, List<String>? endpoints,
+      bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, bool? sendSoleCertificate, bool? failover, int? badProxyTtl, num? connectTimeout, List<String>? endpoints,
       LookId? look, bool? followProvider, String? brightness, ChatDensity? density, OpenIn? openIn, String? language, Map<String, String>? viewers, double? zoom, LedgerSettings? sessions, String? defaultMode, bool clearDefaultMode = false, bool? allowOnceOnly,
       List<String>? protectedPaths, bool clearProtectedPaths = false, Approvers? approvers,
       VoiceSettings? voice, List<AgentCommand>? agents, Set<String>? hiddenSources, Map<String, String>? shortcuts, int? warnPermille}) =>
@@ -204,6 +213,8 @@ final class CanoaConfig {
         startAtLogin: startAtLogin ?? this.startAtLogin,
         preferWebTransport: preferWebTransport ?? this.preferWebTransport,
         sendSoleCertificate: sendSoleCertificate ?? this.sendSoleCertificate,
+        failover: failover ?? this.failover,
+        badProxyTtl: badProxyTtl ?? this.badProxyTtl,
         connectTimeout: connectTimeout ?? this.connectTimeout,
         endpoints: endpoints ?? this.endpoints,
         look: look ?? this.look,
@@ -244,6 +255,8 @@ final class CanoaConfig {
     startAtLogin: startAtLogin,
     preferWebTransport: preferWebTransport,
     sendSoleCertificate: sendSoleCertificate,
+    failover: failover,
+    badProxyTtl: badProxyTtl,
     connectTimeout: connectTimeout,
     endpoints: endpoints,
     look: look,
@@ -1406,6 +1419,8 @@ final class CanoaConfig {
     startAtLogin: startAtLogin,
     preferWebTransport: preferWebTransport,
     sendSoleCertificate: sendSoleCertificate,
+    failover: failover,
+    badProxyTtl: badProxyTtl,
     connectTimeout: connectTimeout,
     endpoints: endpoints,
     look: look,
@@ -1455,7 +1470,7 @@ final class CanoaConfig {
   /// kept as found, never refused here (the host says what it refuses, through `config/check`).
   static const _editedKeys = <String, Set<String>>{
     'desktop': {'start_hidden', 'close_to_tray', 'minimize_to_tray', 'local_host', 'start_at_login'},
-    'network': {'prefer_webtransport', 'connect_timeout', 'send_sole_certificate', 'endpoints'},
+    'network': {'prefer_webtransport', 'connect_timeout', 'send_sole_certificate', 'failover', 'bad_proxy_ttl', 'endpoints'},
     'appearance': {'look', 'follow_provider', 'brightness', 'density', 'open_in', 'language', 'viewers', 'zoom'},
     'sessions': {'keep', 'workspace', 'while_working', 'queue_delivery'},
     'permissions': {'default_mode', 'full_access', 'allow_once_only', 'protected', 'approvers'},
@@ -1604,6 +1619,10 @@ final class CanoaConfig {
     final timeout = network['connect_timeout'] ?? 10;
     if (timeout is! num || !timeout.isFinite || timeout <= 0) {
       throw const FormatException('${Brand.configFile}: network.connect_timeout must be a number of seconds above 0');
+    }
+    final badProxyTtl = network['bad_proxy_ttl'] ?? CanoaConfig.defaultBadProxyTtl;
+    if (badProxyTtl is! int || badProxyTtl < 0) {
+      throw const FormatException('${Brand.configFile}: network.bad_proxy_ttl must be a whole number of seconds');
     }
     final rawEndpoints = network['endpoints'] ?? const [];
     if (rawEndpoints is! List || rawEndpoints.any((each) => each is! String)) {
@@ -1797,6 +1816,8 @@ final class CanoaConfig {
       startAtLogin: desktop.containsKey('start_at_login') ? flag(desktop, 'start_at_login', false) : null,
       preferWebTransport: flag(network, 'prefer_webtransport', true),
       sendSoleCertificate: flag(network, 'send_sole_certificate', false),
+      failover: flag(network, 'failover', true),
+      badProxyTtl: badProxyTtl,
       connectTimeout: timeout,
       endpoints: endpoints,
       defaultMode: defaultMode as String?,
@@ -1873,7 +1894,7 @@ local_host = $localHost
 ${startAtLogin == null ? '' : 'start_at_login = $startAtLogin\n'}
 [network]
 prefer_webtransport = $preferWebTransport
-connect_timeout = $connectTimeout${sendSoleCertificate ? '\nsend_sole_certificate = true' : ''}${endpoints.isEmpty ? '' : '\nendpoints = ${jsonEncode(endpoints)}'}
+connect_timeout = $connectTimeout${sendSoleCertificate ? '\nsend_sole_certificate = true' : ''}${failover ? '' : '\nfailover = false'}${badProxyTtl == CanoaConfig.defaultBadProxyTtl ? '' : '\nbad_proxy_ttl = $badProxyTtl'}${endpoints.isEmpty ? '' : '\nendpoints = ${jsonEncode(endpoints)}'}
 
 [appearance]
 look = "${look.name}"

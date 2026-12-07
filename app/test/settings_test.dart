@@ -440,6 +440,24 @@ void main() {
       expect(h.last.encode(), isNot(contains('send_sole_certificate')));
     });
 
+    testWidgets('trying the next proxy is a switch that is on, and its memory time is a number that writes [network] failover and bad_proxy_ttl', (tester) async {
+      final h = await openSettings(tester, config: every, section: 'network');
+      final row = find.widgetWithText(SwitchRow, 'Try the next proxy');
+      expect(row, findsOneWidget);
+      expect(tester.widget<Switch>(find.descendant(of: row, matching: find.byType(Switch))).value, isTrue);
+      expect(every.encode(), isNot(contains('failover')));
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(h.last.failover, isFalse);
+      expect(changedTables(every, h.last), {'network'});
+      expect(h.last.encode(), contains('failover = false'));
+      expect(CanoaConfig.parse(h.last.encode()).failover, isFalse);
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(h.last.encode(), isNot(contains('failover')));
+      expect(find.byKey(const ValueKey('settings-bad-proxy-ttl')), findsOneWidget);
+    });
+
     testWidgets('Enter while the agent works and how queued messages go are rows, and change only sessions', (tester) async {
       final h = await openSettings(tester, config: every);
       await choose(tester, 'settings-while-working', 'Steer the turn');
