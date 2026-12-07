@@ -299,10 +299,7 @@ def setup(root: Path, args: argparse.Namespace, run: Run = subprocess_run, envir
     env = tool_env(root, environ, prefix)
     flutter = str(flutter_script(sdk))
     if not tools_ready(sdk):
-        print("== building the Flutter tool (the one step of setup that reaches pub.dev)", flush=True)
-        if run([flutter, "--version"], root, env) != 0 or not tools_ready(sdk):
-            raise Problem(f"{sdk}/bin/cache has no flutter_tools.snapshot and flutter_tools.stamp after `flutter --version`")
-        done.append("built bin/cache/flutter_tools.snapshot and its stamp")
+        raise Problem(f"{sdk}/bin/cache has no flutter_tools.snapshot and flutter_tools.stamp after `sdk install`; it builds the tool from the deps branch")
     app = root / "app"
     lock = app / "pubspec.lock"
     before = lock.read_bytes()

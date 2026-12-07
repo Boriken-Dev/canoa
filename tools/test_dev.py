@@ -249,16 +249,20 @@ class Setup(Case):
                 code = str(problem)
         return code, calls
 
-    def test_setup_installs_records_builds_the_tool_and_resolves(self):
+    def test_setup_stops_when_the_install_left_no_tool_and_reaches_no_pub_dev(self):
         code, calls = self.run_setup(tools_built=False)
+        self.assertIn("after `sdk install`", code)
+        self.assertEqual(len(calls), 1)
+
+    def test_setup_installs_records_and_resolves(self):
+        code, calls = self.run_setup()
         self.assertEqual(code, 0)
         install = calls[0][0]
         self.assertEqual(install[3:5], ["sdk", "install"])
         self.assertIn("core,app", install)
         self.assertEqual(install[install.index("--precache") + 1], "web")
-        self.assertTrue(calls[1][0][-1] == "--version")
-        self.assertEqual(calls[2][0][-2:], ["get", "--enforce-lockfile"])
-        self.assertEqual(calls[2][1], self.root / "app")
+        self.assertEqual(calls[1][0][-2:], ["get", "--enforce-lockfile"])
+        self.assertEqual(calls[1][1], self.root / "app")
         self.assertIn(f"FLUTTER_ROOT={self.prefix / 'git' / 'flutter' / COMMIT[:12]}", (self.root / ".env").read_text(encoding="utf-8"))
 
     def test_a_built_tool_is_not_built_again(self):
