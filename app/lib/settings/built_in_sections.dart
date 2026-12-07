@@ -41,7 +41,7 @@ const builtInSectionsListing = r'''
       "icon": "alt_route",
       "group": "App",
       "under": null,
-      "keywords": "proxy route routes pac manual system direct socks http https no proxy bypass login certificate how traffic leaves default account connection webtransport wss timeout sole client certificate",
+      "keywords": "proxy route routes pac manual system direct socks http https no proxy bypass login certificate how traffic leaves default account connection webtransport wss timeout sole client certificate endpoints",
       "origin": "built-in",
       "stored": "config",
       "schema": null,
