@@ -21,6 +21,10 @@ guatiao.workspace = true
 guatiao-intake.workspace = true
 serde_json.workspace = true
 
+[features]
+# What a host's own tests serve in place of OpenAI: the fixtures this crate's tests read.
+testing = []
+
 [dev-dependencies]
 coqui-acp-harness.workspace = true
 

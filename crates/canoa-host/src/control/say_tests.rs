@@ -564,9 +564,7 @@ fn a_library_a_build_carries_offers_its_voices_with_no_word_of_them_in_the_host(
     let tmp = dir("openai");
     let asked = std::sync::Arc::new(core::sync::atomic::AtomicUsize::new(0));
     let transport = Description {
-        answer: Ok(include_str!(
-            "../../../../extensions/canoa-openai/tests/fixtures/openapi.json"
-        )),
+        answer: Ok(canoa_openai::testing::OPENAPI),
         asked,
     };
     let control = control(&tmp).with_stores(stores_over(&tmp, std::sync::Arc::new(transport)));
@@ -841,9 +839,7 @@ fn a_provider_that_reads_a_document_is_handed_the_hosts_fetch_and_what_it_read_i
     let tmp = dir("document");
     let asked = std::sync::Arc::new(core::sync::atomic::AtomicUsize::new(0));
     let transport = Description {
-        answer: Ok(include_str!(
-            "../../../../extensions/canoa-openai/tests/fixtures/openapi.json"
-        )),
+        answer: Ok(canoa_openai::testing::OPENAPI),
         asked: std::sync::Arc::clone(&asked),
     };
     let control = openai_control(&tmp, stores_over(&tmp, std::sync::Arc::new(transport)));

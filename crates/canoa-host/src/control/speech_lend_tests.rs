@@ -1184,9 +1184,7 @@ fn openai_key_account_lists_openai_voices_while_moved_or_other_standard_offers_n
     let control = say_control(&home).with_stores(super::say_tests::stores_over(
         &home.root,
         Arc::new(super::say_tests::Description {
-            answer: Ok(include_str!(
-                "../../../../extensions/canoa-openai/tests/fixtures/openapi.json"
-            )),
+            answer: Ok(canoa_openai::testing::OPENAPI),
             asked: Arc::default(),
         }),
     ));
@@ -1533,15 +1531,12 @@ fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
 }
 
 /// OpenAI's `GET /v1/models` as it was served to a key that can use two models that transcribe.
-const OPENAI_MODELS: &str =
-    include_str!("../../../../extensions/canoa-openai/tests/fixtures/models.json");
+const OPENAI_MODELS: &str = canoa_openai::testing::MODELS;
 
 /// OpenAI's API description, trimmed, which a stand-in of GitHub serves.
 fn openai_description() -> Arc<super::say_tests::Description> {
     Arc::new(super::say_tests::Description {
-        answer: Ok(include_str!(
-            "../../../../extensions/canoa-openai/tests/fixtures/openapi.json"
-        )),
+        answer: Ok(canoa_openai::testing::OPENAPI),
         asked: Arc::default(),
     })
 }

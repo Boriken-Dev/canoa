@@ -12,6 +12,14 @@ extern crate alloc;
 use alloc::collections::BTreeMap;
 
 pub mod description;
+/// What OpenAI answered, as this crate's tests read it, for a host's tests to serve on loopback.
+#[cfg(feature = "testing")]
+pub mod testing {
+    /// `GET /v1/models` for a key that can use two models that transcribe.
+    pub const MODELS: &str = include_str!("../tests/fixtures/models.json");
+    /// OpenAI's API description, trimmed.
+    pub const OPENAPI: &str = include_str!("../tests/fixtures/openapi.json");
+}
 mod sdk;
 mod voices;
 
