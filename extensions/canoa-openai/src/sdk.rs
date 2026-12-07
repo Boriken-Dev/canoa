@@ -1,4 +1,4 @@
-//! OpenAI's `sdk_provider`: chat and embeddings for the accounts that hold an OpenAI API key, and what each model can do.
+//! OpenAI's `sdk_provider`: chat, embeddings, transcription and speech for the accounts that hold an OpenAI API key, and what each model can do.
 //!
 //! OpenAI's `GET /v1/models` lists an id, a date and an owner and nothing about what a model does, so this crate declares it: a rule
 //! by model id says the capabilities and limits. The listing says which models the key may use; the rule says what each can do. An
@@ -83,7 +83,7 @@ fn is_o_series(id: &str) -> bool {
     chars.next() == Some('o') && chars.next().is_some_and(|digit| digit.is_ascii_digit())
 }
 
-/// OpenAI's chat and embeddings, for the accounts that hold an API key.
+/// OpenAI's chat, embeddings, transcription and speech, for the accounts that hold an API key.
 #[derive(Default, Debug, Clone, Copy, Provider)]
 #[provider(SdkProvider, id = "openai_sdk", crate = ::coqui_acp_api::guatiao)]
 pub struct OpenAiSdk;
@@ -91,14 +91,19 @@ pub struct OpenAiSdk;
 impl SdkProvider for OpenAiSdk {
     fn describe(&self) -> Result<SdkInfo, ProviderError> {
         let mut info = SdkInfo::new(SERVICE, "OpenAI");
-        info.summary = "Chat and embeddings by OpenAI's API.".to_owned();
-        info.location = "The text goes over the internet to the address of the account (api.openai.com for an OpenAI key) with your key, and the service's terms say what it does with it.".to_owned();
+        info.summary = "Chat, embeddings, transcription and speech by OpenAI's API.".to_owned();
+        info.location = "The text and audio go over the internet to the address of the account (api.openai.com for an OpenAI key) with your key, and the service's terms say what it does with it.".to_owned();
         info.standards = vec![standard::OPENAI_API.to_owned()];
         info.credential = CREDENTIAL.to_owned();
-        info.capabilities = [capability::CHAT, capability::EMBED]
-            .into_iter()
-            .map(Capability::new)
-            .collect();
+        info.capabilities = [
+            capability::CHAT,
+            capability::EMBED,
+            capability::SPEECH_TO_TEXT,
+            capability::TEXT_TO_SPEECH,
+        ]
+        .into_iter()
+        .map(Capability::new)
+        .collect();
         Ok(info)
     }
 
@@ -109,7 +114,7 @@ impl SdkProvider for OpenAiSdk {
         _reach: &dyn HostReach,
     ) -> Result<Object<dyn Sdk>, ProviderError> {
         let own = request.address.trim_end_matches('/') == ADDRESS;
-        let mut client = OpenAiShaped::new(http, &request.address);
+        let mut client = OpenAiShaped::new(http, &request.address).styles(&STYLES);
         if own {
             // OpenAI's own service words its token cap and its fixed-temperature models; a gateway that speaks the shape takes the plain one.
             client = client.dialect(Dialect {
@@ -125,7 +130,7 @@ impl SdkProvider for OpenAiSdk {
 mod tests {
     use canoa::sdk::contract::{self, Fixtures};
     use canoa::sdk::testing::{Recorded, Route};
-    use canoa::sdk::{ChatRequest, models_for};
+    use canoa::sdk::{Audio, ChatRequest, SpeakRequest, TranscribeRequest, models_for};
 
     use super::*;
 
@@ -138,7 +143,106 @@ mod tests {
             Route::new("GET", "/models", 200, MODELS),
             Route::new("POST", "/chat/completions", 200, CHAT),
             Route::new("POST", "/embeddings", 200, EMBEDDINGS),
+            Route::new(
+                "POST",
+                "/audio/transcriptions",
+                200,
+                "{\"text\":\" hello \",\"language\":\"en\",\"duration\":1.5}",
+            ),
+            Route::new("POST", "/audio/speech", 200, vec![0_u8, 159, 255, 1]),
         ]
+    }
+
+    #[test]
+    fn a_transcription_is_a_multipart_form_with_the_model_and_the_recording_as_a_wav_file() {
+        let (http, asked) = Recorded::new(routes());
+        let sdk = OpenAiSdk
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.into_object(),
+                &canoa::reach::NoReach,
+            )
+            .expect("opens");
+        let mut request = TranscribeRequest::new(Audio::pcm(16_000, vec![1, 2, 3, 4]));
+        request.model = Some("gpt-4o-transcribe".to_owned());
+        request.language = Some("es-PR".to_owned());
+        request.vocabulary = vec!["Canoa".to_owned(), "Boriken".to_owned()];
+        let reply = sdk.transcribe(request).expect("transcribed");
+        assert_eq!(reply.text, "hello");
+        assert_eq!(reply.language.as_deref(), Some("en"));
+        assert_eq!(reply.duration_ms, Some(1500));
+        let sent = &asked.requests()[0];
+        assert_eq!(sent.path, "/audio/transcriptions");
+        let content_type = &sent.headers[0].value;
+        let boundary = content_type
+            .strip_prefix("multipart/form-data; boundary=")
+            .expect("a multipart form");
+        let body = sent.body.clone().expect("a body").0;
+        let text = String::from_utf8_lossy(&body);
+        for part in [
+            "name=\"model\"\r\n\r\ngpt-4o-transcribe\r\n",
+            "name=\"language\"\r\n\r\nes\r\n",
+            "name=\"prompt\"\r\n\r\nCanoa, Boriken\r\n",
+            "name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFF",
+        ] {
+            assert!(text.contains(part), "{part:?} in {text:?}");
+        }
+        assert!(text.ends_with(&format!("--{boundary}--\r\n")));
+        let wav_end = body
+            .windows(4)
+            .position(|w| w == [1, 2, 3, 4])
+            .expect("the samples");
+        assert_eq!(&body[wav_end - 8..wav_end - 4], b"data");
+    }
+
+    #[test]
+    fn speech_is_a_json_request_answered_with_the_bytes_of_the_sound() {
+        let (http, asked) = Recorded::new(routes());
+        let sdk = OpenAiSdk
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.into_object(),
+                &canoa::reach::NoReach,
+            )
+            .expect("opens");
+        let mut request = SpeakRequest::new("hello");
+        request.model = Some("gpt-4o-mini-tts".to_owned());
+        request.voice = Some("marin".to_owned());
+        request.style = Some("calm".to_owned());
+        request.speed = Some(9.0);
+        let reply = sdk.speak(request).expect("spoken");
+        assert_eq!(
+            reply.audio.data.0,
+            [0, 159, 255, 1],
+            "bytes that are not UTF-8"
+        );
+        assert_eq!(
+            (reply.audio.encoding.as_str(), reply.audio.rate),
+            ("pcm_s16le", 24_000)
+        );
+        let body: serde_json::Value =
+            serde_json::from_slice(&asked.requests()[0].body.clone().expect("a body").0)
+                .expect("JSON");
+        assert_eq!(body["model"], "gpt-4o-mini-tts");
+        assert_eq!(body["voice"], "marin");
+        assert_eq!(body["response_format"], "pcm");
+        assert_eq!(body["speed"], 4.0);
+        assert!(
+            body["instructions"]
+                .as_str()
+                .is_some_and(|text| text.contains("calmly"))
+        );
+        let mut unknown = SpeakRequest::new("hello");
+        unknown.model = Some("tts-1".to_owned());
+        unknown.style = Some("sarcastic".to_owned());
+        assert!(
+            sdk.speak(unknown).is_err(),
+            "a style the provider does not list is refused"
+        );
+        assert!(
+            sdk.speak(SpeakRequest::new("hello")).is_err(),
+            "a model is needed"
+        );
     }
 
     #[test]
@@ -231,7 +335,8 @@ mod tests {
         request.max_tokens = Some(96);
         request.temperature = Some(0.0);
         sdk.chat(request).expect("answered");
-        let body = asked.requests()[0].body.clone().expect("a body");
+        let body =
+            String::from_utf8(asked.requests()[0].body.clone().expect("a body").0).expect("text");
         assert!(body.contains("\"max_completion_tokens\":96"), "{body}");
         assert!(!body.contains("temperature"), "{body}");
 
@@ -248,7 +353,8 @@ mod tests {
         request.max_tokens = Some(96);
         request.temperature = Some(0.0);
         sdk.chat(request).expect("answered");
-        let body = asked.requests()[0].body.clone().expect("a body");
+        let body =
+            String::from_utf8(asked.requests()[0].body.clone().expect("a body").0).expect("text");
         assert!(
             body.contains("\"max_tokens\":96") && body.contains("temperature"),
             "{body}"
