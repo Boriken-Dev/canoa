@@ -1484,7 +1484,7 @@ pub struct AccountSpeechOutputService { pub id, pub title, pub summary, pub loca
 
 ## `sdk_provider` (`canoa::sdk`, feature `sdk`)
 
-A vendor's client for an account type, which the host's `assist` service asks for chat, embeddings and rerank. A provider never sees the key and never opens a socket: it is lent HTTP bound to one address, and every request goes through it. Plain data, the same in every language; the kinds are in `include/canoa.sdk_provider.kinds.json` (`sdk_provider`, `sdk`, `lent_http`) and every model's schema in `include/canoa.sdk_provider.schemas.json`, both checked by `tests/sdk.rs` (`CANOA_SDK_WRITE_KINDS=1` rewrites them).
+A vendor's client for an account type, which the host's `assist` service asks for chat, embeddings, rerank, transcription and speech. A provider never sees the key and never opens a socket: it is lent HTTP bound to one address, and every request goes through it. Plain data, the same in every language; the kinds are in `include/canoa.sdk_provider.kinds.json` (`sdk_provider`, `sdk`, `lent_http`) and every model's schema in `include/canoa.sdk_provider.schemas.json`, both checked by `tests/sdk.rs` (`CANOA_SDK_WRITE_KINDS=1` rewrites them).
 
 ```rust
 pub const KIND: &str = "sdk_provider";
@@ -1507,12 +1507,23 @@ SdkInfo::new(id, title);  .taking::<S>()  /* the settings S's schema and form */
 #[non_exhaustive] pub struct RerankRequest { pub model, query, passages: Vec<String>, top: Option<u32> }   // RerankReply { results: Vec<Ranked { index: u32, score: f64 }> }, best first
 
 #[kind(object)] pub trait LentHttp { fn request(&self, HttpRequest) -> Result<HttpReply, ProviderError>; }   // the host's: the credential applied, the person's network, redirects refused, nothing outside the address
-#[kind(object)] pub trait Sdk { fn models(&self) -> Result<ModelListing>; fn chat(&self, ChatRequest) -> Result<ChatReply>; fn embed(&self, EmbedRequest) -> Result<EmbedReply>; fn rerank(&self, RerankRequest) -> Result<RerankReply>; }   // the host calls only what `describe` declared
+#[kind(object)] pub trait Sdk { fn models(&self) -> Result<ModelListing>; fn chat(&self, ChatRequest) -> Result<ChatReply>; fn embed(&self, EmbedRequest) -> Result<EmbedReply>; fn rerank(&self, RerankRequest) -> Result<RerankReply>; fn transcribe(&self, TranscribeRequest) -> Result<TranscribeReply>; fn speak(&self, SpeakRequest) -> Result<SpeakReply>; }   // the host calls only what `describe` declared
 #[kind] pub trait SdkProvider { fn describe(&self) -> Result<SdkInfo>; fn open(&self, OpenRequest, Object<dyn LentHttp>) -> Result<Object<dyn Sdk>>; }
 pub fn undeclared(operation) -> ProviderError          // UNSUPPORTED
 pub fn models_for(models: &[ModelInfo], capability: &str) -> Filtered { offered, unreported }   // a model that reports capabilities and lacks this one is left out; one that reports none is kept apart
 ```
 
-`ModelListing` and `ModelInfo` are `coqui-acp-api`'s: a model carries `capabilities` (empty means not reported, never none), `capabilities_from` and `limits`. `transcribe` and `speak` are not on the kind yet: they come with the Voice migration, which changes a kind that is not released.
+`ModelListing` and `ModelInfo` are `coqui-acp-api`'s: a model carries `capabilities` (empty means not reported, never none), `capabilities_from` and `limits`.
+
+`transcribe` (capability `speech_to_text`) and `speak` (`text_to_speech`) carry audio as bytes, not as a list: `Audio { encoding, rate, channels, data: Bytes }` (`Audio::pcm(rate, bytes)`). A whole recording goes in and the whole sound comes back; the live recording with partial text (`speech_provider`) and the voice that plays as it is made (`speech_output`) stay their own kinds.
+
+```rust
+#[non_exhaustive] pub struct TranscribeRequest { pub model: Option<String>, pub audio: Audio, pub language: Option<String> /* BCP 47 */, pub vocabulary: Vec<String> }   // TranscribeRequest::new(audio)
+#[non_exhaustive] pub struct TranscribeReply { pub text: String, pub language: Option<String>, pub duration_ms: Option<u64> }   // TranscribeReply::new(text)
+#[non_exhaustive] pub struct SpeakRequest { pub model: Option<String>, pub text: String, pub voice: Option<String>, pub style: Option<String>, pub speed: Option<f64>, pub language: Option<String> }   // SpeakRequest::new(text)
+#[non_exhaustive] pub struct SpeakReply { pub audio: Audio }
+```
+
+`Sdk::transcribe` and `Sdk::speak` are called only when `describe` declared the capability; `OpenAiShaped` declares neither. The contract runs each one a provider describes (a transcribe of 0.1 s of silence, which may answer empty text; a speak that must answer audio).
 
 `canoa::sdk::OpenAiShaped` is the client of an OpenAI-shaped service (`/models`, `/chat/completions`, `/embeddings`, `/rerank`; paths start with `/v1` unless the address ends with it): a vendor builds it with its own `Dialect` (the token cap's key, which models take no temperature) and a model `rule`; the built-in `Server` (`canoa::sdk::Server`, id `server`) builds it for any address, stamping the capabilities the person declared in `capabilities` on its models. `canoa::sdk::testing::Recorded` is a `LentHttp` that answers recorded routes and records what it was asked; `canoa::sdk::contract::run(provider, &Fixtures)` holds a provider to the contract (describes itself offerably, does every operation it describes, asks only for paths, carries no credential header).

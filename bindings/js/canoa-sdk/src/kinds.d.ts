@@ -2312,6 +2312,10 @@ export interface Sdk {
   embed(request: g.Ref): unknown;
   /** An order of passages (`rerank`). */
   rerank(request: g.Ref): unknown;
+  /** A recording to text (`speech_to_text`). */
+  transcribe(request: g.Ref): unknown;
+  /** Text to audio (`text_to_speech`). */
+  speak(request: g.Ref): unknown;
 }
 
 /** A caller's handle on a `sdk` table or object: a method per slot. */
@@ -2324,6 +2328,10 @@ export interface SdkRemote extends k.RemoteBase<typeof Sdk> {
   embed(request: unknown): g.Value;
   /** An order of passages (`rerank`). */
   rerank(request: unknown): g.Value;
+  /** A recording to text (`speech_to_text`). */
+  transcribe(request: unknown): g.Value;
+  /** Text to audio (`text_to_speech`). */
+  speak(request: unknown): g.Value;
 }
 
 /** An opened provider: every operation is called only if its capability was described. */

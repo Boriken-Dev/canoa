@@ -18,7 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{FromValue, Schema, ToValue, Value};
+use coqui_acp_api::guatiao::{Bytes, FromValue, Schema, ToValue, Value};
 use coqui_acp_api::{CapabilitiesSource, ModelInfo};
 use guatiao_intake::Screen;
 
@@ -563,6 +563,141 @@ impl RerankReply {
     }
 }
 
+/// Audio and how its bytes are written: a recording sent to be transcribed, or the sound a voice made.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct Audio {
+    /// `pcm_s16le` (raw 16-bit little-endian samples, interleaved by channel), `wav`, `opus` or another word the two sides know.
+    pub encoding: String,
+    /// Samples a second; for a container (`wav`) what the container says, which the sender repeats.
+    pub rate: u32,
+    /// Interleaved channels.
+    pub channels: u8,
+    /// The audio itself, carried as bytes, not as a list.
+    pub data: Bytes,
+}
+
+impl Audio {
+    /// One channel of raw 16-bit little-endian samples at `rate`.
+    #[must_use]
+    pub fn pcm(rate: u32, data: Vec<u8>) -> Self {
+        Self {
+            encoding: "pcm_s16le".to_owned(),
+            rate,
+            channels: 1,
+            data: Bytes(data),
+        }
+    }
+}
+
+/// A recording to turn into text (`speech_to_text`). The whole recording is sent at once: a live recording that shows partial text
+/// as it goes is the `speech_provider` kind's, which stays.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct TranscribeRequest {
+    /// The model; absent, the provider's own default.
+    pub model: Option<String>,
+    /// The recording.
+    pub audio: Audio,
+    /// The language spoken, a BCP 47 tag, when the person says.
+    pub language: Option<String>,
+    /// Words and names likely to be said.
+    #[map(default)]
+    pub vocabulary: Vec<String>,
+}
+
+impl TranscribeRequest {
+    /// `audio` with nothing else said.
+    #[must_use]
+    pub fn new(audio: Audio) -> Self {
+        Self {
+            model: None,
+            audio,
+            language: None,
+            vocabulary: Vec::new(),
+        }
+    }
+}
+
+/// What was said.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct TranscribeReply {
+    /// The text.
+    pub text: String,
+    /// The language heard, a BCP 47 tag, when the service says.
+    pub language: Option<String>,
+    /// How long the recording was, when the service says.
+    pub duration_ms: Option<u64>,
+}
+
+impl TranscribeReply {
+    /// A transcript of `text`.
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            language: None,
+            duration_ms: None,
+        }
+    }
+}
+
+/// Text to read aloud (`text_to_speech`). The whole sound comes back at once; a voice that plays as it is made is the
+/// `speech_output` kind's, which stays.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct SpeakRequest {
+    /// The model; absent, the provider's own default.
+    pub model: Option<String>,
+    /// What to say.
+    pub text: String,
+    /// The voice, as the provider names it.
+    pub voice: Option<String>,
+    /// The style, as the provider names it.
+    pub style: Option<String>,
+    /// Multiples of normal speed.
+    pub speed: Option<f64>,
+    /// The language of the text, a BCP 47 tag.
+    pub language: Option<String>,
+}
+
+impl SpeakRequest {
+    /// `text` in the provider's own voice.
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            model: None,
+            text: text.into(),
+            voice: None,
+            style: None,
+            speed: None,
+            language: None,
+        }
+    }
+}
+
+/// The sound of a [`SpeakRequest`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct SpeakReply {
+    /// The audio, in the encoding the provider chose.
+    pub audio: Audio,
+}
+
+impl SpeakReply {
+    /// An answer of `audio`.
+    #[must_use]
+    pub fn new(audio: Audio) -> Self {
+        Self { audio }
+    }
+}
+
 /// `UNSUPPORTED`, naming the operation a provider did not describe. The host never calls one; this answers a caller that does.
 #[must_use]
 pub fn undeclared(operation: &str) -> ProviderError {
@@ -585,6 +720,12 @@ pub trait Sdk: Send + Sync {
 
     /// An order of passages (`rerank`).
     fn rerank(&self, request: RerankRequest) -> Result<RerankReply, ProviderError>;
+
+    /// A recording to text (`speech_to_text`).
+    fn transcribe(&self, request: TranscribeRequest) -> Result<TranscribeReply, ProviderError>;
+
+    /// Text to audio (`text_to_speech`).
+    fn speak(&self, request: SpeakRequest) -> Result<SpeakReply, ProviderError>;
 }
 
 /// A vendor's client for an account type.

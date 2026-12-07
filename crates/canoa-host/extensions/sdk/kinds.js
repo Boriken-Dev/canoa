@@ -2995,7 +2995,7 @@ const described = kindsOf({
     },
     {
       "name": "sdk",
-      "floor_hash": 1637788789,
+      "floor_hash": 711668886,
       "object": true,
       "slots": [
         {
@@ -3039,6 +3039,36 @@ const described = kindsOf({
         },
         {
           "name": "rerank",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "transcribe",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "speak",
           "required": true,
           "fallible": true,
           "args": [

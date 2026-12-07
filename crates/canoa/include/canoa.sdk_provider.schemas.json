@@ -574,5 +574,225 @@
     "required": [
       "results"
     ]
+  },
+  "Audio": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "encoding": {
+        "type": "string",
+        "description": "`pcm_s16le` (raw 16-bit little-endian samples, interleaved by channel), `wav`, `opus` or another word the two sides know."
+      },
+      "rate": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Samples a second; for a container (`wav`) what the container says, which the sender repeats."
+      },
+      "channels": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255,
+        "description": "Interleaved channels."
+      },
+      "data": {
+        "type": "bytes",
+        "description": "The audio itself, carried as bytes, not as a list."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "encoding",
+      "rate",
+      "channels",
+      "data"
+    ]
+  },
+  "TranscribeRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The model; absent, the provider's own default."
+      },
+      "audio": {
+        "type": "object",
+        "properties": {
+          "encoding": {
+            "type": "string",
+            "description": "`pcm_s16le` (raw 16-bit little-endian samples, interleaved by channel), `wav`, `opus` or another word the two sides know."
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Samples a second; for a container (`wav`) what the container says, which the sender repeats."
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Interleaved channels."
+          },
+          "data": {
+            "type": "bytes",
+            "description": "The audio itself, carried as bytes, not as a list."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "encoding",
+          "rate",
+          "channels",
+          "data"
+        ],
+        "description": "The recording."
+      },
+      "language": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The language spoken, a BCP 47 tag, when the person says."
+      },
+      "vocabulary": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Words and names likely to be said.",
+        "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "audio"
+    ]
+  },
+  "TranscribeReply": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "The text."
+      },
+      "language": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The language heard, a BCP 47 tag, when the service says."
+      },
+      "duration_ms": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "How long the recording was, when the service says."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ]
+  },
+  "SpeakRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The model; absent, the provider's own default."
+      },
+      "text": {
+        "type": "string",
+        "description": "What to say."
+      },
+      "voice": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The voice, as the provider names it."
+      },
+      "style": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The style, as the provider names it."
+      },
+      "speed": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "description": "Multiples of normal speed."
+      },
+      "language": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The language of the text, a BCP 47 tag."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "text"
+    ]
+  },
+  "SpeakReply": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "audio": {
+        "type": "object",
+        "properties": {
+          "encoding": {
+            "type": "string",
+            "description": "`pcm_s16le` (raw 16-bit little-endian samples, interleaved by channel), `wav`, `opus` or another word the two sides know."
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Samples a second; for a container (`wav`) what the container says, which the sender repeats."
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Interleaved channels."
+          },
+          "data": {
+            "type": "bytes",
+            "description": "The audio itself, carried as bytes, not as a list."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "encoding",
+          "rate",
+          "channels",
+          "data"
+        ],
+        "description": "The audio, in the encoding the provider chose."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "audio"
+    ]
   }
 }

@@ -13,9 +13,10 @@ use std::path::PathBuf;
 use canoa::sdk::contract::{self, Fixtures};
 use canoa::sdk::testing::Route;
 use canoa::sdk::{
-    Auth, Capability, ChatMessage, ChatReply, ChatRequest, EmbedReply, EmbedRequest, Header,
+    Audio, Auth, Capability, ChatMessage, ChatReply, ChatRequest, EmbedReply, EmbedRequest, Header,
     HttpReply, HttpRequest, LentHttpVtable, OpenRequest, Ranked, RerankReply, RerankRequest,
-    SdkInfo, SdkProviderVtable, SdkVtable, Server,
+    SdkInfo, SdkProviderVtable, SdkVtable, Server, SpeakReply, SpeakRequest, TranscribeReply,
+    TranscribeRequest,
 };
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_serde::Serializable;
@@ -84,6 +85,11 @@ fn the_committed_schemas_are_what_this_build_describes() {
         ("RerankRequest", schema_of::<RerankRequest>()),
         ("Ranked", schema_of::<Ranked>()),
         ("RerankReply", schema_of::<RerankReply>()),
+        ("Audio", schema_of::<Audio>()),
+        ("TranscribeRequest", schema_of::<TranscribeRequest>()),
+        ("TranscribeReply", schema_of::<TranscribeReply>()),
+        ("SpeakRequest", schema_of::<SpeakRequest>()),
+        ("SpeakReply", schema_of::<SpeakReply>()),
     ]
     .into_iter()
     .map(|(name, schema)| (name.to_owned(), schema))
@@ -259,4 +265,18 @@ fn a_servers_settings_are_read_as_its_struct_and_a_wrong_type_names_the_member()
     assert!(open(r#"{"capabilities":["chat"]}"#).is_ok());
     let why = open(r#"{"capabilities":"chat"}"#).map(|_| ()).unwrap_err();
     assert!(why.to_string().contains("capabilities"), "{why}");
+}
+
+#[test]
+fn audio_crosses_as_bytes_and_a_transcribe_request_survives_the_trip() {
+    let mut request = TranscribeRequest::new(Audio::pcm(16_000, vec![0, 1, 2, 255]));
+    request.vocabulary = vec!["canoa".to_owned()];
+    let value = request.to_value().expect("a value");
+    assert_eq!(
+        TranscribeRequest::from_value(&value).expect("read back"),
+        request
+    );
+    let reply = SpeakReply::new(Audio::pcm(22_050, vec![9; 8]));
+    let value = reply.to_value().expect("a value");
+    assert_eq!(SpeakReply::from_value(&value).expect("read back"), reply);
 }

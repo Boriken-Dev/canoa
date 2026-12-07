@@ -1628,7 +1628,7 @@ class LentHttp(KindProtocol, Protocol, kind="lent_http", floor_hash=525845123, i
         ...
 
 
-class Sdk(KindProtocol, Protocol, kind="sdk", floor_hash=1637788789, is_object=True):
+class Sdk(KindProtocol, Protocol, kind="sdk", floor_hash=711668886, is_object=True):
     """An opened provider: every operation is called only if its capability was described."""
 
     @required
@@ -1653,6 +1653,18 @@ class Sdk(KindProtocol, Protocol, kind="sdk", floor_hash=1637788789, is_object=T
     @fallible
     def rerank(self, request: Ref) -> ValueAnswer:
         """An order of passages (`rerank`)."""
+        ...
+
+    @required
+    @fallible
+    def transcribe(self, request: Ref) -> ValueAnswer:
+        """A recording to text (`speech_to_text`)."""
+        ...
+
+    @required
+    @fallible
+    def speak(self, request: Ref) -> ValueAnswer:
+        """Text to audio (`text_to_speech`)."""
         ...
 
 

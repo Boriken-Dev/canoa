@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 
 use super::testing::{Recorded, Route};
 use super::{
-    ChatRequest, EmbedRequest, LentHttp as _, OpenRequest, RerankRequest, SdkProvider, capability,
+    Audio, ChatRequest, EmbedRequest, LentHttp as _, OpenRequest, RerankRequest, SdkProvider,
+    SpeakRequest, TranscribeRequest, capability,
 };
 
 /// The recorded answers a provider is held to, and the model each operation names.
@@ -77,6 +78,22 @@ pub fn run(provider: &dyn SdkProvider, fixtures: &Fixtures) -> Result<(), String
             .map_err(|error| format!("rerank: {error}"))?;
         if reply.results.is_empty() {
             return Err("rerank answered no result".to_owned());
+        }
+    }
+    if info.can(capability::SPEECH_TO_TEXT) {
+        let mut request = TranscribeRequest::new(Audio::pcm(16_000, alloc::vec![0; 3200]));
+        request.model = Some(model.to_owned());
+        sdk.transcribe(request)
+            .map_err(|error| format!("transcribe: {error}"))?;
+    }
+    if info.can(capability::TEXT_TO_SPEECH) {
+        let mut request = SpeakRequest::new("hello");
+        request.model = Some(model.to_owned());
+        let reply = sdk
+            .speak(request)
+            .map_err(|error| format!("speak: {error}"))?;
+        if reply.audio.data.0.is_empty() {
+            return Err("speak answered no audio".to_owned());
         }
     }
     for request in asked.requests() {

@@ -49,7 +49,7 @@
     },
     {
       "name": "sdk",
-      "floor_hash": 1637788789,
+      "floor_hash": 711668886,
       "object": true,
       "doc": "An opened provider: every operation is called only if its capability was described.",
       "slots": [
@@ -110,6 +110,38 @@
             "type": "value"
           },
           "doc": "An order of passages (`rerank`)."
+        },
+        {
+          "name": "transcribe",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "A recording to text (`speech_to_text`)."
+        },
+        {
+          "name": "speak",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "Text to audio (`text_to_speech`)."
         }
       ]
     },

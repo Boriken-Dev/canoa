@@ -26,6 +26,16 @@ export class Sdk {
   rerank(_request) {
     throw new Unsupported('this client does not rerank');
   }
+
+  /** @param {unknown} _request a `transcribe_request`: the audio's bytes in `audio.data` */
+  transcribe(_request) {
+    throw new Unsupported('this client does not transcribe');
+  }
+
+  /** @param {unknown} _request a `speak_request` */
+  speak(_request) {
+    throw new Unsupported('this client does not speak');
+  }
 }
 
 /** Subclass it and implement `describe` and `open`. */

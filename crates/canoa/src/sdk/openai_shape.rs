@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::{
     Capability, ChatReply, ChatRequest, EmbedReply, EmbedRequest, HttpReply, HttpRequest, LentHttp,
     OpenRequest, Ranked, RerankReply, RerankRequest, SIGNED_OUT_PREFIX, Sdk, SdkInfo, SdkProvider,
-    capability,
+    SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest, capability,
 };
 
 /// The id of the `server` provider, which an offer of the person's own is made of (`[sdk.NAME] provider = "server"`).
@@ -207,6 +207,14 @@ impl Sdk for OpenAiShaped {
             .pointer("/usage/prompt_tokens")
             .and_then(Value::as_u64);
         Ok(reply)
+    }
+
+    fn transcribe(&self, _request: TranscribeRequest) -> Result<TranscribeReply, ProviderError> {
+        Err(super::undeclared("transcribe"))
+    }
+
+    fn speak(&self, _request: SpeakRequest) -> Result<SpeakReply, ProviderError> {
+        Err(super::undeclared("speak"))
     }
 
     fn rerank(&self, request: RerankRequest) -> Result<RerankReply, ProviderError> {

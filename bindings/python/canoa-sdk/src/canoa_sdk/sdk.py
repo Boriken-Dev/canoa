@@ -49,3 +49,9 @@ class Sdk(kinds.Sdk):
 
     def rerank(self, request: Ref) -> ValueAnswer:
         raise Unsupported("this client does not rerank")
+
+    def transcribe(self, request: Ref) -> ValueAnswer:
+        raise Unsupported("this client does not transcribe")
+
+    def speak(self, request: Ref) -> ValueAnswer:
+        raise Unsupported("this client does not speak")
