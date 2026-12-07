@@ -98,6 +98,9 @@ struct State {
     max_leases: Option<usize>,
     /// `[network] send_sole_certificate`, applied to every route's settings.
     send_sole_certificate: bool,
+    /// `[network] failover` and `bad_proxy_ttl`, applied to every route's settings.
+    failover: Option<bool>,
+    bad_proxy_ttl: Option<Duration>,
     /// The route of each account that names one, by the account's id.
     accounts: BTreeMap<String, String>,
     /// The same, by the account's name.
@@ -260,6 +263,8 @@ fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailur
         .settings()
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
     settings.send_sole_certificate = state.send_sole_certificate;
+    settings.failover = state.failover;
+    settings.bad_proxy_ttl = state.bad_proxy_ttl;
     let network = Network::new(&settings)
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
     let status = lease.status().unwrap_or_else(|_| LeaseStatus::new("open"));
@@ -374,6 +379,8 @@ impl State {
             open_seconds: network.open_seconds.unwrap_or(OPEN_SECONDS),
             max_leases: network.max_leases,
             send_sole_certificate: network.send_sole_certificate.unwrap_or(false),
+            failover: network.failover,
+            bad_proxy_ttl: network.bad_proxy_ttl.map(Duration::from_secs),
             accounts: config
                 .accounts
                 .values()

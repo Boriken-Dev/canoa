@@ -133,8 +133,18 @@ pub(crate) struct StandInProxy {
 
 impl StandInProxy {
     pub(crate) fn start(user: &str, password: &str, origin: Option<SocketAddr>) -> Self {
+        Self::start_on("127.0.0.1:0", user, password, origin)
+    }
+
+    /// As [`start`](Self::start), listening on `at`: an address a closed listener held before, to bring a proxy back.
+    pub(crate) fn start_on(
+        at: impl std::net::ToSocketAddrs,
+        user: &str,
+        password: &str,
+        origin: Option<SocketAddr>,
+    ) -> Self {
         let wanted = basic(user, password);
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let listener = TcpListener::bind(at).expect("bind");
         let addr = listener.local_addr().expect("addr");
         let seen = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));

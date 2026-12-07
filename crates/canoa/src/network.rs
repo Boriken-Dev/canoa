@@ -19,10 +19,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::Instant;
 
+use coqui_syshttp::proxy::settings::ResolverSettings;
 use coqui_syshttp::tls::{CertificateInfo, ClientCertificates, Identity, Tls, TlsBuilder, Trust};
 use coqui_syshttp::ureq::{AgentBuilder, OriginAgent};
 use coqui_syshttp::{
-    Credentials, Environment, Negotiate, Proxy, ProxyConnector, ProxySetting, Resolver, Route,
+    AdapterSettings, Credentials, Environment, Negotiate, Proxy, ProxyConnector, ProxySetting,
+    Resolver, Route,
 };
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -110,6 +112,11 @@ pub struct NetworkSettings {
     /// Whether, with `client_certificate` `system`, the keystores' only fitting certificate is sent to a server that asks for
     /// one although no rule, policy or chooser picked it (default false).
     pub send_sole_certificate: bool,
+    /// Whether the next route of a proxy answer is tried when connecting through one fails (default true). Off, only the first
+    /// route is tried.
+    pub failover: Option<bool>,
+    /// How long a proxy that failed to connect is tried after the others, by each agent (default 300 seconds): the memory of each agent and of the resolver that orders the answers.
+    pub bad_proxy_ttl: Option<Duration>,
     /// Trust exactly the certificates of this PEM file, replacing the system's trust.
     pub ca_file: Option<PathBuf>,
     /// The git TLS library.
@@ -241,6 +248,8 @@ pub struct Network {
     /// The identity of `client_certificate`'s file, which no keystore lists.
     file_identity: Option<Identity>,
     negotiate: bool,
+    failover: bool,
+    bad_proxy_ttl: Duration,
     git_tls: GitTls,
     endpoints: Vec<String>,
     children: Mutex<Option<ChildCache>>,
@@ -321,6 +330,12 @@ impl Network {
                 .map_or("", |secret| secret.expose());
             resolver = resolver.credentials(Credentials::new(user.clone(), password));
         }
+        if let Some(ttl) = settings.bad_proxy_ttl {
+            // The resolver keeps its own memory of proxies that refused a connection, besides each client's.
+            let mut bounds = ResolverSettings::default();
+            bounds.failure_memory = ttl;
+            resolver = resolver.resolver_settings(bounds);
+        }
         let mut tls = TlsBuilder::default();
         if let Some(path) = &settings.ca_file {
             tls = tls.trust(Trust::Roots(read_roots(path)?));
@@ -347,6 +362,12 @@ impl Network {
             settings.endpoints.clone(),
         );
         network.file_identity = file_identity;
+        if let Some(failover) = settings.failover {
+            network.failover = failover;
+        }
+        if let Some(ttl) = settings.bad_proxy_ttl {
+            network.bad_proxy_ttl = ttl;
+        }
         Ok(network)
     }
 
@@ -411,6 +432,8 @@ impl Network {
             tls,
             file_identity: None,
             negotiate,
+            failover: AdapterSettings::DEFAULT_FAILOVER,
+            bad_proxy_ttl: AdapterSettings::DEFAULT_BAD_PROXY_TTL,
             git_tls,
             endpoints,
             children: Mutex::new(None),
@@ -496,6 +519,8 @@ impl Network {
         let tls = self.tls.clone().build()?;
         let connector = self.connector(&tls)?;
         Ok(AgentBuilder::new()
+            .failover(self.failover)
+            .bad_proxy_ttl(self.bad_proxy_ttl)
             .resolver(self.resolver.clone())
             .tls(tls)
             .connector(connector)
@@ -677,6 +702,9 @@ impl Network {
 
     fn connector(&self, tls: &Tls) -> Result<ProxyConnector, NetworkError> {
         let mut connector = ProxyConnector::builder();
+        connector = connector
+            .failover(self.failover)
+            .bad_proxy_ttl(self.bad_proxy_ttl);
         if self.negotiate && coqui_syshttp::auth::negotiate_available() {
             connector = connector.negotiate(Negotiate::builder().proxies(["*"]).build()?);
         }

@@ -564,7 +564,8 @@ How Canoa reaches the network: the system's proxy (PAC and WPAD included), proxy
 ```rust
 pub struct NetworkSettings { pub proxy: ProxyChoice, pub proxy_user: Option<String>, pub proxy_password: Option<Secret>,
     pub no_proxy: Option<Vec<String>>, pub negotiate: Option<bool>, pub client_certificate: ClientCertificate, pub send_sole_certificate: bool,
-    pub ca_file: Option<PathBuf>, pub git_tls: GitTls, pub endpoints: Vec<String> }   // Default follows the system (`send_sole_certificate` false: with `client_certificate` `system` the keystores' only fitting certificate is sent to a server that asks only when true); non_exhaustive, Clone, Debug, Eq
+    pub failover: Option<bool>, pub bad_proxy_ttl: Option<Duration>,
+    pub ca_file: Option<PathBuf>, pub git_tls: GitTls, pub endpoints: Vec<String> }   // Default follows the system (`send_sole_certificate` false: with `client_certificate` `system` the keystores' only fitting certificate is sent to a server that asks only when true; `failover` default true, `bad_proxy_ttl` default 300 s: each agent from `Network::agent` remembers the proxies that did not connect, and `tunnel` calls do not share that memory); non_exhaustive, Clone, Debug, Eq
 pub enum ProxyChoice { System, None, Proxy(String), Pac(String) }                      // default System
 pub enum ClientCertificate { System, None, File(PathBuf) }                              // default System; File is a PEM chain and its unencrypted key
 pub enum GitTls { System, Git }                                                         // default System

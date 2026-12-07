@@ -592,6 +592,8 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
             "prefer_webtransport",
             "connect_timeout",
             "send_sole_certificate",
+            "failover",
+            "bad_proxy_ttl",
         ],
     ),
     (

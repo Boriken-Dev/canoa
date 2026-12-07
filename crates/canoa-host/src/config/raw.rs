@@ -440,6 +440,8 @@ pub(super) struct RawNetwork {
     pub(super) prefer_webtransport: Option<bool>,
     pub(super) connect_timeout: Option<u64>,
     pub(super) send_sole_certificate: Option<bool>,
+    pub(super) failover: Option<bool>,
+    pub(super) bad_proxy_ttl: Option<u64>,
 }
 
 /// `[network.routes.NAME]`.
@@ -525,6 +527,8 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
         prefer_webtransport: raw.prefer_webtransport,
         connect_timeout: raw.connect_timeout,
         send_sole_certificate: raw.send_sole_certificate,
+        failover: raw.failover,
+        bad_proxy_ttl: raw.bad_proxy_ttl,
     })
 }
 

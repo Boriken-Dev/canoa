@@ -551,3 +551,25 @@ fn the_sole_certificate_switch_reaches_the_settings_of_every_route_it_opens() {
         );
     }
 }
+
+#[test]
+fn the_failover_settings_reach_the_settings_of_every_route_it_opens() {
+    let dir = Dir::new("failover");
+    let routes = "[network.routes.a]\nprovider = \"manual\"\nsettings = { all_proxy = \"http://127.0.0.1:9\" }\n";
+    let settings = |text: &str, route: &str| {
+        let state = state(&dir, text);
+        let held = held(&state, route, "host").expect("opens");
+        (held.settings.failover, held.settings.bad_proxy_ttl)
+    };
+    for route in ["system", "direct", "a"] {
+        assert_eq!(settings(routes, route), (None, None), "{route} by default");
+        assert_eq!(
+            settings(
+                &format!("[network]\nfailover = false\nbad_proxy_ttl = 45\n{routes}"),
+                route
+            ),
+            (Some(false), Some(Duration::from_secs(45))),
+            "{route} set"
+        );
+    }
+}

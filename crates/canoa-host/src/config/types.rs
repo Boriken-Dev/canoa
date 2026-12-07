@@ -1183,6 +1183,10 @@ pub struct NetworkRoutes {
     /// `send_sole_certificate`: whether every route whose `client_certificate` is `system` sends the keystores' only fitting
     /// certificate to a server that asks for one although no rule, policy or chooser picked it (default false).
     pub send_sole_certificate: Option<bool>,
+    /// `failover`: whether the next route of a proxy answer is tried when connecting through one fails (default true).
+    pub failover: Option<bool>,
+    /// `bad_proxy_ttl`: how many seconds a proxy that failed to connect is tried after the others (default 300).
+    pub bad_proxy_ttl: Option<u64>,
 }
 
 /// One `[network.routes.NAME]`: which provider of the `network_route` kind makes the route, and its settings.

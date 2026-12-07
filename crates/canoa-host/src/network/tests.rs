@@ -10,6 +10,7 @@ use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use canoa::network::{ClientCertificate, Network, NetworkSettings, ProxyChoice, Secret};
 use canoa::store::{Check, FetchRequest, InstallTools};
@@ -535,4 +536,82 @@ fn the_keystores_only_certificate_is_not_sent_unless_a_rule_or_policy_picks_it()
         fetch_with(by_policy, &ca, &origin).as_deref(),
         Ok("client certificate seen")
     );
+}
+
+const FAILOVER_HOSTS: [&str; 3] = ["a.example.test", "b.example.test", "c.example.test"];
+
+/// A PAC that names two proxies, the first of which has no listener, and the settings that send through it.
+struct TwoProxies {
+    world: World,
+    /// Where the first proxy is not listening.
+    dead: std::net::SocketAddr,
+    settings: NetworkSettings,
+}
+
+fn two_proxies(name: &str) -> TwoProxies {
+    let world = world(name, &FAILOVER_HOSTS, b"ok");
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind")
+        .local_addr()
+        .expect("addr");
+    let pac = world.dir.0.join("proxies.pac");
+    fs::write(
+        &pac,
+        format!(
+            "function FindProxyForURL(url, host) {{ return \"PROXY {dead}; PROXY {}\"; }}\n",
+            world.proxy.addr
+        ),
+    )
+    .expect("writes");
+    let mut settings = settings(&world, PASSWORD);
+    settings.proxy = ProxyChoice::Pac(pac.to_string_lossy().into_owned());
+    TwoProxies {
+        world,
+        dead,
+        settings,
+    }
+}
+
+fn fetch_ok(transport: &HttpTransport, host: &str) -> Result<String, String> {
+    transport
+        .get(&format!("https://{host}/x"), &ToolsLimits::default())
+        .map(body)
+}
+
+#[test]
+fn a_proxy_that_did_not_connect_is_tried_last_for_bad_proxy_ttl_and_first_again_after_it() {
+    let mut two = two_proxies("ttl");
+    two.settings.bad_proxy_ttl = Some(Duration::from_millis(1500));
+    let transport = HttpTransport::on(Arc::new(Network::new(&two.settings).expect("a network")));
+    assert_eq!(fetch_ok(&transport, FAILOVER_HOSTS[0]).as_deref(), Ok("ok"));
+    // The first proxy comes back, so a request that tries it first is seen there.
+    let first = StandInProxy::start_on(two.dead, USER, PASSWORD, Some(two.world._origin.addr));
+    assert_eq!(fetch_ok(&transport, FAILOVER_HOSTS[1]).as_deref(), Ok("ok"));
+    assert!(
+        first.seen().is_empty(),
+        "within bad_proxy_ttl the proxy that failed is tried last, and the second answered"
+    );
+    assert_eq!(two.world.proxy.allowed(USER, PASSWORD).len(), 2);
+    std::thread::sleep(Duration::from_millis(1700));
+    assert_eq!(fetch_ok(&transport, FAILOVER_HOSTS[2]).as_deref(), Ok("ok"));
+    assert_eq!(
+        first.allowed(USER, PASSWORD),
+        ["c.example.test:443"],
+        "after bad_proxy_ttl the first proxy is tried first again"
+    );
+    assert_eq!(two.world.proxy.allowed(USER, PASSWORD).len(), 2);
+}
+
+#[test]
+fn with_failover_off_only_the_first_proxy_of_an_answer_is_tried() {
+    let mut two = two_proxies("failover");
+    let on = HttpTransport::on(Arc::new(Network::new(&two.settings).expect("a network")));
+    assert_eq!(fetch_ok(&on, FAILOVER_HOSTS[0]).as_deref(), Ok("ok"));
+    two.settings.failover = Some(false);
+    let off = HttpTransport::on(Arc::new(Network::new(&two.settings).expect("a network")));
+    assert!(
+        fetch_ok(&off, FAILOVER_HOSTS[1]).is_err(),
+        "the first proxy does not connect and no other is tried"
+    );
+    assert_eq!(two.world.proxy.allowed(USER, PASSWORD).len(), 1);
 }
