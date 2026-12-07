@@ -600,7 +600,7 @@ fn a_library_a_build_carries_offers_its_voices_with_no_word_of_them_in_the_host(
 }
 
 /// Where the Store puts Piper: `<copy>/piper/piper` over `<copy>/voices`.
-fn piper_copy(tmp: &Path) -> PathBuf {
+pub(super) fn piper_copy(tmp: &Path) -> PathBuf {
     let copy = tmp.join("shelf").join("piper").join("versions").join("1");
     let program = copy
         .join("piper")

@@ -171,7 +171,7 @@ fn only_a_key_with_the_accounts_grant_asks_and_a_host_that_keeps_none_refuses() 
         own: false,
     };
     assert_eq!(
-        call(None, None, &key, "kb/offers", &json!({}))
+        call(None, None, None, &key, "kb/offers", &json!({}))
             .expect_err("denied")
             .0,
         DENIED
@@ -182,7 +182,7 @@ fn only_a_key_with_the_accounts_grant_asks_and_a_host_that_keeps_none_refuses() 
         own: false,
     };
     assert_eq!(
-        call(None, None, &holding, "kb/test", &json!({}))
+        call(None, None, None, &holding, "kb/test", &json!({}))
             .expect_err("no accounts")
             .0,
         REFUSED

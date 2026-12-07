@@ -941,6 +941,7 @@ impl Control {
         kb_offers::call(
             self.accounts.as_ref(),
             self.assist.as_ref(),
+            self.stores().ok(),
             caller,
             method,
             params,
@@ -957,6 +958,7 @@ impl Control {
         assist_voice::call(
             self.accounts.as_ref(),
             self.assist.as_ref(),
+            self.stores().ok(),
             caller,
             method,
             params,

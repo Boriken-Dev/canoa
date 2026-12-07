@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use super::accounts::Accounts;
 use super::params::{read, reply};
-use super::{Caller, Grant, REFUSED, allow, bad};
+use super::{Caller, Grant, REFUSED, Stores, allow, bad};
 use crate::assist::Assist;
 use crate::config::DEFAULT_CHOICE;
 
@@ -108,6 +108,7 @@ struct Spoken {
 pub(super) fn call(
     accounts: Option<&Accounts>,
     live: Option<&std::sync::Arc<Assist>>,
+    stores: Option<&Stores>,
     caller: &Caller,
     method: &str,
     params: &Value,
@@ -119,7 +120,7 @@ pub(super) fn call(
     let from = Some((accounts.layers(), accounts.home_dir()));
     // canoa.cfg as it is now, which the Voice settings edit.
     let assist = match live {
-        Some(live) => live.fresh(&config, from),
+        Some(live) => live.fresh(&config, from, stores),
         None => Assist::of(&config, from),
     };
     let network = Network::current();

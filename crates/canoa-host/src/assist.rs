@@ -245,22 +245,25 @@ impl Assist {
         config: &crate::config::Config,
         accounts: Option<(&crate::config::Layers, &std::path::Path)>,
     ) -> Arc<Self> {
-        Self::build(config, accounts, Opener::default())
+        Self::build(config, accounts, None, Opener::default())
     }
 
     /// A service of `config` as it is now, which opens harnesses through the host this one does: for the page that lists what is
-    /// offered and tests it, since canoa.cfg may have changed since this one was made. Its sessions are its own.
+    /// offered and tests it, since canoa.cfg may have changed since this one was made. Its sessions are its own. With the host's
+    /// `stores`, the voice tables that name an offer, an account's key or a Store service are served too.
     pub(crate) fn fresh(
         &self,
         config: &crate::config::Config,
         accounts: Option<(&crate::config::Layers, &std::path::Path)>,
+        stores: Option<&crate::control::Stores>,
     ) -> Arc<Self> {
-        Self::build(config, accounts, Arc::clone(&self.opener))
+        Self::build(config, accounts, stores, Arc::clone(&self.opener))
     }
 
     fn build(
         config: &crate::config::Config,
         accounts: Option<(&crate::config::Layers, &std::path::Path)>,
+        stores: Option<&crate::control::Stores>,
         opener: Opener,
     ) -> Arc<Self> {
         let registries = crate::control::providers::registries_of(Some(config));
@@ -269,8 +272,8 @@ impl Assist {
             .retry_seconds
             .map_or(DEFAULT_RETRY, Duration::from_secs);
         let mut backends = backends_of(config, &registries, accounts);
-        if let Some((layers, _)) = accounts {
-            backends.extend(voice_tables::backends_of(layers));
+        if let Some((layers, home)) = accounts {
+            backends.extend(voice_tables::backends_of(layers, home, stores));
         }
         let pool = Pool::new(&config.assist.pool);
         for (name, table) in &config.assist.harnesses {

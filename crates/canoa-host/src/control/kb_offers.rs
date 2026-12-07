@@ -27,7 +27,7 @@ use super::kb_rows::{
     Pool, ProviderRow, TestParams, Tried,
 };
 use super::params::{read, reply};
-use super::{Caller, Grant, REFUSED, allow, bad};
+use super::{Caller, Grant, REFUSED, Stores, allow, bad};
 use crate::assist::{Assist, Backend, Operation};
 use crate::config::{Config, DEFAULT_CHOICE};
 
@@ -60,6 +60,7 @@ const TEST_SECONDS: u64 = 30;
 pub(super) fn call(
     accounts: Option<&Accounts>,
     live: Option<&std::sync::Arc<Assist>>,
+    stores: Option<&Stores>,
     caller: &Caller,
     method: &str,
     params: &Value,
@@ -71,7 +72,7 @@ pub(super) fn call(
     let from = Some((accounts.layers(), accounts.home_dir()));
     // canoa.cfg as it is now, not as it was when the host started: the page edits it, and the harnesses go through this host.
     let assist = match live {
-        Some(live) => live.fresh(&config, from),
+        Some(live) => live.fresh(&config, from, stores),
         None => Assist::of(&config, from),
     };
     let outcome = match method {

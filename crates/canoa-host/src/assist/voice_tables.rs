@@ -1,8 +1,13 @@
 //! The speech providers the person set up in canoa.cfg (`[speech.NAME]` turns recordings into text, `[say.NAME]` reads text aloud),
 //! and the operating system's voice, as backends of `transcribe` and `speak`: `speech:NAME` and `say:NAME`.
 //!
-//! A table that names an account or a Store service is not offered yet: the keys and the installed programs behind those are read by
-//! the Voice settings' own methods. A provider is built when a request needs it, so listing the backends starts nothing.
+//! A table that names an account, an offer or a Store service is opened as `speech/open` and `speech/say` open it, through
+//! [`VoiceReach`]: the account's key is read from its store when a request needs the provider (never kept here), the installed
+//! program and the running service of a Store type are found then too, so a program that is not installed or a key that is refused
+//! fails that request and the next backend serves it. The voices the host offers by itself (Piper from the Store, an account's
+//! voice service) are `say:NAME` as well, unless a table of the person's has the name.
+//!
+//! A provider is built when a request needs it, so listing the backends starts nothing.
 
 use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
@@ -13,6 +18,8 @@ use serde_json::Value;
 use super::Backend;
 use super::voice::{ProviderSpeaker, ProviderTranscriber, Speaker, Transcriber, VoiceBackend};
 use crate::config::Layers;
+use crate::control::Stores;
+use crate::control::assist_lend::VoiceReach;
 
 /// The provider the operating system's voice is, which a host with no `[say.system]` table of its own still has.
 const SYSTEM: &str = "system";
@@ -21,11 +28,12 @@ const SYSTEM: &str = "system";
 struct RecognizerTable {
     base: PathBuf,
     table: Value,
+    reach: VoiceReach,
 }
 
 impl Transcriber for RecognizerTable {
     fn transcribe(&self, request: &TranscribeRequest) -> Result<TranscribeReply, String> {
-        let (provider, code) = crate::control::plain_recognizer(&self.base, &self.table)?;
+        let (provider, code) = self.reach.recognizer(&self.base, &self.table)?;
         ProviderTranscriber::new(provider, code).transcribe(request)
     }
 }
@@ -34,11 +42,12 @@ impl Transcriber for RecognizerTable {
 struct VoiceTable {
     base: PathBuf,
     table: Value,
+    reach: VoiceReach,
 }
 
 impl Speaker for VoiceTable {
     fn speak(&self, request: &SpeakRequest) -> Result<SpeakReply, String> {
-        let (provider, code) = crate::control::plain_voice(&self.base, &self.table)?;
+        let (provider, code) = self.reach.voice(&self.base, &self.table)?;
         ProviderSpeaker::new(provider, code).speak(request)
     }
 }
@@ -75,12 +84,18 @@ fn title_of(name: &str, table: &Value) -> String {
         .map_or_else(|| name.to_owned(), str::to_owned)
 }
 
-/// The backends the person's speech tables make, and the operating system's voice, from the layers' own canoa.cfg.
-pub(super) fn backends_of(layers: &Layers) -> Vec<Arc<dyn Backend>> {
+/// The backends the person's speech tables make, the voices the host offers by itself and the operating system's voice, from the
+/// layers' own canoa.cfg. `home` is where the accounts' credentials rest and `stores` the Store, when the host has one.
+pub(super) fn backends_of(
+    layers: &Layers,
+    home: &Path,
+    stores: Option<&Stores>,
+) -> Vec<Arc<dyn Backend>> {
     let file = &layers.own;
     let base = file
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let reach = VoiceReach::new(layers, home, stores);
     let mut made: Vec<Arc<dyn Backend>> = Vec::new();
     for (name, table) in tables_of(file, "speech") {
         made.push(Arc::new(
@@ -94,6 +109,7 @@ pub(super) fn backends_of(layers: &Layers) -> Vec<Arc<dyn Backend>> {
             .listening(Arc::new(RecognizerTable {
                 base: base.clone(),
                 table,
+                reach: reach.clone(),
             })),
         ));
     }
@@ -105,6 +121,11 @@ pub(super) fn backends_of(layers: &Layers) -> Vec<Arc<dyn Backend>> {
             Value::String("speech_say_system".to_owned()),
         );
         voices.push((SYSTEM.to_owned(), Value::Object(table)));
+    }
+    for (name, table) in reach.offered_voices() {
+        if !voices.iter().any(|(each, _)| *each == name) {
+            voices.push((name, table));
+        }
     }
     for (name, table) in voices {
         made.push(Arc::new(
@@ -118,6 +139,7 @@ pub(super) fn backends_of(layers: &Layers) -> Vec<Arc<dyn Backend>> {
             .speaking(Arc::new(VoiceTable {
                 base: base.clone(),
                 table,
+                reach: reach.clone(),
             })),
         ));
     }

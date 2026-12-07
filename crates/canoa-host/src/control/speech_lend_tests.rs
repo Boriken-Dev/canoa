@@ -23,7 +23,7 @@ use crate::store::programs::Programs;
 use crate::store::shelf::Shelf;
 
 /// The Store of a build that carries its libraries, whose people's home is `home`: nothing of the real one is read.
-fn stores(home: Option<PathBuf>) -> Stores {
+pub(super) fn stores(home: Option<PathBuf>) -> Stores {
     let root = dir("stores");
     let registry = crate::store::registry::built_in().expect("the built-in stores");
     let programs = Programs::new(Shelf::unchecked(&root), Arc::clone(&registry));
@@ -42,13 +42,13 @@ fn dir(name: &str) -> PathBuf {
 }
 
 /// One request a stand-in received: its head and its body.
-struct Received {
-    head: String,
-    body: Vec<u8>,
+pub(super) struct Received {
+    pub(super) head: String,
+    pub(super) body: Vec<u8>,
 }
 
 /// Answers the next request with `status` and `body`, running `seen` on the request first, while the caller still waits.
-fn standin(
+pub(super) fn standin(
     status: &'static str,
     body: &'static str,
     seen: impl FnOnce(&Received) + Send + 'static,
@@ -104,14 +104,14 @@ fn standin(
 
 /// A host's home with a canoa.cfg holding `extra`, `[secrets] accounts = "file"` and the accounts `accounts` lists as
 /// `(name, harness, kind, extra settings)`, and a credential for the first of them when `key` names one.
-struct Home {
-    root: PathBuf,
-    cfg: PathBuf,
-    layers: Layers,
+pub(super) struct Home {
+    pub(super) root: PathBuf,
+    pub(super) cfg: PathBuf,
+    pub(super) layers: Layers,
 }
 
 /// Puts the credential `credential` of the account `account` in the account store of the home `root`.
-fn keep_credential(root: &std::path::Path, account: &str, credential: &str, key: &str) {
+pub(super) fn keep_credential(root: &std::path::Path, account: &str, credential: &str, key: &str) {
     let files = crate::config::Config::from_str_in(
         "[secrets]
 accounts = \"file\"
@@ -127,7 +127,12 @@ accounts = \"file\"
         .expect("stored");
 }
 
-fn home(name: &str, accounts: &[(&str, &str, &str, &str)], key: Option<&str>, extra: &str) -> Home {
+pub(super) fn home(
+    name: &str,
+    accounts: &[(&str, &str, &str, &str)],
+    key: Option<&str>,
+    extra: &str,
+) -> Home {
     let root = dir(name);
     let cfg = root.join("canoa.cfg");
     let mut text = String::from("[secrets]\naccounts = \"file\"\n\n");
@@ -145,7 +150,7 @@ fn home(name: &str, accounts: &[(&str, &str, &str, &str)], key: Option<&str>, ex
     Home { root, cfg, layers }
 }
 
-fn files(home: &Home) -> Files {
+pub(super) fn files(home: &Home) -> Files {
     Files::new(
         Some(home.root.clone()),
         Vec::new(),
@@ -169,7 +174,11 @@ fn offers(files: &Files, lend: &Lend<'_>) -> Vec<Value> {
         .clone()
 }
 
-fn enable(files: &Files, lend: &Lend<'_>, params: &Value) -> Result<Value, (i32, String)> {
+pub(super) fn enable(
+    files: &Files,
+    lend: &Lend<'_>,
+    params: &Value,
+) -> Result<Value, (i32, String)> {
     speech_offers::call(&Caller::Owner, files, lend, "speech/enable", params)
 }
 
@@ -780,7 +789,7 @@ fn echo_standin() -> PathBuf {
 
 /// A Store whose only library is `talk`, over a shelf and a home of its own, with the echo program published in a world of
 /// documents. Nothing is downloaded.
-fn talk_stores(name: &str) -> (Stores, Arc<Programs>, PathBuf) {
+pub(super) fn talk_stores(name: &str) -> (Stores, Arc<Programs>, PathBuf) {
     use crate::store::contract::{Fixture as _, Variant, WorldTransport};
     use crate::store::echo::EchoFixture;
     use crate::store::programs::Options;
@@ -829,7 +838,7 @@ fn talk_stores(name: &str) -> (Stores, Arc<Programs>, PathBuf) {
 }
 
 /// Installs the echo program through the store, as the Store does for the person.
-fn install_echo(programs: &Programs) {
+pub(super) fn install_echo(programs: &Programs) {
     use canoa::store::{Action, StoreSettings};
 
     use crate::store::programs::Recorder;

@@ -178,13 +178,13 @@ impl<'a> Lend<'a> {
     }
 
     /// As [`Lend::new`], with the accounts from `layers` and `home`.
-    #[cfg(test)]
     pub(super) fn from(layers: &'a Layers, home: &'a Path, stores: Option<&'a Stores>) -> Lend<'a> {
         Lend {
             accounts: Some((layers, home)),
             stores,
             services: OnceLock::new(),
             output_services: OnceLock::new(),
+            #[cfg(test)]
             listing: None,
         }
     }

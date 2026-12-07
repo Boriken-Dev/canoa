@@ -284,34 +284,57 @@ fn resolve_table(
 }
 
 // typed-boundary: free-form a provider's table is its own settings, which its kind's schema reads
-/// A provider made from a table that names no account, which is what the `assist` service builds a voice from: the table and the
-/// folder its relative paths are taken from are all it needs.
+/// A provider made from a table the way `speech/say` makes one: the account it names lends its key. What the `assist` service builds
+/// a voice from; `base` is the folder the table's relative paths are taken from.
 ///
 /// # Errors
 ///
 /// Why the table cannot make one, in words for the person.
-pub(crate) fn plain(
+pub(super) fn lent(
     base: &std::path::Path,
     table: &Value,
+    lend: &Lend<'_>,
 ) -> Result<(Provider, Option<Arc<Registry>>), String> {
-    if table.get("account").is_some() {
-        return Err("it names an account, which the assist service does not reach yet".to_owned());
-    }
     let id = table
         .get("provider")
         .and_then(Value::as_str)
         .ok_or("it names no provider")?;
     let origin = speech_scripts::registry_of(table, base)?;
     let resolved = resolve(id, origin.as_ref())?;
+    let settings = settings_of(table, lend, true)?;
+    let (provider, code) = resolved.build(&settings)?;
+    Ok((provider, code.or(origin)))
+}
+
+/// `table` as its provider's settings: the host's keys taken out and, when `with_key` is set and the table names an `account`, that
+/// account's key put in without being written to `canoa.cfg`.
+fn settings_of(table: &Value, lend: &Lend<'_>, with_key: bool) -> Result<Value, String> {
     let mut settings = table.clone();
     if let Some(map) = settings.as_object_mut() {
         map.remove("provider");
         for key in ORIGIN_KEYS {
             map.remove(key);
         }
+        for key in host_keys(table) {
+            map.remove(*key);
+        }
+        if with_key && let Some(account) = table.get("account").and_then(Value::as_str) {
+            let service = table
+                .get("offer")
+                .and_then(Value::as_str)
+                .and_then(|offer| offer.split_once(':'))
+                .map(|(service, _)| service);
+            let credential = table
+                .get("credential")
+                .and_then(Value::as_str)
+                .unwrap_or("api_key");
+            map.insert(
+                "api_key".to_owned(),
+                Value::String(lend.output_key(account, service, credential)?),
+            );
+        }
     }
-    let (provider, code) = resolved.build(&settings)?;
-    Ok((provider, code.or(origin)))
+    Ok(settings)
 }
 
 /// A provider made from a table.
@@ -347,7 +370,7 @@ struct ModelsKept {
 /// and the settings its library says.
 type Offered = Box<dyn Fn(Option<&Stores>) -> Vec<(String, Value)> + Send + Sync>;
 
-fn from_stores(stores: Option<&Stores>) -> Vec<(String, Value)> {
+pub(super) fn from_stores(stores: Option<&Stores>) -> Vec<(String, Value)> {
     let Some(stores) = stores else {
         return Vec::new();
     };
@@ -511,37 +534,14 @@ impl Say {
         with_key: bool,
     ) -> Result<(Resolved, Built), String> {
         let (resolved, origin) = resolve_table(files, table)?;
-        let mut settings = table.clone();
-        if let Some(map) = settings.as_object_mut() {
-            map.remove("provider");
-            for key in ORIGIN_KEYS {
-                map.remove(key);
-            }
-            for key in host_keys(table) {
-                map.remove(*key);
-            }
-            if with_key && let Some(account) = table.get("account").and_then(Value::as_str) {
-                let service = table
-                    .get("offer")
-                    .and_then(Value::as_str)
-                    .and_then(|offer| offer.split_once(':'))
-                    .map(|(service, _)| service);
-                let credential = table
-                    .get("credential")
-                    .and_then(Value::as_str)
-                    .unwrap_or("api_key");
-                map.insert(
-                    "api_key".to_owned(),
-                    Value::String(lend.output_key(account, service, credential)?),
-                );
-            }
-            if !map.contains_key("models")
-                && resolved.schema.members().contains("models")
-                && let Some(Ok(models)) = self.account_models(lend, table)
-                && !models.is_empty()
-            {
-                map.insert("models".to_owned(), Value::from(models));
-            }
+        let mut settings = settings_of(table, lend, with_key)?;
+        if let Some(map) = settings.as_object_mut()
+            && !map.contains_key("models")
+            && resolved.schema.members().contains("models")
+            && let Some(Ok(models)) = self.account_models(lend, table)
+            && !models.is_empty()
+        {
+            map.insert("models".to_owned(), Value::from(models));
         }
         let (provider, code) = resolved.build(&settings)?;
         let built = Built {

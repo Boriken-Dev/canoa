@@ -355,31 +355,20 @@ fn resolve_table(
 }
 
 // typed-boundary: free-form a provider's table is its own settings, which its kind's schema reads
-/// A provider made from a table that names no account and no Store service, so nothing but the table and the folder its relative
-/// paths are taken from is needed: what the `assist` service builds a recognizer from.
+/// A provider made from a table the way `speech/open` makes one: the account it names lends its key, the Store service it names
+/// its address, and `base` is the folder its relative paths are taken from. What the `assist` service builds a recognizer from.
 ///
 /// # Errors
 ///
 /// Why the table cannot make one, in words for the person.
-pub(crate) fn plain(base: &std::path::Path, table: &Value) -> Result<Made, String> {
-    for key in [
-        speech_offers::ACCOUNT_KEY,
-        speech_offers::OFFER_KEY,
-        speech_offers::SERVICE_KEY,
-    ] {
-        if table.get(key).is_some() {
-            return Err(format!(
-                "it names {key}, which the assist service does not reach yet"
-            ));
-        }
-    }
+pub(super) fn lent(base: &std::path::Path, table: &Value, lend: &Lend<'_>) -> Result<Made, String> {
     let id = table
         .get("provider")
         .and_then(Value::as_str)
         .ok_or("it names no provider")?;
     let origin = speech_scripts::registry_of(table, base)?;
     let resolved = resolve(id, origin.as_ref())?;
-    let made = make(resolved, origin, table, &Lend::new(None, None), true)?;
+    let made = make(resolved, origin, table, lend, true)?;
     Ok((made.provider, made.code))
 }
 
