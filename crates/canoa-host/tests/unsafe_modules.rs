@@ -130,8 +130,86 @@ fn the_crate_header_and_the_root_header_name_every_one() {
     }
 }
 
+/// Files of this crate that read a file of another folder of the repository on purpose, with the part of the path that
+/// says which and why.
+const OUTSIDE_THE_CRATE: [(&str, &str, &str); 1] = [(
+    "src/web/office.rs",
+    "clients/office/taskpane/",
+    "the task pane's pages are the add-in's own and the host serves them from the binary",
+)];
+
+/// The string literal that follows each `include_str!`, `include_bytes!`, `include!` and `#[path =` in `text`, whatever
+/// whitespace rustfmt put before it.
+fn referenced_paths(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for opener in ["include_str!", "include_bytes!", "include!", "#[path"] {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(opener) {
+            let mut rest = text[from + at + opener.len()..].trim_start();
+            from += at + opener.len();
+            rest = if opener == "#[path" {
+                match rest.strip_prefix('=') {
+                    Some(after) => after.trim_start(),
+                    None => continue,
+                }
+            } else {
+                match rest.strip_prefix('(') {
+                    Some(after) => after.trim_start(),
+                    None => continue,
+                }
+            };
+            if let Some(literal) = rest.strip_prefix('"')
+                && let Some(end) = literal.find('"')
+            {
+                found.push(literal[..end].to_owned());
+            }
+        }
+    }
+    found
+}
+
+/// `path` as the folder of `file` reaches it, with `.` and `..` folded away; `None` for an absolute path.
+fn resolve(file: &Path, path: &str) -> Option<PathBuf> {
+    let relative = Path::new(path);
+    if relative.is_absolute() {
+        return None;
+    }
+    Some(normalize(&file.parent()?.join(relative)))
+}
+
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 #[test]
-fn host_headers_have_no_overlong_lines_and_include_str_stays_inside_crate() {
+fn a_split_include_is_read_like_a_one_line_one() {
+    // Built in parts so this file does not name a path itself.
+    let split = ["include_str", "!(\n    \"../../../../x/y.json\"\n)"].concat();
+    let bytes = ["include_bytes", "!   (\"../a.bin\")"].concat();
+    let path = ["#[path", "  =\n \"../../b.rs\"]"].concat();
+    assert_eq!(
+        referenced_paths(&format!("{split} {bytes} {path}")),
+        ["../../../../x/y.json", "../a.bin", "../../b.rs"]
+    );
+    let file = Path::new("/r/crates/canoa-host/src/control/f.rs");
+    assert_eq!(
+        resolve(file, "../../../../x/y.json"),
+        Some(PathBuf::from("/r/x/y.json"))
+    );
+}
+
+#[test]
+fn host_headers_have_no_overlong_lines_and_includes_stay_inside_crate() {
     let root = manifest();
     let mut headers = vec![root.join("AGENTS.md")];
     for entry in fs::read_dir(root.join("src")).expect("src") {
@@ -167,15 +245,34 @@ fn host_headers_have_no_overlong_lines_and_include_str_stays_inside_crate() {
         }
     }
     let mut rs_files = Vec::new();
-    walk_rs(&root.join("src"), &mut rs_files);
+    for dir in ["src", "tests", "examples"] {
+        walk_rs(&root.join(dir), &mut rs_files);
+    }
+    rs_files.push(root.join("build.rs"));
     for file in rs_files {
-        let text = fs::read_to_string(&file).expect("read rs");
-        assert!(
-            !text.contains("include_str!(\"../../../../")
-                && !text.contains("include_str!(\"../../../bindings"),
-            "{} includes a file outside crates/canoa-host",
-            file.display()
-        );
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        for path in referenced_paths(&text) {
+            let Some(target) = resolve(&file, &path) else {
+                continue;
+            };
+            if target.starts_with(normalize(&root)) {
+                continue;
+            }
+            let relative = file
+                .strip_prefix(&root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let allowed = OUTSIDE_THE_CRATE
+                .iter()
+                .any(|(owner, prefix, _)| *owner == relative && path.contains(prefix));
+            assert!(
+                allowed,
+                "{} includes {path}, which is outside crates/canoa-host",
+                file.display()
+            );
+        }
     }
 
     let workspace = root.join("..").join("..");
