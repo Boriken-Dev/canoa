@@ -306,6 +306,7 @@ pub(super) fn lent(
     Ok((provider, code.or(origin)))
 }
 
+// typed-boundary: free-form a provider's table is its own settings, which its kind's schema reads
 /// `table` as its provider's settings: the host's keys taken out and, when `with_key` is set and the table names an `account`, that
 /// account's key put in without being written to `canoa.cfg`.
 fn settings_of(table: &Value, lend: &Lend<'_>, with_key: bool) -> Result<Value, String> {

@@ -157,7 +157,7 @@ crates/canoa-host/src/control/roles.rs value_sig 14
 crates/canoa-host/src/control/routes.rs json_macro 2
 crates/canoa-host/src/control/routes.rs key_read 4
 crates/canoa-host/src/control/routes.rs value_sig 151
-crates/canoa-host/src/control/say.rs key_read 7
+crates/canoa-host/src/control/say.rs key_read 6
 crates/canoa-host/src/control/say.rs value_sig 12
 crates/canoa-host/src/control/settings_sections.rs json_macro 4
 crates/canoa-host/src/control/settings_sections.rs value_sig 6
