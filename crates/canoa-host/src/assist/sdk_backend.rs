@@ -185,6 +185,8 @@ impl Backend for SdkBackend {
             Call::Complete(request) => sdk.chat(request).map(Answer::Complete),
             Call::Embed(request) => sdk.embed(request).map(Answer::Embed),
             Call::Rerank(request) => sdk.rerank(request).map(Answer::Rerank),
+            Call::Transcribe(request) => sdk.transcribe(request).map(Answer::Transcribe),
+            Call::Speak(request) => sdk.speak(request).map(Answer::Speak),
         }
         .map_err(failure)
     }

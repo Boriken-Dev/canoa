@@ -1280,6 +1280,9 @@ mod accounts_rows_tests;
 #[cfg(test)]
 mod advanced_tests;
 mod agent_entries;
+mod assist_voice;
+#[cfg(test)]
+mod assist_voice_tests;
 mod catalog_read;
 #[cfg(test)]
 mod catalog_read_tests;
@@ -1356,6 +1359,7 @@ mod providers_tests;
 mod roles;
 mod routes;
 mod say;
+pub(crate) use say::plain as plain_voice;
 mod say_rows;
 #[cfg(test)]
 mod say_tests;
@@ -1371,6 +1375,7 @@ mod setup;
 #[cfg(test)]
 mod setup_tests;
 mod speech;
+pub(crate) use speech::plain as plain_recognizer;
 pub(crate) mod speech_accounts;
 #[cfg(test)]
 mod speech_lend_tests;

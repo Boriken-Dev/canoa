@@ -273,3 +273,25 @@ fn a_knowledge_provider_is_tried_with_a_query_and_what_it_found_is_said() {
     }
     assert!(test(&assist, &json!({"role": "provider", "provider": "wiki"})).is_err());
 }
+
+#[test]
+fn voice_is_listed_beside_the_knowledge_operations_with_the_same_choices() {
+    let config = config("[assist.transcribe]\nuse = \"local\"\nfallback = [\"cloud\"]\n");
+    let local = StandIn::new("local", &[Operation::Transcribe]);
+    let cloud = StandIn::new("cloud", &[Operation::Transcribe, Operation::Speak]);
+    let assist = service(vec![local, cloud], &config);
+    let answer = offers(&assist, &config, &json!({})).expect("offers");
+    let operations = answer["operations"].as_array().expect("operations");
+    let transcribe = operations
+        .iter()
+        .find(|each| each["id"] == "transcribe")
+        .expect("transcribe");
+    assert_eq!(transcribe["capability"], "speech_to_text");
+    assert_eq!(transcribe["asked"], json!(["local", "cloud"]));
+    let speak = operations
+        .iter()
+        .find(|each| each["id"] == "speak")
+        .expect("speak");
+    assert_eq!(speak["capability"], "text_to_speech");
+    assert_eq!(speak["asked"], json!(["cloud"]));
+}

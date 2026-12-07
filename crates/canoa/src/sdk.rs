@@ -579,6 +579,17 @@ pub struct Audio {
 }
 
 impl Audio {
+    /// Sound of `encoding` at `rate` with `channels`, the bytes `data`.
+    #[must_use]
+    pub fn new(encoding: impl Into<String>, rate: u32, channels: u8, data: Vec<u8>) -> Self {
+        Self {
+            encoding: encoding.into(),
+            rate,
+            channels,
+            data: Bytes(data),
+        }
+    }
+
     /// One channel of raw 16-bit little-endian samples at `rate`.
     #[must_use]
     pub fn pcm(rate: u32, data: Vec<u8>) -> Self {

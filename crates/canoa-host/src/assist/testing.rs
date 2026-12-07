@@ -7,7 +7,7 @@ use core::time::Duration;
 use std::sync::Mutex;
 
 use canoa::network::Network;
-use canoa::sdk::{ChatReply, EmbedReply, Ranked, RerankReply};
+use canoa::sdk::{Audio, ChatReply, EmbedReply, Ranked, RerankReply, SpeakReply, TranscribeReply};
 use coqui_acp_api::{ModelInfo, ModelListing};
 
 use super::{Answer, Backend, Call, Failure, Operation};
@@ -118,6 +118,22 @@ impl Backend for StandIn {
                         .map(|text| Self::vector(text))
                         .collect(),
                 )))
+            }
+            Call::Transcribe(request) => {
+                asked.push(format!("{} bytes", request.audio.data.0.len()));
+                let said = self
+                    .says
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                Ok(Answer::Transcribe(TranscribeReply::new(said)))
+            }
+            Call::Speak(request) => {
+                asked.push(request.text.clone());
+                Ok(Answer::Speak(SpeakReply::new(Audio::pcm(
+                    22_050,
+                    request.text.bytes().collect(),
+                ))))
             }
             Call::Rerank(request) => {
                 asked.push(request.query.clone());

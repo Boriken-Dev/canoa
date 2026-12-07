@@ -18,9 +18,10 @@ use super::overlays::rows::{
 use super::params::{read, reply};
 
 use super::{
-    BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, choices,
-    discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify, panel_tabs,
-    profile_items, providers, registry, settings_sections, speech_offers, text_param, usage_read,
+    BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, Stores, allow, assist_voice,
+    bad, choices, discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify,
+    panel_tabs, profile_items, providers, registry, settings_sections, speech_offers, text_param,
+    usage_read,
 };
 
 impl Control {
@@ -938,6 +939,22 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         kb_offers::call(
+            self.accounts.as_ref(),
+            self.assist.as_ref(),
+            caller,
+            method,
+            params,
+        )
+    }
+
+    // typed-boundary: free-form a control method's parameters and answer are the JSON-RPC envelope, read into a struct on the first line
+    pub(super) fn r_assist_voice(
+        &self,
+        caller: &Caller,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        assist_voice::call(
             self.accounts.as_ref(),
             self.assist.as_ref(),
             caller,

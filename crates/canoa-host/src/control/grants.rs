@@ -90,7 +90,7 @@ pub enum Grant {
     /// computer, as this user, with output pushed back on the same link as `terminal/output`. It is a shell, so it is as much as
     /// access to the agent and to everything else this user can do here; a delegated child connection never holds it.
     Terminal,
-    /// `speech/providers`, `speech/offers`, `speech/open`, `speech/push`, `speech/finish` and `speech/cancel`: audio goes to a speech provider the person
+    /// `speech/providers`, `speech/offers`, `speech/open`, `speech/push`, `speech/finish`, `speech/cancel`, `assist/transcribe` and `assist/speak`: audio goes to a speech provider the person
     /// set up on this host, which may run a program of theirs or send it to an address of theirs, and the text comes back. A key
     /// reaches only its own recordings, and no read answers a provider's key.
     Voice,

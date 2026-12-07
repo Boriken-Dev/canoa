@@ -19,6 +19,10 @@
 mod harness;
 mod http;
 mod sdk_backend;
+mod voice;
+mod voice_tables;
+#[cfg(test)]
+mod voice_tests;
 
 use core::time::Duration;
 use std::collections::HashMap;
@@ -27,7 +31,8 @@ use std::time::Instant;
 
 use canoa::network::Network;
 use canoa::sdk::{
-    ChatReply, ChatRequest, EmbedReply, EmbedRequest, RerankReply, RerankRequest, capability,
+    ChatReply, ChatRequest, EmbedReply, EmbedRequest, RerankReply, RerankRequest, SpeakReply,
+    SpeakRequest, TranscribeReply, TranscribeRequest, capability,
 };
 use coqui_acp_api::ModelListing;
 
@@ -44,6 +49,10 @@ pub(crate) enum Operation {
     Embed,
     /// A query and passages to an order.
     Rerank,
+    /// A recording to text.
+    Transcribe,
+    /// Text to audio.
+    Speak,
 }
 
 impl Operation {
@@ -53,6 +62,8 @@ impl Operation {
             Self::Complete => "complete",
             Self::Embed => "embed",
             Self::Rerank => "rerank",
+            Self::Transcribe => "transcribe",
+            Self::Speak => "speak",
         }
     }
 
@@ -62,6 +73,8 @@ impl Operation {
             Self::Complete => capability::CHAT,
             Self::Embed => capability::EMBED,
             Self::Rerank => capability::RERANK,
+            Self::Transcribe => capability::SPEECH_TO_TEXT,
+            Self::Speak => capability::TEXT_TO_SPEECH,
         }
     }
 }
@@ -75,6 +88,10 @@ pub(crate) enum Call {
     Embed(EmbedRequest),
     /// An order of passages.
     Rerank(RerankRequest),
+    /// A recording to text.
+    Transcribe(TranscribeRequest),
+    /// Text to audio.
+    Speak(SpeakRequest),
 }
 
 impl Call {
@@ -83,6 +100,8 @@ impl Call {
             Self::Complete(_) => Operation::Complete,
             Self::Embed(_) => Operation::Embed,
             Self::Rerank(_) => Operation::Rerank,
+            Self::Transcribe(_) => Operation::Transcribe,
+            Self::Speak(_) => Operation::Speak,
         }
     }
 }
@@ -96,6 +115,10 @@ pub(crate) enum Answer {
     Embed(EmbedReply),
     /// An order.
     Rerank(RerankReply),
+    /// A transcript.
+    Transcribe(TranscribeReply),
+    /// A sound.
+    Speak(SpeakReply),
 }
 
 /// Why a backend could not serve a request.
@@ -246,6 +269,9 @@ impl Assist {
             .retry_seconds
             .map_or(DEFAULT_RETRY, Duration::from_secs);
         let mut backends = backends_of(config, &registries, accounts);
+        if let Some((layers, _)) = accounts {
+            backends.extend(voice_tables::backends_of(layers));
+        }
         let pool = Pool::new(&config.assist.pool);
         for (name, table) in &config.assist.harnesses {
             backends.push(Arc::new(HarnessBackend::new(
@@ -498,6 +524,50 @@ impl Assist {
         let done = self.serve(network, choice, &Call::Rerank(request), timeout)?;
         match done.value {
             Answer::Rerank(value) => Ok(Done {
+                value,
+                backend: done.backend,
+            }),
+            _ => Err(format!("{} answered another operation", done.backend)),
+        }
+    }
+
+    /// A recording to text.
+    ///
+    /// # Errors
+    ///
+    /// Why no backend served it.
+    pub(crate) fn transcribe(
+        &self,
+        network: &Arc<Network>,
+        choice: &str,
+        request: TranscribeRequest,
+        timeout: Duration,
+    ) -> Result<Done<TranscribeReply>, String> {
+        let done = self.serve(network, choice, &Call::Transcribe(request), timeout)?;
+        match done.value {
+            Answer::Transcribe(value) => Ok(Done {
+                value,
+                backend: done.backend,
+            }),
+            _ => Err(format!("{} answered another operation", done.backend)),
+        }
+    }
+
+    /// Text to audio.
+    ///
+    /// # Errors
+    ///
+    /// Why no backend served it.
+    pub(crate) fn speak(
+        &self,
+        network: &Arc<Network>,
+        choice: &str,
+        request: SpeakRequest,
+        timeout: Duration,
+    ) -> Result<Done<SpeakReply>, String> {
+        let done = self.serve(network, choice, &Call::Speak(request), timeout)?;
+        match done.value {
+            Answer::Speak(value) => Ok(Done {
                 value,
                 backend: done.backend,
             }),

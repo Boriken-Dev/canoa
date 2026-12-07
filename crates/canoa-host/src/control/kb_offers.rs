@@ -34,10 +34,12 @@ use crate::config::{Config, DEFAULT_CHOICE};
 type Outcome = Result<Value, (i32, String)>;
 
 /// The operations, in the order the page shows them.
-const OPERATIONS: [(Operation, &str); 3] = [
+const OPERATIONS: [(Operation, &str); 5] = [
     (Operation::Complete, "Answer a prompt"),
     (Operation::Embed, "Match by meaning"),
     (Operation::Rerank, "Put the best first"),
+    (Operation::Transcribe, "Turn speech into text"),
+    (Operation::Speak, "Read text aloud"),
 ];
 
 /// The sample `kb/test` embeds.

@@ -260,14 +260,22 @@ fn the_offers_of_the_knowledge_work_are_worded_in_the_language_a_call_names() {
     };
     assert_eq!(
         titles(&english),
-        ["Answer a prompt", "Match by meaning", "Put the best first"]
+        [
+            "Answer a prompt",
+            "Match by meaning",
+            "Put the best first",
+            "Turn speech into text",
+            "Read text aloud"
+        ]
     );
     assert_eq!(
         titles(&spanish),
         [
             "Responder a un prompt",
             "Comparar por significado",
-            "Poner lo mejor primero"
+            "Poner lo mejor primero",
+            "Convertir la voz en texto",
+            "Leer el texto en voz alta"
         ]
     );
     let problem = spanish["operations"][1]["problem"]

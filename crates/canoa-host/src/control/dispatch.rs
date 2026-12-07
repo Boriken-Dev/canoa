@@ -985,6 +985,16 @@ pub(super) static ROUTES: &[Route] = &[
     rpc("kb/offers", Access::Require(Grant::Accounts), Control::r_kb),
     rpc("kb/test", Access::Require(Grant::Accounts), Control::r_kb),
     rpc(
+        "assist/transcribe",
+        Access::Require(Grant::Voice),
+        Control::r_assist_voice,
+    ),
+    rpc(
+        "assist/speak",
+        Access::Require(Grant::Voice),
+        Control::r_assist_voice,
+    ),
+    rpc(
         "discover/nearby",
         Access::Require(Grant::Discover),
         Control::r_discover,

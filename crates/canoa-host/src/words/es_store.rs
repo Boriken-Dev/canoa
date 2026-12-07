@@ -53,6 +53,8 @@ pub(super) fn words() -> Texts {
         ("Answer a prompt", "Responder a un prompt"),
         ("Match by meaning", "Comparar por significado"),
         ("Put the best first", "Poner lo mejor primero"),
+        ("Turn speech into text", "Convertir la voz en texto"),
+        ("Read text aloud", "Leer el texto en voz alta"),
         (
             "no backend is set up to {operation}: add an account with an API key, or a server in [sdk.NAME]",
             "no hay ningún backend configurado para {operation}: agrega una cuenta con una clave de API o un servidor en [sdk.NAME]",

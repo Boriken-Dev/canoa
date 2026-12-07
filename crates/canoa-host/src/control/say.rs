@@ -283,6 +283,37 @@ fn resolve_table(
     resolve(id, origin.as_ref()).map(|resolved| (resolved, origin))
 }
 
+// typed-boundary: free-form a provider's table is its own settings, which its kind's schema reads
+/// A provider made from a table that names no account, which is what the `assist` service builds a voice from: the table and the
+/// folder its relative paths are taken from are all it needs.
+///
+/// # Errors
+///
+/// Why the table cannot make one, in words for the person.
+pub(crate) fn plain(
+    base: &std::path::Path,
+    table: &Value,
+) -> Result<(Provider, Option<Arc<Registry>>), String> {
+    if table.get("account").is_some() {
+        return Err("it names an account, which the assist service does not reach yet".to_owned());
+    }
+    let id = table
+        .get("provider")
+        .and_then(Value::as_str)
+        .ok_or("it names no provider")?;
+    let origin = speech_scripts::registry_of(table, base)?;
+    let resolved = resolve(id, origin.as_ref())?;
+    let mut settings = table.clone();
+    if let Some(map) = settings.as_object_mut() {
+        map.remove("provider");
+        for key in ORIGIN_KEYS {
+            map.remove(key);
+        }
+    }
+    let (provider, code) = resolved.build(&settings)?;
+    Ok((provider, code.or(origin)))
+}
+
 /// A provider made from a table.
 struct Built {
     provider: Provider,
