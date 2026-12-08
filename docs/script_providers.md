@@ -129,6 +129,31 @@ the SDK's `index.js` or `web.js` adds the first three (a timer runs only while t
 `TimeoutError`, `ConnectionError`, `OSError` with a `code`, and the rest of the names Python raises. Everything these hand out belongs to the
 call: use a path, a program or a reply inside the slot that made it. Called where no slot is running they throw "no host call in progress".
 
+### An account's HTTP: `LentClient`
+
+A vendor's client for an account type (`SdkProvider`) is not given `http` the module but the one `LentHttp` the host lends it for that
+account: paths below the account's address, the credential applied by the host, and the answer limited. Wrap it in the SDK's `LentClient`
+(`canoa_sdk.LentClient`, `LentClient` in JavaScript), whose bodies and replies are bytes:
+
+```python
+from canoa_sdk import LentClient, Multipart, Sdk
+
+class Vendor(Sdk):
+    def __init__(self, http):
+        self.client = LentClient(http)
+
+    def models(self):
+        return self.client.get("/models").raise_for_status().json()
+
+    def transcribe(self, request):
+        form = Multipart().text("model", "m").file("file", "a.wav", "audio/wav", audio_bytes)
+        return {"text": self.client.post_multipart("/audio/transcriptions", form).json()["text"]}
+```
+
+`get`, `post_json`, `post_bytes` and `post_multipart` (`postJson`, `postBytes`, `postMultipart` in JavaScript) answer a `LentReply`:
+`status`, `body` (bytes), `content_type` (`contentType`), `ok`, `text()`, `json()` and `raise_for_status()`. A status is an answer; a request
+that could not be made raises. `close()` ends the lent HTTP when the client is closed.
+
 ## Calling the providers the host has loaded, and an extension's own SDK
 
 A slot may call another provider: the backends of a kind the host loaded, or a service an extension declares under a name. The SDK

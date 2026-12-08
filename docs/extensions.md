@@ -132,6 +132,57 @@ through the host and checks that the variable reaches the program the daemon run
 
 `extensions/canoa-proxy/AGENTS.md` lists everything the crate exports, and `crates/canoa/AGENTS.md` the kind's models.
 
+## Reaching files and the network through the host
+
+An extension that reads a file or calls a service does it through the host and not through its own process, so it follows what the person
+configured: the environment a session runs in, the route of the account or session the call is made for, the proxy and the client
+certificate that route names, and the addresses the extension declared. Every slot that works is lent a **`host_reach`** for the length of
+the call; a script's SDK keeps it for the call, so `host()` (this computer), `env()` (the session's environment) and `http` need no argument.
+A place is a name in `[host.environments]`, `here`, or the scope's default; HTTP leaves by the scope's route and is never sent directly when that
+route does not open (`route: ...`). An HTTP body is bytes, and a reply's status is an answer, not an error. What a reach hands out ends with
+the call.
+
+Rust, through `ReachPath` and `ReachClient` (`canoa::reach`, feature `reach`):
+
+```rust
+use canoa::reach::{HostReach, ReachClient, ReachPath};
+use coqui_acp_api::guatiao::library::ProviderError;
+
+fn refresh(reach: &dyn HostReach) -> Result<(), ProviderError> {
+    let cache = ReachPath::in_scope(reach, "/var/cache/example").join("list.json");
+    if !cache.exists()? {
+        let client = ReachClient::new(reach).header("Accept", "application/json").timeout_ms(10_000);
+        let reply = client.get("https://example.org/list.json")?.require_ok()?;
+        cache.write(&reply.body.0)?; // folders above it are made, the write is atomic
+    }
+    Ok(())
+}
+```
+
+Python, with `pathapi` paths and a client over the host's network:
+
+```python
+from canoa_sdk import env, http
+
+cache = env().path("/var/cache/example/list.json")
+if not cache.exists():
+    with http.client() as client:
+        cache.write_bytes(client.request("GET", "https://example.org/list.json").read())
+```
+
+JavaScript, synchronously:
+
+```js
+import { env, http } from './sdk/index.js';
+
+const cache = env().path('/var/cache/example/list.json');
+if (!cache.exists()) cache.writeBytes(http.get('https://example.org/list.json').bytes());
+```
+
+A vendor's client for an account type (`sdk_provider`) is lent HTTP to that account's address instead, with the credential and the answer
+limit applied by the host: the SDKs' `LentClient` wraps it (`get`, `post_json`, `post_bytes`, `post_multipart`, with a `Multipart` builder; a
+body and a reply are bytes, and a reply names its content type), and Rust's `HttpRequest::post_bytes` and `Multipart` do the same.
+
 ## Searching more knowledge: a knowledge provider
 
 The knowledge tools an agent searches with ({{ name }}'s `kb_search`, `kb_list`, `kb_read`) search the files the person's overlays ship. An extension adds somewhere else to look (a wiki, a ticket system, a documentation site) by serving the **`kb_provider`** kind. It is data like the others, so a library in Rust, Python or JavaScript can serve it; nothing in {{ name }} names a wiki.
