@@ -7,9 +7,9 @@ use core::fmt;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 
-use super::{HostReach, Listing, WriteModel, HERE};
-use crate::environment::model::{DirEntryModel, FileStat, OpenModel};
+use super::{HERE, HostReach, Listing, WriteModel};
 use crate::environment::File;
+use crate::environment::model::{DirEntryModel, FileStat, OpenModel};
 
 /// How many entries one page of a listing asks for.
 const PAGE: u32 = 256;
@@ -61,7 +61,9 @@ impl PartialEq for ReachPath<'_> {
 
 fn windows_like(path: &str) -> bool {
     path.contains('\\')
-        || (path.len() >= 2 && path.as_bytes()[1] == b':' && path.as_bytes()[0].is_ascii_alphabetic())
+        || (path.len() >= 2
+            && path.as_bytes()[1] == b':'
+            && path.as_bytes()[0].is_ascii_alphabetic())
 }
 
 fn is_separator(c: char) -> bool {
@@ -89,7 +91,11 @@ fn root_len(path: &str) -> usize {
 impl<'a> ReachPath<'a> {
     /// `path` in `place` of `reach`.
     #[must_use]
-    pub fn new(reach: &'a dyn HostReach, place: impl Into<String>, path: impl Into<String>) -> Self {
+    pub fn new(
+        reach: &'a dyn HostReach,
+        place: impl Into<String>,
+        path: impl Into<String>,
+    ) -> Self {
         Self {
             reach,
             place: place.into(),
@@ -153,7 +159,11 @@ impl<'a> ReachPath<'a> {
             return None;
         }
         let cut = trimmed.rfind(is_separator)?;
-        let parent = if cut < root { &self.path[..root] } else { &self.path[..cut] };
+        let parent = if cut < root {
+            &self.path[..root]
+        } else {
+            &self.path[..cut]
+        };
         if parent.is_empty() {
             return None;
         }
@@ -196,7 +206,13 @@ impl<'a> ReachPath<'a> {
     pub fn exists(&self) -> Result<bool, ProviderError> {
         match self.stat() {
             Ok(_) => Ok(true),
-            Err(why) if why.message().starts_with(crate::environment::files::word::NOT_FOUND) => Ok(false),
+            Err(why)
+                if why
+                    .message()
+                    .starts_with(crate::environment::files::word::NOT_FOUND) =>
+            {
+                Ok(false)
+            }
             Err(why) => Err(why),
         }
     }
@@ -222,7 +238,13 @@ impl<'a> ReachPath<'a> {
     fn kind_is(&self, kind: &str) -> Result<bool, ProviderError> {
         match self.stat() {
             Ok(stat) => Ok(stat.kind == kind),
-            Err(why) if why.message().starts_with(crate::environment::files::word::NOT_FOUND) => Ok(false),
+            Err(why)
+                if why
+                    .message()
+                    .starts_with(crate::environment::files::word::NOT_FOUND) =>
+            {
+                Ok(false)
+            }
             Err(why) => Err(why),
         }
     }
@@ -285,7 +307,8 @@ impl<'a> ReachPath<'a> {
     ///
     /// As [`write`](Self::write).
     pub fn write_with(&self, data: &[u8], options: WriteModel) -> Result<(), ProviderError> {
-        self.reach.write_file(&self.place, &self.path, data, options)
+        self.reach
+            .write_file(&self.place, &self.path, data, options)
     }
 
     /// Opens the file for positioned reads and writes; the object ends with the call.
@@ -306,7 +329,10 @@ impl<'a> ReachPath<'a> {
         let mut entries = Vec::new();
         let mut after = String::new();
         loop {
-            let Listing { entries: page, next } = self.reach.list(&self.place, &self.path, &after, PAGE)?;
+            let Listing {
+                entries: page,
+                next,
+            } = self.reach.list(&self.place, &self.path, &after, PAGE)?;
             entries.extend(page);
             match next {
                 Some(next) if !next.is_empty() => after = next,

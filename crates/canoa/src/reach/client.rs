@@ -40,7 +40,14 @@ impl core::fmt::Debug for ReachClient<'_> {
     fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         out.debug_struct("ReachClient")
             .field("egress", &self.egress.is_some())
-            .field("headers", &self.headers.iter().map(|(name, _)| name).collect::<Vec<_>>())
+            .field(
+                "headers",
+                &self
+                    .headers
+                    .iter()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>(),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -152,9 +159,16 @@ impl<'a> ReachClient<'a> {
     /// # Errors
     ///
     /// As [`get`](Self::get).
-    pub fn post_bytes(&self, url: &str, content_type: &str, body: &[u8]) -> Result<HttpReply, ProviderError> {
+    pub fn post_bytes(
+        &self,
+        url: &str,
+        content_type: &str,
+        body: &[u8],
+    ) -> Result<HttpReply, ProviderError> {
         let mut request = HttpRequest::new("POST", url);
-        request.headers.push(Header::new("Content-Type", content_type));
+        request
+            .headers
+            .push(Header::new("Content-Type", content_type));
         request.body = Some(Bytes(body.to_vec()));
         self.send(request)
     }
@@ -172,7 +186,9 @@ impl<'a> ReachClient<'a> {
                 .iter()
                 .any(|each| each.name.eq_ignore_ascii_case(name));
             if !named {
-                request.headers.push(Header::new(name.as_str(), value.as_str()));
+                request
+                    .headers
+                    .push(Header::new(name.as_str(), value.as_str()));
             }
         }
         request.connect_timeout_ms = request.connect_timeout_ms.or(self.connect_timeout_ms);
