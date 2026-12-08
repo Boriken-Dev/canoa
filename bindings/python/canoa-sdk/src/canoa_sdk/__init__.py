@@ -27,7 +27,7 @@ from .contribution import (
     ServiceDecl,
     nested,
 )
-from .sdk import Sdk, SdkProvider
+from .sdk import LentClient, LentReply, Multipart, Sdk, SdkProvider
 from .account import (
     AccountKindInfo,
     AccountOffer,
@@ -180,6 +180,9 @@ __all__ = [
     "ReaderInfo",
     "Retry",
     "SecretProvider",
+    "LentClient",
+    "LentReply",
+    "Multipart",
     "Sdk",
     "SdkProvider",
     "Section",

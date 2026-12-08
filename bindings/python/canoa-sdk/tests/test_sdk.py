@@ -1002,3 +1002,53 @@ def test_a_secret_provider_is_unlocked_unless_it_says_otherwise_and_a_lockable_o
     for bad in ({"secret": 1}, {"secret": "s", "extra": 1}):
         with pytest.raises(BadValue):
             sdk.secret_of(bad)
+
+
+class _LentStandIn:
+    """A `lent_http` that records what it was asked and answers from a table, as the host's does (bytes in, bytes and a content type out)."""
+
+    def __init__(self) -> None:
+        self.asked: List[Any] = []
+        self.destroyed = False
+
+    def request(self, request: Any) -> Any:
+        self.asked.append(request)
+        if request["path"] == "/audio/speech":
+            return {"status": 200, "body": bytes([0, 255, 1]), "content_type": "audio/pcm"}
+        if request["path"] == "/gone":
+            return {"status": 404, "body": b"nope"}
+        return {"status": 200, "body": '{"data": ["é"]}'.encode(), "content_type": "application/json; charset=utf-8"}
+
+    def destroy(self) -> None:
+        self.destroyed = True
+
+
+def test_a_lent_client_posts_bytes_and_reads_them_back_with_their_content_type() -> None:
+    http = _LentStandIn()
+    client = sdk.LentClient(http)
+
+    sound = client.post_json("/audio/speech", {"input": "hi"})
+    assert sound.body == bytes([0, 255, 1]) and sound.content_type == "audio/pcm" and sound.ok
+
+    form = sdk.Multipart("B").text("model", "m").file("file", 'a"b.wav', "audio/wav", b"\x00\xffRIFF")
+    client.post_multipart("/audio/transcriptions", form)
+    asked = http.asked[1]
+    assert asked["method"] == "POST" and asked["path"] == "/audio/transcriptions"
+    assert asked["headers"] == [{"name": "content-type", "value": "multipart/form-data; boundary=B"}]
+    assert asked["body"] == (
+        b'--B\r\nContent-Disposition: form-data; name="model"\r\n\r\nm\r\n'
+        b'--B\r\nContent-Disposition: form-data; name="file"; filename="a\\"b.wav"\r\nContent-Type: audio/wav\r\n\r\n\x00\xffRIFF\r\n'
+        b"--B--\r\n"
+    )
+
+    client.post_bytes("/raw", "application/octet-stream", b"\x01\x02", max_bytes=10)
+    assert http.asked[2]["body"] == b"\x01\x02" and http.asked[2]["max_bytes"] == 10
+
+    listed = client.get("/models")
+    assert listed.json() == {"data": ["é"]}
+    missing = client.get("/gone")
+    assert not missing.ok and missing.text() == "nope"
+    with pytest.raises(OSError):
+        missing.raise_for_status()
+    client.close()
+    assert http.destroyed
