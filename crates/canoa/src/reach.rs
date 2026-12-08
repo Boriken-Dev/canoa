@@ -29,6 +29,12 @@ use crate::environment::model::{
 };
 use crate::environment::{File, Process, Terminal};
 
+mod client;
+mod path;
+
+pub use client::ReachClient;
+pub use path::ReachPath;
+
 /// The name of the `host_reach` kind.
 pub const KIND: &str = "host_reach";
 
