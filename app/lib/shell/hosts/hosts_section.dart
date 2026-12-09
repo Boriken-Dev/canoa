@@ -6,10 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../brand.dart';
 import '../../config/connection.dart';
 import '../../connect_dialog.dart' show showAddConnectionDialog;
+import '../../desktop/control_client.dart' show hostWords;
+import '../../l10n/app_text.dart';
 import '../../selectable.dart';
 import '../../theme/look.dart';
 import '../confirm_remove.dart';
 import '../index_pane.dart';
+import 'environment_dialog.dart';
+import 'environments.dart';
 import 'host_status.dart';
 import 'hosts_controller.dart';
 import 'start_session_dialog.dart';
@@ -20,10 +24,19 @@ Color _stateColor(BuildContext context, HostState state) => switch (state) {
   HostState.checking || HostState.unchecked => Theme.of(context).colorScheme.outline,
 };
 
+Color _environmentColor(BuildContext context, EnvironmentState state) => switch (state) {
+  EnvironmentState.ready => context.look.success,
+  EnvironmentState.waiting => Theme.of(context).colorScheme.tertiary,
+  EnvironmentState.down => Theme.of(context).colorScheme.error,
+};
+
+String _environmentState(AppText text, EnvironmentState state) => text('hosts.env.state.${state.name}');
+
 IconData _iconOf(HostItem item) => switch (item.kind) {
   HostItemKind.local => Icons.computer_outlined,
   HostItemKind.served => Icons.dns_outlined,
   HostItemKind.saved => item.connection!.kind == ConnectionKind.canoa ? Icons.lan_outlined : Icons.link_rounded,
+  HostItemKind.environment => item.environment!.here ? Icons.computer_outlined : Icons.hub_outlined,
 };
 
 Future<void> _openAdd(BuildContext context, HostsController controller) =>
@@ -58,23 +71,71 @@ class _HostsIndexState extends State<HostsIndex> {
       final items = controller.items;
       final selected = controller.selected;
       final scheme = Theme.of(context).colorScheme;
+      final text = AppText.of(context);
+      final environments = controller.environments;
       return IndexPane(
         title: 'Hosts',
-        trailing: IconButton(
-          key: const ValueKey('hosts-add'),
-          tooltip: 'Add connection',
-          icon: const Icon(Icons.add),
-          onPressed: controller.canSave ? () => unawaited(_openAdd(context, controller)) : null,
-        ),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (environments != null)
+            IconButton(
+              key: const ValueKey('hosts-add-environment'),
+              tooltip: text('hosts.env.add'),
+              icon: const Icon(Icons.add_box_outlined),
+              onPressed: controller.canSave && environments.kinds.isNotEmpty
+                  ? () => unawaited(showEnvironmentDialog(context, environments))
+                  : null,
+            ),
+          IconButton(
+            key: const ValueKey('hosts-add'),
+            tooltip: 'Add connection',
+            icon: const Icon(Icons.add),
+            onPressed: controller.canSave ? () => unawaited(_openAdd(context, controller)) : null,
+          ),
+        ]),
         body: items.isEmpty
             ? const Padding(padding: EdgeInsets.all(18), child: Text('No host yet. Add a connection to a ${Brand.name} host or an agent elsewhere.'))
             : ListView(children: [
-                for (final item in items) _hostRow(context, scheme, item, item.id == selected?.id),
+                // Two groups where the host can say its environments: where Canoa runs, and where agents work.
+                if (environments != null) _GroupHeader(key: const ValueKey('hosts-group-hosts'), text('hosts.group.hosts', {'brand': Brand.name})),
+                for (final item in controller.hostItems) _hostRow(context, scheme, item, item.id == selected?.id),
+                if (environments != null) ...[
+                  _GroupHeader(key: const ValueKey('hosts-group-environments'), text('hosts.group.environments')),
+                  if (environments.problem != null)
+                    Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 8), child: Text(environments.problem!, key: const ValueKey('hosts-environments-problem'))),
+                  for (final item in controller.environmentItems) _environmentRow(context, scheme, text, item, item.id == selected?.id),
+                ],
               ]),
         footer: controller.browserProvider != null && controller.useBrowserAgents != null ? _BrowserAgents(controller: controller) : null,
       );
     },
   );
+
+  Widget _environmentRow(BuildContext context, ColorScheme scheme, AppText text, HostItem item, bool selected) {
+    final row = item.environment!;
+    return IndexRow(
+      rowKey: ValueKey('host-row ${item.id}'),
+      leading: Icon(_iconOf(item), size: 20, color: scheme.onSurfaceVariant),
+      title: row.name,
+      subtitle: row.here ? text('hosts.env.here_kind') : row.title,
+      selected: selected,
+      onTap: () => controller.select(item.id),
+      trailing: [
+        if (controller.openEnvironmentShell != null && row.canOpenShell)
+          IconButton(
+            key: ValueKey('host-shell ${item.id}'),
+            tooltip: text('hosts.env.shell_in', {'name': row.name}),
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            icon: const Icon(Icons.terminal),
+            onPressed: () => controller.openEnvironmentShell!(row),
+          ),
+        Tooltip(
+          message: _environmentState(text, row.state),
+          child: Icon(Icons.circle, size: 10, color: _environmentColor(context, row.state)),
+        ),
+      ],
+    );
+  }
 
   Widget _hostRow(BuildContext context, ColorScheme scheme, HostItem item, bool selected) {
     final status = item.kind == HostItemKind.saved ? controller.statusOf(item) : null;
@@ -103,6 +164,19 @@ class _HostsIndexState extends State<HostsIndex> {
       ],
     );
   }
+}
+
+/// The title of a group of rows in the index.
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader(this.title, {super.key});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+    child: Text(title, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+  );
 }
 
 /// Opens the agents the browser's provider holds, as the extension's panel did from the Connect dialog.
@@ -176,6 +250,7 @@ class HostsOverview extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                   children: [
                     ...switch (item.kind) {
+                      HostItemKind.environment => _environment(context, item.environment!),
                       HostItemKind.saved => _saved(context, item.connection!),
                       HostItemKind.local => _own(context, item, controller.local!(), 'This computer: the machine ${Brand.name} UI runs on, and the host inside it.'),
                       HostItemKind.served => _own(
@@ -188,7 +263,7 @@ class HostsOverview extends StatelessWidget {
                     if (switch (item.kind) {
                       HostItemKind.local => localDetail,
                       HostItemKind.served => servedDetail,
-                      HostItemKind.saved => null,
+                      HostItemKind.saved || HostItemKind.environment => null,
                     }
                         case final detail?) ...[
                       const SizedBox(height: 24),
@@ -245,6 +320,108 @@ class HostsOverview extends StatelessWidget {
       _list(context, summary.capabilities, 'None reported: the host has not said what this app may use.', key: const ValueKey('host-capabilities')),
     ]),
   ];
+
+  /// The chosen environment: whether it answers, what it offers, the agents that run in it, and, for one that waits for its operator
+  /// to approve this host, the host's own words on how.
+  List<Widget> _environment(BuildContext context, EnvironmentRow row) {
+    final text = AppText.of(context);
+    final item = HostItem.environment(row);
+    final environments = controller.environments!;
+    final shell = controller.openEnvironmentShell;
+    String offer(String name) => switch (name) {
+      'exec' => text('hosts.env.offer.exec'),
+      'terminal' => text('hosts.env.offer.terminal'),
+      'fs.read' => text('hosts.env.offer.fs_read'),
+      'fs.write' => text('hosts.env.offer.fs_write'),
+      'fs.list' => text('hosts.env.offer.fs_list'),
+      _ => name,
+    };
+    return [
+      _title(context, item, trailing: Chip(
+        key: const ValueKey('host-state'),
+        avatar: Icon(Icons.circle, size: 10, color: _environmentColor(context, row.state)),
+        label: Text(_environmentState(text, row.state)),
+      )),
+      const SizedBox(height: 4),
+      Text(row.here ? text('hosts.env.here_blurb') : text('hosts.env.blurb', {'kind': row.kind, 'title': row.title})),
+      if (row.state == EnvironmentState.waiting)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Column(key: const ValueKey('host-approve'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(text('hosts.env.waiting_help')),
+            if (row.detail != null) Padding(padding: const EdgeInsets.only(top: 4), child: SelectableText(row.detail!, key: const ValueKey('host-detail'))),
+          ]),
+        )
+      else if (row.detail != null)
+        Padding(padding: const EdgeInsets.only(top: 6), child: Text(row.detail!, key: const ValueKey('host-detail'))),
+      if (!row.active) Padding(padding: const EdgeInsets.only(top: 6), child: Text(text('hosts.env.pending'), key: const ValueKey('host-pending'))),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        OutlinedButton.icon(
+          key: const ValueKey('host-reconnect'),
+          onPressed: () => unawaited(environments.refresh()),
+          icon: const Icon(Icons.refresh),
+          label: Text(text('hosts.env.check')),
+        ),
+        if (shell != null && row.canOpenShell)
+          FilledButton.icon(
+            key: const ValueKey('host-environment-shell'),
+            onPressed: () => shell(row),
+            icon: const Icon(Icons.terminal),
+            label: Text(text('hosts.env.shell')),
+          ),
+        if (!row.here) ...[
+          OutlinedButton(
+            key: const ValueKey('host-edit'),
+            onPressed: controller.canSave ? () => unawaited(showEnvironmentDialog(context, environments, row: row)) : null,
+            child: Text(text('hosts.env.edit')),
+          ),
+          OutlinedButton(
+            key: const ValueKey('host-remove'),
+            onPressed: controller.canSave ? () => unawaited(_removeEnvironment(context, row)) : null,
+            child: Text(text('common.remove')),
+          ),
+        ],
+      ]),
+      _block(context, text('hosts.env.facts'), [
+        if (row.os.isNotEmpty) Text('${row.os} ${row.arch}'.trim(), key: const ValueKey('host-system')),
+        Text(row.local ? text('hosts.env.shares_files') : text('hosts.env.other_files')),
+      ]),
+      _block(context, text('hosts.env.offers'), [
+        _list(context, [for (final name in row.offers) offer(name)], text('hosts.env.offers_none'), key: const ValueKey('host-offers')),
+      ]),
+      _block(context, text('hosts.env.agents'), [
+        _list(context, row.agents, text('hosts.env.agents_none'), key: const ValueKey('host-agents')),
+      ]),
+    ];
+  }
+
+  Future<void> _removeEnvironment(BuildContext context, EnvironmentRow row) async {
+    final text = AppText.of(context);
+    if (await confirmRemoval(
+      context,
+      title: text('hosts.env.remove_title', {'name': row.name}),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(text('hosts.env.remove_note')),
+        if (row.agents.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(text('hosts.env.remove_agents', {'agents': row.agents.join(', ')}), key: const ValueKey('remove-agents')),
+        ],
+      ]),
+      confirmLabel: text('common.remove'),
+      cancelLabel: text('common.cancel'),
+      dialogKey: null,
+      cancelKey: null,
+      confirmKey: const ValueKey('remove-confirm'),
+      selectable: true,
+    )) {
+      try {
+        await controller.environments!.remove(row.name);
+      } on Object catch (error) {
+        if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(hostWords(error))));
+      }
+    }
+  }
 
   List<Widget> _saved(BuildContext context, Connection connection) {
     final item = HostItem.saved(connection);

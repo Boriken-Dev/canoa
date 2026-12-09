@@ -78,6 +78,7 @@ final class ControlClient {
     'accounts/catalog',
     'routes/list',
     'routes/offers',
+    'environments/offers',
     'speech/offers',
     'speech/providers',
     'notify/notifiers',

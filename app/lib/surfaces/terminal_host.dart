@@ -65,11 +65,15 @@ final class ControlTerminals implements TerminalHost {
     }
   }
 
+  /// The shells of the environment [name], which the host starts through that environment's own spawner: the same channel, the same
+  /// pushes, and the environment's own choice of shell.
+  TerminalHost inEnvironment(String name) => _InEnvironment(this, name);
+
   @override
-  Future<RemoteTerminal> open({String? cwd, String? shell, required int cols, required int rows}) async {
+  Future<RemoteTerminal> open({String? cwd, String? shell, required int cols, required int rows, String? environment}) async {
     final client = await _control.ready();
     _route(client);
-    final answer = await client.call('terminal/open', {'cols': cols, 'rows': rows, 'cwd': ?cwd, 'shell': ?shell});
+    final answer = await client.call('terminal/open', {'cols': cols, 'rows': rows, 'cwd': ?cwd, 'shell': ?shell, 'environment': ?environment});
     if (answer is! Map || answer['id'] is! num) throw const ControlFailed(-32603, 'the host did not say which terminal it opened');
     final id = (answer['id'] as num).toInt();
     final made = _ControlTerminal(client, id, '${answer['shell'] ?? ''}', '${answer['cwd'] ?? ''}', () => _live.remove(id));
@@ -100,6 +104,22 @@ final class ControlTerminals implements TerminalHost {
     final held = _early.putIfAbsent(id.toInt(), () => []);
     if (held.length < earlyLimit) held.add(push);
   }
+}
+
+/// A host's terminals, each opened in one environment of it.
+final class _InEnvironment implements TerminalHost {
+  const _InEnvironment(this._terminals, this._environment);
+
+  final ControlTerminals _terminals;
+  final String _environment;
+
+  /// What an environment lists of its shells is not what this computer has: the environment picks its own.
+  @override
+  Future<List<HostShell>> shells() async => const [];
+
+  @override
+  Future<RemoteTerminal> open({String? cwd, String? shell, required int cols, required int rows}) =>
+      _terminals.open(cwd: cwd, shell: shell, cols: cols, rows: rows, environment: _environment);
 }
 
 final class _ControlTerminal implements RemoteTerminal {

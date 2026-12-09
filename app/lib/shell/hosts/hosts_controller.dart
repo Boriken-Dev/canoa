@@ -13,6 +13,7 @@ import '../../desktop/host_supervisor.dart' show HostPhase, HostSupervisor;
 import '../../session_store.dart' show ChatSession;
 import '../../ledger/session_ledger.dart' show SessionPlace;
 import '../layout_state.dart';
+import 'environments.dart';
 import 'host_status.dart';
 
 /// Which kind of row the Hosts index lists.
@@ -25,6 +26,9 @@ enum HostItemKind {
 
   /// A connection the person saved.
   saved,
+
+  /// A place an agent works, which the host lists: its own computer (`here`) or an environment its canoa.cfg names.
+  environment,
 }
 
 /// One row of the Hosts index.
@@ -32,17 +36,22 @@ final class HostItem {
   const HostItem.local() : this._('local', 'Local', HostItemKind.local, null);
   const HostItem.served(String name) : this._('served', name, HostItemKind.served, null);
   HostItem.saved(Connection connection) : this._('connection:${connection.name}', connection.name, HostItemKind.saved, connection);
-  const HostItem._(this.id, this.name, this.kind, this.connection);
+  HostItem.environment(EnvironmentRow row) : this._('environment:${row.name}', row.name, HostItemKind.environment, null, row);
+  const HostItem._(this.id, this.name, this.kind, this.connection, [this.environment]);
 
   final String id;
   final String name;
   final HostItemKind kind;
   final Connection? connection;
 
+  /// For an environment row: what the host says of it.
+  final EnvironmentRow? environment;
+
   String get kindLabel => switch (kind) {
     HostItemKind.local => 'This computer',
     HostItemKind.served => 'Serves this page',
     HostItemKind.saved => connection!.kind.label,
+    HostItemKind.environment => environment!.title,
   };
 }
 
@@ -183,9 +192,26 @@ class HostsController extends ChangeNotifier {
     this.hasShell,
     this.openShell,
     this.onHostGone,
-  });
+    this.environments,
+    this.openEnvironmentShell,
+  }) {
+    environments?.addListener(notifyListeners);
+  }
 
   static const section = 'hosts';
+
+  /// The places agents work, read from the host that serves this app; null where there is no host to ask (a page whose host did not
+  /// grant it, the extension), and the section lists only hosts.
+  final HostEnvironments? environments;
+
+  /// Opens a shell in an environment, on this computer's host.
+  final void Function(EnvironmentRow row)? openEnvironmentShell;
+
+  @override
+  void dispose() {
+    environments?.removeListener(notifyListeners);
+    super.dispose();
+  }
 
   /// Whether a shell can be offered on [HostItem]'s host, and opening one there (the Terminal section's New shell). Both null where
   /// the app has no Terminal section.
@@ -245,12 +271,18 @@ class HostsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The rows: Local first, then the host that served the page, then the saved connections by name.
-  List<HostItem> get items => [
+  /// The hosts: Local first, then the host that served the page, then the saved connections by name.
+  List<HostItem> get hostItems => [
     if (local != null) const HostItem.local(),
     if (servedName != null) HostItem.served(servedName!),
     for (final connection in _config.connections) HostItem.saved(connection),
   ];
+
+  /// The environments the host lists: this computer, then the ones canoa.cfg names. None until the host has answered.
+  List<HostItem> get environmentItems => [for (final row in environments?.rows ?? const <EnvironmentRow>[]) HostItem.environment(row)];
+
+  /// The rows: the hosts, then the environments.
+  List<HostItem> get items => [...hostItems, ...environmentItems];
 
   /// The row chosen: the one the layout kept if it is still listed, else the first.
   HostItem? get selected {
@@ -279,8 +311,18 @@ class HostsController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _askedEnvironments = false;
+
+  /// Asks the host for its environments once, the first time the section is shown.
+  void lookAtEnvironments() {
+    if (environments == null || _askedEnvironments) return;
+    _askedEnvironments = true;
+    unawaited(environments!.refresh());
+  }
+
   /// Reads each Canoa host not yet read.
   void lookAtHosts() {
+    lookAtEnvironments();
     for (final connection in _config.connections) {
       if (connection.kind == ConnectionKind.canoa && _looked.add('connection:${connection.name}')) unawaited(check(connection));
     }

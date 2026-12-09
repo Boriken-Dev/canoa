@@ -9,6 +9,7 @@ import '../accounts/accounts_controller.dart';
 import '../accounts/add_account_dialog.dart';
 import '../accounts/usage_view.dart' show windowSummary;
 import '../brand.dart';
+import '../l10n/app_text.dart';
 import '../history/agent_switch.dart' show cannotTake;
 import '../roles/role_control.dart';
 import '../session_store.dart';
@@ -403,6 +404,7 @@ class _SessionPickerState extends State<SessionPicker> {
     final roles = kit.roles;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (roles != null) RoleControl(store: store, session: session, roles: roles, sources: kit.sourcesFor(session)),
+      _environments(context),
       _accounts(context),
       TextField(
         key: const Key('picker-search'),
@@ -508,6 +510,32 @@ class _SessionPickerState extends State<SessionPicker> {
             ),
         ]),
       ),
+    );
+  }
+
+  /// Where the agent works: this computer, or an environment the host lists. Chosen for a draft; a session that has started says
+  /// where it started.
+  Widget _environments(BuildContext context) {
+    final names = store.environmentNames;
+    if (names.isEmpty && session.environment == null) return const SizedBox.shrink();
+    final text = AppText.of(context);
+    final look = context.chatLook;
+    final chosen = session.environment ?? 'here';
+    Widget tile(String name) => ChoiceChip(
+      key: Key('environment-choice $name'),
+      avatar: Icon(name == 'here' ? Icons.computer_outlined : Icons.hub_outlined, size: 16),
+      label: Text(name == 'here' ? text('hosts.env.here_kind') : name),
+      selected: chosen == name,
+      onSelected: draft ? (_) => store.setEnvironment(session, name) : null,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(text('session.environment'), style: TextStyle(fontSize: 11.5, color: look.muted)),
+        const SizedBox(height: 2),
+        Wrap(spacing: 6, runSpacing: 6, children: [tile('here'), for (final name in {...names, ?session.environment}) tile(name)]),
+        if (!draft) Padding(padding: const EdgeInsets.only(top: 4), child: Text(text('session.environment_kept'), style: TextStyle(fontSize: 11.5, color: look.muted))),
+      ]),
     );
   }
 

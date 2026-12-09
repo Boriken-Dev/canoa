@@ -169,6 +169,15 @@ extension SessionDrafts on SessionStore {
     _notify();
   }
 
+  /// Sets the environment [session] will run in, by its name in the host's `[host.environments]`; null (or `here`) takes the choice
+  /// back, which runs the agent where the host is. A session that has started keeps its own.
+  void setEnvironment(ChatSession session, String? environment) {
+    if (!session.isDraft) return;
+    session.environment = environment == null || environment == 'here' ? null : environment;
+    _keepDraft(session);
+    _notify();
+  }
+
   /// Sets the account [session] will run on, by its name in the host's `[host.accounts]`; null takes the choice back, which runs
   /// the source's first. A session that has started keeps its own.
   void setAccount(ChatSession session, String? account) {

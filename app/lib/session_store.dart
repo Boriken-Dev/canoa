@@ -204,6 +204,9 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   /// it is not set or says nothing, [choicesLoader] asks as the machine's own login.
   AccountChoicesLoader? accountChoicesLoader;
 
+  /// The environments the host lists a new session may run in, besides where the host is: set by the app once the host has said them.
+  List<String> environmentNames = const [];
+
   /// The account to ask as while a draft has chosen none: the source's first usable one; set by the app.
   String? Function(AgentSource source)? defaultAccountOf;
 

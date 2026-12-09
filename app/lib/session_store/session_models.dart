@@ -180,6 +180,10 @@ class ChatSession {
   /// Kept with the draft and, as a name, with the session in the ledger: no credential is ever held here.
   String? account;
 
+  /// The environment (the host's `[host.environments]` name) the person chose for the agent to run in; null runs it where the host
+  /// is, `here`. Only a draft takes the choice: a session that has started stays where it started.
+  String? environment;
+
   /// The role the person chose for a draft, by its name in `[host.roles]`; null chose none. A role gives the draft its agent, account,
   /// model and effort when it starts, from the member the host says has usage left.
   String? role;

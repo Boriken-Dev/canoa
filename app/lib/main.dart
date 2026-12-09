@@ -147,6 +147,7 @@ import 'desktop/kb_offers.dart' show KbHost;
 import 'desktop/knowledge_panel.dart' show KnowledgeSearchPanel;
 import 'shell/app_palette.dart' show ConversationHandle;
 import 'shell/canoa_home.dart';
+import 'shell/hosts/environments.dart' show EnvironmentRow, EnvironmentState, environmentsMeta;
 import 'shell/hosts/host_status.dart' show ConnectionProbe, probeConnection;
 import 'shell/hosts/hosts_controller.dart';
 import 'shell/hosts/hosts_section.dart';
@@ -857,6 +858,11 @@ class _CanoaAppState extends State<CanoaApp> {
       unawaited(_terminalSection.open(item.id, null));
     },
     onHostGone: (id) => unawaited(_terminalSection.closeHost(id)),
+    environments: _services.environmentsHeld,
+    openEnvironmentShell: (row) {
+      _showSection('terminal');
+      unawaited(_terminalSection.open('environment:${row.name}', null));
+    },
   );
 
   /// The Hosts section's index and main view, built from what the app holds now.
@@ -1611,6 +1617,19 @@ class _CanoaAppState extends State<CanoaApp> {
         kind: widget.served != null ? 'Serves this page' : 'This computer',
         access: _localTerminal,
       ),
+    // The environments of this host that open shells: the host starts each through the environment's own spawner.
+    if (_terminals != null)
+      for (final row in _services.environmentsHeld?.rows ?? const <EnvironmentRow>[])
+        if (!row.here && row.canOpenShell)
+          TerminalTarget(
+            id: 'environment:${row.name}',
+            name: row.name,
+            kind: row.title,
+            access: () async => switch (await _localTerminal()) {
+              TerminalOnHost(host: final ControlTerminals host) => TerminalOnHost(host.inEnvironment(row.name)),
+              final other => other,
+            },
+          ),
     for (final connection in config.connections)
       if (connection.kind == ConnectionKind.canoa)
         TerminalTarget(
@@ -2002,6 +2021,20 @@ class _CanoaAppState extends State<CanoaApp> {
   /// `initialize`'s `_meta` for the account a session runs on: its name, never a credential. Absent runs the entry's first.
   Map<String, Object?> _accountMeta(String? account) =>
       account == null ? const {} : {accountMeta: account == machineLogin ? null : account};
+
+  /// `initialize`'s `_meta` for the environment [draft]'s agent runs in, when the person chose one: the host starts the agent's
+  /// program there. Absent runs it where the host is.
+  Map<String, Object?> _environmentMeta(ChatSession draft) =>
+      draft.environment == null ? const {} : {environmentsMeta: {'run': draft.environment}};
+
+  /// The environments a new session may pick, from what the host listed: the ones it serves and that answer.
+  void _environmentsChanged() {
+    final rows = _services.environmentsHeld?.rows ?? const <EnvironmentRow>[];
+    final names = [for (final row in rows) if (!row.here && row.active && row.state == EnvironmentState.ready && row.offers.contains('exec')) row.name];
+    if (names.join(',') == store.environmentNames.join(',')) return;
+    store.environmentNames = names;
+    if (mounted) setState(() {});
+  }
 
   /// `initialize`'s `_meta` for the model [draft] starts on, when the person chose one: the host checks it against what the account lists.
   Map<String, Object?> _modelMeta(ChatSession draft) {
@@ -2801,7 +2834,7 @@ class _CanoaAppState extends State<CanoaApp> {
   /// overlays for this session, which they are. Sent unasked, a name from canoa.cfg's own `[overlays]` would narrow an operator's
   /// profile of the entry by names that mean nothing there.
   Map<String, Object?> _startMeta(ChatSession draft) {
-    final cache = {..._cacheMeta(store.cacheLifetimeOf(draft)), ..._accountMeta(draft.account), ..._modelMeta(draft), ..._roleProfileMeta(draft)};
+    final cache = {..._cacheMeta(store.cacheLifetimeOf(draft)), ..._accountMeta(draft.account), ..._environmentMeta(draft), ..._modelMeta(draft), ..._roleProfileMeta(draft)};
     final asked = draft.overlays;
     final withLoadout = {...cache, ..._loadoutMeta(draft), ..._presetMeta(draft), clientMeta: ?_clientKind};
     if (widget.served == null || asked == null || config.overlays.isEmpty) return withLoadout;
@@ -3030,6 +3063,7 @@ class _CanoaAppState extends State<CanoaApp> {
       client = await timed<VerifiedAgent>('link_and_initialize', () => _linkAgent(name, {
         ..._cacheMeta(store.cacheLifetimeOf(draft)),
         ..._accountMeta(draft.account),
+        ..._environmentMeta(draft),
         ..._modelMeta(draft),
         ..._roleProfileMeta(draft),
         ..._loadoutMeta(draft),
@@ -3400,6 +3434,7 @@ class _CanoaAppState extends State<CanoaApp> {
     store.defaultPresetOf = () => config.presets[presetDefault];
     store.choicesLoader = _askChoices;
     store.accountChoicesLoader = _askChoicesAs;
+    _services.environmentsHeld?.addListener(_environmentsChanged);
     store.runsOnPool = _runsOnPool;
     store.poolTurn = _askTurn;
     store.moveAccount = _switchAccount;
@@ -3536,6 +3571,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (identical(store.moveAccount, _switchAccount)) store.moveAccount = null;
     if (identical(store.gitReader, _gitReaderFor)) store.gitReader = null;
     if (identical(store.pathsOnHost, _pathsOnHost)) store.pathsOnHost = null;
+    _services.environmentsHeld?.removeListener(_environmentsChanged);
     widget.host?.removeListener(_hostChanged);
     unawaited(_reconnects?.cancel());
     unawaited(_roleMoves?.cancel());

@@ -25,6 +25,7 @@ import '../files/viewers/extension_viewers.dart' show ExtensionViewers;
 import '../settings/history_settings.dart';
 import '../settings/telemetry_settings.dart';
 import '../setup/setup_controller.dart';
+import '../shell/hosts/environments.dart';
 import '../shell/panel_tabs.dart';
 import '../store/programs.dart';
 import '../store/store_jobs.dart';
@@ -138,6 +139,7 @@ final class HostServices {
     contentSettingsHeld = c == null ? null : ContentSettings((method, params) async => (await c.ready(wait: false)).call(method, params));
     advancedConfigHeld = c == null ? null : AdvancedConfig((method, params) async => (await c.ready(wait: false)).call(method, params));
     networkRoutesHeld = c == null ? null : NetworkRoutes((method, params) async => (await c.ready(wait: false)).call(method, params));
+    environmentsHeld = c == null ? null : HostEnvironments((method, params) async => (await c.ready(wait: false)).call(method, params, null, const Duration(seconds: 60)));
     limitsHeld = c == null ? null : LimitsController((method, params) async => (await c.ready(wait: false)).call(method, params), advancedConfigHeld!);
     shellSettingsHeld = hostFiles == null
         ? null
@@ -190,6 +192,9 @@ final class HostServices {
   late final ContentSettings? contentSettingsHeld;
   late final AdvancedConfig? advancedConfigHeld;
   late final NetworkRoutes? networkRoutesHeld;
+
+  /// The places agents work, which the host lists: this computer and the environments its canoa.cfg names.
+  late final HostEnvironments? environmentsHeld;
   late final LimitsController? limitsHeld;
 
   bool may(String grant) => grants?.may(grant) ?? false;
