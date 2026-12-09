@@ -23,9 +23,10 @@
 #   noise     offline: installing wasm-bindgen's command line and building app/web_noise, from the deps branch's
 #             crates-wasm-bindgen-cli/ and crates-web_noise/
 #   site      offline: the hosted and git packages come from the deps branch
-#   host      the Debian packages for compiling whisper.cpp (cmake, libclang-dev), then offline: the crates come from the deps branch
-# Nothing else is fetched (nothing from Google or pub.dev): once base, flutter, deps and wasm_target are built, `podman build --network=none` builds the
-# rest. The image holds no credential, and the stages that fetch are not copied into `runtime`.
+#   host      the Debian packages for compiling whisper.cpp and the portal (cmake, libclang-dev, libpam0g-dev), then offline: the crates come from the deps branch
+#   runtime   the Debian packages the image runs with (ca-certificates, git, libpam0g, sudo)
+# Nothing else is fetched (nothing from Google or pub.dev): once base, flutter, deps and wasm_target are built, the only fetches left are the Debian packages of host and runtime; the compile steps run with the network off. The
+# image holds no credential, and the stages that fetch are not copied into `runtime`.
 #
 # An x86-64 build needs nothing different: the bases are multi-architecture, Flutter's Dart SDK and the
 # wasm-bindgen build take the machine's own, and the site is architecture-independent. Build it on an x86-64 machine,
@@ -101,12 +102,12 @@ COPY Cargo.lock Cargo.toml ./
 COPY --from=noise /out/noise app/web/noise
 RUN --network=none python3 packaging/container/site_build.py
 
-# The host, with the site and Office.js built in, from the deps branch's crates alone.
+# The host, with the site and Office.js built in (and `canoa portal`, which links libpam), from the deps branch's crates alone.
 FROM base AS host
 # whisper.cpp is compiled into the host by cmake (`whisper-rs-sys`), with the C++ compiler the Rust image has and libclang for the
-# bindings. The only fetch of this stage; the build steps below run offline.
+# bindings, and libpam for the portal. The only fetch of this stage; the build steps below run offline.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends cmake libclang-dev \
+    && apt-get install -y --no-install-recommends cmake libclang-dev libpam0g-dev \
     && rm -rf /var/lib/apt/lists/*
 # whisper-rs-sys builds for a portable baseline (x86-64-v3 here), not the builder's own CPU, which may have more than the machine it runs on.
 ENV CANOA_DEPS=/deps CARGO_NET_OFFLINE=true
@@ -123,7 +124,7 @@ COPY --from=site /src/app/build/web /site
 # The cargo home whose config replaces crates.io and every git source by /deps/crates; it refuses a lock the folder
 # does not cover.
 RUN --network=none python3 tools/build.py deps use --deps /deps --out /opt/cargo-offline
-RUN --network=none CANOA_WEB_DIST=/site cargo --config /opt/cargo-offline/cargo-home/config.toml build --release --locked --offline -p canoa-host --bin canoa \
+RUN --network=none CANOA_WEB_DIST=/site cargo --config /opt/cargo-offline/cargo-home/config.toml build --release --locked --offline -p canoa-host --bin canoa --features portal \
     && strip target/release/canoa \
     && target/release/canoa --version
 
@@ -132,11 +133,26 @@ FROM scratch AS out
 COPY --from=host /src/target/release/canoa /canoa
 COPY --from=site /src/app/build/web /site
 
+# One image for the portal and for every person's host. The controller of a container engine or a cluster says who runs an
+# instance (user 0, mapped to the person by a user namespace), and compose.yaml and kubernetes.yaml say who runs the portal
+# (user 10001), so no USER is set. The image's name service files are links into /run/canoa/etc, a tmpfs both write at start:
+# `canoa container-entry` makes the person's for an instance, and portal-entry.sh the portal's. The image has no HEALTHCHECK:
+# it would also be asked of every person's host, which has no portal socket (compose.yaml and kubernetes.yaml carry the portal's).
 FROM ${RUNTIME_IMAGE} AS runtime
-RUN groupadd --system --gid 10001 canoa \
-    && useradd --system --uid 10001 --gid canoa --create-home --home-dir /home/canoa --shell /usr/sbin/nologin canoa
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git libpam0g sudo \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /etc/passwd /etc/group /etc/sudoers \
+    && ln -s /run/canoa/etc/passwd /etc/passwd \
+    && ln -s /run/canoa/etc/group /etc/group \
+    && ln -s /run/canoa/etc/sudoers /etc/sudoers \
+    && mkdir -p /usr/share/canoa/etc /var/lib/canoa-portal /run/canoa-portal /home/canoa \
+    && chown 10001:10001 /var/lib/canoa-portal /home/canoa \
+    && chown 10001:10002 /run/canoa-portal \
+    && chmod 2770 /run/canoa-portal
+COPY packaging/container/etc/passwd packaging/container/etc/group /usr/share/canoa/etc/
+COPY --chmod=0755 packaging/container/portal-entry.sh /usr/libexec/canoa/portal-entry
 COPY --from=host /src/target/release/canoa /usr/local/bin/canoa
-USER canoa
+COPY --from=site /src/app/build/web /opt/canoa/site
 ENV HOME=/home/canoa
-VOLUME /home/canoa
 ENTRYPOINT ["canoa"]

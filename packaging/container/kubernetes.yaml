@@ -1,0 +1,310 @@
+# The portal on Kubernetes: `canoa portal` and a proxy in one pod of the namespace `canoa`, and a pod of its own, with a claim for the home
+# and a secret for the link's key, for each person who signs in, made by the portal in the namespace `canoa-people` through the cluster's
+# API. docs/portal.md, "In containers".
+#
+#   kubectl apply -f packaging/container/kubernetes.yaml
+#
+# Before applying: replace `registry.example/canoa@sha256:REPLACE` (in the ConfigMap and in the Deployment: the same image) with the
+# image of Containerfile, which the nodes can pull, and the host name `canoa.example` and the secret `canoa-tls` of the Ingress with
+# yours. Each person's pod needs a cluster that keeps `hostUsers: false` (Kubernetes 1.30 or later, containerd 2.0 or CRI-O 1.25 with
+# runc 1.2 or crun 1.9, a `kubelet` entry in /etc/subuid and /etc/subgid): the portal removes a pod that was made without it.
+#
+# The Role below lets the portal make, read and delete pods, claims and secrets of the namespace `canoa-people`, and nothing else: no
+# `pods/exec`, no list of secrets, nothing outside the namespace. A secret cannot be limited by name when it is made, so the namespace
+# holds nothing else; keep it that way.
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: canoa
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: canoa-people
+  labels:
+    # A person's pod is root inside a user namespace, with every capability dropped and no host path: `baseline` admits it.
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: canoa-people
+  namespace: canoa-people
+spec:
+  hard:
+    pods: "64"                       # [portal] max_hosts
+    persistentvolumeclaims: "10000"
+    secrets: "64"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: canoa-portal
+  namespace: canoa
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: canoa-instances
+  namespace: canoa-people
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: canoa-instances
+  namespace: canoa-people
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: canoa-instances
+subjects:
+  - kind: ServiceAccount
+    name: canoa-portal
+    namespace: canoa
+---
+# Only the portal reaches a person's host, on the link's port; the host reaches DNS and the internet, and not the cluster's own ranges
+# (edit `except` to the pod and service ranges of this cluster).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: canoa-people
+  namespace: canoa-people
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: canoa
+          podSelector:
+            matchLabels:
+              app: canoa-portal
+      ports:
+        - protocol: TCP
+          port: 7870
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canoa-portal
+  namespace: canoa
+data:
+  canoa.cfg: |
+    [portal]
+    socket = "/run/canoa-portal/portal.sock"
+    socket_group = "canoa-proxy"
+    site = "/opt/canoa/site"
+    hosts = ["canoa.example"]
+    pam_service = "canoa"
+    groups = ["canoa-users"]
+    authenticators = [{ provider = "coqui_access_system" }]
+
+    [portal.instances]
+    controller = "kubernetes"
+    id = "default"
+
+    [portal.instances.identity]
+    ledger = "/var/lib/canoa-portal/people.jsonl"
+
+    [portal.instances.settings]
+    namespace = "canoa-people"
+    image = "registry.example/canoa@sha256:REPLACE"
+    # storage_class = "fast"
+    # pull_secret = "registry"
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    events { worker_connections 256; }
+    http {
+        access_log off;
+        error_log /dev/stderr warn;
+        client_body_temp_path /tmp/body;
+        proxy_temp_path /tmp/proxy;
+        map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+        server {
+            listen 8080;
+            location / {
+                proxy_pass http://unix:/run/canoa-portal/portal.sock:;
+                proxy_http_version 1.1;
+                proxy_set_header Host $http_host;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header X-Forwarded-Proto https;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection $connection_upgrade;
+                proxy_read_timeout 1h;
+            }
+        }
+    }
+  passwd: ""
+  group: |
+    canoa-users:x:10100:
+  canoa.pam: |
+    auth    required pam_deny.so
+    account required pam_deny.so
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: canoa-portal-state
+  namespace: canoa
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# One replica: the portal's sessions are in memory.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: canoa-portal
+  namespace: canoa
+  labels:
+    app: canoa-portal
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: canoa-portal
+  template:
+    metadata:
+      labels:
+        app: canoa-portal
+    spec:
+      serviceAccountName: canoa-portal
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10002                # canoa-proxy: the socket's group, which the proxy is in
+        supplementalGroups: [10002]
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          image: registry.example/canoa@sha256:REPLACE
+          command: ["/usr/libexec/canoa/portal-entry"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            exec:
+              command: ["test", "-S", "/run/canoa-portal/portal.sock"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["test", "-S", "/run/canoa-portal/portal.sock"]
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - { name: config, mountPath: /etc/canoa/canoa.cfg, subPath: canoa.cfg, readOnly: true }
+            - { name: config, mountPath: /etc/canoa/directory/passwd, subPath: passwd, readOnly: true }
+            - { name: config, mountPath: /etc/canoa/directory/group, subPath: group, readOnly: true }
+            - { name: config, mountPath: /etc/pam.d/canoa, subPath: canoa.pam, readOnly: true }
+            - { name: state, mountPath: /var/lib/canoa-portal }
+            - { name: socket, mountPath: /run/canoa-portal }
+            - { name: names, mountPath: /run/canoa }
+            - { name: tmp, mountPath: /tmp }
+        - name: proxy
+          image: docker.io/nginxinc/nginx-unprivileged:1.27-alpine
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            tcpSocket:
+              port: http
+          volumeMounts:
+            - { name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true }
+            - { name: socket, mountPath: /run/canoa-portal }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap:
+            name: canoa-portal
+        - name: state
+          persistentVolumeClaim:
+            claimName: canoa-portal-state
+        - name: socket
+          emptyDir:
+            medium: Memory
+        - name: names
+          emptyDir:
+            medium: Memory
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: canoa-portal
+  namespace: canoa
+spec:
+  selector:
+    app: canoa-portal
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: canoa-portal
+  namespace: canoa
+  annotations:
+    # The channels are WebSockets and stay open: this is ingress-nginx's name for the proxy's `proxy_read_timeout 1h`; another
+    # controller has its own.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  tls:
+    - hosts: [canoa.example]
+      secretName: canoa-tls
+  rules:
+    - host: canoa.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: canoa-portal
+                port:
+                  name: http

@@ -1,0 +1,77 @@
+# The portal on Docker or Podman: `canoa portal` in one container, a proxy in front of it, and a container of its own for each person
+# who signs in, made by the portal on the same engine. docs/portal.md, "In containers".
+#
+#   sh packaging/container/build.sh --no-out                        # the image `canoa`
+#   CANOA_ENGINE_GID=$(stat -c %g /var/run/docker.sock) docker compose -f packaging/container/compose.yaml up -d
+#
+# WHAT THE ENGINE'S SOCKET IS. A process that holds it is root on the engine's host: the portal can make any container, and so can
+# whoever breaks into the portal. Give the portal the socket of an engine that is not the machine's root:
+#   - rootless Podman of a dedicated account (`podman system service`; CANOA_ENGINE_SOCKET=$XDG_RUNTIME_DIR/podman/podman.sock),
+#     which also maps each person's root to ids of their own (a person's range of ids is the `docker` controller's `map = "required"`);
+#   - or Docker started with `userns-remap` or in rootless mode, in which every person shares the daemon's one range of ids;
+#   - or a proxy in front of the socket that lets through only containers, volumes, images, info and version.
+# An engine whose root is the machine's root is refused before a container is made.
+#
+# SIGNING IN. The portal asks the system's accounts (PAM) who signed in. Put the accounts a person may sign in as in
+# portal/directory/passwd and portal/directory/group (lines as /etc/passwd and /etc/group hold them, in the group `canoa-users`,
+# ids of 1000 or more), and a PAM service file for them in portal/pam.d/canoa (for SSSD: `auth required pam_sss.so` and
+# `account required pam_sss.so`). Without a service file PAM refuses everyone.
+
+name: canoa
+
+services:
+  portal:
+    image: canoa
+    entrypoint: ["/usr/libexec/canoa/portal-entry"]
+    user: "10001:10001"
+    group_add:
+      - "10002"   # canoa-proxy: the portal makes its socket's group that one, which the proxy is in
+      - "${CANOA_ENGINE_GID:?the group id that owns the engine's socket (stat -c %g SOCKET)}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /run/canoa:uid=10001,gid=10001,mode=0755
+      - /tmp
+    volumes:
+      - ./portal/docker.cfg:/etc/canoa/canoa.cfg:ro
+      - ./portal/directory:/etc/canoa/directory:ro
+      - ./portal/pam.d/canoa:/etc/pam.d/canoa:ro
+      - portal-state:/var/lib/canoa-portal
+      - portal-run:/run/canoa-portal
+      - ${CANOA_ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    networks: [canoa]
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/canoa-portal/portal.sock"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  proxy:
+    image: docker.io/nginxinc/nginx-unprivileged:1.27-alpine
+    group_add: ["10002"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./portal/nginx.conf:/etc/nginx/nginx.conf:ro
+      - portal-run:/run/canoa-portal
+    networks: [canoa]
+    depends_on:
+      portal:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  # Named, so that `network = "canoa"` of the portal's settings finds it, and each person's container joins it.
+  canoa:
+    name: canoa
+
+volumes:
+  portal-state: {}
+  portal-run: {}

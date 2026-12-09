@@ -1,0 +1,4 @@
+# The PAM service of the portal's sign-in. This one refuses everyone: replace it with the machine's way of checking a password,
+# such as `auth required pam_sss.so` and `account required pam_sss.so` for SSSD (docs/portal.md, "In containers").
+auth    required pam_deny.so
+account required pam_deny.so
