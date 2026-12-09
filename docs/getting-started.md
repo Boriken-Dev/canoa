@@ -69,6 +69,8 @@ podman run --rm canoa --version
 
 Three steps reach beyond the deps branch, none of them Google's or pub.dev's: the base images and Debian packages, the Flutter image (`ghcr.io`) and rustup's `wasm32-unknown-unknown` target (`static.rust-lang.org`), each in a stage of its own (`base`, `flutter`, `wasm_target`), as is the fetch of the deps branch itself. Every other step runs with the network off, and `podman build --network=none` builds everything after those stages. The image's architecture is the machine's own: an x86-64 image is built on an x86-64 machine (or with `-- --platform linux/amd64`), with no change to the files.
 
+The same image is the portal's and every person's host in it; `compose.yaml` and `kubernetes.yaml` beside the Containerfile run it on Docker, Podman or Kubernetes (see [the portal](portal.md#in-containers)).
+
 ## Tests
 
 ```sh

@@ -943,6 +943,54 @@ server {
 }
 ```
 
+## In containers
+
+The portal and every person's host can run in containers of one image, on Docker, Podman or Kubernetes. The portal is the image's
+entry point (`portal-entry`, which becomes `{{ program }} portal`); when a person signs in it asks the engine or the cluster, through
+`docker` or `kubernetes` of "The instance controller", for a container of their own, which runs `{{ program }} container-entry` and
+then their host. Nothing in the image is a person's: their home is a volume (or a claim) the controller finds again by name and
+label, and what the person is called and which ids are theirs come from the portal's ledger, not from an account on the machine.
+
+The files are in `packaging/container/` of the source:
+
+| File | What it is |
+| --- | --- |
+| `Containerfile` | the image: the `{{ program }}` program (built with `--features portal`), the web app, `git`, `sudo` and the libraries it runs with; `ENTRYPOINT ["{{ program }}"]`, no `USER` and no `HEALTHCHECK`, since the controller says who an instance runs as and the portal's socket is not there for a person's host |
+| `build.sh` | builds it from the deps branch and the pinned Flutter image, with the network off beyond the base images and Debian's packages (see [getting started](getting-started.md#in-a-container)) |
+| `compose.yaml`, `portal/` | the portal and a proxy on one engine, the portal's settings (`portal/docker.cfg`), the proxy's (`portal/nginx.conf`), the accounts a person may sign in as (`portal/directory/`) and PAM's service file (`portal/pam.d/canoa`) |
+| `kubernetes.yaml` | the namespaces, the portal's service account and the `Role` that lets it manage pods, claims and secrets of `canoa-people` and nothing else, a network policy, the portal's `ConfigMap`, claim, `Deployment`, `Service` and `Ingress` |
+
+**The image.** `/etc/passwd`, `/etc/group` and `/etc/sudoers` are links into `/run/{{ program }}/etc`, a tmpfs every container of the image
+mounts, because a person's container has a read-only root and no account of the person's: `{{ program }} container-entry` writes them from
+`CANOA_USER` and `CANOA_RIGHTS`, and the portal's `portal-entry` writes the portal's own (`{{ program }}`, user id 10001, and the group
+`{{ program }}-proxy`, id 10002) followed by the lines of `/etc/{{ program }}/directory/passwd` and `group` that the operator mounts: the accounts a
+person may sign in as, in the group `{{ program }}-users` and with ids of `min_uid` or more. The portal reads them as it reads the system's.
+Signing in is PAM's: mount the service file the portal's `pam_service` names (`/etc/pam.d/{{ program }}`, for SSSD `pam_sss.so`); the one the
+files carry refuses everyone, as PAM does when it has none. The image's name for the portal's account is the only user it has: a person's host
+runs as user id 0 inside the container, which the user namespace maps to an id of the person's own outside, or as 1000 with `sudo` (`rights`).
+
+**Docker and Podman.** `compose.yaml` is run from the folder that holds it (`docker compose up -d`, or `podman compose`) after
+`sh build.sh --no-out`, with `CANOA_ENGINE_GID` the group id that owns the engine's socket (`stat -c %g SOCKET`) and, for another socket than
+Docker's, `CANOA_ENGINE_SOCKET`. The portal gets that socket and the network `{{ program }}`, which `network = "{{ program }}"` of its settings names, so each
+person's container is reached by its name there; the proxy listens on `127.0.0.1:8080` and must be behind TLS (the portal's cookies are
+`Secure`). **A process that holds an engine's socket is root on that engine's host**: the portal, and whoever breaks into it, can make any
+container. Give it the socket of rootless Podman of an account kept for it (`podman system service`), which also gives each person a range of
+ids of their own, or of a Docker with `userns-remap` or in its rootless mode, or a proxy that lets through only containers, volumes,
+images, info and version. An engine whose root is the machine's is refused before a container is made.
+
+**Kubernetes.** `kubectl apply -f kubernetes.yaml` after naming the image and the host in it. The portal finds the cluster it runs in
+(its service account's certificate authority and token, read again for each request) and makes, in `canoa-people`, a pod `canoa-p<slot>`,
+a secret for its key and a claim for its home. The `Role` is `RBAC_RULES` of `canoa-containers`, and a test holds the manifest to it. Pods are
+made with `hostUsers: false`, so the cluster must keep it (see "The instance controller"); the namespace takes Pod Security `baseline`, which
+admits a root that a user namespace maps away, and its network policy lets only the portal's pods reach a host, on the link's port. The
+portal is one replica: its sessions are in memory.
+
+What has been run is the controllers against stand-ins of the engine's and the cluster's API, and the files above against what the
+controllers expect (`cargo test -p canoa-containers --test deploy_files`). The image has not been built in CI, and neither file has been
+run against a Docker, a rootful Podman or a cluster: those runs, with the real-engine tests of `canoa-containers`, are for the machine that
+has one. The portal's sign-in inside the container (PAM against the mounted accounts) and the file mounts over a read-only root are among
+what they show.
+
 ## Under a path prefix
 
 The portal can share a host name with other sites, at `https://HOST/{{ program }}/` and not at the root. One setting says where:
