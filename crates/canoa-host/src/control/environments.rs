@@ -193,6 +193,7 @@ fn row_of(
 /// waiting for its operator to approve this host or is down, what it offers, and the agents that run in it. `serving` is the
 /// environments the running host was started with, which says which of them it serves. Each is asked at once, so a slow one does not
 /// hold up the others.
+// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn list(
     environments: &Arc<Environments>,
     serving: Option<&Environments>,
@@ -220,6 +221,7 @@ pub(super) fn list(
 }
 
 /// `environments/offers` `{}`: the kinds of environment the loaded libraries offer, each with its settings' schema and form.
+// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn offers(environments: &Environments) -> Value {
     reply(&Offers {
         offers: environments
@@ -247,6 +249,7 @@ fn write(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Refusal> {
 /// replaced, and the keys that are not its provider's (the limits its tools are held to, where its library is) stay. The provider
 /// judges the settings first, without reaching the environment, and one it finds wrong is refused with its words. The host reads its
 /// environments when it starts.
+// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn set(
     environments: &Environments,
     store: &dyn ConfigStore,
@@ -308,6 +311,7 @@ pub(super) fn set(
 }
 
 /// `environments/remove` `{"name"}`: refused while an agent entry runs in it, saying which.
+// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn remove(
     store: &dyn ConfigStore,
     config: &Config,

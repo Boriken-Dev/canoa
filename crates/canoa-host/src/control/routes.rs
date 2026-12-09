@@ -806,6 +806,7 @@ impl Control {
         self.accounts()?.call(method, params)
     }
 
+    // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
     pub(super) fn r_environments(
         &self,
         _: &Caller,
