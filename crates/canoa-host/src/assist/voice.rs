@@ -222,6 +222,8 @@ pub(crate) struct VoiceBackend {
     location: String,
     listen: Option<Arc<dyn Transcriber>>,
     say: Option<Arc<dyn Speaker>>,
+    /// Asked each time the backend is listed for a request: false leaves it out, as a voice whose program is not installed now.
+    present: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl VoiceBackend {
@@ -237,7 +239,15 @@ impl VoiceBackend {
             location: location.into(),
             listen: None,
             say: None,
+            present: None,
         }
+    }
+
+    /// This backend serves only while `present` says so, asked every time: what it needs may be installed after the host started.
+    #[must_use]
+    pub(crate) fn only_when(mut self, present: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
+        self.present = Some(present);
+        self
     }
 
     /// This backend also transcribes, with `listen`.
@@ -273,6 +283,9 @@ impl Backend for VoiceBackend {
     }
 
     fn serves(&self, operation: Operation) -> bool {
+        if self.present.as_ref().is_some_and(|present| !present()) {
+            return false;
+        }
         match operation {
             Operation::Transcribe => self.listen.is_some(),
             Operation::Speak => self.say.is_some(),

@@ -38,6 +38,42 @@ impl Transcriber for RecognizerTable {
     }
 }
 
+/// A voice provider and the code that has to stay loaded while it lives.
+type Opened = (
+    Arc<dyn canoa::speech::output::SpeechOutput>,
+    Option<Arc<coqui_acp_api::guatiao::library::Registry>>,
+);
+
+/// The voice of a Store type, whose table is made of the copy installed when the text comes.
+struct StoreVoice {
+    base: PathBuf,
+    name: String,
+    reach: VoiceReach,
+}
+
+impl StoreVoice {
+    fn opened(&self) -> Result<Opened, String> {
+        let table = self
+            .reach
+            .store_voices()
+            .table(&self.name)
+            .ok_or_else(|| format!("{} is not installed", self.name))?;
+        self.reach.voice(&self.base, &table)
+    }
+}
+
+impl Speaker for StoreVoice {
+    fn speak(&self, request: &SpeakRequest) -> Result<SpeakReply, String> {
+        let (provider, code) = self.opened()?;
+        ProviderSpeaker::new(provider, code).speak(request)
+    }
+
+    fn stream(&self, request: &SpeakRequest) -> Result<Box<dyn AudioFlow>, String> {
+        let (provider, code) = self.opened()?;
+        ProviderSpeaker::new(provider, code).stream(request)
+    }
+}
+
 /// A `[say.NAME]` table, built for each text.
 struct VoiceTable {
     base: PathBuf,
@@ -96,11 +132,15 @@ pub(super) fn backends_of(
     home: &Path,
     stores: Option<&Stores>,
 ) -> Vec<Arc<dyn Backend>> {
+    backends_from(layers, &VoiceReach::new(layers, home, stores))
+}
+
+/// As [`backends_of`], over a `reach` made by the caller.
+pub(crate) fn backends_from(layers: &Layers, reach: &VoiceReach) -> Vec<Arc<dyn Backend>> {
     let file = &layers.own;
     let base = file
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let reach = VoiceReach::new(layers, home, stores);
     let mut made: Vec<Arc<dyn Backend>> = Vec::new();
     for (name, table) in tables_of(file, "speech") {
         made.push(Arc::new(
@@ -127,10 +167,36 @@ pub(super) fn backends_of(
         );
         voices.push((SYSTEM.to_owned(), Value::Object(table)));
     }
-    for (name, table) in reach.offered_voices() {
+    for (name, table) in reach.account_voices() {
         if !voices.iter().any(|(each, _)| *each == name) {
             voices.push((name, table));
         }
+    }
+    // The Store's voices are listed by type and found installed (or not) when asked, so one installed later is there at its next use.
+    let stored: Vec<String> = reach
+        .store_voices()
+        .names()
+        .into_iter()
+        .filter(|name| !voices.iter().any(|(each, _)| each == name))
+        .collect();
+    for name in stored {
+        let held = Arc::clone(reach.store_voices());
+        let asked = name.clone();
+        made.push(Arc::new(
+            VoiceBackend::new(
+                format!("say:{name}"),
+                format!("{name}, read aloud"),
+                format!(
+                    "Wherever the voice of the Store's {name} sends the text: its page in Settings, Voice, says."
+                ),
+            )
+            .speaking(Arc::new(StoreVoice {
+                base: base.clone(),
+                name,
+                reach: reach.clone(),
+            }))
+            .only_when(Arc::new(move || held.installed(&asked))),
+        ));
     }
     for (name, table) in voices {
         made.push(Arc::new(

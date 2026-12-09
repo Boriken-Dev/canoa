@@ -23,7 +23,7 @@ mod parts_server;
 mod sdk_backend;
 mod stream;
 mod voice;
-mod voice_tables;
+pub(crate) mod voice_tables;
 #[cfg(test)]
 mod voice_tests;
 

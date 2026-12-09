@@ -11,6 +11,7 @@ use canoa::sdk::{Audio, SpeakRequest, TranscribeRequest};
 use serde_json::json;
 
 use super::Stores;
+use super::assist_lend::{StoreVoices, VoiceReach};
 use super::speech_lend_tests::{
     Home, enable, files, home, install_echo, keep_credential, standin, stores, talk_stores,
 };
@@ -296,6 +297,64 @@ voices_dir = {}
         .expect("spoken");
     assert_eq!(done.backend, "say:piper");
     assert_eq!(done.value.audio.rate, 16_000);
+    assert!(!done.value.audio.data.0.is_empty());
+    for path in [&root, &home.root] {
+        let _ = fs::remove_dir_all(path);
+    }
+}
+
+/// The Store's voice of one type, whose program is put in place after the service was made.
+struct LateVoice(std::sync::Mutex<Option<serde_json::Value>>);
+
+impl StoreVoices for LateVoice {
+    fn names(&self) -> Vec<String> {
+        vec!["piper".to_owned()]
+    }
+
+    fn installed(&self, _name: &str) -> bool {
+        self.0.lock().expect("lock").is_some()
+    }
+
+    fn table(&self, _name: &str) -> Option<serde_json::Value> {
+        self.0.lock().expect("lock").clone()
+    }
+}
+
+#[test]
+fn a_voice_the_store_installs_after_the_service_was_made_is_spoken_with_at_the_next_request() {
+    let root = std::env::temp_dir().join(format!("canoa-assist-late-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("folder");
+    let program = super::say_tests::piper_copy(&root);
+    let voices = program
+        .parent()
+        .and_then(Path::parent)
+        .expect("copy")
+        .join("voices");
+    let home = home("assist-late", &[], None, "");
+    let late = Arc::new(LateVoice(std::sync::Mutex::new(None)));
+    let reach = VoiceReach::new(&home.layers, &home.root, None)
+        .with_store_voices(Arc::clone(&late) as Arc<dyn StoreVoices>);
+    let assist = Assist::new(
+        crate::assist::voice_tables::backends_from(&home.layers, &reach),
+        indexmap::IndexMap::new(),
+        Duration::from_secs(60),
+    );
+    let ask = |assist: &Assist| {
+        let mut request = SpeakRequest::new("Hello. Goodbye.");
+        request.voice = Some("en_US-ljspeech-medium".to_owned());
+        assist.speak(&Network::current(), "say:piper", request, LONG)
+    };
+    // Nothing installed when the service was made, so the Store's voice does not serve.
+    ask(&assist).expect_err("an uninstalled voice is not asked");
+    // The program is installed afterwards: the service already made speaks with it.
+    *late.0.lock().expect("lock") = Some(json!({
+        "provider": "speech_say_piper",
+        "program": program.to_string_lossy(),
+        "voices_dir": voices.to_string_lossy(),
+    }));
+    let done = ask(&assist).expect("spoken with the voice installed since");
+    assert_eq!(done.backend, "say:piper");
     assert!(!done.value.audio.data.0.is_empty());
     for path in [&root, &home.root] {
         let _ = fs::remove_dir_all(path);

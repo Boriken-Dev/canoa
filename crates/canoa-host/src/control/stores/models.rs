@@ -591,6 +591,14 @@ impl Stores {
             .collect()
     }
 
+    /// Whether the type `type_id` reads text aloud and its program is installed now. Reads what the Store holds and runs nothing.
+    pub(crate) fn voice_installed(&self, type_id: &str) -> bool {
+        self.models
+            .of(type_id)
+            .is_some_and(|held| held.info.voice.is_some())
+            && self.type_program_found(type_id).is_some()
+    }
+
     /// The settings the type `type_id`'s voice provider is built from, for the copy of its program the host installed or found: none
     /// when there is no copy, or the provider could not say.
     pub(crate) fn voice_settings(&self, type_id: &str) -> Option<Map<String, Value>> {
