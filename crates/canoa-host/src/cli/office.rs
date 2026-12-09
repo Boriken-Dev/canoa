@@ -5,7 +5,7 @@
     reason = "a command line names what it uses from std"
 )]
 
-use super::args::{ConfigArgs, Format, LauncherArgs};
+use super::args::{ConfigArgs, Format, LauncherArgs, OfficeAction};
 use super::commands::{load, print};
 use super::{Failed, Front, home_of};
 use canoa::brand::CONFIG_FILE;
@@ -30,6 +30,63 @@ fn office_web(args: &ConfigArgs, front: &dyn Front) -> Result<crate::config::Web
                 format!("{CONFIG_FILE} has no [host.web] with office = true and office_local = true: there is no add-in address to hold"),
             )
         })
+}
+
+/// `canoa office install|uninstall|status`, against the user's own registry and data folder.
+pub(super) fn office_addin(action: &OfficeAction, front: &dyn Front) -> Result<(), Failed> {
+    use crate::office_addin::{Registry, built_dll, copy_dll, data_folder, describe, remove_dll};
+    let registry = Registry::user();
+    let folder = data_folder().map_err(Failed::run)?;
+    match action {
+        OfficeAction::Install { dll, apps } => {
+            let source = match dll {
+                Some(dll) => dll.clone(),
+                None => front
+                    .program()
+                    .ok()
+                    .and_then(|program| built_dll(&program.path))
+                    .ok_or_else(|| {
+                        Failed::usage(
+                            "name the DLL with --dll: this program cannot say where its own is"
+                                .to_owned(),
+                        )
+                    })?,
+            };
+            let copy = copy_dll(&source, &folder).map_err(Failed::run)?;
+            registry.register(&copy, apps).map_err(Failed::run)?;
+            let names: Vec<&str> = apps.iter().map(|app| app.key()).collect();
+            print(
+                front,
+                &format!(
+                    "registered {} for {}: close and start them again to load it",
+                    copy.display(),
+                    names.join(", ")
+                ),
+            )
+        }
+        OfficeAction::Uninstall { apps } => {
+            let removed = registry.unregister(apps).map_err(Failed::run)?;
+            let left = registry.registered_apps().map_err(Failed::run)?;
+            let copy = if left.is_empty() {
+                remove_dll(&folder).map_err(Failed::run)?
+            } else {
+                false
+            };
+            print(
+                front,
+                &format!(
+                    "removed {removed} registry key(s){}",
+                    if copy { " and the copy of the DLL" } else { "" }
+                ),
+            )
+        }
+        OfficeAction::Status => print(
+            front,
+            describe(&registry, &folder)
+                .map_err(Failed::run)?
+                .trim_end(),
+        ),
+    }
 }
 
 /// `canoa office-launcher`.
@@ -324,6 +381,41 @@ mod office_login_tests {
         }
         assert!(Cli::try_parse_from(["canoa", "office-launcher", "--install"]).is_ok());
         assert!(Cli::try_parse_from(["canoa", "office-launcher", "--detach"]).is_ok());
+    }
+
+    #[test]
+    fn the_add_in_is_installed_for_all_four_applications_or_the_ones_named() {
+        use crate::office_addin::App;
+        let parsed = |args: &[&str]| {
+            let cli =
+                Cli::try_parse_from(["canoa", "office"].into_iter().chain(args.iter().copied()))
+                    .expect("parses");
+            match cli.command {
+                super::super::args::Command::Office { action } => action,
+                other => panic!("{other:?}"),
+            }
+        };
+        match parsed(&["install"]) {
+            OfficeAction::Install { dll: None, apps } => assert_eq!(apps, App::ALL),
+            other => panic!("{other:?}"),
+        }
+        match parsed(&["install", "--dll", "x.dll", "--apps", "word,excel"]) {
+            OfficeAction::Install {
+                dll: Some(dll),
+                apps,
+            } => {
+                assert_eq!(dll, Path::new("x.dll"));
+                assert_eq!(apps, [App::Word, App::Excel]);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            parsed(&["uninstall", "--apps", "outlook"]),
+            OfficeAction::Uninstall { apps } if apps == [App::Outlook]
+        ));
+        assert!(matches!(parsed(&["status"]), OfficeAction::Status));
+        assert!(Cli::try_parse_from(["canoa", "office", "install", "--apps", "notepad"]).is_err());
+        assert!(Cli::try_parse_from(["canoa", "office"]).is_err());
     }
 
     #[test]

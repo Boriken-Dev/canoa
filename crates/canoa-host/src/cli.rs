@@ -169,6 +169,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         #[cfg(unix)]
         Command::ContainerEntry(args) => commands::container_entry(args, front),
         Command::OfficeLauncher(args) => office::office_launcher(&args, front),
+        Command::Office { action } => office::office_addin(&action, front),
         Command::Layers(args) => commands::layers(&args, front),
         Command::Control(args) => commands::control(&args, front),
         Command::Options(args) => commands::options(&args, front),

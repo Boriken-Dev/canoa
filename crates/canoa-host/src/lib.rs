@@ -51,6 +51,7 @@ mod mcp_list;
 pub mod native;
 mod network;
 mod notify;
+pub mod office_addin;
 pub mod options;
 pub mod own;
 mod pair_run;

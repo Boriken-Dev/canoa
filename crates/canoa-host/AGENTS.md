@@ -149,6 +149,9 @@ canoa check [--config FILE] [--format text|json]      # one line per entry, then
 canoa office-launcher [--config FILE]      # holds the add-in's address while no host runs and starts one when the page asks (see "The add-in on this computer")
 canoa office-launcher (--install | --uninstall | --status) [--config FILE] [--format text|json]   # registers it to start at this user's sign-in (see "The add-in on this computer")
 canoa office-launcher --detach [--config FILE] [--format text|json]   # starts it again with no console, output to <home>/office/launcher.log, prints its pid and ends; the Windows Run value runs this
+canoa office install [--dll FILE] [--apps outlook,word,excel,powerpoint]   # Windows: copies the COM add-in's DLL (default `canoa_office.dll` beside this program) to `%LOCALAPPDATA%\Canoa\office` and registers it under HKCU for the applications (all four by default); again replaces the copy and the keys; Office closed
+canoa office uninstall [--apps ...]      # removes those applications' `Addins` keys and, with none left, the class keys and the copy of the DLL: exactly what install wrote
+canoa office status                      # which applications load the add-in, the DLL they load and whether it is there (`canoa_host::office_addin`)
 canoa layers [--config FILE] [--format text|json]
 canoa control [--config FILE] REQUEST          # REQUEST is one JSON-RPC line, or @FILE holding it
 canoa id [--method noise|webcrypto [--force]] [--identity FILE]

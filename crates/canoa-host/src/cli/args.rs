@@ -165,6 +165,13 @@ pub(super) enum Command {
     /// `native install` recorded (else `serve`) when the page asks. Needs [host.web] with office and office_local.
     /// `--install` makes it start when this user signs in, `--uninstall` stops that and `--status` says whether it does.
     OfficeLauncher(LauncherArgs),
+    /// Register the Office COM add-in (`canoa_office.dll`) for classic desktop Outlook, Word, Excel and PowerPoint, for this user
+    /// only: `install` copies the DLL into the local application data folder and writes the keys Office reads under HKCU,
+    /// `uninstall` removes exactly those, `status` says what is registered. Windows only; Office must be closed.
+    Office {
+        #[command(subcommand)]
+        action: OfficeAction,
+    },
     /// Print the canoa.cfg files in the order they are read, lowest layer first, and the one that is written.
     Layers(ConfigArgs),
     /// Answer one request of the control channel as this computer's owner, over canoa.cfg's files, with no host running: the way an
@@ -954,6 +961,30 @@ pub(super) struct ContainerEntryArgs {
     /// The arguments of the `canoa` command to run as the person, such as `serve --portal /run/canoa/NAME ...`.
     #[arg(last = true, required = true, value_name = "ARGS")]
     pub(super) command: Vec<std::ffi::OsString>,
+}
+
+/// What `canoa office` does.
+#[derive(Debug, Subcommand)]
+pub(super) enum OfficeAction {
+    /// Copy the add-in's DLL into the data folder and register it for the applications named (all four by default). Running it
+    /// again replaces the copy and the keys.
+    Install {
+        /// The DLL to install: by default `canoa_office.dll` beside this program.
+        #[arg(long, value_name = "FILE")]
+        dll: Option<PathBuf>,
+        /// The applications to load the add-in in, a comma list.
+        #[arg(long, value_enum, value_delimiter = ',', default_values_t = crate::office_addin::App::ALL)]
+        apps: Vec<crate::office_addin::App>,
+    },
+    /// Remove the registration of the applications named (all four by default); with none left, the classes and the copy of the
+    /// DLL go too. Nothing else is touched.
+    Uninstall {
+        /// The applications to stop loading the add-in in, a comma list.
+        #[arg(long, value_enum, value_delimiter = ',', default_values_t = crate::office_addin::App::ALL)]
+        apps: Vec<crate::office_addin::App>,
+    },
+    /// Say which applications load the add-in and which DLL they load.
+    Status,
 }
 
 #[derive(Debug, Args)]

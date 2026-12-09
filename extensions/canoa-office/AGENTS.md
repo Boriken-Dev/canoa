@@ -49,7 +49,9 @@ From `OnConnection` the add-in offers the application it runs in (`outlook`, `wo
 - **Tests without Office**: `tools::model::Object` is the one trait the real calls (`dispatch::Dispatch`, `IDispatch` late-bound) and the stand-in (`tools::standin`, scripted objects and a log of every call) sit behind, so `tests/tools.rs` runs every tool's mapping, the question put before a write and the provider's wire with no Office. `dispatch.rs`'s tests round-trip values and two-dimensional arrays through real `VARIANT`s.
 - A session started by a web page (the pane's own chat) is not given these tools by the host, as for every provider (`serve/AGENTS.md`, "Office tools of a page's session").
 
-## Registration: `tools/office_addin.ps1`
+## Registration: `canoa office install` and `tools/office_addin.ps1`
+
+`canoa office install|uninstall|status` (`canoa_host::office_addin`) writes and removes the same keys through the registry API, copies the DLL to `%LOCALAPPDATA%\Canoa\office\canoa_office.dll` first and, on uninstall, removes the classes and the copy only when no application is left; a test round-trips it against a scratch key and compares its identifiers with `ids.rs`. The build does not yet carry the DLL: name it with `--dll`. The script below is the same registration for a build folder.
 
 `add|remove|status -Dll <path> [-Apps Word,Outlook,...] [-Root <HKCU key>]`. It writes, under the per-user `HKCU\Software`: the two ProgIDs and CLSIDs (`InprocServer32` = the DLL, `ThreadingModel = Apartment`; the pane's CLSID also `Control` and `MiscStatus\1 = 131473`) and one `Microsoft\Office\<App>\Addins\dev.boriken.canoa` per application (`FriendlyName`, `Description`, `LoadBehavior = 3`). `remove` deletes exactly those keys. A `-Root` outside `HKCU:\` is refused; the tests run it against `HKCU:\Software\CanoaTest\...`. The ids in the script equal `ids.rs` (a test compares them).
 

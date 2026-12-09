@@ -25,6 +25,24 @@ The pages are compiled into `canoa-host` and answered under `/office/` only when
 served by it. The app they frame is the web app the host already serves, under `/office/app/`. Both the standalone host
 (`canoa serve --web`) and the portal (`canoa portal`) serve them.
 
+## The web add-in or the COM add-in
+
+Two add-ins show the chat and offer the open item to Canoa's sessions. This directory is the web add-in. The COM add-in
+(`extensions/canoa-office`) is a DLL that classic desktop Office on Windows loads; `canoa office install` registers it.
+
+| | Web add-in (this directory) | COM add-in (`canoa-office`) |
+| --- | --- | --- |
+| Runs in | The new Outlook for Windows, Outlook on the web and the Mac, Word, Excel and PowerPoint on the web and on the desktop that load web add-ins | Classic desktop Outlook, Word, Excel and PowerPoint on Windows |
+| Where the code runs | A page in Office's browser control, sandboxed by Office.js | Inside the Office process, with its whole object model |
+| Reads | The open item, and what Office.js gives a pane: no mailbox search, no folders | The open item, and the mailbox (folders, search, any message by id, attachments), the document, workbook or slides |
+| Finds the host | One address in the manifest (`https://localhost:7800`, a portal's, or a static origin with the browser extension) | The host's door in Canoa's home, no address; starts the recorded host when none runs |
+| Asks the person before a change | In the pane | In a message box in Office |
+| Needs | `[host.web]` with `office = true` (and `office_local = true` on this computer) | `[host.web]` with `office = true` and `office_local = true`; `canoa office install` |
+| Tools of the sessions | `canoa-outlook`, `canoa-word`, `canoa-excel` while the pane is open | `canoa-outlook`, `canoa-word`, `canoa-excel`, `canoa-powerpoint` while the application runs |
+
+Both can be installed on one computer. A session sees one provider for each application: whichever registered first keeps it
+until it leaves.
+
 ## On this computer, without a loopback web listener (Office on the web + Canoa extension)
 
 In Outlook, Word and Excel on the web in a Chromium browser with the Canoa extension, no `[host.web]` loopback server or `localhost` certificate is needed. Once the person grants the pane's origin to the extension (`allFrames: true`), `taskpane.js` sees `document.acp` offering `dev.boriken.canoa` when `/canoa.json` is absent, connects the Office tools over the extension's `@tools` bridge (`tool-provider.js`, still asking every write in the pane's `#ask` prompt), and loads `/office/app/?mode=chat` using `document.acp` to reach the local host. Without both `/canoa.json` and the extension, the pane falls back cleanly and says so.
