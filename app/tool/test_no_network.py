@@ -196,6 +196,7 @@ class NoiseTests(unittest.TestCase):
         for module, folder, build_it in ((build_noise, "crates-web_noise", lambda: build_noise.build(Path("/out"), False, Path("/deps"))),
                                          (build_whisper, "crates-web_whisper", lambda: build_whisper.build(Path("/out"), Path("/deps")))):
             with self.subTest(folder), patch.object(module, "require_tools"), patch.object(module, "pinned_bindgen", return_value="0"), \
+                    patch(f"{module.__name__}.write_holder", create=True, return_value=Path("/holder/Cargo.toml")), \
                     patch(f"{module.__name__}.subprocess.run", side_effect=RuntimeError("stop")) as run, \
                     patch.object(module.shutil, "rmtree"):
                 with self.assertRaisesRegex(RuntimeError, "stop"):
@@ -207,6 +208,26 @@ class NoiseTests(unittest.TestCase):
             self.assertEqual(tail[tail.index("--vendor") + 1], folder)
             self.assertEqual(tail[tail.index("--") + 1:][:2], ["cargo", "build"])
             self.assertIn("--offline", tail)
+
+    def test_the_binding_is_the_locks_revision_and_the_command_line_its_wasm_bindgen(self):
+        url, rev = build_noise.pinned_source()
+        self.assertEqual(url, "https://github.com/Boriken-Dev/coqui-peer-noise")
+        self.assertRegex(rev, "^[0-9a-f]{40}$")
+        self.assertRegex(build_noise.pinned_bindgen(), r"^\d+\.\d+\.\d+$")
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = build_noise.write_holder(Path(tmp) / "holder", url, rev)
+            text = manifest.read_text(encoding="utf-8")
+            self.assertIn(f'git = "{url}", rev = "{rev}"', text)
+            self.assertIn('test-peer = ["coqui-peer-noise-wasm/test-peer"]', text)
+            self.assertEqual((manifest.parent / "Cargo.lock").read_bytes(), build_noise.LOCK.read_bytes())
+            self.assertIn("coqui_peer_noise_wasm", (manifest.parent / "src" / "lib.rs").read_text(encoding="utf-8"))
+
+    def test_pin_takes_a_whole_revision_and_nothing_else(self):
+        with patch("sys.argv", ["build_noise.py", "--pin", "abc"]), self.assertRaises(SystemExit) as stopped:
+            build_noise.main()
+        self.assertIn("40-digit", str(stopped.exception))
+        with patch("sys.argv", ["build_noise.py", "--pin", "a" * 40, "--deps", "/d"]), self.assertRaises(SystemExit):
+            build_noise.main()
 
     def test_a_missing_wasm_target_is_named_not_installed(self):
         with tempfile.TemporaryDirectory() as tmp, patch("build_noise.subprocess.run") as run:

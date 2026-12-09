@@ -64,15 +64,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
-name = "canoa-noise-web"
-version = "0.0.0-alpha.0"
+name = "canoa-noise-wasm-holder"
+version = "0.0.0"
 dependencies = [
- "coqui-peer",
- "coqui-peer-noise",
- "getrandom 0.2.17",
- "getrandom 0.4.3",
- "js-sys",
- "wasm-bindgen",
+ "coqui-peer-noise-wasm",
 ]
 
 [[package]]
@@ -136,7 +131,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-noise"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=ed93715e900b68b040db6e8f8dcdf1a60a38b182#ed93715e900b68b040db6e8f8dcdf1a60a38b182"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=2a732df66be5f23f6559fd56daed25a31fc0603c#2a732df66be5f23f6559fd56daed25a31fc0603c"
 dependencies = [
  "aes-gcm",
  "coqui-builder",
@@ -147,6 +142,19 @@ dependencies = [
  "sha2 0.11.1",
  "x25519-dalek",
  "zeroize",
+]
+
+[[package]]
+name = "coqui-peer-noise-wasm"
+version = "0.0.0-alpha.0"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=2a732df66be5f23f6559fd56daed25a31fc0603c#2a732df66be5f23f6559fd56daed25a31fc0603c"
+dependencies = [
+ "coqui-peer",
+ "coqui-peer-noise",
+ "getrandom 0.2.17",
+ "getrandom 0.4.3",
+ "js-sys",
+ "wasm-bindgen",
 ]
 
 [[package]]

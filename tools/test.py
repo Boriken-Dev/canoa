@@ -59,7 +59,7 @@ ALL_RUST_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.
 # Files the host's tests load although they are in no package.
 HOST_INPUTS = ("examples/providers/", "bindings/")
 # The Flutter app's folders that its tests do not exercise.
-APP_IGNORED = ("app/native/", "app/web_noise/", "app/build/")
+APP_IGNORED = ("app/native/", "app/build/")
 BATCH = 60  # Windows refuses a command line past 32 767 characters, which a few hundred test paths reach.
 KINDS_JSON = re.compile(r"^crates/canoa/include/canoa\..*kinds\.json$")
 DART_STMT = re.compile(r"^\s*(?:import|export|part)\s+([^;]+);", re.M)

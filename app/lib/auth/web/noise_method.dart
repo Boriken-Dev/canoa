@@ -1,4 +1,4 @@
-// The Noise method: coqui-peer-noise compiled to WebAssembly (app/web_noise, built by tool/build_noise.py), and this origin's
+// The Noise method: coqui-peer-noise compiled to WebAssembly (coqui-peer-noise's `bindings/wasm`, built by tool/build_noise.py), and this origin's
 // non-extractable WebCrypto X25519 key, which the WebAssembly never holds: a proof or PIN pairing is run a step at a time,
 // and WebCrypto computes the one Diffie-Hellman that uses the private key between two calls into the module.
 import 'dart:convert';

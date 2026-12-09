@@ -5,7 +5,7 @@
 #   every crate, pub package, fallback font and Office.js file
 #               the `deps` branch of github.com/Boriken-Dev/canoa at DEPS_COMMIT
 #               (also the app's git packages, as source trees at the revisions app/pubspec.lock names, and the
-#               crates of app/web_noise and of wasm-bindgen's command line, each folder with its own lock)
+#               crates of the Noise binding (app/tool/noise_wasm.lock) and of wasm-bindgen's command line, each folder with its own lock)
 #
 #   sh packaging/container/build.sh                 # the image `canoa`, and canoa and site/ copied into ./out
 #   sh packaging/container/build.sh --print         # the command, nothing run
@@ -20,7 +20,7 @@
 #             asked Google for anything fails
 #   deps      the deps branch, from github.com/Boriken-Dev
 #   wasm_target  rustup's wasm32 target, from static.rust-lang.org
-#   noise     offline: installing wasm-bindgen's command line and building app/web_noise, from the deps branch's
+#   noise     offline: installing wasm-bindgen's command line and building the Noise binding, from the deps branch's
 #             crates-wasm-bindgen-cli/ and crates-web_noise/
 #   site      offline: the hosted and git packages come from the deps branch
 #   host      the Debian packages for compiling whisper.cpp and the portal (cmake, libclang-dev, libpam0g-dev), then offline: the crates come from the deps branch
@@ -77,14 +77,14 @@ RUN rustup target add wasm32-unknown-unknown
 
 # wasm-bindgen's command line and the web app's Noise method, which the page loads as WebAssembly, built from the deps
 # branch's own folders for them (the Noise crate has a lock of its own, so its crates are not the host's). They depend
-# on app/web_noise, tools/, the build scripts and the deps branch only, so a change elsewhere in the source leaves this layer alone.
+# on app/tool/noise_wasm.lock, tools/, the build scripts and the deps branch only, so a change elsewhere in the source leaves this layer alone.
 FROM wasm_target AS noise
 ENV CANOA_DEPS=/deps CARGO_NET_OFFLINE=true
 WORKDIR /src
 COPY --from=deps /deps /deps
 COPY tools tools
 COPY app/tool/build_noise.py app/tool/shared_build.py app/tool/
-COPY app/web_noise app/web_noise
+COPY app/tool/noise_wasm.lock app/tool/
 RUN --network=none python3 app/tool/build_noise.py --install-bindgen
 RUN --network=none CARGO_TARGET_DIR=/tmp/noise-target python3 app/tool/build_noise.py --out /out/noise \
     && rm -rf /tmp/noise-target

@@ -548,7 +548,7 @@ def main() -> None:
         except (RuntimeError, subprocess.CalledProcessError) as error:
             sys.exit(f"build.py: {error}")
         return
-    # The web build carries the Noise method and Whisper as WebAssembly, built from app/web_noise into app/web/noise and from
+    # The web build carries the Noise method and Whisper as WebAssembly, built from coqui-peer-noise's binding (app/tool/noise_wasm.lock) into app/web/noise and from
     # app/web_whisper into app/web/whisper.
     try:
         with build_environment(opts.online, "web") as offline:

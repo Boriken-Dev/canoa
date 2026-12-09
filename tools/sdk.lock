@@ -9,7 +9,7 @@
 # Rust. The first rust line is the default toolchain: an exact stable, the newest the repository has been tested on.
 # The rows after it are the minimums: 1.89.0 is the workspace default `rust-version` (the libraries), which Cargo.toml's
 # `rust-version` must match; 1.94.0 is what `canoa-candle` and `canoa-whisper` declare (candle-core). The applications
-# (`canoa-host`, `canoa-ffi`, `canoa-launch`, `canoa-office`, `app/web_noise`, `app/web_whisper`) declare 1.100 and build
+# (`canoa-host`, `canoa-ffi`, `canoa-launch`, `canoa-office`, `app/web_whisper`) declare 1.100 and build
 # on the default row, which is therefore 1.100 or later.
 core rustup-init 1.29.2 windows-x64 00f139da614dced87d3c3d4121c43eebdac3c1bf8a5ee86b9d80dfd71c8d70fd https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-pc-windows-msvc/rustup-init.exe
 core rustup-init 1.29.2 windows-arm64 58005a321c5dcb9c4457c0a13bb5d6a56a5793efaef429004edaa1db33019b59 https://static.rust-lang.org/rustup/archive/1.29.2/aarch64-pc-windows-msvc/rustup-init.exe
