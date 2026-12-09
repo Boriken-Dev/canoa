@@ -31,6 +31,7 @@ pub(crate) const DESCRIBED: &[&str] = &[
     "accounts/catalog",
     "routes/list",
     "routes/offers",
+    "environments/offers",
     "speech/offers",
     "speech/providers",
     "notify/notifiers",

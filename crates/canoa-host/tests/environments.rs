@@ -578,3 +578,168 @@ fn an_agents_program_is_looked_up_in_the_install_folders_of_the_environments_own
     );
     host.stop();
 }
+
+fn row_named(listed: &Value, name: &str) -> Value {
+    listed["environments"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|row| row["name"] == name)
+        .cloned()
+        .unwrap_or_else(|| panic!("no row {name} in {listed}"))
+}
+
+#[test]
+fn the_control_channel_lists_the_environments_with_what_each_offers_and_the_agents_that_run_in_them()
+ {
+    let host = Hosted::start_with_setup(config, &[]);
+    let control = host.local.open("@control").expect("a link");
+    let (listed, _) = ask(&control, 1, "environments/list", json!({})).expect("listed");
+    let names: Vec<&str> = listed["environments"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    assert_eq!(names, ["here", "alpha", "beta"], "{listed}");
+
+    let here = row_named(&listed, "here");
+    assert_eq!(
+        (here["here"].clone(), here["state"].clone()),
+        (json!(true), json!("ready"))
+    );
+    assert!(
+        here["settings"].is_null(),
+        "this computer has no table: {here}"
+    );
+
+    let alpha = row_named(&listed, "alpha");
+    assert_eq!(alpha["kind"], "standin_a");
+    assert_eq!(alpha["state"], "ready");
+    assert_eq!(alpha["agents"], json!(["placed"]), "{alpha}");
+    let offers: Vec<&str> = alpha["offers"]
+        .as_array()
+        .expect("offers")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for wanted in ["exec", "terminal", "fs.read", "fs.write", "snapshot"] {
+        assert!(
+            offers.contains(&wanted),
+            "alpha offers {wanted}: {offers:?}"
+        );
+    }
+    let beta = row_named(&listed, "beta");
+    let beta_offers: Vec<&str> = beta["offers"]
+        .as_array()
+        .expect("offers")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(beta_offers, ["exec"], "beta only runs programs: {beta}");
+    assert_eq!(beta["agents"], json!([]));
+    host.stop();
+}
+
+#[test]
+fn the_control_channel_offers_the_kinds_the_libraries_add_with_the_form_of_their_settings() {
+    let host = Hosted::start_with_setup(config, &[]);
+    let control = host.local.open("@control").expect("a link");
+    let (offered, _) = ask(&control, 1, "environments/offers", json!({})).expect("offered");
+    let offers = offered["offers"].as_array().expect("offers");
+    let kind = |id: &str| {
+        offers
+            .iter()
+            .find(|offer| offer["kind"] == id)
+            .unwrap_or_else(|| panic!("no kind {id} in {offered}"))
+            .clone()
+    };
+    // The kinds Bohío's providers offer are carried by the host, each with the schema of the settings it takes.
+    for id in ["bohio", "ssh", "local", "standin_a", "standin_b"] {
+        kind(id);
+    }
+    let bohio = kind("bohio");
+    assert!(
+        bohio["schema"]["properties"]["endpoint"].is_object(),
+        "the node's settings are described: {bohio}"
+    );
+    host.stop();
+}
+
+#[test]
+fn an_environment_is_written_through_the_host_judged_first_and_one_an_agent_runs_in_is_not_removed()
+{
+    let host = Hosted::start_with_setup(config, &[]);
+    let path = host.scratch.0.clone();
+    let control = host.local.open("@control").expect("a link");
+    let root = path.join("gamma");
+    std::fs::create_dir_all(&root).expect("a folder");
+    let log = path.join("gamma.log");
+    let settings = json!({"root": root.to_string_lossy(), "log": log.to_string_lossy()});
+
+    // A kind nobody offers, a setting the provider refuses and the name of this computer write nothing.
+    let before = std::fs::read_to_string(path.join("canoa.cfg")).expect("canoa.cfg");
+    for (name, kind, given) in [
+        ("gamma", "nowhere", settings.clone()),
+        ("gamma", "standin_a", json!({"root": 1})),
+        ("here", "standin_a", settings.clone()),
+    ] {
+        let refused = ask(
+            &control,
+            1,
+            "environments/set",
+            json!({"name": name, "kind": kind, "settings": given}),
+        );
+        assert!(refused.is_err(), "{name} {kind} {given}: {refused:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(path.join("canoa.cfg")).expect("canoa.cfg"),
+        before,
+        "a refusal writes nothing"
+    );
+
+    let (made, _) = ask(
+        &control,
+        2,
+        "environments/set",
+        json!({"name": "gamma", "kind": "standin_a", "settings": settings}),
+    )
+    .expect("made");
+    assert_eq!(
+        (made["name"].clone(), made["restart"].clone()),
+        (json!("gamma"), json!(true))
+    );
+    let text = std::fs::read_to_string(path.join("canoa.cfg")).expect("canoa.cfg");
+    assert!(text.contains("[host.environments.gamma]"), "{text}");
+    let (listed, _) = ask(&control, 3, "environments/list", json!({})).expect("listed");
+    let gamma = row_named(&listed, "gamma");
+    assert_eq!(gamma["state"], "ready", "{gamma}");
+    assert_eq!(
+        gamma["active"], false,
+        "the running host serves it once it starts again"
+    );
+    assert_eq!(row_named(&listed, "alpha")["active"], true);
+
+    // Changing it keeps the keys that are not the provider's: where its library is.
+    ask(
+        &control,
+        4,
+        "environments/set",
+        json!({"name": "gamma", "kind": "standin_a", "settings": {"root": root.to_string_lossy(), "log": log.to_string_lossy(), "os": "linux", "home": "/home/ana"}}),
+    )
+    .expect("changed");
+    let (listed, _) = ask(&control, 5, "environments/list", json!({})).expect("listed");
+    assert_eq!(row_named(&listed, "gamma")["settings"]["os"], "linux");
+
+    // `alpha` has an agent entry that runs in it; `gamma` has none.
+    let refused =
+        ask(&control, 6, "environments/remove", json!({"name": "alpha"})).expect_err("kept");
+    assert!(refused.contains("placed"), "{refused}");
+    ask(&control, 7, "environments/remove", json!({"name": "gamma"})).expect("removed");
+    let text = std::fs::read_to_string(path.join("canoa.cfg")).expect("canoa.cfg");
+    assert!(!text.contains("gamma"), "{text}");
+    let missing =
+        ask(&control, 8, "environments/remove", json!({"name": "gamma"})).expect_err("gone");
+    assert!(missing.contains("gamma"), "{missing}");
+    host.stop();
+}

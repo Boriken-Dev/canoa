@@ -1309,6 +1309,7 @@ mod content_schemes;
 mod content_schemes_tests;
 pub(crate) mod discover;
 mod dispatch;
+mod environments;
 mod extension_install;
 #[cfg(test)]
 mod extension_install_tests;

@@ -806,6 +806,30 @@ impl Control {
         self.accounts()?.call(method, params)
     }
 
+    pub(super) fn r_environments(
+        &self,
+        _: &Caller,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        let accounts = self.accounts()?;
+        let config = accounts.config()?;
+        let store = crate::config_store::LayeredStore::of(accounts.layers());
+        // What canoa.cfg names now, which may be more than the host was started with.
+        let environments = crate::environments::Environments::of(&config);
+        match method {
+            "environments/list" => Ok(super::environments::list(
+                &environments,
+                self.terminals.environments().map(AsRef::as_ref),
+                &config,
+            )),
+            "environments/offers" => Ok(super::environments::offers(&environments)),
+            "environments/set" => super::environments::set(&environments, &store, &config, params),
+            "environments/remove" => super::environments::remove(&store, &config, params),
+            _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
+        }
+    }
+
     pub(super) fn r_schedules(
         &self,
         _: &Caller,

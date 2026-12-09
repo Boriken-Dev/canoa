@@ -177,6 +177,11 @@ impl Terminals {
         self
     }
 
+    /// The environments these terminals open shells in, which the host holds for as long as it serves.
+    pub(crate) fn environments(&self) -> Option<&Arc<crate::environments::Environments>> {
+        self.environments.as_ref()
+    }
+
     /// These terminals able to open a shell in an environment of `environments`, which a request names with `environment`.
     pub(crate) fn in_environments(
         mut self,

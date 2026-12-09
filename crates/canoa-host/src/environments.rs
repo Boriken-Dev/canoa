@@ -18,8 +18,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use coqui_acp_api::guatiao::Alloc;
 use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::{Alloc, FromValue};
 use coqui_acp_env::{Env, Limits, ProcessVariables};
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
@@ -57,8 +57,22 @@ pub(crate) const BUILT_IN: &str = "built-in";
 /// One provider of the `environment` kind a registry offers.
 struct Offered {
     registry: Arc<Registry>,
+    origin: String,
     key: String,
     id: String,
+}
+
+/// One kind of environment a library offers, as a page lists it to add one.
+pub(crate) struct Kind {
+    /// The provider's id, which a table's `kind` names.
+    pub(crate) id: String,
+    /// Where it comes from: `built-in`, or the name of the table whose library offers it.
+    pub(crate) origin: String,
+    /// A name for people, when the provider gives one.
+    pub(crate) title: Option<String>,
+    /// The JSON Schema of its settings and the form that shows them, as the provider describes them.
+    pub(crate) schema: Option<crate::forms::Doc>,
+    pub(crate) form: Option<crate::forms::Form>,
 }
 
 fn to_guatiao(settings: &Map<String, Value>) -> Result<coqui_acp_api::guatiao::Value, String> {
@@ -187,6 +201,7 @@ impl Environments {
                 }
                 offered.push(Offered {
                     registry: Arc::clone(&registry),
+                    origin: origin.clone(),
                     key,
                     id,
                 });
@@ -205,6 +220,50 @@ impl Environments {
         core::iter::once(HERE.to_owned())
             .chain(self.configured.keys().cloned())
             .collect()
+    }
+
+    /// The kinds of environment the libraries offer, each with its settings' schema and form.
+    pub(crate) fn kinds(&self) -> Vec<Kind> {
+        self.load();
+        lock(&self.offered)
+            .iter()
+            .filter_map(|offered| {
+                let offer = offered
+                    .registry
+                    .offer::<dyn agentic_host::Environment>(&offered.key)?
+                    .ok()?;
+                let meta = offer.meta();
+                Some(Kind {
+                    id: offered.id.clone(),
+                    origin: offered.origin.clone(),
+                    title: meta
+                        .and_then(|meta| meta.get("title"))
+                        .and_then(|title| <String as FromValue>::from_value(title).ok()),
+                    schema: offer
+                        .config_schema()
+                        .map(|schema| crate::forms::Doc::new(schema.clone())),
+                    form: meta
+                        .and_then(|meta| meta.get("form"))
+                        .map(|form| crate::forms::Form::new(form.clone())),
+                })
+            })
+            .collect()
+    }
+
+    /// Whether `kind` is one a library offers.
+    pub(crate) fn offers_kind(&self, kind: &str) -> bool {
+        self.load();
+        lock(&self.offered).iter().any(|offered| offered.id == kind)
+    }
+
+    /// Checks that the provider `kind` makes an environment of `settings`, as it does the first time one is wanted: it judges the
+    /// settings and reaches nothing.
+    ///
+    /// # Errors
+    ///
+    /// The provider's words.
+    pub(crate) fn check(&self, kind: &str, settings: &Map<String, Value>) -> Result<(), String> {
+        self.make(kind, settings).map(|_| ())
     }
 
     /// The environment `name`, made on first use.

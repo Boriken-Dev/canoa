@@ -872,6 +872,26 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_accounts,
     ),
     rpc(
+        "environments/list",
+        Access::Require(Grant::ConfigRead),
+        Control::r_environments,
+    ),
+    rpc(
+        "environments/offers",
+        Access::Require(Grant::ConfigRead),
+        Control::r_environments,
+    ),
+    rpc(
+        "environments/set",
+        Access::Require(Grant::ConfigWrite),
+        Control::r_environments,
+    ),
+    rpc(
+        "environments/remove",
+        Access::Require(Grant::ConfigWrite),
+        Control::r_environments,
+    ),
+    rpc(
         "routes/list",
         Access::Require(Grant::ConfigRead),
         Control::r_accounts,

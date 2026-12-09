@@ -601,6 +601,8 @@ program = "worker-agent"
 environment = "build-box"             # this entry's agent runs there; `here` (the default) runs it on this computer
 ```
 
+The control channel lists them for a client (`environments/list`: whether each answers, is waiting for its operator to approve this host, or is down, what it offers and which agents run in it), lists the kinds a library offers with the form of each one's settings (`environments/offers`), and writes or removes a table (`environments/set`, `environments/remove`, which the host reads when it starts). The app's Hosts section shows them in a group of their own beside the hosts, adds one from that form, shows the command an environment that waits needs run on the other end, and opens a shell in one that offers a terminal.
+
 A session uses an environment three ways, which can be combined, and a client asks for them in `initialize`'s `_meta["dev.boriken.canoa/environments"]`: `{"run": NAME, "serve": NAME, "tools": [NAME, ...]}`, each part optional. A name this host does not have turns the connection away.
 
 - **The agent runs in it** (`run`, or the entry's `environment`). The agent's program is started through the environment's spawner, so its own tools, files and shell are the environment's: where the agent thinks it is. A program entry's session identity reaches it in its environment; an entry with a profile cannot run elsewhere, since a profile writes its skills and settings on this computer, and the host says so.
