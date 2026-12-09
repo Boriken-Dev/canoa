@@ -698,8 +698,8 @@ prints each instance with what its host says it is doing, and `{{ program }} por
 The same is in the app, in Settings under Advanced, on the Portal page: each person's instance with its state, what holds it and
 its storage; Stop, and Remove, which ends the instance and deletes the person's storage after asking; and the settings that name the
 controller, drawn from the form the controller describes. The page is the administrator's: it is there on the host that reads the
-portal's own canoa.cfg, for the application running on it or a key that host's `[host.control]` gives the grant `portal`, and never
-for a person the portal serves, whose host answers none of it. A change is written to the system's canoa.cfg, as
+portal's own {{ config_file }}, for the application running on it or a key that host's `[host.control]` gives the grant `portal`, and never
+for a person the portal serves, whose host answers none of it. A change is written to the system's {{ config_file }}, as
 `{{ program }} portal config set` writes it, after the portal has been asked whether it would take the whole table; the running
 portal reads its settings when it starts, so it takes the change at its next start.
 
