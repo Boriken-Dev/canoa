@@ -36,7 +36,9 @@ fn platform() -> Option<u64> {
 
 #[cfg(target_os = "macos")]
 fn platform() -> Option<u64> {
-    let output = std::process::Command::new("/usr/bin/vm_stat")
+    let output = crate::spawn::Command::new("/usr/bin/vm_stat")
+        .stdin(crate::spawn::Stdio::Null)
+        .stderr(crate::spawn::Stdio::Null)
         .output()
         .ok()?;
     parse_vm_stat(&String::from_utf8_lossy(&output.stdout))
