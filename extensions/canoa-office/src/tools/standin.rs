@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use super::model::{Obj, Object, Value};
+use super::model::{Datum, Obj, Object};
 
 /// Every call made on the objects built from one log, in order, as `get Name(args)`, `call Name(args)` and `set Name(args) = value`.
 #[derive(Clone, Debug, Default)]
@@ -46,10 +46,10 @@ impl Log {
     }
 }
 
-type Func = Box<dyn Fn(&[Value]) -> Result<Value, String>>;
+type Func = Box<dyn Fn(&[Datum]) -> Result<Datum, String>>;
 
 enum Member {
-    Constant(Value),
+    Constant(Datum),
     Function(Func),
 }
 
@@ -73,7 +73,7 @@ impl Standin {
 
     /// The member `name` holds `value`; a `set` replaces it.
     #[must_use]
-    pub fn with(self, name: &str, value: impl Into<Value>) -> Self {
+    pub fn with(self, name: &str, value: impl Into<Datum>) -> Self {
         self.members
             .borrow_mut()
             .insert(name.to_owned(), Member::Constant(value.into()));
@@ -83,7 +83,7 @@ impl Standin {
     /// The member `name` is an object.
     #[must_use]
     pub fn with_obj(self, name: &str, object: Obj) -> Self {
-        self.with(name, Value::Object(object))
+        self.with(name, Datum::Object(object))
     }
 
     /// The member `name` answers by calling `function` with the arguments.
@@ -91,7 +91,7 @@ impl Standin {
     pub fn func(
         self,
         name: &str,
-        function: impl Fn(&[Value]) -> Result<Value, String> + 'static,
+        function: impl Fn(&[Datum]) -> Result<Datum, String> + 'static,
     ) -> Self {
         self.members
             .borrow_mut()
@@ -114,22 +114,22 @@ impl Standin {
             .func("Item", move |args| {
                 let index = args
                     .first()
-                    .and_then(Value::as_int)
+                    .and_then(Datum::as_int)
                     .ok_or_else(|| "Item takes a number".to_owned())?;
                 usize::try_from(index - 1)
                     .ok()
                     .and_then(|at| items.get(at))
-                    .map(|item| Value::Object(item.clone()))
+                    .map(|item| Datum::Object(item.clone()))
                     .ok_or_else(|| format!("no item {index}"))
             })
     }
 
-    fn show(args: &[Value]) -> String {
+    fn show(args: &[Datum]) -> String {
         let parts: Vec<String> = args.iter().map(brief).collect();
         parts.join(", ")
     }
 
-    fn read(&self, verb: &str, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn read(&self, verb: &str, name: &str, args: &[Datum]) -> Result<Datum, String> {
         self.log.push(format!(
             "{verb} {}.{name}({})",
             self.label,
@@ -145,33 +145,33 @@ impl Standin {
 
 /// A short form of a value for the log.
 #[must_use]
-pub fn brief(value: &Value) -> String {
+pub fn brief(value: &Datum) -> String {
     match value {
-        Value::Null => "null".to_owned(),
-        Value::Bool(truth) => truth.to_string(),
-        Value::Int(number) => number.to_string(),
-        Value::Float(number) => number.to_string(),
-        Value::Date(date) => format!("date {date}"),
-        Value::Text(text) => format!("{text:?}"),
-        Value::Rows(rows) => format!(
+        Datum::Null => "null".to_owned(),
+        Datum::Bool(truth) => truth.to_string(),
+        Datum::Int(number) => number.to_string(),
+        Datum::Float(number) => number.to_string(),
+        Datum::Date(date) => format!("date {date}"),
+        Datum::Text(text) => format!("{text:?}"),
+        Datum::Rows(rows) => format!(
             "{}x{}",
             rows.len(),
             rows.first().map_or(0, std::vec::Vec::len)
         ),
-        Value::Object(_) => "object".to_owned(),
+        Datum::Object(_) => "object".to_owned(),
     }
 }
 
 impl Object for Standin {
-    fn get(&self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn get(&self, name: &str, args: &[Datum]) -> Result<Datum, String> {
         self.read("get", name, args)
     }
 
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call(&self, name: &str, args: &[Datum]) -> Result<Datum, String> {
         self.read("call", name, args)
     }
 
-    fn set(&self, name: &str, args: &[Value], value: Value) -> Result<(), String> {
+    fn set(&self, name: &str, args: &[Datum], value: Datum) -> Result<(), String> {
         self.log.push(format!(
             "set {}.{name}({}) = {}",
             self.label,

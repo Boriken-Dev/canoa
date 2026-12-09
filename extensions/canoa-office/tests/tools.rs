@@ -8,7 +8,7 @@ use std::io;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use canoa_office::tools::model::{Obj, Value};
+use canoa_office::tools::model::{Datum, Obj};
 use canoa_office::tools::serve::{Asker, Ended, Link, Offer, Question};
 use canoa_office::tools::standin::{Log, Standin};
 use canoa_office::tools::{Access, PROVIDERS, Tool, keep_offering, tools_for};
@@ -26,7 +26,7 @@ fn run(tools: &[Tool], app: &Obj, name: &str, args: &Json) -> Result<Json, Strin
     Ok(serde_json::from_str(&text).expect("JSON"))
 }
 
-fn names(items: &[(&str, Value)]) -> Standin {
+fn names(items: &[(&str, Datum)]) -> Standin {
     let log = Log::new();
     let mut object = Standin::new("props", &log);
     for (name, value) in items {
@@ -140,7 +140,7 @@ fn attachment(log: &Log, name: &str, bytes: &'static [u8]) -> Obj {
         )
         .func("SaveAsFile", move |args| {
             std::fs::write(args[0].clone().into_text(), bytes).map_err(|why| why.to_string())?;
-            Ok(Value::Null)
+            Ok(Datum::Null)
         })
         .obj()
 }
@@ -162,7 +162,7 @@ fn mail(log: &Log, id: &str, subject: &str, day: f64, unread: bool) -> Obj {
                 .with_obj(
                     "PropertyAccessor",
                     Standin::new("Accessor", log)
-                        .func("GetProperty", |_| Ok(Value::from("cy@example.test")))
+                        .func("GetProperty", |_| Ok(Datum::from("cy@example.test")))
                         .obj(),
                 )
                 .obj(),
@@ -174,7 +174,7 @@ fn mail(log: &Log, id: &str, subject: &str, day: f64, unread: bool) -> Obj {
         .with("Subject", subject)
         .with("SenderName", "Ann\u{202E}")
         .with("SenderEmailAddress", "ann@example.test")
-        .with("ReceivedTime", Value::Date(day))
+        .with("ReceivedTime", Datum::Date(day))
         .with("UnRead", unread)
         .with("Sent", true)
         .with("Body", "Hello there, this is the body.")
@@ -191,16 +191,16 @@ fn mail(log: &Log, id: &str, subject: &str, day: f64, unread: bool) -> Obj {
         .with_obj(
             "PropertyAccessor",
             Standin::new("Accessor", log)
-                .func("GetProperty", |_| Ok(Value::from("<id@example.test>")))
+                .func("GetProperty", |_| Ok(Datum::from("<id@example.test>")))
                 .obj(),
         )
         .func("Reply", {
             let log = log.clone();
             move |_| {
-                Ok(Value::Object(
+                Ok(Datum::Object(
                     Standin::new("Reply", &log)
                         .with("HTMLBody", "<div>quoted</div>")
-                        .func("Display", |_| Ok(Value::Null))
+                        .func("Display", |_| Ok(Datum::Null))
                         .obj(),
                 ))
             }
@@ -222,14 +222,14 @@ fn mailbox(open: Option<Obj>) -> Mailbox {
         })
         .collect();
     let items = Standin::collection("Items", &log, messages.clone())
-        .func("Sort", |_| Ok(Value::Null))
+        .func("Sort", |_| Ok(Datum::Null))
         .func("Restrict", {
             let log = log.clone();
             let only = messages[..2].to_vec();
             move |_| {
-                Ok(Value::Object(
+                Ok(Datum::Object(
                     Standin::collection("Restricted", &log, only.clone())
-                        .func("Sort", |_| Ok(Value::Null))
+                        .func("Sort", |_| Ok(Datum::Null))
                         .obj(),
                 ))
             }
@@ -267,25 +267,25 @@ fn mailbox(open: Option<Obj>) -> Mailbox {
         .obj();
     let by_id = {
         let messages = messages.clone();
-        move |args: &[Value]| {
+        move |args: &[Datum]| {
             let id = args[0].clone().into_text();
             messages
                 .iter()
                 .find(|message| message.text("EntryID").unwrap() == id)
-                .map(|message| Value::Object(message.clone()))
+                .map(|message| Datum::Object(message.clone()))
                 .ok_or_else(|| "not found".to_owned())
         }
     };
     let created = {
         let log = log.clone();
-        move |_: &[Value]| {
-            Ok(Value::Object(
+        move |_: &[Datum]| {
+            Ok(Datum::Object(
                 Standin::new("New", &log)
                     .with("EntryID", "DRAFT1")
                     .with("Sent", false)
-                    .func("Save", |_| Ok(Value::Null))
-                    .func("Display", |_| Ok(Value::Null))
-                    .func("Send", |_| Ok(Value::Null))
+                    .func("Save", |_| Ok(Datum::Null))
+                    .func("Display", |_| Ok(Datum::Null))
+                    .func("Send", |_| Ok(Datum::Null))
                     .obj(),
             ))
         }
@@ -296,7 +296,7 @@ fn mailbox(open: Option<Obj>) -> Mailbox {
             Standin::collection("Folders", &log, vec![root]).obj(),
         )
         .func("GetDefaultFolder", move |_| {
-            Ok(Value::Object(inbox.clone()))
+            Ok(Datum::Object(inbox.clone()))
         })
         .func("GetItemFromID", by_id)
         .obj();
@@ -312,8 +312,8 @@ fn mailbox(open: Option<Obj>) -> Mailbox {
         );
     } else {
         app = app
-            .with("ActiveInspector", Value::Null)
-            .with("ActiveExplorer", Value::Null);
+            .with("ActiveInspector", Datum::Null)
+            .with("ActiveExplorer", Datum::Null);
     }
     Mailbox {
         app: app.obj(),
@@ -942,7 +942,7 @@ fn word_app(log: &Log) -> Obj {
         .with_obj("Range", Standin::new("SelRange", log).obj());
     let comment = Standin::new("Comment", log)
         .with("Author", "Dee")
-        .with("Date", Value::Date(46365.25))
+        .with("Date", Datum::Date(46365.25))
         .with("Done", false)
         .with_obj(
             "Range",
@@ -962,15 +962,15 @@ fn word_app(log: &Log) -> Obj {
         .with_obj(
             "Comments",
             Standin::collection("Comments", log, vec![comment.obj()])
-                .func("Add", |_| Ok(Value::Null))
+                .func("Add", |_| Ok(Datum::Null))
                 .obj(),
         )
         .func("Range", {
             let log = log.clone();
             move |_| {
-                Ok(Value::Object(
+                Ok(Datum::Object(
                     Standin::new("Range", &log)
-                        .func("InsertAfter", |_| Ok(Value::Null))
+                        .func("InsertAfter", |_| Ok(Datum::Null))
                         .obj(),
                 ))
             }
@@ -1040,7 +1040,7 @@ fn word_changes_go_where_asked_and_a_closed_document_is_said_plainly() {
     run(&tools, &app, "word_add_comment", &json!({"text": "why?"})).unwrap();
     assert!(log.has("call Comments.Add(object, \"why?\")"));
     let closed = Standin::new("Word", &log)
-        .with("ActiveDocument", Value::Null)
+        .with("ActiveDocument", Datum::Null)
         .obj();
     assert!(
         run(&tools, &closed, "word_get_text", &json!({}))
@@ -1054,22 +1054,22 @@ fn excel_app(log: &Log) -> Obj {
         Standin::new("Range", log)
             .with(
                 "Value2",
-                Value::Rows(vec![
-                    vec![Value::from("name"), Value::from("n")],
-                    vec![Value::from("a"), Value::Float(2.5)],
+                Datum::Rows(vec![
+                    vec![Datum::from("name"), Datum::from("n")],
+                    vec![Datum::from("a"), Datum::Float(2.5)],
                 ]),
             )
             .with(
                 "Formula",
-                Value::Rows(vec![
-                    vec![Value::from("name"), Value::from("n")],
-                    vec![Value::from("a"), Value::from("=1+1.5")],
+                Datum::Rows(vec![
+                    vec![Datum::from("name"), Datum::from("n")],
+                    vec![Datum::from("a"), Datum::from("=1+1.5")],
                 ]),
             )
             .with("Address", text)
-            .with_obj("Rows", names(&[("Count", Value::Int(2))]).obj())
-            .with_obj("Columns", names(&[("Count", Value::Int(2))]).obj())
-            .with_obj("Worksheet", names(&[("Name", Value::from("Sheet1"))]).obj())
+            .with_obj("Rows", names(&[("Count", Datum::Int(2))]).obj())
+            .with_obj("Columns", names(&[("Count", Datum::Int(2))]).obj())
+            .with_obj("Worksheet", names(&[("Name", Datum::from("Sheet1"))]).obj())
             .obj()
     };
     let table = Standin::new("Table", log)
@@ -1084,7 +1084,7 @@ fn excel_app(log: &Log) -> Obj {
         )
         .func("Range", {
             let range = range("A1:B2");
-            move |_| Ok(Value::Object(range.clone()))
+            move |_| Ok(Datum::Object(range.clone()))
         })
         .obj();
     let book = Standin::new("Book", log)
@@ -1093,7 +1093,7 @@ fn excel_app(log: &Log) -> Obj {
             Standin::collection("Worksheets", log, vec![sheet.clone()])
                 .func("Item", {
                     let sheet = sheet.clone();
-                    move |_| Ok(Value::Object(sheet.clone()))
+                    move |_| Ok(Datum::Object(sheet.clone()))
                 })
                 .obj(),
         )
@@ -1212,7 +1212,7 @@ fn powerpoint_app(log: &Log) -> Obj {
         .with_obj("Shapes", shapes.obj())
         .with_obj(
             "CustomLayout",
-            names(&[("Name", Value::from("Title and Content"))]).obj(),
+            names(&[("Name", Datum::from("Title and Content"))]).obj(),
         )
         .with_obj(
             "NotesPage",
@@ -1243,7 +1243,7 @@ fn powerpoint_app(log: &Log) -> Obj {
         .obj();
     let selection = Standin::new("Selection", log).with("Type", 3_i64).with_obj(
         "TextRange",
-        names(&[("Text", Value::from("picked\rtext"))]).obj(),
+        names(&[("Text", Datum::from("picked\rtext"))]).obj(),
     );
     Standin::new("PowerPoint", log)
         .with_obj("ActivePresentation", presentation)

@@ -32,6 +32,7 @@ pub fn to_json<R: ToValue>(value: &R) -> Result<String, String> {
 /// # Errors
 ///
 /// When the schema cannot be written.
+// typed-boundary: free-form a JSON Schema is open by definition
 pub fn schema_of<A: Schema>() -> Result<serde_json::Value, String> {
     let doc = SchemaDoc::of::<A>().map_err(|why| why.to_string())?;
     let value = doc.to_value().map_err(|why| why.to_string())?;

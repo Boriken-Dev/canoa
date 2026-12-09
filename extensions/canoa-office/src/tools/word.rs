@@ -4,7 +4,7 @@
 
 use guatiao::{FromValue, Schema, ToValue};
 
-use super::model::{Obj, Value, clean, clean_line};
+use super::model::{Datum, Obj, clean, clean_line};
 use super::tool::{Access, Tool};
 
 /// The most characters of the document one call answers.
@@ -245,8 +245,8 @@ fn insert_text(app: &Obj, args: &InsertArgs) -> Result<Inserted, String> {
             );
         }
     };
-    let range = document.call_obj("Range", &[Value::Int(at), Value::Int(at)])?;
-    range.call("InsertAfter", &[Value::Text(args.text.clone())])?;
+    let range = document.call_obj("Range", &[Datum::Int(at), Datum::Int(at)])?;
+    range.call("InsertAfter", &[Datum::Text(args.text.clone())])?;
     Ok(Inserted {
         inserted: args.text.chars().count() as u64,
     })
@@ -299,7 +299,7 @@ fn add_comment(app: &Obj, args: &CommentArgs) -> Result<Commented, String> {
     let range = selection.obj("Range", &[])?;
     document.obj("Comments", &[])?.call(
         "Add",
-        &[Value::Object(range), Value::Text(args.text.clone())],
+        &[Datum::Object(range), Datum::Text(args.text.clone())],
     )?;
     Ok(Commented { commented: true })
 }

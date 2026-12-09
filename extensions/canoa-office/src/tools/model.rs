@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 /// A value that crosses the object model: what a property holds or a method takes and returns.
 #[derive(Clone, Debug)]
-pub enum Value {
+pub enum Datum {
     /// No value (`VT_EMPTY`, `VT_NULL`, `Nothing`).
     Null,
     /// A truth value.
@@ -21,12 +21,12 @@ pub enum Value {
     /// Text.
     Text(String),
     /// A two-dimensional array (a range's `Value2`), by row.
-    Rows(Vec<Vec<Value>>),
+    Rows(Vec<Vec<Datum>>),
     /// An object of the model.
     Object(Obj),
 }
 
-impl Value {
+impl Datum {
     /// The value as text: text as it is, a number or truth value written out, nothing as the empty text.
     #[must_use]
     pub fn into_text(self) -> String {
@@ -71,25 +71,25 @@ impl Value {
     }
 }
 
-impl From<&str> for Value {
+impl From<&str> for Datum {
     fn from(text: &str) -> Self {
         Self::Text(text.to_owned())
     }
 }
 
-impl From<String> for Value {
+impl From<String> for Datum {
     fn from(text: String) -> Self {
         Self::Text(text)
     }
 }
 
-impl From<i64> for Value {
+impl From<i64> for Datum {
     fn from(number: i64) -> Self {
         Self::Int(number)
     }
 }
 
-impl From<bool> for Value {
+impl From<bool> for Datum {
     fn from(truth: bool) -> Self {
         Self::Bool(truth)
     }
@@ -148,21 +148,21 @@ pub trait Object {
     /// # Errors
     ///
     /// Office's refusal, in its words.
-    fn get(&self, name: &str, args: &[Value]) -> Result<Value, String>;
+    fn get(&self, name: &str, args: &[Datum]) -> Result<Datum, String>;
 
     /// The method `name` with `args`.
     ///
     /// # Errors
     ///
     /// Office's refusal, in its words.
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, String>;
+    fn call(&self, name: &str, args: &[Datum]) -> Result<Datum, String>;
 
     /// Sets the property `name` (indexed by `args`) to `value`.
     ///
     /// # Errors
     ///
     /// Office's refusal, in its words.
-    fn set(&self, name: &str, args: &[Value], value: Value) -> Result<(), String>;
+    fn set(&self, name: &str, args: &[Datum], value: Datum) -> Result<(), String>;
 
     /// The object as COM holds it, for one that is Office's; a stand-in has none, so it cannot be passed as a method's argument.
     fn as_dispatch(&self) -> Option<windows::Win32::System::Com::IDispatch> {
@@ -192,7 +192,7 @@ impl Obj {
     /// # Errors
     ///
     /// Office's refusal, naming the member.
-    pub fn get(&self, name: &str, args: &[Value]) -> Result<Value, String> {
+    pub fn get(&self, name: &str, args: &[Datum]) -> Result<Datum, String> {
         self.0
             .get(name, args)
             .map_err(|why| format!("{name}: {why}"))
@@ -203,7 +203,7 @@ impl Obj {
     /// # Errors
     ///
     /// Office's refusal, naming the member.
-    pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, String> {
+    pub fn call(&self, name: &str, args: &[Datum]) -> Result<Datum, String> {
         self.0
             .call(name, args)
             .map_err(|why| format!("{name}: {why}"))
@@ -214,7 +214,7 @@ impl Obj {
     /// # Errors
     ///
     /// Office's refusal, naming the member.
-    pub fn set(&self, name: &str, args: &[Value], value: impl Into<Value>) -> Result<(), String> {
+    pub fn set(&self, name: &str, args: &[Datum], value: impl Into<Datum>) -> Result<(), String> {
         self.0
             .set(name, args, value.into())
             .map_err(|why| format!("{name}: {why}"))
@@ -225,9 +225,9 @@ impl Obj {
     /// # Errors
     ///
     /// When it cannot be read or is not an object.
-    pub fn obj(&self, name: &str, args: &[Value]) -> Result<Self, String> {
+    pub fn obj(&self, name: &str, args: &[Datum]) -> Result<Self, String> {
         match self.get(name, args)? {
-            Value::Object(object) => Ok(object),
+            Datum::Object(object) => Ok(object),
             _ => Err(format!("{name}: there is no such object")),
         }
     }
@@ -237,9 +237,9 @@ impl Obj {
     /// # Errors
     ///
     /// When it cannot be read.
-    pub fn maybe_obj(&self, name: &str, args: &[Value]) -> Result<Option<Self>, String> {
+    pub fn maybe_obj(&self, name: &str, args: &[Datum]) -> Result<Option<Self>, String> {
         Ok(match self.get(name, args)? {
-            Value::Object(object) => Some(object),
+            Datum::Object(object) => Some(object),
             _ => None,
         })
     }
@@ -249,9 +249,9 @@ impl Obj {
     /// # Errors
     ///
     /// When it fails or answers no object.
-    pub fn call_obj(&self, name: &str, args: &[Value]) -> Result<Self, String> {
+    pub fn call_obj(&self, name: &str, args: &[Datum]) -> Result<Self, String> {
         match self.call(name, args)? {
-            Value::Object(object) => Ok(object),
+            Datum::Object(object) => Ok(object),
             _ => Err(format!("{name}: there is no such object")),
         }
     }
@@ -300,7 +300,7 @@ impl Obj {
     /// When it cannot be read.
     pub fn date(&self, name: &str) -> Result<Option<String>, String> {
         Ok(match self.get(name, &[])? {
-            Value::Date(date) => Some(ole_date_text(date)),
+            Datum::Date(date) => Some(ole_date_text(date)),
             _ => None,
         })
     }
@@ -320,7 +320,7 @@ impl Obj {
     ///
     /// When the collection has no such member.
     pub fn item(&self, index: i64) -> Result<Self, String> {
-        self.obj("Item", &[Value::Int(index)])
+        self.obj("Item", &[Datum::Int(index)])
     }
 
     /// The member of a collection called `name`, as `Item` gives it.
@@ -329,7 +329,7 @@ impl Obj {
     ///
     /// When the collection has no member of that name.
     pub fn item_named(&self, name: &str) -> Result<Self, String> {
-        self.obj("Item", &[Value::from(name)])
+        self.obj("Item", &[Datum::from(name)])
     }
 
     /// Whether two handles are one object.

@@ -4,7 +4,7 @@
 
 use guatiao::{FromValue, Schema, ToValue};
 
-use super::model::{Obj, Value, clean, clean_line};
+use super::model::{Datum, Obj, clean, clean_line};
 use super::tool::{Access, Tool};
 
 /// The most cells one answer carries, and the most one write takes.
@@ -214,37 +214,37 @@ fn range_of(app: &Obj, address: &str) -> Result<Obj, String> {
         None => book.obj("ActiveSheet", &[])?,
     };
     sheet
-        .call_obj("Range", &[Value::Text(cells)])
+        .call_obj("Range", &[Datum::Text(cells)])
         .map_err(|_| format!("{} is not an address.", clean_line(address, 100)))
 }
 
 /// A range's `Value2` or `Formula` as rows: a one-cell range answers a scalar.
-fn grid(value: Value) -> Vec<Vec<Value>> {
+fn grid(value: Datum) -> Vec<Vec<Datum>> {
     match value {
-        Value::Rows(rows) => rows,
+        Datum::Rows(rows) => rows,
         other => vec![vec![other]],
     }
 }
 
-fn cell_of(value: &Value) -> Option<Cell> {
+fn cell_of(value: &Datum) -> Option<Cell> {
     match value {
-        Value::Null | Value::Rows(_) | Value::Object(_) => None,
-        Value::Bool(truth) => Some(Cell::Bool(*truth)),
+        Datum::Null | Datum::Rows(_) | Datum::Object(_) => None,
+        Datum::Bool(truth) => Some(Cell::Bool(*truth)),
         #[allow(clippy::cast_precision_loss, reason = "a cell's number")]
-        Value::Int(number) => Some(Cell::Number(*number as f64)),
-        Value::Float(number) | Value::Date(number) => Some(Cell::Number(*number)),
-        Value::Text(text) => (!text.is_empty()).then(|| Cell::Text(clean(text, 32_767))),
+        Datum::Int(number) => Some(Cell::Number(*number as f64)),
+        Datum::Float(number) | Datum::Date(number) => Some(Cell::Number(*number)),
+        Datum::Text(text) => (!text.is_empty()).then(|| Cell::Text(clean(text, 32_767))),
     }
 }
 
-fn cells_of(rows: &[Vec<Value>]) -> Vec<Vec<Option<Cell>>> {
+fn cells_of(rows: &[Vec<Datum>]) -> Vec<Vec<Option<Cell>>> {
     rows.iter()
         .map(|row| row.iter().map(cell_of).collect())
         .collect()
 }
 
 /// The first `MAX_CELLS` cells, by whole rows, and whether any were left out.
-fn limit(mut rows: Vec<Vec<Value>>) -> (Vec<Vec<Value>>, bool) {
+fn limit(mut rows: Vec<Vec<Datum>>) -> (Vec<Vec<Datum>>, bool) {
     let width = rows.first().map_or(1, Vec::len).max(1);
     let most = (MAX_CELLS / width).max(1);
     let cut = rows.len() > most;
@@ -273,7 +273,7 @@ fn range_reply(range: &Obj) -> Result<RangeReply, String> {
             100,
         ),
         address: range
-            .get("Address", &[Value::Bool(false), Value::Bool(false)])?
+            .get("Address", &[Datum::Bool(false), Datum::Bool(false)])?
             .into_text(),
         rows: range.obj("Rows", &[])?.count()?.unsigned_abs(),
         columns: range.obj("Columns", &[])?.count()?.unsigned_abs(),
@@ -310,7 +310,7 @@ fn list_tables(app: &Obj) -> Result<TablesReply, String> {
                 name: clean_line(&table.text("Name").ok()?, 100),
                 sheet,
                 address: range
-                    .get("Address", &[Value::Bool(false), Value::Bool(false)])
+                    .get("Address", &[Datum::Bool(false), Datum::Bool(false)])
                     .ok()?
                     .into_text(),
                 rows: range
@@ -343,7 +343,7 @@ fn get_table(app: &Obj, args: &TableArgs) -> Result<TableReply, String> {
     Ok(TableReply {
         name: args.name.clone(),
         address: range
-            .get("Address", &[Value::Bool(false), Value::Bool(false)])?
+            .get("Address", &[Datum::Bool(false), Datum::Bool(false)])?
             .into_text(),
         header,
         rows: cells,
@@ -351,11 +351,11 @@ fn get_table(app: &Obj, args: &TableArgs) -> Result<TableReply, String> {
     })
 }
 
-fn write_value(cell: &Cell) -> Value {
+fn write_value(cell: &Cell) -> Datum {
     match cell {
-        Cell::Number(number) => Value::Float(*number),
-        Cell::Bool(truth) => Value::Bool(*truth),
-        Cell::Text(text) => Value::Text(text.clone()),
+        Cell::Number(number) => Datum::Float(*number),
+        Cell::Bool(truth) => Datum::Bool(*truth),
+        Cell::Text(text) => Datum::Text(text.clone()),
     }
 }
 
@@ -384,10 +384,10 @@ fn write_range(app: &Obj, args: &WriteArgs) -> Result<Written, String> {
         .iter()
         .map(|row| row.iter().map(write_value).collect())
         .collect();
-    range.set("Formula", &[], Value::Rows(values))?;
+    range.set("Formula", &[], Datum::Rows(values))?;
     Ok(Written {
         written: range
-            .get("Address", &[Value::Bool(false), Value::Bool(false)])?
+            .get("Address", &[Datum::Bool(false), Datum::Bool(false)])?
             .into_text(),
         cells: (rows * columns) as u64,
     })

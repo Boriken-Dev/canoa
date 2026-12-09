@@ -4,7 +4,7 @@
 
 use guatiao::{FromValue, Schema, ToValue};
 
-use super::model::{Obj, Value, clean, clean_line};
+use super::model::{Datum, Obj, clean, clean_line};
 use super::tool::{Access, Tool};
 
 /// The most slides listed and the most shapes of a slide.
@@ -298,8 +298,8 @@ fn get_selection(app: &Obj) -> Result<SelectionReply, String> {
 fn set_shape_text(app: &Obj, args: &ShapeTextArgs) -> Result<Changed, String> {
     let shapes = slide_at(app, args.slide)?.obj("Shapes", &[])?;
     let key = match args.shape.trim().parse::<i64>() {
-        Ok(index) => Value::Int(index),
-        Err(_) => Value::Text(args.shape.clone()),
+        Ok(index) => Datum::Int(index),
+        Err(_) => Datum::Text(args.shape.clone()),
     };
     let shape = shapes
         .obj("Item", &[key])

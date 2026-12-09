@@ -40,6 +40,7 @@ impl DoorLink {
     pub fn open(door: &str, entry: &str) -> io::Result<Self> {
         let mut pipe = knock(&pipe_path(door), entry)?;
         let reply = read_frame(&mut pipe, MAX_REPLY)?;
+        // typed-boundary: free-form the door's reply is read for the two members it may carry
         let reply: serde_json::Value = serde_json::from_slice(&reply)
             .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
         if reply.get("opened") == Some(&serde_json::Value::Bool(true)) {

@@ -7,7 +7,7 @@
 
 use guatiao::{FromValue, Schema, ToValue};
 
-use super::model::{Obj, Value, clean, clean_line};
+use super::model::{Datum, Obj, clean, clean_line};
 use super::tool::{Access, Tool};
 
 /// What every answer says of the text in it.
@@ -451,7 +451,7 @@ fn item_by_id(app: &Obj, id: &str) -> Result<Obj, String> {
         return Err("message_id is an entry id from these tools: hexadecimal digits.".to_owned());
     }
     app.obj("Session", &[])?
-        .call_obj("GetItemFromID", &[Value::from(id)])
+        .call_obj("GetItemFromID", &[Datum::from(id)])
         .map_err(|_| "Outlook has no message with that id.".to_owned())
 }
 
@@ -488,7 +488,7 @@ fn property(item: &Obj, tag: &str) -> Option<String> {
     let value = item
         .obj("PropertyAccessor", &[])
         .ok()?
-        .get("GetProperty", &[Value::from(tag)])
+        .get("GetProperty", &[Datum::from(tag)])
         .ok()?
         .into_text();
     (!value.is_empty()).then_some(value)
@@ -639,7 +639,7 @@ fn get_attachment(app: &Obj, args: &AttachmentArgs) -> Result<AttachmentReply, S
     let saved = attachment
         .call(
             "SaveAsFile",
-            &[Value::Text(file.to_string_lossy().into_owned())],
+            &[Datum::Text(file.to_string_lossy().into_owned())],
         )
         .and_then(|_| std::fs::read(&file).map_err(|why| why.to_string()));
     let _ = std::fs::remove_file(&file);
@@ -664,7 +664,7 @@ fn get_attachment(app: &Obj, args: &AttachmentArgs) -> Result<AttachmentReply, S
 
 fn default_folder(app: &Obj, kind: i64) -> Result<Obj, String> {
     app.obj("Session", &[])?
-        .call_obj("GetDefaultFolder", &[Value::Int(kind)])
+        .call_obj("GetDefaultFolder", &[Datum::Int(kind)])
 }
 
 /// Every mail folder, with its depth, parents first.
@@ -739,7 +739,7 @@ fn folder_named(app: &Obj, name: Option<&str>) -> Result<Obj, String> {
         && name.chars().all(|c| c.is_ascii_hexdigit())
         && let Ok(folder) = app
             .obj("Session", &[])?
-            .call_obj("GetFolderFromID", &[Value::from(name)])
+            .call_obj("GetFolderFromID", &[Datum::from(name)])
     {
         return Ok(folder);
     }
@@ -853,9 +853,9 @@ fn search_messages(app: &Obj, filter: &Filter<'_>) -> Result<MessagesReply, Stri
     let folder = folder_named(app, filter.folder)?;
     let mut items = folder.obj("Items", &[])?;
     if let Some(text) = dasl(filter) {
-        items = items.call_obj("Restrict", &[Value::Text(text)])?;
+        items = items.call_obj("Restrict", &[Datum::Text(text)])?;
     }
-    items.call("Sort", &[Value::from("[ReceivedTime]"), Value::Bool(true)])?;
+    items.call("Sort", &[Datum::from("[ReceivedTime]"), Datum::Bool(true)])?;
     let limit = filter.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let mut skip = filter.offset.unwrap_or(0);
     let total = items.count()?;
@@ -960,7 +960,7 @@ fn create_draft(app: &Obj, args: &DraftArgs) -> Result<Saved, String> {
         return Err("Give at least one address in to.".to_owned());
     }
     let cc = addresses(&args.cc)?;
-    let draft = app.call_obj("CreateItem", &[Value::Int(0)])?;
+    let draft = app.call_obj("CreateItem", &[Datum::Int(0)])?;
     draft.set("To", &[], to)?;
     if !cc.is_empty() {
         draft.set("CC", &[], cc)?;

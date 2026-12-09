@@ -28,7 +28,7 @@ use windows::Win32::System::Variant::{
 };
 use windows::core::{BSTR, GUID, HSTRING, Interface as _, PCWSTR};
 
-use crate::tools::model::{Obj, Object, Value};
+use crate::tools::model::{Datum, Obj, Object};
 
 /// `LOCALE_USER_DEFAULT`.
 const LOCALE: u32 = 0x0400;
@@ -65,9 +65,9 @@ fn invoke(
     object: &IDispatch,
     name: &str,
     flags: DISPATCH_FLAGS,
-    args: &[Value],
-    put: Option<&Value>,
-) -> Result<Value, String> {
+    args: &[Datum],
+    put: Option<&Datum>,
+) -> Result<Datum, String> {
     let id = id_of(object, name)?;
     // Arguments go in reverse order, as `IDispatch::Invoke` takes them; the value a property is set to is the one named argument.
     let mut variants = Vec::with_capacity(args.len() + 1);
@@ -135,7 +135,7 @@ fn exception_words(exception: &mut EXCEPINFO) -> String {
 }
 
 impl Object for Dispatch {
-    fn get(&self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn get(&self, name: &str, args: &[Datum]) -> Result<Datum, String> {
         let flags = if args.is_empty() {
             DISPATCH_PROPERTYGET
         } else {
@@ -144,11 +144,11 @@ impl Object for Dispatch {
         invoke(&self.0, name, flags, args, None)
     }
 
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value, String> {
+    fn call(&self, name: &str, args: &[Datum]) -> Result<Datum, String> {
         invoke(&self.0, name, DISPATCH_METHOD, args, None)
     }
 
-    fn set(&self, name: &str, args: &[Value], value: Value) -> Result<(), String> {
+    fn set(&self, name: &str, args: &[Datum], value: Datum) -> Result<(), String> {
         invoke(&self.0, name, DISPATCH_PROPERTYPUT, args, Some(&value)).map(|_| ())
     }
 
@@ -173,32 +173,32 @@ fn tagged(vt: VARENUM, inner: VARIANT_0_0_0) -> VARIANT {
     }
 }
 
-/// A [`Value`] as a `VARIANT` an object takes.
+/// A [`Datum`] as a `VARIANT` an object takes.
 ///
 /// # Errors
 ///
 /// For an object that is not one of Office's, or an array too large or ragged.
-pub fn to_variant(value: &Value) -> Result<VARIANT, String> {
+pub fn to_variant(value: &Datum) -> Result<VARIANT, String> {
     Ok(match value {
-        Value::Null => VARIANT::default(),
-        Value::Bool(truth) => VARIANT::from(*truth),
-        Value::Int(number) => match i32::try_from(*number) {
+        Datum::Null => VARIANT::default(),
+        Datum::Bool(truth) => VARIANT::from(*truth),
+        Datum::Int(number) => match i32::try_from(*number) {
             Ok(small) => VARIANT::from(small),
             Err(_) => VARIANT::from(*number),
         },
-        Value::Float(number) => VARIANT::from(*number),
-        Value::Date(date) => tagged(VT_DATE, VARIANT_0_0_0 { date: *date }),
-        Value::Text(text) => VARIANT::from(BSTR::from(text.as_str())),
-        Value::Object(object) => VARIANT::from(
+        Datum::Float(number) => VARIANT::from(*number),
+        Datum::Date(date) => tagged(VT_DATE, VARIANT_0_0_0 { date: *date }),
+        Datum::Text(text) => VARIANT::from(BSTR::from(text.as_str())),
+        Datum::Object(object) => VARIANT::from(
             object
                 .as_dispatch()
                 .ok_or_else(|| "that object is not one of Office's".to_owned())?,
         ),
-        Value::Rows(rows) => rows_to_variant(rows)?,
+        Datum::Rows(rows) => rows_to_variant(rows)?,
     })
 }
 
-fn rows_to_variant(rows: &[Vec<Value>]) -> Result<VARIANT, String> {
+fn rows_to_variant(rows: &[Vec<Datum>]) -> Result<VARIANT, String> {
     let columns = rows.first().map_or(0, Vec::len);
     if rows.is_empty() || columns == 0 || rows.iter().any(|row| row.len() != columns) {
         return Err("an array is rows of cells, every row the same length".to_owned());
@@ -263,12 +263,12 @@ fn error_text(code: i32) -> String {
     name.to_owned()
 }
 
-/// A `VARIANT` an object answered, as a [`Value`].
+/// A `VARIANT` an object answered, as a [`Datum`].
 ///
 /// # Errors
 ///
 /// For a kind of value the tools do not use (a record, a by-reference value) or an array that is not of variants.
-pub fn from_variant(variant: &VARIANT) -> Result<Value, String> {
+pub fn from_variant(variant: &VARIANT) -> Result<Datum, String> {
     let vt = variant.vt();
     // SAFETY: the tag says which member of the union is live; each is read only under its own tag.
     let inner = unsafe { &variant.Anonymous.Anonymous.Anonymous };
@@ -279,10 +279,10 @@ pub fn from_variant(variant: &VARIANT) -> Result<Value, String> {
     // SAFETY: the tag names the member each arm reads, and a text is copied out before the variant is touched again.
     let scalar = unsafe {
         match vt {
-            VT_BSTR => Some(Value::Text(inner.bstrVal.to_string())),
-            VT_BOOL => Some(Value::Bool(inner.boolVal.0 != 0)),
-            VT_DATE => Some(Value::Date(inner.date)),
-            VT_ERROR => Some(Value::Text(error_text(inner.scode))),
+            VT_BSTR => Some(Datum::Text(inner.bstrVal.to_string())),
+            VT_BOOL => Some(Datum::Bool(inner.boolVal.0 != 0)),
+            VT_DATE => Some(Datum::Date(inner.date)),
+            VT_ERROR => Some(Datum::Text(error_text(inner.scode))),
             _ => None,
         }
     };
@@ -290,32 +290,32 @@ pub fn from_variant(variant: &VARIANT) -> Result<Value, String> {
         return Ok(scalar);
     }
     Ok(match vt {
-        VT_EMPTY | VT_NULL => Value::Null,
+        VT_EMPTY | VT_NULL => Datum::Null,
         VT_I1 | VT_I2 | VT_I4 | VT_I8 | VT_INT | VT_UI1 | VT_UI2 | VT_UI4 | VT_UI8 | VT_UINT => {
-            Value::Int(i64::try_from(variant).map_err(|why| why.message())?)
+            Datum::Int(i64::try_from(variant).map_err(|why| why.message())?)
         }
         VT_R4 | VT_R8 | VT_CY | VT_DECIMAL => {
-            Value::Float(f64::try_from(variant).map_err(|why| why.message())?)
+            Datum::Float(f64::try_from(variant).map_err(|why| why.message())?)
         }
         VT_DISPATCH => match IDispatch::try_from(variant) {
-            Ok(object) => Value::Object(Dispatch(object).into_obj()),
-            Err(_) => Value::Null,
+            Ok(object) => Datum::Object(Dispatch(object).into_obj()),
+            Err(_) => Datum::Null,
         },
         VT_UNKNOWN => {
             // SAFETY: the tag names the member read; the clone takes its own reference.
             let unknown = unsafe { (*inner.punkVal).clone() };
             match unknown.and_then(|unknown| unknown.cast::<IDispatch>().ok()) {
-                Some(object) => Value::Object(Dispatch(object).into_obj()),
-                None => Value::Null,
+                Some(object) => Datum::Object(Dispatch(object).into_obj()),
+                None => Datum::Null,
             }
         }
         other => return Err(format!("a value of kind {} cannot be read", other.0)),
     })
 }
 
-fn read_array(array: *mut SAFEARRAY) -> Result<Value, String> {
+fn read_array(array: *mut SAFEARRAY) -> Result<Datum, String> {
     if array.is_null() {
-        return Ok(Value::Null);
+        return Ok(Datum::Null);
     }
     // SAFETY: an array a variant holds, alive for the whole function.
     let (vartype, dims) = unsafe { (SafeArrayGetVartype(array), SafeArrayGetDim(array)) };
@@ -331,7 +331,7 @@ fn read_array(array: *mut SAFEARRAY) -> Result<Value, String> {
             ))
         }
     };
-    let element = |at: &[i32]| -> Result<Value, String> {
+    let element = |at: &[i32]| -> Result<Datum, String> {
         let mut cell = VARIANT::default();
         // SAFETY: indices inside the bounds just read, and a variant to receive a copy of the element.
         unsafe {
@@ -353,7 +353,7 @@ fn read_array(array: *mut SAFEARRAY) -> Result<Value, String> {
             let row = (low..=high)
                 .map(|at| element(&[at]))
                 .collect::<Result<_, _>>()?;
-            Ok(Value::Rows(vec![row]))
+            Ok(Datum::Rows(vec![row]))
         }
         2 => {
             let ((r_low, r_high), (c_low, c_high)) = (bound(1)?, bound(2)?);
@@ -369,7 +369,7 @@ fn read_array(array: *mut SAFEARRAY) -> Result<Value, String> {
                         .collect()
                 })
                 .collect::<Result<_, String>>()?;
-            Ok(Value::Rows(rows))
+            Ok(Datum::Rows(rows))
         }
         _ => Err("an array of more than two dimensions cannot be read".to_owned()),
     }
@@ -443,35 +443,35 @@ mod tests {
     #[test]
     fn values_make_the_trip_to_a_variant_and_back() {
         for value in [
-            Value::Null,
-            Value::Bool(true),
-            Value::Int(7),
-            Value::Int(1 << 40),
-            Value::Float(2.5),
-            Value::Text("a b".to_owned()),
+            Datum::Null,
+            Datum::Bool(true),
+            Datum::Int(7),
+            Datum::Int(1 << 40),
+            Datum::Float(2.5),
+            Datum::Text("a b".to_owned()),
         ] {
             let back = from_variant(&to_variant(&value).unwrap()).unwrap();
             assert_eq!(format!("{value:?}"), format!("{back:?}"));
         }
-        let date = from_variant(&to_variant(&Value::Date(46365.5)).unwrap()).unwrap();
-        assert!(matches!(date, Value::Date(d) if (d - 46365.5).abs() < 1e-9));
+        let date = from_variant(&to_variant(&Datum::Date(46365.5)).unwrap()).unwrap();
+        assert!(matches!(date, Datum::Date(d) if (d - 46365.5).abs() < 1e-9));
     }
 
     #[test]
     fn rows_make_the_trip_as_an_array_and_a_ragged_one_is_refused() {
-        let rows = Value::Rows(vec![
-            vec![Value::Int(1), Value::Text("x".to_owned()), Value::Null],
+        let rows = Datum::Rows(vec![
+            vec![Datum::Int(1), Datum::Text("x".to_owned()), Datum::Null],
             vec![
-                Value::Float(2.5),
-                Value::Bool(false),
-                Value::Text(String::new()),
+                Datum::Float(2.5),
+                Datum::Bool(false),
+                Datum::Text(String::new()),
             ],
         ]);
         let back = from_variant(&to_variant(&rows).unwrap()).unwrap();
         assert_eq!(format!("{rows:?}"), format!("{back:?}"));
-        let ragged = Value::Rows(vec![vec![Value::Null], vec![Value::Null, Value::Null]]);
+        let ragged = Datum::Rows(vec![vec![Datum::Null], vec![Datum::Null, Datum::Null]]);
         assert!(to_variant(&ragged).is_err());
-        assert!(to_variant(&Value::Rows(Vec::new())).is_err());
+        assert!(to_variant(&Datum::Rows(Vec::new())).is_err());
     }
 
     #[test]
