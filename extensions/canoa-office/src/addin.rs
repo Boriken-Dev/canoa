@@ -73,6 +73,8 @@ pub struct AddIn {
     factory: RefCell<Option<ICTPFactory>>,
     /// The object Office gave `OnConnection`, which the open item is read from.
     application: RefCell<Option<IDispatch>>,
+    /// The offer of the application's tools to the host, for as long as the application runs.
+    offering: RefCell<Option<crate::offer::Offering>>,
     /// One pane per Office window (a Word window, an Outlook Explorer or message window), made on that window's first click.
     panes: RefCell<Vec<WindowPane>>,
     next_pane: Cell<u64>,
@@ -85,6 +87,7 @@ impl AddIn {
         Self {
             factory: RefCell::new(None),
             application: RefCell::new(None),
+            offering: RefCell::new(None),
             panes: RefCell::new(Vec::new()),
             next_pane: Cell::new(1),
             _live: Live::new(),
@@ -292,11 +295,18 @@ impl IDTExtensibility2_Impl for AddIn_Impl {
         // SAFETY: Office passes its Application object, borrowed for the call; the clone takes its own reference.
         *self.application.borrow_mut() =
             unsafe { IDispatch::from_raw_borrowed(&application) }.cloned();
+        // The tools are offered from a thread of their own: this call marshals the object and starts it, nothing more.
+        *self.offering.borrow_mut() = self
+            .application
+            .borrow()
+            .as_ref()
+            .and_then(crate::offer::start);
         S_OK
     }
 
     unsafe fn OnDisconnection(&self, remove_mode: i32, _custom: *mut *mut SAFEARRAY) -> HRESULT {
         log(&format!("OnDisconnection mode={remove_mode}"));
+        self.offering.borrow_mut().take();
         self.panes.borrow_mut().clear();
         self.factory.borrow_mut().take();
         self.application.borrow_mut().take();
@@ -314,6 +324,7 @@ impl IDTExtensibility2_Impl for AddIn_Impl {
 
     unsafe fn OnBeginShutdown(&self, _custom: *mut *mut SAFEARRAY) -> HRESULT {
         log("OnBeginShutdown");
+        self.offering.borrow_mut().take();
         self.panes.borrow_mut().clear();
         self.factory.borrow_mut().take();
         self.application.borrow_mut().take();

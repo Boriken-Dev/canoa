@@ -5,7 +5,7 @@
 //! `canoa` itself uses (`AGENTIC_PEER_HOME`, else the brand's home folder in the user's folder). With no host running, the program the
 //! config file recorded for starting one (`[host.native]` `program` and `args`) is started detached, so that sessions outlive Office.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,6 +24,9 @@ const MAX_HELLO: usize = 64 * 1024;
 
 /// `ERROR_PIPE_BUSY`: every instance of the pipe is serving someone; it is free again in a moment.
 const PIPE_BUSY: i32 = 231;
+
+/// The door entry the add-in offers its tools through.
+pub const TOOLS_ENTRY: &str = "@office-tools";
 
 /// How long the add-in waits for a host it started to open its door.
 pub const START_WAIT: Duration = Duration::from_secs(25);
@@ -149,18 +152,18 @@ pub fn pipe_path(name: &str) -> String {
     format!(r"\\.\pipe\{name}")
 }
 
-fn write_frame(pipe: &mut impl Write, body: &[u8]) -> io::Result<()> {
+pub(crate) fn write_frame(pipe: &mut impl Write, body: &[u8]) -> io::Result<()> {
     let length = u32::try_from(body.len()).map_err(io::Error::other)?;
     let mut frame = length.to_le_bytes().to_vec();
     frame.extend_from_slice(body);
     pipe.write_all(&frame)
 }
 
-fn read_frame(pipe: &mut impl Read) -> io::Result<Vec<u8>> {
+pub(crate) fn read_frame(pipe: &mut impl Read, most: usize) -> io::Result<Vec<u8>> {
     let mut length = [0_u8; 4];
     pipe.read_exact(&mut length)?;
     let length = usize::try_from(u32::from_le_bytes(length)).unwrap_or(usize::MAX);
-    if length == 0 || length > MAX_HELLO {
+    if length == 0 || length > most {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "a door answers with a message of a size no door sends",
@@ -171,12 +174,13 @@ fn read_frame(pipe: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(body)
 }
 
-/// The door's `@hello` answer, or the error that says no door answers: `NotFound` for no pipe of that name.
+/// Opens the door `pipe` (a path from [`pipe_path`]) and says in its first message which entry is wanted. The door's own answer is
+/// still to be read. A door whose server runs as another user is refused.
 ///
 /// # Errors
 ///
-/// When the pipe cannot be opened or does not speak the door's framing.
-pub fn hello(pipe: &str) -> io::Result<Value> {
+/// `NotFound` for no pipe of that name; any other error says why the door cannot be spoken to.
+pub(crate) fn knock(pipe: &str, open: &str) -> io::Result<File> {
     let mut attempts = 0;
     let mut stream = loop {
         match OpenOptions::new().read(true).write(true).open(pipe) {
@@ -188,7 +192,7 @@ pub fn hello(pipe: &str) -> io::Result<Value> {
             Err(error) => return Err(error),
         }
     };
-    // The door's answer names the address the pane opens: it is believed only from this user's own program.
+    // The door is spoken to only by this user's own program, and it is believed only if it is.
     match crate::owner::server_is_this_user(&stream) {
         Ok(true) => {}
         Ok(false) => {
@@ -204,9 +208,20 @@ pub fn hello(pipe: &str) -> io::Result<Value> {
             ));
         }
     }
-    let ask = json!({ "canoa_native": 1, "open": "@hello", "origin": "" });
+    let ask = json!({ "canoa_native": 1, "open": open, "origin": "" });
     write_frame(&mut stream, ask.to_string().as_bytes())?;
-    let body = read_frame(&mut stream)?;
+    Ok(stream)
+}
+
+/// The door's `@hello` answer, or the error that says no door answers: `NotFound` for no pipe of that name.
+///
+/// # Errors
+///
+/// When the pipe cannot be opened or does not speak the door's framing.
+pub fn hello(pipe: &str) -> io::Result<Value> {
+    // The door's answer names the address the pane opens: it is believed only from this user's own program.
+    let mut stream = knock(pipe, "@hello")?;
+    let body = read_frame(&mut stream, MAX_HELLO)?;
     serde_json::from_slice(&body).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 

@@ -39,3 +39,13 @@ computer. The add-in finds the host through its door in Canoa's home, starting `
 anywhere. The host must serve its web app for the add-in: `[host.web]` with `office = true` and `office_local = true` in
 canoa.cfg. Each Office window gets its own pane on its first click, and the chat lists the sessions that belong to the open
 document or mail conversation first.
+
+## The application's tools
+
+While Word, Excel, PowerPoint or Outlook runs with the add-in loaded, the add-in offers that application to Canoa as a set of
+tools, `canoa-word`, `canoa-excel`, `canoa-powerpoint` or `canoa-outlook`, which any session of Canoa can use (a session started
+by the Canoa app or by a program paired with it), not only the chat in the pane. Reading the open message, document, workbook or
+slides needs only what Canoa's permissions grant. Changing something (typing into a document, writing cells, saving a draft,
+opening a reply form) and sending (`outlook_send_draft`, the only tool that sends) put a question to the person in a message box
+in Office each time, and a No, or no answer in two minutes, changes nothing. Nothing is offered unless `[host.web]` in canoa.cfg has
+`office = true` and `office_local = true`, and when the application closes its tools go with it.

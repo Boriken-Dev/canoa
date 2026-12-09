@@ -43,7 +43,38 @@ const ALLOWED: &[(&str, &str)] = &[
         "pane.rs",
         "window creation and painting, and the OLE container calls",
     ),
+    (
+        "dispatch.rs",
+        "the object model's calls through IDispatch: variants and arrays in and out, and marshalling the Application to the tools' thread",
+    ),
+    (
+        "link.rs",
+        "PeekNamedPipe on the door's pipe, to look for a message before reading it",
+    ),
+    (
+        "ask.rs",
+        "the message box that asks the person, and closing it when nobody answers",
+    ),
 ];
+
+/// Every `.rs` file under `dir`, by its path from `src`, with `/` between folders.
+fn sources(dir: &Path, base: &Path) -> Vec<(String, std::path::PathBuf)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(sources(&path, base));
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let name = path
+                .strip_prefix(base)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            found.push((name, path));
+        }
+    }
+    found
+}
 
 fn code_without_comments(text: &str) -> String {
     text.lines()
@@ -56,9 +87,7 @@ fn code_without_comments(text: &str) -> String {
 fn only_the_listed_files_hold_unsafe() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut holding = Vec::new();
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    for (name, path) in sources(&src, &src) {
         let text = std::fs::read_to_string(&path).unwrap();
         let has_unsafe = code_without_comments(&text).contains("unsafe");
         if has_unsafe {
@@ -88,8 +117,7 @@ fn only_the_listed_files_hold_unsafe() {
 #[test]
 fn every_unsafe_block_says_why() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
+    for (_, path) in sources(&src, &src) {
         let text = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         for (index, line) in lines.iter().enumerate() {

@@ -2,20 +2,25 @@
 #![cfg(windows)]
 
 mod addin;
+pub mod ask;
 pub mod automation;
 pub mod brand;
 pub mod context;
+pub mod dispatch;
 mod exports;
 pub mod host;
 mod icon;
 mod ids;
 pub mod interfaces;
+pub mod link;
 mod log;
+mod offer;
 mod owner;
 mod pane;
 pub mod relation;
 mod ribbon;
 pub mod surface;
+pub mod tools;
 pub mod webview;
 
 pub use addin::{AddIn, pane_width};

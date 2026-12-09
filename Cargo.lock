@@ -1622,7 +1622,11 @@ dependencies = [
 name = "canoa-office"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "data-encoding",
+ "guatiao",
+ "guatiao-serde",
  "percent-encoding",
+ "serde",
  "serde_json",
  "sha2 0.11.1",
  "toml",
