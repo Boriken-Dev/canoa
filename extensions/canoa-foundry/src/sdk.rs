@@ -392,6 +392,32 @@ impl SdkEngine {
     }
 }
 
+/// Whether the request turns the model's thinking off (`chat_template_kwargs.enable_thinking` false), as the gateway's
+/// translations write it for the service.
+fn thinking_off(request: &Value) -> bool {
+    request.pointer("/chat_template_kwargs/enable_thinking") == Some(&Value::Bool(false))
+}
+
+/// The SDK takes no template arguments, so thinking is turned off in the model's own words where it has some: Qwen3's soft
+/// switch, `/no_think`, in the last user message. Left alone, a Qwen3 model thinks inside the allowance of an answer and a small
+/// one runs out of it before it says anything. A model of any other family is left as it is.
+fn soft_no_think(model: &str, messages: &mut Value) {
+    if !model.starts_with("qwen3-") {
+        return;
+    }
+    let Some(last) = messages
+        .as_array_mut()
+        .and_then(|all| all.iter_mut().rev().find(|m| m["role"] == "user"))
+    else {
+        return;
+    };
+    match &mut last["content"] {
+        Value::String(text) => text.push_str(" /no_think"),
+        Value::Array(parts) => parts.push(serde_json::json!({"type": "text", "text": "/no_think"})),
+        _ => {}
+    }
+}
+
 impl Engine for SdkEngine {
     fn model(&self) -> Result<ModelInfo, EngineError> {
         let loaded = self
@@ -410,11 +436,14 @@ impl Engine for SdkEngine {
     }
 
     fn chat(&self, request: &Value, cancel: &Cancel) -> Result<Value, EngineError> {
-        let messages: Vec<ChatCompletionRequestMessage> =
-            serde_json::from_value(request.get("messages").cloned().unwrap_or(Value::Null))
-                .map_err(|error| {
-                    EngineError::Refused(format!("a message the SDK cannot take: {error}"))
-                })?;
+        let mut messages = request.get("messages").cloned().unwrap_or(Value::Null);
+        if thinking_off(request) {
+            soft_no_think(self.model.id(), &mut messages);
+        }
+        let messages: Vec<ChatCompletionRequestMessage> = serde_json::from_value(messages)
+            .map_err(|error| {
+                EngineError::Refused(format!("a message the SDK cannot take: {error}"))
+            })?;
         let tools: Option<Vec<ChatCompletionTools>> = match request.get("tools") {
             Some(tools) => Some(serde_json::from_value(tools.clone()).map_err(|error| {
                 EngineError::Refused(format!("a tool the SDK cannot take: {error}"))
@@ -469,6 +498,53 @@ impl Engine for SdkEngine {
             }
         })?;
         serde_json::to_value(answer).map_err(failed)
+    }
+}
+
+#[cfg(test)]
+mod thinking_switch_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn asked(text: &str) -> Value {
+        json!([{"role": "system", "content": "Be brief."}, {"role": "user", "content": text},
+            {"role": "assistant", "content": "ok"}, {"role": "tool", "tool_call_id": "c", "content": "42"}])
+    }
+
+    #[test]
+    fn a_request_that_turns_thinking_off_is_known_by_the_key_the_translations_write() {
+        assert!(thinking_off(
+            &json!({"chat_template_kwargs": {"enable_thinking": false}})
+        ));
+        assert!(!thinking_off(
+            &json!({"chat_template_kwargs": {"enable_thinking": true}})
+        ));
+        assert!(!thinking_off(&json!({"messages": []})));
+    }
+
+    #[test]
+    fn qwen3_is_told_not_to_think_in_its_last_user_message_and_other_models_are_left_alone() {
+        let mut messages = asked("What is 17 times 23?");
+        soft_no_think("qwen3-1.7b-generic-gpu:2", &mut messages);
+        assert_eq!(messages[1]["content"], "What is 17 times 23? /no_think");
+        assert_eq!(messages[0]["content"], "Be brief.");
+        assert_eq!(messages[3]["content"], "42");
+
+        let mut parts = json!([{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]);
+        soft_no_think("qwen3-8b-generic-gpu:2", &mut parts);
+        assert_eq!(
+            parts[0]["content"][1],
+            json!({"type": "text", "text": "/no_think"})
+        );
+
+        for other in [
+            "qwen3.5-9b-generic-gpu:4",
+            "phi-4-mini-instruct-generic-gpu:5",
+        ] {
+            let mut same = asked("What is 17 times 23?");
+            soft_no_think(other, &mut same);
+            assert_eq!(same, asked("What is 17 times 23?"), "{other}");
+        }
     }
 }
 
