@@ -60,6 +60,9 @@ class Sdk(kinds.Sdk):
     def speak(self, request: Ref) -> ValueAnswer:
         raise Unsupported("this client does not speak")
 
+    def speak_stream(self, request: Ref) -> kinds.AudioStream:
+        raise Unsupported("this client does not speak as it goes")
+
 
 class Multipart:
     """A `multipart/form-data` body: `text(name, value)` and `file(name, file_name, content_type, data)` add parts, `content_type` is the

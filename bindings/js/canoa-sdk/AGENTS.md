@@ -99,7 +99,7 @@ ServiceDecl.of(name, kind, provider, title?); DaemonDecl.of(name, provider, { ti
 Ready.immediately() | tcp(port) | line('listening on 127.0.0.1:{port}') | http(port, path)   // each takes timeout_seconds = 0 (10); Restart.standard() | never() | by([ms], max?); the plan's members keep the host's names (`working_dir`, `stop_seconds`, `on_failure`, `backoff_ms`)
 class ConfigStore extends Provider {           // config.js: where the host's configuration lives; describe, read, get, change, revision throw Unsupported until implemented
 class SdkProvider extends Provider {          // sdk.js: a vendor's client for an account type; describe, open(request, http) -> Sdk
-class Sdk                                     // sdk.js: the opened client; models, chat, embed, rerank throw Unsupported until overridden
+class Sdk                                     // sdk.js: the opened client; models, chat, embed, rerank, transcribe, speak, speakStream throw Unsupported until overridden
 class ModelGateway extends Provider {         // gateway.js: static kind, vendor, table?; open(request, spawner) -> GatewayLease
 }
 class GatewayLease   // gateway.js: address(), bearer(), models() (defaults to modelsUnknown)

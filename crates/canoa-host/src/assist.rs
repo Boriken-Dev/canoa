@@ -19,6 +19,7 @@
 mod harness;
 mod http;
 mod sdk_backend;
+mod stream;
 mod voice;
 mod voice_tables;
 #[cfg(test)]
@@ -38,6 +39,7 @@ use coqui_acp_api::ModelListing;
 
 pub(crate) use self::harness::{DEFAULT_IDLE, DEFAULT_SESSIONS, HarnessBackend, Opener, Pool};
 pub(crate) use self::sdk_backend::backends_of;
+pub(crate) use self::stream::AudioFlow;
 use crate::config::{AssistChoice, DEFAULT_CHOICE};
 
 /// What an operation is.
@@ -163,6 +165,22 @@ pub(crate) trait Backend: Send + Sync {
 
     /// Whether it can serve `operation` at all.
     fn serves(&self, operation: Operation) -> bool;
+
+    /// Whether it makes the sound of `speak` a chunk at a time, so [`speak_stream`](Self::speak_stream) hands it on as it is made.
+    fn streams(&self, _operation: Operation) -> bool {
+        false
+    }
+
+    /// Starts the sound of `request`, taking no longer than `timeout` to start it. Called only when [`streams`](Self::streams) says
+    /// so for `speak`.
+    fn speak_stream(
+        &self,
+        _network: &Arc<Network>,
+        _request: SpeakRequest,
+        _timeout: Duration,
+    ) -> Result<Box<dyn AudioFlow>, Failure> {
+        Err(Failure::new("it does not make sound as it goes"))
+    }
 
     /// Serves `call`, taking no longer than `timeout`, through `network`.
     fn serve(
@@ -424,7 +442,19 @@ impl Assist {
         call: &Call,
         timeout: Duration,
     ) -> Result<Done<Answer>, String> {
-        let operation = call.operation();
+        self.first_to_answer(call.operation(), choice, |backend| {
+            backend.serve(network, call.clone(), timeout)
+        })
+    }
+
+    /// What the first backend `choice` names for `operation` that `ask` gets an answer from gives, with its id; a backend that
+    /// fails is left alone for a while and the next is asked, and the reasons of all are the error when none answers.
+    fn first_to_answer<T>(
+        &self,
+        operation: Operation,
+        choice: &str,
+        ask: impl Fn(&Arc<dyn Backend>) -> Result<T, Failure>,
+    ) -> Result<Done<T>, String> {
         let chain = self.chain(operation, choice)?;
         let mut why = Vec::new();
         let mut waiting = Vec::new();
@@ -442,7 +472,7 @@ impl Assist {
                 ));
                 continue;
             }
-            match backend.serve(network, call.clone(), timeout) {
+            match ask(&backend) {
                 Ok(value) => {
                     self.down
                         .lock()

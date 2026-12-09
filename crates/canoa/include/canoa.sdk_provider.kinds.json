@@ -49,7 +49,7 @@
     },
     {
       "name": "sdk",
-      "floor_hash": 711668886,
+      "floor_hash": 2985937961,
       "object": true,
       "doc": "An opened provider: every operation is called only if its capability was described.",
       "slots": [
@@ -142,6 +142,48 @@
             "type": "value"
           },
           "doc": "Text to audio (`text_to_speech`)."
+        },
+        {
+          "name": "speak_stream",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "audio_stream"
+          },
+          "doc": "Text to audio as it is made (`text_to_speech`, called only when the capability says `stream`): the sound comes out of the\nreturned stream a chunk at a time, so playback can start before the last is made."
+        }
+      ]
+    },
+    {
+      "name": "audio_stream",
+      "floor_hash": 501846917,
+      "object": true,
+      "doc": "Sound being made: audio comes out a chunk at a time, in order, while the provider is still making it. Every stream ends with\nthe sound read to its end, an error, or [`stop`](AudioStream::stop); dropping one is a stop.",
+      "slots": [
+        {
+          "name": "next",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The next chunk, waiting until there is one; a chunk with no audio is the end. An error says why the provider could not\nfinish; the chunks before it were answered first."
+        },
+        {
+          "name": "stop",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Ends the sound early: whatever the provider started is ended, and a later `next` answers the end."
         }
       ]
     },

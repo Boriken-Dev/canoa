@@ -71,6 +71,13 @@ impl Capability {
             max_batch_bytes: None,
         }
     }
+
+    /// The same operation answering as it goes: for `text_to_speech`, the sound comes through `Sdk::speak_stream`.
+    #[must_use]
+    pub fn streaming(mut self) -> Self {
+        self.stream = true;
+        self
+    }
 }
 
 /// How the host applies the credential to a request: the header, and the word before the key (`Bearer`), if any.
@@ -819,6 +826,29 @@ impl SpeakReply {
     }
 }
 
+/// One piece of the sound of a [`SpeakRequest`] answered through [`AudioStream`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct SpeakChunk {
+    /// The next audio, in the encoding the provider chose, which stays the same for the whole sound; none once the sound is over.
+    pub audio: Option<Audio>,
+}
+
+impl SpeakChunk {
+    /// A chunk of `audio`.
+    #[must_use]
+    pub fn of(audio: Audio) -> Self {
+        Self { audio: Some(audio) }
+    }
+
+    /// The end of the sound.
+    #[must_use]
+    pub fn end() -> Self {
+        Self { audio: None }
+    }
+}
+
 /// `UNSUPPORTED`, naming the operation a provider did not describe. The host never calls one; this answers a caller that does.
 #[must_use]
 pub fn undeclared(operation: &str) -> ProviderError {
@@ -847,6 +877,23 @@ pub trait Sdk: Send + Sync {
 
     /// Text to audio (`text_to_speech`).
     fn speak(&self, request: SpeakRequest) -> Result<SpeakReply, ProviderError>;
+
+    /// Text to audio as it is made (`text_to_speech`, called only when the capability says `stream`): the sound comes out of the
+    /// returned stream a chunk at a time, so playback can start before the last is made.
+    fn speak_stream(&self, request: SpeakRequest)
+    -> Result<Object<dyn AudioStream>, ProviderError>;
+}
+
+/// Sound being made: audio comes out a chunk at a time, in order, while the provider is still making it. Every stream ends with
+/// the sound read to its end, an error, or [`stop`](AudioStream::stop); dropping one is a stop.
+#[coqui_acp_api::guatiao::kind(object, name = "audio_stream", crate = ::coqui_acp_api::guatiao)]
+pub trait AudioStream: Send + Sync {
+    /// The next chunk, waiting until there is one; a chunk with no audio is the end. An error says why the provider could not
+    /// finish; the chunks before it were answered first.
+    fn next(&self) -> Result<SpeakChunk, ProviderError>;
+
+    /// Ends the sound early: whatever the provider started is ended, and a later `next` answers the end.
+    fn stop(&self) -> Result<(), ProviderError>;
 }
 
 /// A vendor's client for an account type.

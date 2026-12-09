@@ -959,6 +959,7 @@ impl Control {
             self.accounts.as_ref(),
             self.assist.as_ref(),
             self.stores().ok(),
+            &self.assist_streams,
             caller,
             method,
             params,

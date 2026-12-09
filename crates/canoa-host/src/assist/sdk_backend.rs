@@ -17,7 +17,7 @@ use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::{AccountKindInfo, EndpointSlot, MODEL_API, ModelListing};
 
 use super::http::HostHttp;
-use super::{Answer, Backend, Call, Failure, Operation};
+use super::{Answer, AudioFlow, Backend, Call, Failure, Operation};
 use crate::accounts::matching::Catalogs;
 use crate::config::{AccountConfig, Config, Layers, SdkTable};
 
@@ -138,6 +138,25 @@ impl SdkBackend {
     }
 }
 
+/// The sound an `sdk_provider` makes as it goes, with the client it came from kept open until the sound ends.
+struct SdkFlow {
+    stream: coqui_acp_api::guatiao::library::Object<dyn canoa::sdk::AudioStream>,
+    _sdk: coqui_acp_api::guatiao::library::Object<dyn canoa::sdk::Sdk>,
+}
+
+impl AudioFlow for SdkFlow {
+    fn next(&mut self) -> Result<Option<canoa::sdk::Audio>, String> {
+        self.stream
+            .next()
+            .map(|chunk| chunk.audio)
+            .map_err(|error| error.to_string())
+    }
+
+    fn stop(&mut self) {
+        let _ = self.stream.stop();
+    }
+}
+
 fn failure(error: coqui_acp_api::guatiao::library::ProviderError) -> Failure {
     let why = error.to_string();
     Failure {
@@ -172,6 +191,27 @@ impl Backend for SdkBackend {
 
     fn serves(&self, operation: Operation) -> bool {
         self.can.contains(operation.capability())
+    }
+
+    fn streams(&self, operation: Operation) -> bool {
+        operation == Operation::Speak
+            && self.can.contains(canoa::sdk::capability::TEXT_TO_SPEECH)
+            && self
+                .info
+                .capabilities
+                .iter()
+                .any(|each| each.id == canoa::sdk::capability::TEXT_TO_SPEECH && each.stream)
+    }
+
+    fn speak_stream(
+        &self,
+        network: &Arc<Network>,
+        request: canoa::sdk::SpeakRequest,
+        timeout: Duration,
+    ) -> Result<Box<dyn AudioFlow>, Failure> {
+        let sdk = self.open(network, timeout)?;
+        let stream = sdk.speak_stream(request).map_err(failure)?;
+        Ok(Box::new(SdkFlow { stream, _sdk: sdk }))
     }
 
     fn serve(

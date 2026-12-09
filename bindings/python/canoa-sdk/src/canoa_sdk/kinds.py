@@ -1628,7 +1628,27 @@ class LentHttp(KindProtocol, Protocol, kind="lent_http", floor_hash=525845123, i
         ...
 
 
-class Sdk(KindProtocol, Protocol, kind="sdk", floor_hash=711668886, is_object=True):
+class AudioStream(KindProtocol, Protocol, kind="audio_stream", floor_hash=501846917, is_object=True):
+    """Sound being made: audio comes out a chunk at a time, in order, while the provider is still making it. Every stream ends with
+    the sound read to its end, an error, or [`stop`](AudioStream::stop); dropping one is a stop.
+    """
+
+    @required
+    @fallible
+    def next(self) -> ValueAnswer:
+        """The next chunk, waiting until there is one; a chunk with no audio is the end. An error says why the provider could not
+        finish; the chunks before it were answered first.
+        """
+        ...
+
+    @required
+    @fallible
+    def stop(self) -> None:
+        """Ends the sound early: whatever the provider started is ended, and a later `next` answers the end."""
+        ...
+
+
+class Sdk(KindProtocol, Protocol, kind="sdk", floor_hash=2985937961, is_object=True):
     """An opened provider: every operation is called only if its capability was described."""
 
     @required
@@ -1665,6 +1685,14 @@ class Sdk(KindProtocol, Protocol, kind="sdk", floor_hash=711668886, is_object=Tr
     @fallible
     def speak(self, request: Ref) -> ValueAnswer:
         """Text to audio (`text_to_speech`)."""
+        ...
+
+    @required
+    @fallible
+    def speak_stream(self, request: Ref) -> AudioStream:
+        """Text to audio as it is made (`text_to_speech`, called only when the capability says `stream`): the sound comes out of the
+        returned stream a chunk at a time, so playback can start before the last is made.
+        """
         ...
 
 
@@ -2238,4 +2266,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "ContentHost", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "AccountSpeech", "AccountSpeechOutput", "CanoaAccountProvider", "Approver", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "KbProvider", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "ContentHost", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "AccountSpeech", "AccountSpeechOutput", "CanoaAccountProvider", "Approver", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "KbProvider", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "AudioStream", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

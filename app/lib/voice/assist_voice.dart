@@ -45,6 +45,7 @@ class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
   late final _sayText = TextEditingController(text: '');
   bool _saying = false;
   bool _playing = false;
+  bool _stopped = false;
   String? _said;
   String? _sayError;
 
@@ -206,32 +207,52 @@ class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
       _said = null;
       _sayError = null;
     });
+    String? stream;
+    _stopped = false;
     try {
-      final answer = await widget.host.call('assist/speak', {'text': text}, within: const Duration(minutes: 3));
+      // The host answers a stream: playback starts at its first chunk, not when the whole sound is made.
+      final started = await widget.host.call('assist/speak', {'text': text, 'stream': true}, within: const Duration(minutes: 3));
       if (!mounted) return;
-      final encoding = answer['encoding'];
-      if (encoding != 'pcm_s16le') {
-        throw SpeechFailure(context.t('voice.assist.cannot_play', {'encoding': '$encoding'}));
-      }
-      final audio = answer['audio'];
-      if (audio is! String || audio.isEmpty) throw SpeechFailure(context.t('voice.assist.no_sound'));
-      final rate = answer['rate'] is int ? answer['rate'] as int : 24000;
-      final channels = answer['channels'] is int ? answer['channels'] as int : 1;
-      final backend = '${answer['backend'] ?? ''}';
-      if (!mounted) return;
+      stream = started['stream'] is String ? started['stream'] as String : null;
+      if (stream == null) throw SpeechFailure(context.t('voice.assist.no_sound'));
+      final backend = '${started['backend'] ?? ''}';
       setState(() {
         _saying = false;
         _playing = true;
         _said = context.t('voice.assist.played', {'backend': backend});
       });
-      await player.open(PcmFormat(rate: rate, channels: channels));
-      await player.write(base64Decode(audio));
-      await player.drain();
+      var opened = false;
+      while (!_stopped) {
+        final chunk = await widget.host.call('assist/audio', {'stream': stream}, within: const Duration(minutes: 3));
+        if (!mounted || _stopped) break;
+        final audio = chunk['audio'];
+        if (audio is String && audio.isNotEmpty) {
+          final encoding = chunk['encoding'];
+          if (encoding != 'pcm_s16le') {
+            throw SpeechFailure(context.t('voice.assist.cannot_play', {'encoding': '$encoding'}));
+          }
+          if (!opened) {
+            await player.open(PcmFormat(rate: chunk['rate'] is int ? chunk['rate'] as int : 24000, channels: chunk['channels'] is int ? chunk['channels'] as int : 1));
+            opened = true;
+          }
+          await player.write(base64Decode(audio));
+        }
+        if (chunk['error'] is String) throw SpeechFailure(chunk['error'] as String);
+        if (chunk['done'] == true) {
+          stream = null;
+          if (!mounted) return;
+          if (!opened) throw SpeechFailure(context.t('voice.assist.no_sound'));
+          await player.drain();
+          break;
+        }
+      }
     } on SpeechFailure catch (failure) {
       if (mounted) setState(() => _sayError = failure.message);
     } on Object catch (error) {
       if (mounted) setState(() => _sayError = '$error');
     } finally {
+      final open = stream;
+      if (open != null) unawaited(widget.host.call('assist/stop', {'stream': open}).then<void>((_) {}, onError: (Object _) {}));
       if (mounted) {
         setState(() {
           _saying = false;
@@ -241,6 +262,12 @@ class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
     }
   }
 
+  /// Ends the sound being played: what was not played is dropped and the host is told to stop making it.
+  void _stopSpeaking() {
+    _stopped = true;
+    unawaited(widget.player?.stop());
+  }
+
   Widget _trySpeak(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return SettingsRow(
@@ -248,7 +275,7 @@ class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
       title: context.t('voice.assist.try_speak'),
       description: context.t('voice.assist.try_speak_help'),
       control: _playing
-          ? FilledButton.tonal(key: const Key('voice-assist-speak-stop'), onPressed: () => unawaited(widget.player?.stop()), child: Text(context.t('voice.assist.stop')))
+          ? FilledButton.tonal(key: const Key('voice-assist-speak-stop'), onPressed: _stopSpeaking, child: Text(context.t('voice.assist.stop')))
           : OutlinedButton(
               key: const Key('voice-assist-speak-play'),
               onPressed: _saying ? null : () => unawaited(_speak()),

@@ -9,8 +9,8 @@ use std::sync::Mutex;
 use canoa::network::Network;
 use canoa::reach::HostReach;
 use canoa::sdk::{
-    Audio, Capability, LentHttp, OpenRequest, Sdk, SdkInfo, SdkProvider, SpeakReply, SpeakRequest,
-    TranscribeReply, TranscribeRequest, capability, undeclared,
+    Audio, AudioStream, Capability, LentHttp, OpenRequest, Sdk, SdkInfo, SdkProvider, SpeakChunk,
+    SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest, capability, undeclared,
 };
 use canoa::speech::output::{
     OutputInfo, SayRequest, SpeechOutput, SpeechUtterance, VoiceList, VoiceQuery,
@@ -87,6 +87,41 @@ impl Sdk for VoxelClient {
             request.text.bytes().flat_map(|byte| [byte, 0]).collect(),
         )))
     }
+
+    fn speak_stream(
+        &self,
+        request: SpeakRequest,
+    ) -> Result<Object<dyn AudioStream>, ProviderError> {
+        let mut rest: Vec<u8> = request.text.bytes().collect();
+        rest.reverse();
+        Ok(Letters {
+            rest: Mutex::new(rest),
+        }
+        .into_object())
+    }
+}
+
+/// A sound made one letter for each chunk, each made only when it is asked for.
+struct Letters {
+    rest: Mutex<Vec<u8>>,
+}
+
+impl AudioStream for Letters {
+    fn next(&self) -> Result<SpeakChunk, ProviderError> {
+        let Some(byte) = self.rest.lock().expect("lock").pop() else {
+            return Ok(SpeakChunk::end());
+        };
+        ASKED
+            .lock()
+            .expect("lock")
+            .push(format!("made {}", char::from(byte)));
+        Ok(SpeakChunk::of(Audio::pcm(24_000, vec![byte, 0])))
+    }
+
+    fn stop(&self) -> Result<(), ProviderError> {
+        self.rest.lock().expect("lock").clear();
+        Ok(())
+    }
 }
 
 impl SdkProvider for Voxel {
@@ -94,10 +129,10 @@ impl SdkProvider for Voxel {
         let mut info = SdkInfo::new("voxel", "Voxel");
         info.summary = "A stand-in that listens and speaks.".to_owned();
         info.location = "Nowhere: it answers in the test.".to_owned();
-        info.capabilities = [capability::SPEECH_TO_TEXT, capability::TEXT_TO_SPEECH]
-            .into_iter()
-            .map(Capability::new)
-            .collect();
+        info.capabilities = vec![
+            Capability::new(capability::SPEECH_TO_TEXT),
+            Capability::new(capability::TEXT_TO_SPEECH).streaming(),
+        ];
         Ok(info)
     }
 
@@ -439,4 +474,73 @@ fn a_voice_the_host_has_is_a_speaker_whose_audio_is_read_to_the_end() {
         .speak(&SpeakRequest::new(""))
         .expect_err("no sound at all is not an answer");
     assert!(why.contains("no sound"), "{why}");
+}
+
+#[test]
+fn a_voice_the_host_has_streams_its_audio_a_chunk_at_a_time() {
+    let speaker = ProviderSpeaker::new(Arc::new(Echo), None);
+    let mut flow = speaker.stream(&SpeakRequest::new("hey")).expect("started");
+    // The utterance gives three bytes a read: the first chunk is there while the rest is still to be read.
+    let first = flow.next().expect("a chunk").expect("not the end");
+    assert_eq!((first.rate, first.data.0.as_slice()), (8_000, &b"hhe"[..]));
+    let second = flow.next().expect("a chunk").expect("not the end");
+    assert_eq!(second.data.0, b"eyy".to_vec());
+    assert!(flow.next().expect("the end").is_none());
+
+    let assist = Assist::new(
+        vec![Arc::new(
+            VoiceBackend::new("echo", "Echo", "on this computer").speaking(Arc::new(speaker)),
+        )],
+        IndexMap::new(),
+        Duration::from_secs(60),
+    );
+    let mut done = assist
+        .speak_stream(&network(), "default", &SpeakRequest::new("hey"), LONG)
+        .expect("through the service");
+    assert_eq!(done.backend, "echo");
+    assert_eq!(
+        done.value.next().expect("a chunk").expect("audio").data.0,
+        b"hhe".to_vec()
+    );
+}
+
+#[test]
+fn a_provider_that_streams_hands_on_its_first_chunk_before_the_last_is_made() {
+    let assist = service(HEAR, Vec::new());
+    let mut done = assist
+        .speak_stream(&network(), "hear", &SpeakRequest::new("q9z"), LONG)
+        .expect("started");
+    assert_eq!(done.backend, "hear");
+    let first = done.value.next().expect("a chunk").expect("not the end");
+    assert_eq!(first.data.0, vec![b'q', 0]);
+    let made = ASKED.lock().expect("lock").clone();
+    assert!(made.contains(&"made q".to_owned()), "{made:?}");
+    assert!(
+        !made.contains(&"made z".to_owned()),
+        "the last letter is not made before the first chunk is read: {made:?}"
+    );
+    assert_eq!(
+        done.value.next().expect("a chunk").expect("audio").data.0,
+        vec![b'9', 0]
+    );
+    assert_eq!(
+        done.value.next().expect("a chunk").expect("audio").data.0,
+        vec![b'z', 0]
+    );
+    assert!(done.value.next().expect("the end").is_none());
+}
+
+#[test]
+fn a_backend_that_does_not_stream_gives_its_whole_sound_as_one_chunk() {
+    let mouth = super::testing::StandIn::new("mouth", &[Operation::Speak]);
+    let assist = Assist::new(vec![mouth], IndexMap::new(), Duration::from_secs(60));
+    let mut done = assist
+        .speak_stream(&network(), "default", &SpeakRequest::new("ab"), LONG)
+        .expect("started");
+    assert_eq!(done.backend, "mouth");
+    assert_eq!(
+        done.value.next().expect("a chunk").expect("audio").data.0,
+        b"ab".to_vec()
+    );
+    assert!(done.value.next().expect("the end").is_none());
 }

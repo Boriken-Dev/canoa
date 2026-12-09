@@ -15,9 +15,10 @@ use guatiao_intake::Form;
 use serde_json::{Value, json};
 
 use super::{
-    Audio, Capability, ChatReply, ChatRequest, EmbedReply, EmbedRequest, HttpReply, HttpRequest,
-    LentHttp, Multipart, OpenRequest, Ranked, RerankReply, RerankRequest, SIGNED_OUT_PREFIX, Sdk,
-    SdkInfo, SdkProvider, SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest, capability,
+    Audio, AudioStream, Capability, ChatReply, ChatRequest, EmbedReply, EmbedRequest, HttpReply,
+    HttpRequest, LentHttp, Multipart, OpenRequest, Ranked, RerankReply, RerankRequest,
+    SIGNED_OUT_PREFIX, Sdk, SdkInfo, SdkProvider, SpeakReply, SpeakRequest, TranscribeReply,
+    TranscribeRequest, capability,
 };
 
 /// The body of `POST /audio/speech`.
@@ -387,6 +388,14 @@ impl Sdk for OpenAiShaped {
             1,
             reply.body.0,
         )))
+    }
+
+    fn speak_stream(
+        &self,
+        _request: SpeakRequest,
+    ) -> Result<Object<dyn AudioStream>, ProviderError> {
+        // The lent HTTP answers a whole body, so there is no sound to hand on before it is complete.
+        Err(crate::sdk::undeclared("text_to_speech with stream"))
     }
 
     fn rerank(&self, request: RerankRequest) -> Result<RerankReply, ProviderError> {

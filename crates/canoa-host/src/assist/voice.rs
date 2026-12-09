@@ -11,12 +11,12 @@ use core::time::Duration;
 
 use canoa::network::Network;
 use canoa::sdk::{Audio, SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest};
-use canoa::speech::output::{READ_TIMED_OUT, SayRequest, SpeechOutput};
+use canoa::speech::output::{READ_TIMED_OUT, SayRequest, SpeechOutput, SpeechUtterance};
 use canoa::speech::{AudioFormat, OpenRequest, PCM_S16LE, SpeechProvider};
-use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::library::{Object, Registry};
 use coqui_acp_api::{ModelInfo, ModelListing, ProcessSpawner as _};
 
-use super::{Answer, Backend, Call, Failure, Operation};
+use super::{Answer, AudioFlow, Backend, Call, Failure, Operation};
 
 /// The most audio one chunk of a recording carries on its way to a provider.
 const CHUNK: usize = 32 * 1024;
@@ -39,6 +39,13 @@ pub(crate) trait Speaker: Send + Sync {
     ///
     /// Why it could not, in words for the person.
     fn speak(&self, request: &SpeakRequest) -> Result<SpeakReply, String>;
+
+    /// The sound of `request`'s text as it is made, a chunk at a time.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not start, in words for the person.
+    fn stream(&self, request: &SpeakRequest) -> Result<Box<dyn AudioFlow>, String>;
 }
 
 fn spawner() -> coqui_acp_api::guatiao::library::Object<dyn coqui_acp_api::ProcessSpawner> {
@@ -111,8 +118,48 @@ impl ProviderSpeaker {
 /// How long one read of an utterance waits for sound before it asks again.
 const READ_WAIT_MS: u64 = 500;
 
-impl Speaker for ProviderSpeaker {
-    fn speak(&self, request: &SpeakRequest) -> Result<SpeakReply, String> {
+/// An utterance read a chunk at a time.
+struct UtteranceFlow {
+    utterance: Object<dyn SpeechUtterance>,
+    format: AudioFormat,
+    _code: Option<Arc<Registry>>,
+}
+
+impl AudioFlow for UtteranceFlow {
+    fn next(&mut self) -> Result<Option<Audio>, String> {
+        let mut chunk = vec![0_u8; 16 * 1024];
+        loop {
+            match self.utterance.read(&mut chunk, READ_WAIT_MS) {
+                Ok(0) => return Ok(None),
+                Ok(READ_TIMED_OUT) => {}
+                Ok(count) => {
+                    let count = usize::try_from(count).unwrap_or(0).min(chunk.len());
+                    chunk.truncate(count);
+                    return Ok(Some(Audio::new(
+                        self.format.encoding.clone(),
+                        self.format.rate,
+                        self.format.channels,
+                        chunk,
+                    )));
+                }
+                Err(error) => {
+                    let _ = self.utterance.stop();
+                    return Err(error.to_string());
+                }
+            }
+        }
+    }
+
+    fn stop(&mut self) {
+        let _ = self.utterance.stop();
+    }
+}
+
+impl ProviderSpeaker {
+    fn utter(
+        &self,
+        request: &SpeakRequest,
+    ) -> Result<(Object<dyn SpeechUtterance>, AudioFormat), String> {
         let mut say = SayRequest::new(&request.text);
         say.voice.clone_from(&request.voice);
         say.model.clone_from(&request.model);
@@ -124,6 +171,22 @@ impl Speaker for ProviderSpeaker {
             .say(say, spawner(), &crate::reach::host())
             .map_err(|error| error.to_string())?;
         let format = utterance.format().map_err(|error| error.to_string())?;
+        Ok((utterance, format))
+    }
+}
+
+impl Speaker for ProviderSpeaker {
+    fn stream(&self, request: &SpeakRequest) -> Result<Box<dyn AudioFlow>, String> {
+        let (utterance, format) = self.utter(request)?;
+        Ok(Box::new(UtteranceFlow {
+            utterance,
+            format,
+            _code: self._code.clone(),
+        }))
+    }
+
+    fn speak(&self, request: &SpeakRequest) -> Result<SpeakReply, String> {
+        let (utterance, format) = self.utter(request)?;
         let mut sound = Vec::new();
         let mut chunk = vec![0_u8; 16 * 1024];
         loop {
@@ -215,6 +278,23 @@ impl Backend for VoiceBackend {
             Operation::Speak => self.say.is_some(),
             _ => false,
         }
+    }
+
+    fn streams(&self, operation: Operation) -> bool {
+        operation == Operation::Speak && self.say.is_some()
+    }
+
+    fn speak_stream(
+        &self,
+        _network: &Arc<Network>,
+        request: SpeakRequest,
+        _timeout: Duration,
+    ) -> Result<Box<dyn AudioFlow>, Failure> {
+        self.say
+            .as_ref()
+            .ok_or_else(|| Failure::new("it does not speak"))?
+            .stream(&request)
+            .map_err(Failure::new)
     }
 
     fn serve(

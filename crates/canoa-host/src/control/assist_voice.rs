@@ -19,6 +19,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::accounts::Accounts;
+use super::assist_stream::Streams;
 use super::params::{read, reply};
 use super::{Caller, Grant, REFUSED, Stores, allow, bad};
 use crate::assist::Assist;
@@ -77,6 +78,17 @@ struct SpeakParams {
     choice: Option<String>,
     /// How long the backend has.
     timeout_seconds: Option<u64>,
+    /// Answer with a stream to read the sound from as it is made (`assist/audio`), not the whole sound.
+    stream: Option<bool>,
+}
+
+/// `assist/speak` with `stream`.
+#[derive(Debug, Serialize)]
+struct Streaming {
+    /// What `assist/audio` and `assist/stop` name.
+    stream: String,
+    /// The id of the backend that makes the sound.
+    backend: String,
 }
 
 /// `assist/transcribe`.
@@ -109,11 +121,15 @@ pub(super) fn call(
     accounts: Option<&Accounts>,
     live: Option<&std::sync::Arc<Assist>>,
     stores: Option<&Stores>,
+    streams: &Streams,
     caller: &Caller,
     method: &str,
     params: &Value,
 ) -> Outcome {
     allow(caller, Grant::Voice)?;
+    if matches!(method, "assist/audio" | "assist/stop") {
+        return streams.call(caller, method, params);
+    }
     let accounts =
         accounts.ok_or_else(|| (REFUSED, "this host does not manage accounts".to_owned()))?;
     let config = accounts.config()?;
@@ -126,7 +142,7 @@ pub(super) fn call(
     let network = Network::current();
     let outcome = match method {
         "assist/transcribe" => transcribe(&assist, &network, params),
-        "assist/speak" => speak(&assist, &network, params),
+        "assist/speak" => speak(&assist, &network, streams, caller, params),
         _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
     };
     assist.close();
@@ -167,7 +183,13 @@ pub(super) fn transcribe(
 }
 
 // typed-boundary: free-form a control method's parameters and answer are the JSON-RPC envelope, read into a struct on the first line
-pub(super) fn speak(assist: &Assist, network: &std::sync::Arc<Network>, params: &Value) -> Outcome {
+pub(super) fn speak(
+    assist: &Assist,
+    network: &std::sync::Arc<Network>,
+    streams: &Streams,
+    caller: &Caller,
+    params: &Value,
+) -> Outcome {
     let asked: SpeakParams = read("assist/speak", params)?;
     let mut request = SpeakRequest::new(asked.text);
     request.voice = asked.voice;
@@ -177,6 +199,16 @@ pub(super) fn speak(assist: &Assist, network: &std::sync::Arc<Network>, params: 
     request.model = asked.model;
     let timeout = Duration::from_secs(asked.timeout_seconds.unwrap_or(SPEAK_SECONDS));
     let choice = asked.choice.as_deref().unwrap_or(DEFAULT_CHOICE);
+    if asked.stream == Some(true) {
+        let started = assist
+            .speak_stream(network, choice, &request, timeout)
+            .map_err(|why| (REFUSED, why))?;
+        let stream = streams.open(caller, started.value)?;
+        return Ok(reply(&Streaming {
+            stream,
+            backend: started.backend,
+        }));
+    }
     let done = assist
         .speak(network, choice, request, timeout)
         .map_err(|why| (REFUSED, why))?;

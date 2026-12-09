@@ -13,10 +13,10 @@ use std::path::PathBuf;
 use canoa::sdk::contract::{self, Fixtures};
 use canoa::sdk::testing::Route;
 use canoa::sdk::{
-    Audio, Auth, Capability, ChatMessage, ChatReply, ChatRequest, EmbedReply, EmbedRequest, Header,
-    HttpReply, HttpRequest, LentHttpVtable, Multipart, OpenRequest, Ranked, RerankReply,
-    RerankRequest, SdkInfo, SdkProviderVtable, SdkVtable, Server, SpeakReply, SpeakRequest,
-    TranscribeReply, TranscribeRequest,
+    Audio, AudioStreamVtable, Auth, Capability, ChatMessage, ChatReply, ChatRequest, EmbedReply,
+    EmbedRequest, Header, HttpReply, HttpRequest, LentHttpVtable, Multipart, OpenRequest, Ranked,
+    RerankReply, RerankRequest, SdkInfo, SdkProviderVtable, SdkVtable, Server, SpeakChunk,
+    SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest,
 };
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_serde::Serializable;
@@ -55,9 +55,10 @@ fn schema_of<T: Schema>() -> Json {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document = format!(
-        "{{\"kinds\":[{},{},{},{}]}}",
+        "{{\"kinds\":[{},{},{},{},{}]}}",
         SdkProviderVtable::description(),
         SdkVtable::description(),
+        AudioStreamVtable::description(),
         LentHttpVtable::description(),
         canoa::reach::descriptions()
     );
@@ -90,6 +91,7 @@ fn the_committed_schemas_are_what_this_build_describes() {
         ("TranscribeReply", schema_of::<TranscribeReply>()),
         ("SpeakRequest", schema_of::<SpeakRequest>()),
         ("SpeakReply", schema_of::<SpeakReply>()),
+        ("SpeakChunk", schema_of::<SpeakChunk>()),
     ]
     .into_iter()
     .map(|(name, schema)| (name.to_owned(), schema))

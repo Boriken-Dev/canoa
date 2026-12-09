@@ -1509,7 +1509,8 @@ SdkInfo::new(id, title);  .taking::<S>()  /* the settings S's schema and form */
 #[non_exhaustive] pub struct RerankRequest { pub model, query, passages: Vec<String>, top: Option<u32> }   // RerankReply { results: Vec<Ranked { index: u32, score: f64 }> }, best first
 
 #[kind(object)] pub trait LentHttp { fn request(&self, HttpRequest) -> Result<HttpReply, ProviderError>; }   // the host's: the credential applied, the person's network, redirects refused, nothing outside the address
-#[kind(object)] pub trait Sdk { fn models(&self) -> Result<ModelListing>; fn chat(&self, ChatRequest) -> Result<ChatReply>; fn embed(&self, EmbedRequest) -> Result<EmbedReply>; fn rerank(&self, RerankRequest) -> Result<RerankReply>; fn transcribe(&self, TranscribeRequest) -> Result<TranscribeReply>; fn speak(&self, SpeakRequest) -> Result<SpeakReply>; }   // the host calls only what `describe` declared
+#[kind(object)] pub trait Sdk { fn models(&self) -> Result<ModelListing>; fn chat(&self, ChatRequest) -> Result<ChatReply>; fn embed(&self, EmbedRequest) -> Result<EmbedReply>; fn rerank(&self, RerankRequest) -> Result<RerankReply>; fn transcribe(&self, TranscribeRequest) -> Result<TranscribeReply>; fn speak(&self, SpeakRequest) -> Result<SpeakReply>; fn speak_stream(&self, SpeakRequest) -> Result<Object<dyn AudioStream>>; }   // the host calls only what `describe` declared; `speak_stream` only when `text_to_speech` says `stream` (`Capability::new(..).streaming()`), and `OpenAiShaped` answers `undeclared` since the lent HTTP answers whole bodies
+#[kind(object)] pub trait AudioStream { fn next(&self) -> Result<SpeakChunk>; fn stop(&self) -> Result<()>; }   // sound as it is made: `next` waits for a chunk, a `SpeakChunk` with no `audio` is the end; `contract::run` reads one to its end
 #[kind] pub trait SdkProvider { fn describe(&self) -> Result<SdkInfo>; fn open(&self, OpenRequest, Object<dyn LentHttp>) -> Result<Object<dyn Sdk>>; }
 pub fn undeclared(operation) -> ProviderError          // UNSUPPORTED
 pub fn models_for(models: &[ModelInfo], capability: &str) -> Filtered { offered, unreported }   // a model that reports capabilities and lacks this one is left out; one that reports none is kept apart
@@ -1521,6 +1522,7 @@ pub fn models_for(models: &[ModelInfo], capability: &str) -> Filtered { offered,
 
 ```rust
 #[non_exhaustive] pub struct TranscribeRequest { pub model: Option<String>, pub audio: Audio, pub language: Option<String> /* BCP 47 */, pub vocabulary: Vec<String> }   // TranscribeRequest::new(audio)
+#[non_exhaustive] pub struct SpeakChunk { pub audio: Option<Audio> }   // SpeakChunk::of(audio), SpeakChunk::end()
 #[non_exhaustive] pub struct TranscribeReply { pub text: String, pub language: Option<String>, pub duration_ms: Option<u64> }   // TranscribeReply::new(text)
 #[non_exhaustive] pub struct SpeakRequest { pub model: Option<String>, pub text: String, pub voice: Option<String>, pub style: Option<String>, pub speed: Option<f64>, pub language: Option<String> }   // SpeakRequest::new(text)
 #[non_exhaustive] pub struct SpeakReply { pub audio: Audio }

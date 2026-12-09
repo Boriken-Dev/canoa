@@ -95,6 +95,28 @@ pub fn run(provider: &dyn SdkProvider, fixtures: &Fixtures) -> Result<(), String
         if reply.audio.data.0.is_empty() {
             return Err("speak answered no audio".to_owned());
         }
+        if info
+            .capabilities
+            .iter()
+            .any(|each| each.id == capability::TEXT_TO_SPEECH && each.stream)
+        {
+            let mut request = SpeakRequest::new("hello");
+            request.model = Some(model.to_owned());
+            let stream = sdk
+                .speak_stream(request)
+                .map_err(|error| format!("speak_stream: {error}"))?;
+            let mut chunks = 0_usize;
+            while let Some(_audio) = stream
+                .next()
+                .map_err(|error| format!("speak_stream: {error}"))?
+                .audio
+            {
+                chunks += 1;
+            }
+            if chunks == 0 {
+                return Err("speak_stream answered no audio".to_owned());
+            }
+        }
     }
     for request in asked.requests() {
         if !request.path.starts_with('/') || request.path.contains("://") {

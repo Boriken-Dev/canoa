@@ -2995,7 +2995,7 @@ const described = kindsOf({
     },
     {
       "name": "sdk",
-      "floor_hash": 711668886,
+      "floor_hash": 2985937961,
       "object": true,
       "slots": [
         {
@@ -3081,6 +3081,44 @@ const described = kindsOf({
           "answer": {
             "type": "value"
           }
+        },
+        {
+          "name": "speak_stream",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "audio_stream"
+          }
+        }
+      ]
+    },
+    {
+      "name": "audio_stream",
+      "floor_hash": 501846917,
+      "object": true,
+      "slots": [
+        {
+          "name": "next",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "stop",
+          "required": true,
+          "fallible": true,
+          "args": []
         }
       ]
     },
@@ -4452,6 +4490,12 @@ export const SdkProvider = described["sdk_provider"];
 
 /** An opened provider: every operation is called only if its capability was described. */
 export const Sdk = described["sdk"];
+
+/**
+ * Sound being made: audio comes out a chunk at a time, in order, while the provider is still making it. Every stream ends with
+ * the sound read to its end, an error, or [`stop`](AudioStream::stop); dropping one is a stop.
+ */
+export const AudioStream = described["audio_stream"];
 
 /**
  * HTTP to the address of one account or server, made by the host: the credential applied, the person's network used, the answer

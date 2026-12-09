@@ -2316,6 +2316,11 @@ export interface Sdk {
   transcribe(request: g.Ref): unknown;
   /** Text to audio (`text_to_speech`). */
   speak(request: g.Ref): unknown;
+  /**
+   * Text to audio as it is made (`text_to_speech`, called only when the capability says `stream`): the sound comes out of the
+   * returned stream a chunk at a time, so playback can start before the last is made.
+   */
+  speakStream(request: g.Ref): AudioStream | k.ObjectHandle<typeof AudioStream>;
 }
 
 /** A caller's handle on a `sdk` table or object: a method per slot. */
@@ -2332,10 +2337,48 @@ export interface SdkRemote extends k.RemoteBase<typeof Sdk> {
   transcribe(request: unknown): g.Value;
   /** Text to audio (`text_to_speech`). */
   speak(request: unknown): g.Value;
+  /**
+   * Text to audio as it is made (`text_to_speech`, called only when the capability says `stream`): the sound comes out of the
+   * returned stream a chunk at a time, so playback can start before the last is made.
+   */
+  speakStream(request: unknown): k.ObjectHandle<typeof AudioStream>;
 }
 
 /** An opened provider: every operation is called only if its capability was described. */
 export declare const Sdk: k.DescribedKind<Sdk, SdkRemote, true>;
+
+/**
+ * Sound being made: audio comes out a chunk at a time, in order, while the provider is still making it. Every stream ends with
+ * the sound read to its end, an error, or [`stop`](AudioStream::stop); dropping one is a stop.
+ *
+ * The `audio_stream` kind: what an object of it implements.
+ */
+export interface AudioStream {
+  /**
+   * The next chunk, waiting until there is one; a chunk with no audio is the end. An error says why the provider could not
+   * finish; the chunks before it were answered first.
+   */
+  next(): unknown;
+  /** Ends the sound early: whatever the provider started is ended, and a later `next` answers the end. */
+  stop(): void;
+}
+
+/** A caller's handle on a `audio_stream` table or object: a method per slot. */
+export interface AudioStreamRemote extends k.RemoteBase<typeof AudioStream> {
+  /**
+   * The next chunk, waiting until there is one; a chunk with no audio is the end. An error says why the provider could not
+   * finish; the chunks before it were answered first.
+   */
+  next(): g.Value;
+  /** Ends the sound early: whatever the provider started is ended, and a later `next` answers the end. */
+  stop(): void;
+}
+
+/**
+ * Sound being made: audio comes out a chunk at a time, in order, while the provider is still making it. Every stream ends with
+ * the sound read to its end, an error, or [`stop`](AudioStream::stop); dropping one is a stop.
+ */
+export declare const AudioStream: k.DescribedKind<AudioStream, AudioStreamRemote, true>;
 
 /**
  * HTTP to the address of one account or server, made by the host: the credential applied, the person's network used, the answer

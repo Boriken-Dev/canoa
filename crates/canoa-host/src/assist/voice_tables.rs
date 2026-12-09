@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use canoa::sdk::{SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest};
 use serde_json::Value;
 
-use super::Backend;
 use super::voice::{ProviderSpeaker, ProviderTranscriber, Speaker, Transcriber, VoiceBackend};
+use super::{AudioFlow, Backend};
 use crate::config::Layers;
 use crate::control::Stores;
 use crate::control::assist_lend::VoiceReach;
@@ -49,6 +49,11 @@ impl Speaker for VoiceTable {
     fn speak(&self, request: &SpeakRequest) -> Result<SpeakReply, String> {
         let (provider, code) = self.reach.voice(&self.base, &self.table)?;
         ProviderSpeaker::new(provider, code).speak(request)
+    }
+
+    fn stream(&self, request: &SpeakRequest) -> Result<Box<dyn AudioFlow>, String> {
+        let (provider, code) = self.reach.voice(&self.base, &self.table)?;
+        ProviderSpeaker::new(provider, code).stream(request)
     }
 }
 

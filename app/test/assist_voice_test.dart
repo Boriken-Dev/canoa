@@ -136,6 +136,9 @@ void main() {
     await tester.tap(find.byKey(const Key('voice-assist-speak-play')));
     await settle(tester);
     expect(rig.host.asked['assist/speak']!.single['text'], 'good morning');
+    expect(rig.host.asked['assist/speak']!.single['stream'], true, reason: 'playback starts at the first chunk the host has');
+    expect(rig.host.asked['assist/audio']!.length, 2, reason: 'a chunk, then the end');
+    expect(rig.host.asked['assist/stop'], isNull, reason: 'a sound that ended is not stopped');
     expect(rig.player.events, ['open 24000', 'write', 'drain']);
     expect(rig.player.written, ['sound of good morning']);
     expect(rig.player.unlocks, 1, reason: 'a browser lets a page make a sound only from a press');

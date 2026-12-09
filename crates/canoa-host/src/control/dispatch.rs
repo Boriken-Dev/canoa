@@ -995,6 +995,16 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_assist_voice,
     ),
     rpc(
+        "assist/audio",
+        Access::Require(Grant::Voice),
+        Control::r_assist_voice,
+    ),
+    rpc(
+        "assist/stop",
+        Access::Require(Grant::Voice),
+        Control::r_assist_voice,
+    ),
+    rpc(
         "discover/nearby",
         Access::Require(Grant::Discover),
         Control::r_discover,

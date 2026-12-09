@@ -54,6 +54,9 @@ final class AssistVoiceHost implements HostLink {
 
   /// What the page asked, by method.
   final asked = <String, List<Map<String, Object?>>>{};
+
+  /// The text of the stream open, until its one chunk is read.
+  final pending = <String, String>{};
   final _out = StreamController<String>();
 
   @override
@@ -80,7 +83,20 @@ final class AssistVoiceHost implements HostLink {
         result = {'offers': <Object?>[]};
       case 'assist/speak':
         refusal = speakFails;
-        result = {'audio': base64Encode(utf8.encode('sound of ${params['text']}')), 'encoding': encoding, 'rate': 24000, 'channels': 1, 'backend': 'say:piper'};
+        // A stream: the sound is read with `assist/audio`, one chunk and then the end.
+        pending['s1'] = 'sound of ${params['text']}';
+        result = {'stream': 's1', 'backend': 'say:piper'};
+      case 'assist/audio':
+        final text = pending['s1'];
+        if (text == null) {
+          result = {'audio': '', 'encoding': '', 'rate': 0, 'channels': 0, 'done': true};
+        } else {
+          pending.remove('s1');
+          result = {'audio': base64Encode(utf8.encode(text)), 'encoding': encoding, 'rate': 24000, 'channels': 1, 'done': false};
+        }
+      case 'assist/stop':
+        pending.clear();
+        result = <String, Object?>{};
       case 'assist/transcribe':
         refusal = transcribeFails;
         result = {'text': 'hello there', 'backend': 'speech:whisper'};

@@ -37,6 +37,11 @@ export class Sdk {
   speak(_request) {
     throw new Unsupported('this client does not speak');
   }
+
+  /** @param {unknown} _request a `speak_request`; answers an `AudioStream` whose `next()` is a `speak_chunk` (no `audio` is the end) */
+  speakStream(_request) {
+    throw new Unsupported('this client does not speak as it goes');
+  }
 }
 
 /** Subclass it and implement `describe` and `open`. */

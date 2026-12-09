@@ -173,6 +173,8 @@ pub(crate) struct Control {
     speech: speech::Speech,
     /// The text-to-speech providers canoa.cfg defines, and the utterances open on them.
     say: say::Say,
+    /// The sounds `assist/speak` makes as it goes, and the clients reading them.
+    assist_streams: assist_stream::Streams,
     overlays: Arc<Overlays>,
     /// Registry reads and the cache of what catalogs provide.
     registry: Registry,
@@ -272,6 +274,7 @@ impl Control {
             shells: crate::shells::Plan::default(),
             speech: speech::Speech::default(),
             say: say::Say::default(),
+            assist_streams: assist_stream::Streams::default(),
             overlays: Arc::new(Overlays::default()),
             registry: Registry::default(),
             worktrees: crate::config::WorktreeConfig::default(),
@@ -1281,6 +1284,7 @@ mod accounts_rows_tests;
 mod advanced_tests;
 mod agent_entries;
 pub(crate) mod assist_lend;
+mod assist_stream;
 mod assist_voice;
 #[cfg(test)]
 mod assist_voice_tests;

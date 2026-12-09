@@ -801,5 +801,48 @@
     "required": [
       "audio"
     ]
+  },
+  "SpeakChunk": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "audio": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "encoding": {
+            "type": "string",
+            "description": "`pcm_s16le` (raw 16-bit little-endian samples, interleaved by channel), `wav`, `opus` or another word the two sides know."
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Samples a second; for a container (`wav`) what the container says, which the sender repeats."
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Interleaved channels."
+          },
+          "data": {
+            "type": "bytes",
+            "description": "The audio itself, carried as bytes, not as a list."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "encoding",
+          "rate",
+          "channels",
+          "data"
+        ],
+        "description": "The next audio, in the encoding the provider chose, which stays the same for the whole sound; none once the sound is over."
+      }
+    },
+    "additionalProperties": false
   }
 }
