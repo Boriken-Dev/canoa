@@ -32,8 +32,11 @@ pub struct Prepared {
     /// What the person is shown for a write: what would change, in words. It may read the application to say it.
     pub summary: Box<dyn FnOnce(&Obj) -> String>,
     /// Does the work and answers JSON text.
-    pub run: Box<dyn FnOnce(&Obj) -> Result<String, String>>,
+    pub run: Work,
 }
+
+/// The work of a call: reads or changes the application and answers JSON text.
+pub type Work = Box<dyn FnOnce(&Obj) -> Result<String, String>>;
 
 type Prepare = Box<dyn Fn(&str) -> Result<Prepared, String>>;
 

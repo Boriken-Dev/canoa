@@ -29,7 +29,7 @@ pub fn tools() -> Vec<Tool> {
             "One slide of the open presentation: each shape's name, kind and text, and the speaker notes. Read only.",
             Access::Read,
             |_, _| String::new(),
-            |app, args| get_slide(app, args),
+            get_slide,
         ),
         Tool::new::<NoArgs, SelectionReply>(
             "powerpoint_get_selection",
@@ -51,7 +51,7 @@ pub fn tools() -> Vec<Tool> {
                     clean_line(&args.text, 160)
                 )
             },
-            |app, args| set_shape_text(app, args),
+            set_shape_text,
         ),
         Tool::new::<NotesArgs, Changed>(
             "powerpoint_set_notes",
@@ -64,7 +64,7 @@ pub fn tools() -> Vec<Tool> {
                     clean_line(&args.text, 160)
                 )
             },
-            |app, args| set_notes(app, args),
+            set_notes,
         ),
     ]
 }

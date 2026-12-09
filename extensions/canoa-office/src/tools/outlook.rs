@@ -134,7 +134,7 @@ pub fn tools() -> Vec<Tool> {
              message_id: text for a text file, else base64. Read only.",
             Access::Read,
             |_, _| String::new(),
-            |app, args| get_attachment(app, args),
+            get_attachment,
         ),
         Tool::new::<ReplyArgs, Opened>(
             "outlook_draft_reply",
@@ -152,7 +152,7 @@ pub fn tools() -> Vec<Tool> {
                     clean_line(&args.body, 160)
                 )
             },
-            |app, args| draft_reply(app, args),
+            draft_reply,
         ),
         Tool::new::<DraftArgs, Saved>(
             "outlook_create_draft",
@@ -166,15 +166,15 @@ pub fn tools() -> Vec<Tool> {
                     clean_line(&args.subject, 120)
                 )
             },
-            |app, args| create_draft(app, args),
+            create_draft,
         ),
         Tool::new::<SendArgs, Sent>(
             "outlook_send_draft",
             "Sends a draft that is in Outlook (its entry id from outlook_create_draft). The person is asked first, shown who it \
              goes to; there is no other way for these tools to send mail.",
             Access::Send,
-            |app, args| describe_send(app, args),
-            |app, args| send_draft(app, args),
+            describe_send,
+            send_draft,
         ),
     ]
 }

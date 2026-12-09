@@ -716,7 +716,7 @@ fn session(
     (outgoing, asked, ended)
 }
 
-fn reply<'a>(out: &'a [Json], id: u32) -> &'a Json {
+fn reply(out: &[Json], id: u32) -> &Json {
     out.iter()
         .find(|message| message["message"]["id"] == id)
         .map(|message| &message["message"])

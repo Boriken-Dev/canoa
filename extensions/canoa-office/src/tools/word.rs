@@ -23,7 +23,7 @@ pub fn tools() -> Vec<Tool> {
             "The text of the open Word document, in pages of max_chars from offset. Read only.",
             Access::Read,
             |_, _| String::new(),
-            |app, args| get_text(app, args),
+            get_text,
         ),
         Tool::new::<NoArgs, SelectionReply>(
             "word_get_selection",
@@ -43,7 +43,7 @@ pub fn tools() -> Vec<Tool> {
                     clean_line(&args.text, 160)
                 )
             },
-            |app, args| insert_text(app, args),
+            insert_text,
         ),
         Tool::new::<ReplaceArgs, Replaced>(
             "word_replace_selection",
@@ -55,7 +55,7 @@ pub fn tools() -> Vec<Tool> {
                     clean_line(&args.text, 160)
                 )
             },
-            |app, args| replace_selection(app, args),
+            replace_selection,
         ),
         Tool::new::<NoArgs, CommentsReply>(
             "word_list_comments",
@@ -69,7 +69,7 @@ pub fn tools() -> Vec<Tool> {
             "Adds a comment on the text the person has selected in the open Word document. The person is asked first.",
             Access::Write,
             |_, args| format!("Comment on the selection: {}", clean_line(&args.text, 160)),
-            |app, args| add_comment(app, args),
+            add_comment,
         ),
     ]
 }

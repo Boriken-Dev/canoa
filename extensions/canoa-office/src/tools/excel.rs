@@ -38,7 +38,7 @@ pub fn tools() -> Vec<Tool> {
             "The header and rows of one table of the open workbook. Read only.",
             Access::Read,
             |_, _| String::new(),
-            |app, args| get_table(app, args),
+            get_table,
         ),
         Tool::new::<AddressArgs, RangeReply>(
             "excel_read_range",
@@ -63,7 +63,7 @@ pub fn tools() -> Vec<Tool> {
                     clean_line(&args.address, 120)
                 )
             },
-            |app, args| write_range(app, args),
+            write_range,
         ),
     ]
 }
