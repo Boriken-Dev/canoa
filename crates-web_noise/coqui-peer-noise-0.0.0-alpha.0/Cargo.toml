@@ -1,4 +1,4 @@
-# coqui-peer-noise/. at ed93715e900b68b040db6e8f8dcdf1a60a38b182, with what it inherits written out.
+# coqui-peer-noise/. at 2a732df66be5f23f6559fd56daed25a31fc0603c, with what it inherits written out.
 test = [{ name = "pair", required-features = ["pin"] }, { name = "pair_vectors", required-features = ["pin"] }]
 example = [{ name = "pair", required-features = ["pin"] }]
 [package]

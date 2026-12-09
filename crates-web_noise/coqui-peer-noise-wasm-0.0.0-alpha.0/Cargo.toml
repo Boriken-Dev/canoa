@@ -1,0 +1,32 @@
+# coqui-peer-noise/bindings/wasm at 2a732df66be5f23f6559fd56daed25a31fc0603c, with what it inherits written out.
+[package]
+name = "coqui-peer-noise-wasm"
+version = "0.0.0-alpha.0"
+description = "coqui-peer-noise compiled to WebAssembly for a page: the handshake, the session and PIN pairing a step at a time, with the private key left in WebCrypto"
+readme = "AGENTS.md"
+edition = "2024"
+rust-version = "1.89"
+license = "MPL-2.0"
+repository = "https://github.com/Boriken-Dev/coqui-peer-noise"
+publish = false
+[lib]
+crate-type = ["cdylib", "rlib"]
+[features]
+test-peer = []
+[dependencies]
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+[dependencies.coqui-peer-noise]
+path = "../.."
+features = ["pin"]
+[dependencies.coqui-peer]
+git = "https://github.com/Boriken-Dev/coqui-peer"
+rev = "be72492c89a5a657deb8027aee3c6db27ac14b2f"
+features = ["pin"]
+[dependencies.getrandom02]
+package = "getrandom"
+version = "0.2"
+features = ["js"]
+[dependencies.getrandom]
+version = "0.4"
+features = ["wasm_js"]
