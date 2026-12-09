@@ -21,6 +21,7 @@ use foundry_local_sdk::{
     ChatCompletionRequestMessage, ChatCompletionTools, ChatToolChoice, FoundryLocalConfig,
     FoundryLocalManager, Model,
 };
+use serde::Deserialize as _;
 use serde_json::Value;
 
 use crate::{Cancel, Engine, EngineError, ModelInfo};
@@ -392,29 +393,74 @@ impl SdkEngine {
     }
 }
 
-/// Whether the request turns the model's thinking off (`chat_template_kwargs.enable_thinking` false), as the gateway's
-/// translations write it for the service.
-fn thinking_off(request: &Value) -> bool {
-    request.pointer("/chat_template_kwargs/enable_thinking") == Some(&Value::Bool(false))
+/// The one part of a request the thinking switch reads: the gateway's translations write `enable_thinking` false for the service.
+#[derive(serde::Deserialize)]
+struct Switches {
+    chat_template_kwargs: Option<Kwargs>,
 }
 
-/// The SDK takes no template arguments, so thinking is turned off in the model's own words where it has some: Qwen3's soft
-/// switch, `/no_think`, in the last user message. Left alone, a Qwen3 model thinks inside the allowance of an answer and a small
-/// one runs out of it before it says anything. A model of any other family is left as it is.
-fn soft_no_think(model: &str, messages: &mut Value) {
-    if !model.starts_with("qwen3-") {
-        return;
+#[derive(serde::Deserialize)]
+struct Kwargs {
+    enable_thinking: Option<bool>,
+}
+
+/// A message as far as the switch needs it; whatever else it carries (tool calls, names, ids) is passed through in `rest`.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Message {
+    role: String,
+    #[serde(default)]
+    content: Option<Content>,
+    #[serde(flatten)]
+    rest: serde_json::Map<String, Value>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum Content {
+    Text(String),
+    Parts(Vec<Part>),
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Part {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(flatten)]
+    rest: serde_json::Map<String, Value>,
+}
+
+impl Switches {
+    /// Whether the request turns the model's thinking off.
+    fn thinking_off(&self) -> bool {
+        self.chat_template_kwargs
+            .as_ref()
+            .and_then(|kwargs| kwargs.enable_thinking)
+            == Some(false)
     }
-    let Some(last) = messages
-        .as_array_mut()
-        .and_then(|all| all.iter_mut().rev().find(|m| m["role"] == "user"))
-    else {
+}
+
+/// Whether the model's family has a switch in its own words that the SDK can carry: Qwen3's `/no_think`.
+fn has_soft_switch(model: &str) -> bool {
+    model.starts_with("qwen3-")
+}
+
+/// The SDK takes no template arguments, so thinking is turned off in the model's own words: `/no_think` at the end of the last
+/// user message. Left alone, a Qwen3 model thinks inside the allowance of an answer and a small one runs out of it before it
+/// says anything.
+fn soft_no_think(messages: &mut [Message]) {
+    let Some(last) = messages.iter_mut().rev().find(|m| m.role == "user") else {
         return;
     };
-    match &mut last["content"] {
-        Value::String(text) => text.push_str(" /no_think"),
-        Value::Array(parts) => parts.push(serde_json::json!({"type": "text", "text": "/no_think"})),
-        _ => {}
+    match &mut last.content {
+        Some(Content::Text(text)) => text.push_str(" /no_think"),
+        Some(Content::Parts(parts)) => parts.push(Part {
+            kind: "text".to_owned(),
+            text: Some("/no_think".to_owned()),
+            rest: serde_json::Map::new(),
+        }),
+        None => {}
     }
 }
 
@@ -437,8 +483,12 @@ impl Engine for SdkEngine {
 
     fn chat(&self, request: &Value, cancel: &Cancel) -> Result<Value, EngineError> {
         let mut messages = request.get("messages").cloned().unwrap_or(Value::Null);
-        if thinking_off(request) {
-            soft_no_think(self.model.id(), &mut messages);
+        if has_soft_switch(self.model.id())
+            && Switches::deserialize(request).is_ok_and(|switches| switches.thinking_off())
+            && let Ok(mut typed) = serde_json::from_value::<Vec<Message>>(messages.clone())
+        {
+            soft_no_think(&mut typed);
+            messages = serde_json::to_value(typed).unwrap_or(messages);
         }
         let messages: Vec<ChatCompletionRequestMessage> = serde_json::from_value(messages)
             .map_err(|error| {
@@ -508,43 +558,49 @@ mod thinking_switch_tests {
 
     fn asked(text: &str) -> Value {
         json!([{"role": "system", "content": "Be brief."}, {"role": "user", "content": text},
-            {"role": "assistant", "content": "ok"}, {"role": "tool", "tool_call_id": "c", "content": "42"}])
+            {"role": "assistant", "content": null, "tool_calls": [{"id": "c", "type": "function"}]},
+            {"role": "tool", "tool_call_id": "c", "content": "42"}])
+    }
+
+    fn switched(messages: &Value) -> Value {
+        let mut typed: Vec<Message> = serde_json::from_value(messages.clone()).expect("messages");
+        soft_no_think(&mut typed);
+        serde_json::to_value(typed).expect("back")
     }
 
     #[test]
     fn a_request_that_turns_thinking_off_is_known_by_the_key_the_translations_write() {
-        assert!(thinking_off(
+        let off = |request: &Value| Switches::deserialize(request).is_ok_and(|s| s.thinking_off());
+        assert!(off(
             &json!({"chat_template_kwargs": {"enable_thinking": false}})
         ));
-        assert!(!thinking_off(
+        assert!(!off(
             &json!({"chat_template_kwargs": {"enable_thinking": true}})
         ));
-        assert!(!thinking_off(&json!({"messages": []})));
+        assert!(!off(&json!({"messages": []})));
     }
 
     #[test]
-    fn qwen3_is_told_not_to_think_in_its_last_user_message_and_other_models_are_left_alone() {
-        let mut messages = asked("What is 17 times 23?");
-        soft_no_think("qwen3-1.7b-generic-gpu:2", &mut messages);
-        assert_eq!(messages[1]["content"], "What is 17 times 23? /no_think");
-        assert_eq!(messages[0]["content"], "Be brief.");
-        assert_eq!(messages[3]["content"], "42");
+    fn only_qwen3_has_the_switch() {
+        assert!(has_soft_switch("qwen3-1.7b-generic-gpu:2"));
+        assert!(!has_soft_switch("qwen3.5-9b-generic-gpu:4"));
+        assert!(!has_soft_switch("phi-4-mini-instruct-generic-gpu:5"));
+    }
 
-        let mut parts = json!([{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]);
-        soft_no_think("qwen3-8b-generic-gpu:2", &mut parts);
+    #[test]
+    fn the_last_user_message_gets_the_switch_and_everything_else_comes_back_as_it_was() {
+        let out = switched(&asked("What is 17 times 23?"));
+        assert_eq!(out[1]["content"], "What is 17 times 23? /no_think");
+        assert_eq!(out[0], asked("x")[0]);
+        assert_eq!(out[2]["tool_calls"], asked("x")[2]["tool_calls"]);
+        assert_eq!(out[3], asked("x")[3]);
+
+        let parts =
+            switched(&json!([{"role": "user", "content": [{"type": "text", "text": "Hi"}]}]));
         assert_eq!(
             parts[0]["content"][1],
             json!({"type": "text", "text": "/no_think"})
         );
-
-        for other in [
-            "qwen3.5-9b-generic-gpu:4",
-            "phi-4-mini-instruct-generic-gpu:5",
-        ] {
-            let mut same = asked("What is 17 times 23?");
-            soft_no_think(other, &mut same);
-            assert_eq!(same, asked("What is 17 times 23?"), "{other}");
-        }
     }
 }
 
