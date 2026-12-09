@@ -35,7 +35,7 @@ export {
   contribution,
   nested,
 } from './contribution.js';
-export { LentClient, LentReply, Multipart, Sdk, SdkProvider } from './sdk.js';
+export { LentClient, LentReply, LentStream, Multipart, Sdk, SdkProvider } from './sdk.js';
 export {
   CatalogGenerator,
   ContentSource,

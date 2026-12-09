@@ -1019,8 +1019,63 @@ class _LentStandIn:
             return {"status": 404, "body": b"nope"}
         return {"status": 200, "body": '{"data": ["é"]}'.encode(), "content_type": "application/json; charset=utf-8"}
 
+    def stream(self, request: Any) -> Any:
+        self.asked.append(request)
+        return _BodyStandIn([b"\x00\xff", b"\x01"], fail_after=2 if request["path"] == "/breaks" else None)
+
     def destroy(self) -> None:
         self.destroyed = True
+
+
+class _BodyStandIn:
+    """A `lent_body`: the head, then a chunk at a time, and the end as a chunk with no data; `fail_after` chunks it raises instead."""
+
+    def __init__(self, chunks: List[bytes], fail_after: int | None = None) -> None:
+        self.chunks = list(chunks)
+        self.fail_after = fail_after
+        self.given = 0
+        self.stopped = False
+        self.destroyed = False
+
+    def head(self) -> Any:
+        return {"status": 200, "content_type": "audio/pcm", "headers": [{"name": "x-a", "value": "b"}]}
+
+    def next(self) -> Any:
+        if self.fail_after is not None and self.given >= self.fail_after:
+            raise OSError("the connection broke")
+        self.given += 1
+        return {"data": self.chunks.pop(0)} if self.chunks else {}
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def destroy(self) -> None:
+        self.destroyed = True
+
+
+def test_a_lent_stream_gives_the_head_at_once_and_the_body_a_chunk_at_a_time() -> None:
+    http = _LentStandIn()
+    client = sdk.LentClient(http)
+    with client.stream_json("/audio/speech", {"input": "hi"}, max_bytes=9) as answer:
+        assert (answer.status, answer.content_type, answer.ok) == (200, "audio/pcm", True)
+        assert answer.headers == [("x-a", "b")]
+        assert next(answer) == b"\x00\xff"
+        assert answer.read() == b"\x01"
+        assert list(answer) == []
+    asked = http.asked[0]
+    assert asked["method"] == "POST" and asked["max_bytes"] == 9 and asked["body"] == b'{"input": "hi"}'
+
+    # Leaving early stops the body and frees it; a break in the body raises after the chunks that came.
+    answer = client.stream("GET", "/audio/speech")
+    body = answer._body
+    answer.close()
+    assert body.stopped and body.destroyed
+    got: List[bytes] = []
+    with pytest.raises(OSError):
+        with client.stream("GET", "/breaks") as broken:
+            for chunk in broken:
+                got.append(chunk)
+    assert got == [b"\x00\xff", b"\x01"]
 
 
 def test_a_lent_client_posts_bytes_and_reads_them_back_with_their_content_type() -> None:

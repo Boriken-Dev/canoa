@@ -153,6 +153,101 @@ export class LentReply {
 }
 
 /**
+ * An answer whose body is still arriving: `status`, `contentType` and `headers` (a list of `[name, value]`) are there at once, and
+ * iterating gives the body's bytes a chunk at a time, as the host receives them (`for (const chunk of answer)`, or
+ * `for await (const chunk of answer)`). A status is an answer, not an error; a body that cannot be finished (the time ran out, the
+ * answer was longer than `maxBytes`) throws from the iteration, after the chunks that came. Reading to the end or `close()` ends it.
+ */
+export class LentStream {
+  #body;
+
+  /** @param {any} body the host's `LentBody` */
+  constructor(body) {
+    this.#body = body;
+    try {
+      const head = plain(body.head());
+      this.status = Number(head.status);
+      /** @type {string | null} */
+      this.contentType = head.content_type ?? null;
+      /** @type {[string, string][]} */
+      this.headers = (head.headers ?? []).map((/** @type {{ name: string, value: string }} */ item) => [item.name, item.value]);
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  get ok() {
+    return this.status >= 200 && this.status < 300;
+  }
+
+  /** @returns {Uint8Array | null} the next chunk, or `null` at the end */
+  next() {
+    const body = this.#body;
+    if (body === null) return null;
+    let chunk;
+    try {
+      chunk = plain(body.next());
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+    if (chunk.data === undefined || chunk.data === null) {
+      this.close();
+      return null;
+    }
+    return chunk.data instanceof Uint8Array ? chunk.data : new Uint8Array(chunk.data);
+  }
+
+  /** What is left of the body, read to its end. */
+  read() {
+    /** @type {Uint8Array[]} */
+    const pieces = [];
+    for (const piece of this) pieces.push(piece);
+    const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const piece of pieces) {
+      out.set(piece, at);
+      at += piece.length;
+    }
+    return out;
+  }
+
+  *[Symbol.iterator]() {
+    try {
+      for (let piece = this.next(); piece !== null; piece = this.next()) yield piece;
+    } finally {
+      this.close();
+    }
+  }
+
+  async *[Symbol.asyncIterator]() {
+    try {
+      for (let piece = this.next(); piece !== null; piece = this.next()) yield piece;
+    } finally {
+      this.close();
+    }
+  }
+
+  /** Ends the body early and drops the connection; reading to the end does it too. */
+  close() {
+    const body = this.#body;
+    this.#body = null;
+    if (body === null) return;
+    try {
+      body.stop();
+    } catch {
+      // The body is being given up.
+    }
+    destroy(body);
+  }
+
+  [Symbol.dispose ?? Symbol.for('Symbol.dispose')]() {
+    this.close();
+  }
+}
+
+/**
  * @typedef {object} LentOptions
  * @property {Record<string, string>} [headers]
  * @property {number} [maxBytes]
@@ -175,6 +270,38 @@ export class LentClient {
    * @param {LentOptions & { body?: Uint8Array | string | null }} [options]
    */
   request(method, path, options = {}) {
+    const reply = plain(this.http.request(LentClient.#wire(method, path, options)));
+    const body = reply.body instanceof Uint8Array ? reply.body : new Uint8Array(reply.body ?? []);
+    return new LentReply(Number(reply.status), body, reply.content_type ?? null);
+  }
+
+  /**
+   * The same request, answered as soon as its head has come: the body is read from the `LentStream` as it arrives. `maxBytes` counts
+   * across the chunks and `timeoutSecs` runs to the last byte.
+   * @param {string} method
+   * @param {string} path
+   * @param {LentOptions & { body?: Uint8Array | string | null }} [options]
+   */
+  stream(method, path, options = {}) {
+    return new LentStream(this.http.stream(LentClient.#wire(method, path, options)));
+  }
+
+  /**
+   * POSTs `value` as JSON and answers the body as it arrives.
+   * @param {string} path
+   * @param {unknown} value
+   * @param {LentOptions} [options]
+   */
+  streamJson(path, value, options = {}) {
+    return this.stream('POST', path, { ...options, headers: { 'content-type': 'application/json', ...options.headers }, body: JSON.stringify(value) });
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {LentOptions & { body?: Uint8Array | string | null }} options
+   */
+  static #wire(method, path, options) {
     /** @type {Record<string, unknown>} */
     const wire = { method, path, headers: Object.entries(options.headers ?? {}).map(([name, value]) => ({ name, value })) };
     if (options.body !== undefined && options.body !== null) {
@@ -182,9 +309,7 @@ export class LentClient {
     }
     if (options.maxBytes !== undefined) wire.max_bytes = options.maxBytes;
     if (options.timeoutSecs !== undefined) wire.timeout_secs = options.timeoutSecs;
-    const reply = plain(this.http.request(wire));
-    const body = reply.body instanceof Uint8Array ? reply.body : new Uint8Array(reply.body ?? []);
-    return new LentReply(Number(reply.status), body, reply.content_type ?? null);
+    return wire;
   }
 
   /**

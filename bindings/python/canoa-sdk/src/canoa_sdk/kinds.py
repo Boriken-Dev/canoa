@@ -1615,7 +1615,34 @@ class ProfileItem(KindProtocol, Protocol, kind="profile_item", floor_hash=122153
         ...
 
 
-class LentHttp(KindProtocol, Protocol, kind="lent_http", floor_hash=525845123, is_object=True):
+class LentBody(KindProtocol, Protocol, kind="lent_body", floor_hash=868956234, is_object=True):
+    """The body of an answer being received: bytes come out a chunk at a time, in order, while the host is still receiving them. Every
+    body ends with its last byte read, an error, or [`stop`](LentBody::stop); dropping one is a stop.
+    """
+
+    @required
+    @fallible
+    def head(self) -> ValueAnswer:
+        """The answer's status and headers, which are there when the body is handed out."""
+        ...
+
+    @required
+    @fallible
+    def next(self) -> ValueAnswer:
+        """The next chunk, waiting until there is one; a chunk with no data is the end. An error says why the body could not be
+        finished (the time ran out, the answer was longer than `max_bytes`, the connection broke); the chunks before it were answered
+        first.
+        """
+        ...
+
+    @required
+    @fallible
+    def stop(self) -> None:
+        """Ends the body early and drops the connection; a later `next` answers the end."""
+        ...
+
+
+class LentHttp(KindProtocol, Protocol, kind="lent_http", floor_hash=302907940, is_object=True):
     """HTTP to the address of one account or server, made by the host: the credential applied, the person's network used, the answer
     size limited, redirects refused, and nothing outside the address reachable. A transport failure is an error; a status is an
     answer.
@@ -1624,7 +1651,16 @@ class LentHttp(KindProtocol, Protocol, kind="lent_http", floor_hash=525845123, i
     @required
     @fallible
     def request(self, request: Ref) -> ValueAnswer:
-        """Makes `request` below the address."""
+        """Makes `request` below the address and answers the whole body."""
+        ...
+
+    @required
+    @fallible
+    def stream(self, request: Ref) -> LentBody:
+        """Makes `request` below the address and answers its body as it arrives: the status and headers first
+        ([`LentBody::head`]), then the body a chunk at a time ([`LentBody::next`]). The same address, credential, network and
+        time as [`request`](Self::request); `max_bytes` counts across the chunks.
+        """
         ...
 
 
@@ -2266,4 +2302,4 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
         ...
 
 
-__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "ContentHost", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "AccountSpeech", "AccountSpeechOutput", "CanoaAccountProvider", "Approver", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "KbProvider", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentHttp", "AudioStream", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]
+__all__ = ["SpawnedProcess", "ProcessSpawner", "LoginPrompter", "AccountKeeper", "AccountWatch", "AccountProvider", "ContentHost", "HostExecProcess", "HostTerminalSession", "HostFile", "ReachExchange", "Egress", "HostReach", "AccountSpeech", "AccountSpeechOutput", "CanoaAccountProvider", "Approver", "CatalogGenerator", "ConfigStore", "ContentSource", "ExtensionContribution", "FileViewer", "GatewayLease", "ModelGateway", "HistoryDb", "HistoryStore", "HostDaemon", "InstanceController", "KbProvider", "ModelStore", "RouteLease", "NetworkRoute", "Notifier", "PanelTab", "ProfileItem", "LentBody", "LentHttp", "AudioStream", "Sdk", "SdkProvider", "SecretProvider", "SettingsSection", "SpeechSession", "SpeechProvider", "SpeechUtterance", "SpeechOutput", "InstallTools", "InstallPrompter", "ProgramStore", "StoreExtension", "TelemetryExporter", "ProcessMembers", "UsageReading", "UsageReader", "AgentVendor"]

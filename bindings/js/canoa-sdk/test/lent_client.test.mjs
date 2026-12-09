@@ -19,11 +19,65 @@ function standIn() {
       if (request.path === '/gone') return { status: 404, body: new TextEncoder().encode('nope') };
       return { status: 200, body: new TextEncoder().encode('{"data":["é"]}'), content_type: 'application/json; charset=utf-8' };
     },
+    stream(request) {
+      asked.push(request);
+      return body([new Uint8Array([0, 255]), new Uint8Array([1])], request.path === '/breaks' ? 2 : null);
+    },
     destroy() {
       destroyed = true;
     },
   };
 }
+
+/** A `LentBody`: the head, then a chunk at a time, and the end as a chunk with no data; it throws once `failAfter` chunks went. */
+function body(chunks, failAfter) {
+  const left = [...chunks];
+  let given = 0;
+  return {
+    stopped: false,
+    destroyed: false,
+    head: () => ({ status: 200, content_type: 'audio/pcm', headers: [{ name: 'x-a', value: 'b' }] }),
+    next() {
+      if (failAfter !== null && given >= failAfter) throw new Error('the connection broke');
+      given += 1;
+      return left.length > 0 ? { data: left.shift() } : {};
+    },
+    stop() {
+      this.stopped = true;
+    },
+    destroy() {
+      this.destroyed = true;
+    },
+  };
+}
+
+test('a lent stream gives the head at once and the body a chunk at a time, in either kind of loop', async () => {
+  const http = standIn();
+  const client = new LentClient(http);
+
+  const answer = client.streamJson('/audio/speech', { input: 'hi' }, { maxBytes: 9 });
+  assert.deepEqual([answer.status, answer.contentType, answer.ok], [200, 'audio/pcm', true]);
+  assert.deepEqual(answer.headers, [['x-a', 'b']]);
+  assert.deepEqual([...answer.next()], [0, 255]);
+  assert.deepEqual([...answer.read()], [1]);
+  assert.equal(answer.next(), null);
+  assert.equal(http.asked[0].max_bytes, 9);
+  assert.equal(new TextDecoder().decode(http.asked[0].body), '{"input":"hi"}');
+
+  const seen = [];
+  for await (const chunk of client.stream('GET', '/audio/speech')) seen.push([...chunk]);
+  assert.deepEqual(seen, [[0, 255], [1]]);
+
+  // Leaving a loop early stops the body and frees it; a break in the body throws after the chunks that came.
+  const early = client.stream('GET', '/audio/speech');
+  for (const _chunk of early) break;
+  assert.equal(early.next(), null);
+  const got = [];
+  assert.throws(() => {
+    for (const chunk of client.stream('GET', '/breaks')) got.push([...chunk]);
+  }, /the connection broke/);
+  assert.deepEqual(got, [[0, 255], [1]]);
+});
 
 test('a lent client posts bytes and reads them back with their content type', () => {
   const http = standIn();

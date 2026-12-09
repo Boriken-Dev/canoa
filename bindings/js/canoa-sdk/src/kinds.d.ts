@@ -2388,14 +2388,26 @@ export declare const AudioStream: k.DescribedKind<AudioStream, AudioStreamRemote
  * The `lent_http` kind: what an object of it implements.
  */
 export interface LentHttp {
-  /** Makes `request` below the address. */
+  /** Makes `request` below the address and answers the whole body. */
   request(request: g.Ref): unknown;
+  /**
+   * Makes `request` below the address and answers its body as it arrives: the status and headers first
+   * ([`LentBody::head`]), then the body a chunk at a time ([`LentBody::next`]). The same address, credential, network and
+   * time as [`request`](Self::request); `max_bytes` counts across the chunks.
+   */
+  stream(request: g.Ref): LentBody | k.ObjectHandle<typeof LentBody>;
 }
 
 /** A caller's handle on a `lent_http` table or object: a method per slot. */
 export interface LentHttpRemote extends k.RemoteBase<typeof LentHttp> {
-  /** Makes `request` below the address. */
+  /** Makes `request` below the address and answers the whole body. */
   request(request: unknown): g.Value;
+  /**
+   * Makes `request` below the address and answers its body as it arrives: the status and headers first
+   * ([`LentBody::head`]), then the body a chunk at a time ([`LentBody::next`]). The same address, credential, network and
+   * time as [`request`](Self::request); `max_bytes` counts across the chunks.
+   */
+  stream(request: unknown): k.ObjectHandle<typeof LentBody>;
 }
 
 /**
@@ -2404,6 +2416,45 @@ export interface LentHttpRemote extends k.RemoteBase<typeof LentHttp> {
  * answer.
  */
 export declare const LentHttp: k.DescribedKind<LentHttp, LentHttpRemote, true>;
+
+/**
+ * The body of an answer being received: bytes come out a chunk at a time, in order, while the host is still receiving them. Every
+ * body ends with its last byte read, an error, or [`stop`](LentBody::stop); dropping one is a stop.
+ *
+ * The `lent_body` kind: what an object of it implements.
+ */
+export interface LentBody {
+  /** The answer's status and headers, which are there when the body is handed out. */
+  head(): unknown;
+  /**
+   * The next chunk, waiting until there is one; a chunk with no data is the end. An error says why the body could not be
+   * finished (the time ran out, the answer was longer than `max_bytes`, the connection broke); the chunks before it were answered
+   * first.
+   */
+  next(): unknown;
+  /** Ends the body early and drops the connection; a later `next` answers the end. */
+  stop(): void;
+}
+
+/** A caller's handle on a `lent_body` table or object: a method per slot. */
+export interface LentBodyRemote extends k.RemoteBase<typeof LentBody> {
+  /** The answer's status and headers, which are there when the body is handed out. */
+  head(): g.Value;
+  /**
+   * The next chunk, waiting until there is one; a chunk with no data is the end. An error says why the body could not be
+   * finished (the time ran out, the answer was longer than `max_bytes`, the connection broke); the chunks before it were answered
+   * first.
+   */
+  next(): g.Value;
+  /** Ends the body early and drops the connection; a later `next` answers the end. */
+  stop(): void;
+}
+
+/**
+ * The body of an answer being received: bytes come out a chunk at a time, in order, while the host is still receiving them. Every
+ * body ends with its last byte read, an error, or [`stop`](LentBody::stop); dropping one is a stop.
+ */
+export declare const LentBody: k.DescribedKind<LentBody, LentBodyRemote, true>;
 
 /**
  * A provider of secrets. One instance is one configuration of one provider. Every setting has a default, so a host can make an

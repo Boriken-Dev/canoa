@@ -3124,7 +3124,7 @@ const described = kindsOf({
     },
     {
       "name": "lent_http",
-      "floor_hash": 525845123,
+      "floor_hash": 302907940,
       "object": true,
       "slots": [
         {
@@ -3141,6 +3141,53 @@ const described = kindsOf({
           "answer": {
             "type": "value"
           }
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "lent_body"
+          }
+        }
+      ]
+    },
+    {
+      "name": "lent_body",
+      "floor_hash": 868956234,
+      "object": true,
+      "slots": [
+        {
+          "name": "head",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "next",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "stop",
+          "required": true,
+          "fallible": true,
+          "args": []
         }
       ]
     },
@@ -4503,6 +4550,12 @@ export const AudioStream = described["audio_stream"];
  * answer.
  */
 export const LentHttp = described["lent_http"];
+
+/**
+ * The body of an answer being received: bytes come out a chunk at a time, in order, while the host is still receiving them. Every
+ * body ends with its last byte read, an error, or [`stop`](LentBody::stop); dropping one is a stop.
+ */
+export const LentBody = described["lent_body"];
 
 /**
  * A provider of secrets. One instance is one configuration of one provider. Every setting has a default, so a host can make an
