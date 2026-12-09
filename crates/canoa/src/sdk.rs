@@ -312,9 +312,9 @@ pub struct HttpRequest {
     pub headers: Vec<Header>,
     /// The body: bytes, so a recording or a multipart upload goes as it is (text is its UTF-8; see [`Multipart`] for an upload).
     pub body: Option<Bytes>,
-    /// The most bytes of the answer to read; the host's limit when absent.
+    /// The most bytes of the answer to read, across the chunks of a streamed one; the host's limit when absent.
     pub max_bytes: Option<u64>,
-    /// The seconds the request may take; the host's limit when absent.
+    /// The seconds the request may take, from the call to the last byte of the answer; the host's limit when absent.
     pub timeout_secs: Option<u32>,
 }
 
@@ -483,8 +483,87 @@ impl Multipart {
 /// answer.
 #[coqui_acp_api::guatiao::kind(object, name = "lent_http", crate = ::coqui_acp_api::guatiao)]
 pub trait LentHttp: Send + Sync {
-    /// Makes `request` below the address.
+    /// Makes `request` below the address and answers the whole body.
     fn request(&self, request: HttpRequest) -> Result<HttpReply, ProviderError>;
+
+    /// Makes `request` below the address and answers its body as it arrives: the status and headers first
+    /// ([`LentBody::head`]), then the body a chunk at a time ([`LentBody::next`]). The same address, credential, network and
+    /// time as [`request`](Self::request); `max_bytes` counts across the chunks.
+    fn stream(&self, request: HttpRequest) -> Result<Object<dyn LentBody>, ProviderError>;
+}
+
+/// The status and headers of a streamed answer.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct BodyHead {
+    /// The status code. A status is an answer: its body is read as any other.
+    pub status: u16,
+    /// The `content-type` header of the answer, when it had one.
+    pub content_type: Option<String>,
+    /// The headers, in the order they came.
+    #[map(default)]
+    pub headers: Vec<Header>,
+}
+
+impl BodyHead {
+    /// A head with `status`, no content type and no other header.
+    #[must_use]
+    pub fn new(status: u16) -> Self {
+        Self {
+            status,
+            content_type: None,
+            headers: Vec::new(),
+        }
+    }
+
+    /// The same head with its `content_type`.
+    #[must_use]
+    pub fn with_content_type(mut self, content_type: impl Into<String>) -> Self {
+        self.content_type = Some(content_type.into());
+        self
+    }
+}
+
+/// One piece of a streamed answer's body.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct BodyChunk {
+    /// The next bytes, never empty; none once the body is over.
+    pub data: Option<Bytes>,
+}
+
+impl BodyChunk {
+    /// A chunk of `data`.
+    #[must_use]
+    pub fn of(data: impl Into<Vec<u8>>) -> Self {
+        Self {
+            data: Some(Bytes(data.into())),
+        }
+    }
+
+    /// The end of the body.
+    #[must_use]
+    pub fn end() -> Self {
+        Self { data: None }
+    }
+}
+
+/// The body of an answer being received: bytes come out a chunk at a time, in order, while the host is still receiving them. Every
+/// body ends with its last byte read, an error, or [`stop`](LentBody::stop); dropping one is a stop.
+#[coqui_acp_api::guatiao::kind(object, name = "lent_body", crate = ::coqui_acp_api::guatiao)]
+pub trait LentBody: Send + Sync {
+    /// The answer's status and headers, which are there when the body is handed out.
+    fn head(&self) -> Result<BodyHead, ProviderError>;
+
+    /// The next chunk, waiting until there is one; a chunk with no data is the end. An error says why the body could not be
+    /// finished (the time ran out, the answer was longer than `max_bytes`, the connection broke); the chunks before it were answered
+    /// first.
+    fn next(&self) -> Result<BodyChunk, ProviderError>;
+
+    /// Ends the body early and drops the connection; a later `next` answers the end.
+    fn stop(&self) -> Result<(), ProviderError>;
 }
 
 /// One message of a chat.

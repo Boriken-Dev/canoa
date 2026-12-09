@@ -13,10 +13,11 @@ use std::path::PathBuf;
 use canoa::sdk::contract::{self, Fixtures};
 use canoa::sdk::testing::Route;
 use canoa::sdk::{
-    Audio, AudioStreamVtable, Auth, Capability, ChatMessage, ChatReply, ChatRequest, EmbedReply,
-    EmbedRequest, Header, HttpReply, HttpRequest, LentHttpVtable, Multipart, OpenRequest, Ranked,
-    RerankReply, RerankRequest, SdkInfo, SdkProviderVtable, SdkVtable, Server, SpeakChunk,
-    SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest,
+    Audio, AudioStreamVtable, Auth, BodyChunk, BodyHead, Capability, ChatMessage, ChatReply,
+    ChatRequest, EmbedReply, EmbedRequest, Header, HttpReply, HttpRequest, LentBodyVtable,
+    LentHttpVtable, Multipart, OpenRequest, Ranked, RerankReply, RerankRequest, SdkInfo,
+    SdkProviderVtable, SdkVtable, Server, SpeakChunk, SpeakReply, SpeakRequest, TranscribeReply,
+    TranscribeRequest,
 };
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use guatiao_serde::Serializable;
@@ -55,11 +56,12 @@ fn schema_of<T: Schema>() -> Json {
 #[test]
 fn the_committed_description_is_what_this_build_describes() {
     let document = format!(
-        "{{\"kinds\":[{},{},{},{},{}]}}",
+        "{{\"kinds\":[{},{},{},{},{},{}]}}",
         SdkProviderVtable::description(),
         SdkVtable::description(),
         AudioStreamVtable::description(),
         LentHttpVtable::description(),
+        LentBodyVtable::description(),
         canoa::reach::descriptions()
     );
     committed(
@@ -78,6 +80,8 @@ fn the_committed_schemas_are_what_this_build_describes() {
         ("Header", schema_of::<Header>()),
         ("HttpRequest", schema_of::<HttpRequest>()),
         ("HttpReply", schema_of::<HttpReply>()),
+        ("BodyHead", schema_of::<BodyHead>()),
+        ("BodyChunk", schema_of::<BodyChunk>()),
         ("ChatMessage", schema_of::<ChatMessage>()),
         ("ChatRequest", schema_of::<ChatRequest>()),
         ("ChatReply", schema_of::<ChatReply>()),
@@ -305,6 +309,37 @@ fn a_request_and_a_reply_carry_bytes_that_are_not_text() {
         HttpRequest::post_json("/x", "{}").body.expect("a body").0,
         b"{}"
     );
+}
+
+#[test]
+fn a_streamed_body_crosses_as_a_head_and_chunks_of_bytes_that_are_not_text() {
+    use canoa::sdk::LentHttp as _;
+    use canoa::sdk::testing::Recorded;
+    let head = BodyHead::new(200).with_content_type("audio/pcm");
+    let value = head.to_value().expect("a value");
+    assert_eq!(BodyHead::from_value(&value).expect("read back"), head);
+    let chunk = BodyChunk::of(vec![0, 159, 255]);
+    let value = chunk.to_value().expect("a value");
+    assert_eq!(BodyChunk::from_value(&value).expect("read back"), chunk);
+    assert_eq!(BodyChunk::end().data, None);
+
+    let (http, asked) = Recorded::new(vec![Route::new(
+        "POST",
+        "/audio/speech",
+        200,
+        vec![1, 2, 3, 4, 5],
+    )]);
+    let body = http
+        .pieces(2)
+        .stream(HttpRequest::post_json("/audio/speech", "{}"))
+        .expect("a body");
+    assert_eq!(body.head().expect("the head").status, 200);
+    let mut seen = Vec::new();
+    while let Some(data) = body.next().expect("a chunk").data {
+        seen.push(data.0);
+    }
+    assert_eq!(seen, [vec![1, 2], vec![3, 4], vec![5]]);
+    assert_eq!(asked.requests().len(), 1);
 }
 
 #[test]

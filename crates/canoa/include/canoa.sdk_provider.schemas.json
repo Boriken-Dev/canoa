@@ -265,7 +265,7 @@
         ],
         "minimum": 0,
         "maximum": 18446744073709551615,
-        "description": "The most bytes of the answer to read; the host's limit when absent."
+        "description": "The most bytes of the answer to read, across the chunks of a streamed one; the host's limit when absent."
       },
       "timeout_secs": {
         "type": [
@@ -274,7 +274,7 @@
         ],
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "The seconds the request may take; the host's limit when absent."
+        "description": "The seconds the request may take, from the call to the last byte of the answer; the host's limit when absent."
       }
     },
     "additionalProperties": false,
@@ -310,6 +310,66 @@
       "status",
       "body"
     ]
+  },
+  "BodyHead": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535,
+        "description": "The status code. A status is an answer: its body is read as any other."
+      },
+      "content_type": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The `content-type` header of the answer, when it had one."
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name."
+            },
+            "value": {
+              "type": "string",
+              "description": "Its value. A provider never puts the key here: the host applies it."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The headers, in the order they came.",
+        "default": []
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "status"
+    ]
+  },
+  "BodyChunk": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "data": {
+        "type": [
+          "bytes",
+          "null"
+        ],
+        "description": "The next bytes, never empty; none once the body is over."
+      }
+    },
+    "additionalProperties": false
   },
   "ChatMessage": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

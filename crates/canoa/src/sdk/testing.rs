@@ -6,9 +6,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use std::sync::{Mutex, PoisonError};
 
-use coqui_acp_api::guatiao::library::ProviderError;
+use coqui_acp_api::guatiao::library::{Object, ProviderError};
 
-use super::{HttpReply, HttpRequest, LentHttp};
+use super::{BodyChunk, BodyHead, HttpReply, HttpRequest, LentBody, LentHttp};
 
 /// One canned answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +56,7 @@ impl Asked {
 pub struct Recorded {
     routes: Vec<Route>,
     asked: Asked,
+    piece: usize,
 }
 
 impl Recorded {
@@ -67,14 +68,20 @@ impl Recorded {
             Self {
                 routes,
                 asked: asked.clone(),
+                piece: usize::MAX,
             },
             asked,
         )
     }
-}
 
-impl LentHttp for Recorded {
-    fn request(&self, request: HttpRequest) -> Result<HttpReply, ProviderError> {
+    /// The same stand-in, which hands a streamed body out `bytes` at a time (the whole body as one chunk by default).
+    #[must_use]
+    pub fn pieces(mut self, bytes: usize) -> Self {
+        self.piece = bytes.max(1);
+        self
+    }
+
+    fn answer(&self, request: HttpRequest) -> HttpReply {
         let found = self
             .routes
             .iter()
@@ -85,6 +92,57 @@ impl LentHttp for Recorded {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(request);
-        Ok(found.unwrap_or_else(|| HttpReply::new(404, "{\"error\":\"no such route\"}")))
+        found.unwrap_or_else(|| HttpReply::new(404, "{\"error\":\"no such route\"}"))
+    }
+}
+
+impl LentHttp for Recorded {
+    fn request(&self, request: HttpRequest) -> Result<HttpReply, ProviderError> {
+        Ok(self.answer(request))
+    }
+
+    fn stream(&self, request: HttpRequest) -> Result<Object<dyn LentBody>, ProviderError> {
+        let reply = self.answer(request);
+        let mut rest = reply.body.0;
+        let mut chunks = Vec::new();
+        while !rest.is_empty() {
+            let tail = rest.split_off(self.piece.min(rest.len()));
+            chunks.push(core::mem::replace(&mut rest, tail));
+        }
+        chunks.reverse();
+        Ok(Pieces {
+            head: BodyHead::new(reply.status),
+            rest: Mutex::new(chunks),
+        }
+        .into_object())
+    }
+}
+
+/// A body handed out piece by piece.
+struct Pieces {
+    head: BodyHead,
+    rest: Mutex<Vec<Vec<u8>>>,
+}
+
+impl LentBody for Pieces {
+    fn head(&self) -> Result<BodyHead, ProviderError> {
+        Ok(self.head.clone())
+    }
+
+    fn next(&self) -> Result<BodyChunk, ProviderError> {
+        Ok(self
+            .rest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop()
+            .map_or_else(BodyChunk::end, BodyChunk::of))
+    }
+
+    fn stop(&self) -> Result<(), ProviderError> {
+        self.rest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        Ok(())
     }
 }

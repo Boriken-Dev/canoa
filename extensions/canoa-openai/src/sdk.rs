@@ -95,15 +95,12 @@ impl SdkProvider for OpenAiSdk {
         info.location = "The text and audio go over the internet to the address of the account (api.openai.com for an OpenAI key) with your key, and the service's terms say what it does with it.".to_owned();
         info.standards = vec![standard::OPENAI_API.to_owned()];
         info.credential = CREDENTIAL.to_owned();
-        info.capabilities = [
-            capability::CHAT,
-            capability::EMBED,
-            capability::SPEECH_TO_TEXT,
-            capability::TEXT_TO_SPEECH,
-        ]
-        .into_iter()
-        .map(Capability::new)
-        .collect();
+        info.capabilities = vec![
+            Capability::new(capability::CHAT),
+            Capability::new(capability::EMBED),
+            Capability::new(capability::SPEECH_TO_TEXT),
+            Capability::new(capability::TEXT_TO_SPEECH).streaming(),
+        ];
         Ok(info)
     }
 
@@ -243,6 +240,76 @@ mod tests {
             sdk.speak(SpeakRequest::new("hello")).is_err(),
             "a model is needed"
         );
+    }
+
+    #[test]
+    fn speech_streams_as_whole_samples_however_the_answer_is_cut() {
+        let (http, asked) = Recorded::new(routes());
+        let sdk = OpenAiSdk
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.pieces(3).into_object(),
+                &canoa::reach::NoReach,
+            )
+            .expect("opens");
+        let mut request = SpeakRequest::new("hello");
+        request.model = Some("gpt-4o-mini-tts".to_owned());
+        request.voice = Some("marin".to_owned());
+        let stream = sdk.speak_stream(request).expect("a stream");
+        let mut heard = Vec::new();
+        while let Some(audio) = stream.next().expect("a chunk").audio {
+            assert_eq!(
+                (audio.encoding.as_str(), audio.rate, audio.channels),
+                ("pcm_s16le", 24_000, 1)
+            );
+            assert_eq!(audio.data.0.len() % 2, 0, "a chunk holds whole samples");
+            heard.extend(audio.data.0);
+        }
+        assert_eq!(heard, [0, 159, 255, 1]);
+        let body: serde_json::Value =
+            serde_json::from_slice(&asked.requests()[0].body.clone().expect("a body").0)
+                .expect("JSON");
+        assert_eq!(body["response_format"], "pcm");
+        assert_eq!(body["voice"], "marin");
+        assert!(
+            sdk.speak_stream(SpeakRequest::new("hello")).is_err(),
+            "a model is needed"
+        );
+    }
+
+    #[test]
+    fn a_speech_stream_ends_when_stopped_and_a_refused_key_says_to_sign_in_again() {
+        let (http, _) = Recorded::new(routes());
+        let sdk = OpenAiSdk
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.pieces(2).into_object(),
+                &canoa::reach::NoReach,
+            )
+            .expect("opens");
+        let mut request = SpeakRequest::new("hello");
+        request.model = Some("tts-1".to_owned());
+        let stream = sdk.speak_stream(request.clone()).expect("a stream");
+        assert!(stream.next().expect("a chunk").audio.is_some());
+        stream.stop().expect("stopped");
+        assert!(stream.next().expect("the end").audio.is_none());
+
+        let (http, _) = Recorded::new(vec![Route::new(
+            "POST",
+            "/audio/speech",
+            401,
+            "{\"error\":{\"message\":\"bad key\"}}",
+        )]);
+        let sdk = OpenAiSdk
+            .open(
+                OpenRequest::new(ADDRESS, "{}"),
+                http.into_object(),
+                &canoa::reach::NoReach,
+            )
+            .expect("opens");
+        let error = sdk.speak_stream(request).expect_err("refused").to_string();
+        assert!(error.contains(canoa::sdk::SIGNED_OUT_PREFIX), "{error}");
+        assert!(error.contains("bad key"), "{error}");
     }
 
     #[test]

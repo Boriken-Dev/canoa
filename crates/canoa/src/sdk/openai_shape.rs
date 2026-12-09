@@ -7,6 +7,7 @@
 use crate::reach::HostReach;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
+use std::sync::{Mutex, PoisonError};
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue};
@@ -16,9 +17,9 @@ use serde_json::{Value, json};
 
 use super::{
     Audio, AudioStream, Capability, ChatReply, ChatRequest, EmbedReply, EmbedRequest, HttpReply,
-    HttpRequest, LentHttp, Multipart, OpenRequest, Ranked, RerankReply, RerankRequest,
-    SIGNED_OUT_PREFIX, Sdk, SdkInfo, SdkProvider, SpeakReply, SpeakRequest, TranscribeReply,
-    TranscribeRequest, capability,
+    HttpRequest, LentBody, LentHttp, Multipart, OpenRequest, Ranked, RerankReply, RerankRequest,
+    SIGNED_OUT_PREFIX, Sdk, SdkInfo, SdkProvider, SpeakChunk, SpeakReply, SpeakRequest,
+    TranscribeReply, TranscribeRequest, capability,
 };
 
 /// The body of `POST /audio/speech`.
@@ -188,14 +189,33 @@ impl OpenAiShaped {
         let reply: HttpReply = self.http.request(request)?;
         if !(200..300).contains(&reply.status) {
             let said: String = reply.text().chars().take(200).collect();
-            let why = alloc::format!("{path} answered {}: {said}", reply.status);
-            return Err(if matches!(reply.status, 401 | 403) {
-                crate::status::internal(alloc::format!("{SIGNED_OUT_PREFIX}{why}"))
-            } else {
-                crate::status::internal(why)
-            });
+            return Err(refused(&path, reply.status, &said));
         }
         Ok(reply)
+    }
+
+    /// The `POST /audio/speech` that asks for the sound of `request` as raw samples.
+    fn speech(&self, request: SpeakRequest) -> Result<HttpRequest, ProviderError> {
+        let model = request
+            .model
+            .filter(|model| !model.is_empty())
+            .ok_or_else(|| crate::status::bad_value("a speech request names its model"))?;
+        let instructions = request
+            .style
+            .as_deref()
+            .filter(|style| !style.is_empty())
+            .map(|style| self.instructions(style))
+            .transpose()?;
+        let body = SpeechBody {
+            model: &model,
+            input: &request.text,
+            response_format: "pcm",
+            voice: request.voice.as_deref().filter(|voice| !voice.is_empty()),
+            speed: request.speed.map(|speed| speed.clamp(0.25, 4.0)),
+            instructions: instructions.as_deref(),
+        };
+        let body = serde_json::to_string(&body).map_err(|error| bad(error.to_string()))?;
+        Ok(HttpRequest::post_json(self.path("/audio/speech"), body))
     }
 
     fn call(&self, request: HttpRequest) -> Result<Value, ProviderError> {
@@ -229,6 +249,78 @@ impl OpenAiShaped {
 
 fn bad(why: impl AsRef<str>) -> ProviderError {
     crate::status::internal(why)
+}
+
+/// The most bytes of a refused answer read to say why.
+const ERROR_BYTES: usize = 1024;
+
+/// The error of an answer whose status is not a success: a key the service refused says to sign in again.
+fn refused(path: &str, status: u16, said: &str) -> ProviderError {
+    let why = alloc::format!("{path} answered {status}: {said}");
+    if matches!(status, 401 | 403) {
+        crate::status::internal(alloc::format!("{SIGNED_OUT_PREFIX}{why}"))
+    } else {
+        crate::status::internal(why)
+    }
+}
+
+/// Where a [`PcmStream`] is: the byte that began a sample whose second byte has not come, and whether any sound went out.
+#[derive(Default)]
+struct PcmState {
+    half: Option<u8>,
+    sounded: bool,
+    over: bool,
+}
+
+/// The raw samples of `/audio/speech` as they arrive, cut into chunks of whole 16-bit samples.
+struct PcmStream {
+    body: Object<dyn LentBody>,
+    state: Mutex<PcmState>,
+}
+
+impl AudioStream for PcmStream {
+    fn next(&self) -> Result<SpeakChunk, ProviderError> {
+        let held = || self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if held().over {
+                return Ok(SpeakChunk::end());
+            }
+            // The wait for the next bytes holds nothing, so a `stop` is never kept waiting behind it.
+            let received = self.body.next()?.data;
+            let mut state = held();
+            let Some(data) = received else {
+                state.over = true;
+                if state.sounded {
+                    return Ok(SpeakChunk::end());
+                }
+                return Err(bad("the answer holds no audio"));
+            };
+            let mut samples = Vec::with_capacity(data.0.len() + 1);
+            samples.extend(state.half.take());
+            samples.extend_from_slice(&data.0);
+            if samples.len() % 2 == 1 {
+                state.half = samples.pop();
+            }
+            if samples.is_empty() {
+                continue;
+            }
+            state.sounded = true;
+            return Ok(SpeakChunk::of(Audio::new(
+                "pcm_s16le",
+                SPEECH_RATE,
+                1,
+                samples,
+            )));
+        }
+    }
+
+    fn stop(&self) -> Result<(), ProviderError> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .over = true;
+        self.body.stop()
+    }
 }
 
 impl Sdk for OpenAiShaped {
@@ -359,26 +451,7 @@ impl Sdk for OpenAiShaped {
     }
 
     fn speak(&self, request: SpeakRequest) -> Result<SpeakReply, ProviderError> {
-        let model = request
-            .model
-            .filter(|model| !model.is_empty())
-            .ok_or_else(|| crate::status::bad_value("a speech request names its model"))?;
-        let instructions = request
-            .style
-            .as_deref()
-            .filter(|style| !style.is_empty())
-            .map(|style| self.instructions(style))
-            .transpose()?;
-        let body = SpeechBody {
-            model: &model,
-            input: &request.text,
-            response_format: "pcm",
-            voice: request.voice.as_deref().filter(|voice| !voice.is_empty()),
-            speed: request.speed.map(|speed| speed.clamp(0.25, 4.0)),
-            instructions: instructions.as_deref(),
-        };
-        let body = serde_json::to_string(&body).map_err(|error| bad(error.to_string()))?;
-        let reply = self.answer(HttpRequest::post_json(self.path("/audio/speech"), body))?;
+        let reply = self.answer(self.speech(request)?)?;
         if reply.body.0.is_empty() {
             return Err(bad("the answer holds no audio"));
         }
@@ -392,10 +465,29 @@ impl Sdk for OpenAiShaped {
 
     fn speak_stream(
         &self,
-        _request: SpeakRequest,
+        request: SpeakRequest,
     ) -> Result<Object<dyn AudioStream>, ProviderError> {
-        // The lent HTTP answers a whole body, so there is no sound to hand on before it is complete.
-        Err(crate::sdk::undeclared("text_to_speech with stream"))
+        let path = self.path("/audio/speech");
+        let body = self.http.stream(self.speech(request)?)?;
+        let head = body.head()?;
+        if !(200..300).contains(&head.status) {
+            // The words of a refusal are short; what follows them is not read.
+            let mut said = Vec::new();
+            while said.len() < ERROR_BYTES {
+                let Some(data) = body.next().ok().and_then(|chunk| chunk.data) else {
+                    break;
+                };
+                said.extend_from_slice(&data.0);
+            }
+            let _ = body.stop();
+            let said: String = String::from_utf8_lossy(&said).chars().take(200).collect();
+            return Err(refused(&path, head.status, &said));
+        }
+        Ok(PcmStream {
+            body,
+            state: Mutex::new(PcmState::default()),
+        }
+        .into_object())
     }
 
     fn rerank(&self, request: RerankRequest) -> Result<RerankReply, ProviderError> {
@@ -511,16 +603,13 @@ impl SdkProvider for Server {
         info.summary = "Any server that speaks the OpenAI API, at an address you give.".to_owned();
         info.location =
             "The text goes to the address you gave, and whoever runs it sees it.".to_owned();
-        info.capabilities = [
-            capability::CHAT,
-            capability::EMBED,
-            capability::RERANK,
-            capability::SPEECH_TO_TEXT,
-            capability::TEXT_TO_SPEECH,
-        ]
-        .into_iter()
-        .map(Capability::new)
-        .collect();
+        info.capabilities = alloc::vec![
+            Capability::new(capability::CHAT),
+            Capability::new(capability::EMBED),
+            Capability::new(capability::RERANK),
+            Capability::new(capability::SPEECH_TO_TEXT),
+            Capability::new(capability::TEXT_TO_SPEECH).streaming(),
+        ];
         Ok(info)
     }
 

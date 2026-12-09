@@ -189,7 +189,7 @@
     },
     {
       "name": "lent_http",
-      "floor_hash": 525845123,
+      "floor_hash": 302907940,
       "object": true,
       "doc": "HTTP to the address of one account or server, made by the host: the credential applied, the person's network used, the answer\nsize limited, redirects refused, and nothing outside the address reachable. A transport failure is an error; a status is an\nanswer.",
       "slots": [
@@ -207,7 +207,59 @@
           "answer": {
             "type": "value"
           },
-          "doc": "Makes `request` below the address."
+          "doc": "Makes `request` below the address and answers the whole body."
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "lent_body"
+          },
+          "doc": "Makes `request` below the address and answers its body as it arrives: the status and headers first\n([`LentBody::head`]), then the body a chunk at a time ([`LentBody::next`]). The same address, credential, network and\ntime as [`request`](Self::request); `max_bytes` counts across the chunks."
+        }
+      ]
+    },
+    {
+      "name": "lent_body",
+      "floor_hash": 868956234,
+      "object": true,
+      "doc": "The body of an answer being received: bytes come out a chunk at a time, in order, while the host is still receiving them. Every\nbody ends with its last byte read, an error, or [`stop`](LentBody::stop); dropping one is a stop.",
+      "slots": [
+        {
+          "name": "head",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The answer's status and headers, which are there when the body is handed out."
+        },
+        {
+          "name": "next",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The next chunk, waiting until there is one; a chunk with no data is the end. An error says why the body could not be\nfinished (the time ran out, the answer was longer than `max_bytes`, the connection broke); the chunks before it were answered\nfirst."
+        },
+        {
+          "name": "stop",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "doc": "Ends the body early and drops the connection; a later `next` answers the end."
         }
       ]
     },

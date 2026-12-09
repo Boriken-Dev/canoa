@@ -573,6 +573,107 @@ mod tests {
         assert!(matches!(answer, Answer::Speak(reply) if reply.audio.data.0 == [1, 2, 3, 4]));
     }
 
+    fn say(text: &str) -> canoa::sdk::SpeakRequest {
+        let mut request = canoa::sdk::SpeakRequest::new(text);
+        request.model = Some("tts-1".to_owned());
+        request
+    }
+
+    /// The read-aloud of OpenAI's provider is streamed by the service that asks for it: the first sound is handed on while the server
+    /// still holds the rest back.
+    #[test]
+    fn openais_read_aloud_streams_through_the_assist_route() {
+        use crate::assist::parts_server::serve;
+        let found = providers(&registries());
+        let (info, source) = found
+            .into_iter()
+            .find(|(info, _)| info.id == "openai")
+            .expect("openai");
+        let server = serve(
+            "200 OK",
+            "audio/pcm",
+            vec![vec![1, 0, 2, 0], vec![3, 0, 4, 0]],
+        );
+        let backend = SdkBackend {
+            id: "openai:work".to_owned(),
+            title: info.title.clone(),
+            location: info.location.clone(),
+            can: info
+                .capabilities
+                .iter()
+                .map(|each| each.id.clone())
+                .collect(),
+            info,
+            source,
+            address: server.address.clone(),
+            key: KeySource::None,
+            settings: "{}".to_owned(),
+        };
+        assert!(backend.streams(Operation::Speak));
+        let service = Assist::new(
+            vec![Arc::new(backend)],
+            indexmap::IndexMap::new(),
+            Duration::from_secs(30),
+        );
+        let mut done = service
+            .speak_stream(
+                &Network::current(),
+                "default",
+                &say("hello"),
+                Duration::from_secs(10),
+            )
+            .expect("started");
+        assert_eq!(done.backend, "openai:work");
+        let first = done.value.next().expect("a chunk").expect("audio");
+        assert_eq!((first.encoding.as_str(), first.rate), ("pcm_s16le", 24_000));
+        assert_eq!(first.data.0, [1, 0, 2, 0]);
+        server.go_on();
+        assert_eq!(
+            done.value.next().expect("a chunk").expect("audio").data.0,
+            [3, 0, 4, 0]
+        );
+        assert!(done.value.next().expect("the end").is_none());
+    }
+
+    /// A server the person names by address speaks the same shape, so its speech streams the same way.
+    #[test]
+    fn a_servers_speech_streams_through_the_assist_route_when_the_person_says_it_speaks() {
+        use crate::assist::parts_server::serve;
+        let server = serve("200 OK", "audio/pcm", vec![vec![5, 0], vec![6, 0]]);
+        let config = crate::Config::from_str_in(
+            &format!(
+                "[sdk.voice]\nprovider = \"server\"\naddress = \"{}\"\ncapabilities = [\"text_to_speech\"]\n",
+                server.address
+            ),
+            std::path::Path::new("."),
+        )
+        .expect("a configuration");
+        let service = Assist::new(
+            backends_of(&config, &registries(), None),
+            indexmap::IndexMap::new(),
+            Duration::from_secs(30),
+        );
+        let mut done = service
+            .speak_stream(
+                &Network::current(),
+                "voice",
+                &say("hi"),
+                Duration::from_secs(10),
+            )
+            .expect("started");
+        assert_eq!(done.backend, "voice");
+        assert_eq!(
+            done.value.next().expect("a chunk").expect("audio").data.0,
+            [5, 0]
+        );
+        server.go_on();
+        assert_eq!(
+            done.value.next().expect("a chunk").expect("audio").data.0,
+            [6, 0]
+        );
+        assert!(done.value.next().expect("the end").is_none());
+    }
+
     /// One real call to OpenAI through the OpenAI provider, over the host's own HTTP, with the key from the variable.
     #[test]
     #[ignore = "needs a real OpenAI API key in CANOA_TEST_OPENAI_KEY and spends a few tokens"]

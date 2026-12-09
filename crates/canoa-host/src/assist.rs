@@ -18,6 +18,8 @@
 
 mod harness;
 mod http;
+#[cfg(test)]
+mod parts_server;
 mod sdk_backend;
 mod stream;
 mod voice;
