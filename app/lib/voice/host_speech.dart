@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -266,6 +267,11 @@ final class HostSpeechCatalog extends ChangeNotifier {
     }
   }
 
+  /// The host's `assist/transcribe` as a speech service: the recording is kept here until Stop and answered as one text by the backend
+  /// Settings > Voice chose, so there are no partial words. The same object until the app is closed.
+  late final SpeechBackend assistBackend = AssistSpeech(this);
+
+
   /// Reads the providers again.
   Future<void> refresh() async {
     try {
@@ -316,7 +322,11 @@ final class HostSpeechCatalog extends ChangeNotifier {
 /// The service `[voice] backend` names among [platform]'s and the host's. A person who never chose one (the default, the operating
 /// system's service) and whose system has none gets the host's first local provider, so a page dictates as soon as its host has
 /// one; a provider that sends the audio to a named service is only ever the person's own choice.
-SpeechBackend? resolveSpeech(String id, List<SpeechBackend> platform, List<SpeechBackend> host) {
+///
+/// [assist] is the host's `assist/transcribe`, passed when Settings > Voice names a backend for it: it serves every dictation but one
+/// the person chose with an engine of this app or page (a platform service other than the default), which stays as chosen.
+SpeechBackend? resolveSpeech(String id, List<SpeechBackend> platform, List<SpeechBackend> host, {SpeechBackend? assist}) {
+  if (assist != null && (id == defaultVoiceBackend || !platform.any((each) => each.id == id))) return assist;
   for (final each in [...platform, ...host]) {
     if (each.id == id) return each;
   }
@@ -495,6 +505,117 @@ final class HostSpeech implements SpeechBackend {
   @override
   Future<void> cancel() async {
     _ending = true;
+    _cancelled = true;
+    if (!_ended.isCompleted) _ended.complete();
+  }
+}
+
+/// The id of the host's `assist/transcribe` as a dictation service.
+const assistSpeechId = 'assist';
+
+/// Dictation through the host's `assist/transcribe`: the recording is kept in memory while the microphone is open and sent in one
+/// call when it stops, and the backend `[assist.transcribe]` names (then its fallbacks) answers with the text. Nothing is kept after.
+final class AssistSpeech implements SpeechBackend {
+  AssistSpeech(this._catalog);
+
+  final HostSpeechCatalog _catalog;
+
+  final _levels = StreamController<double>.broadcast();
+  StreamSubscription<Uint8List>? _audio;
+  Completer<void> _ended = Completer<void>();
+  bool _cancelled = false;
+
+  @override
+  String get id => assistSpeechId;
+
+  @override
+  String get name => 'The host (assist)';
+
+  @override
+  SpeechWhere get where => const SpeechWhere(
+    place: SpeechPlace.host,
+    leaves: AudioLeaves.maybe,
+    words: 'The recording goes to your host, which hands it to the backend you chose for speech to text in Settings, under Voice.',
+  );
+
+  @override
+  Future<List<SpeechChoice>> models() async => const [];
+
+  @override
+  Future<List<SpeechChoice>> languages() async => const [];
+
+  @override
+  Future<List<SpeechChoice>> devices() async => const [];
+
+  @override
+  Stream<double> get levels => _levels.stream;
+
+  @override
+  Stream<Transcript> start({String? device, String? language, String? model, VoiceProfile? profile}) {
+    final out = StreamController<Transcript>();
+    _ended = Completer<void>();
+    _cancelled = false;
+    unawaited(_run(out, language, profile));
+    return out.stream;
+  }
+
+  Future<void> _run(StreamController<Transcript> out, String? language, VoiceProfile? profile) async {
+    final capture = _catalog.capture;
+    if (capture == null) {
+      out.addError(const SpeechFailure('This build cannot record audio yet.'));
+      await out.close();
+      return;
+    }
+    const rate = 16000;
+    final recorded = BytesBuilder(copy: false);
+    final ended = _ended;
+    try {
+      _audio = capture.open(rate: rate).listen(
+        recorded.add,
+        onError: (Object error) {
+          out.addError(error is SpeechFailure ? error : const SpeechFailure('The microphone failed.'));
+          _cancelled = true;
+          if (!ended.isCompleted) ended.complete();
+        },
+        onDone: () {
+          if (!ended.isCompleted) ended.complete();
+        },
+        cancelOnError: false,
+      );
+      await ended.future;
+      await _audio?.cancel().timeout(const Duration(seconds: 5), onTimeout: () {});
+      _audio = null;
+      if (!_cancelled) {
+        final bytes = recorded.takeBytes();
+        if (bytes.isNotEmpty) {
+          final answer = await _catalog.call('assist/transcribe', {
+            'audio': base64Encode(bytes),
+            'encoding': 'pcm_s16le',
+            'rate': rate,
+            'channels': 1,
+            if (language != null && language.isNotEmpty) 'language': language,
+            if (profile != null && profile.vocabulary.isNotEmpty) 'vocabulary': profile.vocabulary,
+          }, within: _catalog.finishWait);
+          out.add(Transcript('${answer['text'] ?? ''}', isFinal: true));
+        } else {
+          out.add(const Transcript('', isFinal: true));
+        }
+      }
+    } on SpeechFailure catch (failure) {
+      out.addError(failure);
+    } on Object {
+      out.addError(const SpeechFailure('The host could not recognize the speech.'));
+    }
+    if (!out.isClosed) await out.close();
+  }
+
+  @override
+  Future<void> stop() async {
+    if (!_ended.isCompleted) _ended.complete();
+  }
+
+  @override
+  Future<void> cancel() async {
     _cancelled = true;
     if (!_ended.isCompleted) _ended.complete();
   }

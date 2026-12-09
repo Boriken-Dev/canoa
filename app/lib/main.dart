@@ -1496,6 +1496,8 @@ class _CanoaAppState extends State<CanoaApp> {
   Future<void> _speechReady() async {
     final catalog = _hostSpeech, grants = _grants;
     if (catalog == null || (catalog.loaded && catalog.problem == null)) return;
+    // `assist/transcribe` needs none of the providers listed.
+    if (config.assistOperations['transcribe']?.use != null) return;
     if (_speech.any((each) => each.id == config.voice.backend)) return;
     if (grants != null && !grants.known) await grants.refresh();
     if (grants == null || grants.may(HostGrants.voice)) await catalog.refresh();
@@ -1567,7 +1569,13 @@ class _CanoaAppState extends State<CanoaApp> {
   late final Dictation _dictation = Dictation(
     ready: _speechReady,
     whyNone: _noSpeechWhy,
-    backend: () => resolveSpeech(config.voice.backend, _speech, _hostSpeech?.backends ?? const []),
+    backend: () => resolveSpeech(
+      config.voice.backend,
+      _speech,
+      _hostSpeech?.backends ?? const [],
+      // Settings > Voice names a backend for `transcribe`: the host's `assist/transcribe` serves the dictation.
+      assist: config.assistOperations['transcribe']?.use == null ? null : _hostSpeech?.assistBackend,
+    ),
     voice: () => config.voice,
     // Where the audio goes is told once per service, and kept.
     acknowledge: (id) {

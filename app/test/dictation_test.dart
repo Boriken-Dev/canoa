@@ -16,6 +16,8 @@ import 'package:canoa/voice/speech_backend.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/assist_voice_host.dart';
+
 /// A service the test drives: it starts, hears what [say] gives it and ends on [stop] with what [finalText] holds.
 final class _Service implements SpeechBackend {
   _Service({this.finalText = 'run the tests'});
@@ -531,6 +533,59 @@ void main() {
     expect(find.textContaining('The host did not answer in time.'), findsOneWidget);
     expect(link.cancelled, 1, reason: 'the host is told to drop the recording');
     expect(rig.input.text, isEmpty);
+  });
+
+  testWidgets('through assist/transcribe: the recording is sent whole when it stops and the text of the host lands in the message', (tester) async {
+    final link = AssistVoiceHost();
+    final catalog = HostSpeechCatalog(HostControl.dialing(() async => link), capture: _Tone());
+    await tester.runAsync(catalog.refresh);
+    final stand = _Service();
+    // Settings > Voice names a backend for `transcribe`: it serves the default choice, which is the platform's own service.
+    final rig = await _pump(tester, service: stand, backend: () => resolveSpeech(defaultVoiceBackend, [stand], catalog.backends, assist: catalog.assistBackend), voice: const VoiceSettings(acknowledged: {assistSpeechId}));
+    await _begin(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    expect(rig.dictation.state, DictationState.listening);
+    expect(link.asked['assist/transcribe'], isNull, reason: 'nothing is sent while the microphone is open');
+    await tester.tap(find.byKey(const Key('dictate-stop')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
+    expect(rig.input.text, 'hello there');
+    final sent = link.asked['assist/transcribe']!.single;
+    expect(base64Decode(sent['audio']! as String).length, 6400);
+    expect(sent['encoding'], 'pcm_s16le');
+    expect(sent['rate'], 16000);
+    expect(link.asked['speech/open'], isNull, reason: 'the live path of a provider is not used');
+    expect(stand.started, 0);
+  });
+
+  testWidgets('through assist/transcribe: a refusal of the host is shown and nothing is inserted', (tester) async {
+    final link = AssistVoiceHost(transcribeFails: 'no backend can transcribe');
+    final catalog = HostSpeechCatalog(HostControl.dialing(() async => link), capture: _Tone());
+    await tester.runAsync(catalog.refresh);
+    final rig = await _pump(tester, backend: () => catalog.assistBackend, voice: const VoiceSettings(acknowledged: {assistSpeechId}));
+    await _begin(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('dictate-stop')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
+    expect(find.textContaining('no backend can transcribe'), findsOneWidget);
+    expect(rig.input.text, isEmpty);
+  });
+
+  test('assist/transcribe serves the default and the providers of the host, and a platform engine the person chose stays', () async {
+    final link = AssistVoiceHost();
+    final catalog = HostSpeechCatalog(HostControl.dialing(() async => link));
+    final engine = _Service();
+    final assist = catalog.assistBackend;
+    expect(resolveSpeech(defaultVoiceBackend, const [], const [], assist: assist), same(assist));
+    expect(resolveSpeech('host:whisper', [engine], const [], assist: assist), same(assist));
+    expect(resolveSpeech('stand-in', [engine], const [], assist: assist), same(engine), reason: 'an engine of this app, chosen, stays');
+    expect(resolveSpeech('stand-in', [engine], const []), same(engine));
+    expect(resolveSpeech(defaultVoiceBackend, const [], const []), isNull);
   });
 }
 

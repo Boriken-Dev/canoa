@@ -90,6 +90,23 @@ fn the_persons_order_and_a_named_backend_decide_who_serves_and_a_failure_falls_b
 }
 
 #[test]
+fn a_transcription_is_answered_by_the_backend_settings_chose_even_when_another_could() {
+    let first = StandIn::new("first", &[Operation::Transcribe]);
+    let second = StandIn::new("second", &[Operation::Transcribe]);
+    *first.says.lock().expect("lock") = "first".to_owned();
+    *second.says.lock().expect("lock") = "second".to_owned();
+    let assist = service(
+        vec![Arc::clone(&first), Arc::clone(&second)],
+        "[assist.transcribe]\nuse = \"second\"\n",
+    );
+    let audio = data_encoding::BASE64.encode(&[1_u8; 4]);
+    let answer = transcribe(&assist, &Network::current(), &json!({"audio": audio})).expect("heard");
+    assert_eq!(answer["backend"], "second");
+    assert_eq!(answer["text"], "second");
+    assert!(first.asked.lock().expect("lock").is_empty());
+}
+
+#[test]
 fn audio_that_is_not_base64_is_refused_and_a_missing_member_is_named() {
     let assist = service(vec![StandIn::new("ear", &[Operation::Transcribe])], "");
     let network = Network::current();
