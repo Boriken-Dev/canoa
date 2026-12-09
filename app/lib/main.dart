@@ -957,6 +957,7 @@ class _CanoaAppState extends State<CanoaApp> {
       onSetup: _setup == null ? null : _openSetup,
       voiceOutputs: _voiceOutputs,
       reader: _reader,
+      pcmPlayer: _reader.player,
       version: const String.fromEnvironment('APP_VERSION'),
     ));
 

@@ -18,6 +18,7 @@ import '../voice/host_speech.dart';
 import '../voice/outputs.dart';
 import '../voice/reply_reader.dart';
 import '../voice/speech_backend.dart';
+import '../voice/pcm_player.dart' show PcmPlayer;
 import '../voice/voice_settings.dart';
 import 'agent_sections.dart';
 import 'app_sections.dart';
@@ -104,6 +105,7 @@ class SettingsPage extends StatefulWidget {
     this.setup,
     this.onSetup,
     this.voiceOutputs,
+    this.pcmPlayer,
     this.reader,
     this.version = '',
     this.hostSections,
@@ -201,6 +203,9 @@ class SettingsPage extends StatefulWidget {
 
   /// The voices replies are read aloud with, and what reads a sample of one; Voice offers their choices when given.
   final VoiceOutputs? voiceOutputs;
+
+  /// What plays the sound the host's speech answers with, for the Voice page's Try.
+  final PcmPlayer? pcmPlayer;
   final ReplyReader? reader;
 
   /// The app's version, for About.
@@ -243,7 +248,7 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
     'notifications': (ready: true, build: () => NotificationsSection(key: const Key('settings-notifications'), controller: widget.notifications, onAllowNotifications: widget.onAllowNotifications)),
     'voice': (
       ready: true,
-      build: () => VoiceSection(controller: controller, backends: widget.voiceBackends, host: widget.hostSpeech, outputs: widget.voiceOutputs, reader: widget.reader),
+      build: () => VoiceSection(controller: controller, backends: widget.voiceBackends, host: widget.hostSpeech, outputs: widget.voiceOutputs, reader: widget.reader, player: widget.pcmPlayer),
     ),
     'shortcuts': (ready: true, build: () => ShortcutsSection(controller: controller)),
     'sources': (

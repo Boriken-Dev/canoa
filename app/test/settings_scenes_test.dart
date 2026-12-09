@@ -13,6 +13,7 @@ import 'package:canoa/sources/sources.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/assist_voice_host.dart';
 import 'fixtures/fake_speech.dart';
 import 'fixtures/offers_host.dart';
 import 'package:canoa/desktop/host_control.dart';
@@ -136,6 +137,25 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
         await golden(tester, 'voice_offers');
+      });
+
+      testWidgets('Voice with the host\'s choices: who turns speech into text and reads aloud, the order, and a Try of each', (tester) async {
+        final catalog = HostSpeechCatalog(HostControl.dialing(() async => AssistVoiceHost()));
+        await tester.runAsync(catalog.refresh);
+        await openSettings(
+          tester,
+          config: CanoaConfig.parse('$_config\n[assist.speak]\nuse = "say:piper"\nfallback = ["openai:work", "say:system"]\n[assist.transcribe]\nuse = "speech:whisper"\n'),
+          size: label == 'desktop' ? const Size(1280, 1500) : const Size(390, 2200),
+          section: 'voice',
+          hostSpeech: catalog,
+        );
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+        await tester.ensureVisible(find.byKey(const Key('voice-assist-speak-try')));
+        await tester.pumpAndSettle();
+        await golden(tester, 'voice_assist');
       });
     });
   }

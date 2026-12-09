@@ -19,6 +19,7 @@ import 'package:canoa/store/programs.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/voice/host_speech.dart';
 import 'package:canoa/voice/outputs.dart';
+import 'package:canoa/voice/pcm_player.dart' show PcmPlayer;
 import 'package:canoa/voice/reply_reader.dart';
 import 'package:canoa/voice/speech_backend.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,6 +59,7 @@ Future<SettingsHarness> openSettings(
   HostSpeechCatalog? hostSpeech,
   VoiceOutputs? voiceOutputs,
   ReplyReader? reader,
+  PcmPlayer? pcmPlayer,
   HostSections? hostSections,
   PortalSession? portal,
   ProviderSwitches? providers,
@@ -99,6 +101,7 @@ Future<SettingsHarness> openSettings(
       hostSpeech: hostSpeech,
       voiceOutputs: voiceOutputs,
       reader: reader,
+      pcmPlayer: pcmPlayer,
       hostSections: hostSections ?? builtInSections(),
       portal: portal,
       providers: providers,

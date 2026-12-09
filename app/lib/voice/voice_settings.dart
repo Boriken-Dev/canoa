@@ -6,7 +6,9 @@ import '../brand.dart';
 import '../config/canoa_config.dart';
 import '../settings/settings_controller.dart';
 import '../settings/settings_row.dart';
+import 'assist_voice.dart';
 import 'host_offers.dart';
+import 'pcm_player.dart' show PcmPlayer;
 import 'host_speech.dart';
 import 'host_speech_settings.dart';
 import 'outputs.dart';
@@ -16,7 +18,7 @@ import 'speech_backend.dart';
 
 /// Settings > Voice: where speech is turned into text, said before anything is recorded, and a short test of the microphone.
 class VoiceSection extends StatefulWidget {
-  const VoiceSection({super.key, required this.controller, required this.backends, this.host, this.outputs, this.reader});
+  const VoiceSection({super.key, required this.controller, required this.backends, this.host, this.outputs, this.reader, this.player});
 
   final SettingsController controller;
 
@@ -31,6 +33,9 @@ class VoiceSection extends StatefulWidget {
 
   /// What reads the sample of a voice.
   final ReplyReader? reader;
+
+  /// What plays the sound the host's `assist/speak` answers with, for the Try of the host's choices.
+  final PcmPlayer? player;
 
   @override
   State<VoiceSection> createState() => _VoiceSectionState();
@@ -73,6 +78,7 @@ class _VoiceSectionState extends State<VoiceSection> {
       onChosen: (id) => _set((v) => v.copyWith(backend: id, clearModel: true, clearLanguage: true, clearDevice: true)),
     ),
     HostProvidersGroup(catalog: host),
+    AssistVoiceGroup(controller: widget.controller, host: host, player: widget.player),
   ]);
 
   Future<_Choices> _load(SpeechBackend backend) async =>
