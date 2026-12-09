@@ -12,6 +12,7 @@ fn who() -> Who {
         agent: "Claude".to_owned(),
         via: Via::App,
         extension: false,
+        pane: false,
     }
 }
 
@@ -588,4 +589,63 @@ fn a_provider_leaving_tells_every_session_its_list_changed() {
     assert!(told.contains("notifications/tools/list_changed"), "{told}");
     link.close();
     assert!(matches!(access.next_note(), Note::Closed));
+}
+
+/// A link of a page the host's own web server serves, whose key it admitted: where an Office task pane's chat runs.
+fn ready_pane(hub: &Arc<Hub>) -> Arc<Link> {
+    let link = hub
+        .for_connection(
+            false,
+            Who {
+                pane: true,
+                ..who()
+            },
+        )
+        .expect("a link");
+    let _ = link.client_said(initialize());
+    link.agent_said(&answered(
+        1,
+        &json!({"protocolVersion": 1, "agentCapabilities": {"mcpCapabilities": {"http": true}}}),
+    ));
+    link
+}
+
+#[test]
+fn the_pane_of_the_add_in_is_given_the_office_tools_and_any_other_page_is_not() {
+    let hub = hub();
+    let (browser, browser_thread) = connect(&hub, "kb", providing());
+    register(&browser, "browser");
+    let (word, word_thread) = connect(&hub, "kw", providing());
+    register(&word, "word");
+    // The request a page makes with no claim of being the person's own and no list of tools.
+    let page = |id: u64| {
+        serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "method": "session/new",
+            "params": {"cwd": "/", "mcpServers": [], "_meta": {SITE_META: {"site": "app", "tools": ["word", "browser"]}}}}))
+        .expect("json")
+    };
+    let names = |link: &Arc<Link>, id: u64| -> Vec<String> {
+        link.client_raw(&page(id));
+        servers(&link.client_said(session_new(id)))
+            .into_iter()
+            .filter_map(|entry| entry["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let pane = ready_pane(&hub);
+    assert_eq!(
+        names(&pane, 2),
+        ["canoa-word"],
+        "the pane's chat, and never the browser"
+    );
+    let other = ready(&hub);
+    assert!(names(&other, 3).is_empty(), "another page's session");
+    // The extension's claim is still its own: a pane key does not widen it.
+    let extension = ready_as(&hub, true);
+    assert_eq!(names(&extension, 4), ["canoa-word"]);
+    for link in [pane, other, extension] {
+        link.close();
+    }
+    drop(browser);
+    drop(word);
+    browser_thread.join().expect("ends");
+    word_thread.join().expect("ends");
 }

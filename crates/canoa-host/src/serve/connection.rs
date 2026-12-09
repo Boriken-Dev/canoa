@@ -760,6 +760,7 @@ pub(super) fn give_agent_flow<C: Channel>(
                 client_tools::Via::Paired(peer.to_string())
             },
             extension: reach == Reach::Extension,
+            pane: shared.is_admitted(peer),
         },
     );
     let tools_peek = ToolsPeek::new(&store_peek, tools.as_ref());

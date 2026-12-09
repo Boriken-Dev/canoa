@@ -124,6 +124,9 @@ pub(crate) struct Who {
     pub(crate) via: Via,
     /// Whether the link is the browser extension's own: the door, with the key its PIN pairing bound to the extension's origin.
     pub(crate) extension: bool,
+    /// Whether the link is a page this host's own web server serves and admitted the key of (`[host.web] office_local`), which is
+    /// where an Office task pane's chat runs. The host decides it from the key, never from what the page says of itself.
+    pub(crate) pane: bool,
 }
 
 impl Who {
@@ -730,20 +733,29 @@ impl Link {
         if named.get("own") == Some(&json!(true)) {
             return;
         }
-        // Which Office providers a pane holds is the extension's word, and a client that is not the extension has none.
-        let allowed = named
-            .get("tools")
-            .filter(|_| self.who.extension)
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter(|name| PAGE_OFFICE_PROVIDERS.contains(name))
-                    .map(str::to_owned)
-                    .collect::<BTreeSet<_>>()
-            })
-            .unwrap_or_default();
+        // Which Office providers a pane holds is the extension's word, and a client that is not the extension has none. The pane
+        // of the add-in on this computer is told apart by its key, which only the host's own served page is admitted under, and
+        // gets every Office application's tools whatever its request says.
+        let allowed = if self.who.pane && !self.who.extension {
+            OFFICE_PROVIDERS
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect()
+        } else {
+            named
+                .get("tools")
+                .filter(|_| self.who.extension)
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|name| PAGE_OFFICE_PROVIDERS.contains(name))
+                        .map(str::to_owned)
+                        .collect::<BTreeSet<_>>()
+                })
+                .unwrap_or_default()
+        };
         let pane = named
             .get("pane")
             .and_then(Value::as_str)
