@@ -47,6 +47,8 @@ final class _Control implements HostLink {
         ],
       },
       'accounts/entries' => {'entries': <Object?>[]},
+      'environments/list' => {'environments': <Object?>[]},
+      'environments/offers' => {'offers': <Object?>[]},
       'usage/limits' => {'accounts': <Object?>[]},
       'ledger/list' => {'records': <Object?>[]},
       _ => null,
@@ -167,6 +169,29 @@ void main() {
     await settle(tester, 200);
     expect(dialer.links.length, greaterThan(before), reason: 'the page made a link again');
     expect(dialer.links.last.asked, containsAll(['host/grants', 'accounts/list']));
+    await finish(tester);
+  });
+
+  testWidgets('the environments are listed when the page starts and again when the host comes back, so a new session can pick one', (tester) async {
+    final dialer = _Dialer();
+    final host = ServedHost(
+      peer: 'sha256:${'a' * 64}',
+      method: PeerMethod.noise,
+      entries: const [],
+      control: const ServedEntry(name: '@control', kind: 'control', url: 'ws://127.0.0.1:1/control'),
+    );
+    await pumpApp(
+      tester,
+      _store(),
+      host: ServedSupervisor(host),
+      served: ServedApp.over(host, HostControl.dialing(dialer.dial)),
+    );
+    await settle(tester);
+    expect(dialer.links.first.asked, contains('environments/list'), reason: 'read before the Hosts section is opened');
+    dialer.links.last.hostEnds();
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester, 200);
+    expect(dialer.links.last.asked, contains('environments/list'));
     await finish(tester);
   });
 

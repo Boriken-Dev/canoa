@@ -1941,6 +1941,7 @@ class _CanoaAppState extends State<CanoaApp> {
     unawaited(_loadLooks());
     unawaited(_loadProviders());
     unawaited(_loadProfileItems());
+    unawaited(_services.environmentsHeld?.refresh());
     await _grants?.refresh();
     if (!mounted) return;
     if (_grants?.may(HostGrants.accounts) ?? false) {
@@ -3454,6 +3455,7 @@ class _CanoaAppState extends State<CanoaApp> {
       unawaited(_loadProfileItems());
       unawaited(_grants?.refresh());
       unawaited(_accounts?.refresh());
+      unawaited(_services.environmentsHeld?.refresh());
       _running?.keepFresh();
     });
     if (store.secretIdentity == null) unawaited(_loadSecretIdentity());
