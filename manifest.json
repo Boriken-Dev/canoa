@@ -4370,29 +4370,10 @@
     "dropped": {
       "counts": {
         ".github": 2,
-        "benchmark": 108,
-        "benchmarks": 4,
-        "der (certificate or key)": 1,
-        "doc": 374,
-        "example": 2484,
-        "test": 5794,
-        "unrecognised binary": 1,
-        "zip": 1
+        "example": 144,
+        "test": 129
       },
-      "deletedFlaggedFiles": [
-        {
-          "kind": "zip",
-          "path": "pub/hosted/pub.dev/archive-3.6.1/web/res/readme.zip"
-        },
-        {
-          "kind": "unrecognised binary",
-          "path": "pub/hosted/pub.dev/flutter_template_images-5.0.0/templates/app/winuwp.tmpl/runner_uwp/resources.pri"
-        },
-        {
-          "kind": "der (certificate or key)",
-          "path": "pub/hosted/pub.dev/flutter_template_images-5.0.0/templates/app/winuwp.tmpl/runner_uwp/Windows_TemporaryKey.pfx"
-        }
-      ],
+      "deletedFlaggedFiles": [],
       "directories": [
         "test",
         "tests",
@@ -4633,7 +4614,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "227b749a1ab28ba1d6398a04ca7578520ee9da17",
+  "sourceCommit": "afb80ea443fe4a0a32b09775df8f683113ad2b85",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8508,7 +8489,7 @@
       "crates": 831,
       "gitSources": 26,
       "lock": "Cargo.lock",
-      "lockSha256": "f5838489a7d02cfb3b84398c7c05fd2d88b28aace2507740332cc2f9256e5326"
+      "lockSha256": "fb990da62ad73ebd6bf6e84130a8e749aa2ee78901c0a240f451f192078c6b87"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
