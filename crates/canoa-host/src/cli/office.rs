@@ -34,31 +34,28 @@ fn office_web(args: &ConfigArgs, front: &dyn Front) -> Result<crate::config::Web
 
 /// `canoa office install|uninstall|status`, against the user's own registry and data folder.
 pub(super) fn office_addin(action: &OfficeAction, front: &dyn Front) -> Result<(), Failed> {
-    use crate::office_addin::{Registry, built_dll, copy_dll, data_folder, describe, remove_dll};
+    use crate::office_addin::{
+        Installed, Registry, choose_dll, copy_dll, data_folder, describe, remove_dll,
+    };
     let registry = Registry::user();
     let folder = data_folder().map_err(Failed::run)?;
     match action {
-        OfficeAction::Install { dll, apps } => {
-            let source = match dll {
-                Some(dll) => dll.clone(),
-                None => front
-                    .program()
-                    .ok()
-                    .and_then(|program| built_dll(&program.path))
-                    .ok_or_else(|| {
-                        Failed::usage(
-                            "name the DLL with --dll: this program cannot say where its own is"
-                                .to_owned(),
-                        )
-                    })?,
-            };
+        OfficeAction::Install { dll, arch, apps } => {
+            let program = front.program().map_err(|error| {
+                Failed::usage(format!(
+                    "name the DLL with --dll: this program cannot say where it is ({error})"
+                ))
+            })?;
+            let (source, why) =
+                choose_dll(&program.path, dll.as_deref(), *arch, &Installed::machine())
+                    .map_err(Failed::usage)?;
             let copy = copy_dll(&source, &folder).map_err(Failed::run)?;
             registry.register(&copy, apps).map_err(Failed::run)?;
             let names: Vec<&str> = apps.iter().map(|app| app.key()).collect();
             print(
                 front,
                 &format!(
-                    "registered {} for {}: close and start them again to load it",
+                    "registered {} ({why}) for {}: close and start them again to load it",
                     copy.display(),
                     names.join(", ")
                 ),
@@ -396,12 +393,17 @@ mod office_login_tests {
             }
         };
         match parsed(&["install"]) {
-            OfficeAction::Install { dll: None, apps } => assert_eq!(apps, App::ALL),
+            OfficeAction::Install {
+                dll: None,
+                arch: None,
+                apps,
+            } => assert_eq!(apps, App::ALL),
             other => panic!("{other:?}"),
         }
         match parsed(&["install", "--dll", "x.dll", "--apps", "word,excel"]) {
             OfficeAction::Install {
                 dll: Some(dll),
+                arch: None,
                 apps,
             } => {
                 assert_eq!(dll, Path::new("x.dll"));

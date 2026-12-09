@@ -969,9 +969,13 @@ pub(super) enum OfficeAction {
     /// Copy the add-in's DLL into the data folder and register it for the applications named (all four by default). Running it
     /// again replaces the copy and the keys.
     Install {
-        /// The DLL to install: by default `canoa_office.dll` beside this program.
+        /// The DLL to install: by default the one this program's package carries for the architecture of the Office installed
+        /// (`office/x64` or `office/arm64` beside this program).
         #[arg(long, value_name = "FILE")]
         dll: Option<PathBuf>,
+        /// The architecture to take the package's DLL for, when Office's registration does not say or you know better.
+        #[arg(long, value_enum, conflicts_with = "dll")]
+        arch: Option<crate::office_addin::Bitness>,
         /// The applications to load the add-in in, a comma list.
         #[arg(long, value_enum, value_delimiter = ',', default_values_t = crate::office_addin::App::ALL)]
         apps: Vec<crate::office_addin::App>,

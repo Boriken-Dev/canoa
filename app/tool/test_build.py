@@ -19,7 +19,7 @@ def seeded(cache: str = str(Path("/seeded")), cargo_home: str | None = None) -> 
 class DesktopTests(unittest.TestCase):
     def setUp(self):
         # A deps checkout the environment names is not looked for, which would run git; the SDK is not inspected.
-        for patcher in (patch.dict("build.os.environ", {"CANOA_DEPS": "/deps"}), patch("build.require_pinned_sdk")):
+        for patcher in (patch.dict("build.os.environ", {"CANOA_DEPS": "/deps"}), patch("build.require_pinned_sdk"), patch("build.office_addin_dlls", return_value=[])):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -200,6 +200,27 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["env"]["CANOA_WEB_DIST"], str(Path("app/build/web")))
         package.assert_called_once_with("windows", Path("CanoaUI.exe"))
 
+    @patch("build.restore_lock", return_value=False)
+    @patch("build.package_portable")
+    @patch("build.build_web_for_host", return_value=Path("app/build/web"))
+    @patch("build.built_executable", return_value=Path("rel") / "CanoaUI.exe")
+    @patch("build.ensure_runner")
+    @patch("build.flutter_program", return_value="flutter")
+    @patch("build.require_tools")
+    @patch("build.subprocess.run")
+    def test_a_windows_build_carries_the_add_in_before_it_is_packaged(self, _run, _t, _f, _e, _x, _w, package, _r):
+        order = []
+        with patch("build.office_addin_dlls", side_effect=lambda folder: order.append(("dlls", folder)) or []):
+            package.side_effect = lambda *args: order.append(("package", args)) or Path("x")
+            build.build_desktop("windows", False, False, portable=True, online=True)
+            self.assertEqual([step[0] for step in order], ["dlls", "package"])
+            self.assertEqual(order[0][1], Path("rel"))
+            # A build that is not for Windows has no add-in.
+            order.clear()
+            with patch("build.clear_stale_build", return_value=False):
+                build.build_desktop("linux", False, False, online=True)
+            self.assertEqual(order, [])
+
     @patch("build.require_tools")
     def test_portable_macos_points_at_the_bundle(self, _):
         with self.assertRaisesRegex(RuntimeError, "already one bundle"):
@@ -215,7 +236,7 @@ class DesktopTests(unittest.TestCase):
 class PubModeTests(unittest.TestCase):
     def setUp(self):
         for patcher in (patch.dict("build.os.environ", {"PUB_CACHE": "/user/cache", "CANOA_DEPS": "/deps"}),
-                        patch("build.require_pinned_sdk")):
+                        patch("build.require_pinned_sdk"), patch("build.office_addin_dlls", return_value=[])):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -294,7 +315,7 @@ class WebModeTests(unittest.TestCase):
 
     def setUp(self):
         for patcher in (patch.dict("build.os.environ", {"PUB_CACHE": "/user/cache", "CANOA_DEPS": "/deps"}),
-                        patch("build.require_pinned_sdk")):
+                        patch("build.require_pinned_sdk"), patch("build.office_addin_dlls", return_value=[])):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -531,6 +552,30 @@ class OfficeSiteTests(unittest.TestCase):
         for page in pane.glob("*.html"):
             for source in re.findall(r'(?:src|href)="([^"]+)"', page.read_text(encoding="utf-8")):
                 self.assertTrue(source == "@OFFICE_JS@" or (pane / source).is_file(), f"{page.name}: {source}")
+
+
+class OfficeAddinTests(unittest.TestCase):
+    def test_the_add_in_is_built_for_each_architecture_into_its_own_folder(self):
+        def cargo(command, check, cwd):
+            target = command[command.index("--target") + 1]
+            built = Path(cwd) / "target" / target / "release" / "canoa_office.dll"
+            built.parent.mkdir(parents=True)
+            built.write_bytes(target.encode())
+
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as folder:
+            with patch("build.subprocess.run", side_effect=cargo), patch("build.shutil.which", return_value="cargo"):
+                placed = build.office_addin_dlls(Path(folder), Path(root))
+            self.assertEqual(sorted(path.parent.name for path in placed), ["arm64", "x64"])
+            self.assertEqual((Path(folder) / "office" / "x64" / "canoa_office.dll").read_bytes(), b"x86_64-pc-windows-msvc")
+            self.assertEqual((Path(folder) / "office" / "arm64" / "canoa_office.dll").read_bytes(), b"aarch64-pc-windows-msvc")
+
+    def test_a_target_that_cannot_be_built_stops_the_build_and_names_it(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as folder:
+            with patch("build.subprocess.run", side_effect=subprocess.CalledProcessError(1, "cargo")),                     patch("build.shutil.which", return_value="cargo"):
+                with self.assertRaisesRegex(RuntimeError, "x86_64-pc-windows-msvc"):
+                    build.office_addin_dlls(Path(folder), Path(root))
 
 
 if __name__ == "__main__":

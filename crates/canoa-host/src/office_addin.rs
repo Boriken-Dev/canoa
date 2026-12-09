@@ -240,6 +240,19 @@ mod keys {
         Ok(CURRENT_USER.open(path).is_ok())
     }
 
+    /// A string value of `path` in the hive its first part names (`HKLM\` or `HKCU\`), read only.
+    pub(super) fn read_string(path: &str, name: &str) -> Option<String> {
+        let (hive, rest) = path.split_once('\\')?;
+        let root = if hive.eq_ignore_ascii_case("HKLM") {
+            windows_registry::LOCAL_MACHINE
+        } else if hive.eq_ignore_ascii_case("HKCU") {
+            CURRENT_USER
+        } else {
+            return None;
+        };
+        root.open(rest).ok()?.get_string(name).ok()
+    }
+
     pub(super) fn get_string(path: &str, name: &str) -> Result<Option<String>, String> {
         Ok(CURRENT_USER
             .open(path)
@@ -277,6 +290,10 @@ mod keys {
 
     pub(super) fn present(_: &str) -> Result<bool, String> {
         no()
+    }
+
+    pub(super) fn read_string(_: &str, _: &str) -> Option<String> {
+        None
     }
 
     pub(super) fn get_string(_: &str, _: &str) -> Result<Option<String>, String> {
@@ -356,10 +373,137 @@ pub fn remove_dll(folder: &Path) -> Result<bool, String> {
     Ok(removed)
 }
 
-/// Where the build keeps the DLL for this program: beside it.
+/// The processor architecture of an Office installation, which is the one its add-ins' DLLs must be built for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Bitness {
+    /// 64-bit x86 (and ARM64EC's emulated x64).
+    X64,
+    /// Native ARM64.
+    Arm64,
+    /// 32-bit x86: no DLL of this is built.
+    X86,
+}
+
+impl Bitness {
+    /// The folder of the packages that holds this architecture's DLL, under `office` beside the program.
+    #[must_use]
+    pub const fn folder(self) -> &'static str {
+        match self {
+            Self::X64 => "x64",
+            Self::Arm64 => "arm64",
+            Self::X86 => "x86",
+        }
+    }
+
+    /// The architecture of this program, which an Office on the same machine is often, but not always, built for.
+    #[must_use]
+    pub const fn of_this_program() -> Self {
+        if cfg!(target_arch = "aarch64") {
+            Self::Arm64
+        } else if cfg!(target_arch = "x86") {
+            Self::X86
+        } else {
+            Self::X64
+        }
+    }
+
+    /// Reads the name Office's registration gives an architecture (`x64`, `x86`, `arm64`, in any case).
+    fn named(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "x64" | "amd64" | "x86_64" | "64" => Some(Self::X64),
+            "arm64" | "aarch64" => Some(Self::Arm64),
+            "x86" | "32" => Some(Self::X86),
+            _ => None,
+        }
+    }
+}
+
+/// Where Office records which architecture it was installed as, read and never written: the Click-to-Run configuration, then
+/// each version's Outlook key (a Windows Installer copy).
+const OFFICE_ARCH_KEYS: [(&str, &str); 4] = [
+    (r"Microsoft\Office\ClickToRun\Configuration", "Platform"),
+    (r"Microsoft\Office\16.0\Outlook", "Bitness"),
+    (r"Microsoft\Office\15.0\Outlook", "Bitness"),
+    (r"Microsoft\Office\14.0\Outlook", "Bitness"),
+];
+
+/// Office's own registration: the machine's `HKLM\SOFTWARE`, or a scratch key under the user's hive for a test.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    root: String,
+}
+
+impl Installed {
+    /// This machine's registration.
+    #[must_use]
+    pub fn machine() -> Self {
+        Self {
+            root: r"HKLM\SOFTWARE".to_owned(),
+        }
+    }
+
+    /// A stand-in registration under `root`, which must be under `HKCU\`.
+    ///
+    /// # Errors
+    ///
+    /// When `root` is not under the user's own hive.
+    pub fn at(root: &str) -> Result<Self, String> {
+        Registry::at(root).map(|registry| Self {
+            root: registry.root,
+        })
+    }
+
+    /// The architecture of the Office installed, or `None` when its registration says none.
+    #[must_use]
+    pub fn bitness(&self) -> Option<Bitness> {
+        OFFICE_ARCH_KEYS.iter().find_map(|(key, name)| {
+            keys::read_string(&format!(r"{}\{key}", self.root), name)
+                .and_then(|text| Bitness::named(&text))
+        })
+    }
+}
+
+/// Where the packages keep the DLL built for `arch`: `office/<arch>` beside the program.
 #[must_use]
-pub fn built_dll(program: &Path) -> Option<PathBuf> {
-    program.parent().map(|dir| dir.join(DLL_NAME))
+pub fn bundled_dll(program: &Path, arch: Bitness) -> Option<PathBuf> {
+    program
+        .parent()
+        .map(|dir| dir.join("office").join(arch.folder()).join(DLL_NAME))
+}
+
+/// The DLL to install and why: the one `named` when given, else the package's for the Office installed (or, when its
+/// registration says none, for this program's own architecture).
+///
+/// # Errors
+///
+/// When the package holds no DLL for that architecture, saying which and where it looked.
+pub fn choose_dll(
+    program: &Path,
+    named: Option<&Path>,
+    arch: Option<Bitness>,
+    installed: &Installed,
+) -> Result<(PathBuf, String), String> {
+    if let Some(named) = named {
+        return Ok((named.to_path_buf(), "the DLL you named".to_owned()));
+    }
+    let (arch, why) = match (arch, installed.bitness()) {
+        (Some(arch), _) => (arch, "the architecture you named"),
+        (None, Some(found)) => (found, "the Office installed"),
+        (None, None) => (
+            Bitness::of_this_program(),
+            "this program's own architecture: Office's registration names none",
+        ),
+    };
+    let path = bundled_dll(program, arch)
+        .ok_or_else(|| "this program cannot say where its own folder is".to_owned())?;
+    if !path.is_file() {
+        return Err(format!(
+            "no {} DLL at {} (for {why}): name one with --dll",
+            arch.folder(),
+            path.display()
+        ));
+    }
+    Ok((path, format!("{} for {why}", arch.folder())))
 }
 
 /// What `status` says, for a person.

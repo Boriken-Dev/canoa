@@ -336,6 +336,38 @@ def office_js_environment(source: str) -> dict[str, str]:
     return {"CANOA_OFFICE_JS": "bundled", **({"CANOA_DEPS": str(deps)} if deps else {})}
 
 
+# The architectures an Office on Windows may be, and the Rust target each add-in DLL is built for. An Office may be x64 on an
+# ARM64 machine (its emulation) or ARM64 on it, so a Windows package carries both: `canoa office install` takes the one that
+# matches the Office installed.
+OFFICE_ADDIN_TARGETS = {"x64": "x86_64-pc-windows-msvc", "arm64": "aarch64-pc-windows-msvc"}
+OFFICE_ADDIN_DLL = "canoa_office.dll"
+
+
+def office_addin_dlls(folder: Path, root: Path = ROOT) -> list[Path]:
+    """Build the COM add-in for each architecture and put each DLL at `folder`/office/<arch>/, which the package carries.
+
+    The host's `canoa office install` reads that layout (`office_addin::bundled_dll`). A target whose standard library is not
+    installed stops the build and says which, since a package without both would fail on some person's Office.
+    """
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        raise RuntimeError("cargo is not on PATH (the Office add-in is a Rust library)")
+    placed = []
+    for arch, target in OFFICE_ADDIN_TARGETS.items():
+        try:
+            subprocess.run([cargo, "build", "--release", "--locked", "-p", "canoa-office", "--target", target], check=True, cwd=root)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(f"the Office add-in did not build for {target} (rustup target add {target} installs its library)") from error
+        built = root / "target" / target / "release" / OFFICE_ADDIN_DLL
+        if not built.is_file():
+            raise RuntimeError(f"cargo built no {built}")
+        destination = folder / "office" / arch / OFFICE_ADDIN_DLL
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(built, destination)
+        placed.append(destination)
+    return placed
+
+
 def build_desktop(platform: str, debug: bool, run: bool, portable: bool = False, online: bool = False,
                   office_js: str = "bundled") -> None:
     require_tools()
@@ -369,6 +401,9 @@ def build_desktop(platform: str, debug: bool, run: bool, portable: bool = False,
             if exe is None:
                 raise RuntimeError(f"flutter build {platform} left no {BRAND.executable} under app/build")
             print(f"Built {exe}")
+            if platform == "windows":
+                for dll in office_addin_dlls(exe.parent):
+                    print(f"Office add-in: {dll}")
             if portable:
                 # Still inside the offline environment: the launcher and the AppImage are built by cargo and from the mirror.
                 print(f"Packaged {package_portable(platform, exe)}")

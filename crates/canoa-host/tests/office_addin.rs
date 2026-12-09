@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use canoa_host::office_addin::{
-    App, CLSID_ADDIN, CLSID_PANE, DLL_NAME, PANE_PROG_ID, PROG_ID, Registry, built_dll, copy_dll,
-    describe, remove_dll,
+    App, Bitness, CLSID_ADDIN, CLSID_PANE, DLL_NAME, Installed, PANE_PROG_ID, PROG_ID, Registry,
+    bundled_dll, choose_dll, copy_dll, describe, remove_dll,
 };
 
 /// The identifiers of the add-in's crate, as its `ids.rs` writes them.
@@ -57,11 +57,57 @@ fn only_a_key_under_the_users_own_hive_is_taken_as_a_root() {
 }
 
 #[test]
-fn the_dll_sits_beside_the_program_in_a_build() {
-    assert_eq!(
-        built_dll(Path::new(r"C:\canoa\canoa.exe")),
-        Some(PathBuf::from(r"C:\canoa").join(DLL_NAME))
-    );
+fn a_package_keeps_one_dll_for_each_architecture_beside_the_program() {
+    let program = Path::new(r"C:\canoa\CanoaUI.exe");
+    for (arch, folder) in [(Bitness::X64, "x64"), (Bitness::Arm64, "arm64")] {
+        assert_eq!(
+            bundled_dll(program, arch),
+            Some(
+                PathBuf::from(r"C:\canoa")
+                    .join("office")
+                    .join(folder)
+                    .join(DLL_NAME)
+            )
+        );
+    }
+}
+
+/// A package folder with a program and a DLL for each architecture, each holding its own name.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "the registry tests are Windows'")
+)]
+fn package(name: &str) -> (PathBuf, PathBuf) {
+    let folder = scratch_folder(name);
+    for arch in ["x64", "arm64"] {
+        let dir = folder.join("office").join(arch);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        std::fs::write(dir.join(DLL_NAME), arch.as_bytes()).expect("written");
+    }
+    let program = folder.join("CanoaUI.exe");
+    (folder, program)
+}
+
+#[test]
+fn the_dll_named_or_the_architecture_named_wins_and_a_missing_one_is_said() {
+    let (folder, program) = package("choose");
+    let nothing = Installed::at(r"HKCU\Software\CanoaTest\nothing-here").expect("a root");
+    let read = |path: PathBuf| std::fs::read(path).expect("read");
+    // `--dll` is taken as it is, whatever is installed.
+    let named = folder.join("mine.dll");
+    let (dll, _) = choose_dll(&program, Some(&named), None, &nothing).expect("chosen");
+    assert_eq!(dll, named);
+    // `--arch` picks that package's DLL.
+    let (dll, why) = choose_dll(&program, None, Some(Bitness::Arm64), &nothing).expect("chosen");
+    assert_eq!(read(dll), b"arm64");
+    assert!(why.contains("you named"), "{why}");
+    // A package with no DLL for it says which and where.
+    std::fs::remove_file(folder.join("office").join("x64").join(DLL_NAME)).expect("removed");
+    let said = choose_dll(&program, None, Some(Bitness::X64), &nothing).expect_err("none");
+    assert!(said.contains("x64") && said.contains("--dll"), "{said}");
+    // Office 32-bit is not built for.
+    assert!(choose_dll(&program, None, Some(Bitness::X86), &nothing).is_err());
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 fn scratch_folder(name: &str) -> PathBuf {
@@ -105,7 +151,9 @@ fn the_dll_is_copied_replaced_and_removed_and_only_an_empty_folder_goes() {
 mod registry {
     use std::sync::{Mutex, MutexGuard};
 
-    use super::{App, Path, Registry, describe, scratch_folder};
+    use super::{
+        App, Bitness, Installed, Path, Registry, choose_dll, describe, package, scratch_folder,
+    };
     use windows_registry::CURRENT_USER;
 
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -130,6 +178,20 @@ mod registry {
         fn registry(&self) -> Registry {
             Registry::at(&format!(r"HKCU\{}", self.path)).expect("a scratch root")
         }
+
+        /// Office's own registration, as a stand-in beside the add-in's keys.
+        fn office(&self) -> Installed {
+            Installed::at(&format!(r"HKCU\{}\office-machine", self.path)).expect("a scratch root")
+        }
+
+        /// What Office writes of itself: `value` under `key` of the stand-in registration.
+        fn write(&self, key: &str, name: &str, value: &str) {
+            CURRENT_USER
+                .create(format!(r"{}\office-machine\{key}", self.path))
+                .expect("a key")
+                .set_string(name, value)
+                .expect("a value");
+        }
     }
 
     impl Drop for Scratch {
@@ -144,6 +206,40 @@ mod registry {
                 let _ = CURRENT_USER.remove_tree(r"Software\CanoaTest");
             }
         }
+    }
+
+    #[test]
+    fn install_takes_the_dll_that_matches_the_office_registered() {
+        let scratch = Scratch::new("arch");
+        let (folder, program) = package("arch");
+        let office = scratch.office();
+        let read = |path: std::path::PathBuf| std::fs::read(path).expect("read");
+        // No registration says nothing, and the program's own architecture is the fall back.
+        assert_eq!(office.bitness(), None);
+        let (dll, why) = choose_dll(&program, None, None, &office).expect("chosen");
+        assert_eq!(read(dll), Bitness::of_this_program().folder().as_bytes());
+        assert!(why.contains("own architecture"), "{why}");
+
+        let click_to_run = r"Microsoft\Office\ClickToRun\Configuration";
+        scratch.write(click_to_run, "Platform", "x64");
+        assert_eq!(office.bitness(), Some(Bitness::X64));
+        let (dll, why) = choose_dll(&program, None, None, &office).expect("chosen");
+        assert_eq!(read(dll), b"x64");
+        assert!(why.contains("Office installed"), "{why}");
+        scratch.write(click_to_run, "Platform", "arm64");
+        assert_eq!(office.bitness(), Some(Bitness::Arm64));
+        let (dll, _) = choose_dll(&program, None, None, &office).expect("chosen");
+        assert_eq!(read(dll), b"arm64");
+        // `--arch` beats what Office registered.
+        let (dll, _) = choose_dll(&program, None, Some(Bitness::X64), &office).expect("chosen");
+        assert_eq!(read(dll), b"x64");
+
+        // A Windows Installer copy keeps it with Outlook.
+        drop(scratch);
+        let installer = Scratch::new("installer");
+        installer.write(r"Microsoft\Office\16.0\Outlook", "Bitness", "x64");
+        assert_eq!(installer.office().bitness(), Some(Bitness::X64));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     fn present(scratch: &Scratch, key: &str) -> bool {
