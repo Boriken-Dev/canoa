@@ -17,6 +17,7 @@ import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:canoa/shell/hosts/hosts_section.dart';
 import 'package:canoa/shell/layout_state.dart';
 import 'package:canoa/theme/look.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,12 +29,18 @@ final _desk = Connection(name: 'Desk', kind: ConnectionKind.canoa, address: 'htt
 const _local = HostSummary(state: 'Running', peer: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', method: 'noise', agents: ['Claude'], capabilities: ['Session list']);
 
 const _approve = 'Run `bohio peer approve ID` on the node, then check again.';
+const _clientId = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
+const _command = 'bohio peer approve $_clientId --allow exec,terminal';
+const _approval = {'client': _clientId, 'allow': ['exec', 'terminal'], 'command': _command};
 
 /// A host with this computer, a Bohío node that answers, one that waits for its operator, and the two kinds a library adds.
 final class ScriptedEnvironments {
-  ScriptedEnvironments({this.refuse});
+  ScriptedEnvironments({this.refuse, this.withApproval = true});
 
   String? refuse;
+
+  /// Whether the waiting environment says what approves this host, as one whose provider does not would not.
+  final bool withApproval;
   final calls = <(String, Map<String, Object?>)>[];
   final made = <String, (String, Map<String, Object?>)>{};
 
@@ -46,7 +53,7 @@ final class ScriptedEnvironments {
     },
   };
 
-  Map<String, Object?> _row(String name, String kind, String state, {String? detail, List<String> offers = const [], List<String> agents = const [], Map<String, Object?>? settings, bool active = true}) => {
+  Map<String, Object?> _row(String name, String kind, String state, {String? detail, List<String> offers = const [], List<String> agents = const [], Map<String, Object?>? settings, bool active = true, Map<String, Object?>? approval}) => {
     'name': name,
     'kind': kind,
     'title': kind == 'local' ? 'this computer' : 'Bohío node',
@@ -60,6 +67,7 @@ final class ScriptedEnvironments {
     'settings': ?settings,
     'agents': agents,
     'active': active,
+    'approval': ?approval,
   };
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
@@ -70,7 +78,7 @@ final class ScriptedEnvironments {
           'environments': [
             _row('here', 'local', 'ready', offers: ['exec', 'terminal', 'fs.read', 'fs.write', 'fs.list']),
             _row('build-box', 'bohio', 'ready', offers: ['exec', 'terminal', 'fs.read', 'snapshot'], agents: ['worker'], settings: {'endpoint': 'tcp://10.0.0.5:7000'}),
-            _row('lab', 'bohio', 'waiting', detail: _approve, settings: {'endpoint': 'tcp://10.0.0.6:7000'}),
+            _row('lab', 'bohio', 'waiting', detail: _approve, settings: {'endpoint': 'tcp://10.0.0.6:7000'}, approval: withApproval ? _approval : null),
             for (final MapEntry(:key, :value) in made.entries) _row(key, value.$1, 'down', detail: 'not served yet', settings: value.$2, active: false),
           ],
         };
@@ -160,14 +168,36 @@ void main() {
     expect(controller.selected?.id, 'environment:build-box');
   });
 
-  testWidgets('one that waits for its operator shows the approve command in the host\'s words and offers no shell', (tester) async {
+  testWidgets('one that waits for its operator shows the id, the command with a copy button and who runs it, and offers no shell', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await _show(tester);
     await tester.tap(find.byKey(const ValueKey('host-row environment:lab')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('host-approve')), findsOneWidget);
-    expect(find.text(_approve), findsOneWidget);
+    expect(find.text(_clientId), findsOneWidget);
+    expect(find.text(_command), findsOneWidget);
+    expect(find.textContaining('Whoever runs that machine runs the command below there'), findsOneWidget);
+    expect(find.text('It asks the environment to allow: exec, terminal'), findsOneWidget);
+    expect(find.text(_approve), findsNothing, reason: 'the id and command replace the host\'s line');
     expect(find.byKey(const ValueKey('host-environment-shell')), findsNothing);
     expect(find.text('Nothing yet: it does not answer or offers nothing.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('host-approve-copy')));
+    await tester.pump();
+    expect(copied, _command);
+  });
+
+  testWidgets('one that waits and gives no approval shows the host\'s own words as before', (tester) async {
+    await _show(tester, host: ScriptedEnvironments(withApproval: false));
+    await tester.tap(find.byKey(const ValueKey('host-row environment:lab')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('host-approve')), findsOneWidget);
+    expect(find.text(_approve), findsOneWidget);
+    expect(find.byKey(const ValueKey('host-approve-copy')), findsNothing);
   });
 
   testWidgets('an environment is made from its kind\'s form as one environments/set call and shown as not served yet', (tester) async {
@@ -222,6 +252,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('host-row environment:lab')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Todavía no ha aprobado este host'), findsOneWidget);
+    expect(find.text('Comando que se ejecuta en esa máquina'), findsOneWidget);
+    expect(find.byTooltip('Copiar el comando'), findsOneWidget);
     expect(find.text('Comprobar de nuevo'), findsOneWidget);
   });
 

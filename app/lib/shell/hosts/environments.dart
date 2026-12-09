@@ -35,6 +35,29 @@ enum EnvironmentState {
   };
 }
 
+/// What whoever runs a waiting environment does there to approve this host: the id it knows this host by, what is asked of it, and
+/// the command that approves it.
+final class EnvironmentApproval {
+  const EnvironmentApproval({required this.client, required this.allow, required this.command});
+
+  static EnvironmentApproval? read(Object? raw) {
+    final map = _map(raw);
+    final client = map['client'];
+    final command = map['command'];
+    if (client is! String || command is! String) return null;
+    return EnvironmentApproval(client: client, allow: _names(map['allow']), command: command);
+  }
+
+  /// The id the environment knows this host by.
+  final String client;
+
+  /// What the host needs the environment to allow it, by the environment's own names.
+  final List<String> allow;
+
+  /// The command, run on the environment's machine by whoever runs it.
+  final String command;
+}
+
 /// One environment as `environments/list` says it.
 final class EnvironmentRow {
   const EnvironmentRow({
@@ -51,6 +74,7 @@ final class EnvironmentRow {
     required this.settings,
     required this.agents,
     this.active = true,
+    this.approval,
   });
 
   static EnvironmentRow? read(Object? raw) {
@@ -71,6 +95,7 @@ final class EnvironmentRow {
       settings: map['settings'] is Map ? _map(map['settings']) : null,
       agents: _names(map['agents']),
       active: map['active'] != false,
+      approval: EnvironmentApproval.read(map['approval']),
     );
   }
 
@@ -105,6 +130,9 @@ final class EnvironmentRow {
 
   /// The host serves it now; one written since is served once the host starts again.
   final bool active;
+
+  /// For one that waits: the id and the command that approve this host there, when the environment can say them.
+  final EnvironmentApproval? approval;
 
   bool get canOpenShell => state == EnvironmentState.ready && offers.contains('terminal');
 }

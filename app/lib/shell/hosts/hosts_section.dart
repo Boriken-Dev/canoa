@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coqui_acp/page.dart' show AcpPage;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../../brand.dart';
@@ -344,7 +345,9 @@ class HostsOverview extends StatelessWidget {
       )),
       const SizedBox(height: 4),
       Text(row.here ? text('hosts.env.here_blurb') : text('hosts.env.blurb', {'kind': row.kind, 'title': row.title})),
-      if (row.state == EnvironmentState.waiting)
+      if (row.state == EnvironmentState.waiting && row.approval != null)
+        _approval(context, row.approval!)
+      else if (row.state == EnvironmentState.waiting)
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Column(key: const ValueKey('host-approve'), crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -394,6 +397,37 @@ class HostsOverview extends StatelessWidget {
         _list(context, row.agents, text('hosts.env.agents_none'), key: const ValueKey('host-agents')),
       ]),
     ];
+  }
+
+  /// What approves this host in a waiting environment: the id it knows this host by and the command, with a button that copies it, and
+  /// who runs it where.
+  Widget _approval(BuildContext context, EnvironmentApproval approval) {
+    final text = AppText.of(context);
+    const mono = TextStyle(fontFamily: 'monospace');
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(key: const ValueKey('host-approve'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(text('hosts.env.approve.note')),
+        const SizedBox(height: 8),
+        Text(text('hosts.env.approve.client')),
+        SelectableText(approval.client, key: const ValueKey('host-approve-client'), style: mono),
+        if (approval.allow.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(text('hosts.env.approve.allow', {'allow': approval.allow.join(', ')}), key: const ValueKey('host-approve-allow')),
+        ],
+        const SizedBox(height: 8),
+        Text(text('hosts.env.approve.command')),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: SelectableText(approval.command, key: const ValueKey('host-approve-command'), style: mono)),
+          IconButton(
+            key: const ValueKey('host-approve-copy'),
+            tooltip: text('hosts.env.approve.copy'),
+            icon: const Icon(Icons.copy),
+            onPressed: () => unawaited(Clipboard.setData(ClipboardData(text: approval.command))),
+          ),
+        ]),
+      ]),
+    );
   }
 
   Future<void> _removeEnvironment(BuildContext context, EnvironmentRow row) async {
