@@ -52,6 +52,7 @@ const Map<String, IconData> extensionIcons = {
   'schedule': Icons.schedule,
   'history': Icons.history,
   'info': Icons.info_outline,
+  'dns': Icons.dns_outlined,
 };
 
 /// The store type made of the programs the host lists in [programs]: each store is an item, grouped under the library that offers

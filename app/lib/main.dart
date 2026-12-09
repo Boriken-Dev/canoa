@@ -136,6 +136,7 @@ import 'settings/host_sections.dart';
 import 'shell/panel_tabs.dart';
 import 'settings/shell_settings.dart';
 import 'settings/history_settings.dart';
+import 'settings/portal_instances.dart';
 import 'settings/telemetry_settings.dart';
 import 'settings/settings_page.dart' deferred as settings_page;
 import 'shell/deferred_page.dart';
@@ -648,6 +649,9 @@ class _CanoaAppState extends State<CanoaApp> {
 
   TelemetrySettings? get _telemetry => _grants?.may(HostGrants.hosting) ?? false ? _services.telemetryHeld : null;
 
+  /// The portal's instances and settings, for a key that holds the portal: the host leaves the grant out of a person's own browser.
+  PortalInstances? get _portalAdmin => _grants?.may(HostGrants.portal) ?? false ? _services.portalAdminHeld : null;
+
   /// The shells the host found and which of them its terminals and agents use, chosen in Settings where this key may change the
   /// host's own settings.
   ShellSettings? get _shellSettings => _grants?.may(HostGrants.hosting) ?? false ? _services.shellSettingsHeld : null;
@@ -948,6 +952,7 @@ class _CanoaAppState extends State<CanoaApp> {
       catalogSources: _services.catalogSourcesHeld,
       contentSettings: _services.contentSettingsHeld,
       advancedConfig: _services.advancedConfigHeld,
+      portalAdmin: _portalAdmin,
       networkRoutes: _services.networkRoutesHeld,
       hostSections: _hostSections,
       portal: widget.served?.portal,

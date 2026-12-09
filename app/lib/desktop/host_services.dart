@@ -12,6 +12,7 @@ import '../secrets/secrets_controller.dart';
 import '../secrets/secrets_host.dart';
 import '../served/host_files.dart' show HostFiles;
 import '../settings/advanced_config.dart';
+import '../settings/portal_instances.dart';
 import '../settings/network_routes.dart';
 import '../usage/limit_rules.dart';
 import '../settings/extension_settings.dart';
@@ -138,6 +139,7 @@ final class HostServices {
     catalogSourcesHeld = c == null ? null : CatalogSources((method, params) async => (await c.ready(wait: false)).call(method, params));
     contentSettingsHeld = c == null ? null : ContentSettings((method, params) async => (await c.ready(wait: false)).call(method, params));
     advancedConfigHeld = c == null ? null : AdvancedConfig((method, params) async => (await c.ready(wait: false)).call(method, params));
+    portalAdminHeld = c == null ? null : PortalInstances((method, params) async => (await c.ready(wait: false)).call(method, params));
     networkRoutesHeld = c == null ? null : NetworkRoutes((method, params) async => (await c.ready(wait: false)).call(method, params));
     environmentsHeld = c == null ? null : HostEnvironments((method, params) async => (await c.ready(wait: false)).call(method, params, null, const Duration(seconds: 60)));
     limitsHeld = c == null ? null : LimitsController((method, params) async => (await c.ready(wait: false)).call(method, params), advancedConfigHeld!);
@@ -191,6 +193,9 @@ final class HostServices {
   late final CatalogSources? catalogSourcesHeld;
   late final ContentSettings? contentSettingsHeld;
   late final AdvancedConfig? advancedConfigHeld;
+
+  /// The people's hosts a portal runs and its controller's settings, for the administrator of the portal this host reads.
+  late final PortalInstances? portalAdminHeld;
   late final NetworkRoutes? networkRoutesHeld;
 
   /// The places agents work, which the host lists: this computer and the environments its canoa.cfg names.

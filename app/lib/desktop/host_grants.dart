@@ -29,6 +29,9 @@ final class HostGrants extends ChangeNotifier {
   /// The grant that lists, pairs and removes keys, shows a PIN and edits `[host]`.
   static const hosting = 'hosting';
 
+  /// The grant that lists, ends and removes the people's hosts a portal runs, and edits the settings that name how it runs them.
+  static const portal = 'portal';
+
   /// The grant that writes regular UTF-8 text files on the host via `fs/write`.
   static const filesWrite = 'files.write';
 

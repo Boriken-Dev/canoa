@@ -34,6 +34,7 @@ import 'provider_switches.dart';
 import '../store/catalog_sources.dart';
 import '../store/content_settings.dart';
 import 'advanced_config.dart';
+import 'portal_instances.dart';
 import 'network_routes.dart';
 import 'host_sections.dart';
 import 'schedules_settings.dart';
@@ -95,6 +96,7 @@ class SettingsPage extends StatefulWidget {
     this.catalogSources,
     this.contentSettings,
     this.advancedConfig,
+    this.portalAdmin,
     this.networkRoutes,
     this.shells,
     this.schedules,
@@ -174,6 +176,9 @@ class SettingsPage extends StatefulWidget {
 
   /// The tables of canoa.cfg no other page edits; null where there is no host to write them.
   final AdvancedConfig? advancedConfig;
+
+  /// The people's hosts a portal runs and the settings of its controller, for the key that holds the portal; null for every other.
+  final PortalInstances? portalAdmin;
 
   /// The host's network routes, for the Network section; null where there is no host to ask.
   final NetworkRoutes? networkRoutes;
@@ -280,6 +285,7 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
     'content': (ready: widget.contentSettings != null, build: () => ContentSection(key: const Key('settings-content'), content: widget.contentSettings!)),
     'network': (ready: true, build: () => NetworkSection(key: const Key('settings-network-section'), controller: controller, routes: widget.networkRoutes)),
     'advanced': (ready: widget.advancedConfig != null, build: () => AdvancedSection(key: const Key('settings-advanced'), config: widget.advancedConfig!)),
+    'portal': (ready: widget.portalAdmin != null, build: () => PortalSection(key: const Key('settings-portal'), portal: widget.portalAdmin!)),
     'providers': (ready: widget.providers != null, build: () => ProvidersSection(key: const Key('settings-providers'), switches: widget.providers!)),
     'telemetry': (ready: widget.telemetry != null, build: () => TelemetrySection(key: const Key('settings-telemetry'), settings: widget.telemetry!)),
     'history': (ready: widget.history != null, build: () => HistorySection(key: const Key('settings-history'), settings: widget.history!)),

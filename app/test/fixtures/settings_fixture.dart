@@ -7,6 +7,7 @@ import 'package:canoa/permissions/permission_rules.dart';
 import 'package:canoa/profile/profile_home.dart';
 import 'package:canoa/settings/advanced_config.dart';
 import 'package:canoa/settings/network_routes.dart';
+import 'package:canoa/settings/portal_instances.dart';
 import 'package:canoa/settings/host_sections.dart';
 import 'package:canoa/settings/provider_switches.dart';
 import 'package:canoa/settings/settings_page.dart';
@@ -68,6 +69,7 @@ Future<SettingsHarness> openSettings(
   CatalogSources? catalogSources,
   ContentSettings? contentSettings,
   AdvancedConfig? advancedConfig,
+  PortalInstances? portalAdmin,
   NotificationsController? notifications,
   NetworkRoutes? networkRoutes,
   String? language,
@@ -110,6 +112,7 @@ Future<SettingsHarness> openSettings(
       catalogSources: catalogSources,
       contentSettings: contentSettings,
       advancedConfig: advancedConfig,
+      portalAdmin: portalAdmin,
       notifications: notifications,
       networkRoutes: networkRoutes,
     )),
