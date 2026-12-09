@@ -6,6 +6,7 @@ use guatiao::{FromValue, Schema, ToValue};
 
 use super::model::{Datum, Obj, clean, clean_line};
 use super::tool::{Access, Tool};
+use crate::text::Said;
 
 /// The most slides listed and the most shapes of a slide.
 const MAX_SLIDES: i64 = 500;
@@ -21,14 +22,14 @@ pub fn tools() -> Vec<Tool> {
             "powerpoint_list_slides",
             "The slides of the open presentation: number, title and layout. Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             |app, _| list_slides(app),
         ),
         Tool::new::<SlideArgs, SlideReply>(
             "powerpoint_get_slide",
             "One slide of the open presentation: each shape's name, kind and text, and the speaker notes. Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             get_slide,
         ),
         Tool::new::<NoArgs, SelectionReply>(
@@ -36,7 +37,7 @@ pub fn tools() -> Vec<Tool> {
             "What the person has selected in the open presentation: slides, shapes or text, and the text when there is some. \
              Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             |app, _| get_selection(app),
         ),
         Tool::new::<ShapeTextArgs, Changed>(
@@ -44,11 +45,11 @@ pub fn tools() -> Vec<Tool> {
             "Replaces the text of one shape of a slide. The person is asked first.",
             Access::Write,
             |_, args| {
-                format!(
-                    "Set the text of shape {} on slide {} to: {}",
-                    clean_line(&args.shape, 80),
-                    args.slide,
-                    clean_line(&args.text, 160)
+                let (shape, text) = (clean_line(&args.shape, 80), clean_line(&args.text, 160));
+                let slide = args.slide;
+                Said::new(
+                    format!("Set the text of shape {shape} on slide {slide} to: {text}"),
+                    format!("Poner en la forma {shape} de la diapositiva {slide} el texto: {text}"),
                 )
             },
             set_shape_text,
@@ -58,10 +59,10 @@ pub fn tools() -> Vec<Tool> {
             "Replaces the speaker notes of a slide. The person is asked first.",
             Access::Write,
             |_, args| {
-                format!(
-                    "Set the notes of slide {} to: {}",
-                    args.slide,
-                    clean_line(&args.text, 160)
+                let (slide, text) = (args.slide, clean_line(&args.text, 160));
+                Said::new(
+                    format!("Set the notes of slide {slide} to: {text}"),
+                    format!("Poner en las notas de la diapositiva {slide} el texto: {text}"),
                 )
             },
             set_notes,

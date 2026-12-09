@@ -20,6 +20,7 @@ mod pane;
 pub mod relation;
 mod ribbon;
 pub mod surface;
+pub mod text;
 pub mod tools;
 pub mod webview;
 

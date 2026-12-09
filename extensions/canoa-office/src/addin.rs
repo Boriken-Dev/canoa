@@ -29,15 +29,16 @@ use crate::interfaces::{
 use crate::log::log;
 use crate::ribbon::{IMAGE_CALLBACK, TOGGLE_CALLBACK, ribbon_xml};
 use crate::surface::{pane_state, set_next_context};
+use crate::text::{Language, Text};
 
 /// Says something to the person in a message box, for a click that cannot do what it was for.
 /// A test sets the build's no-dialog variable (`brand::NO_DIALOG`) so none opens.
-fn tell_person(text: &str) {
-    log(&format!("told the person: {text}"));
+fn tell_person(text: &Text) {
+    log(&format!("told the person: {}", text.say(Language::English)));
     if std::env::var_os(crate::brand::NO_DIALOG).is_some() {
         return;
     }
-    let text = HSTRING::from(text);
+    let text = HSTRING::from(text.say(Language::current()));
     // SAFETY: both strings outlive the call; no owner window, so the box is the desktop's.
     unsafe {
         MessageBoxW(
@@ -197,11 +198,7 @@ impl AddIn {
                         // Nothing to show; the next click asks again. Failing the callback would only raise an error box in
                         // Office, so the person is told here instead.
                         if hr != E_FAIL || self.factory.borrow().is_some() {
-                            tell_person(&format!(
-                                "{} could not open its pane (error {:#010x}). The add-in's log says more.",
-                                crate::brand::NAME,
-                                hr.0
-                            ));
+                            tell_person(&Text::PaneFailed { error: hr.0 });
                         }
                         return S_OK;
                     }

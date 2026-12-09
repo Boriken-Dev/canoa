@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, PCWSTR};
 
+use crate::text::{Language, Said, Text};
 use crate::tools::serve::{Asker, Question};
 
 /// How long the person has to answer.
@@ -25,21 +26,17 @@ pub const ASK_WAIT: Duration = Duration::from_secs(120);
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DialogAsker;
 
-/// The words of the box: who asks, what for, and what happens on Yes.
+/// The words of the box in `language`: who asks, what for, and what happens on Yes.
 #[must_use]
-pub fn words(question: &Question) -> String {
-    format!(
-        "{} ({}) asks to use {}:\n\n{}\n\n{}\n\nAllow it?",
-        question.agent,
-        question.whence,
-        question.tool,
-        question.summary,
-        if question.send {
-            "This SENDS a message to other people."
-        } else {
-            "It changes what is open here."
-        }
-    )
+pub fn words(question: &Question, language: Language) -> String {
+    Text::Asks {
+        agent: question.agent.clone(),
+        whence: question.whence.clone(),
+        tool: question.tool.clone(),
+        summary: Said::new(&question.summary, &question.summary_es),
+        send: question.send,
+    }
+    .say(language)
 }
 
 /// Closes the windows of `thread`: the message box that is waiting there.
@@ -59,7 +56,7 @@ fn close_windows_of(thread: u32) {
 
 impl Asker for DialogAsker {
     fn ask(&self, question: &Question) -> bool {
-        let text = HSTRING::from(words(question));
+        let text = HSTRING::from(words(question, Language::current()));
         let caption = HSTRING::from(crate::brand::NAME);
         let style: MESSAGEBOX_STYLE = MB_YESNO
             | MB_DEFBUTTON2

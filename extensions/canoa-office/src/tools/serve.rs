@@ -53,8 +53,10 @@ pub struct Question {
     pub whence: String,
     /// The tool.
     pub tool: String,
-    /// What it would do.
+    /// What it would do, in English.
     pub summary: String,
+    /// What it would do, in Spanish.
+    pub summary_es: String,
     /// Whether it sends something to other people.
     pub send: bool,
 }
@@ -348,11 +350,13 @@ impl Offer<'_> {
             Err(why) => return said(format!("{}: {}", tool.name, clean_line(&why, 400)), true),
         };
         if tool.access.asks() {
+            let summary = (prepared.summary)(self.app);
             let question = Question {
                 agent: stream.agent.clone(),
                 whence: stream.whence.clone(),
                 tool: tool.name.to_owned(),
-                summary: clean_line(&(prepared.summary)(self.app), 600),
+                summary: clean_line(&summary.en, 600),
+                summary_es: clean_line(&summary.es, 600),
                 send: tool.access == Access::Send,
             };
             if !self.asker.ask(&question) {

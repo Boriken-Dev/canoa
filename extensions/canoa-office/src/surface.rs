@@ -23,6 +23,7 @@ use crate::context::Context;
 use crate::host::{self, Failure, Located};
 use crate::log::log;
 use crate::relation::chat_url;
+use crate::text::{Language, Text};
 use crate::webview::Browser;
 
 /// The message a finished search for the host is posted with: `lparam` is a `Box<Result<Located, Failure>>`.
@@ -136,6 +137,11 @@ impl PaneState {
         self.browser.is_open().then(|| self.browser.url())
     }
 
+    /// Shows `text` in the person's language.
+    fn say(&self, text: &Text) {
+        self.set_status(&text.say(Language::current()));
+    }
+
     fn set_status(&self, text: &str) {
         *self.status.borrow_mut() = text.to_owned();
         let window = self.window.get();
@@ -171,7 +177,7 @@ impl PaneState {
         if window.is_invalid() || self.locating.replace(true) {
             return;
         }
-        self.set_status(&format!("Looking for {}…", crate::brand::NAME));
+        self.say(&Text::Looking);
         let locator = std::sync::Arc::clone(&self.locator);
         let target = window.0 as isize;
         let spawned = std::thread::Builder::new()
@@ -195,10 +201,9 @@ impl PaneState {
             });
         if let Err(error) = spawned {
             self.locating.set(false);
-            self.set_status(&format!(
-                "{} could not look for its host ({error}).",
-                crate::brand::NAME
-            ));
+            self.say(&Text::CouldNotLook {
+                why: error.to_string(),
+            });
         }
     }
 
@@ -211,7 +216,7 @@ impl PaneState {
         match result {
             Err(failure) => {
                 log(&format!("pane: no host: {failure}"));
-                self.set_status(&failure.to_string());
+                self.say(&failure.text());
             }
             Ok(found) => {
                 log(&format!("pane: host at {}", found.web.url));
@@ -237,18 +242,15 @@ impl PaneState {
 
     fn open_browser(self: &Rc<Self>, window: HWND) {
         let Some(address) = self.address() else {
-            self.set_status(&format!(
-                "{}'s web address is not usable.",
-                crate::brand::NAME
-            ));
+            self.say(&Text::AddressUnusable);
             return;
         };
-        self.set_status("Opening the chat…");
+        self.say(&Text::OpeningChat);
         let weak = Rc::downgrade(self);
         let failed = move |why: String| {
             log(&format!("pane: the chat could not be shown: {why}"));
             if let Some(state) = weak.upgrade() {
-                state.set_status(&format!("The chat could not be shown: {why}."));
+                state.say(&Text::ChatFailed { why });
             }
         };
         let mut bounds = RECT::default();

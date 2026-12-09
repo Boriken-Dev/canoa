@@ -650,6 +650,13 @@ struct Answers(RefCell<Vec<Question>>, bool);
 
 impl Asker for Answers {
     fn ask(&self, question: &Question) -> bool {
+        // Every question has its Spanish words, which differ from the English ones.
+        assert!(
+            !question.summary_es.is_empty() && question.summary_es != question.summary,
+            "{}: {:?}",
+            question.tool,
+            question.summary_es
+        );
         self.0.borrow_mut().push(question.clone());
         self.1
     }

@@ -6,6 +6,7 @@ use guatiao::{FromValue, Schema, ToValue};
 
 use super::model::{Datum, Obj, clean, clean_line};
 use super::tool::{Access, Tool};
+use crate::text::Said;
 
 /// The most characters of the document one call answers.
 const MAX_TEXT: u64 = 500_000;
@@ -22,14 +23,14 @@ pub fn tools() -> Vec<Tool> {
             "word_get_text",
             "The text of the open Word document, in pages of max_chars from offset. Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             get_text,
         ),
         Tool::new::<NoArgs, SelectionReply>(
             "word_get_selection",
             "The text the person has selected in the open Word document (empty when nothing is selected). Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             |app, _| get_selection(app),
         ),
         Tool::new::<InsertArgs, Inserted>(
@@ -37,10 +38,11 @@ pub fn tools() -> Vec<Tool> {
             "Inserts text into the open Word document at the start or end of the selection or of the document. The person is asked first.",
             Access::Write,
             |_, args| {
-                format!(
-                    "Insert at {}: {}",
-                    args.location.as_deref().unwrap_or("selection_end"),
-                    clean_line(&args.text, 160)
+                let place = args.location.as_deref().unwrap_or("selection_end");
+                let text = clean_line(&args.text, 160);
+                Said::new(
+                    format!("Insert at {place}: {text}"),
+                    format!("Insertar en {place}: {text}"),
                 )
             },
             insert_text,
@@ -50,9 +52,10 @@ pub fn tools() -> Vec<Tool> {
             "Replaces the text the person has selected in the open Word document. The person is asked first.",
             Access::Write,
             |_, args| {
-                format!(
-                    "Replace the selection with: {}",
-                    clean_line(&args.text, 160)
+                let text = clean_line(&args.text, 160);
+                Said::new(
+                    format!("Replace the selection with: {text}"),
+                    format!("Reemplazar la selección por: {text}"),
                 )
             },
             replace_selection,
@@ -61,14 +64,20 @@ pub fn tools() -> Vec<Tool> {
             "word_list_comments",
             "The comments of the open Word document: author, date, text and whether each is resolved. Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             |app, _| list_comments(app),
         ),
         Tool::new::<CommentArgs, Commented>(
             "word_add_comment",
             "Adds a comment on the text the person has selected in the open Word document. The person is asked first.",
             Access::Write,
-            |_, args| format!("Comment on the selection: {}", clean_line(&args.text, 160)),
+            |_, args| {
+                let text = clean_line(&args.text, 160);
+                Said::new(
+                    format!("Comment on the selection: {text}"),
+                    format!("Comentar la selección: {text}"),
+                )
+            },
             add_comment,
         ),
     ]

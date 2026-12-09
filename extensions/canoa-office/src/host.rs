@@ -70,46 +70,27 @@ pub enum Failure {
     Unreadable(String),
 }
 
+impl Failure {
+    /// The reason as a text in both languages.
+    #[must_use]
+    pub fn text(&self) -> crate::text::Text {
+        use crate::text::Text;
+        match self {
+            Self::NoHome => Text::NoHome,
+            Self::NotRunning => Text::NotRunning,
+            Self::NotStarted(why) => Text::NotStarted { why: why.clone() },
+            Self::NoWebApp => Text::NoWebApp,
+            Self::WebAppNotForOffice => Text::WebAppNotForOffice,
+            Self::NotLocal(url) => Text::NotLocal { url: url.clone() },
+            Self::Unreadable(why) => Text::Unreadable { why: why.clone() },
+        }
+    }
+}
+
+/// English, which is what the log and the tests read; the pane says it in the person's language (`Failure::text`).
 impl core::fmt::Display for Failure {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::NoHome => write!(
-                f,
-                "{}'s home folder could not be worked out for this user.",
-                crate::brand::NAME
-            ),
-            Self::NotRunning => write!(
-                f,
-                "{name} is not running, and the add-in does not know how to start it. Start {name}, or run `{program} native install` once.",
-                name = crate::brand::NAME,
-                program = crate::brand::PROGRAM
-            ),
-            Self::NotStarted(why) => {
-                write!(f, "{} could not be started: {why}", crate::brand::NAME)
-            }
-            Self::NoWebApp => write!(
-                f,
-                "{} is running but does not serve its web app. Add a [host.web] table with office = true and office_local = true to {}.",
-                crate::brand::NAME,
-                crate::brand::CONFIG_FILE
-            ),
-            Self::WebAppNotForOffice => write!(
-                f,
-                "{}'s web app is served without the Office pages. Set office = true and office_local = true in [host.web] of {}.",
-                crate::brand::NAME,
-                crate::brand::CONFIG_FILE
-            ),
-            Self::NotLocal(url) => write!(
-                f,
-                "{}'s door named a web address that is not on this computer ({url}), so it was not opened.",
-                crate::brand::NAME
-            ),
-            Self::Unreadable(why) => write!(
-                f,
-                "{}'s door answered something unexpected: {why}",
-                crate::brand::NAME
-            ),
-        }
+        f.write_str(&self.text().say(crate::text::Language::English))
     }
 }
 

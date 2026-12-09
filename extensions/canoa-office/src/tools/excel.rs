@@ -6,6 +6,7 @@ use guatiao::{FromValue, Schema, ToValue};
 
 use super::model::{Datum, Obj, clean, clean_line};
 use super::tool::{Access, Tool};
+use crate::text::Said;
 
 /// The most cells one answer carries, and the most one write takes.
 const MAX_CELLS: usize = 50_000;
@@ -18,7 +19,7 @@ pub fn tools() -> Vec<Tool> {
             "excel_get_selection",
             "The cells the person has selected in the open workbook: their address, values and formulas. Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             |app, _| {
                 let selection = book(app)
                     .and_then(|_| app.obj("Selection", &[]))
@@ -30,14 +31,14 @@ pub fn tools() -> Vec<Tool> {
             "excel_list_tables",
             "The tables of the open workbook, with the sheet and range each is on. Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             |app, _| list_tables(app),
         ),
         Tool::new::<TableArgs, TableReply>(
             "excel_get_table",
             "The header and rows of one table of the open workbook. Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             get_table,
         ),
         Tool::new::<AddressArgs, RangeReply>(
@@ -45,7 +46,7 @@ pub fn tools() -> Vec<Tool> {
             "The values and formulas of a range of the open workbook, such as Sheet1!A1:C20 (the active sheet when no sheet is \
              named). Read only.",
             Access::Read,
-            |_, _| String::new(),
+            |_, _| Said::none(),
             |app, args| range_reply(&range_of(app, &args.address)?),
         ),
         Tool::new::<WriteArgs, Written>(
@@ -57,10 +58,11 @@ pub fn tools() -> Vec<Tool> {
             |_, args| {
                 let rows = args.values.len();
                 let columns = args.values.first().map_or(0, Vec::len);
-                format!(
-                    "Write {rows} row{} of {columns} to {}",
-                    if rows == 1 { "" } else { "s" },
-                    clean_line(&args.address, 120)
+                let address = clean_line(&args.address, 120);
+                let plural = if rows == 1 { "" } else { "s" };
+                Said::new(
+                    format!("Write {rows} row{plural} of {columns} to {address}"),
+                    format!("Escribir {rows} fila{plural} de {columns} en {address}"),
                 )
             },
             write_range,

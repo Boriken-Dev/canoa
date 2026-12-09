@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::model::Obj;
 use super::typed;
+use crate::text::Said;
 
 /// What a tool does to the person's things. The host's permissions and the question put to the person both go by this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +31,7 @@ impl Access {
 /// A call parsed and ready: what to show the person if it is a write, and the work.
 pub struct Prepared {
     /// What the person is shown for a write: what would change, in words. It may read the application to say it.
-    pub summary: Box<dyn FnOnce(&Obj) -> String>,
+    pub summary: Box<dyn FnOnce(&Obj) -> Said>,
     /// Does the work and answers JSON text.
     pub run: Work,
 }
@@ -73,7 +74,7 @@ impl Tool {
         name: &'static str,
         description: &'static str,
         access: Access,
-        summary: fn(&Obj, &A) -> String,
+        summary: fn(&Obj, &A) -> Said,
         run: fn(&Obj, &A) -> Result<R, String>,
     ) -> Self
     where
