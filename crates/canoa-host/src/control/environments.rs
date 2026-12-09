@@ -71,6 +71,20 @@ struct Row {
     agents: Vec<String>,
     /// The host that answers serves it now; one written since waits for the host to start again.
     active: bool,
+    /// For `waiting` when the environment knows how to ask: what whoever runs it does there to approve this host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approval: Option<ApprovalRow>,
+}
+
+/// What approves this host in a waiting environment, as the environment states it.
+#[derive(Debug, Serialize)]
+struct ApprovalRow {
+    /// The id the environment knows this host by.
+    client: String,
+    /// What the host needs the environment to allow it, by the environment's own names.
+    allow: Vec<String>,
+    /// The command whoever runs the environment types there.
+    command: String,
 }
 
 /// `environments/list`.
@@ -168,6 +182,15 @@ fn row_of(
                 settings: settings.map(|settings| Settings(settings.as_map().clone())),
                 agents,
                 active,
+                approval: info
+                    .approval
+                    .as_ref()
+                    .filter(|_| matches!(info.state, State::Waiting))
+                    .map(|approval| ApprovalRow {
+                        client: approval.client.clone(),
+                        allow: approval.allow.clone(),
+                        command: approval.command.clone(),
+                    }),
                 name,
             }
         }
@@ -184,6 +207,7 @@ fn row_of(
             settings: settings.map(|settings| Settings(settings.as_map().clone())),
             agents,
             active,
+            approval: None,
             name,
         },
     }

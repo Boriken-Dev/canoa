@@ -12,7 +12,9 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use agentic_host::environment::{Call, CallAnswer, Capability, Environment, EnvironmentInfo};
+use agentic_host::environment::{
+    Approval, Call, CallAnswer, Capability, Environment, EnvironmentInfo, State,
+};
 use agentic_host::exec::Process;
 use agentic_host::guatiao::library::{Object, ProviderError};
 use agentic_host::guatiao::{self, FromValue, Provider, Schema, Secret};
@@ -37,6 +39,8 @@ struct Settings {
     os: Option<String>,
     /// The home folder it says its account has, in its system's syntax; only with `os`.
     home: Option<String>,
+    /// An id that makes it wait for its operator to approve this host by that id, with the command that does.
+    waiting_for: Option<String>,
 }
 
 /// What the two share.
@@ -46,6 +50,8 @@ struct Core {
     log: PathBuf,
     /// The system it says it is, when it is not this computer: `(os, home)`.
     remote: Option<(String, Option<String>)>,
+    /// The id it waits to have approved, when it does.
+    waiting_for: Option<String>,
     /// This computer, which does the work.
     inner: Local,
 }
@@ -57,6 +63,7 @@ impl Core {
             root: PathBuf::from(settings.root),
             log: PathBuf::from(settings.log),
             remote: settings.os.map(|os| (os, settings.home)),
+            waiting_for: settings.waiting_for,
             inner: Local::new(LocalSettings::default()).expect("the default settings are valid"),
         }
     }
@@ -105,6 +112,12 @@ impl Core {
             .to_owned();
             info.local = false;
             info.home.clone_from(home);
+        }
+        if let Some(client) = &self.waiting_for {
+            let command = format!("standin approve {client} --allow exec");
+            info.state = State::Waiting;
+            info.detail = Some(format!("Run `{command}` there, then check again."));
+            info.approval = Some(Approval::new(client.as_str(), ["exec"], command));
         }
         if whole {
             info.shells = vec![if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.to_owned()];

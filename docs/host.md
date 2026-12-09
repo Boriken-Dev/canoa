@@ -607,7 +607,7 @@ program = "worker-agent"
 environment = "build-box"             # this entry's agent runs there; `here` (the default) runs it on this computer
 ```
 
-The control channel lists them for a client (`environments/list`: whether each answers, is waiting for its operator to approve this host, or is down, what it offers and which agents run in it), lists the kinds a library offers with the form of each one's settings (`environments/offers`), and writes or removes a table (`environments/set`, `environments/remove`, which the host reads when it starts). The app's Hosts section shows them in a group of their own beside the hosts, adds one from that form, shows the command an environment that waits needs run on the other end, and opens a shell in one that offers a terminal.
+The control channel lists them for a client (`environments/list`: whether each answers, is waiting for its operator to approve this host (and then the id it knows this host by, what to allow and the command to run there) or is down, what it offers and which agents run in it), lists the kinds a library offers with the form of each one's settings (`environments/offers`), and writes or removes a table (`environments/set`, `environments/remove`, which the host reads when it starts). The app's Hosts section shows them in a group of their own beside the hosts, adds one from that form, shows the command an environment that waits needs run on the other end, and opens a shell in one that offers a terminal.
 
 A session uses an environment three ways, which can be combined, and a client asks for them in `initialize`'s `_meta["dev.boriken.canoa/environments"]`: `{"run": NAME, "serve": NAME, "tools": [NAME, ...]}`, each part optional. A name this host does not have turns the connection away.
 

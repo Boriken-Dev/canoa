@@ -642,6 +642,37 @@ fn the_control_channel_lists_the_environments_with_what_each_offers_and_the_agen
 }
 
 #[test]
+fn a_waiting_environment_lists_the_id_and_command_that_approve_this_host_and_a_ready_one_lists_none() {
+    const ID: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+    let setup = |dir: &Path| {
+        format!(
+            "{}{}",
+            standin("alpha", "standin_a", dir),
+            standin_with("lab", "standin_b", dir, &format!("waiting_for = \"{ID}\"")),
+        )
+    };
+    let host = Hosted::start_with_setup(setup, &[]);
+    let control = host.local.open("@control").expect("a link");
+    let (listed, _) = ask(&control, 1, "environments/list", json!({})).expect("listed");
+    let lab = row_named(&listed, "lab");
+    assert_eq!(lab["state"], "waiting", "{lab}");
+    assert_eq!(
+        lab["approval"],
+        json!({
+            "client": ID,
+            "allow": ["exec"],
+            "command": format!("standin approve {ID} --allow exec"),
+        }),
+        "{lab}"
+    );
+    assert!(
+        row_named(&listed, "alpha")["approval"].is_null(),
+        "a ready environment has nothing to approve: {listed}"
+    );
+    host.stop();
+}
+
+#[test]
 fn the_control_channel_offers_the_kinds_the_libraries_add_with_the_form_of_their_settings() {
     let host = Hosted::start_with_setup(config, &[]);
     let control = host.local.open("@control").expect("a link");
