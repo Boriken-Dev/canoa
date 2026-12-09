@@ -89,18 +89,18 @@ fn up(stub: Stub, keep_alive: Duration) -> Up {
 }
 
 /// What one request got: the status, the head's lines, and the body.
-struct Got {
-    status: u16,
-    head: String,
-    body: String,
+pub(super) struct Got {
+    pub(super) status: u16,
+    pub(super) head: String,
+    pub(super) body: String,
 }
 
 impl Got {
-    fn json(&self) -> Value {
+    pub(super) fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or_else(|_| panic!("JSON: {}", self.body))
     }
 
-    fn events(&self) -> Vec<String> {
+    pub(super) fn events(&self) -> Vec<String> {
         self.body
             .lines()
             .filter_map(|line| line.strip_prefix("event: "))
@@ -109,7 +109,15 @@ impl Got {
     }
 }
 
-fn fetch(
+/// How long a read waits: a stand-in answers at once, a live model (`CANOA_LIVE_WAIT_SECONDS`) takes minutes.
+fn fetch_timeout() -> Duration {
+    std::env::var("CANOA_LIVE_WAIT_SECONDS")
+        .ok()
+        .and_then(|seconds| seconds.parse().ok())
+        .map_or(Duration::from_secs(20), Duration::from_secs)
+}
+
+pub(super) fn fetch(
     running: &Running,
     method: &str,
     path: &str,
@@ -119,7 +127,7 @@ fn fetch(
     let port = running.listener.addr().port();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connects");
     stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
+        .set_read_timeout(Some(fetch_timeout()))
         .expect("sets");
     let payload = body.map(Value::to_string);
     let mut request = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n");

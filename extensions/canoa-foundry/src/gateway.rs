@@ -477,4 +477,6 @@ impl Drop for Ticket {
 }
 
 #[cfg(test)]
+mod live;
+#[cfg(test)]
 mod tests;
