@@ -66,14 +66,7 @@ impl InstanceController for Loaded {
 /// write, settings the provider refuses, or a description it cannot be used by.
 pub fn build(settings: &Settings) -> Result<Arc<dyn InstanceController>, String> {
     let instances = &settings.instances;
-    let mut registry = Registry::new("canoa-portal", env!("CARGO_PKG_VERSION"));
-    super::instance::register(&mut registry).map_err(|error| format!("instances: {error}"))?;
-    // The libraries this build carries come first, so that a controller of one of them is named by its id alone.
-    crate::bundled::register_included(&mut registry)
-        .map_err(|error| format!("instances: {error}"))?;
-    if let Some(library) = &instances.library {
-        open(&mut registry, library, settings)?;
-    }
+    let registry = registry_of(settings)?;
     let offer = registry
         .offer::<dyn InstanceController>(&instances.controller)
         .ok_or_else(|| {
@@ -118,6 +111,47 @@ pub fn build(settings: &Settings) -> Result<Arc<dyn InstanceController>, String>
         controller,
         _registry: registry,
     }))
+}
+
+/// The providers a portal can name a controller from: its own, the libraries this build carries, and `instances.library`.
+fn registry_of(settings: &Settings) -> Result<Registry, String> {
+    let mut registry = Registry::new("canoa-portal", env!("CARGO_PKG_VERSION"));
+    super::instance::register(&mut registry).map_err(|error| format!("instances: {error}"))?;
+    // The libraries this build carries come first, so that a controller of one of them is named by its id alone.
+    crate::bundled::register_included(&mut registry)
+        .map_err(|error| format!("instances: {error}"))?;
+    if let Some(library) = &settings.instances.library {
+        open(&mut registry, library, settings)?;
+    }
+    Ok(registry)
+}
+
+/// A provider of the `instance_controller` kind a portal can name, and the form of the settings it takes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Kind {
+    /// The id `[instances] controller` names it by.
+    pub(crate) id: String,
+    /// The schema of its `[instances.settings]`, none when it takes none.
+    pub(crate) schema: crate::forms::Doc,
+}
+
+/// Every controller the portal can name, with the schema of its settings, in id order.
+///
+/// # Errors
+///
+/// A message naming `[instances]`, for a library that does not load or is not the portal's alone to write.
+pub(crate) fn kinds(settings: &Settings) -> Result<Vec<Kind>, String> {
+    let registry = registry_of(settings)?;
+    let mut found: Vec<Kind> = registry
+        .offers::<dyn InstanceController>()
+        .map(|offer| Kind {
+            id: offer.id().to_owned(),
+            schema: crate::forms::Doc::maybe(offer.config_schema()),
+        })
+        .collect();
+    found.sort_by(|left, right| left.id.cmp(&right.id));
+    found.dedup_by(|later, earlier| later.id == earlier.id);
+    Ok(found)
 }
 
 fn open(registry: &mut Registry, library: &Path, settings: &Settings) -> Result<(), String> {

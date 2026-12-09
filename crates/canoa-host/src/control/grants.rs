@@ -130,6 +130,11 @@ pub enum Grant {
     /// and sets up the notifiers, whose settings name the services a notice is sent to and may hold their tokens. A key never holds
     /// it unless canoa.cfg gives it; the application in this process does.
     Notify,
+    /// `portal/instances`, `portal/stop`, `portal/remove`, `portal/settings` and `portal/settings_set`: the people's hosts the
+    /// portal's instance controller runs, ended and removed with their files, and the settings that name the controller, written to
+    /// the system's canoa.cfg. As much as access to every person the portal serves, so no person's own browser holds it
+    /// ([`Grant::all`] leaves it out) and a host that serves a person of a portal answers none of it.
+    Portal,
 }
 
 pub(super) struct GrantSpec {
@@ -142,7 +147,7 @@ pub(super) struct GrantSpec {
     pub(super) control: bool,
 }
 
-pub(super) const GRANT_SPECS: [GrantSpec; 31] = [
+pub(super) const GRANT_SPECS: [GrantSpec; 32] = [
     GrantSpec {
         grant: Grant::LedgerRead,
         name: "ledger.read",
@@ -298,10 +303,15 @@ pub(super) const GRANT_SPECS: [GrantSpec; 31] = [
         name: "notify",
         control: true,
     },
+    GrantSpec {
+        grant: Grant::Portal,
+        name: "portal",
+        control: true,
+    },
 ];
 
 impl Grant {
-    /// Every grant: what a user's own browser holds on a host run for a portal.
+    /// Every grant but `portal`: what a user's own browser holds on a host run for a portal, whose person never administers it.
     #[must_use]
     pub const fn all() -> [Self; 31] {
         [
@@ -404,8 +414,11 @@ impl Caller {
 
     /// `host/grants`: the names of what this caller may do beyond the ledger, so an application shows only what it can use.
     pub(super) fn grants_json(&self) -> Value {
-        let names: Vec<&str> = Grant::all()
-            .into_iter()
+        let names: Vec<&str> = GRANT_SPECS
+            .iter()
+            .map(|spec| spec.grant)
+            // A build with no portal has none to administer: the application does not offer the page.
+            .filter(|grant| cfg!(all(unix, feature = "portal")) || *grant != Grant::Portal)
             .filter(|grant| self.may(*grant))
             .map(Grant::as_str)
             .collect();

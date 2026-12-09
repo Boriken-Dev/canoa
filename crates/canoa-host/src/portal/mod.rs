@@ -8,6 +8,7 @@
 
 mod access;
 mod account;
+pub mod admin;
 mod brand;
 mod conn;
 mod controller;
@@ -49,6 +50,7 @@ use coqui_transport_pipe::{PipeName, SocketGroup};
 pub use access::{Access, FactorEntry};
 pub use conn::Conn;
 pub use controller::build as build_controller;
+pub(crate) use controller::kinds as controller_kinds;
 pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_link, ask_socket, open};
 pub use session::{Attempt, Session, Sessions, Throttle};
 pub use settings::{

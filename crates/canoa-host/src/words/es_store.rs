@@ -93,5 +93,24 @@ pub(super) fn words() -> Texts {
             "this host has no such method",
             "este host no tiene ese método",
         ),
+        // The portal's administrator's methods (`portal/*`).
+        (
+            "this host runs no portal",
+            "este host no ejecuta ningún portal",
+        ),
+        (
+            "this host serves a person of a portal, and only the portal's administrator manages the portal",
+            "este host sirve a una persona de un portal, y solo el administrador del portal gestiona el portal",
+        ),
+        (
+            "{name} has no instance",
+            "{name} no tiene ninguna instancia",
+        ),
+        (
+            "the portal's settings are not a table",
+            "los ajustes del portal no son una tabla",
+        ),
+        ("not taken: {why}", "no se aceptó: {why}"),
+        ("[portal] {why}", "[portal] {why}"),
     ])
 }

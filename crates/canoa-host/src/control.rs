@@ -213,6 +213,9 @@ pub(crate) struct Control {
     notices: Option<Arc<crate::notify::Hub>>,
     /// What must be in place before something starts, when this host keeps track of it.
     setup: Option<Arc<crate::setup::Setup>>,
+    /// The files a test reads the portal's settings from, in place of the system's.
+    #[cfg(all(test, unix, feature = "portal"))]
+    portal_files: Option<crate::portal::admin::Files>,
 }
 
 /// Why a control channel could not be opened.
@@ -297,6 +300,8 @@ impl Control {
             pairings: hosting::Running::default(),
             notices: None,
             setup: None,
+            #[cfg(all(test, unix, feature = "portal"))]
+            portal_files: None,
         })
     }
 
@@ -1357,6 +1362,11 @@ mod pools;
 mod pools_rows;
 #[cfg(test)]
 mod pools_tests;
+mod portal_instances;
+#[cfg(all(unix, feature = "portal"))]
+mod portal_rows;
+#[cfg(all(test, unix, feature = "portal"))]
+mod portal_tests;
 pub(crate) mod profile_items;
 mod provider_rows;
 pub(crate) mod providers;

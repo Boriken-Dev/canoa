@@ -1116,6 +1116,31 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Terminal),
         Control::r_needs_output_link,
     ),
+    rpc(
+        "portal/instances",
+        Access::Require(Grant::Portal),
+        Control::r_portal,
+    ),
+    rpc(
+        "portal/stop",
+        Access::Require(Grant::Portal),
+        Control::r_portal,
+    ),
+    rpc(
+        "portal/remove",
+        Access::Require(Grant::Portal),
+        Control::r_portal,
+    ),
+    rpc(
+        "portal/settings",
+        Access::Require(Grant::Portal),
+        Control::r_portal,
+    ),
+    rpc(
+        "portal/settings_set",
+        Access::Require(Grant::Portal),
+        Control::r_portal,
+    ),
     rpc("setup/state", Access::Open, Control::r_setup),
     rpc(
         "setup/submit",

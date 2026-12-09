@@ -6,10 +6,11 @@
 )]
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::commands::print;
 use super::{Failed, Front};
+use crate::portal::admin::{Files, table_of as portal_table_of};
 
 /// What `canoa portal` takes.
 #[derive(clap::Args, Debug)]
@@ -177,61 +178,14 @@ enum FactorAction {
 /// The files `[portal]` is read from, lowest first, and the one `portal config` writes. With `--config` every file named is the
 /// administrator's and the last is written; without it the installed and the system's canoa.cfg are read, the system's is
 /// written, and the account's own file is left out.
-fn portal_layers(args: &PortalArgs) -> Result<(Vec<PathBuf>, PathBuf, Option<PathBuf>), Failed> {
-    use crate::config::Layers;
-    let named = args.config.as_deref().filter(|value| !value.is_empty());
-    let layers = Layers::resolve(named, false).map_err(Failed::usage)?;
-    if named.is_some() {
-        return Ok((layers.files.clone(), layers.own.clone(), None));
-    }
-    let system = anycfg::system_config_path(Some(Path::new(crate::config::layers::NAME)));
-    let read = layers
-        .files
-        .iter()
-        .filter(|file| **file != layers.own || **file == system)
-        .cloned()
-        .collect();
-    let own = (layers.own != system).then(|| layers.own.clone());
-    Ok((read, system, own))
-}
-
-/// The `[portal]` table of one file; none when the file is not there or has none.
-fn portal_table_of(file: &Path) -> Result<Option<toml::Table>, Failed> {
-    use canoa::config_store::{ConfigStore as _, Key, json_of};
-    if !file.exists() {
-        return Ok(None);
-    }
-    let held = crate::config_store::FileStore::at(file)
-        .get(Key::new(["portal"]), &crate::reach::host())
-        .map_err(|error| Failed::usage(format!("{}: {error}", file.display())))?;
-    Ok(held
-        .value
-        .and_then(|value| json_of(&value))
-        .and_then(|json| crate::accounts::commands::toml_value(&json))
-        .and_then(|value| match value {
-            toml::Value::Table(table) => Some(table),
-            _ => None,
-        }))
-}
-
-/// The `[portal]` tables of `files` merged, the one above replacing the one below key by key.
-fn portal_table(files: &[PathBuf]) -> Result<toml::Table, Failed> {
-    let mut merged = toml::Value::Table(toml::Table::new());
-    for file in files {
-        if let Some(table) = portal_table_of(file)? {
-            crate::config::layers::merge_into(&mut merged, toml::Value::Table(table));
-        }
-    }
-    match merged {
-        toml::Value::Table(table) => Ok(table),
-        _ => Ok(toml::Table::new()),
-    }
+fn portal_layers(args: &PortalArgs) -> Result<Files, Failed> {
+    Files::resolve(args.config.as_deref()).map_err(Failed::usage)
 }
 
 /// Says that the account's own canoa.cfg holds a `[portal]` the portal does not read.
 fn say_ignored(ignored: Option<PathBuf>, front: &dyn Front) -> Result<(), Failed> {
     if let Some(own) = ignored
-        && portal_table_of(&own)?.is_some()
+        && portal_table_of(&own).map_err(Failed::usage)?.is_some()
     {
         front.say(&format!(
             "canoa portal: ignoring [portal] in {}: it is read from the system's canoa.cfg only, or from the files --config names",
@@ -247,9 +201,9 @@ fn portal_settings(
     front: &dyn Front,
 ) -> Result<crate::portal::Settings, Failed> {
     use crate::portal::Settings;
-    let (files, _, ignored) = portal_layers(args)?;
-    say_ignored(ignored, front)?;
-    let mut settings = Settings::from_table(&portal_table(&files)?)
+    let files = portal_layers(args)?;
+    say_ignored(files.ignored.clone(), front)?;
+    let mut settings = Settings::from_table(&files.table().map_err(Failed::usage)?)
         .map_err(|why| Failed::usage(format!("[portal] {why}")))?;
     if let Some(site) = &args.site {
         settings.site = Some(site.clone());
@@ -270,9 +224,10 @@ fn portal_config(
     front: &dyn Front,
 ) -> Result<(), Failed> {
     use canoa::config_store::{Changes, ConfigStore as _, Op, value_of};
-    let (files, target, ignored) = portal_layers(args)?;
-    say_ignored(ignored, front)?;
-    let merged = portal_table(&files)?;
+    let files = portal_layers(args)?;
+    say_ignored(files.ignored.clone(), front)?;
+    let target = files.write.clone();
+    let merged = files.table().map_err(Failed::usage)?;
     let path_of = |key: &str| -> Result<Vec<String>, Failed> {
         let keys: Vec<String> = key.split('.').map(str::to_owned).collect();
         if keys.iter().any(String::is_empty) {

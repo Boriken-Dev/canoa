@@ -551,7 +551,8 @@ fn a_key_is_told_the_grants_it_holds_and_the_owner_all() {
     let owner = ask(&control, &Caller::Owner, "host/grants", json!({}));
     assert_eq!(
         owner["result"]["grants"].as_array().map(Vec::len),
-        Some(Grant::all().len())
+        // `portal` is the owner's only where the build has a portal, and no person's browser holds it.
+        Some(Grant::all().len() + usize::from(cfg!(all(unix, feature = "portal"))))
     );
 }
 
@@ -999,7 +1000,9 @@ fn dispatch_table_grants_and_docs_stay_in_step() {
             spec.grant, spec.name, spec.control, in_routes
         );
     }
-    assert_eq!(Grant::all().len(), GRANT_SPECS.len());
+    // Every grant but `portal`, which no person's own browser holds.
+    assert_eq!(Grant::all().len() + 1, GRANT_SPECS.len());
+    assert!(!Grant::all().contains(&Grant::Portal));
 
     let docs = include_str!("AGENTS.md");
     for spec in GRANT_SPECS {

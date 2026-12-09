@@ -57,7 +57,7 @@ fn an_own_key_holds_every_grant_and_a_refused_grant_says_which_and_how_to_give_i
     let own = ask(&control, &peer(true, &[]), "host/grants", json!({}));
     assert_eq!(
         own["result"]["grants"].as_array().map(Vec::len),
-        Some(Grant::all().len())
+        Some(Grant::all().len() + usize::from(cfg!(all(unix, feature = "portal"))))
     );
     let refused = ask(&control, &peer(false, &[]), "store/list", json!({}));
     let words = refused["error"]["message"].as_str().expect("words");

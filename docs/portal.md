@@ -695,6 +695,14 @@ extension or an administrator provides, loaded under the rules of an authenticat
 `elevate` are the system controller's settings and are written under `[portal.instances.settings]`. `{{ program }} portal instances list`
 prints each instance with what its host says it is doing, and `{{ program }} portal instances stop NAME` ends one, busy or not.
 
+The same is in the app, in Settings under Advanced, on the Portal page: each person's instance with its state, what holds it and
+its storage; Stop, and Remove, which ends the instance and deletes the person's storage after asking; and the settings that name the
+controller, drawn from the form the controller describes. The page is the administrator's: it is there on the host that reads the
+portal's own canoa.cfg, for the application running on it or a key that host's `[host.control]` gives the grant `portal`, and never
+for a person the portal serves, whose host answers none of it. A change is written to the system's canoa.cfg, as
+`{{ program }} portal config set` writes it, after the portal has been asked whether it would take the whole table; the running
+portal reads its settings when it starts, so it takes the change at its next start.
+
 A controller that runs each host in a container has no account of the person's to name them by, so the portal keeps a ledger of
 people (`[portal.instances.identity] ledger`): the first time a person is started they are given the next slot of a counter, and
 the slot names their instance and storage and is the slice of ids outside that the controller maps their root to
