@@ -265,6 +265,7 @@ extension SessionUpdates on SessionStore {
       relation: session.relation,
       cacheLifetime: session.cacheLifetime?.id,
       account: session.account,
+      environment: session.environment,
       overlays: session.overlays?.toList(),
     );
   }

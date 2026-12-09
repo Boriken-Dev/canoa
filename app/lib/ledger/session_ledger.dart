@@ -75,6 +75,7 @@ final class LedgerEntry {
     this.bypass = false,
     this.cacheLifetime,
     this.account,
+    this.environment,
     this.overlays,
     this.canoaId,
     this.site,
@@ -151,6 +152,10 @@ final class LedgerEntry {
   /// The name of the account the session runs on (the host's `[host.accounts]`), asked for again when it is opened; never a credential.
   String? account;
 
+  /// The environment the session's agent runs in (the host's `[host.environments]` name), asked for again when it is opened; null
+  /// where the host is.
+  String? environment;
+
   /// The overlays the session started with, by name, asked for again when it is opened; null for one that took what the
   /// host's profile gave it.
   List<String>? overlays;
@@ -198,6 +203,7 @@ final class LedgerEntry {
     if (bypass) 'bypass': true,
     'cacheLifetime': ?cacheLifetime,
     'account': ?account,
+    'environment': ?environment,
     'overlays': ?overlays,
     'canoaId': ?canoaId,
     'site': ?site,
@@ -240,6 +246,7 @@ final class LedgerEntry {
       bypass: json['bypass'] == true,
       cacheLifetime: text('cacheLifetime'),
       account: text('account'),
+      environment: text('environment'),
       overlays: json['overlays'] is List ? [for (final name in json['overlays'] as List) if (name is String) name] : null,
       canoaId: text('canoaId'),
       site: text('site'),
@@ -478,6 +485,7 @@ class SessionLedger extends ChangeNotifier {
     bool named = false,
     String? cacheLifetime,
     String? account,
+    String? environment,
     List<String>? overlays,
   }) {
     if (_settings.keep <= 0) return null;
@@ -512,6 +520,7 @@ class SessionLedger extends ChangeNotifier {
       ..worktree = worktree ?? found.worktree
       ..cacheLifetime = cacheLifetime ?? found.cacheLifetime
       ..account = account ?? found.account
+      ..environment = environment ?? found.environment
       ..overlays = overlays ?? found.overlays
       ..canoaId = canoaId ?? found.canoaId
       ..kind = kind ?? found.kind

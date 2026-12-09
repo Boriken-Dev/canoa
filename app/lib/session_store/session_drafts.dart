@@ -85,6 +85,7 @@ extension SessionDrafts on SessionStore {
     DateTime? created,
     CacheLifetime? cacheLifetime,
     String? account,
+    String? environment,
     SessionKind? kind,
     String? loadout,
     String? host,
@@ -107,6 +108,7 @@ extension SessionDrafts on SessionStore {
           ..wantsWorktree = worktree
           ..cacheLifetime = cacheLifetime
           ..account = account
+          ..environment = environment
           ..overlays = overlays
           ..loadout = loadout
           ..host = host
@@ -429,6 +431,9 @@ extension SessionDrafts on SessionStore {
         account: record['account'] is String
             ? record['account'] as String
             : null,
+        environment: record['environment'] is String
+            ? record['environment'] as String
+            : null,
         overlays: record['overlays'] is List
             ? {
                 for (final name in record['overlays'] as List)
@@ -502,6 +507,7 @@ extension SessionDrafts on SessionStore {
       'worktree': session.wantsWorktree,
       'cacheLifetime': ?session.cacheLifetime?.id,
       'account': ?session.account,
+      'environment': ?session.environment,
       'overlays': ?session.overlays?.toList(),
       'loadout': ?session.loadout,
       'host': ?session.host,

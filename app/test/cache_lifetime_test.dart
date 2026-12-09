@@ -195,6 +195,20 @@ void main() {
     expect((await keeper.load()).single.record.containsKey('cacheLifetime'), isFalse);
   });
 
+  test('a draft keeps the environment the agent will run in across runs', () async {
+    final keeper = DraftKeeper(MemoryDraftBackend());
+    final store = SessionStore(drafts: keeper);
+    store.setEnvironment(store.createDraft(), 'build-box');
+    await keeper.flush();
+    expect((await keeper.load()).single.record['environment'], 'build-box');
+    final again = SessionStore(drafts: keeper);
+    await again.restoreDrafts((label) => null);
+    expect(again.sessions.single.environment, 'build-box');
+    again.setEnvironment(again.sessions.single, 'here');
+    await keeper.flush();
+    expect((await keeper.load()).single.record.containsKey('environment'), isFalse);
+  });
+
   test('the wire carries the lifetime and whether the person chose it', () {
     expect(cacheLifetimeRequest(CacheLifetime.long, chosen: false), {'lifetime': 'long', 'chosen': false});
     expect(cacheLifetimeRequest(CacheLifetime.short, chosen: true), {'lifetime': 'short', 'chosen': true});

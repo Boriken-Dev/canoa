@@ -2025,8 +2025,10 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// `initialize`'s `_meta` for the environment [draft]'s agent runs in, when the person chose one: the host starts the agent's
   /// program there. Absent runs it where the host is.
-  Map<String, Object?> _environmentMeta(ChatSession draft) =>
-      draft.environment == null ? const {} : {environmentsMeta: {'run': draft.environment}};
+  Map<String, Object?> _environmentMeta(ChatSession draft) => _environmentNamed(draft.environment);
+
+  Map<String, Object?> _environmentNamed(String? environment) =>
+      environment == null ? const {} : {environmentsMeta: {'run': environment}};
 
   /// The environments a new session may pick, from what the host listed: the ones it serves and that answer.
   void _environmentsChanged() {
@@ -2730,6 +2732,7 @@ class _CanoaAppState extends State<CanoaApp> {
           cacheLifetime: moving.cacheLifetime?.id,
           overlays: moving.overlays?.toList(),
           account: moving.account,
+          environment: moving.environment,
           hostProfile: member.profile,
         );
         _ownedClients.add(client);
@@ -3147,6 +3150,7 @@ class _CanoaAppState extends State<CanoaApp> {
       cacheLifetime: entry.cacheLifetime,
       overlays: entry.overlays,
       account: entry.account,
+      environment: entry.environment,
     );
     try {
       // A host this app saved shows under the name it was saved with, not its address.
@@ -3171,6 +3175,7 @@ class _CanoaAppState extends State<CanoaApp> {
     String? cacheLifetime,
     List<String>? overlays,
     String? account,
+    String? environment,
     String? hostProfile,
   }) async {
     final VerifiedAgent client;
@@ -3187,11 +3192,13 @@ class _CanoaAppState extends State<CanoaApp> {
         cacheLifetime: cacheLifetime,
         overlays: overlays,
         account: account,
+        environment: environment,
       );
     }
     switch (place) {
       case SessionPlace.local when _hostedSources.any((source) => source.local && source.label == entryName) ||
           account != null ||
+          environment != null ||
           (_accounts?.offeredBy(entryName).isNotEmpty ?? false):
         client = await _linkAgent(entryName, {
           ..._cacheMeta((
@@ -3200,6 +3207,7 @@ class _CanoaAppState extends State<CanoaApp> {
           )),
           if (overlays case final started?) overlaysMeta: _overlaysNamed(started.toSet()),
           ..._accountMeta(account),
+          ..._environmentNamed(environment),
           hostProfileMeta: ?hostProfile,
         });
       case SessionPlace.local:
@@ -3269,6 +3277,7 @@ class _CanoaAppState extends State<CanoaApp> {
         cacheLifetime: moving.cacheLifetime?.id,
         overlays: moving.overlays?.toList(),
         account: moving.startAccount ?? moving.account,
+        environment: moving.environment,
       );
       _ownedClients.add(client);
       return client;

@@ -212,6 +212,7 @@ extension SessionHistory on SessionStore {
           ..workspaceId = entry.canoaId
           ..cacheLifetime = CacheLifetime.named(entry.cacheLifetime)
           ..account = entry.account
+          ..environment = entry.environment
           ..overlays = entry.overlays?.toSet()
           ..pinned = entry.pinned
           ..archived = entry.archived;
@@ -596,6 +597,7 @@ extension SessionHistory on SessionStore {
     keptSource: session.keptSource,
     cacheLifetime: session.cacheLifetime,
     account: session.account,
+    environment: session.environment,
   );
 
   /// This does not send data to an agent. Only the clearly labeled preview

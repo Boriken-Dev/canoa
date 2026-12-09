@@ -318,6 +318,7 @@ class SessionInspector extends StatelessWidget {
             Text('Environment', style: heading),
             const SizedBox(height: 6),
             _Fact(machine.label, machine.value),
+            if (session.environment case final environment?) _Fact(context.t('session.environment'), environment),
             if (session.kind == SessionKind.chat)
               const _Fact('Kind', 'Chat')
             else if (folder != null && folder.isNotEmpty)

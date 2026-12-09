@@ -59,6 +59,14 @@ void main() {
       expect(_fact('Worktree'), findsNothing);
       expect(_fact('Branch'), findsNothing, reason: 'no branch is known until git has been read');
       expect(_fact('Host'), findsNothing);
+      expect(_fact('Where the agent works'), findsNothing, reason: 'it works where the host is');
+    });
+
+    testWidgets('a session that works in an environment says which', (tester) async {
+      final (_, session, _) = await showTask(tester, _desktop);
+      session.environment = 'build-box';
+      await _openInspector(tester);
+      expect(_factText(tester, 'Where the agent works'), 'Where the agent works|build-box');
     });
 
     testWidgets('a local session in a repository shows the branch git reports', (tester) async {

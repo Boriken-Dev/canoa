@@ -153,6 +153,20 @@ void main() {
       expect(entry.created.isAtSameMomentAs(entry.lastUsed), isTrue);
     });
 
+    test('keeps the environment a session runs in, and a second ledger reads it back', () async {
+      final backend = MemoryLedgerBackend();
+      final ledger = SessionLedger(backend, clock: _ticking());
+      ledger.record(peerId: 'local:Claude', sessionId: 's1', entry: 'Claude', place: SessionPlace.local, environment: 'build-box');
+      ledger.record(peerId: 'local:Claude', sessionId: 's2', entry: 'Claude', place: SessionPlace.local);
+      // A later note that does not say where it runs does not forget it.
+      ledger.record(peerId: 'local:Claude', sessionId: 's1', entry: 'Claude', place: SessionPlace.local, title: 'Renamed');
+      await ledger.flush();
+      final again = SessionLedger(backend);
+      await again.load();
+      expect({for (final entry in again.entries) entry.sessionId: entry.environment}, {'s1': 'build-box', 's2': null});
+      expect(backend.document, isNot(contains('"environment": null')));
+    });
+
     test('saves by itself shortly after a change', () async {
       final backend = MemoryLedgerBackend();
       SessionLedger(backend).record(peerId: 'p', sessionId: 's', entry: 'e', place: SessionPlace.peer);
@@ -279,6 +293,28 @@ void main() {
       await store.sendText('hello');
       await pumpEventQueue();
       expect(jsonEncode(entry.toJson()), isNot(contains('the answer')));
+    });
+
+    test('a session is noted with the environment it runs in, and opened again there', () async {
+      final ledger = SessionLedger(MemoryLedgerBackend());
+      final store = SessionStore(ledger: ledger);
+      final agent = _Agent(_v1(info: _claude));
+      final client = agent.client('Claude');
+      await client.initialize();
+      final opened = await client.openSession(cwd: '/w');
+      final session = store.addProviderSession(title: 'Fix it', agent: 'Claude', peerId: client.peerId, remoteSessionId: opened.id, cwd: '/w');
+      session.environment = 'build-box';
+      store.attachVerifiedClient(session.id, client);
+      final entry = ledger.entries.single;
+      expect(entry.environment, 'build-box');
+
+      final later = SessionStore(ledger: ledger);
+      final again = _Agent(_v1(info: _claude));
+      final other = again.client('Claude');
+      await other.initialize();
+      final reopened = await later.reopen(entry, other);
+      expect(reopened.environment, 'build-box', reason: 'a session opened again says where it works, and a fork of it starts there');
+      expect(later.fork(reopened).environment, 'build-box');
     });
 
     test('a session from the list opens again on a new agent, by session/load, and one that cannot says so', () async {
