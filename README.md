@@ -64,7 +64,6 @@ The [developer documentation](https://boriken-dev.github.io/canoa/developers/) c
 | `examples/providers/` | Example script providers per kind in Python and JavaScript |
 | `app/native/` | The app's own plugin: builds `canoa-ffi` with the desktop runner |
 | `tools/` | Offline dependency mirroring |
-| `app/web_noise/` | `coqui-peer-noise` as WebAssembly for the web app's Noise method, built by `app/tool/build_noise.py` |
 | `app/` | Canonical Flutter chat, canoa.cfg settings and desktop tray UI |
 | `crates/canoa-host/examples/` | Test fixtures, built by `cargo build -p canoa-host --examples`: `stdio_agent` is an ACP agent to serve with `canoa serve` |
 | `clients/browser/chromium/` | Chromium extension, browser permissions and tools |

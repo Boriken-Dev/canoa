@@ -135,7 +135,7 @@ python app/tool/build.py pwa   # or chromium, office, desktop [--portable]; CANO
 (cd app/tool && python -m unittest test_build test_no_network test_portable test_envfile test_brand)   # includes the tests that fail when a build falls back to the network
 python app/tool/portable.py fetch   # Linux --portable: appimagetool and its runtime (digests in tools/sdk.lock), the one step of the builds that uses the network
 python tools/build.py self check --from <a Boriken-Dev/agent-overlays checkout>   # tools/build.py is that repository's copy: change it there, then `self update COMMIT --from DIR`; without --from the check downloads the file at the commit its line 3 names
-python tools/build.py sdk check   # tools/sdk.lock against Cargo.lock's rust-version, tools/flutter.pin and app/web_noise/Cargo.toml's wasm-bindgen
+python tools/build.py sdk check   # tools/sdk.lock against Cargo.lock's rust-version, tools/flutter.pin and app/tool/noise_wasm.lock's wasm-bindgen
 python tools/build.py flutter precache-check --flutter-root $FLUTTER_ROOT   # version, engine and Dart of the SDK against the lock
 python tools/build.py scan   # the archive and binary scan of the working tree (PASS or FAIL); `scan --tree DIR` for the deps checkout
 (cd app && flutter test integration_test/desktop_test.dart -d windows)   # or -d linux; needs CANOA_TEST_HOST
