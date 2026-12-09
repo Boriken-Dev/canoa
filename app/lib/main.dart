@@ -197,6 +197,7 @@ import 'voice/browser_voices.dart';
 import 'voice/host_speech.dart';
 import 'voice/host_speech_output.dart';
 import 'voice/outputs.dart';
+import 'voice/speech_output.dart' show SpeakChoices;
 import 'voice/pcm_player.dart';
 import 'voice/reply_reader.dart';
 import 'voice/system_speech.dart';
@@ -1530,8 +1531,14 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// The voice replies are read with now, from what Settings holds; null when none is there, which [_noVoiceWhy] says.
   Future<ReadingVoice?> _readingVoice() async {
-    await _voiceOutputs.ready();
     final speak = config.voice.speak;
+    // Settings > Voice names a backend for `speak`: the host's `assist/speak` reads aloud, unless the person chose a voice of this
+    // app or page.
+    final assist = _hostSpeech?.assistOutput;
+    if (assist != null && config.assistOperations['speak']?.use != null && (speak.output == null || speak.output!.startsWith('host:'))) {
+      return (output: assist, choices: const SpeakChoices());
+    }
+    await _voiceOutputs.ready();
     final output = _voiceOutputs.resolve(speak.output);
     return output == null ? null : (output: output, choices: choicesFor(output, speak));
   }

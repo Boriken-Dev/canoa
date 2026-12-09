@@ -9,7 +9,9 @@ import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../desktop/host_grants.dart';
 import '../store/programs.dart' show ProgramStores;
+import 'assist_speech_output.dart';
 import 'speech_backend.dart';
+import 'speech_output.dart' show SpeechOutput;
 
 /// Where the audio of a dictation comes from. The microphone opens in [open] and closes when the stream is cancelled, so nothing
 /// listens before a dictation starts and nothing is kept after it.
@@ -271,6 +273,8 @@ final class HostSpeechCatalog extends ChangeNotifier {
   /// Settings > Voice chose, so there are no partial words. The same object until the app is closed.
   late final SpeechBackend assistBackend = AssistSpeech(this);
 
+  /// The host's `assist/speak`, streamed, as a way of reading aloud.
+  late final SpeechOutput assistOutput = AssistSpeechOutput(call);
 
   /// Reads the providers again.
   Future<void> refresh() async {
