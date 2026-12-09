@@ -17,7 +17,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use linked::{Hosted, ask, entry, next, said};
+use linked::{Hosted, ask, entry, said, terminal_until};
 use serde_json::{Value, json};
 use support::{Scratch, quoted};
 
@@ -327,34 +327,6 @@ fn an_unapproved_key_is_refused_and_waits_and_once_approved_the_agent_runs_throu
     host.stop();
 }
 
-/// The text of the `terminal/output` notices among `messages`.
-fn output_of(messages: &[Value]) -> String {
-    let mut text = String::new();
-    for message in messages {
-        if message["method"] == "terminal/output"
-            && let Some(data) = message["params"]["data"].as_str()
-        {
-            text.push_str(&String::from_utf8_lossy(
-                &data_encoding::BASE64
-                    .decode(data.as_bytes())
-                    .expect("base64"),
-            ));
-        }
-    }
-    text
-}
-
-/// The output a terminal pushed, until `wanted` is in it; `before` is what `ask` kept while it waited for an answer.
-fn output_until(link: &canoa_host::Link, before: &[Value], wanted: &str) -> String {
-    let until = Instant::now() + Duration::from_secs(30);
-    let mut seen = output_of(before);
-    while Instant::now() < until && !seen.contains(wanted) {
-        let Ok(message) = next(link) else { break };
-        seen.push_str(&output_of(&[message]));
-    }
-    seen
-}
-
 #[test]
 #[ignore = "needs CANOA_TEST_BOHIO, a `bohio` program"]
 fn a_terminal_opens_in_the_node_and_what_is_typed_runs_there() {
@@ -394,7 +366,7 @@ fn a_terminal_opens_in_the_node_and_what_is_typed_runs_there() {
     .expect("typed");
     let mut seen = pushed;
     seen.extend(more);
-    let output = output_until(&control, &seen, "typed-in-the-node");
+    let output = terminal_until(&control, &seen, "typed-in-the-node");
     assert!(output.contains("typed-in-the-node"), "{output}");
     ask(&control, 4, "terminal/close", json!({"id": id})).expect("closed");
     host.stop();

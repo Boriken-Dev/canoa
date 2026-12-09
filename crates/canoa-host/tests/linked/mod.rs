@@ -268,3 +268,31 @@ pub fn said(updates: &[Value]) -> String {
         .filter_map(|update| update["params"]["update"]["content"]["text"].as_str())
         .collect()
 }
+
+/// The text of the `terminal/output` notices among `messages`.
+pub fn terminal_text(messages: &[Value]) -> String {
+    let mut text = String::new();
+    for message in messages {
+        if message["method"] == "terminal/output"
+            && let Some(data) = message["params"]["data"].as_str()
+        {
+            text.push_str(&String::from_utf8_lossy(
+                &data_encoding::BASE64
+                    .decode(data.as_bytes())
+                    .expect("base64"),
+            ));
+        }
+    }
+    text
+}
+
+/// The output a terminal pushed, until `wanted` is in it; `before` is what `ask` kept while it waited for an answer.
+pub fn terminal_until(link: &Link, before: &[Value], wanted: &str) -> String {
+    let until = Instant::now() + Duration::from_secs(30);
+    let mut seen = terminal_text(before);
+    while Instant::now() < until && !seen.contains(wanted) {
+        let Ok(message) = next(link) else { break };
+        seen.push_str(&terminal_text(&[message]));
+    }
+    seen
+}

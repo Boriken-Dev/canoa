@@ -128,6 +128,7 @@ CANOA_TEST_STDIO_PROVIDER=<libcoqui_acp_harness-stdio-provider> CANOA_TEST_FAKE_
 cargo test -p canoa-host --lib -- --ignored a_skill_directory_that_is_a_link a_link_to_a_file_outside a_dot_name_is_refused_by_its_short_name   # Windows: symbolic links (Developer Mode or elevated) and 8.3 short names
 cargo test -p canoa-launch --lib -- --ignored a_base_folder_cannot_vouch   # Windows: elevated, for the restore privilege
 cargo test -p canoa-host --all-features -- --ignored discover_nearby_reports a_connection_from_another_user   # Linux: passwordless sudo and setpriv
+CANOA_TEST_SSH=/usr/sbin/sshd cargo test -p canoa-host --test environments_ssh -- --ignored   # Linux: a machine over the secure shell as an environment, against a private sshd on loopback the test starts (ssh-keygen on PATH); ignored without the variable
 cargo test -p canoa-host --lib -- --ignored operating_systems_store two_homes_with_the_same_account_id   # Linux: a Secret Service session; the other platforms run these without --ignored
 (cd app && flutter analyze && flutter test)
 # Builds read only the deps checkout and the pinned SDK (`python tools/build.py flutter precache-check --flutter-root $FLUTTER_ROOT --platform web`), with the network off (`offline run`); one that lacks something stops and names it. `--online` is the refresh-the-mirror exception
