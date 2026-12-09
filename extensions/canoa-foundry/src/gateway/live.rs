@@ -107,45 +107,57 @@ fn every_api_streamed_and_whole_with_a_tool_and_thinking_over_a_real_model() {
     assert_eq!(events.first().map(String::as_str), Some("message_start"));
     assert_eq!(events.last().map(String::as_str), Some("message_stop"));
 
-    // Tool use in each API, whole and streamed.
+    // Tool use in each API, whole and streamed. A small model sometimes makes a call the native tool plan refuses (a required
+    // property missing), which is a 502 and not the gateway's to mend: the run records it, and any other status fails.
+    let mut tool = |label: &str, path: &str, body: &Value, needle: &str| {
+        let got = post(path, body);
+        say(label, &got);
+        assert!(
+            got.status == 200 || got.status == 502,
+            "{label}: {} {}",
+            got.status,
+            got.body
+        );
+        seen.push(format!(
+            "{label}: {} ({})",
+            got.body.contains(needle) && got.status == 200,
+            got.status
+        ));
+    };
     let chat_tools = json!({"model": "any", "max_tokens": 300, "tools": [{"type": "function",
         "function": {"name": "get_weather", "description": "The weather in a city", "parameters": weather()}}],
         "messages": [{"role": "user", "content": ASK}]});
-    let got = post("/v1/chat/completions", &chat_tools);
-    say("chat tool", &got);
-    assert_eq!(got.status, 200, "{}", got.body);
-    let called = got.json()["choices"][0]["finish_reason"] == "tool_calls";
-    seen.push(format!("chat tool call: {called}"));
-
+    tool(
+        "chat tool call",
+        "/v1/chat/completions",
+        &chat_tools,
+        "tool_calls",
+    );
     let response_tools = json!({"model": "any", "max_output_tokens": 300, "stream": true, "tools": [{"type": "function",
         "name": "get_weather", "description": "The weather in a city", "parameters": weather()}], "input": ASK});
-    let got = post("/v1/responses", &response_tools);
-    say("responses tool stream", &got);
-    assert_eq!(got.status, 200);
-    seen.push(format!(
-        "responses tool call: {}",
-        got.body.contains("function_call")
-    ));
-
+    tool(
+        "responses tool call streamed",
+        "/v1/responses",
+        &response_tools,
+        "function_call",
+    );
     let message_tools = json!({"model": "any", "max_tokens": 300, "tools": [{"name": "get_weather",
         "description": "The weather in a city", "input_schema": weather()}],
         "messages": [{"role": "user", "content": ASK}]});
-    let got = post("/v1/messages", &message_tools);
-    say("messages tool", &got);
-    assert_eq!(got.status, 200, "{}", got.body);
-    seen.push(format!(
-        "messages tool use: {}",
-        got.body.contains("tool_use")
-    ));
+    tool(
+        "messages tool use",
+        "/v1/messages",
+        &message_tools,
+        "tool_use",
+    );
     let mut streamed = message_tools.clone();
     streamed["stream"] = true.into();
-    let got = post("/v1/messages", &streamed);
-    say("messages tool stream", &got);
-    assert_eq!(got.status, 200);
-    seen.push(format!(
-        "messages tool use streamed: {}",
-        got.body.contains("tool_use")
-    ));
+    tool(
+        "messages tool use streamed",
+        "/v1/messages",
+        &streamed,
+        "tool_use",
+    );
 
     // Thinking, asked for in the Anthropic API and as a reasoning effort in the others.
     let thinking = json!({"model": "any", "max_tokens": 1200, "thinking": {"type": "enabled", "budget_tokens": 800},
