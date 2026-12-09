@@ -181,7 +181,9 @@ if (!cache.exists()) cache.writeBytes(http.get('https://example.org/list.json').
 
 A vendor's client for an account type (`sdk_provider`) is lent HTTP to that account's address instead, with the credential and the answer
 limit applied by the host: the SDKs' `LentClient` wraps it (`get`, `post_json`, `post_bytes`, `post_multipart`, with a `Multipart` builder; a
-body and a reply are bytes, and a reply names its content type), and Rust's `HttpRequest::post_bytes` and `Multipart` do the same.
+body and a reply are bytes, and a reply names its content type), and Rust's `HttpRequest::post_bytes` and `Multipart` do the same. A reply
+read as it arrives (`stream`, `stream_json`, Rust's `LentHttp::stream`) hands out its status and headers first and its body a chunk at a
+time, under the same address, credential, network and time, with the byte limit counted across the chunks.
 
 ## Searching more knowledge: a knowledge provider
 

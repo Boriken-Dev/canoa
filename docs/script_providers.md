@@ -154,6 +154,18 @@ class Vendor(Sdk):
 `status`, `body` (bytes), `content_type` (`contentType`), `ok`, `text()`, `json()` and `raise_for_status()`. A status is an answer; a request
 that could not be made raises. `close()` ends the lent HTTP when the client is closed.
 
+A body that is worth using before it is whole (sound, a long answer) is read as it arrives: `stream(method, path, ...)` and `stream_json(path, value)`
+(`streamJson` in JavaScript) make the same request, with the same address, credential, network and time, and answer a `LentStream` as soon as
+the head has come. It has `status`, `content_type` (`contentType`), `headers` and `ok` at once, and iterating it gives the body's bytes a chunk
+at a time (`for chunk in answer`; in JavaScript `for (const chunk of answer)` or `for await`). `max_bytes` counts across the chunks and a
+body that cannot be finished raises from the loop, after the chunks that came. Leaving a `with` block or a loop, or `close()`, ends the body early.
+
+```python
+with self.client.stream_json("/audio/speech", {"input": text}) as answer:
+    for chunk in answer:
+        play(chunk)
+```
+
 ## Calling the providers the host has loaded, and an extension's own SDK
 
 A slot may call another provider: the backends of a kind the host loaded, or a service an extension declares under a name. The SDK
