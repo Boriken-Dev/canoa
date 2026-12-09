@@ -1332,4 +1332,6 @@ pub(super) struct RawReach {
 pub(super) struct RawWarm {
     pub(super) ahead: Option<usize>,
     pub(super) idle: Option<u64>,
+    pub(super) memory_floor: Option<u64>,
+    pub(super) memory_check: Option<u64>,
 }

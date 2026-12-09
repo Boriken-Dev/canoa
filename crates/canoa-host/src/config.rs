@@ -1576,6 +1576,8 @@ fn build_subsystems(
         WarmConfig {
             ahead: raw.ahead.unwrap_or(default.ahead),
             idle: raw.idle.unwrap_or(default.idle),
+            memory_floor: raw.memory_floor.unwrap_or(default.memory_floor),
+            memory_check: raw.memory_check.unwrap_or(default.memory_check).max(1),
         }
     });
     let reach = host.reach.take().map_or_else(ReachConfig::default, |raw| {

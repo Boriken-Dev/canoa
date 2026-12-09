@@ -214,6 +214,10 @@ struct Shared {
     registry: Registry,
     unproven: Gate,
     agents: Arc<Mutex<Agents>>,
+    /// `[host.warm]`.
+    warm: crate::config::WarmConfig,
+    /// Set while the computer is short of memory, which keeps what `[host.warm]` starts ahead stopped.
+    memory_short: AtomicBool,
     /// Held while agents are being ended, so that whoever else ends them returns only once they have.
     ending: Mutex<()>,
     /// Set by [`Stopper::stop`]: every listener and link ends.

@@ -4,12 +4,14 @@
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
 use core::time::Duration;
 use std::sync::PoisonError;
 use std::thread;
 
 use super::{Agent, Run, Served, Serving, Shared};
 use crate::environments::{self, HERE};
+use crate::free_memory::{Computer, Memory};
 use crate::kind::{Harness, Placed};
 use crate::profile::hosted;
 use crate::profile::{Session, Who};
@@ -40,16 +42,146 @@ impl Serving {
             return;
         }
         let hub = Arc::clone(&self.shared.env_tools);
+        let watching = self.watch_memory(&entries);
         let started = thread::Builder::new()
             .name("canoa-warm".to_owned())
             .spawn(move || {
-                for served in entries {
-                    warm(&hub, &served);
+                // Under memory pressure at the start, the watcher starts them once there is room.
+                if !watching {
+                    for served in entries {
+                        warm(&hub, &served);
+                    }
                 }
             });
         if let Err(error) = started {
             tracing::warn!("no processes are started ahead of sessions: {error}");
         }
+    }
+
+    /// Starts the thread that stops what is kept ahead while the computer is short of memory, unless `[host.warm]` keeps none or
+    /// has no floor. Returns whether the computer is short already, so that the first start waits for the watcher.
+    fn watch_memory(&self, entries: &[Arc<Served>]) -> bool {
+        let policy = self.shared.warm;
+        if policy.ahead == 0 || policy.memory_floor == 0 {
+            return false;
+        }
+        let source: Arc<dyn Memory> = Arc::new(Computer);
+        let mut level = Level::new(policy.memory_floor);
+        let short = source
+            .available_mib()
+            .is_some_and(|mib| level.step(mib) == Step::Stop);
+        if short {
+            self.shared.memory_short.store(true, Ordering::SeqCst);
+        }
+        let shared = Arc::downgrade(&self.shared);
+        let hub = Arc::clone(&self.shared.env_tools);
+        let entries = entries.to_vec();
+        let started = thread::Builder::new()
+            .name("canoa-warm-memory".to_owned())
+            .spawn(move || {
+                watch(
+                    &*source,
+                    level,
+                    Duration::from_secs(policy.memory_check),
+                    &|| {
+                        shared
+                            .upgrade()
+                            .is_some_and(|shared| !shared.stopped.load(Ordering::SeqCst))
+                    },
+                    &|step| {
+                        let Some(shared) = shared.upgrade() else {
+                            return;
+                        };
+                        match step {
+                            Step::Stop => {
+                                if !shared.memory_short.swap(true, Ordering::SeqCst) {
+                                    tracing::info!(
+                                        "the computer is short of memory: the processes kept ahead of sessions are stopped"
+                                    );
+                                }
+                                coqui_acp_harness::drop_all();
+                            }
+                            Step::Start => {
+                                shared.memory_short.store(false, Ordering::SeqCst);
+                                tracing::info!(
+                                    "the computer has memory again: processes are kept ahead of sessions"
+                                );
+                                for served in &entries {
+                                    warm(&hub, served);
+                                }
+                            }
+                            Step::Wait => {}
+                        }
+                    },
+                );
+            });
+        match started {
+            Ok(_) => short,
+            Err(error) => {
+                tracing::warn!("memory is not watched for the processes kept ahead: {error}");
+                self.shared.memory_short.store(false, Ordering::SeqCst);
+                false
+            }
+        }
+    }
+}
+
+/// What the memory read says to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    /// Under the floor: stop what is kept ahead (said at every read while under, since a process a session took is replaced).
+    Stop,
+    /// Back above the floor with room to spare: keep processes ahead again.
+    Start,
+    /// Nothing to do.
+    Wait,
+}
+
+/// The floor and whether the computer is under it. It starts again at a quarter above the floor, so that a figure hovering at
+/// the floor does not start and stop processes in turn.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Level {
+    floor: u64,
+    short: bool,
+}
+
+impl Level {
+    pub(super) const fn new(floor: u64) -> Self {
+        Self {
+            floor,
+            short: false,
+        }
+    }
+
+    pub(super) fn step(&mut self, available_mib: u64) -> Step {
+        if available_mib < self.floor {
+            self.short = true;
+            Step::Stop
+        } else if self.short && available_mib >= self.floor.saturating_add(self.floor / 4) {
+            self.short = false;
+            Step::Start
+        } else {
+            Step::Wait
+        }
+    }
+}
+
+/// Reads `source` every `every` while `alive` says so, and gives `act` what the level says. A read that gives no figure is skipped.
+pub(super) fn watch(
+    source: &dyn Memory,
+    mut level: Level,
+    every: Duration,
+    alive: &dyn Fn() -> bool,
+    act: &dyn Fn(Step),
+) {
+    while alive() {
+        if let Some(available) = source.available_mib() {
+            let step = level.step(available);
+            if step != Step::Wait {
+                act(step);
+            }
+        }
+        thread::sleep(every);
     }
 }
 
@@ -68,6 +200,9 @@ pub(super) fn top_up(shared: &Shared, served: &Served) {
     else {
         return;
     };
+    if shared.memory_short.load(Ordering::SeqCst) {
+        return;
+    }
     let hub = Arc::clone(&shared.env_tools);
     let agents = Arc::clone(&shared.agents);
     let harness = Arc::clone(harness);
@@ -196,5 +331,70 @@ mod tests {
         assert!(!harness_with(&here).program_missing());
         let nowhere = here.with_file_name("canoa-no-such-agent-program");
         assert!(harness_with(&nowhere).program_missing());
+    }
+
+    struct Figures(std::sync::Mutex<Vec<u64>>);
+
+    impl Memory for Figures {
+        fn available_mib(&self) -> Option<u64> {
+            let mut figures = self.0.lock().expect("figures");
+            (!figures.is_empty()).then(|| figures.remove(0))
+        }
+    }
+
+    #[test]
+    fn memory_under_the_floor_stops_and_a_quarter_above_it_starts_again() {
+        let mut level = Level::new(1000);
+        let steps: Vec<Step> = [5000, 999, 100, 1100, 1249, 1250, 1250, 10]
+            .into_iter()
+            .map(|mib| level.step(mib))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                Step::Wait,
+                Step::Stop,
+                Step::Stop,
+                Step::Wait,
+                Step::Wait,
+                Step::Start,
+                Step::Wait,
+                Step::Stop
+            ],
+            "stopped at every read under the floor, started once at a quarter above it"
+        );
+    }
+
+    #[test]
+    fn the_watch_acts_on_each_read_until_the_host_is_done() {
+        let source = Figures(std::sync::Mutex::new(vec![4000, 500, 600, 3000, 3000]));
+        let seen = std::sync::Mutex::new(Vec::new());
+        let reads = core::sync::atomic::AtomicUsize::new(0);
+        watch(
+            &source,
+            Level::new(1024),
+            Duration::from_millis(1),
+            &|| reads.fetch_add(1, Ordering::SeqCst) < 5,
+            &|step| seen.lock().expect("seen").push(step),
+        );
+        assert_eq!(
+            *seen.lock().expect("seen"),
+            [Step::Stop, Step::Stop, Step::Start]
+        );
+    }
+
+    #[test]
+    fn a_computer_that_gives_no_figure_stops_nothing() {
+        let source = Figures(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Mutex::new(Vec::new());
+        let reads = core::sync::atomic::AtomicUsize::new(0);
+        watch(
+            &source,
+            Level::new(1024),
+            Duration::from_millis(1),
+            &|| reads.fetch_add(1, Ordering::SeqCst) < 3,
+            &|step| seen.lock().expect("seen").push(step),
+        );
+        assert!(seen.lock().expect("seen").is_empty());
     }
 }

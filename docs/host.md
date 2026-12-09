@@ -349,10 +349,16 @@ unless the entry names `cache_lifetime`, so an entry that wants its first Claude
 [host.warm]
 ahead = 1      # processes waiting for the next session; 0 keeps none
 idle = 300     # seconds a process may wait before it is stopped
+memory_floor = 1024  # MiB of available memory under which they are stopped; 0 never stops them for memory
+memory_check = 15    # seconds between two reads of the available memory
 ```
 
-- **A process is stopped** after `idle` seconds of waiting, when it exits on its own, and when the host stops. The host has no
-  signal of memory running low, so it stops none for that reason; set `ahead = 0` to keep none.
+- **A process is stopped** after `idle` seconds of waiting, when it exits on its own, when the host stops, and while the
+  computer is short of memory: when the physical memory available falls under `memory_floor` MiB (Windows' and Linux's own figure of
+  it, and macOS's free and inactive pages), the host stops the processes it keeps ahead and starts none, and starts them again
+  once the available memory is a quarter above the floor. A session already running is never touched, and a session that opens
+  meanwhile starts its own process. The host reads the figure every `memory_check` seconds, and only while it keeps processes
+  ahead; `memory_floor = 0` never reads it and never stops one for memory, and `ahead = 0` keeps none.
 - **Where it runs.** On this computer, a process started for one entry is also taken by another entry that would start the same
   program the same way. A session that runs in an [environment](#environments) is served by processes started through that
   environment's spawner only, kept apart from this computer's and from every other environment's.

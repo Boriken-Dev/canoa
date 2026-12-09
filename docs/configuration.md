@@ -1545,7 +1545,7 @@ something is told instead of refused, it is in the log as `non-default:`, in `{{
   `max_reply_bytes` (4 MiB, an HTTP body or a line of output) are what listing a session's tools and resources is held to; each is at
   least 1 and has no ceiling of {{ name }}'s own.
 - **Worktrees.** `[host.worktrees]` `max_per_repository` (32) and `git_seconds` (120).
-- **Warm agents.** `[host.warm]` `ahead` (1; 0 keeps none) and `idle` (300 seconds); see [the host](host.md#warm-agents).
+- **Warm agents.** `[host.warm]` `ahead` (1; 0 keeps none) and `idle` (300 seconds), `memory_floor` (1024 MiB of available memory under which they are stopped; 0 never) and `memory_check` (15 seconds between reads); see [the host](host.md#warm-agents).
 - **Delegation.** `[host.delegate]` `wait_seconds` (300, the longest one `task_status` waits) and `dial_seconds` (20, reaching an agent
   on another machine).
 - **History and mail.** `[host.history]` `max_session_bytes` and a mail account's `timeout_secs` have no ceiling.

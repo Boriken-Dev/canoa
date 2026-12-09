@@ -29,6 +29,7 @@ mod environments;
 mod file_viewers;
 mod format;
 mod forms;
+mod free_memory;
 mod gateways;
 mod harness;
 mod history;

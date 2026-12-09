@@ -1508,6 +1508,8 @@ impl Serving {
                 unproven: Gate::new(super::MAX_UNPROVEN),
                 agents,
                 ending: Mutex::new(()),
+                warm: state.config.warm,
+                memory_short: AtomicBool::new(false),
                 stopped,
                 program_args: options.program_args.clone(),
                 launcher: options.provider_program.as_os_str().to_owned(),

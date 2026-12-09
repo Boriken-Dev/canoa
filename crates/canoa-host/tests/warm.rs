@@ -138,6 +138,7 @@ fn a_second_claude_code_session_takes_the_process_started_ahead() {
         "
 [host.warm]
 ahead = 1
+memory_floor = 0
 ",
         Scratch::new(),
     );
@@ -184,6 +185,7 @@ fn a_codex_app_server_waits_initialised_for_the_second_thread() {
         "
 [host.warm]
 ahead = 1
+memory_floor = 0
 ",
         Scratch::new(),
     );
@@ -380,6 +382,7 @@ fn a_new_claude_code_chat_as_the_app_asks_for_it_takes_the_process_started_when_
 
 [host.warm]
 ahead = 1
+memory_floor = 0
 ",
     );
     until("a process starts with no session asked for", || {
@@ -407,6 +410,7 @@ working_roots = [{}]
 
 [host.warm]
 ahead = 1
+memory_floor = 0
 ",
         quoted(&program.to_string_lossy()),
         quoted(&dir)
@@ -498,6 +502,7 @@ fn a_new_codex_chat_as_the_app_asks_for_it_takes_the_app_server_started_when_the
         "
 [host.warm]
 ahead = 1
+memory_floor = 0
 ",
     );
     until("an app server waits, initialised", || {
@@ -585,4 +590,42 @@ fn two_connections_asking_different_cache_lifetimes_each_run_on_a_process_starte
     let long = open_with_lifetime(&host, &client, &dir, "long");
     assert_eq!(ttl_of_session(&record, &short), json!("5m"));
     assert_eq!(ttl_of_session(&record, &long), json!("1h"));
+}
+
+#[test]
+fn a_computer_short_of_memory_starts_nothing_ahead_when_the_host_begins() {
+    // A floor no computer reaches: the computer is always short.
+    let (host, record, dir) = rooted(
+        "claude",
+        "\n[host.warm]\nahead = 1\nmemory_floor = 9000000000000000000\n",
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(starts(&record).is_empty(), "nothing started ahead");
+    let client = support::key();
+    host.pair(&client);
+    let first = open(&host, &client, &dir);
+    assert_eq!(first, session_id_of(&starts(&record)[0]));
+}
+
+#[test]
+fn a_process_waiting_when_the_computer_is_short_of_memory_is_stopped() {
+    let (host, record, _) = host_of(
+        "claude",
+        "\n[host.warm]\nahead = 1\nmemory_floor = 9000000000000000000\nmemory_check = 1\n",
+        Scratch::new(),
+    );
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    with_link(host.url("Agent"), &client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        new_session(rpc, &dir);
+        // The one behind a session that started cold is the pool's own, which the host's read of the memory stops.
+        until("a process waits", || starts(&record).len() >= 2);
+        let waiting = pid_of(&starts(&record)[1]);
+        until("it is stopped for want of memory", || {
+            !support::running(waiting)
+        });
+    })
+    .expect("a paired key is served");
 }

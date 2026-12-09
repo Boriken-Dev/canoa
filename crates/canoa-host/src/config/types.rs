@@ -790,6 +790,12 @@ pub struct WarmConfig {
     pub ahead: usize,
     /// `idle`: seconds a process may wait before it is stopped.
     pub idle: u64,
+    /// `memory_floor`: the megabytes (MiB) of available memory under which the host stops the processes it keeps ahead (the ones
+    /// in use stay) and starts them again once the computer has some to spare; `0` never stops one for that.
+    pub memory_floor: u64,
+    /// `memory_check`: seconds between two reads of the available memory, made only while processes are kept ahead and there is a
+    /// floor; at least 1.
+    pub memory_check: u64,
 }
 
 impl WarmConfig {
@@ -797,6 +803,10 @@ impl WarmConfig {
     pub const DEFAULT_AHEAD: usize = 1;
     /// The default of `idle`.
     pub const DEFAULT_IDLE: u64 = 300;
+    /// The default of `memory_floor`.
+    pub const DEFAULT_MEMORY_FLOOR: u64 = 1024;
+    /// The default of `memory_check`.
+    pub const DEFAULT_MEMORY_CHECK: u64 = 15;
 }
 
 impl Default for WarmConfig {
@@ -804,6 +814,8 @@ impl Default for WarmConfig {
         Self {
             ahead: Self::DEFAULT_AHEAD,
             idle: Self::DEFAULT_IDLE,
+            memory_floor: Self::DEFAULT_MEMORY_FLOOR,
+            memory_check: Self::DEFAULT_MEMORY_CHECK,
         }
     }
 }

@@ -2304,7 +2304,23 @@ ahead = 0
     .expect("parses")
     .warm;
     assert_eq!((off.ahead, off.idle), (0, 300));
-    for bad in ["ahead = -1", "idle = \"soon\"", "unknown = 1"] {
+    assert_eq!(off.memory_floor, 1024, "a floor of a gibibyte unless told");
+    assert_eq!(off.memory_check, 15);
+    let floor = parse(
+        "[host.warm]
+memory_floor = 0
+",
+    )
+    .expect("parses")
+    .warm;
+    assert_eq!(floor.memory_floor, 0, "0 stops none for memory");
+    for bad in [
+        "ahead = -1",
+        "idle = \"soon\"",
+        "memory_floor = -1",
+        "memory_check = \"x\"",
+        "unknown = 1",
+    ] {
         assert!(
             parse(&format!(
                 "[host.warm]
