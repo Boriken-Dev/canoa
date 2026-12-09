@@ -642,13 +642,15 @@ fn the_control_channel_lists_the_environments_with_what_each_offers_and_the_agen
 }
 
 #[test]
-fn a_waiting_environment_lists_the_id_and_command_that_approve_this_host_and_a_ready_one_lists_none() {
+fn a_waiting_environment_lists_the_id_and_command_that_approve_this_host_and_a_ready_one_lists_none()
+ {
     const ID: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
     let setup = |dir: &Path| {
         format!(
-            "{}{}",
+            "{}{}{}",
             standin("alpha", "standin_a", dir),
             standin_with("lab", "standin_b", dir, &format!("waiting_for = \"{ID}\"")),
+            entry("plain", "args = [\"--scripted\", \"--mcp-http\"]"),
         )
     };
     let host = Hosted::start_with_setup(setup, &[]);
