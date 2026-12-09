@@ -11,9 +11,6 @@ pub mod acp;
 #[cfg(feature = "network")]
 #[cfg_attr(docsrs, doc(cfg(feature = "network")))]
 pub mod address;
-#[cfg(feature = "api-gateway")]
-#[cfg_attr(docsrs, doc(cfg(feature = "api-gateway")))]
-pub mod api_gateway;
 #[cfg(feature = "approver")]
 #[cfg_attr(docsrs, doc(cfg(feature = "approver")))]
 pub mod approver;
@@ -98,7 +95,6 @@ pub mod settings_section;
 #[cfg_attr(docsrs, doc(cfg(feature = "contribution")))]
 pub mod setup;
 #[cfg(any(
-    feature = "api-gateway",
     feature = "config-store",
     feature = "content",
     feature = "gateway",
@@ -117,7 +113,6 @@ pub mod setup;
 #[cfg_attr(
     docsrs,
     doc(cfg(any(
-        feature = "api-gateway",
         feature = "content",
         feature = "gateway",
         feature = "panel-tab",

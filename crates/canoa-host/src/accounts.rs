@@ -897,7 +897,7 @@ fn applied_as(
     config: &AccountConfig,
     info: &AccountKindInfo,
     runs: Runs<'_>,
-) -> standards::Applied {
+) -> coqui_acp_api::StandardSettings {
     runs.standard(config, info)
         .map(|standard| standards::applied_as(info, config.settings.as_ref(), &standard))
         .unwrap_or_default()

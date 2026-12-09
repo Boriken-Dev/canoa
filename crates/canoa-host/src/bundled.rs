@@ -321,8 +321,8 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
-        name: canoa::api_gateway::LIBRARY,
-        library: canoa::api_gateway::library,
+        name: coqui_acp_gateway::LIBRARY,
+        library: coqui_acp_gateway::library,
         helper: None,
     },
 ];

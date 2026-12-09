@@ -1,124 +1,30 @@
-//! An account kind whose accounts each say which standards they provide.
-//!
-//! A kind's `provides` is the same for every account of it. A kind that stands for an address that speaks whichever standards the
-//! person says (a proxy, a gateway) marks one property of its settings schema `"x-provides": true`: that property, an array of
-//! standard ids, is the standards the account provides, in place of the kind's. The host reads it here and nowhere else, so
-//! everything that asks what an account provides (the harnesses it runs on, its pools, the grant a harness is given) agrees, and the
-//! harness is given the settings without it, since a harness takes only the address of an account of a standard.
-//!
-//! A kind may also say that an account names, for each standard it provides, the address a program that applies the account as that
-//! standard is given and the form its key takes there: the schema marks a property `"x-by-standard": true`, an object whose keys are
-//! standard ids and whose values hold `base_url` and `credential`. A gateway that serves its standards at different addresses, or
-//! wants a bearer token for one and a key for another, is one account.
-//!
-//! A kind may instead say that the value of one of its settings picks the standards: the property carries
-//! `coqui_acp_api::PROVIDES_BY_VALUE`, an object from each value to its standards (a provider key whose variable names the API it is
-//! a key of). The kind's own `provides` is what an account holding any other value provides, and a harness that is not the kind's own
-//! is not given that setting, since it takes only the address of an account of a standard.
-//!
-//! The host names no kind and no standard.
+//! Apply coqui-acp's account standards to the settings a maker or a harness is given.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use coqui_acp_api::AccountKindInfo;
-use coqui_acp_api::PROVIDES_BY_VALUE;
-use coqui_acp_api::guatiao::schema::SchemaRef;
-use coqui_acp_api::guatiao::{FromValue, Value};
-use coqui_acp_api::standard::is_standard;
+use coqui_acp_api::guatiao::Value;
+use coqui_acp_api::{AccountKindInfo, AccountStandards, StandardSettings};
 
 use crate::config::Settings;
 use crate::provider::map_of;
 
-/// The annotation of a property of a kind's settings schema that makes the property the account's standards.
-pub(crate) const PROVIDES: &str = canoa::api_gateway::PROVIDES_NOTE;
-
-/// The annotation of a property that holds, for each standard the account provides, the address and the credential key a program
-/// that applies the account as that standard is given.
-pub(crate) const BY_STANDARD: &str = canoa::api_gateway::BY_STANDARD_NOTE;
-
-/// The name of the property of `info`'s settings that carries the annotation `note`.
-fn annotated(info: &AccountKindInfo, note: &str) -> Option<String> {
-    canoa::api_gateway::marked_property(&info.settings, note)
-}
-
-/// The property of `info`'s settings whose value picks the standards, and what each value picks.
-fn by_value(info: &AccountKindInfo) -> Option<(String, BTreeMap<String, Vec<String>>)> {
-    SchemaRef::new(&info.settings)?.fields().find_map(|field| {
-        let picked =
-            BTreeMap::<String, Vec<String>>::from_value(field.extra(PROVIDES_BY_VALUE)?).ok()?;
-        Some((field.key().to_owned(), picked))
-    })
-}
-
-/// Whether the standards an account provides are picked by the value of one of its settings.
+/// Whether a setting's value selects the standards an account provides.
 pub(crate) fn picks_by_value(info: &AccountKindInfo) -> bool {
-    by_value(info).is_some()
+    AccountStandards::new(info).by_value().is_some()
 }
 
-/// The standards the account with `settings` provides, for a kind whose settings carry [`PROVIDES_BY_VALUE`]: those its value
-/// lists, else the kind's own. A listed name that is not a standard id is left out.
-fn provided_by_value(info: &AccountKindInfo, settings: Option<&Settings>) -> Vec<String> {
-    let listed = by_value(info).and_then(|(key, picked)| {
-        let held = settings?.as_map().get(&key)?.as_str()?.to_owned();
-        picked.get(&held).cloned()
-    });
-    let Some(listed) = listed else {
-        return info.provides.clone();
-    };
-    listed
-        .iter()
-        .map(String::as_str)
-        .filter(|id| is_standard(id))
-        .fold(Vec::new(), |mut found, id| {
-            if !found.iter().any(|each| each == id) {
-                found.push(id.to_owned());
-            }
-            found
-        })
-}
-
-/// The name of the property of `info`'s settings that holds the standards an account provides, when the kind says one does.
-pub(crate) fn property(info: &AccountKindInfo) -> Option<String> {
-    annotated(info, PROVIDES)
-}
-
-/// Whether accounts of the kind `info` say how they are applied for each standard, so that a harness is given settings of its own.
+/// Whether accounts of this kind can override the address or credential key per standard.
 pub(crate) fn names_per_standard(info: &AccountKindInfo) -> bool {
-    annotated(info, BY_STANDARD).is_some()
+    AccountStandards::new(info).by_standard_key().is_some()
 }
 
-/// What an account says of how it is applied as one standard: the address a program is given in place of the account's own, and the
-/// key the credential is given under.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(crate) struct Applied {
-    /// The address for the model API, when the account names one for the standard.
-    pub(crate) address: Option<String>,
-    /// The credential key the harness is given the account's one credential under, when the account names one for the standard.
-    pub(crate) credential: Option<String>,
-}
-
-/// What the account with `settings` says of how it is applied as `standard`; nothing when its kind has no such property or the
-/// account names nothing for the standard.
 pub(crate) fn applied_as(
     info: &AccountKindInfo,
     settings: Option<&Settings>,
     standard: &str,
-) -> Applied {
-    let named = |field: &str| {
-        let key = annotated(info, BY_STANDARD)?;
-        settings?
-            .as_map()
-            .get(&key)?
-            .get(standard)?
-            .get(field)?
-            .as_str()
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned)
-    };
-    Applied {
-        address: named(crate::accounts::matching::BASE_URL),
-        credential: named("credential"),
-    }
+) -> StandardSettings {
+    let map = settings.and_then(|settings| map_of(settings).ok());
+    AccountStandards::new(info).applied_as(map.as_ref(), standard)
 }
 
 /// The key of the account's settings that holds its address for the model API: where `applied`'s address goes.
@@ -130,27 +36,10 @@ fn address_key(info: &AccountKindInfo) -> String {
         .unwrap_or_else(|| crate::accounts::matching::BASE_URL.to_owned())
 }
 
-/// The standards the account with `settings` provides: those its property names when the kind has one and the account sets it, else
-/// the kind's own. A value that is not a list of standard ids is left out, so an account whose settings are wrong provides
-/// nothing; `check_settings` is what tells the person.
+/// The standards the account provides, from its kind and its settings.
 pub(crate) fn provided(info: &AccountKindInfo, settings: Option<&Settings>) -> Vec<String> {
-    let Some(key) = property(info) else {
-        return provided_by_value(info, settings);
-    };
-    match settings.and_then(|settings| settings.as_map().get(&key)) {
-        Some(serde_json::Value::Array(listed)) => listed
-            .iter()
-            .filter_map(serde_json::Value::as_str)
-            .filter(|id| is_standard(id))
-            .fold(Vec::new(), |mut found, id| {
-                if !found.iter().any(|each| each == id) {
-                    found.push(id.to_owned());
-                }
-                found
-            }),
-        Some(_) => Vec::new(),
-        None => info.provides.clone(),
-    }
+    let map = settings.and_then(|settings| map_of(settings).ok());
+    AccountStandards::new(info).provided(map.as_ref())
 }
 
 /// `info` as it is for the account with `settings`: the same kind, providing what the account provides.
@@ -166,8 +55,8 @@ pub(crate) fn for_maker(info: &AccountKindInfo, settings: Option<&Settings>) -> 
         return Value::from(coqui_acp_api::guatiao::Map::new());
     };
     let mut map = settings.as_map().clone();
-    if let Some(key) = property(info) {
-        map.remove(&key);
+    if let Some(key) = AccountStandards::new(info).list_key() {
+        map.remove(key);
     }
     Value::from(map_of(&Settings::new(map)).unwrap_or_default())
 }
@@ -178,23 +67,24 @@ pub(crate) fn for_maker(info: &AccountKindInfo, settings: Option<&Settings>) -> 
 pub(crate) fn for_harness(
     info: &AccountKindInfo,
     settings: Option<&Settings>,
-    applied: &Applied,
+    applied: &StandardSettings,
     borrowed: bool,
 ) -> Value {
     let Some(settings) = settings else {
         return Value::from(coqui_acp_api::guatiao::Map::new());
     };
     let mut map = settings.as_map().clone();
-    for key in [property(info), annotated(info, BY_STANDARD)]
+    let standards = AccountStandards::new(info);
+    for key in [standards.list_key(), standards.by_standard_key()]
         .into_iter()
         .flatten()
     {
-        map.remove(&key);
+        map.remove(key);
     }
-    if borrowed && let Some((key, _)) = by_value(info) {
-        map.remove(&key);
+    if borrowed && let Some((key, _)) = standards.by_value() {
+        map.remove(key);
     }
-    if let Some(address) = &applied.address {
+    if let Some(address) = &applied.base_url {
         map.insert(
             address_key(info),
             serde_json::Value::String(address.clone()),
@@ -251,7 +141,7 @@ mod tests {
     #[test]
     fn the_standards_an_account_names_are_what_it_provides_and_the_harness_is_not_told_them() {
         let info = kind();
-        assert_eq!(property(&info).as_deref(), Some("standards"));
+        assert_eq!(AccountStandards::new(&info).list_key(), Some("standards"));
         let one =
             settings(json!({"base_url": "https://g", "standards": ["a-api", "b-api", "a-api"]}));
         assert_eq!(provided(&info, Some(&one)), ["a-api", "b-api"]);
@@ -259,7 +149,7 @@ mod tests {
             of_account(info.clone(), Some(&one)).provides,
             ["a-api", "b-api"]
         );
-        let given = for_harness(&info, Some(&one), &Applied::default(), false);
+        let given = for_harness(&info, Some(&one), &StandardSettings::default(), false);
         let given =
             guatiao_serde::adapt::from_value::<serde_json::Map<String, serde_json::Value>>(&given)
                 .expect("a table");
@@ -358,7 +248,7 @@ mod tests {
             guatiao_serde::adapt::from_value::<serde_json::Value>(&for_harness(
                 &info,
                 Some(&account),
-                &Applied::default(),
+                &StandardSettings::default(),
                 borrowed,
             ))
             .expect("JSON")
@@ -399,31 +289,22 @@ mod tests {
                 "b-api": {"credential": "auth_token", "base_url": ""},
             },
         }));
-        assert_eq!(
-            applied_as(&info, Some(&account), "a-api"),
-            Applied {
-                address: Some("https://g/v1".to_owned()),
-                credential: None
-            }
-        );
-        assert_eq!(
-            applied_as(&info, Some(&account), "b-api"),
-            Applied {
-                address: None,
-                credential: Some("auth_token".to_owned())
-            },
-            "an empty address names none"
-        );
+        let first = applied_as(&info, Some(&account), "a-api");
+        assert_eq!(first.base_url.as_deref(), Some("https://g/v1"));
+        assert_eq!(first.credential, None);
+        let second = applied_as(&info, Some(&account), "b-api");
+        assert_eq!(second.base_url, None, "an empty address names none");
+        assert_eq!(second.credential.as_deref(), Some("auth_token"));
         assert_eq!(
             applied_as(&info, Some(&account), "c-api"),
-            Applied::default()
+            StandardSettings::default()
         );
         // A kind with no such property says nothing, whatever the account holds.
         assert_eq!(
             applied_as(&kind(), Some(&account), "a-api"),
-            Applied::default()
+            StandardSettings::default()
         );
-        let given = |applied: &Applied| {
+        let given = |applied: &StandardSettings| {
             guatiao_serde::adapt::from_value::<serde_json::Value>(&for_harness(
                 &info,
                 Some(&account),

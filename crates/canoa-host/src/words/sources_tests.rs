@@ -88,8 +88,8 @@ fn sources() -> BTreeMap<&'static str, BTreeSet<String>> {
         store(&canoa_sqlite::SqliteStore.describe().expect("described")),
     );
     put("api gateway", {
-        let mut shown = offer(&canoa::api_gateway::offer());
-        let info = canoa::api_gateway::ApiGatewayAccounts
+        let mut shown = offer(&coqui_acp_gateway::account::offer());
+        let info = coqui_acp_gateway::ApiGatewayAccounts
             .describe()
             .expect("described");
         shown.extend([info.title, info.description]);

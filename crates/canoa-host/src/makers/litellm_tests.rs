@@ -236,7 +236,8 @@ fn a_key_the_proxy_stopped_accepting_is_renewed_by_the_host_through_the_refresh_
     let root = dir.0.join("accounts");
     let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
     let request = coqui_acp_api::LoginRequest::new("litellm-sso", "unused").inputs(
-        canoa::api_gateway::value(&serde_json::json!({"base_url": proxy.address})),
+        guatiao_serde::from_serde(serde_json::json!({"base_url": proxy.address}))
+            .expect("settings"),
     );
     let made = coqui_acp_litellm::LiteLlmAccounts
         .login(

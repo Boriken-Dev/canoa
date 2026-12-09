@@ -439,7 +439,6 @@ crates/canoa-host/src/worktree.rs key_read 2
 crates/canoa-host/src/worktree/diff.rs json_macro 3
 crates/canoa-host/src/worktree/publish.rs json_macro 4
 crates/canoa/include/canoa.usage.kinds.json string_slot 1
-crates/canoa/src/api_gateway.rs value_sig 2
 crates/canoa/src/config_store.rs value_sig 8
 crates/canoa/src/config_store/contract.rs json_macro 11
 crates/canoa/src/config_store/contract.rs value_sig 1

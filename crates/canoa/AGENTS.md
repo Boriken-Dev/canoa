@@ -31,7 +31,6 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways, and the JSON-RPC envelope of an MCP server of tools (`rpc`, `initialize_with`, `error`) (`httparse`, `coqui-acp-api`, `serde`, `serde_json`, `sha2`, `rustix`) |
 | `environment` | `canoa::environment` | the `environment` kind (`agentic-host`'s, re-exported): a place an agent works, which hands out the spawner programs start through, starts programs, opens folders and terminals |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
-| `api-gateway` | `canoa::api_gateway` | generic multi-standard API gateway accounts and helpers (implies `network`, `coqui-acp-api/service`, `guatiao`, `guatiao-serde`, `serde_json`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution`, `canoa::host_daemon`, `canoa::setup` | the `extension_contribution` kind (environment variables, default and enforced settings, shared values, host services and daemons an extension gives the host) and the `host_daemon` kind (a process the host keeps), with `Need` (implies `config-store`) |
@@ -715,59 +714,6 @@ pub trait GatewayLease {   // object kind `gateway_lease`; destroying it ends th
     fn models(&self) -> Result<ModelListing, ProviderError>;   // the models the gateway could serve, as an account provider lists an account's, the one the account serves marked `is_default`; `ModelListing::unknown(reason)` when it cannot list
 }
 ```
-
-## `canoa::api_gateway` (feature `api-gateway`)
-
-The key forms, model listing helpers and `http` module are re-exports from `coqui_acp_api::service`.
-
-The `api-gateway` account kind represents a remote endpoint that speaks one or more credential standards. Its
-`account_provider` makes accounts from the address, standards and key.
-
-```rust
-pub const ACCOUNT_KIND: &str = "api-gateway";   // the account kind, and the id of the sign-in method that makes it
-pub const LIBRARY: &str = "canoa-api-gateway";  // the name `library` is registered under
-pub const CREDENTIAL: &str = "api_key";         // the key of the credentials that holds the key
-pub const BASE_URL: &str = "base_url";          // the setting that holds the address
-pub const STANDARDS: &str = "standards";        // the setting that names the standards the address speaks
-pub const PROVIDES_NOTE: &str = "x-provides";   // the schema annotation that makes a setting the account's standards
-pub const BY_STANDARD: &str = "by_standard";    // the setting that holds, for a standard, the address and the credential key a program is given
-pub const BY_STANDARD_NOTE: &str = "x-by-standard";   // the schema annotation that makes a setting that
-pub const ADDRESSES: &str = "addresses";  pub const CREDENTIALS: &str = "credentials";   // the sign-in's inputs for it: `standard=address` and `standard=credential` pairs
-#[non_exhaustive] pub struct Settings { pub base_url: String, pub standards: Vec<String>, pub by_standard: BTreeMap<String, StandardSettings> }   // Debug, Clone, Eq; derives `ToValue` (the table an account holds) and `Schema` (the account's settings, which `settings_schema` adds the key to)
-#[non_exhaustive] pub struct StandardSettings { pub base_url: Option<String>, pub credential: Option<String> }   // Debug, Clone, Default, Eq; derives `ToValue`, `FromValue` and `Schema`
-#[non_exhaustive] pub enum Error { /* InvalidStandardId, NoStandards, MalformedPair, WrongStandardCredential, InvalidCredentialKey, Address, Shape(String) /* a key the kind lacks, a value of another kind */, MissingBaseUrl, MissingStandards, InvalidPair, StandardNotSpoken, InvalidStandardAddress */ }
-impl Settings { pub fn from_value(&guatiao::Value) -> Result<Self, Error>; pub fn from_value_or(&guatiao::Value, spoken: &[String]) -> Result<Self, Error>; pub fn address_for(&self, standard: &str) -> &str; }   // `from_value_or` reads a table that names no `standards` as speaking `spoken` (what the host holding the account says it provides); `standards` is a list of ids or text of ids separated by commas or white space; `by_standard` is a table keyed by standard, and `addresses` and `credentials` (text pairs, as a sign-in's inputs have them) name the same things: each must be of a standard in `standards`, an address is checked as `check_address` and loses a trailing `/`, a credential key is one the standard names (`well_known`) or, for any other, a name; any other key is refused. `address_for` is the account's address for a standard: its own where `by_standard` names none
-pub fn offer() -> AccountOffer;                 // the kind (provides none of its own; its endpoint slot is `base_url`) and the one sign-in method
-pub fn settings_schema() -> guatiao::Value;  pub fn inputs_schema() -> guatiao::Value;   // derived from `Settings` and the sign-in's inputs: the account's settings (the standards property is `"x-provides": true`, the table of addresses and key forms `"x-by-standard": true`, the key `writeOnly` and `x-sensitive`) and what the sign-in asks before it runs
-pub fn parse_standards(text: &str) -> Result<Vec<String>, Error>;   // each once, in the order given; none, or one that is not an id (`coqui_acp_api::standard::is_standard`), is refused
-pub fn parse_pairs(text: &str) -> Result<Vec<(String, String)>, Error>;   // `name=value` pairs separated by commas or white space
-pub fn check_credential(standard: &str, key: &str) -> Result<(), Error>;  // a key a well-known standard takes, else a name
-pub fn check_address(url: &str) -> Result<(), Error>;               // Uses `coqui_acp_api::service::check_address` and wraps its error
-pub fn models_url(base: &str) -> String;                              // `/v1/models`, or `/models` when `base` already ends in `/v1`
-pub fn openai_models(base: &str, key: &str) -> ModelListing;         // GET it with `Authorization: Bearer KEY`; anything it cannot say is an unknown with the reason (the address does not answer, answers its status, or a list with no `data`)
-pub fn anthropic_models(base: &str, key: &str, bearer: bool) -> ModelListing;   // GET it with `x-api-key: KEY` (or `Authorization: Bearer KEY` when `bearer` is set) and `anthropic-version: 2023-06-01`, reading optional `display_name`
-pub fn key_form(title: &str, what: &str) -> LoginForm;  pub fn key_of(&LoginAnswer) -> Result<String, ProviderError>;   // the sealed form that asks for a key, and the trimmed key it answers (BAD_VALUE when nothing was typed)
-pub fn secret_form(title: &str, name: &str, label: &str, what: &str) -> LoginForm;   // the same form for one secret of another name (a sign-in's authorization code); `key_form` is `secret_form` under `CREDENTIAL`
-pub fn marked_property(schema: &guatiao::Value, note: &str) -> Option<String>;   // which property of a schema carries the annotation `note` (`PROVIDES_NOTE`, `BY_STANDARD_NOTE`); the settings derive writes them with `#[schema(annotate("x-provides", true))]`
-pub fn value(&serde_json::Value) -> guatiao::Value;
-#[derive(Default, Debug, Clone, Copy, Provider)] pub struct ApiGatewayAccounts;   // `account_provider` `api_gateway_accounts`: login (address and standards as inputs, the key in the sealed form), usage (not offered: a gateway of unknown make has no plan limits), models (the OpenAI list when `openai-api`, else the Anthropic list with `x-api-key` or `auth_token` Bearer when `anthropic-api`, read at the address for that standard or its own, else unknown saying so), renew and watch (not offered), signed_in (unsupported: no login the program keeps)
-pub fn library(host: Host) -> Option<LibraryParts>;                  // what `Registry::register_local` takes
-pub mod http {
-    pub const WAIT: Duration;                   // 30 s a request
-    #[non_exhaustive] pub struct Reply { pub status: u16, pub body: Value }   // `body` is null when the answer was empty or not JSON
-    #[non_exhaustive] pub enum Error { NetworkSetup(String), RequestFailed(String), ResponseCutOff(String) }
-    pub fn agent() -> Result<ureq::Agent, Error>;                          // through the reader's factory, with redirects disabled
-    pub fn get_json(url: &str, bearer: Option<&str>) -> Result<Reply, Error>;
-    pub fn get_json_with(url: &str, headers: &[(&str, &str)]) -> Result<Reply, Error>;
-    pub fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<Reply, Error>;
-    pub fn post_json(url: &str, body: &Value) -> Result<Reply, Error>;
-}
-```
-
-- The host installs a client factory backed by `network::Network::current()`, so requests use the active route and its proxy and certificate settings. Redirects are disabled.
-- `"x-provides": true` on a property of a kind's settings schema (an array of standard ids) says the account provides those standards in place of the kind's: a host reads it, and gives a harness the settings without it. The address is what a harness takes of such an account (`base_url`).
-- `"x-by-standard": true` on a property (an object keyed by standard id, each value `{base_url, credential}`) says the account names, for a standard it provides, the address a harness is given when it applies the account as that standard and the credential key the account's one credential is given under there (`auth_token` for a bearer token where the standard takes one): a host reads it, so a gateway that serves its standards at different addresses, or wants a bearer for one and a key for another, is one account. The maker (this provider) is still given the account as it holds it.
-- The kind's `provides` is empty and its endpoint slot is `base_url`, so the host checks the address as it does any endpoint setting and a harness that accepts any standard the account names runs on it.
 
 ## `canoa::loopback` (feature `loopback`)
 
