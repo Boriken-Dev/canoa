@@ -1035,6 +1035,19 @@ is theirs. A paired key can therefore put a session in Bypass, which asks for no
 sandbox: pair only keys you would give your own account to. The keys `permission_mode`, `approval_policy`, `sandbox`,
 `bypass` and `modes` are gone: the access replaces the first three, and no key gates a mode.
 
+**Claude Code's own events.** A Claude entry can turn on the provider's hook plugin: `settings = { hook_plugin = true }`. {{ name }}'s
+Claude provider then loads a plugin of its own for each session (a private directory of the system's temporary one, passed as
+`--plugin-dir`, never written to the person's settings), whose hooks report to a loopback listener only that session's Claude Code
+can reach. The plugin only reports: it cannot allow, refuse or change a call, and the request {{ name }} asks the person stays the
+one gate. What it adds to a turn's record: the error that ended a failed turn (`claude:stop_error`), the subagents and compactions
+of the turn, and a limit stated by Claude Code's own error name (a prompt too long is a context-window limit, which no other member of
+a role helps with; a billing error is a credit limit). Without it a prompt too long and a 402 are still read from the result's own
+fields. `hook_wait_ms` (500) is how long a failed turn waits for its error before it ends without it. `hook_delegate_skill = true`,
+`hook_roles` (name, description, model, instructions) and `hook_compact_instructions` add a skill that teaches the agent to hand work
+to a role, subagent definitions that run on Claude models only, and text every compaction keeps. A member of a role that should end
+at a usage limit, so the role moves the work, sets `settings = { auto_continue_at_usage_limit = false }`, which Claude Code
+is given for that session only. These are the `claude` provider's settings.
+
 `cache_lifetime = "default" | "off" | "short" | "long"` sets how long the provider's prompt cache lives for the entry's sessions, where
 the harness has a control for it. Claude Code has: `short` is a 5-minute cache and `long` a 1-hour one (it sets
 `CLAUDE_CODE_PROMPT_CACHE_TTL` and `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`), `off` sets `DISABLE_PROMPT_CACHING`, and `default` leaves the environment's. On a
