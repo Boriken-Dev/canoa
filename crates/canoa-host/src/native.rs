@@ -46,6 +46,10 @@ pub const MAX_PIECE: usize = 768_000;
 pub const HELLO: &str = "@hello";
 /// What a program opens to offer its tools to the host's sessions.
 pub const TOOLS: &str = "@tools";
+/// What the Office add-in opens, on this computer, to offer the open application's tools (`outlook`, `word`, `excel`,
+/// `powerpoint`) to the host's sessions. No proof is made on it: the door is this user's own, and the host takes it only with
+/// `[host.web] office_local` on, the setting that already lets this user's own programs act for the Office pane.
+pub const OFFICE_TOOLS: &str = "@office-tools";
 /// What the pairing door is opened as.
 pub const PAIR: &str = "@pair";
 /// How long a relay waits for the door to answer.

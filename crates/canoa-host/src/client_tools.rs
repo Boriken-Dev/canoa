@@ -63,6 +63,8 @@ const MAX_NOTES: usize = 64;
 const MAX_PENDING: usize = 64;
 /// The providers' names it will remember.
 const MAX_PROVIDERS: usize = 16;
+/// The applications an Office add-in on this computer may offer the tools of, through the door's `@office-tools`.
+pub(crate) const OFFICE_PROVIDERS: [&str; 4] = ["outlook", "word", "excel", "powerpoint"];
 /// Office pane providers a web session may receive when the browser extension forwards one from the pane's origin;
 /// `"browser"` is never in this list, so a page's session can never read the person's tabs through it.
 const PAGE_OFFICE_PROVIDERS: [&str; 3] = ["outlook", "word", "excel"];
@@ -440,6 +442,17 @@ impl Hub {
         grants: &BTreeSet<Grant>,
         channel: &C,
     ) {
+        self.provide_among(key, grants, channel, None);
+    }
+
+    /// [`Self::provide`] for a connection that may register only the providers `only` names, when it names them.
+    pub(crate) fn provide_among<C: Channel + ?Sized>(
+        self: &Arc<Self>,
+        key: &str,
+        grants: &BTreeSet<Grant>,
+        channel: &C,
+        only: Option<&[&str]>,
+    ) {
         let refuse = |why: &str| {
             let _ = channel.send(
                 json!({"type": "refused", "why": why})
@@ -463,6 +476,11 @@ impl Hub {
                 }),
             _ => None,
         };
+        if let (Some(provider), Some(only)) = (&provider, only)
+            && !only.contains(&provider.as_str())
+        {
+            return refuse(&format!("this connection offers only {}", only.join(", ")));
+        }
         let Some(provider) = provider else {
             return refuse(
                 "the first message names the provider: {\"type\":\"register\",\"provider\":\"name\"}",

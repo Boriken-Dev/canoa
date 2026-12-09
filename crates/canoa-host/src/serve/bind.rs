@@ -1657,6 +1657,10 @@ impl Serving {
             self.local().served,
             (control, tools),
             home.clone(),
+            config
+                .web
+                .as_ref()
+                .is_some_and(|web| web.office && web.office_local),
         ))
     }
 

@@ -34,6 +34,8 @@ pub(super) struct Door {
     /// `@control` and `@tools`.
     control: Doors,
     home: PathBuf,
+    /// Whether `@office-tools` is taken: `[host.web]` with `office` and `office_local`.
+    office_tools: bool,
 }
 
 impl Door {
@@ -43,6 +45,7 @@ impl Door {
         served: Vec<Arc<Served>>,
         control: Doors,
         home: PathBuf,
+        office_tools: bool,
     ) -> Self {
         Self {
             listener,
@@ -50,6 +53,7 @@ impl Door {
             served,
             control,
             home,
+            office_tools,
         }
     }
 
@@ -86,12 +90,13 @@ impl Door {
             let served = self.served.clone();
             let control = self.control.clone();
             let home = self.home.clone();
+            let office_tools = self.office_tools;
             let spawned = thread::Builder::new()
                 .name("canoa-door".to_owned())
                 .spawn(move || {
                     meet(
                         &shared,
-                        (&hello, &served, &control),
+                        (&hello, &served, &control, office_tools),
                         &home,
                         &channel,
                         entered,
@@ -111,7 +116,7 @@ fn reply(channel: &pipe::PipeChannel, value: &Value) -> bool {
 
 fn meet(
     shared: &Arc<Shared>,
-    (hello, served, (control, tools)): (&Value, &[Arc<Served>], &Doors),
+    (hello, served, (control, tools), office_tools): (&Value, &[Arc<Served>], &Doors, bool),
     home: &Path,
     channel: &pipe::PipeChannel,
     entered: Entered,
@@ -126,6 +131,10 @@ fn meet(
     let target = match wanted.open.as_str() {
         native::HELLO => {
             reply(channel, hello);
+            return;
+        }
+        native::OFFICE_TOOLS => {
+            office_tools_link(shared, office_tools, channel);
             return;
         }
         crate::control::NAME => control,
@@ -171,6 +180,51 @@ fn meet(
         entered,
         Some(&admit),
         Some(&extension),
+    );
+}
+
+/// The key the Office add-in's provider is held under: one add-in per application, the newest replacing the older.
+const OFFICE_KEY: &str = "office";
+
+/// The door's answer to a request it opens.
+#[derive(serde::Serialize)]
+struct Opened {
+    opened: bool,
+}
+
+/// The door's answer to a request it turns away.
+#[derive(serde::Serialize)]
+struct Turned {
+    error: &'static str,
+}
+
+fn say(channel: &pipe::PipeChannel, answer: &impl serde::Serialize) -> bool {
+    serde_json::to_vec(answer).is_ok_and(|bytes| channel.send(&bytes).is_ok())
+}
+
+/// `@office-tools`: the add-in of an Office application on this computer offers that application's tools to the host's sessions.
+/// What its sessions are allowed to do with them is the host's permissions' and the person's to say, as for every provider; this
+/// only decides who may register one, and only the four Office applications' names are taken.
+fn office_tools_link(shared: &Arc<Shared>, on: bool, channel: &pipe::PipeChannel) {
+    if !on {
+        say(
+            channel,
+            &Turned {
+                error: "the host does not take Office add-ins' tools: set office = true and office_local = true in [host.web]",
+            },
+        );
+        return;
+    }
+    if !say(channel, &Opened { opened: true }) {
+        return;
+    }
+    channel.set_max_message(crate::client_tools::MAX_MESSAGE);
+    tracing::debug!("an Office add-in reached the door to offer its tools");
+    shared.client_tools.provide_among(
+        OFFICE_KEY,
+        &[crate::control::Grant::ToolsProvide].into(),
+        channel,
+        Some(&crate::client_tools::OFFICE_PROVIDERS),
     );
 }
 
