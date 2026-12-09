@@ -485,7 +485,7 @@ fn ranked_of(value: &Value, count: usize) -> Result<RerankReply, ProviderError> 
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, Default, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct ServerSettings {
-    /// The operations the server has, from `chat`, `embed` and `rerank`.
+    /// The operations the server has, from `chat`, `embed`, `rerank`, `speech_to_text` and `text_to_speech`.
     #[schema(title = "What the server does")]
     #[map(default)]
     pub capabilities: Vec<String>,
@@ -502,10 +502,16 @@ impl SdkProvider for Server {
         info.summary = "Any server that speaks the OpenAI API, at an address you give.".to_owned();
         info.location =
             "The text goes to the address you gave, and whoever runs it sees it.".to_owned();
-        info.capabilities = [capability::CHAT, capability::EMBED, capability::RERANK]
-            .into_iter()
-            .map(Capability::new)
-            .collect();
+        info.capabilities = [
+            capability::CHAT,
+            capability::EMBED,
+            capability::RERANK,
+            capability::SPEECH_TO_TEXT,
+            capability::TEXT_TO_SPEECH,
+        ]
+        .into_iter()
+        .map(Capability::new)
+        .collect();
         Ok(info)
     }
 

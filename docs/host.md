@@ -414,7 +414,7 @@ model = "qwen2.5-1.5b-instruct-generic-cpu:4"     # the exact id; required
 provider = "server"
 address = "http://127.0.0.1:60570"
 # key_env = "LOCAL_KEY"
-capabilities = ["embed", "chat"]                  # what it does: embed, chat, rerank
+capabilities = ["embed", "chat"]                  # what it does: embed, chat, rerank, speech_to_text, text_to_speech (audio only when named)
 
 # Which backend serves an operation (complete, embed, rerank), then which follow it; with none named, the first that can.
 # [assist.embed]

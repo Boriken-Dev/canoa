@@ -331,6 +331,12 @@ pub(crate) fn backends_of(
     made
 }
 
+/// The capabilities that need the person's word for a server at an address.
+const VOICE: [&str; 2] = [
+    canoa::sdk::capability::SPEECH_TO_TEXT,
+    canoa::sdk::capability::TEXT_TO_SPEECH,
+];
+
 fn table_backend(
     name: &str,
     table: &SdkTable,
@@ -364,8 +370,13 @@ fn table_backend(
         .iter()
         .map(|each| each.id.clone())
         .collect();
-    if let Some(declared) = &declared {
-        can.retain(|each| declared.contains(each));
+    match &declared {
+        Some(declared) => can.retain(|each| declared.contains(each)),
+        // A server the person did not describe is taken for a text server: the audio endpoints are offered only when named.
+        None if info.id == canoa::sdk::SERVER_ID => {
+            can.retain(|each| !VOICE.contains(&each.as_str()))
+        }
+        None => {}
     }
     Ok(SdkBackend {
         id: name.to_owned(),
@@ -431,6 +442,95 @@ mod tests {
             service.first(Operation::Embed, "default").as_deref(),
             Some("local")
         );
+    }
+
+    /// A loopback server that answers the two audio endpoints; returns its address.
+    fn audio_server() -> String {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().expect("a clone"));
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).expect("a header");
+                    let header = header.trim_end().to_ascii_lowercase();
+                    if header.is_empty() {
+                        break;
+                    }
+                    if let Some(value) = header.strip_prefix("content-length: ") {
+                        length = value.parse().expect("a length");
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).expect("the body");
+                let (kind, payload): (&str, Vec<u8>) =
+                    if line.starts_with("POST /v1/audio/transcriptions ") {
+                        (
+                            "application/json",
+                            br#"{"text":"from the server"}"#.to_vec(),
+                        )
+                    } else if line.starts_with("POST /v1/audio/speech ") {
+                        ("audio/pcm", vec![1, 2, 3, 4])
+                    } else {
+                        ("application/json", b"{}".to_vec())
+                    };
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    payload.len()
+                );
+                stream.write_all(head.as_bytes()).expect("a head");
+                stream.write_all(&payload).expect("a body");
+            }
+        });
+        address
+    }
+
+    /// A table that names the audio capabilities offers `transcribe` and `speak` and reaches the server's audio endpoints; one that
+    /// says nothing of audio, or names only text, does not.
+    #[test]
+    fn a_table_that_says_the_server_has_audio_transcribes_and_speaks() {
+        let address = audio_server();
+        let config = crate::Config::from_str_in(
+            &format!(
+                "[sdk.voice]\nprovider = \"server\"\naddress = \"{address}\"\ncapabilities = [\"speech_to_text\", \"text_to_speech\"]\n\
+                 [sdk.text]\nprovider = \"server\"\naddress = \"{address}\"\ncapabilities = [\"chat\"]\n\
+                 [sdk.plain]\nprovider = \"server\"\naddress = \"{address}\"\n"
+            ),
+            std::path::Path::new("."),
+        )
+        .expect("a configuration");
+        let backends = backends_of(&config, &registries(), None);
+        let find = |id: &str| backends.iter().find(|each| each.id() == id).expect(id);
+        assert!(find("voice").serves(Operation::Transcribe));
+        assert!(find("voice").serves(Operation::Speak));
+        assert!(!find("voice").serves(Operation::Complete));
+        for id in ["text", "plain"] {
+            assert!(!find(id).serves(Operation::Transcribe), "{id}");
+            assert!(!find(id).serves(Operation::Speak), "{id}");
+        }
+        assert!(find("plain").serves(Operation::Complete));
+        let network = Network::current();
+        let mut hear =
+            canoa::sdk::TranscribeRequest::new(canoa::sdk::Audio::pcm(16_000, vec![0; 8]));
+        hear.model = Some("whisper-1".to_owned());
+        let answer = find("voice")
+            .serve(&network, Call::Transcribe(hear), Duration::from_secs(10))
+            .expect("heard");
+        assert!(matches!(answer, Answer::Transcribe(reply) if reply.text == "from the server"));
+        let mut say = canoa::sdk::SpeakRequest::new("hello");
+        say.model = Some("tts-1".to_owned());
+        let answer = find("voice")
+            .serve(&network, Call::Speak(say), Duration::from_secs(10))
+            .expect("spoken");
+        assert!(matches!(answer, Answer::Speak(reply) if reply.audio.data.0 == [1, 2, 3, 4]));
     }
 
     /// One real call to OpenAI through the OpenAI provider, over the host's own HTTP, with the key from the variable.

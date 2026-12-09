@@ -138,6 +138,13 @@ pub fn server_routes() -> Vec<Route> {
             200,
             r#"{"results":[{"index":1,"relevance_score":0.9},{"index":0,"relevance_score":0.2}]}"#,
         ),
+        Route::new(
+            "POST",
+            "/v1/audio/transcriptions",
+            200,
+            r#"{"text":"hello"}"#,
+        ),
+        Route::new("POST", "/v1/audio/speech", 200, "pcm-bytes"),
     ]
 }
 
