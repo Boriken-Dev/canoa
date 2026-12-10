@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use coqui_acp_api::guatiao::Secret;
@@ -22,17 +22,82 @@ use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{
     FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
 };
-use serde_json::Value;
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 /// The variable that turns the trace on: any value but empty or `0`.
 pub(crate) const VARIABLE: &str = "CANOA_TRACE_SESSION_START";
 /// Lines of one program's streams that are logged each way, so a long conversation does not fill the log.
 const LINES_PER_PROCESS: usize = 80;
 
-/// Whether the trace is on for this process.
+/// Whether the trace is on: read where each connection starts, so a process holds no copy of it.
 pub(crate) fn enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var(VARIABLE).is_ok_and(|v| !v.is_empty() && v != "0"))
+    std::env::var(VARIABLE).is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// A JSON-RPC id, which is a number or a text.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Id {
+    Number(serde_json::Number),
+    Text(String),
+}
+
+impl core::fmt::Display for Id {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Number(n) => write!(f, "{n}"),
+            Self::Text(t) => write!(f, "{t:?}"),
+        }
+    }
+}
+
+/// A list the trace only counts (or, when the line holds something else there, nothing).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Listed<T> {
+    Items(Vec<T>),
+    Other(IgnoredAny),
+}
+
+impl<T> Listed<T> {
+    fn items(&self) -> Option<&[T]> {
+        match self {
+            Self::Items(items) => Some(items),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+/// Whether the key is there, whatever it holds.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    IgnoredAny::deserialize(d).map(|_| true)
+}
+
+/// One of a start line's MCP servers.
+#[derive(Deserialize)]
+struct Server {
+    status: Option<String>,
+}
+
+/// What the trace reads of a line: a JSON-RPC message's method, id and whether it carries a result or an error, and a stream
+/// event's kind and the sizes of the lists it opens with. Every other key is ignored.
+#[derive(Deserialize)]
+struct Line {
+    id: Option<Id>,
+    method: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    result: bool,
+    #[serde(default, deserialize_with = "present")]
+    error: bool,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    subtype: Option<String>,
+    mcp_servers: Option<Listed<Server>>,
+    plugins: Option<Listed<IgnoredAny>>,
+    tools: Option<Listed<IgnoredAny>>,
+    agents: Option<Listed<IgnoredAny>>,
+    skills: Option<Listed<IgnoredAny>>,
 }
 
 /// One connection's clock and the requests still waiting for their answer.
@@ -112,11 +177,14 @@ impl Trace {
 
     /// Describes one JSON line by its kind. A request is kept under `side`, and a response is matched to the request kept under `peer`.
     fn classify(&self, side: &str, peer: &str, bytes: &[u8]) -> Option<String> {
-        let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
-            return Some(format!("{} bytes, not JSON", bytes.len()));
+        let Ok(line) = serde_json::from_slice::<Line>(bytes) else {
+            return Some(format!(
+                "{} bytes, not a JSON object of a known shape",
+                bytes.len()
+            ));
         };
-        let id = value.get("id").map(|id| id.to_string());
-        if let Some(method) = value.get("method").and_then(Value::as_str) {
+        let id = line.id.as_ref().map(ToString::to_string);
+        if let Some(method) = line.method.as_deref() {
             return Some(match id {
                 Some(id) => {
                     self.pending
@@ -128,18 +196,14 @@ impl Trace {
                 None => format!("notification {method}"),
             });
         }
-        if value.get("result").is_some() || value.get("error").is_some() {
+        if line.result || line.error {
             let id = id?;
             let asked = self
                 .pending
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&format!("{peer}:{id}"));
-            let outcome = if value.get("error").is_some() {
-                "error"
-            } else {
-                "response"
-            };
+            let outcome = if line.error { "error" } else { "response" };
             return Some(match asked {
                 Some((method, at)) => format!(
                     "{outcome} {method} id={id}, {:.1} ms after its request",
@@ -148,29 +212,55 @@ impl Trace {
                 None => format!("{outcome} id={id}"),
             });
         }
-        Some(stream_kind(&value))
+        Some(stream_kind(&line))
     }
 }
 
 /// The kind of a line of a program's own protocol that is no JSON-RPC message (a stream of events): its `type` and `subtype`,
 /// and for a `system` start line how many servers, plugins and tools it lists.
-fn stream_kind(value: &Value) -> String {
-    let text = |key: &str| value.get(key).and_then(Value::as_str);
-    let mut out = match (text("type"), text("subtype")) {
+fn stream_kind(line: &Line) -> String {
+    let mut out = match (line.kind.as_deref(), line.subtype.as_deref()) {
         (Some(kind), Some(sub)) => format!("event {kind}/{sub}"),
         (Some(kind), None) => format!("event {kind}"),
         _ => "line of another shape".to_owned(),
     };
-    let count = |key: &str| value.get(key).and_then(Value::as_array).map(Vec::len);
-    for key in ["mcp_servers", "plugins", "tools", "agents", "skills"] {
-        if let Some(n) = count(key) {
+    let counts = [
+        (
+            "mcp_servers",
+            line.mcp_servers
+                .as_ref()
+                .and_then(Listed::items)
+                .map(<[_]>::len),
+        ),
+        (
+            "plugins",
+            line.plugins
+                .as_ref()
+                .and_then(Listed::items)
+                .map(<[_]>::len),
+        ),
+        (
+            "tools",
+            line.tools.as_ref().and_then(Listed::items).map(<[_]>::len),
+        ),
+        (
+            "agents",
+            line.agents.as_ref().and_then(Listed::items).map(<[_]>::len),
+        ),
+        (
+            "skills",
+            line.skills.as_ref().and_then(Listed::items).map(<[_]>::len),
+        ),
+    ];
+    for (key, count) in counts {
+        if let Some(n) = count {
             out.push_str(&format!(" {key}={n}"));
         }
     }
-    if let Some(servers) = value.get("mcp_servers").and_then(Value::as_array) {
+    if let Some(servers) = line.mcp_servers.as_ref().and_then(Listed::items) {
         let up = servers
             .iter()
-            .filter(|s| s.get("status").and_then(Value::as_str) == Some("connected"))
+            .filter(|s| s.status.as_deref() == Some("connected"))
             .count();
         out.push_str(&format!(" mcp_connected={up}"));
     }
