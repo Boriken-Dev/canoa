@@ -723,7 +723,7 @@ pub(crate) struct Middleman {
     stop: Arc<AtomicBool>,
     clients: Arc<Mutex<Vec<Arc<TcpStream>>>>,
     thread: Option<JoinHandle<()>>,
-    /// A second handle on the listening socket: shutting it down ends the listening for every copy of the descriptor, including
+    /// A second handle on the listening socket: stopping it (`stop_listening`) ends the listening for every copy of the descriptor, including
     /// one a thread's `fork` holds until its `exec` closes it, which closing the accept loop's own handle would not.
     #[cfg(unix)]
     listener: TcpListener,
@@ -830,9 +830,9 @@ impl Middleman {
 impl Drop for Middleman {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        // A listening socket that is not shut down keeps accepting connections while any process holds a copy of it.
+        // A listening socket that is not stopped keeps accepting connections while any process holds a copy of it.
         #[cfg(unix)]
-        let _ = rustix::net::shutdown(&self.listener, rustix::net::Shutdown::Both);
+        super::stop_listening::stop_listening(&self.listener);
         for client in self
             .clients
             .lock()

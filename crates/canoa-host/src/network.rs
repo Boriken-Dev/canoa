@@ -18,6 +18,8 @@ pub(crate) mod routes;
 pub(crate) mod session;
 #[cfg(test)]
 pub(crate) mod standins;
+#[cfg(unix)]
+mod stop_listening;
 #[cfg(test)]
 pub(crate) mod tests;
 
