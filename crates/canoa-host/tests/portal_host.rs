@@ -482,6 +482,10 @@ fn ask_over(
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "--portal-namespace reads /proc/self/uid_map, which only Linux has"
+)]
 fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_proves_the_key() {
     use canoa_host::link_proof::{Key, Target, open};
     use canoa_host::pipe::{PipeChannel, Wire};
@@ -550,6 +554,10 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "--portal-namespace reads /proc/self/uid_map, which only Linux has"
+)]
 fn a_host_in_a_namespace_refuses_a_link_it_cannot_prove_and_a_user_that_is_not_its_own() {
     let scratch = Scratch::new();
     let key = scratch.0.join("link.key");
