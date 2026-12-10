@@ -1353,10 +1353,10 @@ mod programs_tests {
         let in_types = extension_store_ids(&registry);
         let mut expected = runtimes_in(&registry, &agents, &in_types, std::env::consts::OS);
         expected.extend(in_types);
-        // Python and PowerShell are offered on Windows and Linux only, so macOS has the four of the node, piper, foundry and bitwarden
+        // PowerShell is offered on Windows and Linux only, so macOS has the five of the node, python, piper, foundry and bitwarden
         // stores.
         assert!(
-            expected.len() > 3,
+            expected.len() > 4,
             "the libraries offer the runtimes and the programs of their types: {expected:?}"
         );
         let listed = programs(&stores);
@@ -1516,12 +1516,9 @@ mod programs_tests {
             assert_eq!(refused.expect_err("refused").0, BAD_PARAMS, "{old}");
         }
         let found = programs_of(&listed);
-        assert!(found.iter().any(|(_, each)| each == "node"), "node");
-        assert_eq!(
-            found.iter().any(|(_, each)| each == "python"),
-            cfg!(any(windows, target_os = "linux")),
-            "the standalone Python builds are published for Windows and Linux"
-        );
+        for program in ["node", "python"] {
+            assert!(found.iter().any(|(_, each)| each == program), "{program}");
+        }
         assert_eq!(
             found.iter().any(|(_, each)| each == "git-bash"),
             cfg!(windows)

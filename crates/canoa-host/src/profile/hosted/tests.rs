@@ -2313,12 +2313,7 @@ fn what_an_overlay_needs_is_applied_when_this_computer_has_it_and_offered_from_t
 
     let python = item(report, "runtime.python");
     assert_eq!(python["state"], "off", "{report}");
-    // The standalone Python builds are published for Windows and Linux, so the Store offers none on macOS.
-    if cfg!(any(windows, target_os = "linux")) {
-        assert_eq!(python["offer"], "python_store");
-    } else {
-        assert!(python.get("offer").is_none_or(Value::is_null), "{python}");
-    }
+    assert_eq!(python["offer"], "python_store");
     assert!(
         python["how"]
             .as_str()
