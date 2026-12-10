@@ -202,6 +202,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_
 [dev-dependencies]
 canoa-piper = { workspace = true, features = ["testing"] }
 canoa-openai = { workspace = true, features = ["testing"] }
+canoa-python = { workspace = true, features = ["testing"] }
 coqui-acp-litellm = { workspace = true, features = ["standin"] }
 coqui-acp-claude.workspace = true
 coqui-acp-env = { workspace = true, features = ["testing"] }

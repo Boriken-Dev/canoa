@@ -22,7 +22,7 @@ use coqui_acp_api::{LoginAnswer, LoginForm, ProcessSpawner};
 use coqui_acp_harness::LocalSpawner;
 
 /// Selected assets of the release the catalog is made from, with the digests GitHub publishes for them.
-const LISTING: &str = include_str!("../../../extensions/canoa-python/tests/fixtures/release.json");
+const LISTING: &str = canoa_python::testing::RELEASE;
 
 struct Prompter(Mutex<Vec<String>>);
 

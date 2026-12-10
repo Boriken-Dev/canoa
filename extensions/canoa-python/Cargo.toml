@@ -19,6 +19,10 @@ guatiao.workspace = true
 guatiao-intake.workspace = true
 serde_json.workspace = true
 
+[features]
+# What a host's own tests read in place of GitHub's release document: the fixture this crate's tests read.
+testing = []
+
 [lints.rust]
 missing_docs = "warn"
 missing_debug_implementations = "warn"

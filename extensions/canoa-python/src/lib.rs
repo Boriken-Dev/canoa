@@ -43,6 +43,13 @@ coqui_acp_api::guatiao::local_providers!(
 
 mod source;
 
+/// What GitHub answered for the release the catalog is made from, as this crate's tests read it, for a host's tests.
+#[cfg(feature = "testing")]
+pub mod testing {
+    /// Selected assets of the release, with the digests GitHub publishes for them.
+    pub const RELEASE: &str = include_str!("../tests/fixtures/release.json");
+}
+
 pub use source::{
     CHANNELS, PythonReleases, PythonSettings, SOURCE, catalog_from_release, catalog_of,
 };
