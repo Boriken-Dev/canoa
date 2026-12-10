@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use canoa_host::office_addin::{
-    App, Bitness, CLSID_ADDIN, CLSID_PANE, DLL_NAME, Installed, PANE_PROG_ID, PROG_ID, Registry,
-    bundled_dll, choose_dll, copy_dll, describe, remove_dll,
+    Bitness, CLSID_ADDIN, CLSID_PANE, DLL_NAME, Installed, PANE_PROG_ID, PROG_ID, Registry,
+    bundled_dll, choose_dll, copy_dll, remove_dll,
 };
 
 /// The identifiers of the add-in's crate, as its `ids.rs` writes them.
@@ -151,9 +151,8 @@ fn the_dll_is_copied_replaced_and_removed_and_only_an_empty_folder_goes() {
 mod registry {
     use std::sync::{Mutex, MutexGuard};
 
-    use super::{
-        App, Bitness, Installed, Path, Registry, choose_dll, describe, package, scratch_folder,
-    };
+    use super::{Bitness, Installed, Path, Registry, choose_dll, package, scratch_folder};
+    use canoa_host::office_addin::{App, describe};
     use windows_registry::CURRENT_USER;
 
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
