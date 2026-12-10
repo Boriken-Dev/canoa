@@ -9,6 +9,10 @@ fn dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("canoa-read-{name}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("directory");
+    // The host answers with real paths, and macOS's temporary folder is reached through a link (`/var` is `/private/var`).
+    if cfg!(target_os = "macos") {
+        return fs::canonicalize(&dir).expect("a real path");
+    }
     dir
 }
 
