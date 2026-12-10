@@ -593,6 +593,11 @@ pub(crate) fn serve_link(
                         continue;
                     }
                 };
+                // macOS and the BSDs hand on the listener's non-blocking mode to the connection; the proof waits on its timeouts.
+                if let Err(error) = stream.set_nonblocking(false) {
+                    tracing::warn!(%from, "a connection to the portal link was dropped: {error}");
+                    continue;
+                }
                 let place = match proving.enter(from.ip()) {
                     Ok(place) => place,
                     Err(why) => {
