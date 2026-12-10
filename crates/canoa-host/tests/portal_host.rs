@@ -10,7 +10,6 @@
 mod support;
 
 use std::io::{Read, Write};
-use std::os::unix::fs::MetadataExt as _;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -30,7 +29,7 @@ fn my_group() -> String {
 }
 
 fn my_uid() -> u32 {
-    std::fs::metadata("/proc/self").expect("proc").uid()
+    rustix::process::geteuid().as_raw()
 }
 
 /// A host for a portal run by user `uid`, with an entry whose own file asks for a TCP address, and the directory of its sockets.

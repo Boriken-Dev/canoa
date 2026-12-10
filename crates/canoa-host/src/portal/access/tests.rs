@@ -16,7 +16,7 @@ use crate::portal::test_plugin::plugin;
 
 /// This process's user id: an account every machine has, so the system directory has someone to admit.
 fn mine() -> u32 {
-    std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self").unwrap())
+    rustix::process::geteuid().as_raw()
 }
 
 fn my_name() -> String {
