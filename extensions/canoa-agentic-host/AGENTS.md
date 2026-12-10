@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-agentic-host`: Bohío's remote environments as providers of agentic-host's `environment` kind, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `agentic-host` and `agentic-host-bohio` (revision `cb887f8d` of `Boriken-Dev/agentic-host`).
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `agentic-host` and `agentic-host-bohio` (revision `624d1963` of `Boriken-Dev/agentic-host`).
 
 | Feature | Module, library | Provider id | Brings |
 | --- | --- | --- | --- |
