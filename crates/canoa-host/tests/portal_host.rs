@@ -32,6 +32,15 @@ fn my_uid() -> u32 {
     rustix::process::geteuid().as_raw()
 }
 
+/// `--portal-min-uid 1` unless `words` set it: the default floor, 1000, is where Linux numbers its people, and an ordinary account
+/// on macOS starts at 501, so a test's own user would otherwise be refused before the thing the test is about.
+fn with_floor(mut words: Vec<String>) -> Vec<String> {
+    if !words.iter().any(|word| word == "--portal-min-uid") {
+        words.extend(["--portal-min-uid".to_owned(), "1".to_owned()]);
+    }
+    words
+}
+
 /// A host for a portal run by user `uid`, with an entry whose own file asks for a TCP address, and the directory of its sockets.
 fn portal_host(uid: u32) -> (Host, std::path::PathBuf) {
     portal_host_with(uid, &[])
@@ -57,6 +66,8 @@ fn portal_host_with(uid: u32, more: &[&str]) -> (Host, std::path::PathBuf) {
         &group,
     ];
     args.extend_from_slice(more);
+    let args: Vec<String> = with_floor(args.iter().map(|word| (*word).to_owned()).collect());
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // One line for the entry, one for the control channel and one for each of the host's own sources (Claude, Codex, Antigravity,
     // Grok and Pi), which a host for a portal serves on sockets too.
     // The account's name is the last part of the folder, as the unit makes it.
@@ -199,7 +210,7 @@ fn a_connection_from_any_user_but_the_portals_is_closed_before_a_byte_is_read() 
 fn refused_portal(user: &str, extra: &[&str]) -> (Option<i32>, bool) {
     let mut words = vec!["--portal-group".to_owned(), my_group()];
     words.extend(extra.iter().map(|word| (*word).to_owned()));
-    refused_with(user, &words)
+    refused_with(user, &with_floor(words))
 }
 
 /// As [`refused_portal`] with exactly these groups named.
@@ -208,7 +219,7 @@ fn refused_portal_in(user: &str, groups: &[&str]) -> (Option<i32>, bool) {
         .iter()
         .flat_map(|group| ["--portal-group".to_owned(), (*group).to_owned()])
         .collect();
-    refused_with(user, &words)
+    refused_with(user, &with_floor(words))
 }
 
 fn refused_with(user: &str, extra: &[String]) -> (Option<i32>, bool) {
@@ -294,6 +305,8 @@ fn a_host_for_a_portal_starts_for_a_person_who_has_no_canoa_cfg_and_the_first_se
         &uid,
         "--portal-group",
         &group,
+        "--portal-min-uid",
+        "1",
     ];
     let env = [
         ("USER", "run".into()),
