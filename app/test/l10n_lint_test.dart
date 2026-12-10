@@ -19,10 +19,6 @@ final _literal = RegExp(
   r'(?:\bText\(\s*(?:const\s+)?|\b(?:SpeechFailure|_fail)\(\s*(?:const\s+)?|\b(?:label|labelText|hintText|tooltip|title|helperText|semanticLabel|message|subtitle|description|words)\s*:\s*(?:const\s+)?)r?' + _quoted,
 );
 
-/// The keys of the speech and voice screens, and of the words their services say: each must read in every language. The rest of the
-/// tables still has gaps that read in English, so no other key is held to it here.
-bool _inVoice(String key) => RegExp(r'^(speech|reader|dictation|dictate|voice|speak)\.').hasMatch(key);
-
 /// Whether [text] says something to a person: a letter once the interpolations are taken out.
 bool _says(String text) => RegExp(r'[A-Za-z]').hasMatch(text.replaceAll(RegExp(r'\$\{[^}]*\}|\$\w+'), ''));
 
@@ -49,14 +45,13 @@ void main() {
     expect(literalsIn("throw SpeechFailure(AppText.current('speech.fail_timeout'))"), isEmpty);
   });
 
-  test('the voice texts read in every language, with the same placeholders', () {
+  test('every text reads in every language, with the same placeholders', () {
     final english = baseStrings[baseLanguage]!;
     String holes(String text) => (RegExp(r'\{(\w+)\}').allMatches(text).map((m) => m.group(1)!).toSet().toList()..sort()).join(',');
     final problems = <String>[];
     for (final MapEntry(key: language, value: strings) in baseStrings.entries) {
       if (language == baseLanguage) continue;
       for (final MapEntry(key: key, value: text) in english.entries) {
-        if (!_inVoice(key)) continue;
         final other = strings[key];
         if (other == null) {
           problems.add('$language has no text for $key');

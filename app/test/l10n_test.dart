@@ -57,8 +57,8 @@ void main() {
       expect(text('nav.conversations'), 'Scenes');
       // A key only the base has in Spanish reads in Spanish.
       expect(text('nav.store'), 'Tienda');
-      // A key only English has anywhere falls back to English.
-      expect(text('composer.cache_tooltip'), 'How long the prompt cache lives');
+      // A language the base has no text in falls back to English.
+      expect(const AppText(language: 'fr')('nav.store'), 'Store');
     });
 
     test('a language only the theme adds is offered and read', () {
