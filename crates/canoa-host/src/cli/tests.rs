@@ -17,10 +17,21 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-#[cfg(unix)]
+/// Whether the folder's file system treats `Canoa.cfg` and `canoa.cfg` as one file (Windows, and macOS by default).
+fn ignores_case(dir: &std::path::Path) -> bool {
+    std::fs::write(dir.join("Probe.case"), "").expect("written");
+    let same = dir.join("probe.case").exists();
+    std::fs::remove_file(dir.join("Probe.case")).expect("removed");
+    same
+}
+
 #[test]
 fn a_legacy_name_is_renamed_once_when_nothing_has_the_new_one() {
     let dir = scratch("rename");
+    if ignores_case(&dir) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
     std::fs::write(dir.join("Canoa.cfg"), "[host]\n").expect("written");
     assert!(adopt_legacy_name(&dir.join("canoa.cfg"), &|_| ()));
     assert_eq!(
@@ -35,10 +46,13 @@ fn a_legacy_name_is_renamed_once_when_nothing_has_the_new_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_legacy_name_never_replaces_the_new_one() {
     let dir = scratch("keep");
+    if ignores_case(&dir) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
     std::fs::write(dir.join("Canoa.cfg"), "old").expect("written");
     std::fs::write(dir.join("canoa.cfg"), "new").expect("written");
     assert!(!adopt_legacy_name(&dir.join("canoa.cfg"), &|_| ()));
@@ -53,10 +67,13 @@ fn a_legacy_name_never_replaces_the_new_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(windows)]
 #[test]
-fn a_canoa_cfg_that_exists_is_read_by_the_new_name_on_windows() {
-    let dir = scratch("windows");
+fn a_canoa_cfg_that_exists_is_read_by_the_new_name_where_case_is_ignored() {
+    let dir = scratch("insensitive");
+    if !ignores_case(&dir) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
     std::fs::write(dir.join("Canoa.cfg"), "[host]\n").expect("written");
     assert!(
         !adopt_legacy_name(&dir.join("canoa.cfg"), &|_| ()),
