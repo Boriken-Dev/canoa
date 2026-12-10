@@ -25,7 +25,7 @@ pub(super) fn plugin(name: &str) -> PathBuf {
             };
             if kind.is_dir() {
                 folders.push(entry.path());
-            } else if file.starts_with(&prefix) && file.ends_with(".so") {
+            } else if file.starts_with(&prefix) && file.ends_with(std::env::consts::DLL_SUFFIX) {
                 found.push(entry);
             }
         }
