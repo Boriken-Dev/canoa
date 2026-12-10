@@ -398,6 +398,19 @@ fn listens(address: &str) -> bool {
     TcpStream::connect_timeout(&target, Duration::from_millis(300)).is_ok()
 }
 
+/// Waits for the program at `address` to accept a connection, or fails: one short connect can miss a program that
+/// listens on a loaded machine, and a program that has stopped never answers within the wait.
+fn listening(address: &str) -> bool {
+    let started = std::time::Instant::now();
+    while !listens(address) {
+        if started.elapsed() > std::time::Duration::from_secs(10) {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    true
+}
+
 /// Waits for the program at `address` to stop listening, or fails.
 fn ends(address: &str) {
     let started = std::time::Instant::now();
@@ -423,9 +436,9 @@ fn a_shared_route_is_one_program_for_every_session_and_ends_with_the_last() {
     assert!(Arc::ptr_eq(&first.network, &second.network));
     assert!(!first.per_session && !second.per_session);
     let address = address_of(&held(&state, "pool", "session:3").expect("found"));
-    assert!(listens(&address));
+    assert!(listening(&address));
     drop(first);
-    assert!(listens(&address), "a session still uses it");
+    assert!(listening(&address), "a session still uses it");
     drop(second);
     ends(&address);
 }
@@ -441,10 +454,10 @@ fn a_per_session_route_starts_a_program_for_each_session_and_ends_it_with_that_s
     let one = address_of(&held(&state, "own", "session:1").expect("its own"));
     let two = address_of(&held(&state, "own", "session:2").expect("its own"));
     assert_ne!(one, two);
-    assert!(listens(&one) && listens(&two));
+    assert!(listening(&one) && listening(&two));
     drop(first);
     ends(&one);
-    assert!(listens(&two), "the other session's program is its own");
+    assert!(listening(&two), "the other session's program is its own");
     drop(second);
     ends(&two);
 }
@@ -462,7 +475,7 @@ fn a_shared_lease_is_kept_for_the_idle_time_after_its_last_session() {
     let session = resolve_in(&state, "pool", "session:1").expect("opens");
     let address = address_of(&held(&state, "pool", "session:1").expect("found"));
     drop(session);
-    assert!(listens(&address), "kept for the next session");
+    assert!(listening(&address), "kept for the next session");
     let next = resolve_in(&state, "pool", "session:2").expect("the same lease");
     assert_eq!(
         address_of(&held(&state, "pool", "session:2").expect("found")),
@@ -516,12 +529,12 @@ fn sessions_whose_profiles_name_the_same_route_share_a_proxy_and_a_per_session_r
     };
     let (shared, third) = (address(&a), address(&c));
     drop(a);
-    assert!(listens(&shared));
+    assert!(listening(&shared));
     drop(b);
     ends(&shared);
     drop(c);
     ends(&third);
-    assert!(listens(&address(&d)));
+    assert!(listening(&address(&d)));
 }
 
 #[test]
