@@ -69,6 +69,13 @@ static STATE: OnceLock<Isolated> = OnceLock::new();
 fn state() -> &'static Isolated {
     STATE.get_or_init(|| {
         let real_home = std::env::home_dir();
+        // macOS's temporary folder (`/var/folders/xx/.../T`) is so long that a socket a test makes inside it is over the 104 bytes
+        // a socket address holds.
+        #[cfg(target_os = "macos")]
+        // SAFETY: see the module's header.
+        unsafe {
+            std::env::set_var("TMPDIR", "/tmp");
+        }
         let root = std::env::temp_dir().join(format!("ct-isolated-{}", std::process::id()));
         let temp = std::env::temp_dir();
         forget_old_folders(&temp);
