@@ -20,7 +20,7 @@ const SHA256: &str = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345f
 
 /// A releases catalog of `versions`, each served for every platform the Store measures.
 fn releases(versions: &[&str], stable: &str) -> String {
-    let platforms: Value = ["windows", "linux"]
+    let platforms: Value = ["windows", "linux", "macos"]
         .iter()
         .flat_map(|os| ["x86_64", "aarch64"].map(|arch| format!("{os}-{arch}")))
         .map(|key| {
