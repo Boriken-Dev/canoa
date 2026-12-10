@@ -45,7 +45,7 @@ struct Fixed {
 
 /// This process's user id: the stand-in hosts run in it, so it is whose process made their sockets.
 fn mine() -> u32 {
-    std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self").unwrap())
+    rustix::process::geteuid().as_raw()
 }
 
 impl Accounts for Fixed {
@@ -425,7 +425,7 @@ fn rig(change: impl FnOnce(&mut Settings), refuse_accepts: usize) -> Rig {
                 ("canoatestb", "pw-b", mine()),
                 ("canoatestslow", "pw-s", mine()),
                 ("rootish", "pw-r", 0),
-                ("lowuid", "pw-l", 999),
+                ("lowuid", "pw-l", mine().saturating_sub(1)),
             ]
             .into_iter()
             .map(|(name, password, uid)| (name.to_owned(), (password.to_owned(), uid)))
@@ -487,6 +487,8 @@ fn rig_policy<A: Accounts + 'static>(
         pair: Duration::from_secs(3),
         failure_floor: Duration::ZERO,
         slow: Duration::ZERO,
+        // The stand-in accounts have this process's user id, which is below the default 1000 where the first user is 501 (macOS).
+        min_uid: mine().max(1),
         ..Settings::default()
     };
     change(&mut settings);
