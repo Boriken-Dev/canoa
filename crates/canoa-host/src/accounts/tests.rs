@@ -114,8 +114,8 @@ fn the_file_store_keeps_its_key_and_files_to_the_owner() {
 /// needs a credential store, which a headless Linux has none of: there it is ignored, and the file store is the one tested.
 #[test]
 #[cfg_attr(
-    target_os = "linux",
-    ignore = "needs the operating system's credential store: a Secret Service session on Linux"
+    any(target_os = "linux", target_os = "macos"),
+    ignore = "needs the operating system's credential store: a Secret Service session on Linux, a default keychain on macOS (the test's HOME is a new folder, which has none)"
 )]
 fn the_operating_systems_store_round_trips_a_record_over_the_blob_limit() {
     let real = RealStore::new();

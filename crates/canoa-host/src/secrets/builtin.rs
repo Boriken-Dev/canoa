@@ -965,8 +965,8 @@ mod tests {
     /// The operating system's real store, under a service of this run's own, emptied when the test ends however it ends.
     #[test]
     #[cfg_attr(
-        target_os = "linux",
-        ignore = "needs the operating system's credential store: a Secret Service session on Linux"
+        any(target_os = "linux", target_os = "macos"),
+        ignore = "needs the operating system's credential store: a Secret Service session on Linux, a default keychain on macOS (the test's HOME is a new folder, which has none)"
     )]
     fn the_operating_systems_store_reads_back_what_it_was_given() {
         let real = crate::accounts::store::real_store::RealStore::new();
