@@ -16,6 +16,7 @@ use super::speech_lend_tests::{
     Home, enable, files, home, install_echo, keep_credential, standin, stores, talk_stores,
 };
 use super::speech_offers::Lend;
+use super::speech_rows::ProviderTable;
 use crate::assist::Assist;
 use crate::config::Config;
 
@@ -304,7 +305,7 @@ voices_dir = {}
 }
 
 /// The Store's voice of one type, whose program is put in place after the service was made.
-struct LateVoice(std::sync::Mutex<Option<serde_json::Value>>);
+struct LateVoice(std::sync::Mutex<Option<ProviderTable>>);
 
 impl StoreVoices for LateVoice {
     fn names(&self) -> Vec<String> {
@@ -315,7 +316,7 @@ impl StoreVoices for LateVoice {
         self.0.lock().expect("lock").is_some()
     }
 
-    fn table(&self, _name: &str) -> Option<serde_json::Value> {
+    fn table(&self, _name: &str) -> Option<ProviderTable> {
         self.0.lock().expect("lock").clone()
     }
 }
@@ -348,11 +349,14 @@ fn a_voice_the_store_installs_after_the_service_was_made_is_spoken_with_at_the_n
     // Nothing installed when the service was made, so the Store's voice does not serve.
     ask(&assist).expect_err("an uninstalled voice is not asked");
     // The program is installed afterwards: the service already made speaks with it.
-    *late.0.lock().expect("lock") = Some(json!({
-        "provider": "speech_say_piper",
-        "program": program.to_string_lossy(),
-        "voices_dir": voices.to_string_lossy(),
-    }));
+    let mut settings = serde_json::Map::new();
+    settings.insert("program".to_owned(), json!(program.to_string_lossy()));
+    settings.insert("voices_dir".to_owned(), json!(voices.to_string_lossy()));
+    *late.0.lock().expect("lock") = Some(ProviderTable {
+        provider: Some("speech_say_piper".to_owned()),
+        settings,
+        ..ProviderTable::default()
+    });
     let done = ask(&assist).expect("spoken with the voice installed since");
     assert_eq!(done.backend, "say:piper");
     assert!(!done.value.audio.data.0.is_empty());

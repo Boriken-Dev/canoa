@@ -380,20 +380,19 @@ pub(super) fn from_stores(stores: Option<&Stores>) -> Vec<(String, Value)> {
         .into_iter()
         .filter_map(|(name, provider)| {
             let table = store_table(stores, &name, provider)?;
-            Some((name, table))
+            Some((name, Value::Object(table.into_map())))
         })
         .collect()
 }
 
 /// The table of the Store type `name`'s voice, made of the copy installed now; none when there is none.
-pub(super) fn store_table(stores: &Stores, name: &str, provider: String) -> Option<Value> {
+pub(super) fn store_table(stores: &Stores, name: &str, provider: String) -> Option<ProviderTable> {
     let settings = stores.voice_settings(name)?;
-    let table = ProviderTable {
+    Some(ProviderTable {
         provider: Some(provider),
         settings,
         ..ProviderTable::default()
-    };
-    Some(Value::Object(table.into_map()))
+    })
 }
 
 /// The utterances the host has open for clients, and the voices it has listed lately.

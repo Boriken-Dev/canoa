@@ -76,7 +76,7 @@ pub(super) struct Saved {
 /// The table of a provider the host writes in `[speech]` or `[say]`: the keys that are the host's, then the provider's own
 /// settings. Members left `None` are not written.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct ProviderTable {
+pub(crate) struct ProviderTable {
     /// The id of the provider that serves the table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,

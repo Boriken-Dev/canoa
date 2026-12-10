@@ -12,6 +12,7 @@ use coqui_acp_api::guatiao::library::Registry;
 use serde_json::Value;
 
 use super::speech_offers::Lend;
+use super::speech_rows::ProviderTable;
 use super::{Stores, say, speech};
 use crate::config::Layers;
 
@@ -27,8 +28,7 @@ pub(crate) trait StoreVoices: Send + Sync {
     fn installed(&self, name: &str) -> bool;
 
     /// The table of the voice of `name` made of the copy installed now.
-    // typed-boundary: free-form a provider's table is its own settings, which its kind's schema reads
-    fn table(&self, name: &str) -> Option<Value>;
+    fn table(&self, name: &str) -> Option<ProviderTable>;
 }
 
 /// The Store's own types.
@@ -51,7 +51,7 @@ impl StoreVoices for HeldVoices {
             .is_some_and(|stores| stores.voice_installed(name))
     }
 
-    fn table(&self, name: &str) -> Option<Value> {
+    fn table(&self, name: &str) -> Option<ProviderTable> {
         let stores = self.0.as_ref()?;
         let (_, provider) = stores
             .voice_services()
@@ -129,6 +129,23 @@ impl VoiceReach {
         table: &Value,
     ) -> Result<Lent<Arc<dyn SpeechOutput>>, String> {
         say::lent(base, table, &self.lend())
+    }
+
+    /// The voice of the Store type `name`, made of the copy installed now.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot be made: it is not installed, or its provider refuses the settings.
+    pub(crate) fn store_voice(
+        &self,
+        base: &Path,
+        name: &str,
+    ) -> Result<Lent<Arc<dyn SpeechOutput>>, String> {
+        let table = self
+            .voices
+            .table(name)
+            .ok_or_else(|| format!("{name} is not installed"))?;
+        self.voice(base, &Value::Object(table.into_map()))
     }
 
     /// The voices the host offers for the accounts a library describes a voice service for, by name. The Store's (Piper) are

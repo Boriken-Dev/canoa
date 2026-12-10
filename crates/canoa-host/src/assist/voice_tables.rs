@@ -53,12 +53,7 @@ struct StoreVoice {
 
 impl StoreVoice {
     fn opened(&self) -> Result<Opened, String> {
-        let table = self
-            .reach
-            .store_voices()
-            .table(&self.name)
-            .ok_or_else(|| format!("{} is not installed", self.name))?;
-        self.reach.voice(&self.base, &table)
+        self.reach.store_voice(&self.base, &self.name)
     }
 }
 
