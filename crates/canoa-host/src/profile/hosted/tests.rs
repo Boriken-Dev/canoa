@@ -469,28 +469,32 @@ fn same_file_name(a: &Path, b: &Path) -> bool {
     text(a) == text(b)
 }
 
-/// A small real program and the arguments that make it end with status 0, to put in an overlay's `bin/` as a server's command.
-fn small_program() -> (PathBuf, Vec<&'static str>) {
+/// Puts a small real program at `to`, and returns the arguments that make it end with status 0, to put in an overlay's `bin/` as a
+/// server's command. On Unix it is a script: a copy of a system program is killed on macOS, which runs a platform binary only from
+/// where it was installed.
+fn put_small_program(to: &Path) -> Vec<&'static str> {
     if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        (
-            PathBuf::from(root).join("System32").join("cmd.exe"),
-            vec!["/d", "/c", "exit 0"],
-        )
-    } else {
-        (PathBuf::from("/bin/sh"), vec!["-c", "exit 0"])
+        std::fs::copy(PathBuf::from(root).join("System32").join("cmd.exe"), to).expect("a program");
+        return vec!["/d", "/c", "exit 0"];
     }
+    std::fs::write(to, "#!/bin/sh\nexit 0\n").expect("a program");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    }
+    Vec::new()
 }
 
 #[test]
 fn an_mcp_servers_bare_command_is_found_in_its_overlays_bin_as_well_as_on_the_hosts_path_and_starts()
  {
     let temp = temp_with_skill();
-    let (original, args) = small_program();
     let tool = program("canoa-test-overlay-tool");
     temp.write("overlays/tools/overlay.cfg", "[[mcp.servers]]\nname = \"tool\"\ntransport = \"stdio\"\ncommand = \"canoa-test-overlay-tool\"\n");
     std::fs::create_dir_all(temp.0.join("overlays/tools/bin")).expect("bin");
-    std::fs::copy(&original, temp.0.join("overlays/tools/bin").join(&tool)).expect("a program");
+    let args = put_small_program(&temp.0.join("overlays/tools/bin").join(&tool));
     // The same name on the host's own path is not the one an overlay's server runs: the overlay's own folder comes first.
     temp.write(&format!("bin/{tool}"), "");
     let digest = digest_of(&temp, "overlays/tools");
@@ -2309,7 +2313,12 @@ fn what_an_overlay_needs_is_applied_when_this_computer_has_it_and_offered_from_t
 
     let python = item(report, "runtime.python");
     assert_eq!(python["state"], "off", "{report}");
-    assert_eq!(python["offer"], "python_store");
+    // The standalone Python builds are published for Windows and Linux, so the Store offers none on macOS.
+    if cfg!(any(windows, target_os = "linux")) {
+        assert_eq!(python["offer"], "python_store");
+    } else {
+        assert!(python.get("offer").is_none_or(Value::is_null), "{python}");
+    }
     assert!(
         python["how"]
             .as_str()
