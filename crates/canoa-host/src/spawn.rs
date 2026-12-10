@@ -1169,13 +1169,15 @@ mod tests {
         // launcher.rs starts the Office launcher detached, to outlive the command that started it.
         // accounts/store/real_store.rs is test code: it lists Windows' credentials with `cmdkey` to show a test left none.
         // container_entry.rs does not start a process: the container's first process becomes the host, as the person, in place.
-        const OWN: [&str; 6] = [
+        // terminal/pty_unix.rs lists a terminal's processes with `ps` on macOS, which has no `/proc`, to end them with it.
+        const OWN: [&str; 7] = [
             "profile/launch.rs",
             "accounts/private.rs",
             "native.rs",
             "launcher.rs",
             "accounts/store/real_store.rs",
             "container_entry.rs",
+            "terminal/pty_unix.rs",
         ];
         fn scan(dir: &Path, root: &Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).expect("a directory") {

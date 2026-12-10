@@ -41,6 +41,9 @@ pub(super) struct Process {
     child: Mutex<Child>,
     /// The shell's process id, which is also its process group's and its session's.
     group: Option<Pid>,
+    /// The terminal's device name, which every process of the shell's session has as its controlling terminal.
+    #[cfg(target_os = "macos")]
+    tty: String,
     master: OwnedFd,
     /// Held while the tree is ended and while the shell is collected, so that the shell's process id is never used after it
     /// could belong to another process.
@@ -120,6 +123,8 @@ pub(super) fn open(program: &OsStr, cwd: &Path, size: Size) -> io::Result<Pty> {
         process: Process {
             child: Mutex::new(child),
             group,
+            #[cfg(target_os = "macos")]
+            tty: name.to_string_lossy().into_owned(),
             master,
             tree: Mutex::new(()),
             wake: wake_write,
@@ -246,10 +251,8 @@ impl Process {
                 .tree
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !self.ended.swap(true, Ordering::SeqCst)
-                && let Some(group) = self.group
-            {
-                end_tree(group, &self.master);
+            if !self.ended.swap(true, Ordering::SeqCst) {
+                self.end_tree();
             }
         }
         // One byte, left unread, so that the reader sees it whenever it looks.
@@ -262,22 +265,56 @@ impl Process {
     }
 }
 
-/// Ends the shell, the job the person is running in the foreground, and every process in the shell's session: a job the shell
-/// put in the background has a process group of its own, which the shell's group does not reach. A process that made a session of
-/// its own (a daemon) is not in it.
-fn end_tree(group: Pid, master: &OwnedFd) {
-    if let Ok(foreground) = rustix::termios::tcgetpgrp(master) {
-        let _ = kill_process_group(foreground, Signal::KILL);
-    }
-    let _ = kill_process_group(group, Signal::KILL);
-    #[cfg(target_os = "linux")]
-    for _ in 0..2 {
-        for member in session_members(group.as_raw_pid()) {
+impl Process {
+    /// Ends the shell, the job the person is running in the foreground, and every process in the shell's session: a job the shell
+    /// put in the background has a process group of its own, which the shell's group does not reach. A process that made a
+    /// session of its own (a daemon) is not in it.
+    fn end_tree(&self) {
+        let Some(group) = self.group else {
+            return;
+        };
+        // macOS takes the terminal from a session when its leader ends, so the session's processes are listed first, with the
+        // shell stopped so that it starts no more.
+        #[cfg(target_os = "macos")]
+        let members = {
+            let _ = kill_process_group(group, Signal::STOP);
+            terminal_members(&self.tty)
+        };
+        if let Ok(foreground) = rustix::termios::tcgetpgrp(&self.master) {
+            let _ = kill_process_group(foreground, Signal::KILL);
+        }
+        let _ = kill_process_group(group, Signal::KILL);
+        #[cfg(target_os = "macos")]
+        for member in members {
             if let Some(member) = Pid::from_raw(member) {
                 let _ = rustix::process::kill_process(member, Signal::KILL);
             }
         }
+        #[cfg(target_os = "linux")]
+        for _ in 0..2 {
+            for member in session_members(group.as_raw_pid()) {
+                if let Some(member) = Pid::from_raw(member) {
+                    let _ = rustix::process::kill_process(member, Signal::KILL);
+                }
+            }
+        }
     }
+}
+
+/// The processes that have the terminal `tty` as their controlling terminal, from the process table: macOS has no `/proc` and
+/// its `ps` does not report sessions, but a session's processes are the ones its leader gave the terminal.
+#[cfg(target_os = "macos")]
+fn terminal_members(tty: &str) -> Vec<i32> {
+    let Ok(listed) = std::process::Command::new("ps")
+        .args(["-t", tty, "-o", "pid="])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&listed.stdout)
+        .split_whitespace()
+        .filter_map(|pid| pid.parse().ok())
+        .collect()
 }
 
 /// The processes whose session is `session`, from the process table.
@@ -302,9 +339,8 @@ fn session_members(session: i32) -> Vec<i32> {
 impl Drop for Process {
     fn drop(&mut self) {
         // A terminal dropped with its shell running ends it; a reaped shell leaves nothing to end.
-        let ended = self.ended.load(Ordering::SeqCst);
-        if !ended && let Some(group) = self.group {
-            end_tree(group, &self.master);
+        if !self.ended.load(Ordering::SeqCst) {
+            self.end_tree();
         }
     }
 }
