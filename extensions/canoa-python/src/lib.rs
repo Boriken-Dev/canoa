@@ -16,9 +16,7 @@ use std::path::Path;
 use canoa::status::internal;
 use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
-use canoa::store::recipe::{
-    Finish, GITHUB_ASSET_HOSTS, Recipe, Release, UnpackStep, dotted, measured_platforms,
-};
+use canoa::store::recipe::{Finish, GITHUB_ASSET_HOSTS, Recipe, Release, UnpackStep, dotted};
 use canoa::store::{MANAGER_UNKNOWN, Platform, StoreInfo, Updatable};
 use canoa::store_provider;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -64,7 +62,10 @@ impl Recipe for PythonRecipe {
         info.commands = ["python", "python3", "pip", "pip3"]
             .map(str::to_owned)
             .into();
-        info.platforms = measured_platforms();
+        info.platforms = ["windows", "linux", "macos"]
+            .into_iter()
+            .flat_map(|os| ["x86_64", "aarch64"].map(|arch| Platform::new(os, arch)))
+            .collect();
         info.channels = CHANNELS.map(str::to_owned).to_vec();
         info.endpoints = [
             PYTHON_RELEASES.to_owned(),

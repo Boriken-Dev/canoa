@@ -2,6 +2,46 @@
   "tag_name": "20261124",
   "assets": [
     {
+      "name": "cpython-3.11.18+20261124-aarch64-apple-darwin-install_only.tar.gz",
+      "size": 27137621,
+      "digest": "sha256:89ce773f5eb6f072ceea3a30d86258ecd5d02ea0f8e87fda0b940b9067aebf81"
+    },
+    {
+      "name": "cpython-3.11.18+20261124-x86_64-apple-darwin-install_only.tar.gz",
+      "size": 27047900,
+      "digest": "sha256:0ed706ae7467b9e6e3df827c2fb4043d6022aa8fa9f5cd9fb4b436ef4eb06ecf"
+    },
+    {
+      "name": "cpython-3.12.16+20261124-aarch64-apple-darwin-install_only.tar.gz",
+      "size": 25399370,
+      "digest": "sha256:431b99a9c2cdd37ad9b06e425be0e520d2dbce0552abe454257abef592fe3634"
+    },
+    {
+      "name": "cpython-3.12.16+20261124-x86_64-apple-darwin-install_only.tar.gz",
+      "size": 25113881,
+      "digest": "sha256:ccce24cfd3f56f62561d2c9480fcc567ca3a9bac68450cd73e11aeb631befa1f"
+    },
+    {
+      "name": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only.tar.gz",
+      "size": 25656016,
+      "digest": "sha256:ae7030747b3daddea6925f4e270918c5d977f0347fe5d03adae94ce3a630ed74"
+    },
+    {
+      "name": "cpython-3.13.18+20261124-x86_64-apple-darwin-install_only.tar.gz",
+      "size": 25384697,
+      "digest": "sha256:0c3b06cbceff2c45077eb81718e604893401365a394f16a7ac380e92ce150e41"
+    },
+    {
+      "name": "cpython-3.14.10+20261124-aarch64-apple-darwin-install_only.tar.gz",
+      "size": 27090882,
+      "digest": "sha256:4fc4f7f83df874d623ae6aa700d6024a10bc7c401ef35df8b1117778616ec420"
+    },
+    {
+      "name": "cpython-3.14.10+20261124-x86_64-apple-darwin-install_only.tar.gz",
+      "size": 27191345,
+      "digest": "sha256:2a0d2817398655c545e0e1005f18b41c7909822a8638d8ccef03f10430cc220c"
+    },
+    {
       "name": "cpython-3.11.18+20261124-aarch64-unknown-linux-gnu-install_only.tar.gz",
       "size": 49504558,
       "digest": "sha256:27ebaf6273019745f29dbaaa318d9e3686cc89dbfe6405c15b4667db40847819"

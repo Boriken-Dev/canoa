@@ -100,7 +100,25 @@ fn the_generator_reads_a_release_with_asset_digests_and_no_checksum_files() {
         .iter()
         .find(|release| release.version == "3.13.18")
         .expect("3.13");
-    assert_eq!(release.platforms.len(), 4);
+    assert_eq!(release.platforms.len(), 6);
+    let part = &release.platforms["macos-aarch64"].parts[0];
+    assert_eq!(
+        part.file.uri,
+        format!("{FIXED}/cpython-3.13.18%2B20261124-aarch64-apple-darwin-install_only.tar.gz")
+    );
+    assert_eq!(
+        part.file.check,
+        Some(FileCheck::Sha256(
+            "ae7030747b3daddea6925f4e270918c5d977f0347fe5d03adae94ce3a630ed74".to_owned()
+        ))
+    );
+    let part = &release.platforms["macos-x86_64"].parts[0];
+    assert_eq!(
+        part.file.check,
+        Some(FileCheck::Sha256(
+            "0c3b06cbceff2c45077eb81718e604893401365a394f16a7ac380e92ce150e41".to_owned()
+        ))
+    );
     let part = &release.platforms["windows-aarch64"].parts[0];
     assert_eq!(
         part.file.uri,
@@ -126,7 +144,7 @@ fn a_prerelease_and_a_list_with_no_final_build_are_never_offered() {
 
 #[test]
 fn checksums_fall_back_per_archive_and_an_archive_without_a_valid_digest_is_omitted() {
-    let [metadata, sidecar, legacy, unchecked] = TRIPLES
+    let [metadata, sidecar, legacy, unchecked, _, _] = TRIPLES
         .map(|(_, _, triple)| format!("cpython-3.13.18+20261124-{triple}-install_only.tar.gz"));
     let hashes = ['a', 'b', 'c', 'd'].map(|digit| digit.to_string().repeat(64));
     let sidecar_file = format!("{sidecar}.sha256");
@@ -195,6 +213,11 @@ fn the_recipe_plans_the_archive_unpacked_with_the_interpreters_names_for_each_sy
     assert_eq!(linux.launch, "python/bin/python3.11");
     assert_eq!(linux.facts.get("minor").map(String::as_str), Some("3.11"));
     assert!(linux.steps.iter().any(|step| step.contains("python3")));
+    let mac = PythonRecipe
+        .release(None, None, &Platform::new("macos", "aarch64"), &tools)
+        .expect("a release");
+    assert_eq!(mac.launch, "python/bin/python3.13");
+    assert!(matches!(mac.parts[0].download.check, Check::Sha256 { .. }));
     let named = PythonRecipe
         .release(
             Some("3.12.16"),

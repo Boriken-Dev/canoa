@@ -24,11 +24,13 @@ const SUMS: &str = "SHA256SUMS";
 pub const CHANNELS: [&str; 4] = ["3.13", "3.14", "3.12", "3.11"];
 
 /// The platforms the builds are published for, with the triple the publisher names each by.
-const TRIPLES: [(&str, &str, &str); 4] = [
+const TRIPLES: [(&str, &str, &str); 6] = [
     ("windows", "x86_64", "x86_64-pc-windows-msvc"),
     ("windows", "aarch64", "aarch64-pc-windows-msvc"),
     ("linux", "x86_64", "x86_64-unknown-linux-gnu"),
     ("linux", "aarch64", "aarch64-unknown-linux-gnu"),
+    ("macos", "x86_64", "x86_64-apple-darwin"),
+    ("macos", "aarch64", "aarch64-apple-darwin"),
 ];
 
 /// What the source asks for.
