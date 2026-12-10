@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Built against guatiao b672601a, coqui-transport-pipe 763f864b (a too-long pipe path is `Error::PathTooLong`, refused as an endpoint like `InvalidName`) and coqui-transport-web efe8eb2d, all on coqui-transport d56563aa.
+- Built against guatiao b672601a, coqui-transport-pipe 939dbdc3 (a too-long pipe path is `Error::PathTooLong`, refused as an endpoint like `InvalidName`) and coqui-transport-web 0e2e35ec, all on coqui-transport 996d917b.
 
 ### Fixed
 

@@ -1,4 +1,4 @@
-# agentic-host/crates/agentic-host at cb887f8d28ceb4337fed3db9fe4a06926edbab72, with what it inherits written out.
+# agentic-host/crates/agentic-host at 624d1963e60dedcee70da33c1f475d960d3435ad, with what it inherits written out.
 test = [{ name = "contract", required-features = ["contract", "testing"] }]
 [package]
 name = "agentic-host"
