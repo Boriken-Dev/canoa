@@ -50,9 +50,47 @@ pub(super) struct Process {
     ended: AtomicBool,
 }
 
+/// `openpt` takes the close-on-exec flag on these systems; elsewhere (macOS) it is set afterwards by `close_on_exec`.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "netbsd"
+))]
+const ATOMIC_CLOEXEC: OpenptFlags = OpenptFlags::CLOEXEC;
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "netbsd"
+)))]
+const ATOMIC_CLOEXEC: OpenptFlags = OpenptFlags::empty();
+
+/// Makes `fd` close-on-exec, so the shell does not inherit it.
+fn close_on_exec(fd: &OwnedFd) -> io::Result<()> {
+    rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::CLOEXEC)?;
+    Ok(())
+}
+
+/// A pipe whose two ends are close-on-exec; macOS has no atomic form, so the flags are set after it is made.
+fn close_on_exec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        Ok(rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?)
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        let (read, write) = rustix::pipe::pipe()?;
+        close_on_exec(&read)?;
+        close_on_exec(&write)?;
+        Ok((read, write))
+    }
+}
+
 /// Starts `program` on a new terminal of `size`, in `cwd`.
 pub(super) fn open(program: &OsStr, cwd: &Path, size: Size) -> io::Result<Pty> {
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC)?;
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | ATOMIC_CLOEXEC)?;
+    close_on_exec(&master)?;
     grantpt(&master)?;
     unlockpt(&master)?;
     let name = ptsname(&master, Vec::new())?;
@@ -62,7 +100,7 @@ pub(super) fn open(program: &OsStr, cwd: &Path, size: Size) -> io::Result<Pty> {
         rustix::fs::Mode::empty(),
     )?;
     set_size(&master, size)?;
-    let (wake_read, wake_write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
+    let (wake_read, wake_write) = close_on_exec_pipe()?;
     let child = crate::spawn::pty::start(program, cwd, &slave)?;
     let group = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
     // Reads and writes wait in `poll`, on the terminal and on the signal that it is over, and never in the call itself.
@@ -268,5 +306,28 @@ impl Drop for Process {
         if !ended && let Some(group) = self.group {
             end_tree(group, &self.master);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wake_pipe_is_close_on_exec() {
+        let (read, write) = close_on_exec_pipe().expect("a pipe");
+        for end in [&read, &write] {
+            let flags = rustix::io::fcntl_getfd(end).expect("flags");
+            assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
+        }
+    }
+
+    #[test]
+    fn a_new_terminal_master_is_close_on_exec() {
+        let master =
+            openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | ATOMIC_CLOEXEC).expect("a master");
+        close_on_exec(&master).expect("set");
+        let flags = rustix::io::fcntl_getfd(&master).expect("flags");
+        assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
     }
 }
