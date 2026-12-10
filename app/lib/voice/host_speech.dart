@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../config/canoa_config.dart' show defaultVoiceBackend;
 import '../desktop/control_client.dart';
+import '../l10n/app_text.dart';
 import '../desktop/host_control.dart';
 import '../desktop/host_grants.dart';
 import '../store/programs.dart' show ProgramStores;
@@ -265,7 +266,7 @@ final class HostSpeechCatalog extends ChangeNotifier {
     } on StateError catch (error) {
       throw SpeechFailure(error.message);
     } on TimeoutException {
-      throw const SpeechFailure('The host did not answer in time.');
+      throw SpeechFailure(AppText.current('speech.fail_timeout'));
     }
   }
 
@@ -374,7 +375,9 @@ final class HostSpeech implements SpeechBackend {
   @override
   String get name {
     final account = provider.account;
-    if (account != null) return '${provider.name} (${provider.accountKind ?? provider.title}, account $account)';
+    if (account != null) {
+      return AppText.current('voice.host.name_account', {'name': provider.name, 'kind': provider.accountKind ?? provider.title, 'account': account});
+    }
     return provider.title == provider.name ? provider.name : '${provider.name} (${provider.title})';
   }
 
@@ -387,7 +390,7 @@ final class HostSpeech implements SpeechBackend {
   SpeechWhere get where => SpeechWhere(
     place: SpeechPlace.host,
     leaves: AudioLeaves.maybe,
-    words: _offer?.where ?? 'The audio goes to your host, which hands it to the provider you set up there: a program it runs or an address you named.',
+    words: _offer?.where ?? AppText.current('speech.host_where_in'),
     endpoint: provider.settings['url'] is String ? provider.settings['url']! as String : null,
   );
 
@@ -415,7 +418,7 @@ final class HostSpeech implements SpeechBackend {
   Future<void> _run(StreamController<Transcript> out, String? language, String? model, VoiceProfile? profile) async {
     final capture = _catalog.capture;
     if (capture == null) {
-      out.addError(const SpeechFailure('This build cannot record audio yet.'));
+      out.addError(SpeechFailure(AppText.current('speech.fail_no_record')));
       await _close(out);
       return;
     }
@@ -439,7 +442,7 @@ final class HostSpeech implements SpeechBackend {
             _sending = _sending.then((_) => _push(session, part, out));
           }
         },
-        onError: (Object error) => out.addError(const SpeechFailure('The microphone failed.')),
+        onError: (Object error) => out.addError(SpeechFailure(AppText.current('speech.fail_mic'))),
         onDone: () {
           if (!_ended.isCompleted) _ended.complete();
         },
@@ -462,7 +465,7 @@ final class HostSpeech implements SpeechBackend {
       final session = _session;
       if (session != null) await _cancelSession(session);
     } on Object {
-      out.addError(const SpeechFailure('The host could not recognize the speech.'));
+      out.addError(SpeechFailure(AppText.current('speech.fail_recognize')));
     }
     await _close(out);
   }
@@ -533,14 +536,11 @@ final class AssistSpeech implements SpeechBackend {
   String get id => assistSpeechId;
 
   @override
-  String get name => 'The host (assist)';
+  String get name => AppText.current('speech.assist_name');
 
   @override
-  SpeechWhere get where => const SpeechWhere(
-    place: SpeechPlace.host,
-    leaves: AudioLeaves.maybe,
-    words: 'The recording goes to your host, which hands it to the backend you chose for speech to text in Settings, under Voice.',
-  );
+  SpeechWhere get where =>
+      SpeechWhere(place: SpeechPlace.host, leaves: AudioLeaves.maybe, words: AppText.current('speech.assist_where_in'));
 
   @override
   Future<List<SpeechChoice>> models() async => const [];
@@ -566,7 +566,7 @@ final class AssistSpeech implements SpeechBackend {
   Future<void> _run(StreamController<Transcript> out, String? language, VoiceProfile? profile) async {
     final capture = _catalog.capture;
     if (capture == null) {
-      out.addError(const SpeechFailure('This build cannot record audio yet.'));
+      out.addError(SpeechFailure(AppText.current('speech.fail_no_record')));
       await out.close();
       return;
     }
@@ -577,7 +577,7 @@ final class AssistSpeech implements SpeechBackend {
       _audio = capture.open(rate: rate).listen(
         recorded.add,
         onError: (Object error) {
-          out.addError(error is SpeechFailure ? error : const SpeechFailure('The microphone failed.'));
+          out.addError(error is SpeechFailure ? error : SpeechFailure(AppText.current('speech.fail_mic')));
           _cancelled = true;
           if (!ended.isCompleted) ended.complete();
         },
@@ -608,7 +608,7 @@ final class AssistSpeech implements SpeechBackend {
     } on SpeechFailure catch (failure) {
       out.addError(failure);
     } on Object {
-      out.addError(const SpeechFailure('The host could not recognize the speech.'));
+      out.addError(SpeechFailure(AppText.current('speech.fail_recognize')));
     }
     if (!out.isClosed) await out.close();
   }

@@ -1509,11 +1509,11 @@ class _CanoaAppState extends State<CanoaApp> {
     final catalog = _hostSpeech, grants = _grants;
     if (catalog == null) return null;
     if (grants != null && grants.known && !grants.may(HostGrants.voice)) {
-      return 'This host has not given this key the voice grant, so it cannot run a speech provider for it. Its ${Brand.configFile} names the keys that may.';
+      return AppText.current('speech.no_grant');
     }
-    if (catalog.problem != null) return "This host's speech providers are not available: ${catalog.problem}";
+    if (catalog.problem != null) return AppText.current('speech.unavailable', {'why': catalog.problem});
     if (catalog.loaded && catalog.providers.every((each) => each.problem != null)) {
-      return 'No speech service is set up yet. Install one in Settings, under Voice: it runs on your host.';
+      return AppText.current('speech.none_set_up');
     }
     return null;
   }
@@ -1546,12 +1546,12 @@ class _CanoaAppState extends State<CanoaApp> {
   String? _noVoiceWhy() {
     final named = config.voice.speak.output, grants = _grants;
     if (named != null && _voiceOutputs.all.isNotEmpty) {
-      return 'The voice $named is not available here. Choose another in Settings, under Voice.';
+      return AppText.current('reader.voice_gone', {'name': named});
     }
     if (grants != null && grants.known && !grants.may(HostGrants.voice) && _voiceOutputs.browser.isEmpty) {
-      return 'This host has not given this key the voice grant, so it cannot read replies aloud for it. Its ${Brand.configFile} names the keys that may.';
+      return AppText.current('reader.no_grant');
     }
-    if (_voiceOutputs.problem case final problem?) return "This host's voice providers are not available: $problem";
+    if (_voiceOutputs.problem case final problem?) return AppText.current('reader.unavailable', {'why': problem});
     return null;
   }
 
@@ -1594,7 +1594,7 @@ class _CanoaAppState extends State<CanoaApp> {
     // What the service noted goes with the message as a block the agent reads.
     onFrontMatter: (notes) {
       final session = store.selected;
-      return session == null ? 'There is no conversation to send it with.' : store.addDictationNotes(session, notes);
+      return session == null ? AppText.current('dictation.no_conversation') : store.addDictationNotes(session, notes);
     },
   );
 

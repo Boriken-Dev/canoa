@@ -5,6 +5,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../highlight/highlighted.dart';
+import '../l10n/app_text.dart';
 import '../voice/reply_reader.dart';
 import '../voice/reply_speaker.dart';
 import 'dictation.dart';
@@ -33,7 +34,7 @@ class ReplyMessage extends StatelessWidget {
       MessageBox(color: look.agent, inBubble: look.agentInBubble, child: AgentMarkdown(text: entry.text, builders: highlightedMarkdown)),
       Row(mainAxisSize: MainAxisSize.min, children: [
         PlayReplyButton(reader: reader, replyKey: replyKey(entry.at), text: entry.text),
-        CopyButton(text: entry.text, tooltip: 'Copy message'),
+        CopyButton(text: entry.text, tooltip: context.t('turn.copy')),
       ]),
     ]);
   }
@@ -131,7 +132,7 @@ class VoiceModeMenuItem extends StatelessWidget {
       return CheckboxMenuButton(
         value: on,
         onChanged: (_) => _turn(reader, !on, onChanged),
-        child: const Text('Read replies aloud', key: Key('voice-mode')),
+        child: Text(context.t('voice.mode.read_replies'), key: const Key('voice-mode')),
       );
     },
   );
@@ -212,9 +213,9 @@ class _VoiceModeStatusState extends State<VoiceModeStatus> {
         key: const Key('voice-mode-on'),
         borderRadius: BorderRadius.circular(8),
         onTap: () => _turn(widget.reader, false, widget.onChanged),
-        child: const Tooltip(
-          message: 'Voice mode is on: replies are read aloud as they arrive. Typing or dictating stops the reading. Click to turn it off',
-          child: ComposerPill(label: 'Voice mode', icon: Icons.record_voice_over, status: true, enabled: false),
+        child: Tooltip(
+          message: context.t('voice.mode.tip'),
+          child: ComposerPill(label: context.t('voice.mode.pill'), icon: Icons.record_voice_over, status: true, enabled: false),
         ),
       );
     },

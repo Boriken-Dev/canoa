@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
+import '../l10n/app_text.dart';
 import 'speech_backend.dart' show SpeechFailure;
 import 'speech_output.dart';
 
@@ -101,7 +102,7 @@ final class HostVoiceProvider {
       secretsSet: {..._list(json['secrets_set']).whereType<String>()},
       where: OutputWhere(
         leaves: leaves,
-        words: _text(json['words']) ?? 'The text goes to a provider on your host.',
+        words: _text(json['words']) ?? AppText.current('speech.host_where_out'),
         endpoint: _text(json['endpoint']),
       ),
       models: [for (final choice in _list(json['models'])) ?_choice(choice)],
@@ -268,7 +269,7 @@ final class _HostUtterance implements SpeechUtterance {
         if (_choices.language != null) 'language': _choices.language,
       });
       final id = started['utterance'];
-      if (id is! String) throw const SpeechFailure('The host did not say how to read the audio.');
+      if (id is! String) throw SpeechFailure(AppText.current('speech.fail_say_start'));
       _id = id;
       final rate = started['rate'];
       final channels = started['channels'];
@@ -299,9 +300,9 @@ final class _HostUtterance implements SpeechUtterance {
     } on SpeechFailure catch (failure) {
       await _fail(failure);
     } on FormatException {
-      await _fail(const SpeechFailure('The host answered audio that could not be read.'));
+      await _fail(SpeechFailure(AppText.current('speech.fail_audio_unreadable')));
     } on Object {
-      await _fail(const SpeechFailure('The host could not read the text aloud.'));
+      await _fail(SpeechFailure(AppText.current('speech.fail_read_aloud')));
     }
   }
 

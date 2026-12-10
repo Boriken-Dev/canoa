@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../l10n/app_text.dart';
 import 'browser_synthesis.dart';
 import 'speech_backend.dart' show SpeechFailure;
 import 'speech_output.dart';
@@ -55,19 +56,12 @@ final class BrowserSpeech implements SpeechOutput {
   String? get voicesProblem => null;
 
   @override
-  String get name => online ? "The browser's online voices" : "The browser's own voices";
+  String get name => AppText.current(online ? 'speech.browser_online' : 'speech.browser_own');
 
   @override
   OutputWhere get where => online
-      ? const OutputWhere(
-          leaves: TextLeaves.yes,
-          words: "These voices run on a server of the browser's maker: the browser sends the text there to have it spoken, and what that "
-              'server keeps is its own.',
-        )
-      : const OutputWhere(
-          leaves: TextLeaves.no,
-          words: "The voices installed on this device speak it, through the browser; the text is sent nowhere.",
-        );
+      ? OutputWhere(leaves: TextLeaves.yes, words: AppText.current('speech.browser_where_online'))
+      : OutputWhere(leaves: TextLeaves.no, words: AppText.current('speech.browser_where_local'));
 
   @override
   List<OutputChoice> get models => const [];
@@ -166,7 +160,7 @@ final class _BrowserUtterance implements SpeechUtterance {
     } on SpeechFailure catch (failure) {
       if (!_done.isCompleted) _done.completeError(failure);
     } on Object {
-      if (!_done.isCompleted) _done.completeError(const SpeechFailure("The browser could not read the text aloud."));
+      if (!_done.isCompleted) _done.completeError(SpeechFailure(AppText.current('speech.fail_browser')));
     }
   }
 

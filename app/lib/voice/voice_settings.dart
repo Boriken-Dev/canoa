@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../brand.dart';
 import '../config/canoa_config.dart';
+import '../l10n/app_text.dart';
 import '../settings/settings_controller.dart';
 import '../settings/settings_row.dart';
 import 'assist_voice.dart';
@@ -113,49 +113,49 @@ class _VoiceSectionState extends State<VoiceSection> {
         _choices = _load(backend);
       }
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SettingsGroup(title: 'Speech to text', children: [
+        SettingsGroup(title: context.t('voice.stt.title'), children: [
           ChoiceRow<String>(
-            title: 'Speech service',
+            title: context.t('voice.stt.service'),
             configKey: const ['voice', 'backend'],
-            description: 'Who turns what you say into text',
+            description: context.t('voice.stt.service_help'),
             fieldKey: const Key('voice-backend'),
             value: backend?.id ?? voice.backend,
             choices: [
               for (final each in _all) (each.id, each.name),
-              if (backend == null) (voice.backend, '${voice.backend} (not available here)'),
+              if (backend == null) (voice.backend, context.t('voice.not_available_here', {'name': voice.backend})),
             ],
             // The microphone stays off while the choice is made; a choice never starts a capture.
             onChanged: (id) => _set((v) => v.copyWith(backend: id, clearModel: true, clearLanguage: true, clearDevice: true)),
           ),
           if (backend == null)
-            const SettingsRow(
-              title: 'Not available here',
-              description: 'The service named in ${Brand.configFile} is not part of this build. Choose another; nothing is sent anywhere meanwhile',
+            SettingsRow(
+              title: context.t('voice.stt.unavailable_title'),
+              description: context.t('voice.stt.unavailable_body'),
               child: true,
             )
           else ...[
             SettingsRow(
               key: const Key('voice-where'),
-              title: 'Where it is processed',
-              description: '${backend.where.place.label}. ${backend.where.words}',
+              title: context.t('voice.stt.where_title'),
+              description: context.t('voice.stt.where_line', {'place': backend.where.place.label, 'words': backend.where.words}),
               child: true,
             ),
             if (backend.where.endpoint case final endpoint?)
               SettingsRow(
                 key: const Key('voice-endpoint'),
-                title: 'Account or address',
+                title: context.t('voice.stt.endpoint'),
                 description: endpoint,
                 child: true,
                 machine: true,
               ),
             SettingsRow(
               key: const Key('voice-privacy'),
-              title: 'Audio and recordings',
-              description: '${switch (backend.where.leaves) {
-                AudioLeaves.no => 'The audio stays on this device.',
-                AudioLeaves.maybe => 'The audio may leave this device, as the service above decides.',
-                AudioLeaves.yes => 'The audio leaves this device for the service above.',
-              }} ${Brand.name} keeps no recording, and the microphone is on only while you dictate.',
+              title: context.t('voice.stt.privacy_title'),
+              description: '${context.t(switch (backend.where.leaves) {
+                AudioLeaves.no => 'voice.stt.leaves_no',
+                AudioLeaves.maybe => 'voice.stt.leaves_maybe',
+                AudioLeaves.yes => 'voice.stt.leaves_yes',
+              })} ${context.t('voice.stt.privacy_tail')}',
               child: true,
             ),
           ],
@@ -165,42 +165,42 @@ class _VoiceSectionState extends State<VoiceSection> {
             future: _choices,
             builder: (context, snapshot) {
               final choices = snapshot.data ?? const _Choices([], [], []);
-              return SettingsGroup(title: 'Input', children: [
+              return SettingsGroup(title: context.t('voice.stt.input'), children: [
                 if (choices.models.length > 1)
                   ChoiceRow<String>(
-                    title: 'Model',
+                    title: context.t('composer.model'),
                     configKey: const ['voice', 'model'],
                     fieldKey: const Key('voice-model'),
                     value: choices.models.any((m) => m.id == voice.model) ? voice.model! : _own,
-                    choices: [(_own, 'The service\'s own choice'), for (final m in choices.models) (m.id, m.label)],
+                    choices: [(_own, context.t('voice.stt.own_choice')), for (final m in choices.models) (m.id, m.label)],
                     onChanged: (id) => _set((v) => id == _own ? v.copyWith(clearModel: true) : v.copyWith(model: id)),
                   ),
                 ChoiceRow<String>(
-                  title: 'Input device',
+                  title: context.t('voice.stt.device'),
                   configKey: const ['voice', 'device'],
-                  description: choices.devices.isEmpty ? 'This service records from the system\'s default microphone' : null,
+                  description: choices.devices.isEmpty ? context.t('voice.stt.device_help') : null,
                   fieldKey: const Key('voice-device'),
                   value: choices.devices.any((d) => d.id == voice.device) ? voice.device! : _own,
                   enabled: choices.devices.isNotEmpty,
-                  choices: [(_own, 'System default'), for (final d in choices.devices) (d.id, d.label)],
+                  choices: [(_own, context.t('voice.stt.device_default')), for (final d in choices.devices) (d.id, d.label)],
                   onChanged: (id) => _set((v) => id == _own ? v.copyWith(clearDevice: true) : v.copyWith(device: id)),
                 ),
                 ChoiceRow<String>(
-                  title: 'Language',
+                  title: context.t('settings.language'),
                   configKey: const ['voice', 'language'],
-                  description: 'Automatic follows the system\'s language',
+                  description: context.t('voice.stt.language_help'),
                   fieldKey: const Key('voice-language'),
                   value: choices.languages.any((l) => l.id == voice.language) ? voice.language! : _own,
-                  choices: [(_own, 'Automatic'), for (final l in choices.languages) (l.id, l.label)],
+                  choices: [(_own, context.t('voice.assist.automatic')), for (final l in choices.languages) (l.id, l.label)],
                   onChanged: (id) => _set((v) => id == _own ? v.copyWith(clearLanguage: true) : v.copyWith(language: id)),
                 ),
                 ChoiceRow<DictationMode>(
-                  title: 'Dictation',
+                  title: context.t('voice.stt.dictation'),
                   configKey: const ['voice', 'mode'],
-                  description: 'Click to toggle starts and ends with a press; push to talk lasts while the key is held',
+                  description: context.t('voice.stt.dictation_help'),
                   fieldKey: const Key('voice-mode'),
                   value: voice.mode,
-                  choices: const [(DictationMode.toggle, 'Click to toggle'), (DictationMode.hold, 'Push to talk')],
+                  choices: [(DictationMode.toggle, context.t('voice.stt.mode_toggle')), (DictationMode.hold, context.t('voice.stt.mode_hold'))],
                   onChanged: (mode) => _set((v) => v.copyWith(mode: mode)),
                 ),
                 MicrophoneTest(
@@ -216,29 +216,29 @@ class _VoiceSectionState extends State<VoiceSection> {
             },
           ),
         if (backend != null)
-          SettingsGroup(title: 'Your voice', children: [
+          SettingsGroup(title: context.t('voice.stt.your_voice'), children: [
             SettingsRow(
               key: const Key('voice-profile-note'),
-              title: 'Told to the speech service',
-              description: 'What you write here goes to the service as hints, and nowhere else. Nothing is worked out from your audio',
+              title: context.t('voice.stt.told'),
+              description: context.t('voice.stt.told_help'),
               child: true,
             ),
             ChoiceRow<String>(
-              title: 'Voice',
+              title: context.t('settings.section.voice'),
               configKey: const ['voice', 'voice'],
               fieldKey: const Key('voice-profile-voice'),
               value: voice.profile.voice ?? _own,
               choices: [
-                (_own, 'Not said'),
+                (_own, context.t('voice.stt.not_said')),
                 for (final each in _voices) (each, each),
                 if (voice.profile.voice != null && !_voices.contains(voice.profile.voice)) (voice.profile.voice!, voice.profile.voice!),
               ],
               onChanged: (id) => _profile((p) => id == _own ? p.copyWith(clearVoice: true) : p.copyWith(voice: id)),
             ),
             SettingsRow(
-              title: 'Accent',
+              title: context.t('voice.stt.accent'),
               configKey: const ['voice', 'accent'],
-              description: 'How you speak the language, in your words, such as Puerto Rican Spanish',
+              description: context.t('voice.stt.accent_help'),
               below: TextField(
                 key: const Key('voice-profile-accent'),
                 controller: _accent,
@@ -247,9 +247,9 @@ class _VoiceSectionState extends State<VoiceSection> {
               ),
             ),
             SettingsRow(
-              title: 'Words and names',
+              title: context.t('voice.stt.words'),
               configKey: const ['voice', 'vocabulary'],
-              description: 'Ones you say that a recognizer may get wrong, separated by commas',
+              description: context.t('voice.stt.words_help'),
               below: TextField(
                 key: const Key('voice-profile-vocabulary'),
                 controller: _vocabulary,
@@ -278,15 +278,11 @@ class _NoSpeechService extends StatelessWidget {
   final bool host;
 
   @override
-  Widget build(BuildContext context) => SettingsGroup(title: 'Speech to text', children: [
+  Widget build(BuildContext context) => SettingsGroup(title: context.t('voice.stt.title'), children: [
     SettingsRow(
       key: const Key('voice-none'),
-      title: 'No speech service here',
-      description: host
-          ? 'The operating system has no speech service to use here, and ${Brand.name} never sends audio to another service on its own. '
-              'Install a speech provider below: it runs on your host, so this page and the desktop app dictate alike'
-          : 'Dictation uses the speech service of the operating system, which Windows and macOS have. This browser or '
-              'system has none, and ${Brand.name} never sends audio to another service on its own',
+      title: context.t('voice.stt.none_title'),
+      description: context.t(host ? 'voice.stt.none_host' : 'voice.stt.none_local'),
       control: host
           ? null
           : TextButton(
@@ -294,15 +290,12 @@ class _NoSpeechService extends StatelessWidget {
               onPressed: () => showDialog<void>(
                 context: context,
                 builder: (context) => AlertDialog(
-                  title: const Text('Set up dictation'),
-                  content: const Text(
-                    'Use the ${Brand.name} desktop app on Windows or macOS and allow the microphone and speech recognition in the '
-                    'system\'s privacy settings. Another speech service can be added later in Settings > Voice.',
-                  ),
-                  actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
+                  title: Text(context.t('voice.stt.setup_title')),
+                  content: Text(context.t('voice.stt.setup_body')),
+                  actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.t('tasks.close')))],
                 ),
               ),
-              child: const Text('Set up'),
+              child: Text(context.t('voice.stt.set_up')),
             ),
     ),
   ]);
@@ -349,7 +342,7 @@ class _MicrophoneTestState extends State<MicrophoneTest> {
             if (mounted) setState(() => _text = transcript.text);
           },
           onError: (Object error) {
-            if (mounted) setState(() => _problem = error is SpeechFailure ? error.message : 'The speech service failed.');
+            if (mounted) setState(() => _problem = error is SpeechFailure ? error.message : AppText.current('speech.fail_service'));
           },
           onDone: _ended,
           cancelOnError: false,
@@ -379,11 +372,11 @@ class _MicrophoneTestState extends State<MicrophoneTest> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return SettingsRow(
-      title: 'Test the microphone',
-      description: _running ? 'Listening. Say something, then stop' : 'Nothing is heard until you press Test',
+      title: context.t('voice.stt.mic_title'),
+      description: context.t(_running ? 'voice.stt.mic_listening' : 'voice.stt.mic_idle'),
       control: _running
-          ? FilledButton.tonal(key: const Key('voice-test-stop'), onPressed: _stop, child: const Text('Stop'))
-          : OutlinedButton(key: const Key('voice-test'), onPressed: _start, child: const Text('Test')),
+          ? FilledButton.tonal(key: const Key('voice-test-stop'), onPressed: _stop, child: Text(context.t('voice.assist.stop')))
+          : OutlinedButton(key: const Key('voice-test'), onPressed: _start, child: Text(context.t('kb.test'))),
       below: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
@@ -391,7 +384,7 @@ class _MicrophoneTestState extends State<MicrophoneTest> {
             key: const Key('voice-level'),
             value: _level,
             minHeight: 8,
-            semanticsLabel: 'Microphone level',
+            semanticsLabel: context.t('voice.stt.mic_level'),
             semanticsValue: '${(_level * 100).round()}%',
           ),
         ),

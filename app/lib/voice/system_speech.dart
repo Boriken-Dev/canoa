@@ -6,6 +6,7 @@ import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../l10n/app_text.dart';
 import '../brand.dart';
 import '../config/canoa_config.dart' show defaultVoiceBackend;
 import 'speech_backend.dart';
@@ -47,11 +48,10 @@ final class SystemSpeech implements SpeechBackend {
   final String name;
 
   @override
-  SpeechWhere get where => const SpeechWhere(
+  SpeechWhere get where => SpeechWhere(
     place: SpeechPlace.system,
     leaves: AudioLeaves.maybe,
-    words: 'The operating system turns it into text. When its speech service is online, the system sends the audio to its '
-        'maker; its own privacy settings say whether that is on.',
+    words: AppText.current('speech.system_where'),
   );
 
   @override
@@ -114,7 +114,7 @@ final class SystemSpeech implements SpeechBackend {
     try {
       if (!await _initialize()) {
         if (identical(_capture, capture)) {
-          _fail('The system has no speech service ready. Check that the microphone is allowed and speech recognition is on.');
+          _fail(AppText.current('speech.system_not_ready'));
         }
         return;
       }
@@ -130,7 +130,7 @@ final class SystemSpeech implements SpeechBackend {
         listenOptions: SpeechListenOptions(listenMode: ListenMode.dictation, partialResults: true, cancelOnError: true, localeId: language),
       );
     } on Object catch (error) {
-      if (identical(_capture, capture)) _fail('The speech service could not start: ${_why(error)}');
+      if (identical(_capture, capture)) _fail(AppText.current('speech.system_start', {'why': _why(error)}));
     }
   }
 
@@ -165,7 +165,7 @@ final class SystemSpeech implements SpeechBackend {
     final capture = _capture;
     _deadline?.cancel();
     _deadline = Timer(finishWithin, () {
-      if (identical(_capture, capture)) _fail('The system speech service did not finish within ${finishWithin.inSeconds} seconds of stopping.');
+      if (identical(_capture, capture)) _fail(AppText.current('speech.system_slow', {'seconds': finishWithin.inSeconds}));
     });
     await _engine.stop();
   }

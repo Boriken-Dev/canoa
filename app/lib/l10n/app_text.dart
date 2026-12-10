@@ -58,6 +58,10 @@ final class AppText {
   /// The base text in English, for a widget with no scope above it.
   static const AppText base = AppText();
 
+  /// The text the app is showing now, for the words made where no [BuildContext] is at hand (a failure a speech service reports):
+  /// [AppTextHost] sets it each time the language or look changes. It is read when the words are made, never kept.
+  static AppText current = base;
+
   /// The text of [context]'s theme and language; the base English where there is none.
   static AppText of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppTextScope>()?.text ?? base;
 
@@ -164,10 +168,9 @@ class _AppTextHostState extends State<AppTextHost> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final pack = context.look.words;
-    return AppTextScope(
-      text: AppText(language: AppText.resolveLanguage(widget.language, pack), pack: pack),
-      child: widget.child,
-    );
+    final text = AppText(language: AppText.resolveLanguage(widget.language, pack), pack: pack);
+    AppText.current = text;
+    return AppTextScope(text: text, child: widget.child);
   }
 }
 

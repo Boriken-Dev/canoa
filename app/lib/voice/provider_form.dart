@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../forms/schema_fields.dart';
+import '../l10n/app_text.dart';
 import 'host_speech.dart';
 import 'speech_backend.dart';
 
@@ -31,7 +32,7 @@ class ProviderSettingsForm extends StatelessWidget {
     name: name,
     values: provider?.settings ?? const {},
     secretsSet: provider?.secretsSet.toSet() ?? const {},
-    saveLabel: saveLabel ?? (provider == null ? 'Add' : 'Save'),
+    saveLabel: saveLabel ?? context.t(provider == null ? 'collection.add' : 'common.save'),
     onSave: (settings, cleared, from) async {
       try {
         await catalog.save(name, kind.id, settings, clear: cleared);

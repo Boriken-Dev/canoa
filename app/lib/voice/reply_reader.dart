@@ -3,6 +3,7 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../l10n/app_text.dart';
 import 'pcm_player.dart';
 import 'reply_speaker.dart';
 import 'speakable.dart';
@@ -252,7 +253,7 @@ final class ReplyReader extends ChangeNotifier implements ReplySpeaker {
     try {
       final chosen = await voice();
       if (chosen == null) {
-        throw SpeechFailure(whyNone?.call() ?? 'No voice is set up to read replies aloud. Choose one in Settings, under Voice.');
+        throw SpeechFailure(whyNone?.call() ?? AppText.current('reader.no_voice'));
       }
       PcmFormat? open;
       while (generation == _generation) {
@@ -265,7 +266,7 @@ final class ReplyReader extends ChangeNotifier implements ReplySpeaker {
         final format = await utterance.format;
         if (format != null) {
           final out = player;
-          if (out == null) throw const SpeechFailure('This build has no way to play the audio a voice provider sends back.');
+          if (out == null) throw SpeechFailure(AppText.current('reader.no_player'));
           if (open != format) {
             if (open != null) {
               _playerOpen = false;
@@ -293,7 +294,7 @@ final class ReplyReader extends ChangeNotifier implements ReplySpeaker {
     } on SpeechFailure catch (failure) {
       _fail(generation, failure.message);
     } on Object {
-      _fail(generation, 'The reply could not be read aloud.');
+      _fail(generation, AppText.current('reader.failed'));
     } finally {
       // Only the newest reading owns the flag: one that was stopped leaves it to the one that took over.
       if (_workerGeneration == generation) {

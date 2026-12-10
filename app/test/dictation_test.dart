@@ -9,6 +9,7 @@ import 'package:canoa/chat/dictation.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
+import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/voice/host_speech.dart';
@@ -574,6 +575,24 @@ void main() {
     await tester.pump();
     expect(find.textContaining('no backend can transcribe'), findsOneWidget);
     expect(rig.input.text, isEmpty);
+  });
+
+  test('the words a speech service makes with no widget at hand follow the language shown', () async {
+    final catalog = HostSpeechCatalog(HostControl.dialing(() async => AssistVoiceHost()));
+    addTearDown(() => AppText.current = AppText.base);
+    Future<String> failure() async {
+      try {
+        await catalog.assistBackend.start().toList();
+      } on SpeechFailure catch (failure) {
+        return failure.message;
+      }
+      return '';
+    }
+    expect(await failure(), 'This build cannot record audio yet.');
+    AppText.current = const AppText(language: 'es');
+    expect(await failure(), 'Esta versión todavía no puede grabar audio.');
+    expect(catalog.assistBackend.name, 'El host (assist)');
+    expect(catalog.assistBackend.where.words, startsWith('La grabación va a tu host'));
   });
 
   test('assist/transcribe serves the default and the providers of the host, and a platform engine the person chose stays', () async {

@@ -1,21 +1,26 @@
 import 'dart:async';
 
+import '../l10n/app_text.dart';
+
 /// Where a speech service runs.
 enum SpeechPlace {
   /// On this device, with no network involved.
-  thisDevice('This device'),
+  thisDevice('speech.place_device'),
 
   /// On a host the person added.
-  host('A host'),
+  host('speech.place_host'),
 
   /// A named service on the network, under an account or endpoint of its own.
-  cloud('A named cloud service'),
+  cloud('speech.place_cloud'),
 
   /// The operating system's service, which decides for itself whether it asks a server.
-  system('The operating system');
+  system('speech.place_system');
 
-  const SpeechPlace(this.label);
-  final String label;
+  const SpeechPlace(this._key);
+  final String _key;
+
+  /// What it is called in the language shown now.
+  String get label => AppText.current(_key);
 }
 
 /// Whether the audio leaves this device while it is being turned into text.

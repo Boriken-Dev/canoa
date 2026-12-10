@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../l10n/app_text.dart';
 import 'host_speech.dart' show AudioCapture;
 import 'speech_backend.dart';
 import 'web_whisper_info.dart';
@@ -94,7 +95,7 @@ final class WebWhisper implements SpeechBackend {
           if (!_levels.isClosed) _levels.add(_level(chunk));
         },
         onError: (Object error) {
-          if (!out.isClosed) out.addError(error is SpeechFailure ? error : const SpeechFailure('The microphone failed.'));
+          if (!out.isClosed) out.addError(error is SpeechFailure ? error : SpeechFailure(AppText.current('speech.fail_mic')));
           if (!_ended.isCompleted) _ended.complete();
         },
         onDone: () {
@@ -127,7 +128,7 @@ final class WebWhisper implements SpeechBackend {
     } on SpeechFailure catch (failure) {
       if (!out.isClosed) out.addError(failure);
     } on Object catch (error) {
-      if (!out.isClosed) out.addError(SpeechFailure('Whisper could not turn the recording into text: $error'));
+      if (!out.isClosed) out.addError(SpeechFailure(AppText.current('speech.whisper_failed', {'why': '$error'})));
     }
     if (!out.isClosed) await out.close();
   }

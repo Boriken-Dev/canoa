@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import '../l10n/app_text.dart';
 import 'pcm_player.dart';
 import 'speech_backend.dart' show SpeechFailure;
 import 'speech_output.dart' show PcmFormat;
@@ -44,7 +45,7 @@ final class _WebAudioPlayer implements PcmPlayer {
     try {
       _audio();
     } on Object {
-      throw const SpeechFailure('This browser cannot play audio from a page.');
+      throw SpeechFailure(AppText.current('speech.fail_no_audio_browser'));
     }
     _format = format;
     _carry = Uint8List(0);

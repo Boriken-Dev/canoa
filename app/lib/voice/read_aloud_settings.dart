@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../brand.dart';
 import '../config/canoa_config.dart';
 import '../l10n/app_text.dart';
 import '../settings/settings_controller.dart';
@@ -13,9 +12,6 @@ import 'speech_output.dart';
 
 /// The choice that clears a key, so the provider's own default applies.
 const _own = '';
-
-/// What the sample says, read in whatever voice is chosen.
-const readAloudSample = 'This is how replies will sound. The voice, model and speed are the ones chosen here.';
 
 /// The speeds offered, as multiples of normal speech, where the provider takes them.
 const readAloudSpeeds = [0.75, 1.0, 1.25, 1.5, 2.0];
@@ -63,47 +59,45 @@ class _ReadAloudGroupState extends State<ReadAloudGroup> {
       final speak = widget.controller.config.voice.speak;
       final all = widget.outputs.all;
       if (all.isEmpty) {
-        return SettingsGroup(title: 'Read replies aloud', children: [
+        return SettingsGroup(title: context.t('speak.title'), children: [
           SettingsRow(
             key: const Key('speak-none'),
-            title: 'No voice to read replies aloud with',
+            title: context.t('speak.none_title'),
             description: widget.outputs.problem != null
-                ? "This host's voice providers are not available: ${widget.outputs.problem}"
-                : 'This browser or system has no voices of its own, and ${Brand.name} never sends text to another service on its own. '
-                    'Add a voice provider on the host (${Brand.configFile}, under say), and replies are read through it',
+                ? context.t('reader.unavailable', {'why': widget.outputs.problem})
+                : context.t('speak.none_body'),
             child: true,
           ),
         ]);
       }
       final output = widget.outputs.resolve(speak.output);
-      return SettingsGroup(title: 'Read replies aloud', children: [
+      return SettingsGroup(title: context.t('speak.title'), children: [
         ChoiceRow<String>(
-          title: 'Voice provider',
+          title: context.t('speak.provider'),
           configKey: const ['voice', 'output'],
-          description: 'Who turns a reply into speech',
+          description: context.t('speak.provider_help'),
           fieldKey: const Key('speak-output'),
           value: speak.output != null && output != null ? output.id : (speak.output ?? _own),
           choices: [
-            (_own, 'Automatic'),
+            (_own, context.t('voice.assist.automatic')),
             for (final each in all) (each.id, each.name),
-            if (speak.output != null && output == null) (speak.output!, '${speak.output} (not available here)'),
+            if (speak.output != null && output == null) (speak.output!, context.t('voice.not_available_here', {'name': speak.output})),
           ],
           onChanged: (id) => _set((s) => SpeakSettings(output: id == _own ? null : id, speed: s.speed, readReplies: s.readReplies)),
         ),
         if (output == null)
           SettingsRow(
             key: const Key('speak-missing'),
-            title: 'Not available here',
-            description: 'The provider named in ${Brand.configFile} is not here. Choose another; nothing is spoken meanwhile',
+            title: context.t('voice.stt.unavailable_title'),
+            description: context.t('speak.missing_body'),
             child: true,
           )
         else ..._choices(context, speak, output),
         SwitchRow(
           key: const Key('speak-replies'),
-          title: 'Read replies as they arrive',
+          title: context.t('speak.replies'),
           configKey: const ['voice', 'read_replies'],
-          description: 'Speaks each reply a sentence at a time while it streams in. Typing or dictating stops it, and so does the '
-              "button beside the message box. Code blocks and a tool's output are not read",
+          description: context.t('speak.replies_help'),
           value: speak.readReplies,
           onChanged: (on) => _set((s) => s.copyWith(readReplies: on)),
         ),
@@ -116,33 +110,33 @@ class _ReadAloudGroupState extends State<ReadAloudGroup> {
     return [
       SettingsRow(
         key: const Key('speak-where'),
-        title: 'Where the text goes',
-        description: switch (output.where.leaves) {
-          TextLeaves.no => 'It stays on this device or your host. ${output.where.words}',
-          TextLeaves.maybe => 'It may leave this device, as the provider decides. ${output.where.words}',
-          TextLeaves.yes => 'It leaves this device for the provider. ${output.where.words}',
-        },
+        title: context.t('speak.where'),
+        description: context.t(switch (output.where.leaves) {
+          TextLeaves.no => 'speak.leaves_no',
+          TextLeaves.maybe => 'speak.leaves_maybe',
+          TextLeaves.yes => 'speak.leaves_yes',
+        }, {'words': output.where.words}),
         child: true,
       ),
       if (output.where.endpoint case final endpoint?)
-        SettingsRow(key: const Key('speak-endpoint'), title: 'Account or address', description: endpoint, child: true),
+        SettingsRow(key: const Key('speak-endpoint'), title: context.t('voice.stt.endpoint'), description: endpoint, child: true),
       if (output.uses.contains('voice'))
         FutureBuilder<List<OutputVoice>>(
           future: _voicesOf(output),
           builder: (context, snapshot) {
             final voices = snapshot.data ?? const <OutputVoice>[];
             return ChoiceRow<String>(
-              title: 'Voice',
+              title: context.t('settings.section.voice'),
               configKey: const ['voice', 'output_voice'],
               description: snapshot.connectionState != ConnectionState.done
-                  ? 'Reading the voices'
+                  ? context.t('speak.reading_voices')
                   : voices.isEmpty
-                  ? (output.voicesProblem == null ? 'This provider lists no voices' : context.t('speak.voices_problem', {'why': output.voicesProblem}))
+                  ? (output.voicesProblem == null ? context.t('speak.no_voices') : context.t('speak.voices_problem', {'why': output.voicesProblem}))
                   : null,
               fieldKey: const Key('speak-voice'),
               value: speak.voice ?? _own,
               choices: [
-                (_own, 'Provider default'),
+                (_own, context.t('speak.provider_default')),
                 for (final voice in voices) (voice.id, voice.language == null ? voice.name : '${voice.name} (${voice.language})'),
                 if (speak.voice != null && !voices.any((v) => v.id == speak.voice)) (speak.voice!, speak.voice!),
               ],
@@ -166,12 +160,12 @@ class _ReadAloudGroupState extends State<ReadAloudGroup> {
         ),
       if (output.uses.contains('model') && models.isNotEmpty)
         ChoiceRow<String>(
-          title: 'Model',
+          title: context.t('composer.model'),
           configKey: const ['voice', 'output_model'],
           fieldKey: const Key('speak-model'),
           value: speak.model ?? _own,
           choices: [
-            (_own, output.defaultModel == null ? 'Provider default' : 'Default (${_label(models, output.defaultModel!)})'),
+            (_own, output.defaultModel == null ? context.t('speak.provider_default') : context.t('speak.model_default', {'model': _label(models, output.defaultModel!)})),
             for (final model in models) (model.id, model.label),
             if (speak.model != null && !models.any((m) => m.id == speak.model)) (speak.model!, speak.model!),
           ],
@@ -179,32 +173,32 @@ class _ReadAloudGroupState extends State<ReadAloudGroup> {
         ),
       if (output.uses.contains('style') && output.styles.isNotEmpty)
         ChoiceRow<String>(
-          title: 'Style',
+          title: context.t('speak.style'),
           configKey: const ['voice', 'output_style'],
           fieldKey: const Key('speak-style'),
           value: speak.style ?? _own,
           choices: [
-            (_own, 'Provider default'),
+            (_own, context.t('speak.provider_default')),
             for (final style in output.styles) (style.id, style.label),
             if (speak.style != null && !output.styles.any((s) => s.id == speak.style)) (speak.style!, speak.style!),
           ],
           onChanged: (id) => _set((s) => id == _own ? s.copyWith(clearStyle: true) : s.copyWith(style: id)),
         ),
-      if (output.uses.contains('speed') && output.speed != null) _speed(speak, output.speed!),
+      if (output.uses.contains('speed') && output.speed != null) _speed(context, speak, output.speed!),
       if (widget.reader case final reader?) _Try(reader: reader),
     ];
   }
 
-  Widget _speed(SpeakSettings speak, SpeedRange range) {
+  Widget _speed(BuildContext context, SpeakSettings speak, SpeedRange range) {
     final offered = [for (final speed in readAloudSpeeds) if (speed >= range.min && speed <= range.max) speed];
     final held = speak.speed;
     return ChoiceRow<double>(
-      title: 'Speed',
+      title: context.t('speak.speed'),
       configKey: const ['voice', 'output_speed'],
       fieldKey: const Key('speak-speed'),
       value: held == null || held == 1.0 ? 0 : held,
       choices: [
-        (0, 'Normal'),
+        (0, context.t('speak.speed_normal')),
         for (final speed in offered) if (speed != 1.0) (speed, '${speed}x'),
         if (held != null && held != 1.0 && !offered.contains(held)) (held, '${held}x'),
       ],
@@ -266,17 +260,17 @@ class _Try extends StatelessWidget {
       final reading = reader.isReading('sample');
       final failed = reader.errorKey == 'sample' ? reader.error : null;
       return SettingsRow(
-        title: 'Try the voice',
-        description: reading ? 'Reading a sample' : 'Reads a sentence with the choices above',
+        title: context.t('speak.try'),
+        description: context.t(reading ? 'speak.try_reading' : 'speak.try_help'),
         control: reading
-            ? FilledButton.tonal(key: const Key('speak-try-stop'), onPressed: reader.stop, child: const Text('Stop'))
+            ? FilledButton.tonal(key: const Key('speak-try-stop'), onPressed: reader.stop, child: Text(context.t('voice.assist.stop')))
             : OutlinedButton(
                 key: const Key('speak-try'),
                 onPressed: () {
                   reader.clearError();
-                  unawaited(reader.toggle('sample', readAloudSample));
+                  unawaited(reader.toggle('sample', context.t('speak.sample')));
                 },
-                child: const Text('Play'),
+                child: Text(context.t('speak.play')),
               ),
         below: failed == null ? null : Text(failed, key: const Key('speak-try-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
       );

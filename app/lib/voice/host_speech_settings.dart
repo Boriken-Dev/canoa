@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
 import '../store/store_catalogs.dart' show confirmRemoval;
 import 'host_speech.dart';
@@ -38,8 +39,8 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
   Future<void> _remove(String name) async {
     if (!await confirmRemoval(
       context,
-      title: 'Remove $name?',
-      body: 'This speech provider, with its address and settings, is taken away from this host. Any program or account it used stays as it is.',
+      title: context.t('voice.host.remove_title', {'name': name}),
+      body: context.t('voice.host.remove_body'),
     )) {
       return;
     }
@@ -62,16 +63,16 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
       final catalog = widget.catalog;
       final scheme = Theme.of(context).colorScheme;
       if (catalog.problem != null && catalog.providers.isEmpty) {
-        return SettingsGroup(title: 'Speech providers on the host', children: [
+        return SettingsGroup(title: context.t('voice.host.providers'), children: [
           SettingsRow(
             key: const Key('speech-host-problem'),
-            title: 'This host\'s speech providers are not available',
+            title: context.t('voice.host.providers_unavailable'),
             description: catalog.problem,
             child: true,
           ),
         ]);
       }
-      return SettingsGroup(title: 'Speech providers on the host', children: [
+      return SettingsGroup(title: context.t('voice.host.providers'), children: [
         for (final provider in catalog.providers) ...[
           SettingsRow(
             key: Key('speech-provider-${provider.name}'),
@@ -81,11 +82,11 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
               TextButton(
                 key: Key('speech-edit-${provider.name}'),
                 onPressed: () => setState(() => _editing = _editing == provider.name ? null : provider.name),
-                child: Text(_editing == provider.name ? 'Close' : 'Settings'),
+                child: Text(context.t(_editing == provider.name ? 'tasks.close' : 'nav.settings')),
               ),
               IconButton(
                 key: Key('speech-remove-${provider.name}'),
-                tooltip: 'Remove ${provider.name}',
+                tooltip: context.t('voice.host.remove_tip', {'name': provider.name}),
                 icon: const Icon(Icons.delete_outline),
                 onPressed: () => _remove(provider.name),
               ),
@@ -97,12 +98,12 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
         ],
         SettingsRow(
           key: const Key('speech-add'),
-          title: 'Add a provider',
-          description: 'A program the host runs, or a speech-to-text address you name. The audio goes where you say',
+          title: context.t('voice.host.add_title'),
+          description: context.t('voice.host.add_help'),
           below: Row(children: [
             DropdownButton<SpeechKind>(
               key: const Key('speech-new-kind'),
-              hint: const Text('Kind'),
+              hint: Text(context.t('voice.host.kind')),
               value: _newKind,
               items: [for (final kind in catalog.types) DropdownMenuItem(value: kind, child: Text(kind.title))],
               onChanged: (kind) => setState(() => _newKind = kind),
@@ -112,7 +113,7 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
               child: TextField(
                 key: const Key('speech-new-name'),
                 controller: _newName,
-                decoration: const InputDecoration(isDense: true, hintText: 'Name, such as dictation'),
+                decoration: InputDecoration(isDense: true, hintText: context.t('voice.host.name_hint')),
                 onChanged: (_) => setState(() {}),
               ),
             ),

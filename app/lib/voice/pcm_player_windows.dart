@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:typed_data';
 
+import '../l10n/app_text.dart';
 import 'pcm_player.dart';
 import 'speech_backend.dart' show SpeechFailure;
 import 'speech_output.dart' show PcmFormat;
@@ -145,7 +146,7 @@ final class WaveOutPlayer implements PcmPlayer {
       _unprepare(_device, header, size);
       _free(data);
       _free(header);
-      throw const SpeechFailure('Windows could not play the audio.');
+      throw SpeechFailure(AppText.current('speech.fail_no_audio_windows'));
     }
     _inFlight.add(header);
     _queued += whole;

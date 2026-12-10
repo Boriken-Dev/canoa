@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../l10n/app_text.dart';
 import 'host_speech_output.dart' show HostCall;
 import 'speech_backend.dart' show SpeechFailure;
 import 'speech_output.dart';
@@ -22,13 +23,10 @@ final class AssistSpeechOutput implements SpeechOutput {
   String get id => assistOutputId;
 
   @override
-  String get name => 'The host (assist)';
+  String get name => AppText.current('speech.assist_name');
 
   @override
-  OutputWhere get where => const OutputWhere(
-    leaves: TextLeaves.maybe,
-    words: 'The text goes to your host, which hands it to the backend you chose for reading aloud in Settings, under Voice.',
-  );
+  OutputWhere get where => OutputWhere(leaves: TextLeaves.maybe, words: AppText.current('speech.assist_where_out'));
 
   @override
   List<OutputChoice> get models => const [];
@@ -86,7 +84,7 @@ final class _AssistUtterance implements SpeechUtterance {
     final audio = piece['audio'];
     if (audio is! String || audio.isEmpty) return;
     final encoding = piece['encoding'];
-    if (encoding != 'pcm_s16le') throw SpeechFailure('The host answered sound in $encoding, which this app cannot play.');
+    if (encoding != 'pcm_s16le') throw SpeechFailure(AppText.current('speech.fail_encoding', {'encoding': '$encoding'}));
     if (!_format.isCompleted) {
       final rate = piece['rate'], channels = piece['channels'];
       _format.complete(PcmFormat(rate: rate is int ? rate : 24000, channels: channels is int ? channels : 1));
@@ -108,7 +106,7 @@ final class _AssistUtterance implements SpeechUtterance {
       final stream = started['stream'];
       if (stream is! String) {
         // A host that makes the whole sound before it answers: it is the one piece.
-        if (started['audio'] is! String || (started['audio']! as String).isEmpty) throw const SpeechFailure('The host answered no sound.');
+        if (started['audio'] is! String || (started['audio']! as String).isEmpty) throw SpeechFailure(AppText.current('speech.fail_no_sound'));
         _piece(started);
         await _finish();
         return;
@@ -139,9 +137,9 @@ final class _AssistUtterance implements SpeechUtterance {
     } on SpeechFailure catch (failure) {
       await _fail(failure);
     } on FormatException {
-      await _fail(const SpeechFailure('The host answered audio that could not be read.'));
+      await _fail(SpeechFailure(AppText.current('speech.fail_audio_unreadable')));
     } on Object {
-      await _fail(const SpeechFailure('The host could not read the text aloud.'));
+      await _fail(SpeechFailure(AppText.current('speech.fail_read_aloud')));
     }
   }
 

@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
+import '../l10n/app_text.dart';
 import 'browser_voices.dart';
 import 'speech_backend.dart' show SpeechFailure;
 
@@ -69,7 +70,7 @@ final class _PageSpeaking implements BrowserSpeaking {
       if (_cancelled || why == 'canceled' || why == 'interrupted') {
         _finish();
       } else if (!_done.isCompleted) {
-        _done.completeError(SpeechFailure('The browser could not read the text aloud ($why).'));
+        _done.completeError(SpeechFailure(AppText.current('speech.fail_browser_why', {'why': why})));
       }
     }).toJS;
     _engine.speak(_utterance);

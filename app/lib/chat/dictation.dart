@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/canoa_config.dart' show DictationMode, VoiceSettings;
+import '../l10n/app_text.dart';
 import '../voice/speech_backend.dart';
 
 /// Where a dictation is.
@@ -180,12 +181,12 @@ final class Dictation extends ChangeNotifier {
     }
     if (run != _run) return;
     if (!listed) {
-      _fail('The host did not list its speech providers within ${readyWithin.inSeconds} seconds. Check that it is running, then try again.');
+      _fail(AppText.current('dictation.list_timeout', {'seconds': readyWithin.inSeconds}));
       return;
     }
     final service = backend();
     if (service == null) {
-      _fail(whyNone?.call() ?? 'No speech service is chosen. Choose one in Settings, under Voice.');
+      _fail(whyNone?.call() ?? AppText.current('dictation.none_chosen'));
       return;
     }
     if (!voice().acknowledged.contains(service.id) && _told.add(service.id)) {
@@ -249,7 +250,10 @@ final class Dictation extends ChangeNotifier {
     _finishTimer?.cancel();
     _finishTimer = Timer(finishWithin, () {
       if (run != _run || _state != DictationState.transcribing) return;
-      _failure ??= SpeechFailure('${service?.name ?? 'The speech service'} did not answer within ${_wait(finishWithin)} after you stopped. Nothing was added to your message.');
+      _failure ??= SpeechFailure(AppText.current('dictation.no_answer', {
+        'service': service?.name ?? AppText.current('dictation.service_default'),
+        'wait': _wait(finishWithin),
+      }));
       unawaited(_end(service));
     });
     try {
@@ -289,7 +293,9 @@ final class Dictation extends ChangeNotifier {
     abandon?.call();
   }
 
-  static String _wait(Duration time) => time.inSeconds >= 120 ? '${time.inMinutes} minutes' : '${time.inSeconds} seconds';
+  static String _wait(Duration time) => time.inSeconds >= 120
+      ? AppText.current('dictation.wait_minutes', {'n': time.inMinutes})
+      : AppText.current('dictation.wait_seconds', {'n': time.inSeconds});
 
   /// Puts the error away.
   void dismiss() {
@@ -323,15 +329,15 @@ final class Dictation extends ChangeNotifier {
     if (dropped) {
       _state = DictationState.idle;
     } else if (failure != null) {
-      _fail(failure is SpeechFailure ? failure.message : 'Dictation stopped: $failure');
+      _fail(failure is SpeechFailure ? failure.message : AppText.current('dictation.stopped', {'why': '$failure'}));
     } else {
       _state = DictationState.idle;
       _insert(target, text);
       if (text.isEmpty) {
-        _fail('Nothing was heard, so nothing was added to your message. Check the microphone and the speech service in Settings, under Voice.');
+        _fail(AppText.current('dictation.nothing_heard'));
       } else if (notes.isNotEmpty) {
         final why = onFrontMatter?.call(notes);
-        if (why != null) _fail('The text is in your message, but what the service noted about it was not attached: $why');
+        if (why != null) _fail(AppText.current('dictation.notes_not_attached', {'why': why}));
       }
     }
     _cancelled = false;
@@ -427,14 +433,11 @@ class _DictationButtonState extends State<DictationButton> {
     final go = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Dictate with ${backend.name}'),
-        content: Text(
-          '${backend.where.words}\n\nThe microphone is on only while you dictate, nothing is recorded to disk, and the text goes into '
-          'your message for you to edit: it is never sent for you. You can change the service in Settings, under Voice.',
-        ),
+        title: Text(context.t('dictate.title', {'name': backend.name})),
+        content: Text(context.t('dictate.content', {'where': backend.where.words})),
         actions: [
-          TextButton(key: const Key('dictate-decline'), onPressed: () => Navigator.pop(context, false), child: const Text('Not now')),
-          FilledButton(key: const Key('dictate-accept'), onPressed: () => Navigator.pop(context, true), child: const Text('Start dictating')),
+          TextButton(key: const Key('dictate-decline'), onPressed: () => Navigator.pop(context, false), child: Text(context.t('dictate.not_now'))),
+          FilledButton(key: const Key('dictate-accept'), onPressed: () => Navigator.pop(context, true), child: Text(context.t('dictate.start'))),
         ],
       ),
     );
@@ -473,7 +476,7 @@ class _DictationButtonState extends State<DictationButton> {
       final hold = widget.dictation.voice().mode == DictationMode.hold;
       final mic = SizedBox(key: _micKey, child: IconButton(
         key: const Key('dictate'),
-        tooltip: hold ? 'Hold to dictate, release to stop (${widget.shortcut})' : 'Dictate (${widget.shortcut})',
+        tooltip: context.t(hold ? 'dictate.tip_hold' : 'dictate.tip', {'shortcut': widget.shortcut}),
         icon: const Icon(Icons.mic_none, size: 20),
         visualDensity: VisualDensity.compact,
         // Push to talk starts on the press, below; a click has nothing more to do.
@@ -486,10 +489,10 @@ class _DictationButtonState extends State<DictationButton> {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: 8),
-            const Text('Starting…', key: Key('dictate-starting')),
+            Text(context.t('dictate.starting'), key: const Key('dictate-starting')),
             IconButton(
               key: const Key('dictate-cancel'),
-              tooltip: 'Cancel',
+              tooltip: context.t('common.cancel'),
               icon: const Icon(Icons.close, size: 18),
               visualDensity: VisualDensity.compact,
               onPressed: () => unawaited(d.cancel()),
@@ -499,7 +502,7 @@ class _DictationButtonState extends State<DictationButton> {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
               key: const Key('dictate-stop'),
-              tooltip: 'Stop and put the text in the message',
+              tooltip: context.t('dictate.tip_stop'),
               icon: Icon(Icons.stop_circle_outlined, size: 20, color: scheme.error),
               visualDensity: VisualDensity.compact,
               onPressed: () => unawaited(d.stop()),
@@ -515,7 +518,7 @@ class _DictationButtonState extends State<DictationButton> {
               ),
             IconButton(
               key: const Key('dictate-cancel'),
-              tooltip: 'Cancel and discard',
+              tooltip: context.t('dictate.tip_discard'),
               icon: const Icon(Icons.close, size: 18),
               visualDensity: VisualDensity.compact,
               onPressed: () => unawaited(d.cancel()),
@@ -525,10 +528,10 @@ class _DictationButtonState extends State<DictationButton> {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: 8),
-            const Text('Transcribing…', key: Key('dictate-transcribing')),
+            Text(context.t('dictate.transcribing'), key: const Key('dictate-transcribing')),
             IconButton(
               key: const Key('dictate-cancel'),
-              tooltip: 'Cancel and discard',
+              tooltip: context.t('dictate.tip_discard'),
               icon: const Icon(Icons.close, size: 18),
               visualDensity: VisualDensity.compact,
               onPressed: () => unawaited(d.cancel()),
@@ -546,7 +549,7 @@ class _DictationButtonState extends State<DictationButton> {
             ),
             IconButton(
               key: const Key('dictate-dismiss'),
-              tooltip: 'Dismiss',
+              tooltip: context.t('tasks.dismiss'),
               icon: const Icon(Icons.close, size: 18),
               visualDensity: VisualDensity.compact,
               onPressed: d.dismiss,

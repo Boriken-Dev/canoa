@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../brand.dart';
 import '../desktop/host_grants.dart';
+import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
 import '../store/programs_view.dart' show runProgramAction;
 import '../store/store_catalogs.dart' show confirmRemoval;
@@ -68,13 +68,13 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
     final programs = _catalog.programs;
     final store = offer.store;
     if (programs == null || store == null) {
-      setState(() => _problem = 'This app cannot install programs on its host.');
+      setState(() => _problem = context.t('voice.host.no_install'));
       return;
     }
     await _run(offer.id, () async {
       await programs.ensure();
       final status = programs.status(store);
-      if (status == null) throw const SpeechFailure('The host lists no Store entry for it.');
+      if (status == null) throw SpeechFailure(AppText.current('voice.host.no_store_entry'));
       if (again && status.hasManaged) {
         await programs.remove(store);
       }
@@ -94,8 +94,8 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
   Future<void> _remove(String name) async {
     if (!await confirmRemoval(
       context,
-      title: 'Remove $name?',
-      body: 'This speech provider, with its address and settings, is taken away from this host. Any program or account it used stays as it is.',
+      title: context.t('voice.host.remove_title', {'name': name}),
+      body: context.t('voice.host.remove_body'),
     )) {
       return;
     }
@@ -119,49 +119,49 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
     final setup = _catalog.may(HostGrants.voiceSetup);
     final installs = _catalog.may(HostGrants.programs);
     final inUse = made != null && widget.chosen == hostSpeechId(made);
-    final where = '${offer.local ? 'On the host. ' : 'A named service. '}${offer.where}';
+    final where = '${context.t(offer.local ? 'voice.host.on_host' : 'voice.host.named_service')}${offer.where}';
     Widget action;
     String? why;
     if (made != null) {
       action = Row(mainAxisSize: MainAxisSize.min, children: [
         if (inUse)
-          const Chip(key: Key('offer-in-use'), label: Text('In use'), visualDensity: VisualDensity.compact)
+          Chip(key: const Key('offer-in-use'), label: Text(context.t('voice.host.in_use')), visualDensity: VisualDensity.compact)
         else
-          OutlinedButton(key: Key('offer-use-${offer.id}'), onPressed: () => widget.onChosen(hostSpeechId(made)), child: const Text('Use it')),
+          OutlinedButton(key: Key('offer-use-${offer.id}'), onPressed: () => widget.onChosen(hostSpeechId(made)), child: Text(context.t('voice.host.use_it'))),
         IconButton(
           key: Key('offer-remove-${offer.id}'),
-          tooltip: 'Remove $made',
+          tooltip: context.t('voice.host.remove_tip', {'name': made}),
           icon: const Icon(Icons.delete_outline),
           onPressed: busy || !setup ? null : () => unawaited(_remove(made)),
         ),
       ]);
     } else if (offer.unavailable != null) {
       why = offer.unavailable;
-      action = FilledButton(key: Key('offer-unavailable-${offer.id}'), onPressed: null, child: Text(offer.account != null ? 'Add' : 'Set up'));
+      action = FilledButton(key: Key('offer-unavailable-${offer.id}'), onPressed: null, child: Text(context.t(offer.account != null ? 'collection.add' : 'voice.stt.set_up')));
     } else if (offer.direct || (offer.local && offer.installed)) {
-      why = setup ? null : 'This host has not given this key the voice.setup grant.';
+      why = setup ? null : context.t('voice.host.no_voice_setup');
       action = FilledButton(
         key: Key('offer-enable-${offer.id}'),
         onPressed: busy || !setup ? null : () => unawaited(_enable(offer)),
-        child: Text(offer.account != null ? 'Add' : 'Set up'),
+        child: Text(context.t(offer.account != null ? 'collection.add' : 'voice.stt.set_up')),
       );
     } else if (offer.local) {
       why = !installs
-          ? 'This host has not given this key the store.programs grant, which installing a program needs.'
+          ? context.t('voice.host.no_programs')
           : !setup
-              ? 'This host has not given this key the voice.setup grant.'
+              ? context.t('voice.host.no_voice_setup')
               : null;
       action = FilledButton(
         key: Key('offer-install-${offer.id}'),
         onPressed: busy || why != null ? null : () => unawaited(_install(offer)),
-        child: const Text('Install'),
+        child: Text(context.t('voice.host.install')),
       );
     } else {
-      why = setup ? null : 'This host has not given this key the voice.setup grant.';
+      why = setup ? null : context.t('voice.host.no_voice_setup');
       action = FilledButton(
         key: Key('offer-add-${offer.id}'),
         onPressed: why != null ? null : () => setState(() => _adding = _adding == offer.id ? null : offer.id),
-        child: Text(_adding == offer.id ? 'Close' : 'Add'),
+        child: Text(context.t(_adding == offer.id ? 'tasks.close' : 'collection.add')),
       );
     }
     final kind = offer.kind == null ? null : _catalog.types.where((t) => t.id == offer.kind).firstOrNull;
@@ -169,17 +169,21 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
       SettingsRow(
         key: Key('offer-${offer.id}'),
         title: offer.title,
-        description: '${offer.summary}\n$where${offer.license == null ? '' : ' Licence: ${offer.license}.'}'
-            '${offer.installed && offer.version != null ? ' Installed: ${offer.version}.' : ''}',
+        description: context.t('voice.host.offer_line', {
+          'summary': offer.summary,
+          'where': where,
+          'licence': offer.license == null ? '' : context.t('voice.host.licence', {'license': offer.license}),
+          'installed': offer.installed && offer.version != null ? context.t('voice.host.installed', {'version': offer.version}) : '',
+        }),
         control: busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : action,
         below: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (offer.models.isNotEmpty && made == null && offer.unavailable == null && (offer.direct || (offer.local && !offer.installed)))
-            Row(children: [const Text('Model  '), Flexible(child: _modelChoice(offer))]),
+            Row(children: [Text(context.t('voice.host.model_label', {'model': context.t('composer.model')})), Flexible(child: _modelChoice(offer))]),
           if (offer.local && offer.store != null && made != null && offer.models.isNotEmpty && setup && installs)
             Row(children: [
-              const Text('Another model  '),
+              Text(context.t('voice.host.model_label', {'model': context.t('voice.host.another_model')})),
               Flexible(child: _modelChoice(offer)),
-              TextButton(key: Key('offer-switch-${offer.id}'), onPressed: busy ? null : () => unawaited(_install(offer, again: true)), child: const Text('Install it')),
+              TextButton(key: Key('offer-switch-${offer.id}'), onPressed: busy ? null : () => unawaited(_install(offer, again: true)), child: Text(context.t('voice.host.install_it'))),
             ]),
           if (why != null) Text(why, key: Key('offer-why-${offer.id}'), style: TextStyle(color: scheme.onSurfaceVariant)),
         ]),
@@ -190,7 +194,7 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
           catalog: _catalog,
           kind: kind,
           name: offer.id,
-          saveLabel: 'Add ${offer.title}',
+          saveLabel: context.t('voice.host.add_named', {'title': offer.title}),
           provider: HostSpeechProvider(
             name: offer.id,
             kind: offer.kind!,
@@ -211,7 +215,7 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
     builder: (context, _) {
       final offers = _catalog.offers;
       if (offers.isEmpty) return const SizedBox.shrink();
-      return SettingsGroup(title: 'Offered by ${Brand.name}', children: [
+      return SettingsGroup(title: context.t('voice.host.offered'), children: [
         for (final offer in offers) _row(offer),
         if (_problem case final problem?)
           Padding(

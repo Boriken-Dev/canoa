@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:record/record.dart';
 
+import '../l10n/app_text.dart';
 import 'host_speech.dart';
 import 'speech_backend.dart';
 
@@ -19,13 +20,13 @@ final class RecordCapture implements AudioCapture {
     final recorder = AudioRecorder();
     try {
       if (!await recorder.hasPermission()) {
-        throw const SpeechFailure('The microphone is not allowed for this app. Allow it in the browser or the system settings and try again.');
+        throw SpeechFailure(AppText.current('speech.fail_mic_denied'));
       }
       final Stream<Uint8List> audio;
       try {
         audio = await recorder.startStream(RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: rate, numChannels: 1));
       } on Object catch (error) {
-        throw SpeechFailure('The microphone could not be opened: $error');
+        throw SpeechFailure(AppText.current('speech.fail_mic_open', {'why': '$error'}));
       }
       yield* audio;
     } finally {
