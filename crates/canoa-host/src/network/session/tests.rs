@@ -249,8 +249,9 @@ fn dropping_the_session_network_stops_its_proxy() {
 }
 
 /// Another process holds a copy of the listening descriptor for a moment when a thread forks (until its `exec`), so the proxy
-/// has to stop listening whoever else still holds the socket.
-#[cfg(unix)]
+/// has to stop listening whoever else still holds the socket. macOS cannot: `shutdown` on a listening socket fails there with
+/// `ENOTCONN` and the kernel keeps queueing connections for as long as any holder has the descriptor.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_proxy_stops_listening_while_another_holder_still_has_its_socket() {
     let world = world("session-held", &["downloads.example.test"], b"x");
