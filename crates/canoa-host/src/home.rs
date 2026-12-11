@@ -11,14 +11,13 @@
 //! let two hold "the" lock at once.
 
 use alloc::string::{String, ToString};
-use alloc::vec::Vec;
 use core::fmt;
 use core::time::Duration;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
-use agentic_peer::home::{self, METHOD_FILE, identity_file};
+use agentic_peer::home;
 use cabuya::Error;
 use cabuya::auth::{Identity, Method};
 use coqui_peer_webcrypto::TrustStore;
@@ -160,34 +159,7 @@ impl Home {
     /// [`Error::Identity`] when it cannot be read or written, when the recorded method names none, or when no method is
     /// named and the home holds identities of both.
     pub fn identity(&self, method: Option<Method>) -> Result<Identity, Error> {
-        let chosen = self.recorded()?;
-        let method = match (method, chosen) {
-            (Some(method), _) | (None, Some(method)) => method,
-            (None, None) => {
-                let held: Vec<Method> = Method::ALL
-                    .into_iter()
-                    .filter(|method| self.dir.join(identity_file(*method)).exists())
-                    .collect();
-                match held.as_slice() {
-                    [] => Method::DEFAULT,
-                    [only] => *only,
-                    _ => {
-                        return Err(Error::Identity(format!(
-                            "this home has an identity of each method: name the one to use, or write it in {METHOD_FILE}"
-                        )));
-                    }
-                }
-            }
-        };
-        let identity = Identity::open_or_create(&self.dir.join(identity_file(method)), method)?;
-        if chosen != Some(method) {
-            fs::create_dir_all(&self.dir)
-                .and_then(|()| fs::write(self.dir.join(METHOD_FILE), format!("{method}\n")))
-                .map_err(|error| {
-                    Error::Identity(format!("{METHOD_FILE} could not be written: {error}"))
-                })?;
-        }
-        Ok(identity)
+        home::identity_in(&self.dir, method)
     }
 
     /// The method this home records in its method file, if any.
@@ -196,17 +168,7 @@ impl Home {
     ///
     /// [`Error::Identity`] when the file cannot be read or names no method.
     pub fn recorded(&self) -> Result<Option<Method>, Error> {
-        match fs::read_to_string(self.dir.join(METHOD_FILE)) {
-            Ok(text) => text.trim().parse().map(Some).map_err(|_| {
-                Error::Identity(format!(
-                    "{METHOD_FILE} in this home names no method: write noise or webcrypto"
-                ))
-            }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(Error::Identity(format!(
-                "{METHOD_FILE} could not be read: {error}"
-            ))),
-        }
+        home::chosen_method_in(&self.dir)
     }
 
     /// The trust store.
@@ -361,6 +323,8 @@ fn read_holder(file: &Path) -> Option<Holder> {
 
 #[cfg(test)]
 mod tests {
+    use agentic_peer::home::METHOD_FILE;
+
     use super::*;
 
     fn fresh(name: &str) -> PathBuf {
