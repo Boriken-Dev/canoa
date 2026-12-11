@@ -20,7 +20,7 @@ import 'package:canoa_native/canoa_native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:window_manager/window_manager.dart';
+import 'main_window.dart';
 
 import '../test/fixtures/examples.dart';
 import '../test/fixtures/web_peer_bridge.dart';
@@ -169,7 +169,7 @@ context = { text = "A profile, so that this entry starts through the host's own 
         await first.close();
 
         // Closed as a person closes it: to the tray, or minimized where there is none. The host goes on.
-        await windowManager.close();
+        await mainWindow.close();
         await tester.pump(const Duration(seconds: 1));
         expect(hostsItself(), isTrue);
         final direct = await connect(port);
@@ -177,7 +177,7 @@ context = { text = "A profile, so that this entry starts through the host's own 
         expect(await turn(direct), 'hello from the launch test');
         expect(await turn(launched), 'hello from the launch test', reason: 'through this executable as `launch`');
         final agents = await _processes(marker);
-        debugPrint('with the window closed: agents and the launcher of one $agents, visible ${await windowManager.isVisible()}');
+        debugPrint('with the window closed: agents and the launcher of one $agents, visible ${await mainWindow.isVisible()}');
         expect(agents, hasLength(greaterThanOrEqualTo(3)));
         await direct.close();
         await launched.close();

@@ -53,8 +53,8 @@ dependencies:
   # canoa.cfg may be written in YAML (its first line says #!yaml).
   yaml: ^3.1.2
   http: ^1.6.0
-  tray_manager: ^0.5.3
-  window_manager: ^0.5.2
+  tray_manager: ^0.9.2
+  window_manager: ^0.7.2
   web_socket_channel: ^3.0.3
   # The browser's WebCrypto and IndexedDB, for the web peer bridge.
   web: ^1.1.1

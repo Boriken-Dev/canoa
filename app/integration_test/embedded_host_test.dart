@@ -23,7 +23,7 @@ import 'package:canoa_native/canoa_native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:window_manager/window_manager.dart';
+import 'main_window.dart';
 
 import '../test/fixtures/examples.dart';
 import '../test/fixtures/web_peer_bridge.dart';
@@ -170,9 +170,9 @@ context = { text = "A profile, so that this entry starts through the host's own 
       expect(await turn('scripted'), 'hello from scripted');
 
       // Closed to the tray, where there is one: the host goes on.
-      await windowManager.close();
+      await mainWindow.close();
       if (shell.hasTray) {
-        await until(() async => !await windowManager.isVisible(), 'the window to go to the tray');
+        await until(() async => !await mainWindow.isVisible(), 'the window to go to the tray');
       } else {
         await tester.pump(const Duration(seconds: 1));
       }

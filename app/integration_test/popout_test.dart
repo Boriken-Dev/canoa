@@ -44,7 +44,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity;
 import 'package:material_ui/material_ui.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_driver/driver_extension.dart';
-import 'package:window_manager/window_manager.dart';
+import 'main_window.dart';
 import 'package:xterm2/xterm.dart' show TerminalView;
 
 import '../test/fixtures/app_fixture.dart' show CountedWorktrees, FakeClipboard, scripted;
@@ -349,7 +349,7 @@ final class _Scene {
     'status': session.status.name,
     'answers': agent.answers().map((m) => m['id']).toList(),
     'prompts': agent.sent.where((m) => m['method'] == 'session/prompt').length,
-    'visible': await windowManager.isVisible(),
+    'visible': await mainWindow.isVisible(),
     'tray': shell.hasTray,
     'extra': extra,
     'strips': _strips(),
@@ -395,12 +395,12 @@ final class _Scene {
         }
         await until(() => windows.windows.isEmpty && _chat == null, 'the window to close');
       case 'close_main':
-        await windowManager.close();
-        if (shell.hasTray) await until(() async => !await windowManager.isVisible(), 'the main window to go to the tray');
+        await mainWindow.close();
+        if (shell.hasTray) await until(() async => !await mainWindow.isVisible(), 'the main window to go to the tray');
         await Future<void>.delayed(const Duration(seconds: 1));
       case 'restore':
         await shell.open();
-        await until(() async => await windowManager.isVisible() && !await windowManager.isMinimized(), 'the main window');
+        await until(() async => await mainWindow.isVisible() && !await mainWindow.isMinimized(), 'the main window');
       case 'dock':
         final dock = _elements((e) => e.widget is IconButton && _inWindow(e) && (e.widget as IconButton).tooltip == 'Bring back to the main window').single.widget as IconButton;
         dock.onPressed!();

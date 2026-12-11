@@ -1,116 +1,231 @@
-import 'package:tray_manager/tray_manager.dart';
-import 'package:window_manager/window_manager.dart';
+import 'dart:async';
+
+import 'package:tray_manager/tray_manager.dart' as tray;
+import 'package:window_manager/window_manager.dart' as win;
 
 import 'desktop_platform.dart';
 
-/// The window and tray plugins' answer to [DesktopPlatform]: each call is one call of theirs, and their events go to the
-/// listeners added here.
+/// The window and tray plugins' answer to [DesktopPlatform], written against their native API (nativeapi): the app's one window
+/// and one tray icon, and the events of both sent to the listeners added here.
 final class NativeDesktopPlatform implements DesktopPlatform {
-  final Map<DesktopListener, _Adapter> _adapters = {};
+  final List<DesktopListener> _listeners = [];
+
+  win.Window? _window;
+  win.ListenerId? _windowEvents;
+  bool _preventClose = false, _destroying = false;
+
+  tray.TrayIcon? _tray;
+  tray.ListenerId? _trayEvents;
+  tray.Image? _icon;
+  _MenuHandles? _menu;
+
+  /// The window every call addresses: the platform's current one, found again by each call until there is one.
+  win.Window? _find() {
+    final found = _window ??= win.WindowManager.instance.getCurrent();
+    if (found != null && _windowEvents == null && (_listeners.isNotEmpty || _preventClose)) {
+      _windowEvents = found.addListener(_onWindowEvent);
+    }
+    return found;
+  }
+
+  void _tell(void Function(DesktopListener listener) tell) {
+    for (final listener in List.of(_listeners)) {
+      tell(listener);
+    }
+  }
+
+  void _onWindowEvent(win.WindowEvent event) {
+    switch (event) {
+      case win.WindowCloseRequestedEvent(:final request):
+        final destroying = _destroying;
+        _destroying = false;
+        if (destroying) return;
+        if (_preventClose) request.cancel();
+        _tell((l) => l.onWindowClose());
+      case win.WindowMinimizedEvent():
+        _tell((l) => l.onWindowMinimize());
+      case win.WindowRestoredEvent():
+        _tell((l) => l.onWindowRestore());
+      case win.WindowFocusedEvent():
+        _tell((l) => l.onWindowFocus());
+      case win.WindowBlurredEvent():
+        _tell((l) => l.onWindowBlur());
+      default:
+        break;
+    }
+  }
 
   @override
-  Future<void> initializeWindow() => windowManager.ensureInitialized();
+  Future<void> initializeWindow() async {
+    _find();
+  }
 
   @override
-  Future<void> setTitle(String title) => windowManager.setTitle(title);
+  Future<void> setTitle(String title) async => _find()?.title = title;
 
   @override
-  Future<void> setPreventClose(bool prevent) => windowManager.setPreventClose(prevent);
+  Future<void> setPreventClose(bool prevent) async {
+    _preventClose = prevent;
+    _find();
+  }
 
   @override
-  Future<void> show() => windowManager.show();
+  Future<void> show() async {
+    final window = _find();
+    if (window == null) return;
+    final was = window.isVisible;
+    if (window.isMinimized) window.restore();
+    window.show();
+    // nativeapi has no show or hide event; the shell's listeners hear these from here.
+    if (!was && window.isVisible) _tell((l) => l.onWindowShow());
+  }
 
   @override
-  Future<void> hide() => windowManager.hide();
+  Future<void> hide() async {
+    final window = _find();
+    if (window == null) return;
+    // macOS reports a minimized window as not visible.
+    final was = window.isVisible || window.isMinimized;
+    window.hide();
+    if (was && !window.isVisible) _tell((l) => l.onWindowHide());
+  }
 
   @override
-  Future<void> minimize() => windowManager.minimize();
+  Future<void> minimize() async => _find()?.minimize();
 
   @override
-  Future<void> restore() => windowManager.restore();
+  Future<void> restore() async => _find()?.restore();
 
   @override
-  Future<void> focus() => windowManager.focus();
+  Future<void> focus() async => _find()?.focus();
 
   @override
-  Future<void> destroy() => windowManager.destroy();
+  Future<void> destroy() async {
+    _destroying = true;
+    final window = _find();
+    if (window == null || !win.Window.isCloseSupported() || !window.close()) _destroying = false;
+  }
 
   @override
-  Future<bool> isVisible() => windowManager.isVisible();
+  Future<bool> isVisible() async => _find()?.isVisible ?? false;
 
   @override
-  Future<bool> isMinimized() => windowManager.isMinimized();
+  Future<bool> isMinimized() async => _find()?.isMinimized ?? false;
 
   @override
-  Future<bool> isFocused() => windowManager.isFocused();
+  Future<bool> isFocused() async => _find()?.isFocused ?? false;
+
+  tray.TrayIcon get _trayIcon {
+    final existing = _tray;
+    if (existing != null) return existing;
+    final made = tray.TrayIcon.create();
+    if (made == null) throw StateError('Unable to create the tray icon');
+    made.setVisible(true);
+    _trayEvents = made.addListener(_onTrayEvent);
+    return _tray = made;
+  }
+
+  void _onTrayEvent(tray.TrayIconEvent event) {
+    switch (event) {
+      case tray.TrayIconClickedEvent():
+        _tell((l) => l.onTrayIconMouseDown());
+      case tray.TrayIconRightClickedEvent():
+        _tell((l) => l.onTrayIconRightMouseDown());
+      default:
+        break;
+    }
+  }
 
   @override
-  Future<void> setTrayIcon(String path) => trayManager.setIcon(path);
+  Future<void> setTrayIcon(String path) async {
+    final image = tray.Image.fromFile(path);
+    if (image == null) throw ArgumentError.value(path, 'path', 'Unable to load the tray icon');
+    _trayIcon
+      ..icon = image
+      ..setVisible(true);
+    _icon?.dispose();
+    _icon = image;
+  }
 
   @override
-  Future<void> setTrayToolTip(String text) => trayManager.setToolTip(text);
+  Future<void> setTrayToolTip(String text) async => _trayIcon.setTooltip(text);
 
   @override
-  Future<void> setTrayMenu(List<TrayEntry> entries) => trayManager.setContextMenu(Menu(items: [
-    for (final entry in entries)
-      if (entry.key == null) MenuItem.separator() else MenuItem(key: entry.key, label: entry.label),
-  ]));
+  Future<void> setTrayMenu(List<TrayEntry> entries) async {
+    final handles = _MenuHandles(entries, (key) => _tell((l) => l.onTrayMenuItemClick(key)));
+    final icon = _trayIcon;
+    icon.setContextMenu(handles.menu);
+    // A Linux panel shows the exported menu itself, which the native default (no trigger) does not export.
+    icon.setContextMenuTrigger(tray.ContextMenuTrigger.rightClicked);
+    // The old menu may be the one whose item is calling this.
+    final old = _menu;
+    if (old != null) Timer.run(old.dispose);
+    _menu = handles;
+  }
 
   @override
-  Future<void> popUpTrayMenu() => trayManager.popUpContextMenu();
+  Future<void> popUpTrayMenu() async => _trayIcon.openContextMenu();
 
   @override
-  Future<void> destroyTray() => trayManager.destroy();
+  Future<void> destroyTray() async {
+    final events = _trayEvents;
+    if (events != null) _tray?.removeListener(events);
+    _trayEvents = null;
+    _menu?.dispose();
+    _menu = null;
+    _icon?.dispose();
+    _icon = null;
+    _tray?.dispose();
+    _tray = null;
+  }
 
   @override
   void addListener(DesktopListener listener) {
-    if (_adapters.containsKey(listener)) return;
-    final adapter = _adapters[listener] = _Adapter(listener);
-    windowManager.addListener(adapter);
-    trayManager.addListener(adapter);
+    if (_listeners.contains(listener)) return;
+    _listeners.add(listener);
+    _find();
   }
 
   @override
   void removeListener(DesktopListener listener) {
-    final adapter = _adapters.remove(listener);
-    if (adapter == null) return;
-    windowManager.removeListener(adapter);
-    trayManager.removeListener(adapter);
+    _listeners.remove(listener);
+    final events = _windowEvents;
+    if (_listeners.isEmpty && !_preventClose && events != null) {
+      _window?.removeListener(events);
+      _windowEvents = null;
+    }
   }
 }
 
-class _Adapter with WindowListener, TrayListener {
-  _Adapter(this._to);
-
-  final DesktopListener _to;
-
-  @override
-  void onWindowClose() => _to.onWindowClose();
-
-  @override
-  void onWindowMinimize() => _to.onWindowMinimize();
-
-  @override
-  void onWindowRestore() => _to.onWindowRestore();
-
-  @override
-  void onWindowFocus() => _to.onWindowFocus();
-
-  @override
-  void onWindowBlur() => _to.onWindowBlur();
-
-  @override
-  void onWindowEvent(String eventName) {
-    if (eventName == 'show') _to.onWindowShow();
-    if (eventName == 'hide') _to.onWindowHide();
+/// A tray menu as the native objects that draw it.
+final class _MenuHandles {
+  _MenuHandles(List<TrayEntry> entries, void Function(String? key) clicked) {
+    final made = tray.Menu.create();
+    if (made == null) throw StateError('Unable to create the tray menu');
+    menu = made;
+    for (final entry in entries) {
+      if (entry.key == null) {
+        made.addSeparator();
+        continue;
+      }
+      final item = tray.MenuItem.createWithLabelAndType(entry.label ?? '', tray.MenuItemType.normal);
+      if (item == null) throw StateError('Unable to create the menu item ${entry.label}');
+      _items.add((item, item.addListener((event) {
+        if (event is tray.MenuItemClickedEvent) clicked(entry.key);
+      })));
+      made.addItem(item);
+    }
   }
 
-  @override
-  void onTrayIconMouseDown() => _to.onTrayIconMouseDown();
+  late final tray.Menu menu;
+  final List<(tray.MenuItem, tray.ListenerId)> _items = [];
 
-  @override
-  void onTrayIconRightMouseDown() => _to.onTrayIconRightMouseDown();
-
-  @override
-  void onTrayMenuItemClick(MenuItem menuItem) => _to.onTrayMenuItemClick(menuItem.key);
+  void dispose() {
+    for (final (item, listener) in _items) {
+      item.removeListener(listener);
+      item.dispose();
+    }
+    _items.clear();
+    menu.dispose();
+  }
 }

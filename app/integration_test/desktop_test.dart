@@ -18,7 +18,7 @@ import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:window_manager/window_manager.dart';
+import 'main_window.dart';
 
 import '../test/fixtures/web_peer_bridge.dart';
 
@@ -113,7 +113,7 @@ void main() {
       final hosting = ValueNotifier<int>(0);
       final shell = TrayShell();
       await shell.initialize(config, onSettings: () {}, onHosting: () => hosting.value++);
-      expect(await windowManager.getTitle(), 'Canoa', reason: 'the runner titles it with the project name');
+      expect(await mainWindow.getTitle(), 'Canoa', reason: 'the runner titles it with the project name');
       final browser = await WebPeerBridge.start();
       addTearDown(() async {
         browser.kill();
@@ -143,16 +143,16 @@ void main() {
       await until(() async => host.phase == HostPhase.running, 'the host to run');
       final hostPid = host.pid;
       debugPrint('platform ${Platform.operatingSystem}: tray shown ${shell.hasTray}, host pid $hostPid');
-      expect(await windowManager.isVisible(), isTrue);
+      expect(await mainWindow.isVisible(), isTrue);
 
       // The window's own close, as its title bar's button sends it.
-      await windowManager.close();
+      await mainWindow.close();
       if (shell.hasTray) {
-        await until(() async => !await windowManager.isVisible(), 'the window to go to the tray');
+        await until(() async => !await mainWindow.isVisible(), 'the window to go to the tray');
       } else {
         // Minimized, which not every desktop reports: what matters is that it is not hidden where nothing brings it back.
         await tester.pump(const Duration(seconds: 1));
-        expect(await windowManager.isVisible(), isTrue, reason: 'with no tray, closing does not hide the window');
+        expect(await mainWindow.isVisible(), isTrue, reason: 'with no tray, closing does not hide the window');
       }
       expect(host.phase, HostPhase.running);
       expect(host.pid, hostPid, reason: 'closing the window does not touch the host');
@@ -194,7 +194,7 @@ void main() {
       } else {
         await shell.open();
       }
-      await until(() async => await windowManager.isVisible() && !await windowManager.isMinimized(), 'the window');
+      await until(() async => await mainWindow.isVisible() && !await mainWindow.isMinimized(), 'the window');
 
       await tester.tap(find.byTooltip('Hosting'));
       await tester.pumpAndSettle();
