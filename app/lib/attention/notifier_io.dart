@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:local_notifier/local_notifier.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../brand.dart';
+import '../desktop/desktop_platform.dart';
+import '../desktop/desktop_platform_native.dart';
 import 'notifier.dart';
 
 Notifier createNotifier() => DesktopNotifier();
@@ -14,6 +15,9 @@ Notifier createNotifier() => DesktopNotifier();
 /// so a person who never gets one leaves no trace: on Windows the first one creates a Start menu shortcut named Canoa to this
 /// program, which Windows needs to show a toast for a program not installed from a package.
 final class DesktopNotifier implements Notifier {
+  DesktopNotifier({DesktopPlatform? platform}) : _platform = platform ?? NativeDesktopPlatform();
+
+  final DesktopPlatform _platform;
   void Function(String sessionId)? _onOpen;
   bool? _ready;
 
@@ -43,7 +47,7 @@ final class DesktopNotifier implements Notifier {
 
   Future<bool> _attended() async {
     try {
-      return await windowManager.isVisible() && !await windowManager.isMinimized() && await windowManager.isFocused();
+      return await _platform.isVisible() && !await _platform.isMinimized() && await _platform.isFocused();
     } on Object {
       return true;
     }
@@ -53,7 +57,7 @@ final class DesktopNotifier implements Notifier {
   void watchAttention(void Function(bool attended) onChange) {
     final watcher = _Watcher(() async => onChange(await _attended()));
     try {
-      windowManager.addListener(watcher);
+      _platform.addListener(watcher);
     } on Object catch (error) {
       debugPrint('the window cannot be watched: $error');
     }
@@ -81,7 +85,7 @@ final class DesktopNotifier implements Notifier {
 }
 
 /// Asks again whether the window is looked at each time its focus or its state changes.
-final class _Watcher with WindowListener {
+final class _Watcher extends DesktopListener {
   _Watcher(this._changed);
 
   final void Function() _changed;
@@ -99,7 +103,8 @@ final class _Watcher with WindowListener {
   void onWindowRestore() => _changed();
 
   @override
-  void onWindowEvent(String eventName) {
-    if (eventName == 'show' || eventName == 'hide') _changed();
-  }
+  void onWindowShow() => _changed();
+
+  @override
+  void onWindowHide() => _changed();
 }
