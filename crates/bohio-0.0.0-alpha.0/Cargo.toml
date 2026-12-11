@@ -1,4 +1,4 @@
-# bohio/crates/bohio at 6d9bc2fdf129149d37e5df7b1f59378a3c6108ed, with what it inherits written out.
+# bohio/crates/bohio at a7ff2c719e5c87682ee13c141fa06e3ddea1f358, with what it inherits written out.
 bin = [{ name = "bohio", path = "src/main.rs", required-features = ["cli"], doc = false }]
 test = [{ name = "gui", required-features = ["gui"] }, { name = "gui_presence", required-features = ["gui"] }, { name = "gui_helper", required-features = ["gui"] }, { name = "gui_stream", required-features = ["gui"] }, { name = "cli", required-features = ["cli"] }, { name = "embed", required-features = ["cli"] }, { name = "link", required-features = ["cli"] }, { name = "transports", required-features = ["cli"] }, { name = "windows", required-features = ["cli"] }, { name = "pairing", required-features = ["cli"] }, { name = "tools_gui", required-features = ["gui"] }, { name = "mcp", required-features = ["cli"] }, { name = "console", required-features = ["cli"] }, { name = "power_media", required-features = ["cli"] }, { name = "plugins", required-features = ["cli"] }, { name = "ssh", required-features = ["cli", "ssh"] }, { name = "gui_helper_exec", required-features = ["gui", "cli"] }]
 [package]
@@ -68,7 +68,7 @@ features = ["process"]
 optional = true
 [dependencies.cabuya]
 git = "https://github.com/Boriken-Dev/cabuya"
-rev = "51ba6db545b64d4b0d9732df3b3f7798d9e6f1e6"
+rev = "ff4320e1c91b4a5c37d5286a049ad341a498ee2c"
 features = ["sealed", "forward"]
 optional = true
 [dependencies.coqui-peer]
