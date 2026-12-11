@@ -8,9 +8,9 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use cabuya::auth::{self, Identity};
 use cabuya::pairing;
@@ -20,8 +20,6 @@ use coqui_transport::{Channel as _, Failure};
 use coqui_transport_web::Limits;
 use serde_json::{Value, json};
 
-/// Connections pairing at once; past it a new one is dropped.
-const MAX_PAIRING_RUNS: usize = 16;
 /// How long one connection may take to pair.
 const PAIRING_RUN: Duration = Duration::from_secs(60);
 
@@ -80,11 +78,8 @@ impl Drop for ClearPin<'_> {
     }
 }
 
-/// One connection that reached the door, to be run to its end on a thread of its own.
-type Job = Box<dyn FnOnce() -> Result<String, String> + Send>;
-
 /// Waits a moment for a connection at the door: the job that pairs it, or none yet.
-type Accept = Box<dyn Fn() -> Result<Option<Job>, String>>;
+type Accept = Box<dyn FnMut() -> Result<Option<pairing::Job<String>>, String>>;
 
 /// Shows a PIN (`shown` gets `{pin, peer, method, url | native}`) and waits for the key that uses it: its peer id.
 ///
@@ -178,7 +173,7 @@ pub(crate) fn run(
                                     None => Ok(peer.to_string()),
                                 }
                             })
-                    }) as Job))
+                    }) as pairing::Job<String>))
                 }),
             )
         }
@@ -230,7 +225,7 @@ pub(crate) fn run(
                             });
                         channel.close();
                         result
-                    }) as Job))
+                    }) as pairing::Job<String>))
                 }),
             )
         }
@@ -241,40 +236,11 @@ pub(crate) fn run(
     announce["peer"] = json!(identity.peer_id().to_string());
     announce["method"] = json!(identity.method().name());
     shown(&announce).map_err(Fail::run)?;
-    let until = Instant::now() + run.timeout;
-    let (report, reports) = mpsc::channel();
-    let running = Arc::new(AtomicUsize::new(0));
-    loop {
-        if run.cancelled.load(Ordering::SeqCst) {
-            return Err(Fail::run("pairing was cancelled"));
-        }
-        while let Ok(result) = reports.try_recv() {
-            match result {
-                Ok(peer) => return Ok(peer),
-                Err(why) => {
-                    tracing::info!("a pairing attempt failed: {why}");
-                    if desk.shown_pin().is_none() {
-                        return Err(Fail::run("the PIN is used up or expired: start again"));
-                    }
-                }
-            }
-        }
-        if Instant::now() >= until {
-            return Err(Fail::run("nobody paired in time"));
-        }
-        let Some(job) = accept().map_err(Fail::run)? else {
-            continue;
-        };
-        // Each connection runs apart, so one that connects and says nothing costs neither the PIN nor the wait.
-        if running.fetch_add(1, Ordering::SeqCst) >= MAX_PAIRING_RUNS {
-            running.fetch_sub(1, Ordering::SeqCst);
-            continue;
-        }
-        let (report, running) = (report.clone(), Arc::clone(&running));
-        std::thread::spawn(move || {
-            let result = job();
-            running.fetch_sub(1, Ordering::SeqCst);
-            let _ = report.send(result);
-        });
-    }
+    let mut waiting = pairing::Waiting::default();
+    waiting.timeout = run.timeout;
+    waiting.cancelled = Some(Arc::clone(&run.cancelled));
+    pairing::wait_for_pairing(&desk, &waiting, accept, |why| {
+        tracing::info!("a pairing attempt failed: {why}");
+    })
+    .map_err(|ended| Fail::Run(ended.to_string()))
 }
