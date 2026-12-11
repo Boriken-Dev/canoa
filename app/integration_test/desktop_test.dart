@@ -13,6 +13,7 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
 import 'package:canoa/desktop/host_supervisor.dart';
 import 'package:canoa/desktop/host_tool_io.dart';
+import 'package:canoa/desktop/hosting_panel.dart' show HostingPanel;
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -196,10 +197,12 @@ void main() {
       }
       await until(() async => await mainWindow.isVisible() && !await mainWindow.isMinimized(), 'the window');
 
-      await tester.tap(find.byTooltip('Hosting'));
+      // Hosting is Local's overview in the Hosts section, which the tray's Hosting item opens (its callback is `hosting`).
+      hosting.value++;
       await tester.pumpAndSettle();
       expect(find.text('Hosting, on this computer only.'), findsOneWidget);
-      expect(find.text('fixture'), findsOneWidget);
+      // The agent's name is also a choice elsewhere in the app, so it is looked for in the panel.
+      expect(find.descendant(of: find.byType(HostingPanel), matching: find.text('fixture')), findsOneWidget);
       expect(find.textContaining(url), findsOneWidget);
       expect(find.text(browserId), findsOneWidget, reason: 'the paired key, listed');
       expect(find.text(host.peerId!), findsOneWidget, reason: 'the id a browser pins');
