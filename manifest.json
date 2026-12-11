@@ -4370,8 +4370,8 @@
     "dropped": {
       "counts": {
         ".github": 2,
-        "example": 336,
-        "test": 135
+        "example": 402,
+        "test": 217
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4444,6 +4444,7 @@
       "checked_yaml-2.0.4",
       "cli_config-0.2.0",
       "clock-1.1.3",
+      "cnativeapi-0.6.3",
       "code_assets-2.2.0",
       "code_builder-4.13.0",
       "collection-1.19.1",
@@ -4509,13 +4510,15 @@
       "matcher-0.12.20",
       "material_color_utilities-0.13.0",
       "material_ui-1.11.1",
-      "menu_base-0.1.1",
       "meta-1.19.0",
       "mime-2.1.0",
       "multicast_dns-0.3.3+1",
       "mustache_template-2.0.4",
       "mustache_template-2.0.6",
       "native_stack_traces-0.6.1",
+      "native_toolchain_c-0.19.6",
+      "nativeapi-0.6.3",
+      "nativeapi_flutter-0.6.3",
       "node_preamble-2.0.2",
       "package_config-2.2.0",
       "path-1.9.1",
@@ -4537,17 +4540,11 @@
       "record_use-1.1.1",
       "record_web-2.2.0",
       "record_windows-2.4.0",
-      "screen_retriever-0.2.2",
-      "screen_retriever_linux-0.2.2",
-      "screen_retriever_macos-0.2.2",
-      "screen_retriever_platform_interface-0.2.2",
-      "screen_retriever_windows-0.2.2",
       "shelf-1.4.3",
       "shelf_packages_handler-3.0.2",
       "shelf_proxy-1.0.5",
       "shelf_static-1.2.0",
       "shelf_web_socket-3.0.0",
-      "shortid-0.1.2",
       "source_map_stack_trace-2.1.2",
       "source_maps-0.10.14",
       "source_span-1.10.2",
@@ -4565,7 +4562,7 @@
       "test_api-0.7.15",
       "test_core-0.6.21",
       "toml-0.18.0",
-      "tray_manager-0.5.3",
+      "tray_manager-0.9.2",
       "typed_data-1.4.0",
       "unified_analytics-8.4.0",
       "universal_platform-1.1.0",
@@ -4589,7 +4586,7 @@
       "web_socket_channel-3.0.3",
       "webdriver-3.2.0",
       "webkit_inspection_protocol-1.2.1",
-      "window_manager-0.5.2",
+      "window_manager-0.7.2",
       "xml-6.6.1",
       "xml-7.0.1",
       "xterm2_core-1.1.0",
@@ -4600,12 +4597,9 @@
     "require": [
       "tray_manager",
       "window_manager",
-      "screen_retriever",
-      "screen_retriever_linux",
-      "screen_retriever_macos",
-      "screen_retriever_platform_interface",
-      "screen_retriever_windows",
-      "menu_base"
+      "nativeapi",
+      "nativeapi_flutter",
+      "cnativeapi"
     ],
     "systemPackages": [
       "libayatana-appindicator3-dev",
@@ -4614,7 +4608,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "45b11249f9e159d90a6b3e1a22b0f9bb365f2a13",
+  "sourceCommit": "bb9f67c8f9852e26dc845aa27d6e127a60c274a0",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
