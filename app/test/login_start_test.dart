@@ -9,10 +9,11 @@ import 'package:canoa/desktop/login_start_io.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:canoa/desktop/desktop_shell_io.dart';
+
+import 'fixtures/fake_desktop.dart';
 
 final class _Recorded implements LoginStart {
   final calls = <bool>[];
@@ -127,23 +128,15 @@ void main() {
   });
 
   group('the tray shell', () {
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final calls = <String>[];
+    late FakeDesktop desktop;
+    late List<String> calls;
     setUp(() {
-      calls.clear();
-      messenger.setMockMethodCallHandler(const MethodChannel('window_manager'), (call) async {
-        calls.add('window.${call.method}');
-        return call.method.startsWith('is') ? call.method == 'isVisible' : null;
-      });
-      messenger.setMockMethodCallHandler(const MethodChannel('tray_manager'), (call) async => null);
-    });
-    tearDown(() {
-      messenger.setMockMethodCallHandler(const MethodChannel('window_manager'), null);
-      messenger.setMockMethodCallHandler(const MethodChannel('tray_manager'), null);
+      desktop = FakeDesktop();
+      calls = desktop.calls;
     });
 
     Future<TrayShell> started(_Recorded entry, CanoaConfig config, {bool background = false}) async {
-      final shell = TrayShell(trayAvailable: () async => true, desktop: true, loginStart: entry);
+      final shell = TrayShell(trayAvailable: () async => true, desktop: true, loginStart: entry, platform: desktop);
       await shell.initialize(config, onSettings: () {}, background: background);
       addTearDown(shell.dispose);
       return shell;

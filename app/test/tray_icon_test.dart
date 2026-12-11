@@ -11,8 +11,10 @@ import 'package:canoa/desktop/tray_icon.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/l10n/text_pack.dart';
 import 'package:canoa/theme/look.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_test/flutter_test.dart';
+
+import 'fixtures/fake_desktop.dart';
 
 const _amber = Color(0xFF9A5B1E), _red = Color(0xFFC0392B);
 
@@ -76,37 +78,22 @@ void main() {
   });
 
   group('the tray shell', () {
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    const window = MethodChannel('window_manager');
-    const tray = MethodChannel('tray_manager');
-    final icons = <String>[];
-    final tooltips = <String>[];
+    late FakeDesktop desktop;
+    late List<String> icons;
 
     setUp(() {
-      icons.clear();
-      tooltips.clear();
-      messenger.setMockMethodCallHandler(window, (call) async => call.method.startsWith('is') ? call.method == 'isVisible' : null);
-      messenger.setMockMethodCallHandler(tray, (call) async {
-        final arguments = call.arguments as Map?;
-        if (call.method == 'setIcon') icons.add(arguments!['iconPath'] as String);
-        if (call.method == 'setToolTip') tooltips.add(arguments!['toolTip'] as String);
-        return null;
-      });
-    });
-
-    tearDown(() {
-      messenger.setMockMethodCallHandler(window, null);
-      messenger.setMockMethodCallHandler(tray, null);
+      desktop = FakeDesktop();
+      icons = desktop.icons;
     });
 
     Future<TrayShell> started() async {
-      final shell = TrayShell(trayAvailable: () async => true, desktop: true, iconFile: (accent) async => 'icon-${accent.toARGB32().toRadixString(16)}');
+      final shell = TrayShell(trayAvailable: () async => true, desktop: true, iconFile: (accent) async => 'icon-${accent.toARGB32().toRadixString(16)}', platform: desktop);
       await shell.initialize(const CanoaConfig(), onSettings: () {});
       addTearDown(shell.dispose);
       return shell;
     }
 
-    List<String?> labels(TrayShell shell) => [for (final item in shell.menu!.items!) item.label];
+    List<String?> labels(TrayShell shell) => [for (final item in shell.menu!) item.label];
 
     test('starts with the default look\'s accent, and a look\'s accent changes the icon once', () async {
       final shell = await started();
