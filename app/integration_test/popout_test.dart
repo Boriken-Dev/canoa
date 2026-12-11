@@ -279,6 +279,7 @@ final class _Scene {
     final shell = TrayShell();
     const config = CanoaConfig(agents: [scripted], density: ChatDensity.verbose);
     await shell.initialize(config, onSettings: () {}, onHosting: () {});
+    mainWindow.bind();
     // Nothing of the person's: a folder of its own for the config and for sessions, and a host that starts nothing.
     final dir = Directory.systemTemp.createTempSync('canoa-popout');
     File('${dir.path}/notes.txt').writeAsStringSync('the text of the notes file');

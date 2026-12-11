@@ -7,7 +7,13 @@ const mainWindow = _MainWindow();
 final class _MainWindow {
   const _MainWindow();
 
-  Window get _window => WindowManager.instance.getCurrent()!;
+  /// The window the app has before it opens another: nativeapi's current window is whichever is active, so a test that opens
+  /// pop-outs calls this first, while there is only one.
+  static Window? _main;
+
+  void bind() => _main ??= WindowManager.instance.getCurrent();
+
+  Window get _window => _main ??= WindowManager.instance.getCurrent()!;
 
   Future<String?> getTitle() async => _window.title;
   Future<bool> isVisible() async => _window.isVisible;

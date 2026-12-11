@@ -19,13 +19,23 @@ final class NativeDesktopPlatform implements DesktopPlatform {
   tray.Image? _icon;
   _MenuHandles? _menu;
 
-  /// The window every call addresses: the platform's current one, found again by each call until there is one.
+  /// The app's own window, which every call addresses. It is looked for once, when the shell starts: that is before the app opens
+  /// a pop-out, so the app has one window then, and nativeapi's current window is it even when it is hidden or another program
+  /// is in front. Afterwards "current" would mean whichever window is active, so it is never asked again.
   win.Window? _find() {
-    final found = _window ??= win.WindowManager.instance.getCurrent();
+    final found = _window;
     if (found != null && _windowEvents == null && (_listeners.isNotEmpty || _preventClose)) {
       _windowEvents = found.addListener(_onWindowEvent);
     }
     return found;
+  }
+
+  win.Window? _findMain() {
+    final manager = win.WindowManager.instance;
+    final current = manager.getCurrent();
+    if (current != null) return current;
+    final all = manager.getAll();
+    return all.length == 1 ? all.single : null;
   }
 
   void _tell(void Function(DesktopListener listener) tell) {
@@ -57,6 +67,7 @@ final class NativeDesktopPlatform implements DesktopPlatform {
 
   @override
   Future<void> initializeWindow() async {
+    _window ??= _findMain();
     _find();
   }
 
