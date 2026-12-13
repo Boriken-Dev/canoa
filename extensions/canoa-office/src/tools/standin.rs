@@ -51,6 +51,8 @@ type Func = Box<dyn Fn(&[Datum]) -> Result<Datum, String>>;
 enum Member {
     Constant(Datum),
     Function(Func),
+    /// A property that takes arguments, as Excel's `Worksheet.Range`: read with `get`, and a `call` of it is refused as Office refuses it.
+    Getter(Func),
 }
 
 /// A scripted object.
@@ -99,6 +101,19 @@ impl Standin {
         self
     }
 
+    /// The member `name` is a property with arguments: only `get` reaches it.
+    #[must_use]
+    pub fn getter(
+        self,
+        name: &str,
+        function: impl Fn(&[Datum]) -> Result<Datum, String> + 'static,
+    ) -> Self {
+        self.members
+            .borrow_mut()
+            .insert(name.to_owned(), Member::Getter(Box::new(function)));
+        self
+    }
+
     /// The object as a handle.
     #[must_use]
     pub fn obj(self) -> Obj {
@@ -138,6 +153,8 @@ impl Standin {
         match self.members.borrow().get(name) {
             Some(Member::Constant(value)) => Ok(value.clone()),
             Some(Member::Function(function)) => function(args),
+            Some(Member::Getter(function)) if verb == "get" => function(args),
+            Some(Member::Getter(_)) => Err(format!("{} has no method {name}", self.label)),
             None => Err(format!("{} has no member {name}", self.label)),
         }
     }

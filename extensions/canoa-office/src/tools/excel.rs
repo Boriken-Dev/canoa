@@ -216,7 +216,7 @@ fn range_of(app: &Obj, address: &str) -> Result<Obj, String> {
         None => book.obj("ActiveSheet", &[])?,
     };
     sheet
-        .call_obj("Range", &[Datum::Text(cells)])
+        .obj("Range", &[Datum::Text(cells)])
         .map_err(|_| format!("{} is not an address.", clean_line(address, 100)))
 }
 

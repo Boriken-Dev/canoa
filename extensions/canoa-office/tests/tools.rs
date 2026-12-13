@@ -1089,7 +1089,7 @@ fn excel_app(log: &Log) -> Obj {
             "ListObjects",
             Standin::collection("ListObjects", log, vec![table]).obj(),
         )
-        .func("Range", {
+        .getter("Range", {
             let range = range("A1:B2");
             move |_| Ok(Datum::Object(range.clone()))
         })
@@ -1137,13 +1137,7 @@ fn excel_reads_ranges_tables_and_the_selection_with_values_and_formulas() {
     assert!(run(&tools, &app, "excel_get_table", &json!({"name": "Nope"})).is_err());
     let selection = run(&tools, &app, "excel_get_selection", &json!({})).unwrap();
     assert_eq!(selection["address"], "A1:B2");
-    assert!(
-        log.changes()
-            .iter()
-            .all(|line| line.starts_with("call Sheet.Range")
-                || line.starts_with("call Worksheets")
-                || line.starts_with("call "))
-    );
+    assert!(log.changes().iter().all(|line| line.starts_with("call ")));
     assert!(!log.changes().iter().any(|line| line.starts_with("set ")));
 }
 
