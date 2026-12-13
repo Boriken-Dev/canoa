@@ -31,7 +31,7 @@ pub struct DialogAsker;
 pub fn words(question: &Question, language: Language) -> String {
     Text::Asks {
         agent: question.agent.clone(),
-        whence: question.whence.clone(),
+        whence: Said::new(&question.whence, &question.whence_es),
         tool: question.tool.clone(),
         summary: Said::new(&question.summary, &question.summary_es),
         send: question.send,

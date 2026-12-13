@@ -58,6 +58,7 @@ fn the_box_a_write_puts_to_the_person_is_in_their_language() {
     let question = Question {
         agent: "Claude".to_owned(),
         whence: "this computer".to_owned(),
+        whence_es: "este equipo".to_owned(),
         tool: "outlook_send_draft".to_owned(),
         summary: "SEND the message to Bea".to_owned(),
         summary_es: "ENVIAR el mensaje a Bea".to_owned(),
@@ -84,6 +85,10 @@ fn the_box_a_write_puts_to_the_person_is_in_their_language() {
     );
     assert!(spanish.ends_with("¿Lo permite?"), "{spanish}");
     assert!(!spanish.contains("Allow it"), "{spanish}");
+    assert!(
+        spanish.contains("(este equipo)") && !spanish.contains("this computer"),
+        "{spanish}"
+    );
 }
 
 #[test]

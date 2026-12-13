@@ -120,7 +120,7 @@ pub enum Text {
         /// The agent that asks.
         agent: String,
         /// Where it runs.
-        whence: String,
+        whence: Said,
         /// The tool.
         tool: String,
         /// What it would do.
@@ -213,7 +213,12 @@ impl Text {
                 summary,
                 send,
             } => {
-                let frame = |said: &str, uses: &str, sends: &str, changes: &str, allow: &str| {
+                let frame = |said: &str,
+                             whence: &str,
+                             uses: &str,
+                             sends: &str,
+                             changes: &str,
+                             allow: &str| {
                     format!(
                         "{agent} ({whence}) {uses} {tool}:\n\n{said}\n\n{}\n\n{allow}",
                         if *send { sends } else { changes }
@@ -222,6 +227,7 @@ impl Text {
                 Said::new(
                     frame(
                         &summary.en,
+                        &whence.en,
                         "asks to use",
                         "This SENDS a message to other people.",
                         "It changes what is open here.",
@@ -229,6 +235,7 @@ impl Text {
                     ),
                     frame(
                         &summary.es,
+                        &whence.es,
                         "pide usar",
                         "Esto ENVÍA un mensaje a otras personas.",
                         "Cambia lo que está abierto aquí.",
@@ -311,14 +318,14 @@ impl Text {
             Self::PaneFailed { error: 5 },
             Self::Asks {
                 agent: "Agent".to_owned(),
-                whence: "here".to_owned(),
+                whence: Said::new("here", "aquí"),
                 tool: "word_insert_text".to_owned(),
                 summary: Said::new("Do it", "Hágalo"),
                 send: false,
             },
             Self::Asks {
                 agent: "Agent".to_owned(),
-                whence: "here".to_owned(),
+                whence: Said::new("here", "aquí"),
                 tool: "outlook_send_draft".to_owned(),
                 summary: Said::new("Send it", "Envíelo"),
                 send: true,

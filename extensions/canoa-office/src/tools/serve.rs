@@ -16,6 +16,7 @@ use serde_json::Value as Json;
 
 use super::model::{Obj, clean_line};
 use super::tool::{Access, Tool};
+use crate::text::Said;
 
 /// The most sessions of one connection held at once.
 const MAX_STREAMS: usize = 256;
@@ -49,8 +50,10 @@ pub trait Link {
 pub struct Question {
     /// The agent that asked, as the host names it.
     pub agent: String,
-    /// Where it runs, in the host's words.
+    /// Where it runs, in English.
     pub whence: String,
+    /// Where it runs, in Spanish.
+    pub whence_es: String,
     /// The tool.
     pub tool: String,
     /// What it would do, in English.
@@ -187,18 +190,24 @@ fn said(text: String, is_error: bool) -> CallResult {
     }
 }
 
-/// Where an agent runs, in the host's words, shown to the person as a claim.
-fn whence(via: &str) -> String {
+/// Where an agent runs, as the add-in words it, shown to the person as a claim.
+fn whence(via: &str) -> Said {
     if via == "paired" {
-        "a program paired with Canoa on this computer".to_owned()
+        Said::new(
+            "a program paired with Canoa on this computer",
+            "un programa emparejado con Canoa en este equipo",
+        )
     } else {
-        "the Canoa app on this computer".to_owned()
+        Said::new(
+            "the Canoa app on this computer",
+            "la aplicación de Canoa en este equipo",
+        )
     }
 }
 
 struct Stream {
     agent: String,
-    whence: String,
+    whence: Said,
 }
 
 /// The provider: a name, its tools and the person to ask.
@@ -353,7 +362,8 @@ impl Offer<'_> {
             let summary = (prepared.summary)(self.app);
             let question = Question {
                 agent: stream.agent.clone(),
-                whence: stream.whence.clone(),
+                whence: stream.whence.en.clone(),
+                whence_es: stream.whence.es.clone(),
                 tool: tool.name.to_owned(),
                 summary: clean_line(&summary.en, 600),
                 summary_es: clean_line(&summary.es, 600),
