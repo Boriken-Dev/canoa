@@ -20,8 +20,8 @@ use windows::Win32::System::Ole::{
 };
 use windows::core::{Interface, Result};
 
-/// The 32 by 32 mark; Office scales it for a large button at other densities.
-pub const MARK_PNG: &[u8] = include_bytes!("../../../clients/browser/chromium/icons/canoa-32.png");
+/// The mark with a light halo, 64 by 64 (so it stays sharp at twice the usual density, Office scales it for the button), legible on Office's black and white themes.
+pub const MARK_PNG: &[u8] = include_bytes!("../assets/ribbon-64.png");
 
 /// A bitmap picture of `png`, for a ribbon `getImage` callback.
 ///

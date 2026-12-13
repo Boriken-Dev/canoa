@@ -412,7 +412,7 @@ fn assert_well_formed(xml: &str) {
     );
 }
 
-/// The picture is a 32 by 32 bitmap whose pixels keep the mark's transparency: some opaque, some clear.
+/// The picture is a 64 by 64 bitmap whose pixels keep the mark's transparency: some opaque, some clear.
 fn assert_picture_is_the_mark(picture: &IDispatch) {
     use windows::Win32::Graphics::Gdi::{BITMAP, GetObjectW, HBITMAP, HGDIOBJ};
     use windows::Win32::System::Ole::IPicture;
@@ -431,10 +431,10 @@ fn assert_picture_is_the_mark(picture: &IDispatch) {
     assert_ne!(got, 0);
     assert_eq!(
         (bitmap.bmWidth, bitmap.bmHeight, bitmap.bmBitsPixel),
-        (32, 32, 32)
+        (64, 64, 32)
     );
     // SAFETY: a DIB section's bits are `width * height * 4` bytes, alive as long as the picture.
-    let pixels = unsafe { core::slice::from_raw_parts(bitmap.bmBits as *const u8, 32 * 32 * 4) };
+    let pixels = unsafe { core::slice::from_raw_parts(bitmap.bmBits as *const u8, 64 * 64 * 4) };
     let alphas: Vec<u8> = pixels.chunks(4).map(|px| px[3]).collect();
     assert!(alphas.contains(&0), "a transparent pixel was lost");
     assert!(alphas.contains(&255), "no opaque pixel");

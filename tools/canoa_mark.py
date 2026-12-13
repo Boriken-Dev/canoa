@@ -18,7 +18,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 BRAND = Path("app/brand.json")
 NS = {"s": "http://www.w3.org/2000/svg"}
@@ -27,6 +27,8 @@ PADDLE_FROM, SPIRAL_FROM = 20, 64
 WEB_BACKGROUND = (0x10, 0x18, 0x20)
 # Each maskable icon keeps the mark inside the safe circle (radius 40%): a square of 0.8 / sqrt(2).
 MASKABLE_SCALE = 0.56
+# The halo round the ribbon button's mark, light enough to read against Office's black theme.
+RIBBON_HALO = (0xF2, 0xF2, 0xF2)
 
 
 class Mark:
@@ -82,6 +84,19 @@ class Mark:
     def icon(self, size: int, color=None) -> Image.Image:
         im = Image.new("RGBA", (size, size), (color or self.color) + (0,))
         im.putalpha(self.mask(size))
+        return im
+
+    def ribbon(self, size: int) -> Image.Image:
+        """The mark with a light halo, for a ribbon button: on Office's black theme the brand's accent alone sinks into the
+        background, and on the white theme the halo is the background."""
+        halo = max(1, round(size / 32))
+        inner = size - 2 * halo
+        mark = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        mark.alpha_composite(self.icon(inner), (halo, halo))
+        reach = mark.getchannel("A").filter(ImageFilter.MaxFilter(2 * halo + 1)).filter(ImageFilter.GaussianBlur(halo / 3))
+        im = Image.new("RGBA", (size, size), RIBBON_HALO + (0,))
+        im.putalpha(reach)
+        im.alpha_composite(mark)
         return im
 
     def maskable(self, size: int, color) -> Image.Image:
@@ -158,6 +173,7 @@ def write_all(repo: Path, mark: Mark):
     (web / "icons").mkdir(exist_ok=True)
     ext.mkdir(exist_ok=True)
     (repo / "docs/assets").mkdir(exist_ok=True)
+    (repo / "extensions/canoa-office/assets").mkdir(parents=True, exist_ok=True)
 
     written = []
 
@@ -178,6 +194,9 @@ def write_all(repo: Path, mark: Mark):
 
     for s in (16, 32, 48, 128):
         png(mark.icon(s), ext / f"canoa-{s}.png")
+
+    # The Office add-in's ribbon button, at twice the size Office draws it at 100%.
+    png(mark.ribbon(64), repo / "extensions/canoa-office/assets/ribbon-64.png")
 
     save_ico(mark, repo / "docs/assets/favicon.ico", [16, 32, 48])
     written.append(repo / "docs/assets/favicon.ico")
@@ -240,7 +259,7 @@ def main():
         import shutil
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
-            for rel in ("app/assets/icons", "app/web", "clients/browser/chromium", "docs"):
+            for rel in ("app/assets/icons", "app/web", "clients/browser/chromium", "docs", "extensions/canoa-office/assets"):
                 (t / rel).mkdir(parents=True, exist_ok=True)
             stale = []
             for p in write_all(t, mark):
@@ -256,7 +275,7 @@ def main():
         return
     target = args.out or args.repo
     if args.out:
-        for rel in ("app/assets/icons", "app/web", "clients/browser/chromium", "docs"):
+        for rel in ("app/assets/icons", "app/web", "clients/browser/chromium", "docs", "extensions/canoa-office/assets"):
             (target / rel).mkdir(parents=True, exist_ok=True)
     for p in write_all(target, mark):
         print(p.relative_to(target))
