@@ -207,6 +207,9 @@ pub enum WebError {
     Connect,
     /// An `office_frames` source is not `https://` and a host (which may start with `*.`), with an optional port.
     OfficeFrame,
+    /// The add-in's pages are on, and the site's `index.html` is built for another path than `/office/app/` or `/`: its files would be
+    /// asked for under `base`, where this server has none (a build for the browser extension's `/ui/`).
+    OfficeBase(String),
     /// The add-in's secret could not be read or made: there is no home to keep it in (`None`), or the file failed.
     Secret(Option<io::Error>),
     /// The certificate or key could not be used.
@@ -242,6 +245,10 @@ impl fmt::Display for WebError {
             ),
             Self::OfficeFrame => f.write_str(
                 "a [host.web] office_frames source is not https and a host (a leading *. is allowed), with an optional port",
+            ),
+            Self::OfficeBase(base) => write!(
+                f,
+                "[host.web] office is on, but the site is built for {base}, not for /office/app/: build the app for the add-in (`python app/tool/build.py office`) or serve a site built for /"
             ),
             Self::Secret(None) => f.write_str(
                 "[host.web] office_secret needs a home to keep the secret in, and this host has none",

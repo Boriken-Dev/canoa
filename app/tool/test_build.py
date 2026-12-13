@@ -515,6 +515,15 @@ class OfficeSiteTests(unittest.TestCase):
         }))
         return web, pane, mirror, listing
 
+    def test_an_app_built_for_another_path_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            web, pane, mirror, listing = self.make(root)
+            (web / "index.html").write_text("<base href=\"/ui/\">")
+            with self.assertRaisesRegex(RuntimeError, "built for /ui/, not for /office/app/"):
+                build.package_office(web, root / "out", mirror, pane, listing)
+            self.assertFalse((root / "out").exists())
+
     def test_the_site_holds_the_pages_the_app_the_library_and_the_icons_under_office(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

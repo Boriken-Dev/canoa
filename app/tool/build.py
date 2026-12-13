@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -437,6 +438,9 @@ def package_office(web: Path, target: Path, mirror: Path, taskpane: Path | None 
     taskpane = taskpane or ROOT / "clients" / "office" / "taskpane"
     if not (web / "index.html").is_file():
         raise RuntimeError(f"{web} holds no built app")
+    base = re.search(r"<base\s+href=[\"']([^\"']*)[\"']", (web / "index.html").read_text(encoding="utf-8"), re.IGNORECASE)
+    if base and base.group(1) != "/office/app/":
+        raise RuntimeError(f"{web} is built for {base.group(1)}, not for /office/app/ (the pane loads it there): build it with `build.py office`")
     pinned = json.loads(listing.read_text(encoding="utf-8"))
     if target.exists():
         shutil.rmtree(target)

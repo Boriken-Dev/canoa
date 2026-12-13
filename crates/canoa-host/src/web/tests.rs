@@ -1282,6 +1282,42 @@ fn office_site(name: &str, on: bool, frames: &[&str]) -> (Outside, SocketAddr) {
 }
 
 #[test]
+fn the_add_ins_pages_refuse_a_site_built_for_another_path() {
+    let bind = |name: &str, index: &str, office: bool| {
+        let outside = Outside::new(name);
+        std::fs::write(outside.site().join("index.html"), index).expect("an index");
+        std::fs::create_dir_all(outside.site().join("icons")).expect("icons");
+        let mut config = loopback(&outside.site());
+        config.office = office;
+        let bound = WebServer::bind_listing(&config, PEER, "noise", &[]);
+        (outside, bound)
+    };
+    let page = |base: &str| format!("<!doctype html><head><BASE href=\"{base}\"></head>app");
+    // The extension's build, asked for at /office/app/, would load nothing: the host says so instead of serving a blank pane.
+    let (_site, bound) = bind("office-base-ui", &page("/ui/"), true);
+    match bound {
+        Err(WebError::OfficeBase(base)) => assert_eq!(base, "/ui/"),
+        other => panic!("a site built for /ui/ was served: {:?}", other.err()),
+    }
+    let (_site, bound) = bind("office-base-ui-off", &page("/ui/"), false);
+    assert!(
+        bound.is_ok(),
+        "with the add-in off any site is the site's own"
+    );
+    for base in ["/office/app/", "/"] {
+        let (_site, bound) = bind("office-base-ok", &page(base), true);
+        assert!(bound.is_ok(), "a site built for {base} is served");
+    }
+    let (_site, bound) = bind("office-base-none", "INDEX", true);
+    assert!(bound.is_ok(), "a page with no base tag is served");
+    let message = WebError::OfficeBase("/ui/".to_owned()).to_string();
+    assert!(
+        message.contains("/ui/") && message.contains("app/tool/build.py office"),
+        "{message}"
+    );
+}
+
+#[test]
 fn the_add_ins_routes_are_the_sites_own_unless_the_setting_asks_for_them() {
     let (_site, address) = office_site("office-off", false, &[]);
     for path in [

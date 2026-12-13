@@ -476,6 +476,37 @@ fn tag_matches(tags: &str, tag: &str) -> bool {
     tags.trim() == "*" || tags.split(',').any(|each| opaque(each) == opaque(tag))
 }
 
+/// The `href` of the `<base>` tag in the head of the site's `index.html`, when the page has one: the path its files are asked for under
+/// (`flutter build web --base-href`). Only the first 64 KiB are read.
+pub(super) fn index_base(site: &Site) -> Option<String> {
+    const HEAD: u64 = 64 * 1024;
+    let Lookup::Found(found) = lookup(site, &["index.html".to_owned()]) else {
+        return None;
+    };
+    let bytes: Vec<u8> = match found.body {
+        #[cfg(feature = "web")]
+        Body::Bytes(bytes) => bytes.iter().copied().take(HEAD as usize).collect(),
+        Body::Owned(bytes) => bytes.into_iter().take(HEAD as usize).collect(),
+        Body::File(file, _) => {
+            let mut head = Vec::new();
+            file.take(HEAD).read_to_end(&mut head).ok()?;
+            head
+        }
+        Body::None => return None,
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let lower = text.to_ascii_lowercase();
+    let tag = lower.find("<base ")?;
+    let rest = &text[tag..];
+    let end = rest.find('>')?;
+    let tag_text = &rest[..end];
+    let at = tag_text.to_ascii_lowercase().find("href=")? + "href=".len();
+    let value = &tag_text[at..];
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let value = &value[1..];
+    Some(value[..value.find(quote)?].to_owned())
+}
+
 pub(super) fn lookup(site: &Site, segments: &[String]) -> Lookup {
     match site {
         Site::Nothing => Lookup::Missing,

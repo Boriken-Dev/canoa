@@ -257,6 +257,15 @@ impl WebServer {
             #[cfg(not(feature = "web"))]
             None => return Err(WebError::NoSite),
         };
+        if web.office && extras.launcher.is_none() {
+            // The add-in's pane loads the site's page at /office/app/, so a page built for the extension's /ui/ would show nothing.
+            if let Some(base) = assets::index_base(&site)
+                && base != "/"
+                && base != "/office/app/"
+            {
+                return Err(WebError::OfficeBase(base));
+            }
+        }
         let tls = web.tls.as_ref().map(tls_config).transpose()?;
         for (setting, value, default) in web.limits.non_defaults() {
             tracing::info!("non-default: host.web.{setting} is {value}, default {default}");
