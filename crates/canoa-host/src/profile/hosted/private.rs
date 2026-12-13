@@ -279,6 +279,45 @@ fn is_stale(prefix: &str, entry: &std::fs::DirEntry) -> bool {
     }
 }
 
+/// Whether `name` is one [`Private::under`] makes for `canoa-profile` or `canoa-hooks`: `PREFIX-PID-` and 32 hex digits.
+fn is_made_name(name: &str) -> bool {
+    ["canoa-profile-", "canoa-hooks-"].iter().any(|prefix| {
+        name.strip_prefix(prefix)
+            .and_then(|rest| rest.split_once('-'))
+            .is_some_and(|(pid, random)| {
+                !pid.is_empty()
+                    && pid.bytes().all(|byte| byte.is_ascii_digit())
+                    && random.len() == 32
+                    && random.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+    })
+}
+
+/// Whether `path` is, or is inside, a directory of the kind this module makes (`canoa-profile-*`, `canoa-hooks-*`) in the
+/// place they are made. Such a directory is removed when its connection ends, so it is never a session's folder.
+pub(super) fn is_private_folder(path: &Path) -> bool {
+    let same = |a: &Path, b: &Path| {
+        let (a, b) = (
+            std::fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf()),
+            std::fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf()),
+        );
+        a.to_string_lossy()
+            .replace('\\', "/")
+            .eq_ignore_ascii_case(&b.to_string_lossy().replace('\\', "/"))
+    };
+    let places = [base(), std::env::temp_dir()];
+    path.ancestors().any(|each| {
+        let named = each
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_made_name);
+        named
+            && each
+                .parent()
+                .is_some_and(|parent| places.iter().any(|place| same(parent, place)))
+    })
+}
+
 /// Removes what a host that was killed left in `dir`: the directories named `PREFIX-...` for each of `prefixes` that its
 /// owner (this user) made, whose host no longer runs.
 pub(super) fn sweep(dir: &Path, prefixes: &[&str]) {

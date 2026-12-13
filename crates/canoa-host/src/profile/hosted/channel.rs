@@ -402,6 +402,17 @@ impl<'a, C: Channel + ?Sized> Hosted<'a, C> {
         let Some(params) = params else {
             return Err(error(&id, INVALID_PARAMS, "params must be an object"));
         };
+        if params
+            .get("cwd")
+            .and_then(Value::as_str)
+            .is_some_and(|cwd| super::private::is_private_folder(std::path::Path::new(cwd)))
+        {
+            return Err(error(
+                &id,
+                INVALID_PARAMS,
+                "the session's folder is a private folder of a host's connection, which is removed when the connection ends: name the folder the session works in",
+            ));
+        }
         add_parts(params, parts).map_err(|why| error(&id, INVALID_PARAMS, &why))?;
         let cwd = params.get("cwd").and_then(Value::as_str).map(str::to_owned);
         let session_id = params

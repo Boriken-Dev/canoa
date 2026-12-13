@@ -200,6 +200,43 @@ fn a_session_that_is_loaded_again_starts_with_the_reason_resume() {
 }
 
 #[test]
+fn a_session_loaded_again_works_in_the_folder_it_was_opened_in_and_never_in_a_private_folder_of_a_connection()
+ {
+    let setup = start("", &[], &Allow::Digest, &[]);
+    setup.initialize(false);
+    let opened = setup.new_session(2).expect("a session opens");
+    let session = session_id(&opened);
+    let (loaded, ..) = setup.request(
+        3,
+        "session/load",
+        json!({"sessionId": session, "cwd": setup.cwd, "mcpServers": []}),
+        None,
+    );
+    loaded.expect("the session loads");
+    let (turn, seen) = setup.turn(4, &session, "Cwd", "yes");
+    turn.expect("the turn ends");
+    let said = said(&seen);
+    assert_eq!(said, format!("cwd: {}", setup.cwd), "{said}");
+    assert!(std::path::Path::new(&setup.cwd).is_dir());
+    // The folder a connection made for the profile is gone with the connection: it is no folder to resume in.
+    let gone = std::env::temp_dir().join("canoa-profile-1-0123456789abcdef0123456789abcdef/0a");
+    let (refused, ..) = setup.request(
+        5,
+        "session/load",
+        json!({"sessionId": session, "cwd": gone.to_string_lossy(), "mcpServers": []}),
+        None,
+    );
+    let refused = refused.expect_err("the session is not loaded there");
+    assert!(
+        refused["message"]
+            .as_str()
+            .is_some_and(|why| why.contains("private folder")),
+        "{refused}"
+    );
+    setup.host.stop();
+}
+
+#[test]
 fn a_session_start_hook_that_fails_closed_refuses_the_session() {
     let setup = start(
         &hooks("session-start = { on_failure = \"refuse\" }"),

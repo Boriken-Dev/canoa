@@ -3915,6 +3915,103 @@ fn a_sessions_directory_is_kept_for_a_new_or_loaded_session_and_dropped_when_it_
     assert!(hosted.hold().session_cwds.contains_key("old"));
 }
 
+struct Quiet;
+
+impl coqui_transport::Channel for Quiet {
+    fn send(&self, _: &[u8]) -> Result<(), coqui_transport::Failure> {
+        Ok(())
+    }
+    fn receive(
+        &self,
+        _: Option<core::time::Duration>,
+    ) -> Result<Option<Vec<u8>>, coqui_transport::Failure> {
+        Ok(None)
+    }
+    fn close(&self) {}
+    fn set_max_message(&self, _: usize) {}
+}
+
+/// What a session request becomes on its way to the agent.
+fn forwarded(hosted: &Hosted<'_, Quiet>, method: &str, params: Value) -> Result<Value, Value> {
+    let message = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    match hosted.forward(serde_json::to_vec(&message).expect("json"), Vec::new()) {
+        Ok(bytes) => Ok(serde_json::from_slice::<Value>(&bytes).expect("json")["params"].clone()),
+        Err(bytes) => Err(serde_json::from_slice::<Value>(&bytes).expect("json")["error"].clone()),
+    }
+}
+
+/// A host for `connection` whose agent takes additional directories. The parts hold the folder written for the connection's
+/// sessions, so they live as long as the host.
+fn host_of<'a>(
+    quiet: &'a Quiet,
+    scope: &'a Scope,
+    connection: &'a Connection,
+) -> Hosted<'a, Quiet> {
+    let hosted = Hosted::in_process(quiet, scope, connection);
+    hosted.hold().parts = Some(parts_for(
+        connection,
+        Some("antigravity"),
+        &Takes {
+            version: 1,
+            capabilities: json!({"sessionCapabilities": {"additionalDirectories": {}}}),
+        },
+        &lookup,
+    ));
+    hosted
+}
+
+#[test]
+fn a_session_resumed_after_its_profile_folder_is_gone_keeps_the_folder_it_was_opened_in() {
+    let chosen = std::env::temp_dir().join(format!("canoa-resume-cwd-{}", std::process::id()));
+    std::fs::create_dir_all(&chosen).expect("the chosen folder");
+    let chosen_text = chosen.to_string_lossy().into_owned();
+    let temp = temp_with_skill();
+    let quiet = Quiet;
+    let scope = Scope::new(Vec::new());
+    let open = |hosted: &Hosted<'_, Quiet>, method: &str, cwd: &str| {
+        forwarded(
+            hosted,
+            method,
+            json!({"sessionId": "agy-1", "cwd": cwd, "mcpServers": []}),
+        )
+    };
+    let first = team_connection(&temp);
+    let before = host_of(&quiet, &scope, &first);
+    let opened = open(&before, "session/new", &chosen_text).expect("a session opens");
+    assert_eq!(opened["cwd"], json!(chosen_text));
+    let old = opened["additionalDirectories"][0]
+        .as_str()
+        .expect("the profile's folder")
+        .to_owned();
+    assert!(std::path::Path::new(&old).is_dir());
+    // The connection ends and its folder goes with it; the next connection makes its own.
+    drop(before);
+    drop(first);
+    std::fs::remove_dir_all(&old).ok();
+    assert!(!std::path::Path::new(&old).exists());
+    let second = team_connection(&temp);
+    let after = host_of(&quiet, &scope, &second);
+    let resumed = open(&after, "session/load", &chosen_text).expect("the session loads");
+    assert_eq!(resumed["cwd"], json!(chosen_text));
+    let made = resumed["additionalDirectories"][0]
+        .as_str()
+        .expect("a folder");
+    assert_ne!(made, old);
+    assert!(std::path::Path::new(made).is_dir());
+    // A client that names the folder the old connection made as the session's own is told why it is refused.
+    for method in ["session/new", "session/load", "session/resume"] {
+        let refused =
+            open(&after, method, &old).expect_err("a private folder is no session's folder");
+        assert!(
+            refused["message"]
+                .as_str()
+                .is_some_and(|why| why.contains("private folder")),
+            "{refused}"
+        );
+    }
+    std::fs::remove_dir_all(&chosen).ok();
+}
+
 #[test]
 fn session_environment_exports_agents_python_agents_home_and_overlay_root() {
     let temp = temp_with_skill();

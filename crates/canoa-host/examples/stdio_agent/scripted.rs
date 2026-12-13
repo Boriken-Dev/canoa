@@ -1440,6 +1440,13 @@ impl Shared {
                 self.send(json!({"id": id, "result": {"sessions": listed}}));
             }
             ("session/load", Some(id)) => {
+                if let Some(cwd) = params["cwd"].as_str() {
+                    lock(&self.cwds).insert(session.clone(), cwd.to_owned());
+                }
+                if !params["additionalDirectories"].is_null() {
+                    lock(&self.directories)
+                        .insert(session.clone(), params["additionalDirectories"].clone());
+                }
                 let history = self.with_state(|state| state[&session]["history"].clone());
                 for said in history.as_array().into_iter().flatten() {
                     let kind = if said["role"] == "user" {
