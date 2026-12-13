@@ -259,14 +259,12 @@ impl ConfigHeld {
 
 /// How [`HostReach::write_file`] writes.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
-#[map(crate = ::coqui_acp_api::guatiao)]
+#[map(crate = ::coqui_acp_api::guatiao, default)]
 #[non_exhaustive]
 pub struct WriteModel {
     /// Write a file of another name beside it and rename it over the name, so a reader never sees half of it. The default.
-    #[map(default = true)]
     pub atomic: bool,
     /// Make the folders above that do not exist. The default.
-    #[map(default = true)]
     pub parents: bool,
     /// The permission bits of a file made now, where the place has them.
     pub mode: Option<u32>,

@@ -45,55 +45,34 @@ const CALL_TIME: Duration = Duration::from_secs(5);
 /// How long a connection to a host's address may take to be made and proved.
 const LINK_TIME: Duration = Duration::from_secs(5);
 
-fn default_socket_dir() -> String {
-    "/run/canoa".to_owned()
-}
-
-fn default_unit() -> String {
-    "canoa@{user}.service".to_owned()
-}
-
-fn default_systemctl() -> String {
-    "systemctl".to_owned()
-}
-
-const fn default_timeout() -> u64 {
-    60
-}
-
 /// What the `system` controller is configured with (`[instances.settings]` of the portal's file).
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
-#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+#[map(crate = ::coqui_acp_api::guatiao, default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct SystemSettings {
     /// Where each user's host keeps its sockets, `DIR/USER`: an absolute path.
-    #[map(default = default_socket_dir())]
     pub socket_dir: String,
     /// The unit of a user's host, `{user}` standing for the account.
-    #[map(default = default_unit())]
     pub unit: String,
     /// The program that starts and stops it.
-    #[map(default = default_systemctl())]
     pub systemctl: String,
     /// A command put before `systemctl` to start and stop, for a machine with no polkit rule.
-    #[map(default)]
     pub elevate: Vec<String>,
     /// The program that lists and asks after units, which needs no privilege: `systemctl` unless a helper stands in for it.
     pub list: Option<String>,
     /// How long a call to `systemctl` may take before it is ended.
-    #[map(default = default_timeout())]
     pub timeout_seconds: u64,
 }
 
 impl Default for SystemSettings {
     fn default() -> Self {
         Self {
-            socket_dir: default_socket_dir(),
-            unit: default_unit(),
-            systemctl: default_systemctl(),
+            socket_dir: "/run/canoa".to_owned(),
+            unit: "canoa@{user}.service".to_owned(),
+            systemctl: "systemctl".to_owned(),
             elevate: Vec::new(),
             list: None,
-            timeout_seconds: default_timeout(),
+            timeout_seconds: 60,
         }
     }
 }

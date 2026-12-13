@@ -37,10 +37,6 @@ const SPEED: SpeedRange = SpeedRange::new(0.5, 2.0);
 /// The words a recognizer's default pace is in, per minute, on macOS and in `espeak-ng`.
 const WORDS_PER_MINUTE: f64 = 175.0;
 
-const fn default_timeout() -> u32 {
-    30
-}
-
 /// Lists the desktop voices, one per line: name, culture, gender.
 const WINDOWS_LIST: &str = "Add-Type -AssemblyName System.Speech; \
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
@@ -67,6 +63,7 @@ code=$?; cat \"$f\"; rm -f \"$f\"; exit $code";
 /// What the system provider is configured with.
 #[derive(ToValue, FromValue, Schema, Form, Debug, Clone, PartialEq)]
 #[form(section(id = "system", label = "System voices"))]
+#[map(default)]
 #[non_exhaustive]
 pub struct SystemSettings {
     /// The program that speaks, when not the one the system gives: Windows PowerShell, `say` or `espeak-ng`.
@@ -74,7 +71,6 @@ pub struct SystemSettings {
     #[form(placeholder = "the system's own")]
     pub program: Option<String>,
     /// How long the program may go without a sound before it is stopped, in seconds.
-    #[map(default = default_timeout())]
     #[schema(advanced, section = "system", title = "Time to start")]
     #[form(unit = "s")]
     pub timeout_seconds: u32,
@@ -84,7 +80,7 @@ impl Default for SystemSettings {
     fn default() -> Self {
         Self {
             program: None,
-            timeout_seconds: default_timeout(),
+            timeout_seconds: 30,
         }
     }
 }
