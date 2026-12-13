@@ -179,6 +179,8 @@ impl ICTPFactory_Impl for FakeFactory_Impl {
                 parent.Anonymous.Anonymous.vt.0,
             )
         };
+        // Office reads the window argument and does not clear it: the caller owns what it holds.
+        std::mem::forget(parent);
         self.seen.created.borrow_mut().push((prog_id, title, vt));
         if self.seen.no_window.get() {
             return E_FAIL;

@@ -113,15 +113,9 @@ impl AddIn {
         let mut hr = E_FAIL;
         if let Some(window) = window {
             set_next_context(id, context.clone());
-            // SAFETY: both strings outlive the call, the variant holds a reference to `window`, and `raw` is a writable slot.
-            hr = unsafe {
-                factory.CreateCTP(
-                    prog_id.as_ptr(),
-                    title.as_ptr(),
-                    VARIANT::from(window.clone()),
-                    &mut raw,
-                )
-            };
+            let parent = VARIANT::from(window.clone());
+            // SAFETY: both strings outlive the call, `parent` holds a reference to `window`, and `raw` is a writable slot.
+            hr = unsafe { create_ctp(&factory, &prog_id, &title, &parent, &mut raw) };
             if hr.is_err() {
                 log(&format!(
                     "CreateCTP for the window failed hr={:#010x}; asking for the active window",
@@ -132,14 +126,7 @@ impl AddIn {
         if window.is_none() || hr.is_err() {
             set_next_context(id, context);
             // SAFETY: both strings outlive the call, the variant is a plain missing argument, and `raw` is a writable slot.
-            hr = unsafe {
-                factory.CreateCTP(
-                    prog_id.as_ptr(),
-                    title.as_ptr(),
-                    missing_variant(),
-                    &mut raw,
-                )
-            };
+            hr = unsafe { create_ctp(&factory, &prog_id, &title, &missing_variant(), &mut raw) };
         }
         if hr.is_err() {
             log(&format!("CreateCTP failed hr={:#010x}", hr.0));
@@ -244,6 +231,27 @@ fn identity(object: &IDispatch) -> usize {
     object
         .cast::<IUnknown>()
         .map_or(0, |unknown| unknown.as_raw() as usize)
+}
+
+/// Calls `CreateCTP`, whose window argument is a `VARIANT` passed by value. Office reads it and does not clear it: the callee is
+/// given a bitwise copy and `parent` stays ours, so the reference it holds to the window is released when `parent` drops. Passing
+/// `parent` itself would move it into the call, where Rust never drops it, and the window would be held for ever (Excel stays
+/// running after it is closed).
+///
+/// # Safety
+///
+/// `raw` is a writable slot, and `prog_id` and `title` are BSTRs that outlive the call.
+unsafe fn create_ctp(
+    factory: &ICTPFactory,
+    prog_id: &BSTR,
+    title: &BSTR,
+    parent: &VARIANT,
+    raw: &mut *mut c_void,
+) -> HRESULT {
+    // SAFETY: the copy is only handed to the call; `parent` is the one that owns what it holds.
+    let copy = unsafe { ptr::read(parent) };
+    // SAFETY: the strings are live BSTRs, and `raw` is a writable slot.
+    unsafe { factory.CreateCTP(prog_id.as_ptr(), title.as_ptr(), copy, raw) }
 }
 
 /// `DISP_E_PARAMNOTFOUND`, as a variant: how a COM caller says an optional argument is absent.
