@@ -23,11 +23,17 @@ type Proc = unsafe extern "system" fn() -> isize;
 
 /// Builds the DLL in this profile (the test harness does not build a library's `cdylib`) and says where it is.
 fn built_dll() -> PathBuf {
+    // The test binary is in `<profile>/deps/`, or in `<profile>/build/<crate>/<hash>/out/` where cargo keeps
+    // intermediates apart from the final artifacts; either way the profile folder is the parent of that folder.
     let profile_dir = std::env::current_exe()
         .unwrap()
         .ancestors()
         .skip(1)
-        .find(|dir| dir.join(".fingerprint").is_dir())
+        .find(|dir| {
+            dir.file_name()
+                .is_some_and(|name| name == "deps" || name == "build")
+        })
+        .and_then(|dir| dir.parent())
         .expect("a test binary is under target/<profile>")
         .to_owned();
     let mut build = Command::new(env!("CARGO"));
