@@ -461,6 +461,11 @@ impl Programs {
         self
     }
 
+    /// The options these programs run with.
+    pub const fn settings(&self) -> &Options {
+        &self.options
+    }
+
     /// The shelf.
     pub const fn shelf(&self) -> &Shelf {
         &self.shelf

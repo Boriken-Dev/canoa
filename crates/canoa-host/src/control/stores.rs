@@ -587,18 +587,21 @@ impl Stores {
         self.arm()
     }
 
-    /// The built-in stores over this user's programs folder; `verify_copies` is `[host.store] verify_copies`.
-    pub(crate) fn built_in(verify_copies: bool) -> Result<Self, String> {
+    /// The built-in stores over this user's programs folder, with the options `[host.store]` of `config` sets.
+    pub(crate) fn built_in(config: &crate::config::Config) -> Result<Self, String> {
         let root = Shelf::default_root().ok_or("this user has no data folder")?;
         let shelf = Shelf::configured(root).map_err(|error| error.to_string())?;
+        Self::built_in_over(shelf, crate::store::programs::Options::from_config(config))
+    }
+
+    /// The built-in stores over `shelf`, run with `options`.
+    fn built_in_over(
+        shelf: Shelf,
+        options: crate::store::programs::Options,
+    ) -> Result<Self, String> {
         let registry = crate::store::registry::built_in()?;
         Ok(Self::new(
-            Arc::new(Programs::new(shelf, Arc::clone(&registry)).options(
-                crate::store::programs::Options {
-                    verify_copies,
-                    ..crate::store::programs::Options::default()
-                },
-            )),
+            Arc::new(Programs::new(shelf, Arc::clone(&registry)).options(options)),
             agent_stores(crate::bundled::ALL),
         )
         .with_included_extensions(&registry)
@@ -1269,6 +1272,39 @@ impl Stores {
 #[cfg(test)]
 mod programs_tests {
     use serde_json::json;
+
+    #[test]
+    fn the_stores_run_with_the_store_options_of_canoa_cfg() {
+        let root = std::env::temp_dir().join(format!("canoa-store-options-{}", std::process::id()));
+        let text = "[host.store]
+protected = [\"/private-place\"]
+credential_variables = [\"*\"]
+verify_copies = true
+";
+        let config = crate::config::Config::from_str_in(text, std::path::Path::new("."))
+            .expect("the config parses");
+        let stores = Stores::built_in_over(
+            Shelf::unchecked(&root),
+            crate::store::programs::Options::from_config(&config),
+        )
+        .expect("the built-in stores");
+        let options = stores.programs.settings();
+        assert_eq!(options.protected, vec!["/private-place".to_owned()]);
+        assert_eq!(options.credential_variables, vec!["*".to_owned()]);
+        assert!(options.environment.is_empty());
+        assert!(options.verify_copies);
+
+        let plain = crate::config::Config::from_str_in("", std::path::Path::new("."))
+            .expect("an empty config parses");
+        let stores = Stores::built_in_over(
+            Shelf::unchecked(&root),
+            crate::store::programs::Options::from_config(&plain),
+        )
+        .expect("the built-in stores");
+        assert_ne!(stores.programs.settings().protected, options.protected);
+        assert!(!stores.programs.settings().environment.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     use super::*;
     use crate::store::runtimes::extension_store_ids;

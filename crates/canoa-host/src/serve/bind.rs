@@ -1194,14 +1194,10 @@ fn build_control_hub(
                 .with_caches(caches)
                 .extended(&config.extensions),
         ),
-        None if !config.extensions.is_empty() => {
-            match control::Stores::built_in(config.store.verify_copies.unwrap_or(false)) {
-                Ok(stores) => {
-                    kept.with_stores(stores.with_caches(caches).extended(&config.extensions))
-                }
-                Err(_) => kept,
-            }
-        }
+        None if !config.extensions.is_empty() => match control::Stores::built_in(config) {
+            Ok(stores) => kept.with_stores(stores.with_caches(caches).extended(&config.extensions)),
+            Err(_) => kept,
+        },
         None => kept,
     })
 }

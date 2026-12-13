@@ -746,10 +746,11 @@ impl Control {
     fn stores(&self) -> Result<&Stores, (i32, String)> {
         self.stores
             .get_or_init(|| {
-                let verify = self
-                    .loaded_config()
-                    .is_ok_and(|config| config.store.verify_copies.unwrap_or(false));
-                Stores::built_in(verify).map(|stores| stores.with_caches(Arc::clone(&self.caches)))
+                let config = self.loaded_config().unwrap_or_else(|_| {
+                    crate::config::Config::from_str_in("", Path::new("."))
+                        .expect("an empty canoa.cfg parses")
+                });
+                Stores::built_in(&config).map(|stores| stores.with_caches(Arc::clone(&self.caches)))
             })
             .as_ref()
             .map_err(|why| (REFUSED, format!("this host keeps no programs: {why}")))
