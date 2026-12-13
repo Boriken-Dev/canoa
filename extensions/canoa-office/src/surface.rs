@@ -16,7 +16,8 @@ use windows::Win32::Graphics::Gdi::{
     GetSysColorBrush, InvalidateRect, PAINTSTRUCT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetClientRect, PostMessageW, WM_APP, WM_DESTROY, WM_PAINT, WM_SIZE,
+    DefWindowProcW, GetClientRect, KillTimer, PostMessageW, SetTimer, WM_APP, WM_DESTROY, WM_PAINT,
+    WM_SIZE, WM_TIMER,
 };
 
 use crate::context::Context;
@@ -29,8 +30,20 @@ use crate::webview::Browser;
 /// The message a finished search for the host is posted with: `lparam` is a `Box<Result<Located, Failure>>`.
 const WM_LOCATED: u32 = WM_APP + 1;
 
-/// What looking for the host is told: the thing that finds it, replaceable by a test.
+/// The message a finished look at where the host is now is posted with: `lparam` is a `Box<Result<Located, Failure>>`.
+const WM_FOUND: u32 = WM_APP + 2;
+
+/// The timer that has a pane look again for the host it shows.
+const WATCH_TIMER: usize = 1;
+
+/// How often a pane looks again for its host, in milliseconds.
+const WATCH_EVERY: u32 = 3000;
+
+/// What looking for the host is told: the thing that finds it (and starts one), replaceable by a test.
 type Locator = std::sync::Arc<dyn Fn() -> Result<Located, Failure> + Send + Sync>;
+
+/// What looks again for the host without starting one, replaceable by a test.
+type Finder = Locator;
 
 thread_local! {
     /// The state of each pane's window, by window.
@@ -41,6 +54,8 @@ thread_local! {
     static BY_ID: RefCell<HashMap<u64, Weak<PaneState>>> = RefCell::new(HashMap::new());
     /// What replaces looking for the host, for the next control (a test's).
     static LOCATOR: RefCell<Option<Locator>> = const { RefCell::new(None) };
+    /// What replaces looking again for the host, and how often, for the next control (a test's).
+    static WATCH: RefCell<Option<(Finder, u32)>> = const { RefCell::new(None) };
 }
 
 /// Tells the next pane control made on this thread what it is for. The add-in does this just before it asks Office for a pane.
@@ -57,6 +72,14 @@ pub fn pane_state(id: u64) -> Option<Rc<PaneState>> {
 /// Replaces the search for the host, for the next pane control made on this thread.
 pub fn set_next_locator(locator: impl Fn() -> Result<Located, Failure> + Send + Sync + 'static) {
     LOCATOR.with(|slot| *slot.borrow_mut() = Some(std::sync::Arc::new(locator)));
+}
+
+/// Replaces the look at where the host is now, and how often it is made in milliseconds, for the next pane control made on this thread.
+pub fn set_next_watch(
+    finder: impl Fn() -> Result<Located, Failure> + Send + Sync + 'static,
+    every: u32,
+) {
+    WATCH.with(|slot| *slot.borrow_mut() = Some((std::sync::Arc::new(finder), every)));
 }
 
 /// Where the pane's browser keeps its data: the variable `brand::DATA`, else `webview2` in the brand's `office` folder of the user's local
@@ -80,6 +103,10 @@ pub struct PaneState {
     located: RefCell<Option<Located>>,
     locating: Cell<bool>,
     locator: Locator,
+    finder: Finder,
+    watch_every: u32,
+    /// Whether a look at where the host is now is under way.
+    watching: Cell<bool>,
     browser: Browser,
 }
 
@@ -110,6 +137,9 @@ impl PaneState {
         let locator = LOCATOR
             .with(|slot| slot.borrow_mut().take())
             .unwrap_or_else(|| std::sync::Arc::new(host::locate));
+        let (finder, watch_every) = WATCH
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_else(|| (std::sync::Arc::new(host::find), WATCH_EVERY));
         let state = Rc::new(Self {
             context: RefCell::new(context),
             window: Cell::new(HWND::default()),
@@ -117,6 +147,9 @@ impl PaneState {
             located: RefCell::new(None),
             locating: Cell::new(false),
             locator,
+            finder,
+            watch_every,
+            watching: Cell::new(false),
             browser: Browser::new(),
         });
         if id != 0 {
@@ -160,6 +193,11 @@ impl PaneState {
             map.borrow_mut()
                 .insert(window.0 as isize, Rc::downgrade(self))
         });
+        // The host may be stopped and started again at another address while the pane lives: the pane looks again now and then.
+        // SAFETY: the live window this pane made; the timer is ended with it.
+        unsafe {
+            SetTimer(Some(window), WATCH_TIMER, self.watch_every, None);
+        }
         self.search();
     }
 
@@ -168,6 +206,10 @@ impl PaneState {
         self.browser.close();
         let window = self.window.replace(HWND::default());
         if !window.is_invalid() {
+            // SAFETY: the window this pane made, which still exists while it is told it is going.
+            unsafe {
+                let _ = KillTimer(Some(window), WATCH_TIMER);
+            }
             BY_WINDOW.with(|map| map.borrow_mut().remove(&(window.0 as isize)));
         }
     }
@@ -204,6 +246,70 @@ impl PaneState {
             self.say(&Text::CouldNotLook {
                 why: error.to_string(),
             });
+        }
+    }
+
+    /// Looks again, on a thread of its own, at where the host is. Nothing is started and nothing is said while the pane waits for
+    /// its first answer or for the previous look.
+    fn watch(self: &Rc<Self>) {
+        let window = self.window.get();
+        if window.is_invalid() || self.locating.get() || self.watching.replace(true) {
+            return;
+        }
+        let finder = std::sync::Arc::clone(&self.finder);
+        let target = window.0 as isize;
+        let spawned = std::thread::Builder::new()
+            .name("office-watch".to_owned())
+            .spawn(move || {
+                let boxed = Box::into_raw(Box::new(finder()));
+                // SAFETY: a message to a window by handle; it fails when the window is gone, and the box is taken back then.
+                let posted = unsafe {
+                    PostMessageW(
+                        Some(HWND(target as *mut core::ffi::c_void)),
+                        WM_FOUND,
+                        WPARAM(0),
+                        LPARAM(boxed as isize),
+                    )
+                };
+                if posted.is_err() {
+                    // SAFETY: the pointer was made just above and not delivered.
+                    drop(unsafe { Box::from_raw(boxed) });
+                }
+            });
+        if spawned.is_err() {
+            self.watching.set(false);
+        }
+    }
+
+    /// The host as it is now: a pane that has none yet shows the chat, and one whose host went to another address follows it. A
+    /// host that cannot be seen changes nothing: the page keeps what it has.
+    fn on_found(self: &Rc<Self>, result: Result<Located, Failure>) {
+        self.watching.set(false);
+        let window = self.window.get();
+        if window.is_invalid() || self.locating.get() {
+            return;
+        }
+        let Ok(found) = result else {
+            return;
+        };
+        let known = self.located.borrow().clone();
+        match known {
+            None => {
+                log(&format!("pane: host at {}", found.web.url));
+                *self.located.borrow_mut() = Some(found);
+                self.open_browser(window);
+            }
+            Some(known) if known != found => {
+                log(&format!(
+                    "pane: the host is now at {}, so the chat follows it",
+                    found.web.url
+                ));
+                *self.located.borrow_mut() = Some(found);
+                if let Some(address) = self.address() {
+                    self.browser.navigate(&address);
+                }
+            }
+            Some(_) => {}
         }
     }
 
@@ -272,6 +378,7 @@ impl PaneState {
             self.search();
             return;
         }
+        self.watch();
         if let Some(address) = self.address()
             && self.browser.is_open()
             && self.browser.url() != address
@@ -347,6 +454,20 @@ pub unsafe extern "system" fn window_proc(
             let result = *unsafe { Box::from_raw(lparam.0 as *mut Result<Located, Failure>) };
             if let Some(state) = state_of(window) {
                 state.on_located(result);
+            }
+            LRESULT(0)
+        }
+        WM_FOUND => {
+            // SAFETY: `lparam` is the box `watch` posted, delivered exactly once.
+            let result = *unsafe { Box::from_raw(lparam.0 as *mut Result<Located, Failure>) };
+            if let Some(state) = state_of(window) {
+                state.on_found(result);
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == WATCH_TIMER => {
+            if let Some(state) = state_of(window) {
+                state.watch();
             }
             LRESULT(0)
         }

@@ -382,11 +382,38 @@ pub fn locate_with(
         }
         Err(error) => return Err(Failure::Unreadable(error.to_string())),
     };
-    let web = web_of(&answer)?;
+    located_from(&answer, home)
+}
+
+/// What the door's `hello` and the home's secret say of the host.
+fn located_from(answer: &Value, home: &Path) -> Result<Located, Failure> {
     Ok(Located {
-        web,
+        web: web_of(answer)?,
         secret: secret(home),
     })
+}
+
+/// Asks the door of the host that holds `home` where it is now, and starts nothing: a pane that already shows the chat uses it to
+/// see that the host went to another address.
+///
+/// # Errors
+///
+/// [`Failure::NotRunning`] when no host holds the home, else a [`Failure`] saying why there is no web app to show.
+pub fn find_with(home: &Path) -> Result<Located, Failure> {
+    match hello(&pipe_path(&door_name(home))) {
+        Ok(answer) => located_from(&answer, home),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Failure::NotRunning),
+        Err(error) => Err(Failure::Unreadable(error.to_string())),
+    }
+}
+
+/// [`find_with`] for the person's own home.
+///
+/// # Errors
+///
+/// A [`Failure`] saying why there is no web app to show.
+pub fn find() -> Result<Located, Failure> {
+    find_with(&home_dir().ok_or(Failure::NoHome)?)
 }
 
 /// [`locate_with`] for the person's own home, starting the recorded program.
