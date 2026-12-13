@@ -86,9 +86,14 @@ impl Capability {
 #[non_exhaustive]
 pub struct Auth {
     /// The header's name.
+    #[map(default = default_header())]
     pub header: String,
     /// The scheme written before the key, with a space between; none sends the key alone.
     pub scheme: Option<String>,
+}
+
+fn default_header() -> String {
+    "authorization".to_owned()
 }
 
 impl Auth {
@@ -96,7 +101,7 @@ impl Auth {
     #[must_use]
     pub fn bearer() -> Self {
         Self {
-            header: "authorization".to_owned(),
+            header: default_header(),
             scheme: Some("Bearer".to_owned()),
         }
     }
@@ -1068,6 +1073,21 @@ mod tests {
     fn the_credential_is_written_as_the_auth_says() {
         assert_eq!(Auth::bearer().value("k"), "Bearer k");
         assert_eq!(Auth::header("x-api-key").value("k"), "k");
+    }
+
+    #[test]
+    fn an_auth_with_no_header_names_the_default_one() {
+        let auth: Auth = crate::typed::from_json("{}").expect("read");
+        assert_eq!(auth.header, "authorization");
+        assert_eq!(auth.scheme, None);
+        let auth: Auth = crate::typed::from_json(r#"{"scheme":"Token"}"#).expect("read");
+        assert_eq!(
+            auth,
+            Auth {
+                scheme: Some("Token".to_owned()),
+                ..Auth::bearer()
+            }
+        );
     }
 
     #[test]

@@ -42,7 +42,8 @@
     "properties": {
       "header": {
         "type": "string",
-        "description": "The header's name."
+        "description": "The header's name.",
+        "default": "authorization"
       },
       "scheme": {
         "type": [
@@ -52,10 +53,7 @@
         "description": "The scheme written before the key, with a space between; none sends the key alone."
       }
     },
-    "additionalProperties": false,
-    "required": [
-      "header"
-    ]
+    "additionalProperties": false
   },
   "SdkInfo": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -101,7 +99,8 @@
         "properties": {
           "header": {
             "type": "string",
-            "description": "The header's name."
+            "description": "The header's name.",
+            "default": "authorization"
           },
           "scheme": {
             "type": [
@@ -112,9 +111,6 @@
           }
         },
         "additionalProperties": false,
-        "required": [
-          "header"
-        ],
         "description": "How the host applies the key.",
         "default": {
           "header": "authorization",

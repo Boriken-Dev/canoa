@@ -731,6 +731,7 @@
         ]
       },
       "limit": {
+        "default": 25,
         "description": "Maximum items to return in this page.",
         "maximum": 18446744073709551615,
         "minimum": 0,
@@ -772,9 +773,6 @@
         ]
       }
     },
-    "required": [
-      "limit"
-    ],
     "type": "object"
   },
   "Summary": {

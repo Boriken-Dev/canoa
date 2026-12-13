@@ -377,7 +377,7 @@ pub struct Folder {
 
 /// Search filters for [`Mailbox::search`].
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
-#[map(crate = ::coqui_acp_api::guatiao)]
+#[map(crate = ::coqui_acp_api::guatiao, default)]
 pub struct Query {
     /// Server query expression or free text.
     pub text: Option<String>,
@@ -402,7 +402,6 @@ pub struct Query {
     /// Maximum items to return in this page.
     pub limit: u64,
     /// Number of matching items to skip.
-    #[map(default)]
     pub offset: u64,
 }
 
@@ -983,6 +982,16 @@ mod tests {
             assert!(BackendInfo::new(bad, "IMAP").problem().is_some(), "{bad:?}");
         }
         assert!(BackendInfo::new("imap", "  ").problem().is_some());
+    }
+
+    #[test]
+    fn a_query_with_no_limit_takes_the_default_one() {
+        let query: Query = canoa::typed::from_json(r#"{"text":"invoice"}"#).expect("read");
+        assert_eq!(query.limit, 25);
+        assert_eq!(query.offset, 0);
+        assert_eq!(query.text.as_deref(), Some("invoice"));
+        let query: Query = canoa::typed::from_json(r#"{"limit":7}"#).expect("read");
+        assert_eq!(query.limit, 7);
     }
 
     #[test]

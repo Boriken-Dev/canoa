@@ -292,7 +292,7 @@ export interface Query {
   /**
    * Maximum items to return in this page.
    */
-  limit: number;
+  limit?: number;
   /**
    * Number of matching items to skip.
    */

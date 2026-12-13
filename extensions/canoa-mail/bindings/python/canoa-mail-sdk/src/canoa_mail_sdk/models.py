@@ -153,7 +153,7 @@ PreparedAccount = TypedDict(
 )
 
 
-Query = TypedDict(  # always present: limit
+Query = TypedDict(
     "Query",
     {
         "after": Optional[str],
