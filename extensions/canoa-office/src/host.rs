@@ -382,13 +382,8 @@ pub fn locate_with(
         }
         Err(error) => return Err(Failure::Unreadable(error.to_string())),
     };
-    located_from(&answer, home)
-}
-
-/// What the door's `hello` and the home's secret say of the host.
-fn located_from(answer: &Value, home: &Path) -> Result<Located, Failure> {
     Ok(Located {
-        web: web_of(answer)?,
+        web: web_of(&answer)?,
         secret: secret(home),
     })
 }
@@ -401,7 +396,10 @@ fn located_from(answer: &Value, home: &Path) -> Result<Located, Failure> {
 /// [`Failure::NotRunning`] when no host holds the home, else a [`Failure`] saying why there is no web app to show.
 pub fn find_with(home: &Path) -> Result<Located, Failure> {
     match hello(&pipe_path(&door_name(home))) {
-        Ok(answer) => located_from(&answer, home),
+        Ok(answer) => Ok(Located {
+            web: web_of(&answer)?,
+            secret: secret(home),
+        }),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Failure::NotRunning),
         Err(error) => Err(Failure::Unreadable(error.to_string())),
     }
