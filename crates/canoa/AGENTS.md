@@ -1444,7 +1444,7 @@ pub mod capability { pub const CHAT, EMBED, RERANK, SPEECH_TO_TEXT, TEXT_TO_SPEE
     pub credential: String, pub auth: Auth, pub capabilities: Vec<Capability>, pub schema: Option<Value>, pub form: Option<Value> }
 SdkInfo::new(id, title);  .taking::<S>()  /* the settings S's schema and form */;  .can(capability);  .problem() -> Option<String>
 #[non_exhaustive] pub struct Capability { pub id: String, pub stream: bool, pub max_batch: Option<u32>, pub max_batch_bytes: Option<u64> }
-#[non_exhaustive] pub struct Auth { pub header: String, pub scheme: Option<String> }   // Auth::bearer() ("Authorization: Bearer KEY"), Auth::header("x-api-key"); the HOST writes it
+#[non_exhaustive] pub struct Auth { pub header: String, pub scheme: Option<String> }   // Auth::bearer() ("Authorization: Bearer KEY"), Auth::header("x-api-key"); the HOST writes it; `header` left out in a description reads as `authorization`
 #[non_exhaustive] pub struct OpenRequest { pub address: String, pub settings: String /* JSON */ }
 #[non_exhaustive] pub struct HttpRequest { pub method: String /* GET or POST */, pub path: String /* below the address, never a URL */, pub headers: Vec<Header>, pub body: Option<Bytes> /* bytes, so a recording or a multipart form goes as it is */, pub max_bytes: Option<u64>, pub timeout_secs: Option<u32> }
 #[non_exhaustive] pub struct HttpReply { pub status: u16, pub body: Bytes, pub content_type: Option<String> }   // a status is an answer; a transport failure is an error; the body is what the service sent, whatever it is (HttpReply::new(status, text_or_bytes), .with_content_type(..), .text() lossy UTF-8)
