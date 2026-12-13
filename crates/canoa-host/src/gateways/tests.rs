@@ -42,6 +42,8 @@ impl Dir {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        // A killed test process never runs Drop, and Windows reuses process ids: start from an empty folder.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a directory");
         Self(dir)
     }
