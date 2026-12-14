@@ -86,8 +86,8 @@ class CanoaHome extends StatelessWidget {
     this.assistant,
   });
 
-  /// The assistant: its button in the rail, its shortcut and its panel over the app; null where the app has none (the chat-only app, a
-  /// client with no host).
+  /// The assistant: its button in the rail, its shortcut and its panel over the app; null where the app has none (a client with no
+  /// host). The chat-only app has no panel: it lists the assistant first among its conversations.
   final AssistantController? assistant;
 
   /// The host's installs, updates and removals, shown at the foot of the section rail.
@@ -279,5 +279,6 @@ class CanoaHome extends StatelessWidget {
     running: running,
     onAttach: onAttach,
     startOptions: startOptions,
+    assistant: assistant,
   );
 }

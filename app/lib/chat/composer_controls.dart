@@ -133,10 +133,22 @@ String _seenLabel(DateTime? seen, String label) {
 /// the agent starts it lists what its source offered last time and says what Default is where the source knows it; after, what the
 /// agent offers. A choice waiting for the next turn says so.
 class ModelEffortChooser extends StatelessWidget {
-  const ModelEffortChooser({super.key, required this.store, required this.session, required this.options, required this.kit, this.seen, this.modelOnly = false});
+  const ModelEffortChooser({
+    super.key,
+    required this.store,
+    required this.session,
+    required this.options,
+    required this.kit,
+    this.seen,
+    this.modelOnly = false,
+    this.showEffort = true,
+  });
 
   /// Whether the pill names the model alone and opens nothing: the assistant's, whose model its preset sets.
   final bool modelOnly;
+
+  /// Whether the effort is read in the pill beside the model; the chat-only app leaves it out and keeps the pill a choice.
+  final bool showEffort;
 
   final SessionStore store;
   final ChatSession session;
@@ -163,7 +175,8 @@ class ModelEffortChooser extends StatelessWidget {
     final model = optionIn(options, OptionRole.model), effort = optionIn(options, OptionRole.effort);
     final pendingModel = _pending(OptionRole.model), pendingEffort = _pending(OptionRole.effort);
     final draft = session.isDraft;
-    final known = model != null || pendingModel != null || (!modelOnly && (effort != null || pendingEffort != null));
+    final withEffort = showEffort && !modelOnly;
+    final known = model != null || pendingModel != null || (withEffort && (effort != null || pendingEffort != null));
     if (!known && !draft) return const SizedBox.shrink();
     // A source that could not be started says why in its own chip, and has no list to wait for.
     final source = session.source;
@@ -191,7 +204,7 @@ class ModelEffortChooser extends StatelessWidget {
     }
     final parts = [
       _part(model, OptionRole.model, always: true),
-      if (!modelOnly) _part(effort, OptionRole.effort, always: false),
+      if (withEffort) _part(effort, OptionRole.effort, always: false),
     ].whereType<String>().toList();
     final waiting = (pendingModel != null || pendingEffort != null) && session.status == SessionStatus.working;
     final named = parts.isEmpty ? context.t(draft ? 'composer.default' : 'composer.model') : parts.join(' · ');

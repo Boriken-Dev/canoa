@@ -411,7 +411,7 @@ void chatOnlyTests() {
       // The header's actions are under one menu on a narrow client: the whole app is one of them, and the workspace is none.
       await tester.tap(find.byTooltip('More'));
       await settle(tester);
-      expect(find.text('Open the full app'), findsOneWidget, reason: 'the header links to the whole app');
+      expect(find.text('Open in Canoa'), findsOneWidget, reason: 'the header links to the whole app');
       expect(find.text('Session details'), findsNothing);
       expect(find.text('Open the workspace'), findsNothing);
     });
@@ -613,6 +613,26 @@ void chatOnlyTests() {
       for (final name in ['mode', 'relation', 'scope', 'label']) {
         expect(opened.single.queryParameters.containsKey(name), isFalse, reason: name);
       }
+    });
+
+    testWidgets('Open in the app from a conversation opens the whole app on that conversation', (tester) async {
+      final opened = <Uri>[];
+      final ledger = SessionLedger(MemoryLedgerBackend());
+      final store = await _panel(
+        tester, ledger: ledger, bridge: _bridge('https://example.com/a'), provider: _Provider(),
+        mode: _chatOnly, openPage: (address) {
+          opened.add(address);
+          return true;
+        },
+      );
+      await _start(tester, store, 'About the page');
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      await tester.tap(find.text('Open in Canoa'));
+      await settle(tester);
+      expect(opened, hasLength(1));
+      expect(opened.single.queryParameters['conversation'], ledger.entries.single.key, reason: 'the whole app opens on the conversation in front');
+      expect(ClientMode.conversationOf(opened.single), ledger.entries.single.key);
     });
 
     testWidgets('what the whole app does with a section opens the whole app instead', (tester) async {

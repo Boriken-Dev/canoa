@@ -401,7 +401,7 @@ class _ConversationViewState extends State<ConversationView> {
       if (widget.assistant case final assistant? when session != null && !session.isDraft)
         (context.t('assistant.widen'), Icons.open_in_full, assistant.onWiden),
       if (!widget.chatOnly) ?_workspaceEntry(session),
-      if (widget.chatOnly && widget.onOpenFullApp != null) ('Open the full app', Icons.open_in_new, widget.onOpenFullApp!),
+      if (widget.chatOnly && widget.onOpenFullApp != null) ('Open in ${Brand.name}', Icons.open_in_new, widget.onOpenFullApp!),
       if (session?.profile case final report?)
         ('Profile', Icons.tune, () => unawaited(showSelectableDialog<void>(context: context, builder: (_) => ProfileReportDialog(report: report)))),
     ];
@@ -490,7 +490,7 @@ class _ConversationViewState extends State<ConversationView> {
       if (session == null)
         Expanded(child: widget.welcome)
       else if (session.isDraft && !widget.store.isStarting(session))
-        Expanded(child: _dropping(session, NewSessionView(store: widget.store, session: session, kit: widget.kit, composer: _composerFor(session, centred: true))))
+        Expanded(child: _dropping(session, NewSessionView(store: widget.store, session: session, kit: widget.kit, simple: _simple, composer: _composerFor(session, centred: true))))
       else if (session.openChild != null && session.tasks[session.openChild!] != null)
         Expanded(
           child: ChildThreadView(
@@ -644,7 +644,12 @@ class _ConversationViewState extends State<ConversationView> {
     },
     commands: session.commands,
     assistant: widget.assistant != null,
+    simple: _simple,
   );
+
+  /// Whether this is the chat-only app's own conversation: a composer with only the source and model, and a start screen that asks
+  /// for no folder. The assistant's panel has its own.
+  bool get _simple => widget.chatOnly && widget.assistant == null;
 
   Widget _dropping(ChatSession session, Widget child) {
     if (widget.kit.statFile == null || !widget.store.canAttach(session)) return child;

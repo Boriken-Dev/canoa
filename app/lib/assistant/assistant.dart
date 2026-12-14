@@ -146,6 +146,17 @@ final class AssistantController extends ChangeNotifier {
     widen(held);
   }
 
+  /// Shows the assistant's conversation in the centre of the app, opening its session first when this app has not. The chat-only app,
+  /// which has no panel, starts it from its list this way. A refusal is thrown in the host's words.
+  Future<void> openInCentre() async {
+    if (!configured) return;
+    final held = _session;
+    if (held == null || !isOpen(held)) await _open();
+    final opened = _session;
+    if (opened == null) throw StateError(_problem ?? 'the assistant did not open');
+    widen(opened);
+  }
+
   Future<void> _open() async {
     if (_opening) return;
     _opening = true;

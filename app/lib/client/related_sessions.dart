@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
+import '../assistant/assistant.dart';
+import '../brand.dart';
+import '../l10n/app_text.dart';
 import '../ledger/session_ledger.dart';
 import '../rail/session_groups.dart' show rowStateOf;
 import '../session_store.dart';
@@ -26,7 +29,15 @@ class RelatedSessions extends StatefulWidget {
     this.showOpen = false,
     this.onChosen,
     this.startOptions,
+    this.assistant,
+    this.onOpenFullApp,
   });
+
+  /// The host's assistant, listed first among the conversations when it has one; null where the client has none.
+  final AssistantController? assistant;
+
+  /// Opens the whole app (on the conversation in front, when there is one); null where the client cannot.
+  final VoidCallback? onOpenFullApp;
 
   final RelationSource source;
   final SessionLedger ledger;
@@ -80,10 +91,15 @@ class _RelatedSessionsState extends State<RelatedSessions> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.source, widget.ledger, widget.store]),
+      listenable: Listenable.merge([widget.source, widget.ledger, widget.store, ?widget.assistant]),
       builder: (context, _) {
         final relation = widget.source.current;
-        if (relation == null) return const SizedBox.shrink();
+        final assistant = widget.assistant != null && widget.assistant!.configured
+            ? AssistantStartRow(assistant: widget.assistant!, busy: _busy, run: _run, onChosen: widget.onChosen)
+            : null;
+        if (relation == null) {
+          return assistant == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: assistant);
+        }
         final look = context.chatLook;
         final theme = Theme.of(context);
         final narrow = _narrow && relation.scope != null;
@@ -100,16 +116,24 @@ class _RelatedSessionsState extends State<RelatedSessions> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(children: [
-                Icon(relation.kind == Relation.originKind ? Icons.public : Icons.link, size: 18, color: look.muted),
-                const SizedBox(width: 8),
-                Expanded(child: Text(relation.display, key: const Key('related-name'), style: theme.textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
+              ?assistant,
+              if (assistant != null) const SizedBox(height: 12),
+              // The button goes under the name where the pane is too narrow for both.
+              LayoutBuilder(builder: (context, box) => SizedBox(width: box.maxWidth, child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(relation.kind == Relation.originKind ? Icons.public : Icons.link, size: 18, color: look.muted),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(relation.display, key: const Key('related-name'), style: theme.textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
+                  ]),
+                ),
                 FilledButton.tonal(
                   key: const Key('related-new'),
                   onPressed: _busy ? null : () => unawaited(_run(() => widget.onNew(relation))),
-                  child: const Text('New session'),
+                  child: const Text('New conversation'),
                 ),
-              ]),
+              ]))),
               ?widget.startOptions,
               if (relation.label != null)
                 Padding(
@@ -169,10 +193,59 @@ class _RelatedSessionsState extends State<RelatedSessions> {
                     ),
                   ),
               ],
+              if (widget.onOpenFullApp != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: TextButton.icon(
+                      key: const Key('start-open-in-app'),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: Text('Open in ${Brand.name}'),
+                      onPressed: widget.onOpenFullApp,
+                    ),
+                  ),
+                ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// The assistant as a conversation of the start list: its name, the source it runs on and a Resume that opens its session in the
+/// centre (asking the host for it first when this app has not). It is listed first.
+class AssistantStartRow extends StatelessWidget {
+  const AssistantStartRow({super.key, required this.assistant, this.busy = false, required this.run, this.onChosen});
+
+  final AssistantController assistant;
+  final bool busy;
+
+  /// Runs the opening so a refusal is shown by the list; [RelatedSessions] gives its own.
+  final Future<void> Function(Future<void> Function() action) run;
+  final VoidCallback? onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.chatLook;
+    return ListTile(
+      key: const Key('start-assistant'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(Icons.auto_awesome_outlined, size: 20, color: look.accent),
+      title: Text(context.t('assistant.title'), maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: assistant.info.source == null ? null : Text(assistant.info.source!, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: TextButton(
+        key: const Key('start-assistant-resume'),
+        onPressed: busy
+            ? null
+            : () => unawaited(run(() async {
+                await assistant.openInCentre();
+                onChosen?.call();
+              })),
+        child: const Text('Resume'),
+      ),
     );
   }
 }

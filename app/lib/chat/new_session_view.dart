@@ -12,7 +12,11 @@ import 'host_picker.dart';
 /// A session before its first message: the mark, Chat or Workspace and, for a workspace, the folder it works in, and the composer
 /// in the middle, whose row holds the source, Local or Worktree and the agent's choices. Nothing has started; sending starts it.
 class NewSessionView extends StatelessWidget {
-  const NewSessionView({super.key, required this.store, required this.session, required this.kit, required this.composer});
+  const NewSessionView({super.key, required this.store, required this.session, required this.kit, required this.composer, this.simple = false});
+
+  /// Whether it is the chat-only app's: the mark and the composer, with no Chat or Workspace, host, folder or role to choose. The
+  /// folder is the pane's own.
+  final bool simple;
 
   final SessionStore store;
   final ChatSession session;
@@ -50,14 +54,14 @@ class NewSessionView extends StatelessWidget {
     final cwd = session.cwd;
     // Where a chat works is Canoa's to make, so the view never shows it; a build that cannot make it has workspaces only.
     final canChat = kit.scratchFolder != null;
-    final chat = canChat && session.kind == SessionKind.chat;
+    final chat = simple || (canChat && session.kind == SessionKind.chat);
     final recentFolders = kit.recentFor(session);
     final folders = {?cwd, ...recentFolders}.toList();
     final draft = session.status == SessionStatus.draft;
-    final recent = draft && !chat ? recentFolders.take(recentShown).toList() : const <String>[];
+    final recent = draft && !chat && !simple ?recentFolders.take(recentShown).toList() : const <String>[];
     final unchecked = cwd != null && (kit.pathUnchecked?.call(session) ?? false);
     final choice = kit.hosts.where((host) => host.name == session.host).firstOrNull;
-    final hostChip = kit.hosts.isEmpty || kit.chooseHost == null
+    final hostChip = simple || kit.hosts.isEmpty || kit.chooseHost == null
         ? null
         : InkWell(
             key: const Key('new-session-host'),
@@ -118,7 +122,7 @@ class NewSessionView extends StatelessWidget {
         ]),
       ),
     );
-    final kind = !canChat
+    final kind = simple || !canChat
         ? null
         : SegmentedButton<SessionKind>(
             key: const Key('new-session-kind'),
@@ -147,7 +151,7 @@ class NewSessionView extends StatelessWidget {
                 if (kind != null) const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [?hostChip, if (!chat) folder]),
               ],
-              if (kit.roles != null && draft) ...[
+              if (!simple && kit.roles != null && draft) ...[
                 const SizedBox(height: 10),
                 RoleControl(store: store, session: session, roles: kit.roles!, sources: kit.sourcesFor(session)),
               ],

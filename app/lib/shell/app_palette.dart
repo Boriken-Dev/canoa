@@ -9,6 +9,7 @@ import '../chat/conversation_tools.dart';
 import '../chat/delegate_dialog.dart';
 import '../chat/delegation_setup_dialog.dart';
 import '../chat/inspector.dart' show changeTotals;
+import '../brand.dart';
 import '../chat/palette.dart';
 import '../ledger/session_ledger.dart';
 import '../popout/item_windows.dart';
@@ -136,7 +137,7 @@ Future<void> showAppPalette(
                       icon: action.icon,
                     ),
               if (chatOnly)
-                PaletteItem('Open the full app', onSettings, detail: 'Workspaces, terminal, Store and Settings', icon: Icons.open_in_new)
+                PaletteItem('Open in ${Brand.name}', onSettings, detail: 'Workspaces, terminal, files and Settings', icon: Icons.open_in_new)
               else ...[
                 PaletteItem('Settings', onSettings, icon: Icons.settings_outlined),
                 if (onLoadouts != null) PaletteItem('Loadouts', onLoadouts, icon: Icons.inventory_2_outlined),

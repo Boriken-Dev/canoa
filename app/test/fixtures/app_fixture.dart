@@ -18,6 +18,7 @@ import 'package:canoa/desktop/desktop_shell.dart';
 import 'package:canoa/desktop/host_supervisor.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/history/agent_switch.dart' show AgentMoves;
+import 'package:canoa/client/client_mode.dart' show ClientMode;
 import 'package:canoa/main.dart';
 import 'package:canoa/popout/popout_hub.dart' show PopoutWindows;
 import 'package:canoa/served/served_app.dart' show ServedApp;
@@ -134,6 +135,8 @@ Future<List<CanoaConfig>> pumpApp(
   // The voices replies are read aloud with, and what plays the audio they hand back; nothing is ever played in a test.
   VoiceOutputs? voiceOutputs,
   PcmPlayer? pcmPlayer,
+  // The chat alone, as the extension's panel and an Office pane ask for it.
+  ClientMode? mode,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -187,6 +190,7 @@ Future<List<CanoaConfig>> pumpApp(
     speechCapture: capture,
     voiceOutputs: voiceOutputs,
     pcmPlayer: pcmPlayer,
+    mode: mode,
   );
   await tester.pumpWidget(around == null ? app : around(app));
   await tester.pumpAndSettle();

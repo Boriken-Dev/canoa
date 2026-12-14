@@ -407,7 +407,12 @@ class SessionComposer extends StatelessWidget {
     this.commands = const [],
     this.centred = false,
     this.assistant = false,
+    this.simple = false,
   });
+
+  /// Whether it is the chat-only app's: under the box only the source and the model, already set, which a draft may change; no
+  /// effort, mode, account, folder or other controls. Anything more is the whole app's.
+  final bool simple;
 
   /// Whether it is the assistant's: under the box only its source and model, as its preset set them, and nothing to choose (no
   /// effort, mode, account, folder or other controls).
@@ -501,7 +506,7 @@ class SessionComposer extends StatelessWidget {
               for (final file in await kit.pickFiles!())
                 (name: file.name, path: file.path, mimeType: file.mimeType, read: file.readAsBytes),
             ],
-      pickFolder: kit.hostFiles?.call(session) == false ? null : kit.pickFolder,
+      pickFolder: simple || kit.hostFiles?.call(session) == false ? null : kit.pickFolder,
       clipboard: kit.clipboard,
       pasteAsFile: kit.pasteAsFile,
       plusItems: [
@@ -541,7 +546,7 @@ class SessionComposer extends StatelessWidget {
           ),
         if (kit.reader case final reader? when reader.available) VoiceModeMenuItem(reader: reader, onChanged: kit.onVoiceMode ?? (_) {}),
       ],
-      onShiftTab: assistant || session.status == SessionStatus.preview ? null : () => unawaited(store.cycleMode(session)),
+      onShiftTab: assistant || simple || session.status == SessionStatus.preview ? null : () => unawaited(store.cycleMode(session)),
       recall: _lastSent,
       primary: dictation == null ? null : DictationButton(dictation: dictation, controller: controller, shortcut: dictationKeys),
       holdPrimary: dictation != null && dictation.state != DictationState.idle,
@@ -550,6 +555,13 @@ class SessionComposer extends StatelessWidget {
           ? [
               AssistantSourcePill(session: session),
               ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen, modelOnly: true),
+              if (working) const _Busy(),
+            ]
+          : simple
+          ? [
+              // A draft's source and model are chosen from the picker; once the agent runs they are only read.
+              if (draft) SourceChooser(store: store, session: session, kit: kit) else AssistantSourcePill(session: session),
+              ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen, modelOnly: !draft, showEffort: false),
               if (working) const _Busy(),
             ]
           : [
@@ -599,7 +611,7 @@ class SessionComposer extends StatelessWidget {
   }
 
   /// Canoa's own entries in the `/` list: what the person could do from the controls, by name.
-  List<ComposerAction> _actions(ChatSession session) => assistant ? _givenActions(session) : [
+  List<ComposerAction> _actions(ChatSession session) => assistant || simple ? _givenActions(session) : [
     ..._givenActions(session),
     if (session.status != SessionStatus.preview)
       ComposerAction(name: 'mode', description: 'Switch to the next mode', run: () => unawaited(store.cycleMode(session))),

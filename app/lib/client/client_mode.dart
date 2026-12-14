@@ -54,12 +54,24 @@ final class ClientMode {
     );
   }
 
-  /// [address] as a link to the whole app: its mode and relation dropped, `view=full` set, anything else it carries kept.
-  static Uri fullAppOf(Uri address) {
+  /// The address parameter that names the conversation a link to the whole app opens on: the peer and the session, as the ledger keys it.
+  static const conversationParameter = 'conversation';
+
+  /// The conversation [address] asks the whole app to open on; null when it names none.
+  static String? conversationOf(Uri address) {
+    final key = address.queryParameters[conversationParameter];
+    return key == null || key.isEmpty ? null : key;
+  }
+
+  /// [address] as a link to the whole app: its mode and relation dropped, `view=full` set, anything else it carries kept. With
+  /// [conversation] (a ledger key) the whole app opens on that conversation.
+  static Uri fullAppOf(Uri address, {String? conversation}) {
     final query = {
       for (final entry in address.queryParameters.entries)
-        if (entry.key != parameter && entry.key != clientParameter && !relationParameters.contains(entry.key)) entry.key: entry.value,
+        if (entry.key != parameter && entry.key != clientParameter && entry.key != conversationParameter && !relationParameters.contains(entry.key))
+          entry.key: entry.value,
       'view': 'full',
+      conversationParameter: ?conversation,
     };
     return address.removeFragment().replace(queryParameters: query);
   }

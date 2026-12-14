@@ -372,7 +372,7 @@ class CanoaApp extends StatefulWidget {
   /// (`relation=`), else the page in the extension's front tab; a client that learns it later gives a [ManualRelation].
   final RelationSource? relations;
 
-  /// Opens a page of its own, for "Open the full app"; the browser's by default.
+  /// Opens a page of its own, for "Open in the app"; the browser's by default.
   @visibleForTesting
   final bool Function(Uri address)? openPage;
 
@@ -1336,10 +1336,22 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// Opens the whole app in a page of its own, from the chat-only app's link, and says so when this client cannot.
   void _openFullApp() {
-    final opened = (widget.openPage ?? full_app.openPage)(ClientMode.fullAppOf(Uri.base));
+    // The conversation in front goes along, so the whole app opens on it.
+    final shown = store.selected;
+    final conversation = shown != null && !shown.isDraft && shown.peerId != null && shown.remoteSessionId != null
+        ? LedgerEntry.keyOf(shown.peerId!, shown.remoteSessionId!)
+        : null;
+    final opened = (widget.openPage ?? full_app.openPage)(ClientMode.fullAppOf(Uri.base, conversation: conversation));
     if (!opened) {
       _messenger.currentState?.showSnackBar(const SnackBar(content: Text('This page cannot open the whole app in a page of its own.')));
     }
+  }
+
+  /// The conversation the whole app's address asks it to open on (the chat-only app's link carries it), if the ledger holds it.
+  LedgerEntry? _linkedConversation() {
+    if (_mode.chatOnly) return null;
+    final key = ClientMode.conversationOf(Uri.base);
+    return key == null ? null : store.ledger?.entries.where((entry) => entry.key == key).firstOrNull;
   }
 
   /// Shows the section [id]; the chat-only app has no other than Conversations, so it opens the whole app there instead.
@@ -2369,9 +2381,13 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     if (!_checked) unawaited(_checkSources());
     final sources = _sources;
-    final source = sources.contains(_lastSource)
-        ? _lastSource
-        : sources.where((source) => _checks[source]?.ready ?? false).firstOrNull ?? sources.firstOrNull;
+    // The chat-only app starts at once, so its source is the default profile's where that names one, else the last used.
+    final named = _mode.chatOnly ? config.presets[presetDefault]?.source : null;
+    final preferred = named == null ? null : sources.where((source) => source.label == named).firstOrNull;
+    final source = preferred ??
+        (sources.contains(_lastSource)
+            ? _lastSource
+            : sources.where((source) => _checks[source]?.ready ?? false).firstOrNull ?? sources.firstOrNull);
     // A chat unless a workspace is chosen, where this build can make a chat's folder.
     final kind = _kit.scratchFolder == null ? SessionKind.workspace : SessionKind.chat;
     final draft = store.createDraft(source: source, kind: kind);
@@ -3513,7 +3529,14 @@ class _CanoaAppState extends State<CanoaApp> {
     unawaited(store.restoreDrafts((label) =>
         _sources.where((source) => source.label == label).firstOrNull).whenComplete(() {
       _restored = true;
-      _land();
+      final linked = _linkedConversation();
+      if (linked == null) return _land();
+      // A link from the chat-only app names the conversation it was in; the window then lands on a new session only if that fails.
+      unawaited(_reopen(linked).catchError((Object error) {
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text('Could not open that conversation: ${error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}')));
+      }).whenComplete(() {
+        if (mounted) _land();
+      }));
     }));
     // Closing a window to the tray keeps its agents. Quitting does not, and `dispose` does not run when the window is destroyed.
     widget.shell?.beforeQuit = _endAgents;
@@ -3846,6 +3869,8 @@ class _CanoaAppState extends State<CanoaApp> {
             source: relations, ledger: ledger, store: store,
             onNew: _newRelatedSession, onResume: _resumeRelated,
             startOptions: _startOptions(),
+            assistant: _mode.chatOnly ? _services.assistant : null,
+            onOpenFullApp: _mode.chatOnly ? _openFullApp : null,
           ),
         ),
       ),

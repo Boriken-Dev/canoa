@@ -1,6 +1,7 @@
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
+import '../assistant/assistant.dart';
 import '../brand.dart';
 import '../ledger/ledger_list.dart';
 import '../ledger/running_sessions.dart';
@@ -28,7 +29,11 @@ class RelatedRail extends StatelessWidget {
     this.running,
     this.onAttach,
     this.startOptions,
+    this.assistant,
   });
+
+  /// The host's assistant, listed first among the conversations when it has one.
+  final AssistantController? assistant;
 
   final RelationSource source;
   final SessionStore store;
@@ -75,17 +80,36 @@ class RelatedRail extends StatelessWidget {
         const Divider(height: 1),
         Expanded(
           child: ListenableBuilder(
-            listenable: Listenable.merge([source, store]),
+            listenable: Listenable.merge([source, store, ?assistant]),
             builder: (context, _) {
               final relation = source.current;
               final others = [for (final session in store.listed) if (relation == null || !relation.relates(session.relation)) session];
               return ListView(padding: const EdgeInsets.only(bottom: 8), children: [
+                if ((relation == null || ledger == null) && assistant != null && assistant!.configured)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: AssistantStartRow(
+                      assistant: assistant!,
+                      run: (action) async {
+                        try {
+                          await action();
+                        } on Object catch (error) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('$error'.replaceFirst(RegExp(r'^(Bad state|Exception): '), ''))));
+                          }
+                        }
+                      },
+                      onChosen: () {
+                        if (context.mounted) _closeDrawer(context);
+                      },
+                    ),
+                  ),
                 if (relation == null || ledger == null)
                   ListTile(
                     key: const Key('rail-new'),
                     dense: true,
                     leading: const Icon(Icons.add_comment_outlined, size: 20),
-                    title: const Text('New session'),
+                    title: const Text('New conversation'),
                     onTap: () {
                       onNewSession();
                       _closeDrawer(context);
@@ -98,6 +122,7 @@ class RelatedRail extends StatelessWidget {
                     store: store,
                     showOpen: true,
                     startOptions: startOptions,
+                    assistant: assistant,
                     onChosen: () => _closeDrawer(context),
                     onNew: (relation) async {
                       await onNew(relation);
@@ -145,8 +170,8 @@ class RelatedRail extends StatelessWidget {
             key: const Key('open-full-app'),
             dense: true,
             leading: const Icon(Icons.open_in_new, size: 20),
-            title: const Text('Open the full app'),
-            subtitle: Text('Workspaces, terminal, Store and Settings', style: TextStyle(color: look.muted, fontSize: 11)),
+            title: const Text('Open in ${Brand.name}'),
+            subtitle: Text('Workspaces, terminal, files and Settings', style: TextStyle(color: look.muted, fontSize: 11)),
             onTap: () {
               onOpenFullApp!();
               _closeDrawer(context);
