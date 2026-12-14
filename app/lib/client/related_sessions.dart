@@ -4,7 +4,6 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
 import '../assistant/assistant.dart';
-import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../ledger/session_ledger.dart';
 import '../rail/session_groups.dart' show rowStateOf;
@@ -201,7 +200,7 @@ class _RelatedSessionsState extends State<RelatedSessions> {
                     child: TextButton.icon(
                       key: const Key('start-open-in-app'),
                       icon: const Icon(Icons.open_in_new, size: 18),
-                      label: Text('Open in ${Brand.name}'),
+                      label: Text(context.t('start.open_in_app')),
                       onPressed: widget.onOpenFullApp,
                     ),
                   ),
@@ -244,7 +243,7 @@ class AssistantStartRow extends StatelessWidget {
                 await assistant.openInCentre();
                 onChosen?.call();
               })),
-        child: const Text('Resume'),
+        child: Text(context.t('start.resume')),
       ),
     );
   }

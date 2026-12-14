@@ -284,7 +284,7 @@ class _SessionPickerState extends State<SessionPicker> {
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
         child: Row(children: [
-          Expanded(child: Text(widget.simple ? 'Agent and model' : 'Agent, model and effort', style: Theme.of(context).textTheme.titleMedium)),
+          Expanded(child: Text(context.t(widget.simple ? 'picker.title_simple' : 'picker.title'), style: Theme.of(context).textTheme.titleMedium)),
           IconButton(key: const Key('picker-close'), tooltip: 'Close', icon: const Icon(Icons.close), onPressed: _close),
         ]),
       ),

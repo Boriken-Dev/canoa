@@ -3542,7 +3542,7 @@ class _CanoaAppState extends State<CanoaApp> {
       if (link == null) return _land();
       // A link from the chat-only app names the conversation it was in; the window then lands on a new session only if that fails.
       unawaited(_openLinked(link).catchError((Object error) {
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text('Could not open that conversation: ${error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}')));
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text(AppText.current('start.link_failed', {'why': error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}))));
       }).whenComplete(() {
         if (mounted) _land();
       }));
