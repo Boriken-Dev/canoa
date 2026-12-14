@@ -343,6 +343,7 @@ A setting is a key of canoa.cfg, read and written through the configuration stor
 | `index.json` | a Store source's catalog of what it offers | content of a source, not the person's choice |
 | `apply.lock`, `canoa-store-check-registry.lock` | which process is applying a Store change | runtime lock |
 | `host.lock`, `holder.json` | which process runs this home | runtime |
+| `assistant.json` | the id of the assistant's session (`[host.assistant]`), so `assistant/open` finds it again | a record of a session the host made, not a choice; made again when missing |
 | `ledger.json` | the session list of an older version, read once when it is brought in | history |
 | `origins.json` | the extension origins the native host admitted | a record of pairing, read back at start |
 | `admitted.json` | the page keys the Office add-in admitted | a record of pairing, read back at start |
