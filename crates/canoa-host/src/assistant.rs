@@ -3,7 +3,9 @@
 //! new one on the entry (or the member a role gives) when it is neither.
 //!
 //! A session is made as the person's own link makes one: `initialize` naming the preset, the member's account and profile, then
-//! `session/new` in the assistant's folder. The entry is `shared`, so the session stays in the host when this link closes, and
+//! `session/new` in the assistant's folder. The connection is held to `mcp_only` (no built-in tool, only the MCP servers' tools):
+//! an entry that cannot hold it turns the connection away, so the session is never made without it, and only this connection is
+//! asked for it, so the entry's other sessions keep their tools. The entry is `shared`, so the session stays in the host when this link closes, and
 //! every client attaches to it as to any shared session.
 #![allow(
     clippy::std_instead_of_core,
@@ -151,6 +153,25 @@ impl Assistant {
         config: Option<&AssistantConfig>,
         pick: &dyn Fn(&str) -> Result<Seat, String>,
     ) -> Result<Opened, Failure> {
+        self.open_or_make(config, pick, true)
+    }
+
+    /// Brings back the session the host kept when it is not running (loaded again from its log, held to `mcp_only` as
+    /// [`Self::open`] holds it), so that a client that loads it by its id finds it running and held; makes none.
+    pub(crate) fn resume(&self, config: Option<&AssistantConfig>) -> Result<Opened, Failure> {
+        self.open_or_make(
+            config,
+            &|_| Err("only the session the host kept is brought back".to_owned()),
+            false,
+        )
+    }
+
+    fn open_or_make(
+        &self,
+        config: Option<&AssistantConfig>,
+        pick: &dyn Fn(&str) -> Result<Seat, String>,
+        make_new: bool,
+    ) -> Result<Opened, Failure> {
         let config = config.ok_or(Failure::NotConfigured)?;
         let _only_one = lock(&self.opening);
         let local = lock(&self.inner)
@@ -184,6 +205,11 @@ impl Assistant {
                 }
             }
         }
+        if !make_new {
+            return Err(Failure::Refused(
+                "no kept session of the assistant is there to bring back".to_owned(),
+            ));
+        }
         let seat = match &config.source {
             AssistantSource::Entry(name) => Seat {
                 entry: name.clone(),
@@ -200,6 +226,14 @@ impl Assistant {
                 seat.entry
             )));
         }
+        // The assistant's agent has no built-in tool; a source that cannot be held to that is never started without it.
+        local
+            .can_hold(&seat.entry, &held_to())
+            .map_err(|why| {
+                Failure::Refused(format!(
+                    "the assistant's source {source} cannot run without built-in tools, which the assistant needs, so no session was made: {why}"
+                ))
+            })?;
         let session = make(&local, &seat, config.preset.as_deref(), &folder)?;
         local.hold(&seat.entry, &session);
         self.keep(Record {
@@ -249,15 +283,15 @@ fn folder_in(folder: &Path, documents: Option<PathBuf>) -> Result<PathBuf, Failu
 
 /// `initialize`'s parameters: the protocol version, no client capabilities and what the entry's host reads of the connection.
 #[derive(Serialize)]
-struct Initialize<'a> {
+struct Initialize {
     #[serde(rename = "protocolVersion")]
     protocol_version: u32,
     #[serde(rename = "clientCapabilities")]
     client_capabilities: Nothing,
     #[serde(rename = "clientInfo")]
     client_info: ClientInfo,
-    #[serde(rename = "_meta", skip_serializing_if = "BTreeMap::is_empty")]
-    meta: BTreeMap<&'static str, &'a str>,
+    #[serde(rename = "_meta")]
+    meta: BTreeMap<&'static str, serde_json::Value>,
 }
 
 /// An empty JSON object.
@@ -436,12 +470,14 @@ impl Client {
     }
 }
 
-/// `initialize`'s parameters for a connection to `seat`'s entry choosing `preset`.
-fn initialize<'a>(
-    account: Option<&'a str>,
-    profile: Option<&'a str>,
-    preset: Option<&'a str>,
-) -> Initialize<'a> {
+/// What every connection of the assistant is held to: the agent calls only the tools of the MCP servers the host gives it.
+fn held_to() -> Vec<coqui_acp_api::Requirement> {
+    vec![coqui_acp_api::Requirement::new(coqui_acp_api::MCP_ONLY)]
+}
+
+/// `initialize`'s parameters for a connection to `seat`'s entry choosing `preset`, held to [`held_to`]: the entry starts its
+/// agent with no built-in tool or turns the connection away, and no other connection to the entry is asked for it.
+fn initialize(account: Option<&str>, profile: Option<&str>, preset: Option<&str>) -> Initialize {
     let mut meta = BTreeMap::new();
     for (key, value) in [
         (crate::ACCOUNT_META, account),
@@ -449,9 +485,16 @@ fn initialize<'a>(
         (crate::profile::hosted::PRESET_META, preset),
     ] {
         if let Some(value) = value {
-            meta.insert(key, value);
+            meta.insert(key, serde_json::Value::from(value));
         }
     }
+    meta.insert(
+        crate::REQUIRE_META,
+        held_to()
+            .iter()
+            .map(|requirement| requirement.name.clone())
+            .collect(),
+    );
     Initialize {
         protocol_version: 1,
         client_capabilities: Nothing {},

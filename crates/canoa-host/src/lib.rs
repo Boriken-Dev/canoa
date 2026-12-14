@@ -131,7 +131,7 @@ pub const STORE_META: &str = store::mcp::META;
 pub const KB_META: &str = canoa_kb::META;
 pub use history::EPHEMERAL_META;
 pub use home::{Holder, Home, HomeLock, LockError};
-pub use kind::{CACHE_META, MODEL_META};
+pub use kind::{CACHE_META, MODEL_META, REQUIRE_META};
 pub use local::{Link, LinkError};
 pub use peers::{Peer, PeerState, PeersError};
 pub use provider::{HostLine, ProviderError, ProviderOptions, serve_stdio};

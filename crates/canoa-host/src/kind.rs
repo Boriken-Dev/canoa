@@ -47,6 +47,63 @@ pub const CACHE_META: &str = "dev.boriken.canoa/cache_lifetime";
 /// the account does not list refuses the start, naming both.
 pub const MODEL_META: &str = "dev.boriken.canoa/model";
 
+/// The `_meta` key of a client's `initialize` that holds its connection to requirements: a list of requirement names, none of
+/// them taking a value (`["mcp_only"]`). A connection is started only when its entry can hold every one, and is held to them
+/// for all its sessions; an entry that cannot, or that is not run by a harness, turns the client away.
+pub const REQUIRE_META: &str = "dev.boriken.canoa/require";
+
+/// The requirements the client's first message holds its connection to ([`REQUIRE_META`]); none when it names none.
+///
+/// # Errors
+///
+/// Why the client's value is refused, for the client.
+pub(crate) fn requirements_of(first: &[u8]) -> Result<Vec<coqui_acp_api::Requirement>, String> {
+    let Some(named) = serde_json::from_slice::<Required>(first)
+        .ok()
+        .and_then(|message| message.params.meta.require)
+    else {
+        return Ok(Vec::new());
+    };
+    let Names::List(names) = named else {
+        return Err("the requirements are a list of names, as text".to_owned());
+    };
+    let names: Vec<_> = names
+        .into_iter()
+        .map(coqui_acp_api::Requirement::new)
+        .collect();
+    coqui_acp_api::Narrowing::read_all(&names)
+        .map_err(|error| format!("the requirements are refused: {error}"))?;
+    Ok(names)
+}
+
+/// A client's first message, as far as [`REQUIRE_META`] is read.
+#[derive(serde::Deserialize, Default)]
+struct Required {
+    #[serde(default)]
+    params: RequiredParams,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct RequiredParams {
+    #[serde(rename = "_meta", default)]
+    meta: RequiredMeta,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct RequiredMeta {
+    /// The key is [`REQUIRE_META`].
+    #[serde(rename = "dev.boriken.canoa/require", default)]
+    require: Option<Names>,
+}
+
+/// What [`REQUIRE_META`] holds: a list of names, or anything else, which is refused.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Names {
+    List(Vec<String>),
+    Other(serde::de::IgnoredAny),
+}
+
 /// The setting through which a profiled connection lets a client's plugin reach the harness: Claude Code's provider has it.
 const CLIENT_PLUGINS: &str = "allow_client_plugins";
 
@@ -410,6 +467,18 @@ impl Harness {
         } else {
             self.lifetime.unwrap_or(asked)
         })
+    }
+
+    /// Why this harness cannot hold a connection to `requirements`, in a sentence; `None` when it can.
+    pub(crate) fn refusal_of(&self, requirements: &[coqui_acp_api::Requirement]) -> Option<String> {
+        match self.plain.refusal(
+            requirements.to_vec(),
+            coqui_acp_api::guatiao::Secret::default(),
+            None,
+        ) {
+            Ok(why) => why,
+            Err(error) => Some(error.to_string()),
+        }
     }
 
     /// The lifetime the process kept ahead is started for: the last one a connection asked, else the entry's, else the

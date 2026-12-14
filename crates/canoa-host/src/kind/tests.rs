@@ -589,3 +589,42 @@ mod login {
         assert!(signed_in, "a login that is there is listed");
     }
 }
+
+mod requirements {
+    use serde_json::json;
+
+    use super::super::{REQUIRE_META, requirements_of};
+
+    fn first(meta: serde_json::Value) -> Vec<u8> {
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"_meta": meta}})
+            .to_string()
+            .into_bytes()
+    }
+
+    #[test]
+    fn a_connection_names_the_requirements_it_is_held_to_and_most_name_none() {
+        let held = requirements_of(&first(json!({REQUIRE_META: ["mcp_only"]}))).expect("read");
+        assert_eq!(
+            held.iter()
+                .map(|each| each.name.as_str())
+                .collect::<Vec<_>>(),
+            ["mcp_only"]
+        );
+        assert!(requirements_of(&first(json!({}))).expect("read").is_empty());
+        assert!(requirements_of(b"not json").expect("read").is_empty());
+    }
+
+    #[test]
+    fn what_is_not_a_list_of_known_names_without_a_value_is_refused() {
+        for bad in [
+            json!("mcp_only"),
+            json!([1]),
+            json!(["no_such_requirement"]),
+            json!(["files_under"]),
+            json!(["mcp_only", "mcp_only"]),
+        ] {
+            requirements_of(&first(json!({REQUIRE_META: bad})))
+                .expect_err("a list of names the host knows, each once, with no value");
+        }
+    }
+}

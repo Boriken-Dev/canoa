@@ -36,6 +36,22 @@ impl Control {
             })
     }
 
+    /// Brings back the assistant's kept session when the host starts, so that it runs held before any client loads it by id.
+    pub(crate) fn assistant_resume(&self) {
+        let Some(assistant) = self.assistant() else {
+            return;
+        };
+        let Ok(config) = self.loaded_config() else {
+            return;
+        };
+        if config.assistant.is_none() {
+            return;
+        }
+        if let Err(Failure::Refused(why)) = assistant.resume(config.assistant.as_ref()) {
+            tracing::debug!("the assistant's kept session was not brought back: {why}");
+        }
+    }
+
     /// Where a new session of `role` runs: the member that has usage left, as `roles/resolve` says.
     fn assistant_seat(&self, config: &Config, role: &str) -> Result<Seat, String> {
         let (name, held) = config

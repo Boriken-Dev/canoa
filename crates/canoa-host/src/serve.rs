@@ -705,6 +705,13 @@ impl Serving {
         }
         if let Some(assistant) = self.shared.control.assistant() {
             assistant.start(self.local());
+            let control = Arc::clone(&self.shared.control);
+            let resumed = std::thread::Builder::new()
+                .name("canoa-assistant".to_owned())
+                .spawn(move || control.assistant_resume());
+            if let Err(error) = resumed {
+                tracing::warn!("the assistant's session could not be brought back: {error}");
+            }
         }
     }
 

@@ -219,6 +219,21 @@ impl Local {
             .map(|served| served.keep.is_some())
     }
 
+    /// Why `entry` cannot be started held to `requirements` (the harness says so, or the entry is no harness's), for the person;
+    /// `Ok` when it can. A connection that asks for them is turned away by the same check, so this only says why first.
+    pub(crate) fn can_hold(
+        &self,
+        entry: &str,
+        requirements: &[coqui_acp_api::Requirement],
+    ) -> Result<(), String> {
+        let served = self
+            .served
+            .iter()
+            .find(|served| served.name == entry)
+            .ok_or_else(|| format!("no entry called {entry}"))?;
+        served.hold_refusal(requirements).map_or(Ok(()), Err)
+    }
+
     /// Whether the shared session `session` of `entry` is running now.
     pub(crate) fn running(&self, entry: &str, session: &str) -> bool {
         self.shared.hosted.running(entry, session)
@@ -493,6 +508,31 @@ impl delegate::Host for DelegationHost {
             served: self.served.clone(),
         }
         .open_with(source, Some(context))
+    }
+}
+
+impl Served {
+    /// Why this entry cannot be started held to `requirements`: its harness says so, or it is a program of its own, which holds
+    /// none. `None` when it can.
+    pub(super) fn hold_refusal(
+        &self,
+        requirements: &[coqui_acp_api::Requirement],
+    ) -> Option<String> {
+        match &self.run {
+            Run::Agent {
+                agent: Agent::Harness(harness),
+                ..
+            } => harness.refusal_of(requirements),
+            _ => Some(format!(
+                "{} runs a program of its own, which the host cannot hold to {}",
+                self.name,
+                requirements
+                    .iter()
+                    .map(|requirement| requirement.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
     }
 }
 

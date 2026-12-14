@@ -375,6 +375,9 @@ pub(super) struct Session {
     idle: Option<Duration>,
     /// The sessions that never go idle, the host's.
     lasting: Arc<Lasting>,
+    /// Why this session's agent was started without `mcp_only`, which the assistant's session is never loaded without: the
+    /// entry's own refusal, or that the client did not ask for it. `None` when the agent is held to it.
+    unheld: Option<String>,
     /// How long a permission request waits for an answer before the hub says so, in milliseconds.
     permission_window_ms: Option<u64>,
     /// When `epoch` was, in milliseconds since the Unix epoch, so that the hub's clock can be told as a date.
@@ -617,6 +620,26 @@ impl Session {
                                 .pointer("/params/sessionId")
                                 .and_then(Value::as_str)
                                 .map(str::to_owned);
+                            // The assistant's session is never started without its requirement, whatever this client asked.
+                            if let (Some(named), Some(why)) = (named.as_deref(), &self.unheld)
+                                && self.lasting.has(&self.entry, named)
+                            {
+                                tracing::info!(
+                                    entry = self.entry,
+                                    "the assistant's session was refused: {why}"
+                                );
+                                let answer = error_to(
+                                    request,
+                                    &format!(
+                                        "the assistant's session cannot run without its built-in tools off, so it was not loaded: {why}"
+                                    ),
+                                );
+                                if let Some(slot) = clients.get(id) {
+                                    let _ = slot.outbox.push(answer);
+                                }
+                                self.agent.close();
+                                return;
+                            }
                             boot.restored = named.as_deref().and_then(|named| {
                                 let idle =
                                     self.idle.filter(|_| !self.lasting.has(&self.entry, named));
@@ -1427,6 +1450,21 @@ fn attach<C: Channel>(
     pump(session, &id, generation, channel, queue);
 }
 
+/// Why the agent a client's first message starts is not held to `mcp_only`; `None` when it is.
+fn unheld_reason(served: &Served, first: &[u8]) -> Option<String> {
+    let asked = crate::kind::requirements_of(first).unwrap_or_default();
+    if asked
+        .iter()
+        .any(|requirement| requirement.name == coqui_acp_api::MCP_ONLY)
+    {
+        return None;
+    }
+    let wanted = [coqui_acp_api::Requirement::new(coqui_acp_api::MCP_ONLY)];
+    Some(served.hold_refusal(&wanted).unwrap_or_else(|| {
+        "this connection did not ask for it, so open the session through assistant/open".to_owned()
+    }))
+}
+
 /// Starts the session's agent for a client that opens one.
 fn open<C: Channel>(
     shared: &Arc<Shared>,
@@ -1466,6 +1504,7 @@ fn open<C: Channel>(
         epoch: Instant::now(),
         idle: keep.idle,
         lasting: Arc::clone(&shared.hosted.lasting),
+        unheld: unheld_reason(served, first),
         permission_window_ms: keep
             .permission_window
             .map(|window| u64::try_from(window.as_millis()).unwrap_or(u64::MAX)),
@@ -1699,6 +1738,7 @@ mod tests {
             epoch: Instant::now(),
             idle: None,
             lasting: Arc::new(Lasting::default()),
+            unheld: None,
             permission_window_ms: None,
             started_unix_ms: 1_000_000,
             agent: driver,

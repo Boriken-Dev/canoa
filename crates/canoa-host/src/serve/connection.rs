@@ -702,6 +702,28 @@ pub(super) fn give_agent_flow<C: Channel>(
         Err(why) => return turn_away(channel, first, (&served.name, peer), why),
     };
     let (run_env, envs) = (attached.run, attached.envs);
+    // What the client holds its connection to is never started without: an entry that cannot hold it turns the client away.
+    let requirements = match kind::requirements_of(first) {
+        Ok(requirements) => requirements,
+        Err(why) => return turn_away(channel, first, (&served.name, peer), why),
+    };
+    if !requirements.is_empty() {
+        let names = requirements
+            .iter()
+            .map(|requirement| requirement.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let why = match agent {
+            Agent::Harness(harness) => harness.refusal_of(&requirements),
+            Agent::Program { .. } => Some(format!(
+                "{} runs a program of its own, which the host cannot hold to {names}",
+                served.name
+            )),
+        };
+        if let Some(why) = why {
+            return turn_away(channel, first, (&served.name, peer), why);
+        }
+    }
     let settled;
     let (first, pool) = match agent {
         Agent::Harness(harness) => match harness.settle(first, any_account) {
@@ -870,7 +892,7 @@ pub(super) fn give_agent_flow<C: Channel>(
             shared,
             served,
             channel,
-            (peer, first, any_account, pool),
+            (peer, first, any_account, pool, requirements),
             options,
             scope,
             (
@@ -998,12 +1020,22 @@ fn turn_away<C: Channel>(channel: &C, first: &[u8], (entry, peer): (&str, &PeerI
     tracing::info!(entry, %peer, "turned away: {why}");
 }
 
+/// What a harness connection is given besides the entry: who asked, its first message, whether it may choose any account, the
+/// pool it runs on, and the requirements it is held to.
+type GivenTo<'a> = (
+    &'a PeerId,
+    &'a [u8],
+    bool,
+    Option<&'a str>,
+    Vec<coqui_acp_api::Requirement>,
+);
+
 /// Serves one connection with an `acp_harness` provider in this process, which [`super::Stopper::stop_agents`] ends like any agent.
 fn give_harness<C: Channel>(
     shared: &Shared,
     served: &Served,
     channel: &C,
-    (peer, first, any_account, pool): (&PeerId, &[u8], bool, Option<&str>),
+    (peer, first, any_account, pool, requirements): GivenTo<'_>,
     harness: &kind::Harness,
     scope: &Scope,
     (connection, conn, link, store, tools, identity, (run, envs)): Joined<'_>,
@@ -1071,6 +1103,8 @@ fn give_harness<C: Channel>(
     if let Some(spawner) = env_spawner {
         started.spawner = spawner;
     }
+    // Only this connection is held to them: another client's connection to the entry starts its own program.
+    started.request.requirements = requirements;
     let observed = crate::notify::Observed::new(channel, Arc::clone(&shared.notices), &served.name)
         .approvers_through(
             connection
