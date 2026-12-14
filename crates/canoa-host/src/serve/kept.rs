@@ -40,6 +40,17 @@ impl Lasting {
             .insert((entry.to_owned(), session.to_owned()));
     }
 
+    /// Whether the log whose header line is `header` is of a session held.
+    fn holds(&self, header: &Value) -> bool {
+        #[derive(serde::Deserialize)]
+        struct Named {
+            entry: String,
+            session: String,
+        }
+        serde_json::from_value::<Named>(header.clone())
+            .is_ok_and(|named| self.has(&named.entry, &named.session))
+    }
+
     pub(super) fn has(&self, entry: &str, session: &str) -> bool {
         self.0
             .lock()
@@ -150,10 +161,7 @@ impl Kept {
             else {
                 continue;
             };
-            if lasting.has(
-                header["entry"].as_str().unwrap_or_default(),
-                header["session"].as_str().unwrap_or_default(),
-            ) {
+            if lasting.holds(&header) {
                 continue;
             }
             if age(&open).is_some_and(|age| age >= *idle) {
