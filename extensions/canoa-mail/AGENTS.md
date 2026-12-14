@@ -1,6 +1,6 @@
 # `canoa-mail`
 
-The person's own mail as a Canoa session service: the `mail` provider of the `session_service` kind (`canoa::session_service`), which gives an agent's sessions the `canoa-mail` MCP server and answers the control methods `mail/accounts`, `mail/add`, `mail/edit`, `mail/test` and `mail/remove`, and the `mail` provider of the `settings_section` kind, the Mail page of Settings: a section with no form of its own whose `collection` names the `mail/*` methods, so the application draws the mailboxes, the add form of the chosen backend, Edit, the sign-in test and Remove from what they answer and holds no mail code. Mailboxes are opened through the `mail_backend` providers the host loaded (`canoa-microsoft-mail` offers `ews`, `graph` and `outlook`; any library listed in `[host.extensions]` can add more).
+The person's own mail as a Canoa session service: the `mail` provider of the `session_service` kind (`canoa::session_service`), which gives an agent's sessions the `canoa-mail` MCP server and answers the control methods `mail/accounts`, `mail/add`, `mail/edit`, `mail/test` and `mail/remove`, and the `mail_section` provider of the `settings_section` kind (the section `mail`), the Mail page of Settings: a section with no form of its own whose `collection` names the `mail/*` methods, so the application draws the mailboxes, the add form of the chosen backend, Edit, the sign-in test and Remove from what they answer and holds no mail code. Mailboxes are opened through the `mail_backend` providers the host loaded (`canoa-microsoft-mail` offers `ews`, `graph` and `outlook`; any library listed in `[host.extensions]` can add more).
 
 `canoa-host` carries it as a bundled library (`bundled::INCLUDED`); a host built without that line has no mail: no server, no `mail/*` methods, no Mail page. Nothing else in the host names mail.
 
@@ -8,7 +8,7 @@ The person's own mail as a Canoa session service: the `mail` provider of the `se
 pub const LIBRARY: &str = "canoa-mail";
 pub fn library(host: Host) -> Option<LibraryParts>;     // offers MailService, MailSection and MailNotifier
 pub struct MailService;                                 // #[provider(SessionService, id = "mail")]
-pub struct MailSection;                                 // #[provider(SettingsSection, id = "mail")]
+pub struct MailSection;                                 // #[provider(SettingsSection, id = "mail_section")]
 pub struct MailNotifier;                                // #[provider(Notifier, id = "mail_notifier")]: the `mail` notifier
 ```
 

@@ -365,6 +365,46 @@ fn the_service_describes_the_server_its_tools_and_its_skill_and_the_section_is_t
 }
 
 #[test]
+fn one_host_discovers_the_service_and_its_settings_provider_under_distinct_ids() {
+    use canoa::settings_section::SettingsSection;
+    use coqui_acp_api::guatiao::library::Registry;
+
+    let mut registry = Registry::new("canoa", env!("CARGO_PKG_VERSION"));
+    let loading = registry
+        .register_local(crate::LIBRARY, crate::library)
+        .expect("registers");
+    assert!(loading.loaded().is_some(), "accepted");
+
+    let service_ids: Vec<String> = registry
+        .offers::<dyn SessionService>()
+        .map(|offer| offer.id().to_owned())
+        .collect();
+    let section_ids: Vec<String> = registry
+        .offers::<dyn SettingsSection>()
+        .map(|offer| offer.id().to_owned())
+        .collect();
+    // The public service id stays `mail`; the Settings page's provider has an id of its own.
+    assert_eq!(service_ids, ["mail"]);
+    assert_eq!(section_ids, ["mail_section"]);
+    assert!(registry.offer::<dyn SessionService>("mail").is_some());
+    assert!(
+        registry
+            .offer::<dyn SettingsSection>("mail_section")
+            .is_some()
+    );
+    // The page itself is still the `mail` section of Settings.
+    let offer = registry
+        .offer::<dyn SettingsSection>("mail_section")
+        .and_then(Result::ok)
+        .expect("offered");
+    let section = offer
+        .default_instance()
+        .and_then(|section| section.describe().ok())
+        .expect("describes");
+    assert_eq!(section.id, "mail");
+}
+
+#[test]
 fn the_mail_section_is_a_collection_over_the_services_own_methods() {
     use canoa::settings_section::SettingsSection as _;
     let section = MailSection.describe().expect("describes");

@@ -414,9 +414,10 @@ impl MailService {
     }
 }
 
-/// The page of Settings the mail accounts are on. Its accounts are the service's own methods, so it asks for no form.
+/// The page of Settings the mail accounts are on, the section `mail`; its provider id differs from the service's, since a registry
+/// holds one provider for each id. Its accounts are the service's own methods, so it asks for no form.
 #[derive(Default, Debug, Clone, Copy, Provider)]
-#[provider(SettingsSection, id = "mail", crate = ::coqui_acp_api::guatiao)]
+#[provider(SettingsSection, id = "mail_section", crate = ::coqui_acp_api::guatiao)]
 pub struct MailSection;
 
 impl SettingsSection for MailSection {
