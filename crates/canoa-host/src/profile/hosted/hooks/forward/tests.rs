@@ -244,11 +244,25 @@ fn a_channel_that_is_missing_or_unreadable_fails_closed_for_a_guard_and_open_for
         json!({"addr": "10.1.2.3:9", "secret": "s"}).to_string(),
     )
     .expect("written");
-    let started = Instant::now();
-    assert!(forward("pre-compact", &path, true, Cursor::new(Vec::new())).is_err());
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "nothing was dialled"
+    let dialled = core::cell::RefCell::new(Vec::new());
+    let record = |addr: SocketAddr, _: &Value, _: &str| {
+        dialled.borrow_mut().push(addr);
+        None
+    };
+    assert!(forward_over("pre-compact", &path, true, Cursor::new(Vec::new()), record).is_err());
+    assert_eq!(*dialled.borrow(), [], "no connection was attempted");
+
+    // The recorder sees a dial when there is one: a file that names this computer is dialled once.
+    let local = dir.0.join("local.json");
+    std::fs::write(
+        &local,
+        json!({"addr": "127.0.0.1:9", "secret": "s"}).to_string(),
+    )
+    .expect("written");
+    assert!(forward_over("pre-compact", &local, true, Cursor::new(Vec::new()), record).is_err());
+    assert_eq!(
+        *dialled.borrow(),
+        ["127.0.0.1:9".parse::<SocketAddr>().expect("an address")]
     );
 }
 

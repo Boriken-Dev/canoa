@@ -442,7 +442,18 @@ pub(crate) fn forward(
     kind: &str,
     channel: &Path,
     refuse: bool,
+    payload: impl std::io::Read,
+) -> Result<bool, String> {
+    forward_over(kind, channel, refuse, payload, ask)
+}
+
+/// [`forward`] with the connection to the host made by `dial`, which is called only for an address on this computer.
+fn forward_over(
+    kind: &str,
+    channel: &Path,
+    refuse: bool,
     mut payload: impl std::io::Read,
+    dial: impl FnOnce(SocketAddr, &Value, &str) -> Option<Verdict>,
 ) -> Result<bool, String> {
     let Some(kind) = Kind::named(kind) else {
         return Err("an event this forwarder does not know".to_owned());
@@ -490,7 +501,7 @@ pub(crate) fn forward(
     let nonce = random_hex().map_err(|error| error.to_string())?;
     let request =
         json!({"secret": secret, "nonce": nonce, "kind": kind.as_str(), "fields": fields});
-    let answered = ask(addr, &request, &nonce);
+    let answered = dial(addr, &request, &nonce);
     match answered {
         // Only a compaction can be stopped.
         Some(verdict) => Ok(verdict.block && kind == Kind::PreCompact),
