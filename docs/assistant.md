@@ -36,7 +36,7 @@ you through the assistant.
 | --- | --- | --- |
 | A conversation that lasts and that every device joins | Shared sessions: `shared = true` on a `[host.agents.NAME]` entry, the log kept across restarts (`shared_keep_log`), attached from any client with replay | Nothing names one session as the assistant's: no method answers "the assistant's session, made if missing", and the app opens nothing by itself at start |
 | A screen with nothing to choose | The chat-only mode (`?mode=chat`) of the extension's panel and the Office pane: no workspace, terminal, Store or Settings | The assistant's own entry point (the chat-only start now lists it first); the composer there shows only the source and model pills |
-| No built-in tools, only its servers | A loadout's `mcp` list turns off the person's servers it does not name; the Claude agent's narrowing to the named servers (`--strict-mcp-config`) | Turning the agent's built-in tools off: no key does it today, for Claude or Codex. This is a narrowing in coqui-acp's providers (as the MCP one is), which a `[host.assistant]` entry asks for |
+| No built-in tools, only its servers | A loadout's `mcp` list turns off the person's servers it does not name; the Claude agent's narrowing to the named servers (`--strict-mcp-config`); the assistant's agent is held to `mcp_only` | Nothing for Claude: the host starts the assistant's agent held to the `mcp_only` requirement (`--tools=`, the named servers only, no project settings), only for its own connection. A source that cannot be held to it (Codex today, or an entry that is a program of its own) is refused by name and never started without it |
 | Standing instructions | A preset's `context`, appended to the agent's own prompt | Nothing |
 | A morning brief and check-ins | `[schedules.ID]` runs a prompt on a schedule with no app connected and survives a restart, but starts a new session each run; `sessions/watch` prompts a shared session again on an interval or cron line when it is quiet, but only while the host runs, at most five times between your own prompts, and stops when you write | A schedule whose target is the assistant's session, and a way for a check-in to say nothing: a check-in that found nothing must not leave a message or a notification |
 | Writing to you only when it matters | The notifiers (`desktop`, the phone through `ntfy`, mail) and their events (`permission`, `question`, `finished`, `failed`, ...); a permission answered from the phone (`[permissions.approvers]` with `provider = "notified"`) | An event for "the assistant has something for you", and the tool it calls to raise it |
@@ -178,7 +178,7 @@ session. Whether the chip may be on by default is an open question.
 
 1. **The session and its screen.** `[host.assistant]`, a control method that answers the assistant's
    session and makes it when missing, the panel and its shortcut, the composer with only source and model.
-   Beside it, in coqui-acp, the narrowing that turns a Claude or Codex agent's built-in tools off. Then the
+   Beside it, in coqui-acp, the narrowing that turns an agent's built-in tools off (`mcp_only`: done for Claude, refused by Codex). Then the
    extension's panel and the Office pane on the same simple start (Resume, New, source and model set).
 2. **`canoa-memory`**, with the exposure mark.
 3. **Check-ins and the brief**: the schedule that targets a session, `tell`, the `assistant` event.
