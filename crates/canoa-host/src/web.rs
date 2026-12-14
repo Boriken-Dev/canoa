@@ -236,7 +236,13 @@ impl WebServer {
         admission: Option<Admission>,
         extras: Extras,
     ) -> Result<Self, WebError> {
-        // A page cannot reach a pipe, so it is neither offered one nor allowed to connect to one.
+        // A page cannot reach a pipe, so it is neither offered one nor allowed to connect to one. A transport's endpoint is not
+        // offered either (its framing is not the page's), but when it is one a browser dials its origin may be connected to.
+        let transports: Vec<String> = entries
+            .iter()
+            .filter(|entry| entry.transport.is_some())
+            .filter_map(|entry| connect_origin(&entry.url))
+            .collect();
         let entries: Vec<Listening> = entries
             .iter()
             .filter(|entry| entry.on_address())
@@ -339,6 +345,7 @@ impl WebServer {
         let connect: Vec<&str> = entries
             .iter()
             .map(|entry| entry.url.as_str())
+            .chain(transports.iter().map(String::as_str))
             .chain(web.connect.iter().map(String::as_str))
             .collect();
         let local = admission.is_some() || extras.launcher.is_some();
@@ -602,6 +609,16 @@ fn host_index(
         map.insert("admit".to_owned(), ADMIT_PATH.into());
     }
     serde_json::to_vec(&index).unwrap_or_default()
+}
+
+/// The origin of `endpoint` (`ws`, `wss`, `http` or `https`, host and port) as a Content-Security-Policy source: no path, query
+/// or credentials, so a listener's address lets the page connect to that listener and nothing else. `None` for any other
+/// endpoint (a pipe, a Unix socket, a scheme a page cannot dial).
+fn connect_origin(endpoint: &str) -> Option<String> {
+    let (scheme, rest) = endpoint.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let origin = format!("{scheme}://{authority}");
+    assets::connect_source(&origin).then_some(origin)
 }
 
 /// The Content-Security-Policy every answer carries: scripts, styles, images, fonts and workers from this origin only,

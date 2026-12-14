@@ -243,7 +243,7 @@ fn a_source_the_settings_add_is_allowed_besides_the_entries() {
 }
 
 #[test]
-fn an_entry_on_a_pipe_or_a_transport_is_neither_listed_for_the_page_nor_allowed_to_it() {
+fn a_pipe_or_transport_entry_is_not_listed_and_a_dialable_transport_is_allowed() {
     let entry = |name: &str, url: &str| Listening {
         name: name.to_owned(),
         kind: "agent",
@@ -262,6 +262,14 @@ fn an_entry_on_a_pipe_or_a_transport_is_neither_listed_for_the_page_nor_allowed_
             transport: Some("websocket".to_owned()),
             ..entry("carried", "ws://127.0.0.1:7802")
         },
+        Listening {
+            transport: Some("webtransport".to_owned()),
+            ..entry("quic", "https://link.example:7803/session?token=1")
+        },
+        Listening {
+            transport: Some("pipe".to_owned()),
+            ..entry("framed", "pipe:canoa-framed")
+        },
     ];
     let address = running(&loopback(&site()), &entries);
     let policy = get(address, "/").headers["content-security-policy"].clone();
@@ -270,7 +278,13 @@ fn an_entry_on_a_pipe_or_a_transport_is_neither_listed_for_the_page_nor_allowed_
         !policy.contains("pipe:") && !policy.contains("unix:"),
         "{policy}"
     );
-    assert!(!policy.contains("7802"), "{policy}");
+    // A transport's endpoint is allowed as its origin alone, and is still not listed.
+    assert!(
+        policy.contains(
+            "connect-src 'self' ws://127.0.0.1:7801 ws://127.0.0.1:7802 https://link.example:7803;"
+        ),
+        "{policy}"
+    );
     let index = get(address, crate::web::HOST_INDEX);
     let listed: serde_json::Value = serde_json::from_slice(&index.body).expect("JSON");
     let names: Vec<&str> = listed["entries"]
