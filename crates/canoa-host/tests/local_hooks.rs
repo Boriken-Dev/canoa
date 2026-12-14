@@ -237,6 +237,41 @@ fn a_session_loaded_again_works_in_the_folder_it_was_opened_in_and_never_in_a_pr
 }
 
 #[test]
+fn a_session_loaded_or_resumed_in_a_folder_that_is_gone_is_refused_naming_it_and_one_in_a_folder_that_exists_is_not()
+ {
+    let setup = start("", &[], &Allow::Digest, &[]);
+    setup.initialize(false);
+    let opened = setup.new_session(2).expect("a session opens");
+    let session = session_id(&opened);
+    let gone = std::path::Path::new(&setup.cwd).join("deleted-since");
+    for (id, method) in [(3, "session/load"), (4, "session/resume")] {
+        let (refused, ..) = setup.request(
+            id,
+            method,
+            json!({"sessionId": session, "cwd": gone.to_string_lossy(), "mcpServers": []}),
+            None,
+        );
+        let refused = refused.expect_err("the folder is gone");
+        assert_eq!(refused["code"], -32602, "{refused}");
+        let message = refused["message"].as_str().expect("a message");
+        assert!(
+            message.contains(&*gone.to_string_lossy()) && message.contains("no longer exists"),
+            "{refused}"
+        );
+        assert_eq!(refused["data"]["cwd"], json!(gone.to_string_lossy()));
+    }
+    // The control: the folder the session was opened in loads, and the connection is still usable after a refusal.
+    let (resumed, ..) = setup.request(
+        5,
+        "session/load",
+        json!({"sessionId": session, "cwd": setup.cwd, "mcpServers": []}),
+        None,
+    );
+    resumed.expect("a folder that exists loads");
+    setup.host.stop();
+}
+
+#[test]
 fn a_session_start_hook_that_fails_closed_refuses_the_session() {
     let setup = start(
         &hooks("session-start = { on_failure = \"refuse\" }"),

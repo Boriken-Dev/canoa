@@ -167,6 +167,67 @@ fn a_client_may_ask_for_the_environment_the_agent_runs_in_and_a_name_the_host_la
 }
 
 #[test]
+fn a_session_reopened_in_a_folder_the_environment_lacks_is_refused_and_one_it_has_is_not() {
+    let dir = Scratch::new();
+    let work = work(&dir);
+    let host = Hosted::start_with_setup(config, &[]);
+    let path = host.scratch.0.clone();
+    // The folder exists in alpha's files and nowhere on this computer, so only the environment can say so.
+    std::fs::create_dir_all(path.join("alpha").join("srv").join("project")).expect("a folder");
+    let present = "/srv/project";
+    assert!(
+        !Path::new(present).exists(),
+        "the control needs a path this computer lacks"
+    );
+
+    let link = host.local.open("placed").expect("a link");
+    let session = session_with(&link, &Value::Null, &work);
+    let reopen = |id: u64, method: &str, cwd: &str| {
+        ask(
+            &link,
+            id,
+            method,
+            json!({"sessionId": session, "cwd": cwd, "mcpServers": []}),
+        )
+    };
+    for (id, method) in [(3, "session/load"), (4, "session/resume")] {
+        let refused = reopen(id, method, "/srv/deleted").expect_err("the folder is not in alpha");
+        assert!(
+            refused.contains("-32602")
+                && refused.contains("/srv/deleted")
+                && refused.contains("no longer exists")
+                && refused.contains("alpha"),
+            "{refused}"
+        );
+    }
+    assert!(
+        log(&path, "alpha").contains(&"standin_a open_dir /srv/deleted".to_owned()),
+        "the environment was asked: {:?}",
+        log(&path, "alpha")
+    );
+    reopen(5, "session/load", present).expect("a folder alpha has is loaded");
+    host.stop();
+}
+
+#[test]
+fn a_session_reopened_where_the_environment_cannot_be_asked_about_files_is_not_refused() {
+    let dir = Scratch::new();
+    let work = work(&dir);
+    let host = Hosted::start_with_setup(config, &[]);
+    let link = host.local.open("plain").expect("a link");
+    // beta runs programs only: it has no file service to ask.
+    let session = session_with(&link, &json!({"run": "beta"}), &work);
+    ask(
+        &link,
+        3,
+        "session/load",
+        json!({"sessionId": session, "cwd": "/srv/anywhere", "mcpServers": []}),
+    )
+    .expect("a folder that cannot be checked is passed on to the agent");
+    host.stop();
+}
+
+#[test]
 fn an_agents_file_and_terminal_calls_are_answered_from_the_environment_that_offers_them() {
     let dir = Scratch::new();
     let work = work(&dir);

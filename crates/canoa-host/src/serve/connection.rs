@@ -584,15 +584,18 @@ fn launch_agent_program<C: Channel>(
                 &McpListLayer::new(
                     &crate::awake::AwakeChannel::new(
                         &coqui_acp_env::EnvLayer::new(
-                            &Observing::new(
-                                &ToolsLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(&Delegating::new(&hosted, conn), link),
-                                        store,
+                            &environments::folder::Folders::new(
+                                &Observing::new(
+                                    &ToolsLayer::new(
+                                        &StoreLayer::new(
+                                            &Layer::new(&Delegating::new(&hosted, conn), link),
+                                            store,
+                                        ),
+                                        tools,
                                     ),
-                                    tools,
+                                    envs,
                                 ),
-                                envs,
+                                run_env,
                             ),
                             envs.map(|each| &each.link),
                         ),
@@ -619,15 +622,18 @@ fn launch_agent_program<C: Channel>(
                 &McpListLayer::new(
                     &crate::awake::AwakeChannel::new(
                         &coqui_acp_env::EnvLayer::new(
-                            &Observing::new(
-                                &ToolsLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(&Delegating::new(&scoped, conn), link),
-                                        store,
+                            &environments::folder::Folders::new(
+                                &Observing::new(
+                                    &ToolsLayer::new(
+                                        &StoreLayer::new(
+                                            &Layer::new(&Delegating::new(&scoped, conn), link),
+                                            store,
+                                        ),
+                                        tools,
                                     ),
-                                    tools,
+                                    envs,
                                 ),
-                                envs,
+                                run_env,
                             ),
                             envs.map(|each| &each.link),
                         ),
@@ -1100,28 +1106,31 @@ fn give_harness<C: Channel>(
             &McpListLayer::new(
                 &crate::awake::AwakeChannel::new(
                     &coqui_acp_env::EnvLayer::new(
-                        &Observing::new(
-                            &ToolsLayer::new(
-                                &StoreLayer::new(
-                                    &Layer::new(
-                                        &Delegating::new(
-                                            &Recording::new(
-                                                &Hosted::in_process(&gated, scope, connection)
-                                                    .given(given.clone())
-                                                    .notices(Arc::clone(&shared.notices)),
-                                                &shared.history,
-                                                &served.name,
-                                                harness.id(),
+                        &environments::folder::Folders::new(
+                            &Observing::new(
+                                &ToolsLayer::new(
+                                    &StoreLayer::new(
+                                        &Layer::new(
+                                            &Delegating::new(
+                                                &Recording::new(
+                                                    &Hosted::in_process(&gated, scope, connection)
+                                                        .given(given.clone())
+                                                        .notices(Arc::clone(&shared.notices)),
+                                                    &shared.history,
+                                                    &served.name,
+                                                    harness.id(),
+                                                ),
+                                                conn,
                                             ),
-                                            conn,
+                                            link,
                                         ),
-                                        link,
+                                        store,
                                     ),
-                                    store,
+                                    tools,
                                 ),
-                                tools,
+                                envs,
                             ),
-                            envs,
+                            run,
                         ),
                         envs.map(|each| &each.link),
                     ),
@@ -1140,26 +1149,29 @@ fn give_harness<C: Channel>(
             &McpListLayer::new(
                 &crate::awake::AwakeChannel::new(
                     &coqui_acp_env::EnvLayer::new(
-                        &Observing::new(
-                            &ToolsLayer::new(
-                                &StoreLayer::new(
-                                    &Layer::new(
-                                        &Delegating::new(
-                                            &Recording::new(
-                                                &Scoped::new(&gated, scope),
-                                                &shared.history,
-                                                &served.name,
-                                                harness.id(),
+                        &environments::folder::Folders::new(
+                            &Observing::new(
+                                &ToolsLayer::new(
+                                    &StoreLayer::new(
+                                        &Layer::new(
+                                            &Delegating::new(
+                                                &Recording::new(
+                                                    &Scoped::new(&gated, scope),
+                                                    &shared.history,
+                                                    &served.name,
+                                                    harness.id(),
+                                                ),
+                                                conn,
                                             ),
-                                            conn,
+                                            link,
                                         ),
-                                        link,
+                                        store,
                                     ),
-                                    store,
+                                    tools,
                                 ),
-                                tools,
+                                envs,
                             ),
-                            envs,
+                            run,
                         ),
                         envs.map(|each| &each.link),
                     ),
