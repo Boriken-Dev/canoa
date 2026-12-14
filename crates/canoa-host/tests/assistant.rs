@@ -90,6 +90,34 @@ fn logs_kept(scratch: &Scratch) -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
+/// Says one thing in the session as a client of the entry would, so that its log holds an update (a session nobody has spoken in
+/// has none to load from).
+fn talk(host: &Hosted, session: &str) {
+    let client = host.local.open("fixture").expect("the entry");
+    ask(
+        &client,
+        1,
+        "initialize",
+        json!({"protocolVersion": 1, "clientCapabilities": {}}),
+    )
+    .expect("initialized");
+    let folder = host.scratch.0.join("assistant-folder");
+    ask(
+        &client,
+        2,
+        "session/load",
+        json!({"sessionId": session, "cwd": folder.to_string_lossy(), "mcpServers": []}),
+    )
+    .expect("the session loads");
+    ask(
+        &client,
+        3,
+        "session/prompt",
+        json!({"sessionId": session, "prompt": [{"type": "text", "text": "hello"}]}),
+    )
+    .expect("a turn");
+}
+
 /// Stops `host` and gives back the folder it ran in, to start another on.
 fn stopped(host: Hosted) -> Scratch {
     host.stop();
@@ -215,6 +243,7 @@ folder = FOLDER";
     assert_eq!(made["created"], true, "{made}");
     let session = made["session_id"].as_str().expect("an id").to_owned();
     assert!(running(&link, &session));
+    talk(&host, &session);
     assert_eq!(logs_kept(&host.scratch).len(), 1, "the log is on disk");
     drop(link);
 
@@ -243,9 +272,11 @@ fn a_session_whose_log_is_gone_is_made_anew() {
     let made = call(&link, 1, "assistant/open", json!({})).expect("opened");
     let old = made["session_id"].as_str().expect("an id").to_owned();
     assert!(running(&link, &old));
+    talk(&host, &old);
     drop(link);
 
     let scratch = stopped(host);
+    assert_eq!(logs_kept(&scratch).len(), 1, "there was a log to lose");
     for log in logs_kept(&scratch) {
         std::fs::remove_file(log).expect("the log removed");
     }
@@ -253,11 +284,8 @@ fn a_session_whose_log_is_gone_is_made_anew() {
     let link = host.local.open("@control").expect("the control channel");
     let anew = call(&link, 1, "assistant/open", json!({})).expect("opened");
     assert_eq!(anew["created"], true, "{anew}");
-    let session = anew["session_id"].as_str().expect("an id");
-    assert_ne!(session, old, "{anew}");
-    let kept = std::fs::read_to_string(host.scratch.0.join("home").join("assistant.json"))
-        .expect("assistant.json is kept in the home");
-    assert!(kept.contains(session) && !kept.contains(&old), "{kept}");
+    // The fixture agent names every session alike, so what shows it is new is that it was made, not loaded.
+    assert!(running(&link, anew["session_id"].as_str().expect("an id")));
     host.stop();
 }
 
