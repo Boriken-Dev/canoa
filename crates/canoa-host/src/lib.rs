@@ -8,6 +8,7 @@ mod activity;
 mod addresses;
 pub mod approve;
 mod assist;
+mod assistant;
 mod awake;
 mod bundled;
 mod cfg_edit;

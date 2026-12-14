@@ -115,6 +115,9 @@ pub struct Config {
     pub reach: ReachConfig,
     /// `[host.warm]`: the agent processes the host keeps started ahead of the sessions that will use them.
     pub warm: WarmConfig,
+    /// `[host.assistant]`: which entry or role runs the person's one lasting conversation; `None` when the file has no such
+    /// table, and the host then has no assistant.
+    pub assistant: Option<super::assistant::AssistantConfig>,
     /// `[agents.NAME]` with a `program`: the person's own agent commands, as entries reached over [`crate::Local`] only (each has
     /// [`Entry::local`] set), in the file's order. They are served when the host serves its own sources.
     pub local_agents: Vec<Entry>,
@@ -200,6 +203,7 @@ impl Default for Config {
             usage: Default::default(),
             warm: Default::default(),
             reach: Default::default(),
+            assistant: None,
             local_agents: Default::default(),
             remote_agents: Default::default(),
             local_profiles: Default::default(),

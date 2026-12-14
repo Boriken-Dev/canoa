@@ -831,6 +831,20 @@ impl Control {
         }
     }
 
+    // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the request names no member
+    pub(super) fn r_assistant(
+        &self,
+        _: &Caller,
+        method: &str,
+        _: &Value,
+    ) -> Result<Value, (i32, String)> {
+        match method {
+            "assistant/info" => Ok(reply(&self.assistant_info()?)),
+            "assistant/open" => Ok(reply(&self.assistant_open()?)),
+            _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
+        }
+    }
+
     pub(super) fn r_schedules(
         &self,
         _: &Caller,

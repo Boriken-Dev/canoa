@@ -29,7 +29,7 @@ use coqui_peer_webcrypto::PeerId;
 use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
-use super::kept::{Keeper, Kept};
+use super::kept::{Keeper, Kept, Lasting};
 use super::watch::{self, Check, Watch};
 use super::{FIRST_MESSAGE, Served, Shared};
 use crate::approve::shared::{Answers, Decided};
@@ -71,6 +71,8 @@ pub(super) struct Hosted {
     sessions: Mutex<Vec<Arc<Session>>>,
     /// Where the sessions' logs are kept; `None` for a host with no home.
     kept: Option<Arc<Kept>>,
+    /// The sessions that never go idle.
+    lasting: Arc<Lasting>,
 }
 
 impl Hosted {
@@ -79,7 +81,24 @@ impl Hosted {
             owner,
             sessions: Mutex::new(Vec::new()),
             kept,
+            lasting: Arc::new(Lasting::default()),
         }
+    }
+
+    /// Uses `lasting` as the sessions that never go idle, which the sweep of old logs at start has already read.
+    pub(super) fn with_lasting(mut self, lasting: Arc<Lasting>) -> Self {
+        self.lasting = lasting;
+        self
+    }
+
+    /// Makes the session `id` of `entry` one that is never ended for being idle, and whose log is never taken for old.
+    pub(super) fn hold(&self, entry: &str, id: &str) {
+        self.lasting.hold(entry, id);
+    }
+
+    /// Whether the session `id` of `entry` is live.
+    pub(super) fn running(&self, entry: &str, id: &str) -> bool {
+        self.find(entry, id).is_some()
     }
 
     /// `who` as the hub's policy judges it: a key's id, or the host's own key for the host's own link.
@@ -102,6 +121,16 @@ impl Hosted {
             .iter()
             .find(|session| session.entry == entry && session.has_id(id))
             .cloned()
+    }
+
+    /// Whether the log of the session `id` of `entry` is kept, so that a client's `session/load` starts its agent again.
+    pub(super) fn logged(&self, entry: &str, id: &str, keep: &Keep) -> bool {
+        let idle = keep.idle.filter(|_| !self.lasting.has(entry, id));
+        keep.keep_log
+            && self
+                .kept
+                .as_ref()
+                .is_some_and(|kept| kept.load(entry, id, idle).is_some())
     }
 
     /// A live session of `entry` that has an agent's `initialize` answer to give.
@@ -344,6 +373,8 @@ pub(super) struct Session {
     entry: String,
     epoch: Instant,
     idle: Option<Duration>,
+    /// The sessions that never go idle, the host's.
+    lasting: Arc<Lasting>,
     /// How long a permission request waits for an answer before the hub says so, in milliseconds.
     permission_window_ms: Option<u64>,
     /// When `epoch` was, in milliseconds since the Unix epoch, so that the hub's clock can be told as a date.
@@ -587,7 +618,9 @@ impl Session {
                                 .and_then(Value::as_str)
                                 .map(str::to_owned);
                             boot.restored = named.as_deref().and_then(|named| {
-                                self.kept.as_ref()?.load(&self.entry, named, self.idle)
+                                let idle =
+                                    self.idle.filter(|_| !self.lasting.has(&self.entry, named));
+                                self.kept.as_ref()?.load(&self.entry, named, idle)
                             });
                             boot.opening_message = Some(message.clone());
                             boot.opening = Some((request.clone(), named));
@@ -1003,8 +1036,10 @@ impl Session {
                 return;
             };
             let due = hub.poll(now);
+            let lasting = self.lasting.has(&self.entry, hub.session_id());
             let idle = self.idle.is_some_and(|idle| {
-                hub.attached_count() == 0
+                !lasting
+                    && hub.attached_count() == 0
                     && now.saturating_sub(hub.last_activity())
                         >= u64::try_from(idle.as_millis()).unwrap_or(u64::MAX)
             });
@@ -1430,6 +1465,7 @@ fn open<C: Channel>(
         entry: served.name.clone(),
         epoch: Instant::now(),
         idle: keep.idle,
+        lasting: Arc::clone(&shared.hosted.lasting),
         permission_window_ms: keep
             .permission_window
             .map(|window| u64::try_from(window.as_millis()).unwrap_or(u64::MAX)),
@@ -1662,6 +1698,7 @@ mod tests {
             entry: "shared".to_owned(),
             epoch: Instant::now(),
             idle: None,
+            lasting: Arc::new(Lasting::default()),
             permission_window_ms: None,
             started_unix_ms: 1_000_000,
             agent: driver,

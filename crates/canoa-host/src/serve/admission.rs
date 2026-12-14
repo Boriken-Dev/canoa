@@ -219,6 +219,26 @@ impl Local {
             .map(|served| served.keep.is_some())
     }
 
+    /// Whether the shared session `session` of `entry` is running now.
+    pub(crate) fn running(&self, entry: &str, session: &str) -> bool {
+        self.shared.hosted.running(entry, session)
+    }
+
+    /// Whether the log of the shared session `session` of `entry` is kept (`shared_keep_log`), so that the first client to load it
+    /// starts its agent again; `false` for an entry that is not shared.
+    pub(crate) fn logged(&self, entry: &str, session: &str) -> bool {
+        self.served
+            .iter()
+            .find(|served| served.name == entry)
+            .and_then(|served| served.keep.as_ref())
+            .is_some_and(|keep| self.shared.hosted.logged(entry, session, keep))
+    }
+
+    /// Makes the session never go idle: the host does not end it for want of a client, and does not take its log for old.
+    pub(crate) fn hold(&self, entry: &str, session: &str) {
+        self.shared.hosted.hold(entry, session);
+    }
+
     /// The secret this host shares with an application in its process, for the secret prompts of the connections [`Local::open`]
     /// gives it: 32 bytes minted when the host started, kept in memory, sent over no wire and to no agent. The application derives
     /// its half of the binding from it (`coqui_acp::secret::LinkKey`); `None` when the system has no randomness to mint one from.

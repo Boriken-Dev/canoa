@@ -703,6 +703,9 @@ impl Serving {
         if let Some(schedules) = self.shared.control.schedules() {
             schedules.start(self.local(), Arc::clone(&self.shared.stopped));
         }
+        if let Some(assistant) = self.shared.control.assistant() {
+            assistant.start(self.local());
+        }
     }
 
     /// What stops this and ends its agents, for a thread other than the one in [`Serving::run`].

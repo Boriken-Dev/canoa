@@ -144,6 +144,8 @@ pub(crate) struct Control {
     accounts: Option<accounts::Accounts>,
     /// The prompts the host runs on a schedule, once it knows where canoa.cfg is.
     schedules: Option<Arc<crate::schedules::Schedules>>,
+    /// The assistant's session (`[host.assistant]`), which `assistant/*` answers.
+    assistant: Option<Arc<crate::assistant::Assistant>>,
     /// The host's own model work, which `kb/offers` and `kb/test` read the opening of its harnesses from.
     assist: Option<Arc<crate::assist::Assist>>,
     /// The session services the loaded libraries offer, which answer the control methods of their own namespaces.
@@ -262,6 +264,7 @@ impl Control {
             history: None,
             accounts: None,
             schedules: None,
+            assistant: None,
             assist: None,
             services: None,
             layers: None,
@@ -544,6 +547,18 @@ impl Control {
     pub(crate) fn with_schedules(mut self, schedules: Arc<crate::schedules::Schedules>) -> Self {
         self.schedules = Some(schedules);
         self
+    }
+
+    /// Answers `assistant/*` for the owner.
+    #[must_use]
+    pub(crate) fn with_assistant(mut self, assistant: Arc<crate::assistant::Assistant>) -> Self {
+        self.assistant = Some(assistant);
+        self
+    }
+
+    /// The assistant's session, when this host keeps one.
+    pub(crate) fn assistant(&self) -> Option<&Arc<crate::assistant::Assistant>> {
+        self.assistant.as_ref()
     }
 
     /// The scheduled tasks, when this host keeps any.
@@ -1294,6 +1309,7 @@ mod assist_stream;
 mod assist_voice;
 #[cfg(test)]
 mod assist_voice_tests;
+mod assistant;
 mod catalog_read;
 #[cfg(test)]
 mod catalog_read_tests;

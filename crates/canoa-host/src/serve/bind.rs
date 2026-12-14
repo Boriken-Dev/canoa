@@ -1187,6 +1187,9 @@ fn build_control_hub(
         )),
         None => kept,
     };
+    let kept = kept.with_assistant(Arc::new(crate::assistant::Assistant::new(
+        options.state_dir.as_deref(),
+    )));
     let kept = kept.with_services(services).with_layers(Arc::clone(layers));
     Ok(match &options.programs {
         Some((programs, providers)) => kept.with_stores(
@@ -1379,6 +1382,14 @@ impl Serving {
             .state_dir
             .as_ref()
             .map(|dir| Arc::new(kept::Kept::new(dir.join("shared_sessions"))));
+        let lasting = Arc::new(kept::Lasting::default());
+        if let Some((entry, session)) = options
+            .state_dir
+            .as_deref()
+            .and_then(crate::assistant::kept_session)
+        {
+            lasting.hold(&entry, &session);
+        }
         if let Some(kept) = &kept {
             kept.sweep(
                 &config
@@ -1388,9 +1399,12 @@ impl Serving {
                     .filter(|entry| entry.shared && entry.shared_keep_log)
                     .map(|entry| (entry.name.clone(), entry.shared_idle))
                     .collect(),
+                &lasting,
             );
         }
-        let hosted = Arc::new(super::sessions::Hosted::new(method.peer_id(), kept));
+        let hosted = Arc::new(
+            super::sessions::Hosted::new(method.peer_id(), kept).with_lasting(Arc::clone(&lasting)),
+        );
         let office_dir = options.state_dir.as_ref().map(|dir| dir.join("office"));
         let assist = crate::assist::Assist::of(
             config,

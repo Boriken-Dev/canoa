@@ -65,7 +65,7 @@ impl Control {
     }
 
     /// What `role` would give a turn on `model`: the member, how it was chosen, and each member left out with the reason.
-    fn resolved(
+    pub(super) fn resolved(
         &self,
         config: &Config,
         (name, role): (&str, &RoleConfig),

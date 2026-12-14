@@ -28,6 +28,26 @@ const VERSION: u64 = 1;
 /// update.
 const SLACK: usize = 64;
 
+/// The sessions the host never lets go idle: the assistant's. Neither the idle rule nor the sweep of old logs touches them.
+#[derive(Debug, Default)]
+pub(super) struct Lasting(std::sync::Mutex<std::collections::BTreeSet<(String, String)>>);
+
+impl Lasting {
+    pub(super) fn hold(&self, entry: &str, session: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert((entry.to_owned(), session.to_owned()));
+    }
+
+    pub(super) fn has(&self, entry: &str, session: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&(entry.to_owned(), session.to_owned()))
+    }
+}
+
 /// Where the shared sessions' logs are kept.
 #[derive(Debug)]
 pub(super) struct Kept {
@@ -111,7 +131,7 @@ impl Kept {
 
     /// Removes the logs of entries whose idle time has passed: `idles` is each shared entry's. A log of an entry it does not
     /// name is left alone.
-    pub(super) fn sweep(&self, idles: &BTreeMap<String, Option<Duration>>) {
+    pub(super) fn sweep(&self, idles: &BTreeMap<String, Option<Duration>>, lasting: &Lasting) {
         let Ok(files) = fs::read_dir(&self.dir) else {
             return;
         };
@@ -130,6 +150,12 @@ impl Kept {
             else {
                 continue;
             };
+            if lasting.has(
+                header["entry"].as_str().unwrap_or_default(),
+                header["session"].as_str().unwrap_or_default(),
+            ) {
+                continue;
+            }
             if age(&open).is_some_and(|age| age >= *idle) {
                 drop(open);
                 let _ = fs::remove_file(&path);
@@ -324,7 +350,7 @@ mod tests {
         let mut idles = BTreeMap::new();
         idles.insert("old".to_owned(), Some(Duration::ZERO));
         idles.insert("long".to_owned(), Some(Duration::from_secs(86_400)));
-        kept.sweep(&idles);
+        kept.sweep(&idles, &Lasting::default());
         assert!(kept.load("old", "s", None).is_none());
         assert!(kept.load("long", "s", None).is_some());
         assert!(kept.load("unknown", "s", None).is_some());

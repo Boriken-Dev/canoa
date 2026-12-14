@@ -108,6 +108,8 @@ const OWNER_TELEMETRY_MSG: &str =
     "only the person running this host reads what it exports or sends a test record";
 const OWNER_HISTORY_MSG: &str =
     "only the person running this host reads, moves, copies or deletes a recorded session";
+const OWNER_ASSISTANT_MSG: &str =
+    "only the person running this host opens their assistant, whose conversation is theirs alone";
 const OWNER_LIMITS_MSG: &str = "only the person running this host lets a turn through a limit";
 
 /// Dispatch table mapping control RPC method names to required grants and handlers.
@@ -810,6 +812,16 @@ pub(super) static ROUTES: &[Route] = &[
         "history/sql",
         Access::Owner(OWNER_HISTORY_MSG),
         Control::r_history,
+    ),
+    rpc(
+        "assistant/info",
+        Access::Owner(OWNER_ASSISTANT_MSG),
+        Control::r_assistant,
+    ),
+    rpc(
+        "assistant/open",
+        Access::Owner(OWNER_ASSISTANT_MSG),
+        Control::r_assistant,
     ),
     rpc(
         "schedules/list",

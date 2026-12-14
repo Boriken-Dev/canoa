@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use indexmap::IndexMap;
 
+mod assistant;
 mod entries;
 mod entries_parse;
 pub(crate) mod layers;
@@ -30,6 +31,7 @@ mod limits_tests;
 #[cfg(test)]
 mod tests;
 
+pub use assistant::{AssistantConfig, AssistantSource};
 pub use entries::{
     AccountConfig, CACHE_LIFETIMES, ConfigError, DEFAULT_SHARED_IDLE_SECONDS, Entry, EntryKind,
     HarnessOptions, HostProfile, ImportSearch, Listen, Origin, PoolConfig, SETTING_SOURCES,
@@ -356,6 +358,12 @@ impl Config {
             .daemon_wait_seconds
             .unwrap_or(DEFAULT_DAEMON_WAIT_SECONDS);
         let disabled = core::mem::take(&mut host.disabled);
+        let assistant = assistant::assistant_of(
+            host.assistant.take(),
+            &entries,
+            &roles,
+            &top.local_profiles.presets,
+        )?;
         let sub = build_subsystems(&mut host, &directory, &entries, top.warn_permille)?;
         Ok(Self {
             origins: host.origins,
@@ -384,6 +392,7 @@ impl Config {
             worktrees: sub.worktrees,
             usage: sub.usage,
             warm: sub.warm,
+            assistant,
             reach: sub.reach,
             store: sub.store,
             content: sub.content,

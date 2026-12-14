@@ -286,6 +286,7 @@ pub(super) struct RawHost {
     pub(super) worktrees: Option<RawWorktrees>,
     pub(super) usage: Option<RawHostUsage>,
     pub(super) warm: Option<RawWarm>,
+    pub(super) assistant: Option<RawAssistant>,
     pub(super) reach: Option<RawReach>,
     pub(super) store: Option<RawStore>,
     pub(super) content: Option<RawContent>,
@@ -1324,6 +1325,16 @@ pub(super) struct RawReach {
     pub(super) max_handles: Option<usize>,
     pub(super) max_buffered_bytes: Option<u64>,
     pub(super) max_listing: Option<u32>,
+}
+
+/// `[host.assistant]`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawAssistant {
+    pub(super) role: Option<String>,
+    pub(super) entry: Option<String>,
+    pub(super) preset: Option<String>,
+    pub(super) folder: Option<String>,
 }
 
 /// `[host.warm]`.
