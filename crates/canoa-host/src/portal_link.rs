@@ -116,23 +116,43 @@ pub fn uid_of(user: &str) -> std::io::Result<u32> {
 /// # Errors
 ///
 /// A message saying which rule was broken.
-pub fn check_account(dir: &Path, min_uid: u32, groups: &[String]) -> Result<(), String> {
+pub fn check_account(
+    dir: &Path,
+    min_uid: u32,
+    admission: Admission,
+    groups: &[String],
+) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
         let uid = rustix::process::geteuid().as_raw();
         let owner = std::fs::metadata(dir).map(|meta| meta.uid()).ok();
         let name = std::env::var("USER").ok();
-        let own = if groups.is_empty() {
-            Vec::new()
+        let (own, allowed) = if admission == Admission::Groups && !groups.is_empty() {
+            (
+                own_gids()?,
+                groups.iter().filter_map(|group| gid_of(group)).collect(),
+            )
         } else {
-            own_groups()?
+            (Vec::new(), Vec::new())
         };
-        check_account_of(uid, name.as_deref(), dir, owner, min_uid, (&own, groups))
+        let found = Groups {
+            own: &own,
+            allowed: &allowed,
+            named: groups.len(),
+        };
+        check_account_of(
+            uid,
+            name.as_deref(),
+            dir,
+            owner,
+            min_uid,
+            (admission, &found),
+        )
     }
     #[cfg(not(unix))]
     {
-        let _ = (dir, min_uid, groups);
+        let _ = (dir, min_uid, admission, groups);
         Err("--portal is Unix only".to_owned())
     }
 }
@@ -229,23 +249,74 @@ pub const fn system_uid(uid: u32) -> bool {
     uid == 0 || (uid >= 61184 && uid <= 65535) || uid == u32::MAX
 }
 
-/// The names of the groups this process is in, as the system says.
+/// How a host run for a portal decides which accounts may have one, besides the user id rules every account must pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Admission {
+    /// Only the members of the named groups.
+    #[default]
+    Groups,
+    /// Any account that passes the user id rules; no group is asked for.
+    Any,
+}
+
+/// Runs `program` with `args` and returns its standard output, or `None` when it cannot run or fails.
 #[cfg(unix)]
-fn own_groups() -> Result<Vec<String>, String> {
-    let output = crate::spawn::Command::new("/usr/bin/id")
-        .arg("-Gn")
+fn output_of(program: &str, args: &[&str]) -> Option<String> {
+    let output = crate::spawn::Command::new(program)
+        .args(args)
         .env("LC_ALL", "C")
         .stdin(crate::spawn::Stdio::Null)
         .stderr(crate::spawn::Stdio::Null)
         .output()
-        .map_err(|error| format!("--portal: the account's groups could not be read: {error}"))?;
-    if !output.status.success() {
-        return Err("--portal: the account's groups could not be read".to_owned());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The numeric ids of the groups this process is in. Ids, not names: a group's name may hold a space, which `id -Gn` cannot
+/// tell from the one between two names.
+#[cfg(unix)]
+fn own_gids() -> Result<Vec<u32>, String> {
+    let text = output_of("/usr/bin/id", &["-G"])
+        .ok_or_else(|| "--portal: the account's groups could not be read".to_owned())?;
+    Ok(text
         .split_whitespace()
-        .map(str::to_owned)
+        .filter_map(|id| id.parse().ok())
         .collect())
+}
+
+/// The id of the group in one line of the group database (`NAME:PASSWORD:GID:MEMBERS`) when the line is for `name`.
+#[cfg(unix)]
+fn gid_in_line(line: &str, name: &str) -> Option<u32> {
+    let mut fields = line.trim_end().split(':');
+    (fields.next()? == name).then_some(())?;
+    fields.nth(1)?.parse().ok()
+}
+
+/// The id of the group called `name`, as the system's group database says (`getent` covers SSSD and LDAP; the file is the
+/// fallback where there is no `getent`), or `None` when there is no such group.
+#[cfg(unix)]
+fn gid_of(name: &str) -> Option<u32> {
+    if let Some(text) = output_of("/usr/bin/getent", &["group", name])
+        .or_else(|| output_of("/bin/getent", &["group", name]))
+    {
+        return text.lines().find_map(|line| gid_in_line(line, name));
+    }
+    std::fs::read_to_string("/etc/group")
+        .ok()?
+        .lines()
+        .find_map(|line| gid_in_line(line, name))
+}
+
+/// The accounts' rules of [`check_account_of`] about groups: `own` are the ids this account is in and `allowed` the ids of
+/// the groups that may have a host, with `named` how many groups were asked for.
+#[cfg(unix)]
+struct Groups<'a> {
+    own: &'a [u32],
+    allowed: &'a [u32],
+    named: usize,
 }
 
 #[cfg(unix)]
@@ -255,7 +326,7 @@ fn check_account_of(
     dir: &Path,
     owner: Option<u32>,
     min_uid: u32,
-    (own, allowed): (&[String], &[String]),
+    (admission, groups): (Admission, &Groups<'_>),
 ) -> Result<(), String> {
     if uid == 0 {
         return Err("--portal: this host must not run as root".to_owned());
@@ -270,13 +341,18 @@ fn check_account_of(
             "--portal: user id {uid} is below --portal-min-uid {min_uid}"
         ));
     }
-    if allowed.is_empty() {
-        return Err(
-            "--portal: name the groups that may have a host with --portal-group".to_owned(),
-        );
-    }
-    if !allowed.iter().any(|group| own.contains(group)) {
-        return Err("--portal: this account is in none of the --portal-group groups".to_owned());
+    if admission == Admission::Groups {
+        if groups.named == 0 {
+            return Err(
+                "--portal: name the groups that may have a host with --portal-group, or admit any account with --portal-admit any"
+                    .to_owned(),
+            );
+        }
+        if !groups.allowed.iter().any(|id| groups.own.contains(id)) {
+            return Err(
+                "--portal: this account is in none of the --portal-group groups".to_owned(),
+            );
+        }
     }
     let base = dir.file_name().and_then(|part| part.to_str());
     if name.is_none() || name != base {
@@ -784,7 +860,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::path::Path;
 
-    use super::check_account_of;
+    use super::{Admission, Groups, check_account_of};
 
     fn ask(
         store: &coqui_peer_webcrypto::TrustStore,
@@ -1153,15 +1229,17 @@ listen = \"127.0.0.1:0\"
     #[test]
     fn a_host_runs_for_a_portal_only_as_the_account_whose_folder_it_is_and_who_may_have_one() {
         let dir = Path::new("/run/canoa/alice");
-        let team = vec!["canoa-users".to_owned()];
-        let (mine, other) = (
-            vec!["alice".to_owned(), "canoa-users".to_owned()],
-            vec!["alice".to_owned()],
-        );
-        let ok = |uid, name, owner, min, own: &[String], allowed: &[String]| {
-            check_account_of(uid, name, dir, owner, min, (own, allowed))
+        let (mine, other): (Vec<u32>, Vec<u32>) = (vec![1001, 2000], vec![1001]);
+        let team = vec![2000];
+        let ok = |uid, name, owner, min, own: &[u32], allowed: &[u32], named| {
+            let groups = Groups {
+                own,
+                allowed,
+                named,
+            };
+            check_account_of(uid, name, dir, owner, min, (Admission::Groups, &groups))
         };
-        assert!(ok(1001, Some("alice"), Some(1001), 1000, &mine, &team).is_ok());
+        assert!(ok(1001, Some("alice"), Some(1001), 1000, &mine, &team, 1).is_ok());
         assert!(
             ok(
                 486_801_112,
@@ -1169,30 +1247,37 @@ listen = \"127.0.0.1:0\"
                 Some(486_801_112),
                 1000,
                 &mine,
-                &team
+                &team,
+                1
             )
             .is_ok(),
             "a directory's large ids are people"
         );
-        for (uid, name, owner, min, own, allowed) in [
-            (0, Some("alice"), Some(0), 1000, &mine, &team),
-            (0, Some("root"), Some(0), 0, &mine, &team),
-            (999, Some("alice"), Some(999), 1000, &mine, &team),
-            (65534, Some("alice"), Some(65534), 1000, &mine, &team),
-            (61184, Some("alice"), Some(61184), 1000, &mine, &team),
-            (65535, Some("alice"), Some(65535), 1000, &mine, &team),
-            (1001, Some("bob"), Some(1001), 1000, &mine, &team),
-            (1001, None, Some(1001), 1000, &mine, &team),
-            (1001, Some("alice"), Some(1002), 1000, &mine, &team),
-            (1001, Some("alice"), None, 1000, &mine, &team),
-            (1001, Some("alice"), Some(1001), 1000, &other, &team),
-            (1001, Some("alice"), Some(1001), 1000, &mine, &Vec::new()),
+        for (uid, name, owner, min, own, allowed, named) in [
+            (0, Some("alice"), Some(0), 1000, &mine, &team, 1),
+            (0, Some("root"), Some(0), 0, &mine, &team, 1),
+            (999, Some("alice"), Some(999), 1000, &mine, &team, 1),
+            (65534, Some("alice"), Some(65534), 1000, &mine, &team, 1),
+            (61184, Some("alice"), Some(61184), 1000, &mine, &team, 1),
+            (65535, Some("alice"), Some(65535), 1000, &mine, &team, 1),
+            (1001, Some("bob"), Some(1001), 1000, &mine, &team, 1),
+            (1001, None, Some(1001), 1000, &mine, &team, 1),
+            (1001, Some("alice"), Some(1002), 1000, &mine, &team, 1),
+            (1001, Some("alice"), None, 1000, &mine, &team, 1),
+            (1001, Some("alice"), Some(1001), 1000, &other, &team, 1),
+            (1001, Some("alice"), Some(1001), 1000, &mine, &Vec::new(), 0),
+            (1001, Some("alice"), Some(1001), 1000, &mine, &Vec::new(), 1),
         ] {
             assert!(
-                ok(uid, name, owner, min, own, allowed).is_err(),
+                ok(uid, name, owner, min, own, allowed, named).is_err(),
                 "{uid} {name:?} {owner:?}"
             );
         }
+        let groups = Groups {
+            own: &mine,
+            allowed: &team,
+            named: 1,
+        };
         assert!(
             check_account_of(
                 1001,
@@ -1200,10 +1285,71 @@ listen = \"127.0.0.1:0\"
                 Path::new("/run/canoa/alice/"),
                 Some(1001),
                 1000,
-                (&mine, &team)
+                (Admission::Groups, &groups)
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn any_account_admission_asks_for_no_group_and_keeps_the_user_id_rules() {
+        let dir = Path::new("/run/canoa/alice");
+        let none = Groups {
+            own: &[],
+            allowed: &[],
+            named: 0,
+        };
+        let any = |uid, name, owner, min| {
+            check_account_of(uid, name, dir, owner, min, (Admission::Any, &none))
+        };
+        assert!(any(1001, Some("alice"), Some(1001), 1000).is_ok());
+        for (uid, name, owner, min) in [
+            (0, Some("alice"), Some(0), 0),
+            (999, Some("alice"), Some(999), 1000),
+            (65534, Some("alice"), Some(65534), 1000),
+            (61184, Some("alice"), Some(61184), 1000),
+            (1001, Some("bob"), Some(1001), 1000),
+            (1001, Some("alice"), Some(1002), 1000),
+        ] {
+            assert!(any(uid, name, owner, min).is_err(), "{uid} {name:?}");
+        }
+        let by_group = check_account_of(
+            1001,
+            Some("alice"),
+            dir,
+            Some(1001),
+            1000,
+            (Admission::Groups, &none),
+        );
+        assert!(by_group.unwrap_err().contains("--portal-admit any"));
+    }
+
+    #[test]
+    fn a_group_is_found_by_its_whole_name_and_its_id() {
+        use super::gid_in_line;
+        let line = "build team:x:2000:alice,bob\n";
+        assert_eq!(gid_in_line(line, "build team"), Some(2000));
+        assert_eq!(gid_in_line(line, "build"), None);
+        assert_eq!(gid_in_line(line, "team"), None);
+        assert_eq!(gid_in_line("short:x", "short"), None);
+    }
+
+    #[test]
+    fn a_group_name_with_a_space_is_checked_by_id_against_the_system() {
+        // The first group of this process, whatever its name holds; the ids are what the check compares.
+        let own = super::own_gids().expect("ids");
+        assert!(!own.is_empty());
+        let text = std::fs::read_to_string("/etc/group").unwrap_or_default();
+        let named = text.lines().find_map(|line| {
+            let mut fields = line.split(':');
+            let name = fields.next()?;
+            let gid: u32 = fields.nth(1)?.parse().ok()?;
+            (own.contains(&gid) && !name.is_empty()).then(|| (name.to_owned(), gid))
+        });
+        if let Some((name, gid)) = named {
+            assert_eq!(super::gid_of(&name), Some(gid));
+        }
+        assert_eq!(super::gid_of("no such group, with spaces"), None);
     }
 }
 

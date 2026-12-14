@@ -183,7 +183,12 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
         if args.portal_namespace {
             crate::portal_link::check_namespace(dir, args.portal_min_uid)
         } else {
-            crate::portal_link::check_account(dir, args.portal_min_uid, &args.portal_group)
+            crate::portal_link::check_account(
+                dir,
+                args.portal_min_uid,
+                crate::portal_link::Admission::Groups,
+                &args.portal_group,
+            )
         }
         .map_err(Failed::usage)?;
     }

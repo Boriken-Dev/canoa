@@ -20,12 +20,9 @@ use support::{Host, Scratch, cwd, example, host_binary, host_command, quoted, wi
 
 /// A group this test's user is in, which a host for a portal needs to be told may have one.
 fn my_group() -> String {
-    let out = Command::new("id").arg("-Gn").output().expect("id runs");
-    String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .next()
-        .expect("a group")
-        .to_owned()
+    // The primary group is one name, so a name with a space in it stays whole.
+    let out = Command::new("id").arg("-gn").output().expect("id runs");
+    String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
 }
 
 fn my_uid() -> u32 {
