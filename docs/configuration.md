@@ -1546,6 +1546,7 @@ something is told instead of refused, it is in the log as `non-default:`, in `{{
   least 1 and has no ceiling of {{ name }}'s own.
 - **Worktrees.** `[host.worktrees]` `max_per_repository` (32) and `git_seconds` (120).
 - **Warm agents.** `[host.warm]` `ahead` (1; 0 keeps none) and `idle` (300 seconds), `memory_floor` (1024 MiB of available memory under which they are stopped; 0 never) and `memory_check` (15 seconds between reads); see [the host](host.md#warm-agents).
+- **The assistant.** `[host.assistant]` names the one lasting conversation: `role` or `entry` (exactly one; a shared `[host.agents.NAME]`, or a `[host.roles.NAME]` whose members' entries are all shared), `preset` (a `[profiles.NAME]`) and `folder` (`assistant`, under `<Documents>/{{ folder }}/` unless absolute); see [the assistant](assistant.md).
 - **Delegation.** `[host.delegate]` `wait_seconds` (300, the longest one `task_status` waits) and `dial_seconds` (20, reaching an agent
   on another machine).
 - **History and mail.** `[host.history]` `max_session_bytes` and a mail account's `timeout_secs` have no ceiling.

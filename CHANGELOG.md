@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **The host has an assistant's session.** `[host.assistant]` names a shared entry (`entry`) or a role (`role`), an optional `preset` and a `folder` (`assistant`, under the Documents folder's product folder unless absolute); `assistant/info` and `assistant/open` of the control channel, the owner's alone, say whether one is set and answer its session, kept in `assistant.json` of the host's home, while it runs or its log is kept, and make a new one in the folder when neither. The panel, the agent's built-in tools turned off and the check-ins are not built yet.
 - **The Office pane follows its host when it restarts.** While its window exists the pane asks the host's door again every few seconds, starting nothing: a host that comes back on another port moves the chat to the new address, and a pane that found no host shows the chat once one starts.
 - **The add-in's ribbon button has a mark with a light halo**, so it reads on Office's black theme as on the white one.
 - **`canoa serve` refuses `[host.web] office = true` over a site built for another path.** A site whose `index.html` has a `<base href>` other than `/` or `/office/app/` (the extension's `/ui/` build) would show a blank pane, so the host says to build the app for the add-in (`python app/tool/build.py office`).

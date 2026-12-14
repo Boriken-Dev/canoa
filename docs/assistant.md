@@ -1,6 +1,6 @@
 # The assistant (design)
 
-**This page is a design. None of it is built yet**: [the roadmap](roadmap.md) says what is. It says what the
+**This page is a design. Only step 1's host side is built** (`[host.assistant]` and the control methods `assistant/info` and `assistant/open`, see [Configuration](#configuration)): [the roadmap](roadmap.md) says what is. It says what the
 assistant is, which parts of {{ name }} it is made of, what has to be added, and in which order.
 
 ## What it is
@@ -49,7 +49,7 @@ you through the assistant.
 
 ## Configuration
 
-A sketch, not a schema yet:
+`[host.assistant]` is built; the rest of the sketch (the profile, the loadout, the check-ins and the notice) is not:
 
 ```toml
 [host.assistant]
@@ -80,6 +80,14 @@ assistant = ["ntfy"]
 The entry or role carries what it already carries (the agent, accounts, `shared`). `[host.assistant]` adds
 only what is the assistant's: which session is its, the preset, the folder, the built-in tools off, and the
 check-ins. Without the table there is no assistant, and nothing in the app offers one.
+
+What the host reads today: exactly one of `role` and `entry` (the entry, or every member's entry of the role,
+needs `shared = true`), `preset` (a `[profiles.NAME]` the file holds) and `folder` (`assistant`, under
+`<Documents>/{{ folder }}/` unless absolute). Any other key, `checkins` among them, is refused by name until it
+is built. `assistant/open` answers the session the host kept in `assistant.json` of its home while that session
+is running; one the host stopped on, or whose agent ended, is loaded again from its kept log (`shared_keep_log`),
+and a new one is made in the folder only when that log is gone or the load is refused. The host never ends this
+session for being idle and never takes its log for old, whatever `shared_idle_seconds` says of the entry's others.
 
 ## Screens
 
