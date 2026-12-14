@@ -5,7 +5,9 @@ The add-in puts {{ name }}'s chat in a task pane beside a mail in Outlook, or a 
 ![The pane's session list beside an open mail conversation](../assets/screens/office-pane-dark.png#only-dark)
 ![The pane's session list beside an open mail conversation](../assets/screens/office-pane-light.png#only-light)
 
-**This picture is an illustration, not a capture from Office.** It is the pane's own page, drawn with sample data outside Office: sessions tied to a conversation called "Quarterly numbers", each with **Resume**, and **New session** for another one on the same conversation.
+**This picture is an illustration, not a capture from Office.** It is the pane's own page, drawn with sample data outside Office: sessions tied to a conversation called "Quarterly numbers", each with **Resume**, and a button to start another one on the same conversation.
+
+The pane is chat and nothing else. Its list starts with the [assistant](window.md#the-assistant) when your host has one, then the conversations of the open item, then **New conversation**. The source and model are already set (the default profile's, else the last ones you used), so you can type at once; the folder is the item's own and is never asked for. A workspace, a terminal, files, Settings, effort and the permission mode are **Open in {{ name }}**, which opens the whole app on the same conversation.
 
 What belongs to the item is a note kept with each session in {{ name }}'s own list. It is never sent to an agent: an agent sees a message or a document only when you attach it.
 
@@ -34,7 +36,7 @@ The add-in's folder in the repository, `clients/office/`, has the exact steps fo
 
 !!! example "Worked example: draft a reply to the mail you are reading"
     1. Open a mail in Outlook and choose **Canoa** in the ribbon. The pane opens and lists the sessions about this conversation, newest first.
-    2. Press **New session**, or **Resume** one.
+    2. Press **New conversation**, or **Resume** one.
     3. Attach the message to the chat. The agent sees the message because you attached it, not because it was open.
     4. Ask for a draft. While the pane is open, the agent can use the application's own tools (the open item, the document, the workbook), and a change is asked in the pane first, with the same card as in [Permissions](permissions.md).
     5. Close the pane. The sessions stay in the list of {{ name }}, and open again beside the same conversation.

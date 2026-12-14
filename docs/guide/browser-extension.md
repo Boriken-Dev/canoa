@@ -19,6 +19,12 @@ When {{ name }} is not running the extension says so and offers **Start {{ name 
 
 ![The page the extension opens once, saying what an agent can do with a tab](../assets/screens/ext-welcome-dark.png)
 
+## The panel is chat and nothing else
+
+The panel opens on the conversations of the page in front of it, each with **Resume**, and **New conversation**. When your host has an [assistant](window.md#the-assistant) it is the first one listed. The source and model are already set (the default profile's, else the last ones you used), so you can type at once. The conversation works in a folder of its own for the site, which you are never asked for.
+
+Anything more (a workspace, a terminal, files, Settings, effort or the permission mode) is **Open in {{ name }}**, which opens the whole app on the conversation you are in.
+
 ## Let an agent use a tab
 
 Nothing is shared until you choose it. When an agent wants to read a page it asks for access with a reason, and the extension opens its own window (a web page cannot draw over it) to ask you: you see the agent's words and where it runs, pick the tab, and pick for how long. Only `http` and `https` tabs can be offered.
