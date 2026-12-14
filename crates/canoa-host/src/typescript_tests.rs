@@ -7,7 +7,7 @@ use guatiao_source_js::JsEngine;
 use super::{locate, strip};
 
 fn prepare(config: &Map, home: &Path) -> Result<Option<Map>, String> {
-    super::prepare(config, home, &JsEngine::MANIFESTS)
+    super::prepare(config, home, &JsEngine::MANIFESTS, None)
 }
 
 /// A folder of this test's own, removed when the test ends.

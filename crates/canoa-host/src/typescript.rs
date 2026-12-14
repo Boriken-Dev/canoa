@@ -14,6 +14,7 @@ use alloc::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
+use coqui_acp_api::guatiao::library::Host;
 use coqui_acp_api::guatiao::{List, Map};
 use guatiao_bridge::manifest::{self, Found, ManifestFormat};
 use guatiao_bridge::text_list;
@@ -418,11 +419,13 @@ fn common_ancestor(paths: &[PathBuf]) -> PathBuf {
 ///
 /// # Errors
 ///
-/// A copy that could not be written, or a `dirs` or `manifests` that is not a list of text.
+/// A copy that could not be written, or a `dirs` or `manifests` that is not a list of text. With a `host`, each manifest is read
+/// through it and so passes the registry's check; `None` reads the files.
 pub(crate) fn prepare(
     config: &Map,
     home: &Path,
     format: &ManifestFormat,
+    host: Option<Host>,
 ) -> Result<Option<Map>, String> {
     let paths = |key| -> Result<Vec<PathBuf>, String> {
         Ok(text_list(config, key)
@@ -431,7 +434,7 @@ pub(crate) fn prepare(
             .map(PathBuf::from)
             .collect())
     };
-    let found = manifest::find(format, &paths("dirs")?, &paths("manifests")?);
+    let found = manifest::find(format, &paths("dirs")?, &paths("manifests")?, host);
     let mut manifests = Vec::new();
     let mut any = false;
     for each in &found {

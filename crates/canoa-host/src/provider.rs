@@ -286,8 +286,10 @@ macro_rules! bundle_js {
     () => {
         $crate::provider::bundle_js(
             |registry, config| {
+                let host = registry.host();
                 let source =
                     ::guatiao_bridge::BridgeSource::<::guatiao_source_js::JsEngine>::pinned(
+                        host,
                         config,
                         "guatiao-source-js",
                     )
@@ -318,7 +320,9 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
         use guatiao_bridge::Engine as _;
         Js {
             add: |registry, config| {
+                let host = registry.host();
                 let source = guatiao_bridge::BridgeSource::<guatiao_source_js::JsEngine>::pinned(
+                    host,
                     config,
                     "guatiao-source-js",
                 )
@@ -335,8 +339,13 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
         ProviderError::Source("this program carries no JavaScript source".to_owned())
     })?;
     // QuickJS runs JavaScript: a library with TypeScript files is read from a copy with their types stripped.
-    let prepared = crate::typescript::prepare(config, &crate::scripts::root(), &js.manifests)
-        .map_err(ProviderError::Source)?;
+    let prepared = crate::typescript::prepare(
+        config,
+        &crate::scripts::root(),
+        &js.manifests,
+        Some(registry.host()),
+    )
+    .map_err(ProviderError::Source)?;
     (js.add)(registry, prepared.as_ref().unwrap_or(config)).map_err(ProviderError::Source)?;
     for refused in registry.refresh().refused {
         tracing::warn!(
