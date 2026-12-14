@@ -186,7 +186,10 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
             crate::portal_link::check_account(
                 dir,
                 args.portal_min_uid,
-                crate::portal_link::Admission::Groups,
+                match args.portal_admit {
+                    super::args::PortalAdmit::Groups => crate::portal_link::Admission::Groups,
+                    super::args::PortalAdmit::Any => crate::portal_link::Admission::Any,
+                },
                 &args.portal_group,
             )
         }

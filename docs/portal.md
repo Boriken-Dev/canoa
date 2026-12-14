@@ -596,10 +596,15 @@ open only when the host says it has been idle for that long too, or cannot say.
 
 The host **refuses to run**, whatever the portal asked for, as root, in the system and dynamic-user ranges (61184 to 65535,
 `nobody` included; the ids a directory gives people are larger or smaller), as a user id below `--portal-min-uid` (default
-1000), as an account in none of the `--portal-group` groups (at least one must be named, and the unit fixes them), as an
+1000), as an account in none of the `--portal-group` groups (at least one must be named, and the unit fixes them; a group is matched by its numeric id, so a name with a space holds), as an
 account whose name (`USER`, which systemd sets for `User=`) is not the last part of the directory, or with a directory its
 account does not own. This is the check that decides: the portal, the helper and the polkit rule are only earlier ones. The unit
 below makes those agree; a portal asked to start a host for another name would otherwise run it as that account.
+
+To admit every account the other rules let through without keeping a group of them, put `--portal-admit any` in the unit in
+place of `--portal-group`. It asks for no group and keeps every refusal above (root, the system ranges, `--portal-min-uid`, the
+name and the directory); `--portal-admit groups` is the default, and any other value ends the start with status 2 naming it.
+The portal's own `groups` and the helper's `ALLOWED_GROUPS` are separate settings and are not changed by it.
 
 The sockets' mode lets any local user connect. What keeps another account out is the host: it asks the system whose process is
 at the other end of each connection and closes any that is not `--portal-user`, before reading a byte. The portal does the same

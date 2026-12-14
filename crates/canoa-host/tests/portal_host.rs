@@ -883,3 +883,34 @@ fn a_key_the_portal_introduces_is_the_persons_own_device_on_that_persons_host_on
             .contains(&id)
     );
 }
+
+#[test]
+fn any_account_admission_names_no_group_and_still_refuses_what_it_must() {
+    let words = |more: &[&str]| -> Vec<String> {
+        with_floor(more.iter().map(|word| (*word).to_owned()).collect())
+    };
+    // An unknown mode is refused by clap, naming the value.
+    let scratch = Scratch::new();
+    let output = host_command()
+        .args(["serve", "--allow-empty", "--portal"])
+        .arg(scratch.0.join("run"))
+        .args(["--portal-user", "1", "--portal-admit", "everyone"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("everyone"));
+    // The default mode with no group is refused; `any` gets past the group rule and meets the other rules.
+    assert_eq!(refused_with("run", &words(&[])), (Some(2), false));
+    assert_eq!(
+        refused_with("someone-else", &words(&["--portal-admit", "any"])),
+        (Some(2), false)
+    );
+    assert_eq!(
+        refused_with(
+            "run",
+            &words(&["--portal-admit", "any", "--portal-min-uid", "4000000"])
+        ),
+        (Some(2), false)
+    );
+}

@@ -894,6 +894,10 @@ pub(super) struct ServeArgs {
     /// Fixed in the unit, so that an account outside them is never given a host.
     #[arg(long, value_name = "GROUP", requires = "portal")]
     pub(super) portal_group: Vec<String>,
+    /// Who may have a host run for a portal besides the user id rules: `groups` (the default) the members of the
+    /// `--portal-group` groups, `any` every account that passes `--portal-min-uid` and the system ranges, with no group named.
+    #[arg(long, value_enum, value_name = "MODE", default_value_t = PortalAdmit::Groups, requires = "portal")]
+    pub(super) portal_admit: PortalAdmit,
     /// The lowest user id a host run for a portal may have; root, `nobody` and the system ranges never may.
     #[arg(long, value_name = "UID", default_value_t = 1000, requires = "portal")]
     pub(super) portal_min_uid: u32,
@@ -1031,6 +1035,13 @@ pub(super) struct ConfigArgs {
     /// How `check` prints entries and `options` its choices.
     #[arg(long, value_enum, default_value_t = Format::Text)]
     pub(super) format: Format,
+}
+
+/// What `--portal-admit` takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(super) enum PortalAdmit {
+    Groups,
+    Any,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
