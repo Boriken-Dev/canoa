@@ -22,7 +22,7 @@
 //! when it was allowed, writing `standin.txt` in its directory, or `Refused: <prompt>`. When `STANDIN_RECORD` names a file,
 //! one JSON line is appended to it per process and per thing it was given: its arguments, the MCP servers its
 //! configuration file names, the skills in each plugin directory, the text of the file `--append-system-prompt-file` names, the variables `STANDIN_ENV` names (comma-separated) with
-//! their values, its process id, and each request.
+//! their values, its process id, the file it runs from (`exe`, so a test that copied it tells its own starts apart), and each request.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -112,7 +112,7 @@ fn record_start(harness: &str, args: &[String]) {
                 .and_then(|token| token.rsplit('-').next().map(str::to_owned))
         });
     record(
-        &json!({"harness": harness, "pid": std::process::id(), "args": args, "mcp_servers": servers,
+        &json!({"harness": harness, "pid": std::process::id(), "exe": std::env::current_exe().ok(), "args": args, "mcp_servers": servers,
         "plugin_skills": plugin_skills, "system_prompt": system_prompt, "env": env, "env_names": names, "config": config, "login": login}),
     );
 }

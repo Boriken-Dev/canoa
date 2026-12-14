@@ -1,26 +1,105 @@
 //! The assistant (`[host.assistant]`): `assistant/info` and `assistant/open` of the control channel, over real links to the real
-//! `serve` with the fixture agent. The session is made once, answered again while it runs, found again after the host restarts
-//! through the log a shared entry keeps, and made anew when that log is gone.
+//! `serve` with Claude Code's stand-in, an agent the host can hold to a requirement. The session is made once, answered again
+//! while it runs, found again after the host restarts through the log a shared entry keeps, and made anew when that log is gone.
+//! Its agent is started with no built-in tool, and only it: another connection to the entry keeps its tools. A source that cannot be
+//! held to that (Codex, a program the host does not run through a harness) is refused by name and never started without it.
+//! The tests of this file share the environment the stand-ins read, set once before any host starts.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
-    reason = "tests name what they use from std"
+    unsafe_code,
+    reason = "tests name what they use from std, and one sets the environment the stand-ins read"
 )]
 
 mod linked;
 mod support;
 
+use std::path::{Path, PathBuf};
+use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use canoa_host::Link;
-use linked::{Hosted, ask, entry};
+use linked::{Hosted, ask, entry, next, send};
 use serde_json::{Value, json};
-use support::{Scratch, quoted};
+use support::{Scratch, example, quoted};
 
-/// The entry of these tests: shared, and its agent answers `session/load`, so a session can be taken up again after a restart.
-const SHARED: &str = "shared = true\nargs = [\"--reopens\"]";
+/// The entry of these tests: shared, so a session can be taken up again after a restart.
+const SHARED: &str = "shared = true";
 /// The same, ended for being idle after a second by any session that is not the assistant's.
-const SHORT_IDLE: &str = "shared = true\nargs = [\"--reopens\"]\nshared_idle_seconds = 1";
+const SHORT_IDLE: &str = "shared = true\nshared_idle_seconds = 1";
+
+/// Where the stand-ins write what they were started with: one file for the whole run, in the folder `environment` made.
+fn record_file() -> PathBuf {
+    std::env::temp_dir()
+        .join(format!("canoa-assistant-env-{}", std::process::id()))
+        .join("record.jsonl")
+}
+
+/// Sets, once, the login folders and the record the stand-ins read, so that nobody's own login is looked at.
+fn environment() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let root = record_file().parent().expect("a folder").to_path_buf();
+        let (claude, codex) = (root.join("claude-home"), root.join("codex-home"));
+        std::fs::create_dir_all(&claude).expect("a folder");
+        std::fs::create_dir_all(&codex).expect("a folder");
+        std::fs::write(claude.join(".credentials.json"), "{\"fixture\":true}").expect("a login");
+        std::fs::write(codex.join("auth.json"), "{\"fixture\":true}").expect("a login");
+        // SAFETY: every test calls this before it starts a host, and the first to do so makes the others wait.
+        unsafe {
+            std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
+            std::env::set_var("CODEX_HOME", &codex);
+            std::env::set_var("STANDIN_RECORD", record_file());
+        }
+    });
+}
+
+/// The stand-in copied into `dir` as `name`, so that it answers as that command line.
+fn standin(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(example("harness_standin", false), &path).expect("the stand-in is copied");
+    path
+}
+
+/// The entry `fixture`: Claude Code's stand-in, with `extra` settings.
+fn claude(dir: &Path, extra: &str) -> String {
+    format!(
+        "[host.agents.fixture]\nharness = \"claude\"\nexecutable = {}\nlisten = \"127.0.0.1:0\"\n{extra}\n",
+        quoted(&standin(dir, "claude").to_string_lossy())
+    )
+}
+
+/// What the copy of the stand-in in `dir` named `name` was started with, one value for each start, once there are `count`.
+fn starts(dir: &Path, name: &str, count: usize) -> Vec<Value> {
+    let exe = std::fs::canonicalize(dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+        .expect("the stand-in is there");
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let found: Vec<Value> = std::fs::read_to_string(record_file())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|line| line.get("args").is_some())
+            .filter(|line| {
+                line["exe"]
+                    .as_str()
+                    .and_then(|each| std::fs::canonicalize(each).ok())
+                    .is_some_and(|each| each == exe)
+            })
+            .collect();
+        if found.len() >= count || Instant::now() >= until {
+            return found;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn args_of(start: &Value) -> Vec<&str> {
+    start["args"]
+        .as_array()
+        .map(|args| args.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default()
+}
 
 /// A host serving the shared fixture entry with `table` as `[host.assistant]` (nothing when it is empty), and `more` appended.
 fn host_in(scratch: Scratch, table: &str, more: &str) -> Hosted {
@@ -28,12 +107,16 @@ fn host_in(scratch: Scratch, table: &str, more: &str) -> Hosted {
 }
 
 fn host_with(scratch: Scratch, shared: &str, table: &str, more: &str) -> Hosted {
+    environment();
     Hosted::start_in_setup(
         scratch,
         |dir| {
             let folder = quoted(&dir.join("assistant-folder").to_string_lossy());
-            let mut text = entry("fixture", shared);
-            text.push_str("[profiles.calm]\nmodel = \"small\"\n");
+            let mut text = claude(dir, shared);
+            // Only a test that names a preset needs the profile that holds it.
+            if table.contains("preset") {
+                text.push_str("[profiles.calm]\nmodel = \"small\"\n");
+            }
             text.push_str(more);
             if !table.is_empty() {
                 text.push_str(&format!(
@@ -109,13 +192,53 @@ fn talk(host: &Hosted, session: &str) {
         json!({"sessionId": session, "cwd": folder.to_string_lossy(), "mcpServers": []}),
     )
     .expect("the session loads");
-    ask(
+    send(
         &client,
-        3,
-        "session/prompt",
-        json!({"sessionId": session, "prompt": [{"type": "text", "text": "hello"}]}),
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+            "params": {"sessionId": session, "prompt": [{"type": "text", "text": "hello"}]}}),
+    );
+    loop {
+        let message = next(&client).expect("the turn goes on");
+        if message["method"] == "session/request_permission" {
+            let allow = message["params"]["options"]
+                .as_array()
+                .and_then(|options| options.iter().find(|option| option["kind"] == "allow_once"))
+                .expect("an allow option")
+                .clone();
+            send(
+                &client,
+                &json!({"jsonrpc": "2.0", "id": message["id"],
+                    "result": {"outcome": {"outcome": "selected", "optionId": allow["optionId"]}}}),
+            );
+        } else if message["id"] == 3 && message.get("method").is_none() {
+            assert!(message.get("error").is_none(), "{message}");
+            return;
+        }
+    }
+}
+
+/// Writes the transcript Claude Code would have kept of `session`, which its translator reads to open the session again: the
+/// stand-in keeps none.
+fn transcript(host: &Hosted, session: &str) {
+    let folder = host.scratch.0.join("assistant-folder");
+    let project: String = folder
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let dir = record_file()
+        .parent()
+        .expect("a folder")
+        .join("claude-home")
+        .join("projects")
+        .join(project);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(
+        dir.join(format!("{session}.jsonl")),
+        "{\"type\":\"summary\",\"summary\":\"hello\",\"leafUuid\":\"a\"}
+",
     )
-    .expect("a turn");
+    .expect("a transcript");
 }
 
 /// Stops `host` and gives back the folder it ran in, to start another on.
@@ -244,6 +367,7 @@ folder = FOLDER";
     let session = made["session_id"].as_str().expect("an id").to_owned();
     assert!(running(&link, &session));
     talk(&host, &session);
+    transcript(&host, &session);
     assert_eq!(logs_kept(&host.scratch).len(), 1, "the log is on disk");
     drop(link);
 
@@ -284,7 +408,7 @@ fn a_session_whose_log_is_gone_is_made_anew() {
     let link = host.local.open("@control").expect("the control channel");
     let anew = call(&link, 1, "assistant/open", json!({})).expect("opened");
     assert_eq!(anew["created"], true, "{anew}");
-    // The fixture agent names every session alike, so what shows it is new is that it was made, not loaded.
+    assert_ne!(anew["session_id"], old, "{anew}");
     assert!(running(&link, anew["session_id"].as_str().expect("an id")));
     host.stop();
 }
@@ -307,5 +431,198 @@ fn a_role_gives_the_member_that_starts_the_session() {
     assert_eq!(made["preset"], Value::Null, "{made}");
     let session = made["session_id"].as_str().expect("an id");
     assert!(running(&link, session));
+    host.stop();
+}
+
+#[test]
+fn the_assistants_agent_is_started_with_no_built_in_tool() {
+    let host = host("entry = \"fixture\"\nfolder = FOLDER", "");
+    let link = host.local.open("@control").expect("the control channel");
+    let made = call(&link, 1, "assistant/open", json!({})).expect("opened");
+    assert_eq!(made["created"], true, "{made}");
+    let started = starts(&host.scratch.0, "claude", 1);
+    assert_eq!(started.len(), 1, "{started:?}");
+    let args = args_of(&started[0]);
+    for wanted in ["--tools=", "--strict-mcp-config", "--setting-sources=user"] {
+        assert!(args.contains(&wanted), "{wanted} in {args:?}");
+    }
+    host.stop();
+}
+
+#[test]
+fn only_the_assistants_connection_is_held_and_the_entrys_other_sessions_keep_their_tools() {
+    let host = host("entry = \"fixture\"\nfolder = FOLDER", "");
+    let link = host.local.open("@control").expect("the control channel");
+    call(&link, 1, "assistant/open", json!({})).expect("opened");
+    assert_eq!(starts(&host.scratch.0, "claude", 1).len(), 1);
+
+    // A client of the same entry, after the assistant's session is running.
+    let client = host.local.open("fixture").expect("the entry");
+    let dir = support::cwd(&host.scratch);
+    ask(
+        &client,
+        1,
+        "initialize",
+        json!({"protocolVersion": 1, "clientCapabilities": {},
+            "clientInfo": {"name": "a-client", "version": "1"}}),
+    )
+    .expect("initialized");
+    ask(
+        &client,
+        2,
+        "session/new",
+        json!({"cwd": dir, "mcpServers": []}),
+    )
+    .expect("a session opens");
+    let started = starts(&host.scratch.0, "claude", 2);
+    assert_eq!(started.len(), 2, "one program each: {started:?}");
+    let held = started
+        .iter()
+        .filter(|start| args_of(start).contains(&"--tools="))
+        .count();
+    assert_eq!(
+        held, 1,
+        "only the assistant's has no built-in tool: {started:?}"
+    );
+    let other = started
+        .iter()
+        .find(|start| !args_of(start).contains(&"--tools="))
+        .expect("the other client's program");
+    assert!(!args_of(other).contains(&"--strict-mcp-config"), "{other}");
+    host.stop();
+}
+
+#[test]
+fn a_source_that_cannot_be_held_to_it_is_refused_by_name_and_never_started() {
+    environment();
+    let host = Hosted::start_in_setup(
+        Scratch::new(),
+        |dir| {
+            let folder = quoted(&dir.join("assistant-folder").to_string_lossy());
+            format!(
+                "[host.agents.fixture]\nharness = \"codex\"\nexecutable = {}\nlisten = \"127.0.0.1:0\"\n{SHARED}\n[host.assistant]\nentry = \"fixture\"\nfolder = {folder}\n",
+                quoted(&standin(dir, "codex").to_string_lossy())
+            )
+        },
+        &[],
+    );
+    let link = host.local.open("@control").expect("the control channel");
+    let (code, text) = call(&link, 1, "assistant/open", json!({})).expect_err("refused");
+    assert_eq!(code, -32002, "{text}");
+    assert!(
+        text.contains("fixture") && text.contains("cannot run without built-in tools"),
+        "{text}"
+    );
+    assert!(
+        starts(&host.scratch.0, "codex", 0).is_empty(),
+        "its program was never started"
+    );
+    assert!(
+        !host.scratch.0.join("home").join("assistant.json").exists(),
+        "no session was kept"
+    );
+    host.stop();
+}
+
+#[test]
+fn an_entry_that_is_a_program_of_its_own_is_refused_too() {
+    environment();
+    let host = Hosted::start_in_setup(
+        Scratch::new(),
+        |dir| {
+            let folder = quoted(&dir.join("assistant-folder").to_string_lossy());
+            format!(
+                "{}[host.assistant]\nentry = \"plain\"\nfolder = {folder}\n",
+                entry("plain", SHARED)
+            )
+        },
+        &[],
+    );
+    let link = host.local.open("@control").expect("the control channel");
+    let (code, text) = call(&link, 1, "assistant/open", json!({})).expect_err("refused");
+    assert_eq!(code, -32002, "{text}");
+    assert!(
+        text.contains("plain") && text.contains("cannot run without built-in tools"),
+        "{text}"
+    );
+    host.stop();
+}
+
+/// A client that loads `session` by its id as any client does, naming nothing of the assistant.
+fn plain_load(host: &Hosted, session: &str) -> Result<Value, String> {
+    let client = host.local.open("fixture").expect("the entry");
+    ask(
+        &client,
+        1,
+        "initialize",
+        json!({"protocolVersion": 1, "clientCapabilities": {}}),
+    )
+    .expect("initialized");
+    let folder = host.scratch.0.join("assistant-folder");
+    ask(
+        &client,
+        2,
+        "session/load",
+        json!({"sessionId": session, "cwd": folder.to_string_lossy(), "mcpServers": []}),
+    )
+    .map(|(result, _)| result)
+}
+
+#[test]
+fn after_a_restart_a_plain_load_of_the_kept_session_runs_it_with_no_built_in_tool() {
+    let table = "entry = \"fixture\"\nfolder = FOLDER";
+    let host = host(table, "");
+    let link = host.local.open("@control").expect("the control channel");
+    let made = call(&link, 1, "assistant/open", json!({})).expect("opened");
+    let session = made["session_id"].as_str().expect("an id").to_owned();
+    assert!(running(&link, &session));
+    talk(&host, &session);
+    transcript(&host, &session);
+    drop(link);
+    let scratch = stopped(host);
+
+    // The host starts again and nobody has called `assistant/open`: a client loads the id as any client would.
+    let host = host_in(scratch, table, "");
+    let link = host.local.open("@control").expect("the control channel");
+    let _ = running(&link, &session);
+    plain_load(&host, &session).expect("the session is loaded");
+    let started = starts(&host.scratch.0, "claude", 2);
+    assert!(started.len() >= 2, "{started:?}");
+    for start in &started {
+        assert!(
+            args_of(start).contains(&"--tools="),
+            "every start of the assistant's session is held: {start}"
+        );
+    }
+    host.stop();
+}
+
+#[test]
+fn a_plain_load_of_the_kept_session_is_refused_when_its_entry_cannot_be_held() {
+    let table = "entry = \"fixture\"\nfolder = FOLDER";
+    let host = host(table, "");
+    let link = host.local.open("@control").expect("the control channel");
+    let made = call(&link, 1, "assistant/open", json!({})).expect("opened");
+    let session = made["session_id"].as_str().expect("an id").to_owned();
+    assert!(running(&link, &session));
+    talk(&host, &session);
+    transcript(&host, &session);
+    drop(link);
+    let scratch = stopped(host);
+
+    // The entry is now Codex's, which cannot be held to it.
+    let host = Hosted::start_in_setup(
+        scratch,
+        |dir| {
+            let folder = quoted(&dir.join("assistant-folder").to_string_lossy());
+            format!(
+                "[host.agents.fixture]\nharness = \"codex\"\nexecutable = {}\nlisten = \"127.0.0.1:0\"\n{SHARED}\n[host.assistant]\nentry = \"fixture\"\nfolder = {folder}\n",
+                quoted(&standin(dir, "codex").to_string_lossy())
+            )
+        },
+        &[],
+    );
+    let why = plain_load(&host, &session).expect_err("refused");
+    assert!(why.contains("built-in tools"), "{why}");
     host.stop();
 }
