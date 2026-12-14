@@ -63,20 +63,15 @@ impl<E: Engine> core::fmt::Debug for BridgeSource<E> {
 fn kinds_of(config: &Config) -> Result<Kinds, BridgeError> {
     let mut kinds = Kinds::new();
     for path in config.kinds() {
-        kinds.load(path, config.host())?;
+        kinds.load(path)?;
     }
     Ok(kinds)
 }
 
 impl<E: Engine> BridgeSource<E> {
     /// Starts an engine every caller shares, on this thread: one that is
-    /// [`ThreadModel::Any`] or [`ThreadModel::Locked`]. `host` is the one
-    /// the source was started for: the kind documents are read through it
-    /// (as [`Config::host`]), and each library's own files through the host
-    /// that lists or opens it ([`Manifest::read_file`]).
-    ///
-    /// [`Manifest::read_file`]: crate::Manifest::read_file
-    pub fn shared(host: Host, config: &guatiao::Map) -> Result<BridgeSource<E>, BridgeError>
+    /// [`ThreadModel::Any`] or [`ThreadModel::Locked`].
+    pub fn shared(config: &guatiao::Map) -> Result<BridgeSource<E>, BridgeError>
     where
         E: Send + Sync,
     {
@@ -85,7 +80,7 @@ impl<E: Engine> BridgeSource<E> {
                 "this engine is pinned to a thread of its own: start it with `pinned`".to_string(),
             ));
         }
-        let config = Config::from_map(config)?.reading_through(host);
+        let config = Config::from_map(config)?;
         let kinds = kinds_of(&config)?;
         let engine = E::start(&config)?;
         Ok(BridgeSource {
@@ -101,13 +96,8 @@ impl<E: Engine> BridgeSource<E> {
     /// Starts the engine on a thread of its own, named `thread`, which
     /// owns it for the life of this source: every call is queued to it.
     /// The thread's stack is the one [`Engine::stack_size`] asks for.
-    /// `host` is read through as [`shared`](Self::shared) says.
-    pub fn pinned(
-        host: Host,
-        config: &guatiao::Map,
-        thread: &str,
-    ) -> Result<BridgeSource<E>, BridgeError> {
-        let config = Config::from_map(config)?.reading_through(host);
+    pub fn pinned(config: &guatiao::Map, thread: &str) -> Result<BridgeSource<E>, BridgeError> {
+        let config = Config::from_map(config)?;
         let kinds = kinds_of(&config)?;
         let on_thread = config.clone();
         let runner = Runner::pinned(thread, E::stack_size(&config), move || E::start(&on_thread))?;
@@ -153,15 +143,8 @@ impl<E: Engine> BridgeSource<E> {
         self.runner.run(f)
     }
 
-    /// Every manifest, each read through `host`, which its library's own
-    /// files are read through too.
-    fn manifests(&self, host: Host) -> Vec<Found> {
-        manifest::find(
-            &E::MANIFESTS,
-            self.config.dirs(),
-            self.config.manifests(),
-            Some(host),
-        )
+    fn manifests(&self) -> Vec<Found> {
+        manifest::find(&E::MANIFESTS, self.config.dirs(), self.config.manifests())
     }
 
     /// The version a library is opened at: the manifest's, or the
@@ -219,9 +202,9 @@ impl<E: Engine> BridgeSource<E> {
 }
 
 impl<E: Engine> Source for BridgeSource<E> {
-    fn list(&self, host: Host) -> Result<Vec<Candidate>, ProviderError> {
+    fn list(&self, _host: Host) -> Result<Vec<Candidate>, ProviderError> {
         let candidates: Vec<Candidate> = self
-            .manifests(host)
+            .manifests()
             .into_iter()
             .map(|found| {
                 // A library whose version cannot be read is listed under
@@ -245,7 +228,7 @@ impl<E: Engine> Source for BridgeSource<E> {
 
     fn open(&self, host: Host, id: &str) -> Result<LocalLibrary<'static>, ProviderError> {
         let found = self
-            .manifests(host)
+            .manifests()
             .into_iter()
             .find(|f| f.id() == id)
             .ok_or_else(|| BridgeError::NotListed { id: id.to_string() })?;

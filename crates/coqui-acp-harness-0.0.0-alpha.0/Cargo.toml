@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-harness at 4a86e3c1a71cd31839b935a96a3db8a925120f28, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-harness at c7e053981f170ef377b2eec352b217ec3ab60ade, with what it inherits written out.
 example = [{ name = "spawner_host", required-features = ["kind"] }, { name = "fake_stdio_cli", required-features = ["kind"] }, { name = "stdio_provider", crate-type = ["cdylib"], required-features = ["kind"] }, { name = "agy_quota", required-features = ["antigravity"] }]
 test = [{ name = "spawner", required-features = ["kind"] }, { name = "account", required-features = ["kind"] }, { name = "opencode", required-features = ["kind"] }, { name = "stdio", required-features = ["kind"] }, { name = "replay", required-features = ["kind"] }, { name = "antigravity", required-features = ["antigravity"] }, { name = "agy_login", required-features = ["antigravity"] }, { name = "login_forms", required-features = ["kind"] }, { name = "signed_in", required-features = ["kind"] }]
 [package]
@@ -48,7 +48,7 @@ features = ["rustls"]
 optional = true
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0"
+rev = "a1ebd39409b2e3d74ac176ebca317307ffe6364b"
 default-features = false
 optional = true
 [dependencies.coqui-acp-history]
@@ -123,11 +123,11 @@ path = "../coqui-acp-api"
 features = ["contract"]
 [dev-dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0"
+rev = "a1ebd39409b2e3d74ac176ebca317307ffe6364b"
 features = ["provider", "load"]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0"
+rev = "a1ebd39409b2e3d74ac176ebca317307ffe6364b"
 default-features = false
 features = ["json"]
 [dev-dependencies.rcgen]

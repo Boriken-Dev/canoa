@@ -32,8 +32,8 @@
 //! exports the source with `guatiao::source!`:
 //!
 //! ```ignore
-//! fn start(host: Host, config: &Map) -> Result<BridgeSource<Lua>, ProviderError> {
-//!     Ok(BridgeSource::pinned(host, config, "lua")?)
+//! fn start(_host: Host, config: &Map) -> Result<BridgeSource<Lua>, ProviderError> {
+//!     Ok(BridgeSource::pinned(config, "lua")?)
 //! }
 //! guatiao::source!(serves = "lua", make = start);
 //! ```

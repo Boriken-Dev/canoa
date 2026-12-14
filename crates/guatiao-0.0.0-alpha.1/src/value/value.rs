@@ -719,103 +719,54 @@ impl Value {
     /// Whether any buffer of this tree lives in [`Alloc::wiping`]: a text,
     /// a number, bytes, a map key, or a list's or map's own array. What a
     /// printer asks before showing a tree, since such a tree holds, or is
-    /// built around, a secret. Allocates nothing for a tree nested no more
-    /// than sixteen containers deep.
+    /// built around, a secret. Allocates nothing past a heap stack for
+    /// nested containers.
     pub fn is_sensitive(&self) -> bool {
-        /// What is left to read of a container being walked.
-        enum Rest<'a> {
-            List(core::slice::Iter<'a, Value>),
-            Map(core::slice::Iter<'a, Entry>),
-        }
-
-        fn wiping(recorded: *const Allocator, rust: *const Allocator) -> bool {
-            // Most buffers record this build's own Rust allocator, which is
-            // not the wiping one and needs no check.
+        let wiping = |recorded: *const Allocator| {
             !recorded.is_null()
-                && recorded != rust
                 // SAFETY: a recorded allocator outlives its container, by
                 // the contract on `Alloc`.
                 && unsafe { Alloc::from_raw(recorded) }.is_ok_and(|a| a.is_wiping())
-        }
-        let rust = Alloc::rust().as_raw();
-
-        // Containers being walked: sixteen levels live on the stack, deeper
-        // ones in a vector, so an ordinary tree is read without allocating.
-        let mut inline: [Option<Rest<'_>>; 16] = Default::default();
-        let mut depth = 0;
-        let mut spill: Vec<Rest<'_>> = Vec::new();
-        let mut node = Some(self);
-        loop {
-            let current = match node.take() {
-                Some(current) => current,
-                None => {
-                    // The next child of the innermost container still open.
-                    let top = if let Some(top) = spill.last_mut() {
-                        top
-                    } else if depth > 0 {
-                        inline[depth - 1].as_mut().expect("a level in use")
-                    } else {
-                        return false;
-                    };
-                    let child = match top {
-                        Rest::List(items) => items.next(),
-                        Rest::Map(entries) => match entries.next() {
-                            Some(entry) if wiping(entry.key.alloc, rust) => return true,
-                            Some(entry) => Some(&entry.value),
-                            None => None,
-                        },
-                    };
-                    match child {
-                        Some(child) => child,
-                        None => {
-                            if spill.pop().is_none() {
-                                inline[depth - 1] = None;
-                                depth -= 1;
-                            }
-                            continue;
-                        }
-                    }
-                }
-            };
-            let opened = match Tag::try_from(current.tag) {
+        };
+        let mut stack = vec![self];
+        while let Some(node) = stack.pop() {
+            match Tag::try_from(node.tag) {
                 Ok(Tag::GUATIAO_STRING | Tag::GUATIAO_NUMBER) => {
-                    if current.text_arm().is_some_and(|t| wiping(t.alloc, rust)) {
+                    if node.text_arm().is_some_and(|t| wiping(t.alloc)) {
                         return true;
                     }
-                    None
                 }
                 Ok(Tag::GUATIAO_BYTES) => {
                     // SAFETY: the tag says the bytes arm is live.
-                    let bytes: &Buffer = unsafe { &current.payload.bytes };
-                    if wiping(bytes.alloc, rust) {
+                    let bytes: &Buffer = unsafe { &node.payload.bytes };
+                    if wiping(bytes.alloc) {
                         return true;
                     }
-                    None
                 }
                 Ok(Tag::GUATIAO_LIST) => {
                     // SAFETY: the tag says the list arm is live.
-                    let list: &List = unsafe { &current.payload.list };
-                    if wiping(list.alloc, rust) {
+                    let list: &List = unsafe { &node.payload.list };
+                    if wiping(list.alloc) {
                         return true;
                     }
-                    Some(Rest::List(list.iter()))
+                    stack.extend(list.iter());
                 }
-                Ok(Tag::GUATIAO_MAP) => match current.map_arm() {
-                    Some(map) if wiping(map.alloc, rust) => return true,
-                    Some(map) => Some(Rest::Map(map.entries().iter())),
-                    None => None,
-                },
-                _ => None,
-            };
-            if let Some(rest) = opened {
-                if depth < inline.len() && spill.is_empty() {
-                    inline[depth] = Some(rest);
-                    depth += 1;
-                } else {
-                    spill.push(rest);
+                Ok(Tag::GUATIAO_MAP) => {
+                    let Some(map) = node.map_arm() else { continue };
+                    if wiping(map.alloc) {
+                        return true;
+                    }
+                    for entry in map.entries() {
+                        if wiping(entry.key.alloc) {
+                            return true;
+                        }
+                        stack.push(&entry.value);
+                    }
                 }
+                _ => {}
             }
         }
+        false
     }
 
     /// Overwrites with zeros every byte this tree's texts, numbers, bytes

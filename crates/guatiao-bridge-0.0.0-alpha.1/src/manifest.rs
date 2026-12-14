@@ -36,66 +36,10 @@
 
 use std::path::{Path, PathBuf};
 
-use guatiao::library::Host;
+use guatiao::Map;
 use guatiao::value::convert::TryAsRef;
-use guatiao::{Buffer, Map, Status};
 
 use crate::config::text_list;
-use crate::error::BridgeError;
-
-/// Why one of a library's own files was not read, in words that do not
-/// name it.
-pub(crate) enum Unread {
-    /// The host's check refused it, in its words.
-    Refused(String),
-    /// It could not be read, in the system's words.
-    Failed(String),
-}
-
-impl Unread {
-    /// The error naming `path`.
-    pub(crate) fn at(self, path: &Path) -> BridgeError {
-        match self {
-            Unread::Refused(why) => BridgeError::Refused {
-                path: path.to_path_buf(),
-                why,
-            },
-            Unread::Failed(why) => BridgeError::engine(format!("{}: {why}", path.display())),
-        }
-    }
-}
-
-impl core::fmt::Display for Unread {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Unread::Refused(why) => write!(f, "refused by the host's check: {why}"),
-            Unread::Failed(why) => f.write_str(why),
-        }
-    }
-}
-
-/// One of a library's own files, whole: through `host`'s `read_file`
-/// when there is one, which shows it to the host's check under verified
-/// loading, else from the file.
-pub(crate) fn read_through(host: Option<Host>, path: &Path) -> Result<Buffer, Unread> {
-    match host {
-        Some(host) => host.read_file(path).map_err(|e| {
-            let words = if e.message().is_empty() {
-                e.status.to_string()
-            } else {
-                e.message().to_string()
-            };
-            if e.status == Status::GUATIAO_ERR_REFUSED {
-                Unread::Refused(words)
-            } else {
-                Unread::Failed(words)
-            }
-        }),
-        None => std::fs::read(path)
-            .map(Buffer::from)
-            .map_err(|e| Unread::Failed(e.to_string())),
-    }
-}
 
 /// The numbers a manifest's file name carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,8 +165,6 @@ pub struct Manifest {
     paths: Vec<String>,
     stamp: String,
     table: Map,
-    /// The host the library's own files are read through.
-    host: Option<Host>,
 }
 
 impl Manifest {
@@ -261,16 +203,6 @@ impl Manifest {
     /// The whole manifest, for the keys only an engine reads.
     pub fn table(&self) -> &Map {
         &self.table
-    }
-
-    /// Reads one of the library's own files whole (its code, a module it
-    /// imports, a package file beside it) through the host that listed or
-    /// opens it: under the host registry's verified loading the bytes are
-    /// shown to its check first, and they are the bytes to interpret, never
-    /// the path opened again. Read from the file when the manifest was read
-    /// with no host. [`BridgeError::Refused`] when the check refuses it.
-    pub fn read_file(&self, path: &Path) -> Result<Buffer, BridgeError> {
-        read_through(self.host, path).map_err(|e| e.at(path))
     }
 }
 
@@ -312,14 +244,8 @@ impl Found {
 
 /// Every manifest of `format`'s type in `dirs` (and their immediate
 /// subdirectories) and in `files`, each once, in path order; a manifest
-/// with no type, or a type no source serves, is in it as broken. Each is
-/// read as [`read`] reads one, through `host` when there is one.
-pub fn find(
-    format: &ManifestFormat,
-    dirs: &[PathBuf],
-    files: &[PathBuf],
-    host: Option<Host>,
-) -> Vec<Found> {
+/// with no type, or a type no source serves, is in it as broken.
+pub fn find(format: &ManifestFormat, dirs: &[PathBuf], files: &[PathBuf]) -> Vec<Found> {
     let mut paths: Vec<PathBuf> = files.to_vec();
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -352,7 +278,7 @@ pub fn find(
         }
     });
     paths.sort();
-    paths.iter().filter_map(|p| read(format, p, host)).collect()
+    paths.iter().filter_map(|p| read(format, p)).collect()
 }
 
 /// A stamp of `bytes`, which changes when they do: FNV-1a (64-bit) as 16
@@ -433,10 +359,8 @@ fn agrees_with_name(path: &Path, version: &str) -> Result<(), String> {
 }
 
 /// Reads one manifest, or `None` when its `type` is another source's.
-/// Runs nothing. Through `host`'s `read_file` when there is one, so a
-/// manifest the host's check refuses is broken in the check's words; the
-/// manifest keeps `host` for [`Manifest::read_file`].
-pub fn read(format: &ManifestFormat, path: &Path, host: Option<Host>) -> Option<Found> {
+/// Runs nothing.
+pub fn read(format: &ManifestFormat, path: &Path) -> Option<Found> {
     let broken = |stamp: String, why: String| {
         Some(Found::Broken {
             path: path.to_path_buf(),
@@ -444,7 +368,7 @@ pub fn read(format: &ManifestFormat, path: &Path, host: Option<Host>) -> Option<
             why: format!("{}: {why}", path.display()),
         })
     };
-    let bytes = match read_through(host, path) {
+    let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) => return broken(format!("{}", modified(path)), e.to_string()),
     };
@@ -526,7 +450,6 @@ pub fn read(format: &ManifestFormat, path: &Path, host: Option<Host>) -> Option<
             paths,
             stamp: format!("{file_stamp}:{newest}"),
             table: map.clone(),
-            host,
         })
     };
     match read() {
@@ -576,7 +499,7 @@ mod tests {
         std::fs::write(dir.join("lib").join("one.py"), "x = 1\n").unwrap();
         std::fs::write(dir.join("broken.guatiao"), "id = \n").unwrap();
 
-        let found = find(&PY, core::slice::from_ref(&dir), &[], None);
+        let found = find(&PY, core::slice::from_ref(&dir), &[]);
         assert_eq!(found.len(), 2);
         let Found::Library(one) = found.iter().find(|f| f.id() == "one").unwrap().clone() else {
             panic!("{found:?}");
@@ -591,8 +514,7 @@ mod tests {
 
         std::thread::sleep(core::time::Duration::from_millis(20));
         std::fs::write(dir.join("lib").join("one.py"), "x = 2\n").unwrap();
-        let Some(Found::Library(again)) = read(&PY, &dir.join("lib").join("one.guatiao"), None)
-        else {
+        let Some(Found::Library(again)) = read(&PY, &dir.join("lib").join("one.guatiao")) else {
             panic!("still a library");
         };
         assert_ne!(
@@ -612,7 +534,7 @@ mod tests {
             "type = \"python\"\nmodule = \"w\"\nkinds = \"greeter\"\n",
         )
         .unwrap();
-        let Some(Found::Broken { why, .. }) = read(&PY, &path, None) else {
+        let Some(Found::Broken { why, .. }) = read(&PY, &path) else {
             panic!("refused");
         };
         assert!(why.contains("`kinds` is not a list"), "{why}");
@@ -629,7 +551,7 @@ mod tests {
         write("numbered.guatiao", "type = 3\nmodule = \"numbered\"\n");
         write("typo.guatiao", "type = \"pyhton\"\nmodule = \"typo\"\n");
 
-        let found = find(&PY, core::slice::from_ref(&dir), &[], None);
+        let found = find(&PY, core::slice::from_ref(&dir), &[]);
         assert_eq!(found.len(), 4, "{found:?}");
         assert!(found.iter().any(|f| f.id() == "mine"));
         assert!(!found.iter().any(|f| f.id().contains("theirs")));
@@ -641,8 +563,8 @@ mod tests {
         let why = broken_why(&found, "typo.guatiao");
         assert!(why.contains("`type` names none of the sources"), "{why}");
 
-        assert!(read(&PY, &dir.join("theirs.guatiao"), None).is_none());
-        let named = find(&PY, &[], &[dir.join("theirs.guatiao")], None);
+        assert!(read(&PY, &dir.join("theirs.guatiao")).is_none());
+        let named = find(&PY, &[], &[dir.join("theirs.guatiao")]);
         assert!(
             named.is_empty(),
             "a file named in `manifests` too: {named:?}"
@@ -661,7 +583,7 @@ mod tests {
         let dir = scratch("own");
         std::fs::write(dir.join("t.guatiao"), "type = \"toy\"\nmodule = \"t\"\n").unwrap();
         std::fs::write(dir.join("u.guatiao"), "module = \"u\"\n").unwrap();
-        let found = find(&TOY, core::slice::from_ref(&dir), &[], None);
+        let found = find(&TOY, core::slice::from_ref(&dir), &[]);
         assert!(
             found
                 .iter()
@@ -705,13 +627,13 @@ mod tests {
         for (name, text) in &cases {
             let path = dir.join(format!("{name}.guatiao"));
             std::fs::write(&path, text).unwrap();
-            let Some(Found::Library(m)) = read(&PY, &path, None) else {
+            let Some(Found::Library(m)) = read(&PY, &path) else {
                 panic!("{name} is not a library");
             };
             assert_eq!(m.id(), "m", "{name}");
             assert_eq!(m.kinds(), ["greeter", "tally"], "{name}");
         }
-        let found = find(&PY, core::slice::from_ref(&dir), &[], None);
+        let found = find(&PY, core::slice::from_ref(&dir), &[]);
         assert_eq!(found.len(), cases.len(), "{found:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -752,7 +674,7 @@ mod tests {
         for name in accepted.iter().chain(&rejected) {
             std::fs::write(dir.join(name), named(name, None)).unwrap();
         }
-        let found: Vec<String> = find(&PY, core::slice::from_ref(&dir), &[], None)
+        let found: Vec<String> = find(&PY, core::slice::from_ref(&dir), &[])
             .iter()
             .map(|f| match f {
                 Found::Library(m) => m.path().file_name().unwrap().to_str().unwrap().to_string(),
@@ -782,7 +704,7 @@ mod tests {
             std::fs::write(&path, named("m", version)).unwrap();
             path
         };
-        let is_library = |path: &Path| matches!(read(&PY, path, None), Some(Found::Library(_)));
+        let is_library = |path: &Path| matches!(read(&PY, path), Some(Found::Library(_)));
         // The major alone, and the major and minor.
         assert!(is_library(&write("a.guatiao.2", Some("2.7.1"))));
         assert!(is_library(&write("b.guatiao.2.7", Some("2.7.1"))));
@@ -794,7 +716,7 @@ mod tests {
         assert!(is_library(&write("g.guatiao.3.1", None)));
         // A mismatch is broken and names both.
         let path = write("h.guatiao.2", Some("3.0.0"));
-        let Some(Found::Broken { why, .. }) = read(&PY, &path, None) else {
+        let Some(Found::Broken { why, .. }) = read(&PY, &path) else {
             panic!("a major that differs is broken");
         };
         assert!(
@@ -803,7 +725,7 @@ mod tests {
         );
         assert!(why.contains("`2`") || why.contains(" 2"), "{why}");
         let path = write("i.guatiao.2.7", Some("2.8.0"));
-        let Some(Found::Broken { why, .. }) = read(&PY, &path, None) else {
+        let Some(Found::Broken { why, .. }) = read(&PY, &path) else {
             panic!("a minor that differs is broken");
         };
         assert!(
@@ -811,9 +733,9 @@ mod tests {
             "{why}"
         );
         let path = write("j.guatiao.2.7", Some("2"));
-        assert!(matches!(read(&PY, &path, None), Some(Found::Broken { .. })));
+        assert!(matches!(read(&PY, &path), Some(Found::Broken { .. })));
         let path = write("k.guatiao.2", Some("two"));
-        assert!(matches!(read(&PY, &path, None), Some(Found::Broken { .. })));
+        assert!(matches!(read(&PY, &path), Some(Found::Broken { .. })));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -822,7 +744,7 @@ mod tests {
         let dir = scratch("unknown");
         let path = dir.join("odd.guatiao");
         std::fs::write(&path, format!("#!ini\n{TOML}")).unwrap();
-        let Some(Found::Broken { why, .. }) = read(&PY, &path, None) else {
+        let Some(Found::Broken { why, .. }) = read(&PY, &path) else {
             panic!("not broken");
         };
         assert!(why.contains("odd.guatiao"), "{why}");
@@ -833,7 +755,7 @@ mod tests {
         let dir = scratch(name);
         let path = dir.join(format!("{name}.guatiao"));
         std::fs::write(&path, text).unwrap();
-        let Some(Found::Broken { why, .. }) = read(&PY, &path, None) else {
+        let Some(Found::Broken { why, .. }) = read(&PY, &path) else {
             panic!("{name} is not broken");
         };
         let _ = std::fs::remove_dir_all(&dir);
@@ -927,14 +849,14 @@ mod tests {
         std::fs::write(&json_named_toml, format!("#!json\n{JSON}")).unwrap();
         let odd = dir.join("z.manifest");
         std::fs::write(&odd, TOML).unwrap();
-        let found = find(&PY, &[], &[toml_named_json, json_named_toml, odd], None);
+        let found = find(&PY, &[], &[toml_named_json, json_named_toml, odd]);
         assert_eq!(found.len(), 3, "{found:?}");
         assert!(
             found.iter().all(|f| matches!(f, Found::Library(_))),
             "{found:?}"
         );
         // Found by a scan of the directory, none of the three is a manifest.
-        assert!(find(&PY, core::slice::from_ref(&dir), &[], None).is_empty());
+        assert!(find(&PY, core::slice::from_ref(&dir), &[]).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

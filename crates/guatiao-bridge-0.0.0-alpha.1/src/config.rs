@@ -46,7 +46,6 @@ pub struct Config {
     manifests: Vec<PathBuf>,
     kinds: Vec<PathBuf>,
     limits: Limits,
-    host: Option<guatiao::library::Host>,
 }
 
 impl Config {
@@ -64,25 +63,7 @@ impl Config {
             kinds: paths("kinds")?,
             limits: Limits::from_config(map)?,
             map: map.clone(),
-            host: None,
         })
-    }
-
-    /// The same, reading the kind documents and the libraries' own files
-    /// through `host` (`Host::read_file`), as a [`BridgeSource`] does.
-    ///
-    /// [`BridgeSource`]: crate::BridgeSource
-    #[must_use]
-    pub fn reading_through(mut self, host: guatiao::library::Host) -> Config {
-        self.host = Some(host);
-        self
-    }
-
-    /// The host the source was started for, which its kind documents are
-    /// read through ([`Kinds::load`](crate::Kinds::load)); `None` for a
-    /// configuration read on its own.
-    pub fn host(&self) -> Option<guatiao::library::Host> {
-        self.host
     }
 
     /// The whole configuration.

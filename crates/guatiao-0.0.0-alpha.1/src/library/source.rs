@@ -156,11 +156,9 @@ pub enum SourceError {
         why: String,
     },
     /// The registry's [`Verify`](super::Verify) check refused the source
-    /// file, or a library it imports that the registry maps first
-    /// ([`Role::Import`]); nothing of either was mapped.
+    /// file; nothing of it was mapped.
     CheckRefused {
-        /// The file the check refused: the source file, or the import,
-        /// where it was found.
+        /// The file.
         path: PathBuf,
         /// `sha256:` and the hex digest of the bytes the check was shown.
         sha256: String,
@@ -473,16 +471,7 @@ impl Registry {
                             reason: other.to_string(),
                         },
                     })?;
-                open_source_read(
-                    path,
-                    read.file,
-                    &verify,
-                    &read.digest,
-                    host,
-                    &config,
-                    search,
-                    &import_dirs,
-                )
+                open_source_read(path, read.file, host, &config, search, &import_dirs)
             }
         };
         let cell = opened.map_err(|e| match e {
@@ -501,11 +490,6 @@ impl Registry {
             SourceFileError::Rejected(why) => rejected(&name, why),
             SourceFileError::Unverifiable(reason) => SourceError::Unverifiable {
                 path: path.to_path_buf(),
-                reason,
-            },
-            SourceFileError::ImportRefused(path, sha256, reason) => SourceError::CheckRefused {
-                path,
-                sha256,
                 reason,
             },
         })?;

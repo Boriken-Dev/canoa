@@ -1,4 +1,4 @@
-# coqui-access/providers/access/mtls/plugin at 6ff6997a65399194fec543b9073931501b16f42f, with what it inherits written out.
+# coqui-access/providers/access/mtls/plugin at 1a7c2dcb045b9ba5aea9cd94e6a369340e9d795e, with what it inherits written out.
 [package]
 name = "coqui-access-mtls-plugin"
 description = "coqui-access-mtls as a library a host loads"
@@ -20,7 +20,7 @@ rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
 features = ["derive"]
 [dependencies.guatiao-builder]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "ab2c9b98ce2353d8b3e8cd5950cbdd5dd9b012c0"
+rev = "a1ebd39409b2e3d74ac176ebca317307ffe6364b"
 [dependencies.coqui-access-mtls]
 path = ".."
 [dependencies.coqui-access-kit]

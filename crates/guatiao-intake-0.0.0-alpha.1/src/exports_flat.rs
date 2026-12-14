@@ -39,12 +39,10 @@ use super::exports::{entry, guard_with, out};
 fn store_of(v: &Value) -> Option<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
     for entry in TryAsRef::<Map>::try_as_ref(v).map(Map::entries)? {
-        let Some(text) = TryAsRef::<str>::try_as_ref(entry.value()) else {
-            // A store that is not one: the copies made so far go too.
-            crate::flat::wipe(&mut out);
-            return None;
-        };
-        out.insert(entry.key().to_string(), text.to_string());
+        out.insert(
+            entry.key().to_string(),
+            TryAsRef::<str>::try_as_ref(entry.value())?.to_string(),
+        );
     }
     Some(out)
 }
@@ -216,12 +214,6 @@ pub unsafe extern "C" fn guatiao_intake_flat_keys(
 /// arm its value is of: a scalar is its text at the field's key, a map its
 /// members or keys below it, a list its positions below it.
 ///
-/// **A secret leaves no copy of its own.** When `alloc` is the wiping
-/// allocator, or the value holds anything that lives there, the store the
-/// call builds is overwritten before it is freed, and the texts written for
-/// bytes and open values are sized before they are written. `unflatten` and
-/// `validate_texts` do the same for a store that holds a secret.
-///
 /// `GUATIAO_ERR_WRONG_KIND` when the key names no field, or the value's
 /// shape contradicts the field's kind at the top (a list where an object
 /// is declared, a tag naming no arm, a scalar field given a container, a
@@ -258,17 +250,10 @@ pub unsafe extern "C" fn guatiao_intake_flatten(
         };
 
         let mut store = BTreeMap::new();
-        let fits = crate::flat::flatten(field, value, &mut store);
-        let flat = if fits { store_into(alloc, &store) } else { None };
-        // The store holds a copy of every leaf: overwritten when the value
-        // or the caller's allocator is a secret.
-        if alloc.is_wiping() || value.is_sensitive() {
-            crate::flat::wipe(&mut store);
-        }
-        if !fits {
+        if !crate::flat::flatten(field, value, &mut store) {
             return Status::GUATIAO_ERR_WRONG_KIND;
         }
-        let Some(flat) = flat else {
+        let Some(flat) = store_into(alloc, &store) else {
             return Status::GUATIAO_ERR_ALLOC;
         };
         // SAFETY: `out` is writable by contract.
@@ -324,17 +309,14 @@ pub unsafe extern "C" fn guatiao_intake_unflatten(
         let Some(field) = (unsafe { field_at(schema, key) }) else {
             return Status::GUATIAO_ERR_WRONG_KIND;
         };
-        let Some(mut store) = store_of(flat) else {
+        let Some(store) = store_of(flat) else {
             return Status::GUATIAO_ERR_WRONG_KIND;
         };
         // SAFETY: as above.
         let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
-            crate::flat::wipe_if(flat.is_sensitive(), &mut store);
             return Status::GUATIAO_ERR_ALLOC;
         };
-        let built = crate::flat::unflatten(alloc, field, &store);
-        crate::flat::wipe_if(alloc.is_wiping() || flat.is_sensitive(), &mut store);
-        let Some(built) = built else {
+        let Some(built) = crate::flat::unflatten(alloc, field, &store) else {
             return Status::GUATIAO_ERR_WRONG_KIND;
         };
         // SAFETY: `out` is writable by contract.
@@ -377,14 +359,10 @@ pub unsafe extern "C" fn guatiao_intake_validate_texts(
         let Some(schema) = SchemaRef::new(schema) else {
             return Status::GUATIAO_ERR_WRONG_KIND;
         };
-        let Some(mut store) = store_of(flat) else {
+        let Some(store) = store_of(flat) else {
             return Status::GUATIAO_ERR_WRONG_KIND;
         };
-        let secret = flat.is_sensitive();
-        let reading = if secret { Alloc::wiping() } else { Alloc::rust() };
-        let checked = crate::texts::validate_texts_in(schema, &store, reading);
-        crate::flat::wipe_if(flat.is_sensitive(), &mut store);
-        let Err(error) = checked else {
+        let Err(error) = crate::texts::validate_texts(schema, &store) else {
             return Status::GUATIAO_OK;
         };
         if !out_error.is_null()

@@ -169,7 +169,7 @@ impl<'a> SchemaRef<'a> {
     }
 
     /// Every field, in declaration order.
-    pub fn fields(&self) -> impl Iterator<Item = FieldRef<'a>> + use<'a> {
+    pub fn fields(&self) -> impl Iterator<Item = FieldRef<'a>> {
         fields_of(self.0)
     }
 
@@ -210,7 +210,7 @@ impl<'a> SchemaRef<'a> {
 
     /// Every annotation on the schema as a whole, in document order:
     /// each key [`vocab::known`] does not claim, with its value.
-    pub fn extras(&self) -> impl Iterator<Item = (&'a str, &'a Value)> + use<'a> {
+    pub fn extras(&self) -> impl Iterator<Item = (&'a str, &'a Value)> {
         extras_of(self.0)
     }
 }
@@ -259,24 +259,6 @@ impl<'a> FieldRef<'a> {
     /// put a kind.
     pub fn kind(&self) -> Kind<'a> {
         Kind::read(Some(self.schema))
-    }
-
-    /// The `format` keyword of the field's schema, whatever its kind: an
-    /// integer, a real or an object carries one as a string does.
-    /// `None` when absent or not text.
-    pub fn format(&self) -> Option<&'a str> {
-        opt_str(peel(self.schema), vocab::FORMAT)
-    }
-
-    /// The one type the field's `type` names, `"null"` aside:
-    /// `"string"` for `{"type": ["string", "null"], "enum": [..]}`.
-    /// `None` when `type` is absent or names several, which is how a
-    /// reader tells `{"enum": [..]}` from `{"type": "string", "enum": [..]}`.
-    pub fn declared_type(&self) -> Option<&'a str> {
-        match declared_type(peel(self.schema)) {
-            Declared::Named(name) => Some(name),
-            _ => None,
-        }
     }
 
     /// Whether a null is a value this field accepts: the schema says
@@ -345,7 +327,7 @@ impl<'a> FieldRef<'a> {
     /// The `examples` that are text, each with its label: the names an
     /// open enumeration offers without requiring one of them. Empty for
     /// a field with no text examples.
-    pub fn suggestions(&self) -> impl Iterator<Item = ChoiceRef<'a>> + use<'a> {
+    pub fn suggestions(&self) -> impl Iterator<Item = ChoiceRef<'a>> {
         let labels = TryAsRef::<Map>::try_as_ref(self.schema)
             .and_then(|m| m.get(vocab::X_ENUM_LABELS))
             .and_then(TryAsRef::<Map>::try_as_ref);
@@ -387,7 +369,7 @@ impl<'a> FieldRef<'a> {
     /// Every annotation on this field, in document order -- what a
     /// consumer keeping its own mirror of a field copies across without
     /// having to know each key by name.
-    pub fn extras(&self) -> impl Iterator<Item = (&'a str, &'a Value)> + use<'a> {
+    pub fn extras(&self) -> impl Iterator<Item = (&'a str, &'a Value)> {
         extras_of(self.schema)
     }
 }
@@ -443,7 +425,7 @@ impl<'a> ArmRef<'a> {
     /// **An empty result is ordinary and complete**, not missing data: "use
     /// the ambient credential" is the common case, and treating it as an
     /// error would make the common case the exception.
-    pub fn fields(&self) -> impl Iterator<Item = FieldRef<'a>> + use<'a> {
+    pub fn fields(&self) -> impl Iterator<Item = FieldRef<'a>> {
         let tag = self.tag;
         fields_of(self.schema).filter(move |f| f.key() != tag)
     }
@@ -523,8 +505,7 @@ pub enum Kind<'a> {
     /// object that declares some keys is a declaration, and one that
     /// declares none but says what its values look like is this. A
     /// document carrying both reads as a `Map`, because the declared half
-    /// is the half a reader can act on; [`values`](Kind::values) on it
-    /// still answers for `additionalProperties`.
+    /// is the half a reader can act on.
     MapOf(&'a Value),
     /// Exactly one of a fixed set of values, of any type. Carries the
     /// schema listing them: an `enum`, a single `const`, or a `oneOf` whose
@@ -753,29 +734,17 @@ impl<'a> Kind<'a> {
         list.iter().map(|v| Kind::read(Some(v)))
     }
 
-    /// The kind a value under a key the object does not declare has, or
-    /// [`Kind::Missing`] for any other kind.
+    /// The kind every value of an open object has, or [`Kind::Missing`]
+    /// for any other kind.
     ///
     /// The map counterpart of [`items`](Kind::items): a
     /// [`MapOf`](Kind::MapOf) says what its values are and says nothing
-    /// about its keys, because its keys are data. A [`Map`](Kind::Map)
-    /// answers for the keys beside the ones it declares, as validation
-    /// reads `additionalProperties`: absent or `true` is
-    /// [`Kind::Unknown`] (anything), `false` is [`Kind::Missing`]
-    /// (nothing), a schema is its kind.
+    /// about its keys, because its keys are data.
     pub fn values(self) -> Kind<'a> {
         match self {
             Kind::MapOf(k) => Kind::read(
                 TryAsRef::<Map>::try_as_ref(k).and_then(|m| m.get(vocab::ADDITIONAL_PROPERTIES)),
             ),
-            Kind::Map(k) => {
-                match TryAsRef::<Map>::try_as_ref(k)
-                    .and_then(|m| m.get(vocab::ADDITIONAL_PROPERTIES))
-                {
-                    Some(v) => Kind::read(Some(v)),
-                    None => Kind::Unknown(TRUE_SCHEMA),
-                }
-            }
             _ => Kind::Missing,
         }
     }

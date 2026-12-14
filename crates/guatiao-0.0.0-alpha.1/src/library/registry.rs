@@ -139,14 +139,10 @@ pub enum LoadError {
         /// The file.
         path: PathBuf,
     },
-    /// The registry's [`Verify`] check refused the file, or a library it
-    /// imports that the registry maps first ([`Role::Import`]); nothing of
-    /// either was mapped and none of their initialisers ran.
-    ///
-    /// [`Role::Import`]: super::Role::Import
+    /// The registry's [`Verify`] check refused the file; nothing of it was
+    /// mapped and none of its initialisers ran.
     Refused {
-        /// The file the check refused: the one loaded, or the import, where
-        /// it was found.
+        /// The file.
         path: PathBuf,
         /// `sha256:` and the hex digest of the bytes the check was shown.
         sha256: String,
@@ -841,7 +837,7 @@ pub(crate) struct ReadChecked {
     /// The bytes, and what holds them.
     pub(crate) file: ReadFile,
     /// Their SHA-256.
-    pub(crate) digest: [u8; 32],
+    digest: [u8; 32],
     /// The digest as text, and the weakenings that applied.
     pub(crate) verified: Verified,
 }
@@ -863,19 +859,19 @@ impl ReadChecked {
     }
 }
 
-/// Reads the file at `path` in full, held as `verify` places it, and hashes
-/// it.
+/// Reads the file at `path` in full under `verify`'s hold and hashes it.
 fn read_hashed(path: &Path, verify: &Verify) -> Result<ReadChecked, LoadError> {
-    let file = super::raw::read_file(path, verify).map_err(|e| match e {
-        ReadError::Io(e) => LoadError::Open {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        },
-        ReadError::Unheld(reason) => LoadError::Unverifiable {
-            path: path.to_path_buf(),
-            reason,
-        },
-    })?;
+    let file =
+        super::raw::read_held(path, verify.allows(Weakening::Unheld)).map_err(|e| match e {
+            ReadError::Io(e) => LoadError::Open {
+                path: path.to_path_buf(),
+                reason: e.to_string(),
+            },
+            ReadError::Unheld(reason) => LoadError::Unverifiable {
+                path: path.to_path_buf(),
+                reason,
+            },
+        })?;
     let weakened = if file.unheld() {
         vec![Weakening::Unheld]
     } else {
@@ -1120,9 +1116,9 @@ pub struct Registry {
     /// Which loader opens a file.
     dlopen: Dlopen,
     /// How the foreign loader starts, if this registry is the first to
-    /// start it; `None` shares the running one, whatever its settings.
+    /// start it.
     #[cfg(guatiao_foreign)]
-    foreign: Option<super::foreign::Settings>,
+    foreign: super::foreign::Settings,
     /// What the services read. This is the strong handle; the block holds
     /// a weak one, so dropping the registry is what makes it `GONE`.
     shared: Arc<Shared>,
@@ -1165,7 +1161,7 @@ impl Registry {
             verify: None,
             dlopen: Dlopen::default(),
             #[cfg(guatiao_foreign)]
-            foreign: None,
+            foreign: super::foreign::Settings::default(),
             shared: Arc::new(Shared::default()),
             block: None,
             scoped: BTreeMap::new(),
@@ -1341,11 +1337,9 @@ impl Registry {
 
     /// Checks every file this registry opens from now on with `verify`,
     /// or stops checking with `None` (the default):
-    /// [`load_file`](Registry::load_file), a scan, a watched directory,
-    /// [`add_source_file`](Registry::add_source_file) and the files a
-    /// source reads through its host. What is already open stays as it was
-    /// opened. A copy directory named relative to the current directory is
-    /// made absolute here.
+    /// [`load_file`](Registry::load_file), a scan, a watched directory and
+    /// [`add_source_file`](Registry::add_source_file). What is already
+    /// open stays as it was opened.
     ///
     /// Each file is read once, hashed, shown to the check as [`Checked`],
     /// and mapped from those same bytes; a refusal maps nothing
@@ -1353,44 +1347,23 @@ impl Registry {
     /// is [`Skipped::AlreadyLoaded`] before anything is checked or mapped.
     /// What it costs is paid per file at load, never per call: one read of
     /// the whole file (held in memory meanwhile), one SHA-256, the check,
-    /// and then for a held file on Linux one copy into a sealed anonymous
-    /// file kept for the mapping's life, or for
-    /// [`Placement::Copy`](super::Placement::Copy) one write of the copy
-    /// (none when it is reused) and one read and SHA-256 of it. A library
-    /// mapped through `/proc/self/fd` is named so in debuggers and
-    /// backtraces; one whose imports sit beside it (`RUNPATH $ORIGIN`) does
-    /// not find them that way on Linux, nor beside a copy anywhere.
+    /// and on Linux one copy into a sealed anonymous file kept for the
+    /// mapping's life. A library mapped through `/proc/self/fd` is named so
+    /// in debuggers and backtraces; one whose imports sit beside it
+    /// (`RUNPATH $ORIGIN`) does not find them that way on Linux.
     ///
     /// # Errors
     ///
     /// [`Unsupported`] for a placement this platform cannot offer, and
     /// nothing changes: [`Placement::Held`](super::Placement::Held)
-    /// outside Windows and Linux.
+    /// outside Windows and Linux; [`Placement::Copy`](super::Placement::Copy)
+    /// everywhere, for now.
     pub fn set_verify(&mut self, verify: Option<Verify>) -> Result<(), Unsupported> {
         if let Some(verify) = &verify {
             verify.offered()?;
         }
-        let verify = verify.map(Verify::absolute);
-        let published = core::mem::replace(
-            &mut *self
-                .shared
-                .verify
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            verify.clone(),
-        );
-        // Let go outside the lock: the last copy releases what the check
-        // owns, which must not wait on a read.
-        drop(published);
         self.verify = verify;
         Ok(())
-    }
-
-    /// Makes this thread the one a check bound to its thread answers on.
-    pub(crate) fn verify_answers_here(&self) {
-        if let Some(verify) = &self.verify {
-            verify.answer_here();
-        }
     }
 
     /// Whether this registry checks the files it opens.
@@ -1430,22 +1403,20 @@ impl Registry {
     }
 
     /// How the foreign loader (`static-dlopen`) starts, when this registry
-    /// is the first in the process to need it. A registry told nothing
-    /// shares the one running, or starts it with its defaults; one told
-    /// these settings refuses to load through a loader started with other
-    /// ones ([`foreign::Error::AlreadyStarted`](super::foreign::Error::AlreadyStarted)).
+    /// is the first in the process to need it; later registries share the
+    /// one started. Its defaults unless the host says otherwise.
     #[cfg(guatiao_foreign)]
     pub fn set_foreign_settings(&mut self, settings: super::foreign::Settings) {
-        self.foreign = Some(settings);
+        self.foreign = settings;
     }
 
     /// The loader a file is opened with, `Auto` resolved.
     fn opener(&self) -> super::raw::Opener<'_> {
         match self.dlopen.resolved() {
             #[cfg(guatiao_foreign)]
-            Dlopen::Foreign => super::raw::Opener::Foreign(self.foreign.as_ref()),
+            Dlopen::Foreign => super::raw::Opener::Foreign(&self.foreign),
             #[cfg(not(guatiao_foreign))]
-            Dlopen::Foreign => super::raw::Opener::Foreign(None),
+            Dlopen::Foreign => super::raw::Opener::Foreign(&()),
             _ => super::raw::Opener::System,
         }
     }
@@ -1685,39 +1656,19 @@ impl Registry {
             }
         }
         read.check(path, verify, Role::Library)?;
-        let ReadChecked {
-            file,
-            digest,
-            mut verified,
-        } = read;
-        let (opened, placed) =
-            super::raw::open_read(absolute, file, verify, &digest, host, self.import_search)
-                .map_err(|e| match e {
-                    MapError::Open(reason) => LoadError::Open {
-                        path: path.to_path_buf(),
-                        reason,
-                    },
-                    MapError::Unverifiable(reason) => LoadError::Unverifiable {
-                        path: path.to_path_buf(),
-                        reason,
-                    },
-                    MapError::Refused {
-                        path,
-                        sha256,
-                        reason,
-                    } => LoadError::Refused {
-                        path,
-                        sha256,
-                        reason,
-                    },
-                })?;
-        verified.copy = placed.copy;
-        verified.reused = placed.reused;
-        for weakening in placed.weakened {
-            if !verified.weakened.contains(&weakening) {
-                verified.weakened.push(weakening);
-            }
-        }
+        let ReadChecked { file, verified, .. } = read;
+        let opened = super::raw::open_read(absolute, file, host, self.import_search).map_err(
+            |e| match e {
+                MapError::Open(reason) => LoadError::Open {
+                    path: path.to_path_buf(),
+                    reason,
+                },
+                MapError::Unverifiable(reason) => LoadError::Unverifiable {
+                    path: path.to_path_buf(),
+                    reason,
+                },
+            },
+        )?;
         self.absorb_file(path, source, opened, None, Some(verified))
     }
 
