@@ -73,6 +73,10 @@ The buttons at the right of the conversation's header open panels: **Files** for
 !!! example "Back to the example"
     The agent reads `src/calc.js`, proposes the one-line fix and asks before it writes. You answer the card (see [Permissions](permissions.md)), the agent runs the test again, and the Details panel lists `src/calc.js` among the changed files. Open the diff to review it, then merge the worktree's branch as you would any other.
 
+## The assistant
+
+When the host has an assistant (this needs `[host.assistant]` in the host's configuration), a button at the foot of the rail, and **Ctrl+Alt+I** (**Control+Command+I** on a Mac), open it as a panel over the right of the window; the same keys hide it. It is one lasting conversation that every device you use joins. Its composer shows only the source and model its setup chose, with nothing else to pick. Its header can widen the conversation into the middle of the window or open it in a window of its own, as any conversation can, and the conversation is also in the session list like any other. Without `[host.assistant]` the button and the keys are not there.
+
 ## On a phone-sized window
 
 Everything above works at phone width. The conversation takes the whole window, the list becomes a drawer, and panels open over the conversation.
