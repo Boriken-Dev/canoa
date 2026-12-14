@@ -170,6 +170,35 @@ Future<void> _settle() async {
 
 void main() {
   group('joining a session the host keeps', () {
+    test('attaching without selecting leaves the selection as it was, empty or not, on a join and on a join again', () async {
+      final host = _Host()..otherSays('one');
+      final ledger = SessionLedger(MemoryLedgerBackend());
+      final store = SessionStore(ledger: ledger);
+      final entry = _entry(ledger);
+      expect(store.selectedId, isNull);
+
+      final first = host.connect();
+      await first.initialize();
+      final session = await store.reopen(entry, first, attach: true, selecting: false);
+      await _settle();
+      expect(store.sessions, contains(session));
+      expect(store.selectedId, isNull, reason: 'nothing was selected, and the attach chose nothing');
+
+      final other = store.createDraft(title: 'Work');
+      store.select(other.id);
+      host.dropLink();
+      await _settle();
+      final second = host.connect();
+      await second.initialize();
+      final again = await store.reopen(entry, second, attach: true, selecting: false);
+      await _settle();
+      expect(identical(again, session), isTrue);
+      expect(store.selectedId, other.id);
+      expect(identical(await store.reopen(entry, second, attach: true, selecting: false), session), isTrue);
+      expect(store.selectedId, other.id, reason: 'an open one is not chosen either');
+      await ledger.flush();
+    });
+
     test('it is replayed in full, and a later join replays only what was missed', () async {
       final host = _Host()
         ..otherSays('one')

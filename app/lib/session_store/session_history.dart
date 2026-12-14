@@ -138,15 +138,16 @@ extension SessionHistory on SessionStore {
     bool expected = false,
     String? host,
     bool attach = false,
+    bool selecting = true,
   }) async {
     for (final session in _sessions) {
       if (session.peerId == entry.peerId &&
           session.remoteSessionId == entry.sessionId) {
         final live = _clients[session.id];
         if (attach && (live == null || live.isClosed)) {
-          return _reattach(session, entry, client, expected: expected);
+          return _reattach(session, entry, client, expected: expected, selecting: selecting);
         }
-        select(session.id);
+        if (selecting) select(session.id);
         return session;
       }
     }
@@ -185,6 +186,7 @@ extension SessionHistory on SessionStore {
     final endpoint = entry.endpoint == null
         ? null
         : Uri.tryParse(entry.endpoint!);
+    final keptSelection = _selectedId;
     final session =
         _insert(
             _newSession(
@@ -217,6 +219,7 @@ extension SessionHistory on SessionStore {
           ..pinned = entry.pinned
           ..archived = entry.archived
           ..lastTurnEnded = entry.lastTurnEnded;
+    if (!selecting) _selectedId = keptSelection;
     // The ledger's note changes as the mode goes back, so what it was left in is read first.
     final keptMode = entry.mode, keptBypass = entry.bypass;
     attachVerifiedClient(session.id, client, record: false);
@@ -310,6 +313,7 @@ extension SessionHistory on SessionStore {
     LedgerEntry entry,
     VerifiedAgent client, {
     bool expected = false,
+    bool selecting = true,
   }) async {
     final cwd = session.cwd ?? entry.cwd;
     if (cwd == null) {
@@ -335,7 +339,7 @@ extension SessionHistory on SessionStore {
     _takeHostReport(session, opened);
     _attached(session, client);
     _record(session, client);
-    select(session.id);
+    if (selecting) select(session.id);
     _notify();
     return session;
   }

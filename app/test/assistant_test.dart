@@ -41,7 +41,7 @@ final class _Host {
       case 'assistant/open':
         if (openFails case final failure?) throw failure;
         if (source == null) throw const ControlFailed(-32002, 'this host has no assistant');
-        return {'session_id': 'o1', 'created': asked.where((each) => each == 'assistant/open').length == 1, 'source': source, 'preset': preset};
+        return {'session_id': 'o1', 'created': asked.where((each) => each == 'assistant/open').length == 1, 'source': source, 'cwd': '/assistant', 'preset': preset};
     }
     throw ControlFailed(-32601, 'no such method $method');
   }
@@ -117,7 +117,7 @@ void main() {
       await controller.show();
       expect(controller.shown, isTrue);
       expect(host.asked, ['assistant/info', 'assistant/open']);
-      expect(attached.map((each) => (each.sessionId, each.source, each.preset, each.created)), [('o1', 'Scripted', 'assistant', true)]);
+      expect(attached.map((each) => (each.sessionId, each.source, each.preset, each.created, each.cwd)), [('o1', 'Scripted', 'assistant', true, '/assistant')]);
       expect(controller.session, isNotNull);
 
       await controller.toggle();

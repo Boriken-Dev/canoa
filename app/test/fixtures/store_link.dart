@@ -387,7 +387,7 @@ final class FakeStoreHost {
       final source = assistantSource;
       if (method == 'assistant/info') return {'configured': source != null, 'source': source, 'preset': source == null ? null : assistantPreset};
       if (source == null) throw const ControlFailed(-32002, 'this host has no assistant: [host.assistant] is not set');
-      return {'session_id': assistantSession, 'created': true, 'source': source, 'preset': assistantPreset};
+      return {'session_id': assistantSession, 'created': true, 'source': source, 'cwd': '/assistant', 'preset': assistantPreset};
     }
     if (method == 'store/models' || method == 'store/model' || method == 'store/model_setting') {
       calls.add(method);

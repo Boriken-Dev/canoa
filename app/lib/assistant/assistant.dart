@@ -33,10 +33,13 @@ final class AssistantInfo {
 
 /// What `assistant/open` answers: the assistant's session, made when it did not exist, and the source and preset it runs as.
 final class AssistantOpened {
-  const AssistantOpened({required this.sessionId, required this.created, required this.source, this.preset});
+  const AssistantOpened({required this.sessionId, required this.created, required this.source, required this.cwd, this.preset});
 
   final String sessionId;
   final bool created;
+
+  /// The assistant's working folder, which an attach names again.
+  final String cwd;
 
   /// The `[host.agents.NAME]` entry whose agent runs it.
   final String source;
@@ -44,12 +47,13 @@ final class AssistantOpened {
 
   static AssistantOpened? parse(Object? json) {
     if (json is! Map) return null;
-    final session = json['session_id'], source = json['source'];
-    if (session is! String || session.isEmpty || source is! String || source.isEmpty) return null;
+    final session = json['session_id'], source = json['source'], cwd = json['cwd'];
+    if (session is! String || session.isEmpty || source is! String || source.isEmpty || cwd is! String) return null;
     return AssistantOpened(
       sessionId: session,
       created: json['created'] == true,
       source: source,
+      cwd: cwd,
       preset: json['preset'] is String && (json['preset'] as String).isNotEmpty ? json['preset'] as String : null,
     );
   }

@@ -3116,12 +3116,12 @@ class _CanoaAppState extends State<CanoaApp> {
   /// Takes part in a session the host keeps running: this app's connection to that entry is made as for any session of the entry,
   /// and attaches to the running one, replayed what was said. The ledger notes it as it does any session, with where this app is
   /// in its log.
-  Future<void> _attachRunning(RunningSession running) async {
+  Future<void> _attachRunning(RunningSession running, {bool selecting = true}) async {
     for (final session in store.sessions) {
       if (session.remoteSessionId == running.sessionId &&
           session.agent == running.entry &&
           session.status != SessionStatus.disconnected) {
-        store.select(session.id);
+        if (selecting) store.select(session.id);
         return;
       }
     }
@@ -3150,20 +3150,15 @@ class _CanoaAppState extends State<CanoaApp> {
           lastUsed: DateTime.now(), harness: running.entry, reopenBy: 'session/resume', cwd: running.cwd, title: running.title,
           endpoint: endpoint, method: method,
         );
-    await _reopen(entry, attach: true);
+    await _reopen(entry, attach: true, selecting: selecting);
   }
 
-  /// Attaches to the assistant's session as to any shared session the host keeps, and leaves the list on the session it was on: the
+  /// Attaches to the assistant's session as to any shared session the host keeps, and never changes the selection: the
   /// assistant is drawn in its panel, and joins the list as any session does.
   Future<ChatSession> _attachAssistant(AssistantOpened opened) async {
-    final before = store.selectedId;
-    final running = _running;
-    await running?.refresh();
-    final cwd = running?.sessions.where((each) => each.sessionId == opened.sessionId).firstOrNull?.cwd;
-    await _attachRunning(RunningSession(entry: opened.source, sessionId: opened.sessionId, cursor: '0', cwd: cwd ?? ''));
+    await _attachRunning(RunningSession(entry: opened.source, sessionId: opened.sessionId, cursor: '0', cwd: opened.cwd), selecting: false);
     final session = store.sessions.where((each) => each.remoteSessionId == opened.sessionId && each.agent == opened.source).firstOrNull;
     if (session == null) throw StateError("the assistant's session did not open here");
-    if (before != null && store.selectedId != before) store.select(before);
     return session;
   }
 
@@ -3175,10 +3170,10 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// Opens a session from the list again: its agent is started or reached again, then asked to open it. With [attach] it is a
   /// session the host keeps running, joined where this app left it.
-  Future<void> _reopen(LedgerEntry entry, {bool attach = false}) async {
+  Future<void> _reopen(LedgerEntry entry, {bool attach = false, bool selecting = true}) async {
     for (final session in store.sessions) {
       if (session.peerId == entry.peerId && session.remoteSessionId == entry.sessionId) {
-        store.select(session.id);
+        if (selecting) store.select(session.id);
         return;
       }
     }
@@ -3199,7 +3194,7 @@ class _CanoaAppState extends State<CanoaApp> {
     );
     try {
       // A host this app saved shows under the name it was saved with, not its address.
-      await store.reopen(entry, client, expected: _hasProfiles, attach: attach,
+      await store.reopen(entry, client, expected: _hasProfiles, attach: attach, selecting: selecting,
           host: entry.place == SessionPlace.peer ? savedNameOfPeer(config.connections, entry.peerId) : null);
       _ownedClients.add(client);
     } catch (_) {
