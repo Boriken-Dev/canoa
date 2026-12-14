@@ -71,7 +71,10 @@ fn what_the_table_cannot_name_is_refused_by_name() {
         "{preset}"
     );
     let key = refused("[host.assistant]\nentry = \"a\"\ncheckins = \"3h\"\n");
-    assert!(key.contains("checkins"), "{key}");
+    assert!(
+        key.contains("host.assistant") && key.contains("does not know"),
+        "an unknown key is refused as the rest of [host] does, naming the table: {key}"
+    );
     let blank = refused("[host.assistant]\nentry = \"a\"\nfolder = \" \"\n");
     assert!(blank.contains("folder"), "{blank}");
 }
