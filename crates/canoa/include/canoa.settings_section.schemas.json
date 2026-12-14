@@ -89,6 +89,13 @@
             ],
             "description": "The control method that checks a row, when it has one."
           },
+          "edit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The control method that changes a row in place, when rows can be edited: asked with the row's `name`, its kind under `kind_member` and the values of the kind's form, and answers when it is done."
+          },
           "items": {
             "type": "string",
             "description": "The member of `list`'s answer that holds the rows."

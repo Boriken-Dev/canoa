@@ -33,6 +33,7 @@ final class SectionCollection {
     required this.kinds,
     required this.kindMember,
     this.test,
+    this.edit,
     this.addLabel,
     this.empty,
     this.emptyHelp,
@@ -42,7 +43,7 @@ final class SectionCollection {
   });
 
   final String list, add, remove, items, kinds, kindMember;
-  final String? test, addLabel, empty, emptyHelp, kindLabel, testLabel, removeNote;
+  final String? test, edit, addLabel, empty, emptyHelp, kindLabel, testLabel, removeNote;
 
   static SectionCollection? read(Object? raw) {
     if (raw is! Map) return null;
@@ -58,6 +59,7 @@ final class SectionCollection {
       kinds: kinds,
       kindMember: kindMember,
       test: text('test'),
+      edit: text('edit'),
       addLabel: text('add_label'),
       empty: text('empty'),
       emptyHelp: text('empty_help'),

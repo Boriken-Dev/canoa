@@ -207,16 +207,60 @@ pub(crate) fn add(
     name: &str,
     new: &NewAccount,
 ) -> Result<Option<String>, Failed> {
-    if !crate::config::valid_name(name) {
-        return Err(Failed::usage_of(
-            "the name is 1 to 32 lower-case letters, digits, - and _",
-            &[],
-        ));
-    }
     if config.accounts.contains_key(name) {
         return Err(Failed::usage_of(
             "a mail account called {name} exists",
             &[("name", name)],
+        ));
+    }
+    write(host, catalog, name, new, None)
+}
+
+/// Changes the account `name` in place, as [`add`] makes one: its name, its backend and the id its password rests under stay;
+/// the settings given replace the ones it had, and a password given replaces the saved one while none leaves it as it was.
+pub(crate) fn edit(
+    host: &dyn ServiceHost,
+    config: &MailConfig,
+    catalog: &BackendCatalog,
+    name: &str,
+    new: &NewAccount,
+) -> Result<Option<String>, Failed> {
+    let old = config
+        .accounts
+        .get(name)
+        .ok_or_else(|| Failed::usage_of("no mail account is called {name}", &[("name", name)]))?;
+    if old.backend != new.backend {
+        return Err(Failed::usage_of(
+            "the backend of {name} cannot change; add another account",
+            &[("name", name)],
+        ));
+    }
+    let kept = NewAccount {
+        backend: new.backend.clone(),
+        id: new.id.clone().or_else(|| old.id.clone()),
+        password_env: new
+            .password_env
+            .clone()
+            .or_else(|| old.password_env.clone()),
+        timeout_secs: new.timeout_secs.or(Some(old.timeout_secs)),
+        settings: new.settings.clone(),
+    };
+    write(host, catalog, name, &kept, Some(old))
+}
+
+/// Validates `new` and writes `[host.services.mail.accounts.NAME]`, for an account that is new or, with `replacing`, one that is
+/// changed where it is.
+fn write(
+    host: &dyn ServiceHost,
+    catalog: &BackendCatalog,
+    name: &str,
+    new: &NewAccount,
+    replacing: Option<&MailAccount>,
+) -> Result<Option<String>, Failed> {
+    if !crate::config::valid_name(name) {
+        return Err(Failed::usage_of(
+            "the name is 1 to 32 lower-case letters, digits, - and _",
+            &[],
         ));
     }
     let backend = catalog.get(&new.backend).ok_or_else(|| {
@@ -297,6 +341,15 @@ pub(crate) fn add(
                 host,
             )
             .map_err(|error| Failed::run(error.to_string()))?;
+        // A password given for an account that has one replaces it where it rests.
+        if replacing.is_some()
+            && !has_env
+            && let (Some(id), Some(mut secret)) = (provisional_id.as_deref(), inline_secret.take())
+        {
+            let saved = host.put_secret(id, &secret_key, &secret);
+            secret.zeroize();
+            saved.map_err(Failed::run)?;
+        }
         provisional_id
     };
 

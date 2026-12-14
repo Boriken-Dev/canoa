@@ -35,7 +35,7 @@ final class CollectionKind {
 
 /// One row of a collection, as the list's answer words it. It never carries a secret.
 final class CollectionRow {
-  const CollectionRow({required this.name, required this.kind, required this.state, this.kindTitle, this.details = const []});
+  const CollectionRow({required this.name, required this.kind, required this.state, this.kindTitle, this.details = const [], this.settings = const {}});
 
   final String name;
   final String kind;
@@ -44,6 +44,9 @@ final class CollectionRow {
   /// What the host says of the row's sign-in or condition.
   final String state;
   final List<String> details;
+
+  /// The values the row was made with, without its secrets: what editing it starts from.
+  final Map<String, Object?> settings;
 
   static CollectionRow? parse(Object? json, String kindMember) {
     if (json is! Map) return null;
@@ -57,6 +60,7 @@ final class CollectionRow {
       kind: kind is String ? kind : '',
       state: state,
       kindTitle: title is String ? title : null,
+      settings: json['settings'] is Map ? (json['settings']! as Map).cast<String, Object?>() : const {},
       details: [
         if (raw is List)
           for (final item in raw)
@@ -152,6 +156,19 @@ class CollectionController extends ChangeNotifier {
     }
   }
 
+  /// Changes the row [name] in place, keeping its name: the values given replace what the row held, and a secret left out stays
+  /// as it was. The host's refusal is thrown as it words it, and the list is read again either way.
+  Future<void> edit(String name, String kind, Map<String, Object?> values) async {
+    final method = collection.edit;
+    if (method == null) return;
+    try {
+      await sections.service(method, {'name': name, collection.kindMember: kind, ...values});
+    } finally {
+      _tests.remove(name);
+      await refresh();
+    }
+  }
+
   /// Checks [name] and keeps what was found for [testOf].
   Future<void> test(String name) async {
     final method = collection.test;
@@ -235,6 +252,13 @@ class _SectionCollectionListState extends State<SectionCollectionList> {
     await showDialog<void>(
       context: context,
       builder: (_) => AddCollectionRowDialog(id: _id, collection: widget.collection, controller: _rows),
+    );
+  }
+
+  Future<void> _edit(CollectionRow row) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AddCollectionRowDialog(id: _id, collection: widget.collection, controller: _rows, editing: row),
     );
   }
 
@@ -330,6 +354,13 @@ class _SectionCollectionListState extends State<SectionCollectionList> {
               onPressed: testing ? null : () => unawaited(_rows.test(row.name)),
               child: Text(collection.testLabel ?? context.t('collection.test')),
             ),
+          if (collection.edit != null)
+            IconButton(
+              key: Key('section-$_id-edit ${row.name}'),
+              tooltip: context.t('collection.edit'),
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              onPressed: testing ? null : () => unawaited(_edit(row)),
+            ),
           IconButton(
             key: Key('section-$_id-remove ${row.name}'),
             tooltip: context.t('collection.remove'),
@@ -342,13 +373,15 @@ class _SectionCollectionListState extends State<SectionCollectionList> {
   }
 }
 
-/// Adds one row from the kind the person picks, asking for what that kind's schema and form describe.
+/// Adds one row from the kind the person picks, asking for what that kind's schema and form describe; with [editing], changes that
+/// row instead, its name and kind fixed and its values as they are.
 class AddCollectionRowDialog extends StatefulWidget {
-  const AddCollectionRowDialog({super.key, required this.id, required this.collection, required this.controller});
+  const AddCollectionRowDialog({super.key, required this.id, required this.collection, required this.controller, this.editing});
 
   final String id;
   final SectionCollection collection;
   final CollectionController controller;
+  final CollectionRow? editing;
 
   @override
   State<AddCollectionRowDialog> createState() => _AddCollectionRowDialogState();
@@ -367,7 +400,14 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
   @override
   void initState() {
     super.initState();
-    _kindId = widget.controller.kinds.firstOrNull?.id;
+    final editing = widget.editing;
+    if (editing == null) {
+      _kindId = widget.controller.kinds.firstOrNull?.id;
+    } else {
+      _kindId = editing.kind;
+      _name.text = editing.name;
+      _values[editing.kind] = {...editing.settings};
+    }
   }
 
   @override
@@ -385,7 +425,7 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
     final name = _name.text.trim();
     final t = context.t;
     if (name.isEmpty) return setState(() => _problem = t('collection.name_needed'));
-    if (widget.controller.named(name) != null) return setState(() => _problem = t('collection.name_taken'));
+    if (widget.editing == null && widget.controller.named(name) != null) return setState(() => _problem = t('collection.name_taken'));
     final kind = _kind;
     if (kind == null) return setState(() => _problem = t('collection.no_kinds'));
 
@@ -401,7 +441,11 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
       _saving = true;
     });
     try {
-      await widget.controller.add(name, kind.id, values);
+      if (widget.editing == null) {
+        await widget.controller.add(name, kind.id, values);
+      } else {
+        await widget.controller.edit(name, kind.id, values);
+      }
       if (mounted) Navigator.of(context).pop();
     } on ControlFailed catch (error) {
       if (mounted) setState(() => _problem = error.message);
@@ -421,7 +465,7 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
     final form = kind?.form ?? const {};
     return AlertDialog(
       key: Key('section-$_id-add-dialog'),
-      title: Text(widget.collection.addLabel ?? t('collection.add')),
+      title: Text(widget.editing != null ? t('collection.edit') : (widget.collection.addLabel ?? t('collection.add'))),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -429,6 +473,7 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
             TextField(
               key: Key('section-$_id-name'),
               controller: _name,
+              readOnly: widget.editing != null,
               decoration: InputDecoration(labelText: t('collection.name')),
               textInputAction: TextInputAction.next,
             ),
@@ -440,7 +485,7 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
                 initialValue: kind?.id,
                 decoration: InputDecoration(labelText: widget.collection.kindLabel ?? t('collection.kind')),
                 items: [for (final each in kinds) DropdownMenuItem<String>(value: each.id, child: Text(each.title))],
-                onChanged: _saving
+                onChanged: _saving || widget.editing != null
                     ? null
                     : (id) => setState(() {
                           _kindId = id;
@@ -464,6 +509,8 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
                 onValues: (values) => _values[kind.id] = values,
                 onSubmitted: () => unawaited(_submit()),
               ),
+              if (widget.editing != null)
+                Padding(padding: const EdgeInsets.only(top: 6), child: Text(t('collection.edit_hint'), style: Theme.of(context).textTheme.bodySmall)),
             ],
             if (_problem != null) ...[
               const SizedBox(height: 10),
@@ -481,7 +528,9 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
         FilledButton(
           key: Key('section-$_id-add-submit'),
           onPressed: _saving || kind == null ? null : _submit,
-          child: Text(_saving ? t('collection.adding') : t('collection.add_confirm')),
+          child: widget.editing != null
+              ? Text(_saving ? t('collection.saving') : t('collection.edit_confirm'))
+              : Text(_saving ? t('collection.adding') : t('collection.add_confirm')),
         ),
       ],
     );

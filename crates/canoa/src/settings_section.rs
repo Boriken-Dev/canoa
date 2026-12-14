@@ -45,7 +45,8 @@ pub enum Stored {
 /// `state`, optionally `details`, an array of text, and the member `kind_member` naming its kind) and whose member `kinds` names
 /// holds the kinds a row may be of (each with `id`, `title`, optionally `description`, `schema` and `form`). `add` is asked with
 /// `name`, the kind under `kind_member`, and the values of the kind's form, and answers when it is done. `test` and `remove` are
-/// asked with the row's `name`; `test` answers `ok` and `message`, or `problem`.
+/// asked with the row's `name`; `test` answers `ok` and `message`, or `problem`. `edit`, when the provider has one, is asked as `add`
+/// is, for a row that exists: it changes that row in place, so its name, and whatever refers to it, stays.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
@@ -58,6 +59,9 @@ pub struct Collection {
     pub remove: String,
     /// The control method that checks a row, when it has one.
     pub test: Option<String>,
+    /// The control method that changes a row in place, when rows can be edited: asked with the row's `name`, its kind under
+    /// `kind_member` and the values of the kind's form, and answers when it is done.
+    pub edit: Option<String>,
     /// The member of `list`'s answer that holds the rows.
     pub items: String,
     /// The member of `list`'s answer that holds the kinds.
@@ -95,6 +99,7 @@ impl Collection {
             add: add.into(),
             remove: remove.into(),
             test: None,
+            edit: None,
             items: items.into(),
             kinds: kinds.into(),
             kind_member: kind_member.into(),
@@ -126,6 +131,7 @@ impl Collection {
             ("add", Some(&self.add)),
             ("remove", Some(&self.remove)),
             ("test", self.test.as_ref()),
+            ("edit", self.edit.as_ref()),
         ] {
             if let Some(text) = text
                 && !method(text)

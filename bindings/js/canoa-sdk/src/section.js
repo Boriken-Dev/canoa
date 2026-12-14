@@ -34,7 +34,7 @@ export class SettingsSection extends Provider {
   /** @type {string | undefined} the id of the section this is a group in */ static under;
   /** @type {string | undefined} words the search over Settings finds it by */ static keywords;
   /** @type {Record<string, Record<string, string>> | undefined} language -> the English text of the title, help, schema and form -> its words there */ static texts;
-  /** @type {Record<string, string> | undefined} a list of rows a session service's control methods manage: `list`, `add`, `remove` and optionally `test` (`SERVICE/METHOD`), `items`, `kinds`, `kind_member`, and the optional words `add_label`, `empty`, `empty_help`, `kind_label`, `test_label`, `remove_note` */ static collection;
+  /** @type {Record<string, string> | undefined} a list of rows a session service's control methods manage: `list`, `add`, `remove` and optionally `test` and `edit` (`SERVICE/METHOD`; `edit` changes a row in place), `items`, `kinds`, `kind_member`, and the optional words `add_label`, `empty`, `empty_help`, `kind_label`, `test_label`, `remove_note` */ static collection;
   /** @type {'config' | 'provider'} where its values are kept */ static stored = 'config';
   /** @type {object | undefined} a guatiao schema of an object */ static values;
   /** @type {object | undefined} a guatiao-intake form document */ static form;

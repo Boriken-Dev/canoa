@@ -74,6 +74,35 @@ void main() {
     expect(find.text('Server'), findsNothing);
   });
 
+  testWidgets('a mailbox is edited in place: its name stays, its values start as they were and a password left empty is not sent', (tester) async {
+    final host = FakeMailService(accounts: [
+      mailAccount('work', settings: {'server': 'https://mail.example.test/EWS/Exchange.asmx', 'user': r'EXAMPLEna'}),
+      mailAccount('late', state: 'needs a password'),
+    ]);
+    await _show(tester, host);
+    await tester.tap(find.byKey(const Key('section-mail-edit work')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('section-mail-add-dialog')), findsOneWidget);
+    final name = tester.widget<TextField>(find.byKey(const Key('section-mail-name')));
+    expect(name.controller!.text, 'work');
+    expect(name.readOnly, isTrue);
+    expect(find.byKey(const Key('section-mail-kind-picker')), findsOneWidget);
+    expect(find.text('https://mail.example.test/EWS/Exchange.asmx'), findsWidgets, reason: 'the form starts from what the row holds');
+    await _fill(tester, 'section-mail-field-server', 'https://other.example.test/EWS/Exchange.asmx');
+    await tester.tap(find.byKey(const Key('section-mail-add-submit')));
+    await tester.pumpAndSettle();
+    expect(host.added, isEmpty, reason: 'nothing is added');
+    expect(host.removed, isEmpty, reason: 'nothing is deleted');
+    expect(host.edited, hasLength(1));
+    expect(host.edited.single['name'], 'work');
+    expect(host.edited.single['backend'], 'ews');
+    expect(host.edited.single['server'], 'https://other.example.test/EWS/Exchange.asmx');
+    expect(host.edited.single.containsKey('password'), isFalse);
+    expect(find.byKey(const Key('section-mail-add-dialog')), findsNothing, reason: 'the dialog closed');
+    expect(find.byKey(const Key('section-mail-row work')), findsOneWidget);
+    expect(find.textContaining('https://other.example.test'), findsOneWidget);
+  });
+
   testWidgets('with no language the host is asked for none and the section reads in English', (tester) async {
     final host = FakeMailService(accounts: [mailAccount('work')]);
     final sections = host.sections();

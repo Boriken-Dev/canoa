@@ -204,6 +204,27 @@ const ACCOUNT_MEMBERS: [&str; 7] = [
     "settings",
 ];
 
+/// The account a call to `mail/add` or `mail/edit` describes: its backend, its own members and the backend's settings.
+fn new_account(parsed: AddParams) -> Result<NewAccount, Refused> {
+    let backend = parsed
+        .backend
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| bad("backend is a string"))?;
+    let mut settings = parsed.settings.map(|s| s.0).unwrap_or_default();
+    for (k, v) in parsed.beside.0 {
+        if !ACCOUNT_MEMBERS.contains(&k.as_str()) {
+            settings.entry(k).or_insert(v);
+        }
+    }
+    Ok(NewAccount {
+        backend,
+        id: parsed.id,
+        password_env: parsed.password_env,
+        timeout_secs: parsed.timeout_secs,
+        settings,
+    })
+}
+
 /// What `mail/accounts` answers.
 #[derive(ToValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
@@ -285,27 +306,33 @@ impl MailService {
                 let parsed: AddParams = call.params()?;
                 let name = parsed
                     .name
+                    .clone()
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| bad("name is a string"))?;
-                let backend = parsed
-                    .backend
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or_else(|| bad("backend is a string"))?;
-                let mut settings = parsed.settings.map(|s| s.0).unwrap_or_default();
-                for (k, v) in parsed.beside.0 {
-                    if !ACCOUNT_MEMBERS.contains(&k.as_str()) {
-                        settings.entry(k).or_insert(v);
-                    }
-                }
-                let new = NewAccount {
-                    backend,
-                    id: parsed.id,
-                    password_env: parsed.password_env,
-                    timeout_secs: parsed.timeout_secs,
-                    settings,
-                };
+                let new = new_account(parsed)?;
                 let catalog = BackendCatalog::of(&**host);
                 accounts::add(&**host, &config, &catalog, &name, &new)
+                    .map_err(|failed| refusal(&failed, &language))?;
+                opened().forget(&context.host);
+                let config = config_of(&**host).map_err(refused)?;
+                let account = accounts::rows(&config, &catalog, &**host)
+                    .into_iter()
+                    .find(|row| row.name == name);
+                Ok(localized(
+                    &language,
+                    ControlReply::ok_with(&AddReply { account }),
+                ))
+            }
+            "edit" => {
+                let parsed: AddParams = call.params()?;
+                let name = parsed
+                    .name
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| bad("name is a string"))?;
+                let new = new_account(parsed)?;
+                let catalog = BackendCatalog::of(&**host);
+                accounts::edit(&**host, &config, &catalog, &name, &new)
                     .map_err(|failed| refusal(&failed, &language))?;
                 opened().forget(&context.host);
                 let config = config_of(&**host).map_err(refused)?;
@@ -407,6 +434,7 @@ impl SettingsSection for MailSection {
             "backend",
         );
         mailboxes.test = Some("mail/test".to_owned());
+        mailboxes.edit = Some("mail/edit".to_owned());
         mailboxes.add_label = Some("Add mailbox".to_owned());
         mailboxes.empty = Some("No mailbox".to_owned());
         mailboxes.empty_help = Some("Agents have no mail to use until one is added.".to_owned());

@@ -13,12 +13,14 @@ Map<String, Object?> mailAccount(
   String? server = 'https://mail.example.test/EWS/Exchange.asmx',
   String? email,
   String? user,
+  Map<String, Object?>? settings,
 }) => {
   'name': name,
   'backend': backend,
   'backend_title': ?backendTitle,
   'state': state,
   'details': details ?? [?email, ?server, ?user],
+  'settings': ?settings,
 };
 
 /// Backends with the schemas `canoa-microsoft-mail` describes for `ews`, `graph` and `outlook`.
@@ -109,6 +111,7 @@ Map<String, Object?> mailSectionJson({bool spanish = false}) => spanish ? _spani
   'collection': {
     'list': 'mail/accounts',
     'add': 'mail/add',
+    'edit': 'mail/edit',
     'remove': 'mail/remove',
     'test': 'mail/test',
     'items': 'accounts',
@@ -163,6 +166,7 @@ final class FakeMailService {
   final List<String> tested = [];
   final List<String> removed = [];
   final List<Map<String, Object?>> added = [];
+  final List<Map<String, Object?>> edited = [];
 
   /// The language each call asked to be answered in, by method.
   final Map<String, String?> asked = {};
@@ -220,6 +224,18 @@ final class FakeMailService {
         );
         accounts.add(made);
         return {'account': made};
+      case 'mail/edit':
+        final name = params['name']! as String;
+        final at = accounts.indexWhere((each) => each['name'] == name);
+        if (at < 0) throw ControlFailed(-32602, 'no mail account is called $name');
+        edited.add(params);
+        final kept = accounts[at];
+        final settings = {
+          for (final key in ['server', 'email', 'user'])
+            if (params[key] is String && (params[key]! as String).isNotEmpty) key: params[key],
+        };
+        accounts[at] = {...kept, 'settings': settings, 'details': [for (final value in settings.values) value! as String]};
+        return {'account': accounts[at]};
       case 'mail/test':
         final name = params['name']! as String;
         tested.add(name);

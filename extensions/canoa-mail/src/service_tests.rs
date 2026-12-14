@@ -139,6 +139,66 @@ fn an_account_added_is_listed_tested_used_by_the_tools_and_removed_with_its_pass
 }
 
 #[test]
+fn an_account_is_edited_in_place_keeping_its_name_and_the_password_it_rests_under() {
+    let standin = Standin::start(Mailbox::sample(), Some(("EXAMPLE\\me", "s3cret")));
+    let world = world();
+    world
+        .control("add", exchange(&standin, "work", "s3cret"))
+        .expect("adds");
+    let rest = |world: &World| {
+        world
+            .host
+            .config_now()
+            .accounts
+            .get("work")
+            .and_then(|account| account.id.clone())
+            .expect("the password rests under an id")
+    };
+    let id = rest(&world);
+    assert!(world.host.keeps(&id));
+
+    // Values given replace the row's settings; no password given, the one saved stays and still signs in.
+    let edited = world
+        .control(
+            "edit",
+            json!({"name": "work", "backend": "ews", "server": standin.server(), "user": "EXAMPLE\\me", "email": "me@example.test"}),
+        )
+        .expect("edits");
+    assert_eq!(edited["account"]["name"], "work", "{edited}");
+    assert_eq!(edited["account"]["settings"]["email"], "me@example.test");
+    assert_eq!(rest(&world), id, "the id is kept");
+    assert!(world.host.keeps(&id), "the password is kept");
+    assert_eq!(
+        world.control("accounts", json!({})).expect("lists")["accounts"]
+            .as_array()
+            .map(Vec::len),
+        Some(1),
+        "no second account"
+    );
+    let tested = world
+        .control("test", json!({"name": "work"}))
+        .expect("tests");
+    assert_eq!(tested["ok"], true, "{tested}");
+
+    // A password given replaces the saved one under the same id.
+    let mut again = exchange(&standin, "work", "s3cret");
+    again["email"] = json!("me@example.test");
+    world.control("edit", again).expect("edits again");
+    assert_eq!(rest(&world), id);
+    assert!(!world.host.text().contains("s3cret"));
+
+    // Only an account that exists can be edited, and its backend does not change.
+    let (why, _) = world
+        .control("edit", exchange(&standin, "nobody", "s3cret"))
+        .expect_err("no such account");
+    assert_eq!(why, Refusal::BadParams);
+    let (why, _) = world
+        .control("edit", json!({"name": "work", "backend": "graph"}))
+        .expect_err("the backend stays");
+    assert_eq!(why, Refusal::BadParams);
+}
+
+#[test]
 fn a_change_is_put_to_the_person_and_made_only_on_the_answer() {
     let standin = Standin::start(Mailbox::sample(), Some(("EXAMPLE\\me", "s3cret")));
     let world = world();
@@ -315,8 +375,15 @@ fn the_mail_section_is_a_collection_over_the_services_own_methods() {
             collection.add.as_str(),
             collection.remove.as_str(),
             collection.test.as_deref().unwrap_or(""),
+            collection.edit.as_deref().unwrap_or(""),
         ],
-        ["mail/accounts", "mail/add", "mail/remove", "mail/test"]
+        [
+            "mail/accounts",
+            "mail/add",
+            "mail/remove",
+            "mail/test",
+            "mail/edit"
+        ]
     );
     assert_eq!(
         (

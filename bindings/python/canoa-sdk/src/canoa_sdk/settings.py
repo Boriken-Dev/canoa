@@ -46,7 +46,7 @@ class SettingsSection(WithForm, provide.Provider, kinds.SettingsSection, abstrac
     under: ClassVar[Optional[str]] = None
     keywords: ClassVar[Optional[str]] = None
     texts: ClassVar[Optional[Dict[str, Dict[str, str]]]] = None  # language -> English text -> its words there
-    #: A list of rows a session service's control methods manage, drawn above the form: `list`, `add` and `remove` (and `test`) as
+    #: A list of rows a session service's control methods manage, drawn above the form: `list`, `add` and `remove` (and `test`, and `edit`, which changes a row in place) as
     #: `SERVICE/METHOD`, `items`, `kinds` and `kind_member` naming what `list` answers, and the optional words `add_label`, `empty`,
     #: `empty_help`, `kind_label`, `test_label` and `remove_note`.
     collection: ClassVar[Optional[Dict[str, Any]]] = None
