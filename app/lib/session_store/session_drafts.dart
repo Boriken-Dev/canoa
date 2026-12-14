@@ -11,6 +11,8 @@ extension SessionDrafts on SessionStore {
     chat.onPermissionSettled = (question) =>
         _permissionSettled(session, question);
     chat.onPrompt = (_, _) => _prompting(session);
+    // A queued message goes through the same pool check as one sent at once, as each turn ends or when the person sends it.
+    chat.beforeQueued = () => _beforeTurn(session);
     chat.onChoice = (role, value) => _chosen(session, role, value);
     chat.onOptions = () => _rememberSource(session);
     chat.onTitle = (title) => _agentNamed(session, title);

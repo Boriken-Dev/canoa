@@ -46,7 +46,8 @@ extension SessionSending on SessionStore {
       await _startThenDeliver(session, text);
       return;
     }
-    if (_asksPool(session)) await _beforeTurn(session);
+    // Behind a queue the message waits its turn, and the chat asks before each queued message goes.
+    if (session.chat.queue.isEmpty) await _beforeTurn(session);
     await _send(session, text, held, from: from, steer: steer);
   }
 

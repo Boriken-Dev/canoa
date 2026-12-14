@@ -317,6 +317,34 @@ void main() {
       expect(later.fork(reopened).environment, 'build-box');
     });
 
+    test('when a turn ended is noted, survives a written ledger, and a session opened again is judged by it', () async {
+      final ledger = SessionLedger(MemoryLedgerBackend());
+      final ended = DateTime.utc(2026, 11, 20, 9);
+      final store = SessionStore(ledger: ledger)..clock = () => ended;
+      final agent = _Agent(_v1(info: _claude));
+      final client = agent.client('Claude');
+      await client.initialize();
+      final opened = await client.openSession(cwd: '/w');
+      final session = store.addProviderSession(title: 'Fix it', agent: 'Claude', peerId: client.peerId, remoteSessionId: opened.id, cwd: '/w');
+      store.attachVerifiedClient(session.id, client);
+      expect(ledger.entries.single.lastTurnEnded, isNull, reason: 'no turn has ended');
+      await store.sendTextTo(session, 'Go on');
+      for (var i = 0; i < 100 && ledger.entries.single.lastTurnEnded == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(session.lastTurnEnded, ended);
+      expect(ledger.entries.single.lastTurnEnded, ended);
+
+      final written = jsonDecode(jsonEncode(ledger.entries.single.toJson()));
+      expect(LedgerEntry.fromJson(written)!.lastTurnEnded, ended, reason: 'the time is in the document, not only in memory');
+
+      final later = SessionStore(ledger: ledger);
+      final other = _Agent(_v1(info: _claude)).client('Claude');
+      await other.initialize();
+      final reopened = await later.reopen(ledger.entries.single, other);
+      expect(reopened.lastTurnEnded, ended, reason: 'a reopened session is not counted as cold');
+    });
+
     test('a session from the list opens again on a new agent, by session/load, and one that cannot says so', () async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _ticking());
       final entry = ledger.record(

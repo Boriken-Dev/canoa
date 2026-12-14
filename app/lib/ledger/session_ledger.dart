@@ -85,11 +85,16 @@ final class LedgerEntry {
     this.pinned = false,
     this.archived = false,
     this.cursor,
+    this.lastTurnEnded,
   });
 
   /// Where in the host's log of a session it keeps for several clients this app last was: the cursor of the last message it saw,
   /// from which a later attach is replayed only what followed. Null for a session the host does not share.
   String? cursor;
+
+  /// When the session's last turn ended, which the pool's turn check measures the prompt cache's age from after the session is
+  /// opened again.
+  DateTime? lastTurnEnded;
 
   /// Whether the person pinned the session to the top of the list, or archived it out of the way.
   bool pinned, archived;
@@ -213,6 +218,7 @@ final class LedgerEntry {
     if (pinned) 'pinned': true,
     if (archived) 'archived': true,
     'cursor': ?cursor,
+    'lastTurnEnded': ?lastTurnEnded?.toUtc().toIso8601String(),
   };
 
   static LedgerEntry? fromJson(Object? json) {
@@ -256,6 +262,7 @@ final class LedgerEntry {
       pinned: json['pinned'] == true,
       archived: json['archived'] == true,
       cursor: text('cursor'),
+      lastTurnEnded: DateTime.tryParse(text('lastTurnEnded') ?? ''),
     );
   }
 }
@@ -557,6 +564,14 @@ class SessionLedger extends ChangeNotifier {
     final found = find(peerId, sessionId);
     if (found == null || found.cursor == cursor) return;
     found.cursor = cursor;
+    _changed();
+  }
+
+  /// Notes when a session's last turn ended, to judge its cache's age when it is opened again.
+  void setTurnEnded(String peerId, String sessionId, DateTime ended) {
+    final found = find(peerId, sessionId);
+    if (found == null || found.lastTurnEnded == ended) return;
+    found.lastTurnEnded = ended;
     _changed();
   }
 

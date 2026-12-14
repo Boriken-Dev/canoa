@@ -9,6 +9,9 @@ extension SessionUpdates on SessionStore {
     session
       ..lastTurnEnded = clock()
       ..lastTurnFailed = outcome == TurnOutcome.failed;
+    if (ledger != null && session.peerId != null && session.remoteSessionId != null) {
+      ledger!.setTurnEnded(session.peerId!, session.remoteSessionId!, session.lastTurnEnded!);
+    }
     _watchExhaustion(session);
     _keepCursor(session);
     unawaited(refreshGit(session));

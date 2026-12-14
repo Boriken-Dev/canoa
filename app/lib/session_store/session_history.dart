@@ -215,7 +215,8 @@ extension SessionHistory on SessionStore {
           ..environment = entry.environment
           ..overlays = entry.overlays?.toSet()
           ..pinned = entry.pinned
-          ..archived = entry.archived;
+          ..archived = entry.archived
+          ..lastTurnEnded = entry.lastTurnEnded;
     // The ledger's note changes as the mode goes back, so what it was left in is read first.
     final keptMode = entry.mode, keptBypass = entry.bypass;
     attachVerifiedClient(session.id, client, record: false);

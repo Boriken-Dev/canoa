@@ -141,6 +141,51 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a message queued behind a running turn is asked about as that turn ends, and the conversation moves to the account the host names', (tester) async {
+    final (store, agent, session, host) = await _running(tester);
+    agent.holdTurns = true;
+    host.turnAdvice['keys'] = const TurnAdvice(account: 'one', pool: 'keys', why: 'kept');
+    await send(tester, 'Go on');
+    expect(host.turnAsks, hasLength(1), reason: 'the message that started the turn');
+    await store.sendTextTo(session, 'And then this');
+    expect(session.queue.single.text, 'And then this');
+    expect(host.turnAsks, hasLength(1), reason: 'a message that waits is asked about when it goes, not when it is written');
+    store.clock = () => DateTime.utc(2026, 11, 20, 10, 30);
+    host.turnAdvice['keys'] = const TurnAdvice(account: 'two', pool: 'keys', moved: true, why: 'in_turn');
+    agent.holdTurns = false;
+    agent.finishTurn();
+    await until(tester, () => host.moves.isNotEmpty && session.queue.isEmpty, 'the queued message to go on the account the host named');
+    expect(host.turnAsks, hasLength(2));
+    expect(host.moves.single.from, 'one');
+    expect(host.moves.single.to, 'two');
+    expect(session.ranOnAccount, 'two');
+    expect(_prompts(agent), 3, reason: 'the queued message was sent, on the new agent');
+    expect(find.textContaining('Pool keys: moved from one to two'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a queued message the pool cannot place stays queued, held, and the refusal is in the conversation', (tester) async {
+    final (store, agent, session, host) = await _running(tester);
+    agent.holdTurns = true;
+    host.turnAdvice['keys'] = const TurnAdvice(account: 'one', pool: 'keys', why: 'kept');
+    await send(tester, 'Go on');
+    await store.sendTextTo(session, 'And then this');
+    host.turnRefusal = 'no account of pool keys can take a turn';
+    agent.holdTurns = false;
+    agent.finishTurn();
+    await until(tester, () => session.queueHeld != null, 'the queue to be held');
+    expect(session.queue.single.text, 'And then this');
+    expect(_prompts(agent), 2, reason: 'nothing more was sent');
+    expect(host.moves, isEmpty);
+    expect(session.messages.any((message) => message.text == 'Pool keys: no account of pool keys can take a turn'), isTrue);
+    host.turnRefusal = null;
+    unawaited(store.sendQueued(session));
+    await until(tester, () => _prompts(agent) == 3, 'the queued message to be sent');
+    expect(_prompts(agent), 3, reason: 'sent by hand once the host allows it, through the same check');
+    expect(host.turnAsks, hasLength(3));
+    await finish(tester);
+  });
+
   testWidgets('an account that ran out is left even with a warm cache, and the line says what ran out', (tester) async {
     final (_, _, session, host) = await _running(tester);
     host.turnAdvice['keys'] = const TurnAdvice(account: 'two', pool: 'keys', moved: true, why: 'exhausted', left: 'Session (5 hours) is used up');
