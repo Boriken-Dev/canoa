@@ -2317,7 +2317,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "agent-client-protocol",
  "base64 0.22.1",
@@ -2336,7 +2336,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-anthropic"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2345,7 +2345,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-api"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "agentic-host",
  "guatiao",
@@ -2381,7 +2381,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-claude"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2395,7 +2395,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-codex"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2409,7 +2409,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-env"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "agentic-host",
  "coqui-acp-api",
@@ -2425,7 +2425,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-gateway"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2434,7 +2434,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-harness"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
@@ -2462,7 +2462,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-history"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "agent-client-protocol",
  "data-encoding",
@@ -2477,7 +2477,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-hub"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "serde_json",
 ]
@@ -2485,7 +2485,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-litellm"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2500,7 +2500,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-openai"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2509,7 +2509,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-openwebui"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2519,7 +2519,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-pi"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2534,7 +2534,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-pool"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-history",
@@ -2544,7 +2544,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-provider"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "agent-client-protocol",
  "coqui-acp-api",
@@ -2559,7 +2559,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-secrets"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=bde10628917f91e0bc69b8cdc1ba718b5eac3113#bde10628917f91e0bc69b8cdc1ba718b5eac3113"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
 dependencies = [
  "base64 0.22.1",
  "coqui-acp",
