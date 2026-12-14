@@ -14,10 +14,54 @@ use std::sync::Arc;
 use agentic_host::files::{failure_kind, word};
 use coqui_acp_env::{Env, Part};
 use coqui_transport::{Channel, Failure};
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 /// JSON-RPC's "invalid params".
 const INVALID_PARAMS: i64 = -32602;
+
+/// A JSON-RPC request id: a number or a string.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum RequestId {
+    Number(i64),
+    Text(String),
+}
+
+/// The parts of a request this layer reads: which method, its id and the folder it names.
+#[derive(Deserialize)]
+struct Request {
+    method: String,
+    id: Option<RequestId>,
+    #[serde(default)]
+    params: Params,
+}
+
+#[derive(Deserialize, Default)]
+struct Params {
+    cwd: Option<String>,
+}
+
+/// The answer that refuses a request, with the folder and the environment it was looked for in as data.
+#[derive(Serialize)]
+struct Refusal<'a> {
+    jsonrpc: &'static str,
+    id: &'a RequestId,
+    error: RefusalError<'a>,
+}
+
+#[derive(Serialize)]
+struct RefusalError<'a> {
+    code: i64,
+    message: String,
+    data: Where<'a>,
+}
+
+#[derive(Serialize)]
+struct Where<'a> {
+    cwd: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    environment: Option<&'a str>,
+}
 
 /// A channel that answers a `session/load` or `session/resume` whose `cwd` is gone, and passes on everything else.
 pub(crate) struct Folders<'a, C: Channel + ?Sized> {
@@ -41,28 +85,28 @@ impl<'a, C: Channel + ?Sized> Folders<'a, C> {
         if !(contains(b"session/load") || contains(b"session/resume") || message.contains(&b'\\')) {
             return None;
         }
-        let value = serde_json::from_slice::<Value>(message).ok()?;
-        if !matches!(
-            value.get("method").and_then(Value::as_str),
-            Some("session/load" | "session/resume")
-        ) {
+        let request = serde_json::from_slice::<Request>(message).ok()?;
+        if !matches!(request.method.as_str(), "session/load" | "session/resume") {
             return None;
         }
-        let id = value.get("id")?;
-        let cwd = value.pointer("/params/cwd").and_then(Value::as_str)?;
+        let id = request.id.as_ref()?;
+        let cwd = request.params.cwd.as_deref()?;
         let gone = gone(self.run.as_deref(), cwd)?;
-        let (place, data) = match &self.run {
-            Some(env) => (
-                format!(" in the environment {}", env.name()),
-                json!({"cwd": cwd, "environment": env.name()}),
-            ),
-            None => (String::new(), json!({"cwd": cwd})),
+        let environment = self.run.as_deref().map(Env::name);
+        let place = environment
+            .map(|name| format!(" in the environment {name}"))
+            .unwrap_or_default();
+        let reply = Refusal {
+            jsonrpc: "2.0",
+            id,
+            error: RefusalError {
+                code: INVALID_PARAMS,
+                message: format!(
+                    "the session's folder {cwd} {gone}{place}: name a folder that exists to continue the session"
+                ),
+                data: Where { cwd, environment },
+            },
         };
-        let reply = json!({"jsonrpc": "2.0", "id": id, "error": {
-            "code": INVALID_PARAMS,
-            "message": format!("the session's folder {cwd} {gone}{place}: name a folder that exists to continue the session"),
-            "data": data,
-        }});
         serde_json::to_vec(&reply).ok()
     }
 }
