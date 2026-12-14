@@ -1338,7 +1338,9 @@ class _CanoaAppState extends State<CanoaApp> {
   void _openFullApp() {
     // The conversation in front goes along, so the whole app opens on it.
     final shown = store.selected;
-    final conversation = shown != null && !shown.isDraft && shown.peerId != null && shown.remoteSessionId != null
+    final conversation = shown != null && identical(shown, _services.assistant?.session)
+        ? ClientMode.assistantConversation
+        : shown != null && !shown.isDraft && shown.peerId != null && shown.remoteSessionId != null
         ? LedgerEntry.keyOf(shown.peerId!, shown.remoteSessionId!)
         : null;
     final opened = (widget.openPage ?? full_app.openPage)(ClientMode.fullAppOf(Uri.base, conversation: conversation));
@@ -1347,11 +1349,18 @@ class _CanoaAppState extends State<CanoaApp> {
     }
   }
 
-  /// The conversation the whole app's address asks it to open on (the chat-only app's link carries it), if the ledger holds it.
-  LedgerEntry? _linkedConversation() {
-    if (_mode.chatOnly) return null;
-    final key = ClientMode.conversationOf(Uri.base);
-    return key == null ? null : store.ledger?.entries.where((entry) => entry.key == key).firstOrNull;
+  /// Opens the conversation a link from the chat-only app names: the assistant's, asked of the host and shown in the centre, or one
+  /// the ledger holds. One the ledger no longer holds opens nothing.
+  Future<void> _openLinked(ConversationLink link) async {
+    if (link.isAssistant) {
+      final assistant = _services.assistant;
+      if (assistant == null) return;
+      await assistant.refresh();
+      await assistant.openInCentre();
+      return;
+    }
+    final entry = store.ledger?.entries.where((each) => each.key == link.key).firstOrNull;
+    if (entry != null) await _reopen(entry);
   }
 
   /// Shows the section [id]; the chat-only app has no other than Conversations, so it opens the whole app there instead.
@@ -3529,10 +3538,10 @@ class _CanoaAppState extends State<CanoaApp> {
     unawaited(store.restoreDrafts((label) =>
         _sources.where((source) => source.label == label).firstOrNull).whenComplete(() {
       _restored = true;
-      final linked = _linkedConversation();
-      if (linked == null) return _land();
+      final link = _mode.chatOnly ? null : ClientMode.parseConversation(ClientMode.conversationOf(Uri.base));
+      if (link == null) return _land();
       // A link from the chat-only app names the conversation it was in; the window then lands on a new session only if that fails.
-      unawaited(_reopen(linked).catchError((Object error) {
+      unawaited(_openLinked(link).catchError((Object error) {
         _messenger.currentState?.showSnackBar(SnackBar(content: Text('Could not open that conversation: ${error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}')));
       }).whenComplete(() {
         if (mounted) _land();

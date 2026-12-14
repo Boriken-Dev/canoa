@@ -17,7 +17,10 @@ import 'session_picker.dart';
 
 /// Where a draft's agent comes from: the sources Settings has, each saying what it needs when it cannot run here.
 class SourceChooser extends StatelessWidget {
-  const SourceChooser({super.key, required this.store, required this.session, required this.kit});
+  const SourceChooser({super.key, required this.store, required this.session, required this.kit, this.simple = false});
+
+  /// Whether the picker it opens is the chat-only app's, with the agent and model only.
+  final bool simple;
 
   final SessionStore store;
   final ChatSession session;
@@ -30,7 +33,7 @@ class SourceChooser extends StatelessWidget {
     return InkWell(
       key: const Key('new-session-source'),
       borderRadius: BorderRadius.circular(8),
-      onTap: () => unawaited(showSessionPicker(context, store: store, session: session, kit: kit)),
+      onTap: () => unawaited(showSessionPicker(context, store: store, session: session, kit: kit, simple: simple)),
       child: Tooltip(
         message: problem ?? context.t('composer.source_tooltip'),
         child: ComposerPill(
@@ -168,7 +171,7 @@ class ModelEffortChooser extends StatelessWidget {
   }
 
   /// The model and effort are chosen in the one picker, which the pill opens.
-  void _open(BuildContext context) => unawaited(showSessionPicker(context, store: store, session: session, kit: kit));
+  void _open(BuildContext context) => unawaited(showSessionPicker(context, store: store, session: session, kit: kit, simple: !showEffort));
 
   @override
   Widget build(BuildContext context) {

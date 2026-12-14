@@ -57,11 +57,22 @@ final class ClientMode {
   /// The address parameter that names the conversation a link to the whole app opens on: the peer and the session, as the ledger keys it.
   static const conversationParameter = 'conversation';
 
+  /// The value of [conversationParameter] that names the assistant's conversation, whose session the host names (`assistant/open`):
+  /// a ledger key always holds a line break, so no key is mistaken for it.
+  static const assistantConversation = 'assistant';
+
   /// The conversation [address] asks the whole app to open on; null when it names none.
   static String? conversationOf(Uri address) {
     final key = address.queryParameters[conversationParameter];
     return key == null || key.isEmpty ? null : key;
   }
+
+  /// What a [conversationParameter] value asks for: the assistant, a conversation of the ledger by its key, or nothing.
+  static ConversationLink? parseConversation(String? value) => value == null || value.isEmpty
+      ? null
+      : value == assistantConversation
+      ? const ConversationLink.assistant()
+      : ConversationLink.ledger(value);
 
   /// [address] as a link to the whole app: its mode and relation dropped, `view=full` set, anything else it carries kept. With
   /// [conversation] (a ledger key) the whole app opens on that conversation.
@@ -75,4 +86,21 @@ final class ClientMode {
     };
     return address.removeFragment().replace(queryParameters: query);
   }
+}
+
+/// The conversation a link to the whole app opens on: the assistant's, or one the ledger holds under [key].
+final class ConversationLink {
+  const ConversationLink.assistant() : key = null;
+  const ConversationLink.ledger(String this.key);
+
+  /// The ledger key; null for the assistant.
+  final String? key;
+
+  bool get isAssistant => key == null;
+
+  @override
+  bool operator ==(Object other) => other is ConversationLink && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
 }

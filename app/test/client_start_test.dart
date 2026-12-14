@@ -185,6 +185,30 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('the picker the source pill opens lists the agent and model only, with no effort and no mode', (tester) async {
+      await pumpApp(tester, SessionStore(), config: config, mode: chatOnly);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('new-session-source')));
+      await frames(tester);
+      expect(find.byKey(const Key('session-picker')), findsOneWidget);
+      expect(find.byKey(const Key('picker-favourites')), findsOneWidget, reason: 'the agents are there');
+      expect(find.byKey(const Key('option-effort')), findsNothing);
+      expect(find.byKey(const Key('picker-mode-default')), findsNothing);
+      expect(find.text('Mode'), findsNothing);
+      expect(find.text('Effort'), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('the whole app\'s picker still has the effort and the mode', (tester) async {
+      await pumpApp(tester, SessionStore()..createDraft(title: 'Work'), config: config);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('new-session-source')));
+      await frames(tester);
+      expect(find.byKey(const Key('option-effort')), findsOneWidget);
+      expect(find.byKey(const Key('picker-mode-default')), findsOneWidget);
+      await finish(tester);
+    });
+
     testWidgets('the whole app is unchanged: it still offers the kind, the folder and the mode', (tester) async {
       await pumpApp(tester, SessionStore()..createDraft(title: 'Work'), config: config);
       await settle(tester);
@@ -211,6 +235,19 @@ void main() {
       );
       expect(link.queryParameters, {'view': 'full', 'conversation': 'sha256:aa\ns1'});
       expect(ClientMode.conversationOf(link), 'sha256:aa\ns1');
+    });
+
+    test('the assistant has its own value, and a ledger key is never taken for it', () {
+      expect(ClientMode.parseConversation('assistant'), const ConversationLink.assistant());
+      expect(ClientMode.parseConversation('assistant')!.isAssistant, isTrue);
+      final key = LedgerEntry.keyOf(_peer, 'assistant');
+      final ledger = ClientMode.parseConversation(key)!;
+      expect(ledger.isAssistant, isFalse);
+      expect(ledger.key, key);
+      expect(ClientMode.parseConversation(null), isNull);
+      expect(ClientMode.parseConversation(''), isNull);
+      final link = ClientMode.fullAppOf(Uri.parse('https://canoa.example/app/?mode=chat'), conversation: ClientMode.assistantConversation);
+      expect(ClientMode.parseConversation(ClientMode.conversationOf(link)), const ConversationLink.assistant());
     });
 
     test('names none when no conversation is in front', () {

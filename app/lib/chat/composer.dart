@@ -560,7 +560,7 @@ class SessionComposer extends StatelessWidget {
           : simple
           ? [
               // A draft's source and model are chosen from the picker; once the agent runs they are only read.
-              if (draft) SourceChooser(store: store, session: session, kit: kit) else AssistantSourcePill(session: session),
+              if (draft) SourceChooser(store: store, session: session, kit: kit, simple: true) else AssistantSourcePill(session: session),
               ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen, modelOnly: !draft, showEffort: false),
               if (working) const _Busy(),
             ]

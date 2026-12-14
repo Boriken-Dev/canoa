@@ -34,19 +34,20 @@ Future<void> showSessionPicker(
   required SessionStore store,
   required ChatSession session,
   required ComposerKit kit,
+  bool simple = false,
 }) {
   // The width the dialog is laid out in decides, so a narrow window gets the full-window form.
   return showDialog<void>(
     context: context,
     builder: (context) => LayoutBuilder(
       builder: (context, box) => box.maxWidth < pickerPhoneWidth
-          ? Dialog.fullscreen(child: SafeArea(child: SessionPicker(store: store, session: session, kit: kit, phone: true)))
+          ? Dialog.fullscreen(child: SafeArea(child: SessionPicker(store: store, session: session, kit: kit, phone: true, simple: simple)))
           : Dialog(
               alignment: Alignment.bottomCenter,
               insetPadding: const EdgeInsets.all(24),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 780, maxHeight: 520),
-                child: SessionPicker(store: store, session: session, kit: kit, phone: false),
+                child: SessionPicker(store: store, session: session, kit: kit, phone: false, simple: simple),
               ),
             ),
     ),
@@ -95,7 +96,10 @@ class _ModelRow {
 }
 
 class SessionPicker extends StatefulWidget {
-  const SessionPicker({super.key, required this.store, required this.session, required this.kit, required this.phone});
+  const SessionPicker({super.key, required this.store, required this.session, required this.kit, required this.phone, this.simple = false});
+
+  /// Whether it is the chat-only app's: the agent and the model only, with no effort and no mode.
+  final bool simple;
 
   final SessionStore store;
   final ChatSession session;
@@ -261,12 +265,16 @@ class _SessionPickerState extends State<SessionPicker> {
               child: _middle(context, options, rows),
             ),
           ),
-          VerticalDivider(width: 1, color: look.border),
-          SizedBox(width: 188, child: Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: _effort(context, options, wrap: false))),
+          if (!widget.simple) ...[
+            VerticalDivider(width: 1, color: look.border),
+            SizedBox(width: 188, child: Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: _effort(context, options, wrap: false))),
+          ],
         ]),
       ),
-      Divider(height: 1, color: look.border),
-      Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 8), child: _bottom(context, options)),
+      if (!widget.simple) ...[
+        Divider(height: 1, color: look.border),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 8), child: _bottom(context, options)),
+      ],
     ]);
   }
 
@@ -276,16 +284,18 @@ class _SessionPickerState extends State<SessionPicker> {
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
         child: Row(children: [
-          Expanded(child: Text('Agent, model and effort', style: Theme.of(context).textTheme.titleMedium)),
+          Expanded(child: Text(widget.simple ? 'Agent and model' : 'Agent, model and effort', style: Theme.of(context).textTheme.titleMedium)),
           IconButton(key: const Key('picker-close'), tooltip: 'Close', icon: const Icon(Icons.close), onPressed: _close),
         ]),
       ),
       SizedBox(height: 56, child: _rail(context, vertical: false)),
       Divider(height: 1, color: look.border),
       Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _middle(context, options, rows))),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _effort(context, options, wrap: true)),
-      Divider(height: 1, color: look.border),
-      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), child: _bottom(context, options)),
+      if (!widget.simple) ...[
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _effort(context, options, wrap: true)),
+        Divider(height: 1, color: look.border),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), child: _bottom(context, options)),
+      ],
     ]);
   }
 
