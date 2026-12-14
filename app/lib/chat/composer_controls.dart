@@ -43,6 +43,23 @@ class SourceChooser extends StatelessWidget {
   }
 }
 
+/// The assistant's source as a pill that opens nothing: the preset names it.
+class AssistantSourcePill extends StatelessWidget {
+  const AssistantSourcePill({super.key, required this.session});
+
+  final ChatSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = session.source;
+    return Tooltip(
+      key: const Key('assistant-source'),
+      message: context.t('assistant.source_tooltip'),
+      child: ComposerPill(label: source?.displayName ?? shortLine(session.agent) ?? session.agent, leading: SourceMark.of(source), enabled: false),
+    );
+  }
+}
+
 /// What [role] has waiting in [session]: a choice made and not yet taken by the agent.
 PendingChoice? pendingChoice(ChatSession session, OptionRole role) =>
     session.pending.values.where((choice) => choice.role == role).firstOrNull;
@@ -116,7 +133,10 @@ String _seenLabel(DateTime? seen, String label) {
 /// the agent starts it lists what its source offered last time and says what Default is where the source knows it; after, what the
 /// agent offers. A choice waiting for the next turn says so.
 class ModelEffortChooser extends StatelessWidget {
-  const ModelEffortChooser({super.key, required this.store, required this.session, required this.options, required this.kit, this.seen});
+  const ModelEffortChooser({super.key, required this.store, required this.session, required this.options, required this.kit, this.seen, this.modelOnly = false});
+
+  /// Whether the pill names the model alone and opens nothing: the assistant's, whose model its preset sets.
+  final bool modelOnly;
 
   final SessionStore store;
   final ChatSession session;
@@ -143,7 +163,7 @@ class ModelEffortChooser extends StatelessWidget {
     final model = optionIn(options, OptionRole.model), effort = optionIn(options, OptionRole.effort);
     final pendingModel = _pending(OptionRole.model), pendingEffort = _pending(OptionRole.effort);
     final draft = session.isDraft;
-    final known = model != null || effort != null || pendingModel != null || pendingEffort != null;
+    final known = model != null || pendingModel != null || (!modelOnly && (effort != null || pendingEffort != null));
     if (!known && !draft) return const SizedBox.shrink();
     // A source that could not be started says why in its own chip, and has no list to wait for.
     final source = session.source;
@@ -171,11 +191,18 @@ class ModelEffortChooser extends StatelessWidget {
     }
     final parts = [
       _part(model, OptionRole.model, always: true),
-      _part(effort, OptionRole.effort, always: false),
+      if (!modelOnly) _part(effort, OptionRole.effort, always: false),
     ].whereType<String>().toList();
     final waiting = (pendingModel != null || pendingEffort != null) && session.status == SessionStatus.working;
     final named = parts.isEmpty ? context.t(draft ? 'composer.default' : 'composer.model') : parts.join(' · ');
     final label = waiting ? context.t('composer.next_turn', {'label': named}) : named;
+    if (modelOnly) {
+      return Tooltip(
+        key: const Key('option-model'),
+        message: context.t('assistant.model_tooltip'),
+        child: ComposerPill(label: label, icon: Icons.memory, enabled: false),
+      );
+    }
     final connecting = session.status == SessionStatus.connecting;
     return InkWell(
       key: const Key('option-model'),

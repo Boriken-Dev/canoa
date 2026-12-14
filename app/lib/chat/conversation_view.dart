@@ -73,7 +73,16 @@ class ConversationView extends StatefulWidget {
     this.sessionWatches,
     this.chatOnly = false,
     this.onOpenFullApp,
+    this.only,
+    this.assistant,
   });
+
+  /// The one conversation this view draws, whichever the store has selected; null draws the selected one.
+  final ChatSession? only;
+
+  /// Set for the assistant's panel: the conversation is [only], the composer offers just the source and model, and the header's close
+  /// button hides the panel.
+  final AssistantView? assistant;
 
   final bool chatOnly;
   final VoidCallback? onOpenFullApp;
@@ -95,8 +104,25 @@ class ConversationView extends StatefulWidget {
   State<ConversationView> createState() => _ConversationViewState();
 }
 
+/// What the assistant's panel asks of the conversation view it holds.
+final class AssistantView {
+  const AssistantView({required this.onHide, required this.onWiden, this.onPoppedOut});
+
+  /// Hides the panel; the conversation goes on.
+  final VoidCallback onHide;
+
+  /// Moves the conversation into the centre of the app.
+  final VoidCallback onWiden;
+
+  /// Told once the conversation is in a window of its own.
+  final VoidCallback? onPoppedOut;
+}
+
 class _ConversationViewState extends State<ConversationView> {
   final TextEditingController _input = TextEditingController();
+
+  /// The conversation shown: the one this view was given, else the store's selected one.
+  ChatSession? get _shown => widget.only ?? widget.store.selected;
   final FocusNode _composerFocus = FocusNode();
   final _transcript = GlobalKey<chat.ChatTranscriptState>();
 
@@ -108,14 +134,14 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   void _keepText() {
-    final session = widget.store.selected;
+    final session = _shown;
     if (session != null && session.isDraft) widget.store.keepDraftText(session, _input.text);
   }
 
   @override
   void initState() {
     super.initState();
-    final session = widget.store.selected;
+    final session = _shown;
     if (session != null && (session.isDraft || session.draftText.isNotEmpty)) _input.text = session.draftText;
     _input.addListener(_keepText);
     widget.store.addListener(_followReplies);
@@ -126,15 +152,15 @@ class _ConversationViewState extends State<ConversationView> {
       ..showChanges = widget.chatOnly
           ? null
           : () {
-              final session = widget.store.selected;
+              final session = _shown;
               if (session != null && !session.isDraft) _showInspector(session);
             }
       ..find = () {
-        final session = widget.store.selected;
+        final session = _shown;
         if (session != null && !session.isDraft) _find.show();
       }
       ..tools = () {
-        final session = widget.store.selected;
+        final session = _shown;
         return session == null || session.isDraft ? const [] : conversationTools(context, session, _find, onSide: () => _openSide(session));
       }
       ..insert = (text) {
@@ -144,7 +170,7 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   void _followReplies() {
-    final reader = widget.kit.reader, session = widget.store.selected;
+    final reader = widget.kit.reader, session = _shown;
     if (reader == null || !reader.voiceMode || session == null || session.isDraft || session.openChild != null) return;
     followReplies(reader, session.id, session.messages, working: session.status == SessionStatus.working);
   }
@@ -302,7 +328,7 @@ class _ConversationViewState extends State<ConversationView> {
 
   void _send({bool steer = false}) {
     final text = _input.text;
-    final session = widget.store.selected;
+    final session = _shown;
     // `/btw` and a question is a side chat, whichever agent the conversation is with: nothing of it reaches the conversation.
     final question = session == null || session.isDraft ? null : sideQuestionOf(text);
     if (session != null && question != null) {
@@ -315,9 +341,9 @@ class _ConversationViewState extends State<ConversationView> {
     final starting = session != null && session.isDraft;
     try {
       _input.clear();
-      unawaited(widget.store.sendText(text, steer: steer).catchError((Object error) {
+      unawaited(widget.store.sendText(text, steer: steer, to: session).catchError((Object error) {
         if (!mounted) return;
-        if (session != null && !identical(widget.store.selected, session)) {
+        if (session != null && !identical(_shown, session)) {
           widget.store.keepDraftText(session, text);
         } else if (_input.text.isEmpty) {
           _input.text = text;
@@ -342,6 +368,7 @@ class _ConversationViewState extends State<ConversationView> {
     final text = AppText.of(context);
     try {
       await widget.handle.popout!.popOut(session);
+      widget.assistant?.onPoppedOut?.call();
     } catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(text('window.failed', {'why': hostWords(error)}))));
     }
@@ -371,6 +398,8 @@ class _ConversationViewState extends State<ConversationView> {
           (context.t('window.bring_back'), Icons.close_fullscreen, () => unawaited(widget.handle.popout!.dockBack(session)))
         else
           (context.t('window.open'), Icons.open_in_new, () => unawaited(_popOut(session))),
+      if (widget.assistant case final assistant? when session != null && !session.isDraft)
+        (context.t('assistant.widen'), Icons.open_in_full, assistant.onWiden),
       if (!widget.chatOnly) ?_workspaceEntry(session),
       if (widget.chatOnly && widget.onOpenFullApp != null) ('Open the full app', Icons.open_in_new, widget.onOpenFullApp!),
       if (session?.profile case final report?)
@@ -392,7 +421,7 @@ class _ConversationViewState extends State<ConversationView> {
 
   @override
   Widget build(BuildContext context) {
-    final chosen = widget.store.selected;
+    final chosen = _shown;
     final session = chosen != null && widget.noAgent && chosen.isDraft && !widget.store.isStarting(chosen) ? null : chosen;
     if (session?.firstSent case final sent? when _input.text == sent && !widget.store.isStarting(session!)) {
       session.firstSent = null;
@@ -416,7 +445,7 @@ class _ConversationViewState extends State<ConversationView> {
                 Builder(builder: (inner) => IconButton(tooltip: 'Sessions', icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(inner).openDrawer())),
               Expanded(
                 child: start ? const SizedBox.shrink() : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(session?.title ?? Brand.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(widget.assistant != null ? context.t('assistant.title') : session?.title ?? Brand.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
                   Text(_subtitle(session), style: Theme.of(context).textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ]),
               ),
@@ -427,11 +456,19 @@ class _ConversationViewState extends State<ConversationView> {
               if (!start && session != null && widget.store.inBypass(session)) _BypassMark(narrow: widget.narrow),
               if (!start) ..._headerActions(session, tight: headerBox.maxWidth < _headerTightWidth),
               if (session != null && !start)
-                IconButton(
-                  tooltip: 'Close conversation',
-                  icon: const Icon(Icons.close),
-                  onPressed: () => unawaited((widget.handle.close ?? widget.store.close)(session)),
-                ),
+                if (widget.assistant case final assistant?)
+                  IconButton(
+                    key: const Key('assistant-hide'),
+                    tooltip: context.t('assistant.hide'),
+                    icon: const Icon(Icons.close),
+                    onPressed: assistant.onHide,
+                  )
+                else
+                  IconButton(
+                    tooltip: 'Close conversation',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => unawaited((widget.handle.close ?? widget.store.close)(session)),
+                  ),
               if (session == null || start)
                 const SizedBox.shrink()
               else if (widget.narrow || headerBox.maxWidth < _headerTightWidth)
@@ -601,11 +638,12 @@ class _ConversationViewState extends State<ConversationView> {
     working: session.status == SessionStatus.working,
     onStop: () {
       final messenger = ScaffoldMessenger.of(context);
-      unawaited(widget.store.cancelActiveSession().catchError((Object error) {
+      unawaited(widget.store.cancelSession(session).catchError((Object error) {
         messenger.showSnackBar(SnackBar(content: Text('Could not stop: $error')));
       }));
     },
     commands: session.commands,
+    assistant: widget.assistant != null,
   );
 
   Widget _dropping(ChatSession session, Widget child) {

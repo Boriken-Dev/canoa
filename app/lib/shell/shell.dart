@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../assistant/assistant.dart';
 import '../chat/palette.dart' show chord;
 
 import '../l10n/app_text.dart';
@@ -57,7 +58,13 @@ class AppShell extends StatefulWidget {
     this.banner,
     this.selector = true,
     this.tasks,
+    this.assistant,
+    this.assistantKeys,
   });
+
+  /// The assistant, whose button the selector shows while the host has one, and the keys that open it as the person has them set.
+  final AssistantController? assistant;
+  final String? assistantKeys;
 
   /// The host's installs, updates and removals, for the button at the foot of the selector.
   final StoreJobs? tasks;
@@ -114,6 +121,8 @@ class _AppShellState extends State<AppShell> {
     onSignOut: widget.onSignOut,
     onSwitchUser: widget.onSwitchUser,
     tasks: widget.tasks,
+    assistant: widget.assistant,
+    assistantKeys: widget.assistantKeys,
   );
 
   Widget _stack(AppSection current) {

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../assistant/assistant.dart';
+import '../assistant/assistant_button.dart';
 import '../l10n/app_text.dart';
 import '../store/store_jobs.dart';
 import '../store/tasks_area.dart';
@@ -23,7 +25,15 @@ class SectionRail extends StatelessWidget {
     this.onSwitchUser,
     this.accountItems = const [],
     this.tasks,
+    this.assistant,
+    this.assistantKeys,
   });
+
+  /// The assistant, whose button sits at the foot while the host has one.
+  final AssistantController? assistant;
+
+  /// The keys that open the assistant as the person has them set.
+  final String? assistantKeys;
 
   /// The width of the selector.
   static const width = 56.0;
@@ -97,6 +107,7 @@ class SectionRail extends StatelessWidget {
           const SizedBox(height: 10),
           for (final section in top) _item(context, section),
           const Spacer(),
+          if (assistant != null) AssistantButton(controller: assistant!, keys: assistantKeys),
           if (tasks != null) TasksButton(jobs: tasks!),
           for (final section in foot) _item(context, section),
           AccountCorner(

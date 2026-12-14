@@ -50,10 +50,12 @@ Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
   required VoidCallback onSettings,
   void Function(int direction)? onZoom,
   required Future<void> Function() onPalette,
+  VoidCallback? onAssistant,
   Map<String, String> overrides = const {},
 }) {
   final actions = <String, VoidCallback>{
     'palette': () => unawaited(onPalette()),
+    'assistant': ?onAssistant,
     'new_session': onNewSession,
     'close_session': () {
       if (store.selected case final session?) {

@@ -198,6 +198,11 @@ final class FakeStoreHost {
   /// The host's `[host]` table as `config/get`, `config/check` and `config/set` have it; null when canoa.cfg has none.
   Map<String, Object?>? hostTable;
 
+  /// The source `assistant/info` says the host's assistant is set to; null is a host with no `[host.assistant]`, which answers
+  /// `assistant/info` as not configured and refuses `assistant/open`. The preset and the session `assistant/open` names.
+  String? assistantSource;
+  String assistantPreset = 'assistant', assistantSession = 'assistant-1';
+
   /// The grants `host/grants` says this key holds.
   List<String> grants = ['store.read', 'store.programs'];
 
@@ -375,6 +380,15 @@ final class FakeStoreHost {
   Object? _answer(String method, Map<String, Object?> given) {
     // What the host grants this key is not a store request, so it is not in [calls].
     if (method == 'host/grants') return {'grants': grants};
+    if (method == 'assistant/info' || method == 'assistant/open') {
+      // Asking whether there is an assistant is not a store request, so only opening it is in [calls].
+      if (method == 'assistant/open') calls.add(method);
+      params.putIfAbsent(method, () => []).add(given);
+      final source = assistantSource;
+      if (method == 'assistant/info') return {'configured': source != null, 'source': source, 'preset': source == null ? null : assistantPreset};
+      if (source == null) throw const ControlFailed(-32002, 'this host has no assistant: [host.assistant] is not set');
+      return {'session_id': assistantSession, 'created': true, 'source': source, 'preset': assistantPreset};
+    }
     if (method == 'store/models' || method == 'store/model' || method == 'store/model_setting') {
       calls.add(method);
       params.putIfAbsent(method, () => []).add(given);

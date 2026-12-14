@@ -406,7 +406,12 @@ class SessionComposer extends StatelessWidget {
     this.onSteer,
     this.commands = const [],
     this.centred = false,
+    this.assistant = false,
   });
+
+  /// Whether it is the assistant's: under the box only its source and model, as its preset set them, and nothing to choose (no
+  /// effort, mode, account, folder or other controls).
+  final bool assistant;
 
   final SessionStore store;
   final ChatSession session;
@@ -536,12 +541,18 @@ class SessionComposer extends StatelessWidget {
           ),
         if (kit.reader case final reader? when reader.available) VoiceModeMenuItem(reader: reader, onChanged: kit.onVoiceMode ?? (_) {}),
       ],
-      onShiftTab: session.status == SessionStatus.preview ? null : () => unawaited(store.cycleMode(session)),
+      onShiftTab: assistant || session.status == SessionStatus.preview ? null : () => unawaited(store.cycleMode(session)),
       recall: _lastSent,
       primary: dictation == null ? null : DictationButton(dictation: dictation, controller: controller, shortcut: dictationKeys),
       holdPrimary: dictation != null && dictation.state != DictationState.idle,
       // Quiet text under the box, the choices a person changes most first; a draft's extra choosers follow in the same line.
-      below: [
+      below: assistant
+          ? [
+              AssistantSourcePill(session: session),
+              ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen, modelOnly: true),
+              if (working) const _Busy(),
+            ]
+          : [
         ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen),
         ModeChooser(store: store, session: session, options: options, seen: seen),
         AccountChooser(store: store, session: session, kit: kit),
@@ -588,7 +599,7 @@ class SessionComposer extends StatelessWidget {
   }
 
   /// Canoa's own entries in the `/` list: what the person could do from the controls, by name.
-  List<ComposerAction> _actions(ChatSession session) => [
+  List<ComposerAction> _actions(ChatSession session) => assistant ? _givenActions(session) : [
     ..._givenActions(session),
     if (session.status != SessionStatus.preview)
       ComposerAction(name: 'mode', description: 'Switch to the next mode', run: () => unawaited(store.cycleMode(session))),

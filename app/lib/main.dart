@@ -100,6 +100,7 @@ import 'history/session_import.dart';
 import 'history/session_move.dart';
 import 'ledger/host_ledger_backend.dart';
 import 'ledger/ledger_backend.dart';
+import 'assistant/assistant.dart' show AssistantOpened;
 import 'ledger/running_sessions.dart';
 import 'ledger/session_ledger.dart';
 import 'permissions/host_paths.dart';
@@ -1469,6 +1470,9 @@ class _CanoaAppState extends State<CanoaApp> {
     onRestartForExtensions: _restartForExtensions,
     onExtensionsSaved: _extensionsSaved,
     onAfterExtensionInstall: _secretProviderInstalled,
+    attachAssistant: _attachAssistant,
+    widenAssistant: _widenAssistant,
+    assistantOpen: (session) => store.sessions.contains(session),
   );
 
   HostControl? get _control => _services.control;
@@ -1962,6 +1966,7 @@ class _CanoaAppState extends State<CanoaApp> {
     unawaited(_loadProviders());
     unawaited(_loadProfileItems());
     unawaited(_services.environmentsHeld?.refresh());
+    unawaited(_services.assistant?.refresh());
     await _grants?.refresh();
     if (!mounted) return;
     if (_grants?.may(HostGrants.accounts) ?? false) {
@@ -3148,6 +3153,26 @@ class _CanoaAppState extends State<CanoaApp> {
     await _reopen(entry, attach: true);
   }
 
+  /// Attaches to the assistant's session as to any shared session the host keeps, and leaves the list on the session it was on: the
+  /// assistant is drawn in its panel, and joins the list as any session does.
+  Future<ChatSession> _attachAssistant(AssistantOpened opened) async {
+    final before = store.selectedId;
+    final running = _running;
+    await running?.refresh();
+    final cwd = running?.sessions.where((each) => each.sessionId == opened.sessionId).firstOrNull?.cwd;
+    await _attachRunning(RunningSession(entry: opened.source, sessionId: opened.sessionId, cursor: '0', cwd: cwd ?? ''));
+    final session = store.sessions.where((each) => each.remoteSessionId == opened.sessionId && each.agent == opened.source).firstOrNull;
+    if (session == null) throw StateError("the assistant's session did not open here");
+    if (before != null && store.selectedId != before) store.select(before);
+    return session;
+  }
+
+  /// Shows the assistant's conversation in the centre of the app.
+  void _widenAssistant(ChatSession session) {
+    _layout.select(ShellLayout.conversations);
+    store.select(session.id);
+  }
+
   /// Opens a session from the list again: its agent is started or reached again, then asked to open it. With [attach] it is a
   /// session the host keeps running, joined where this app left it.
   Future<void> _reopen(LedgerEntry entry, {bool attach = false}) async {
@@ -3343,6 +3368,7 @@ class _CanoaAppState extends State<CanoaApp> {
       unawaited(_grants?.refresh());
       unawaited(_accounts?.refresh());
       unawaited(_running?.refresh());
+      unawaited(_services.assistant?.refresh());
       if (!_mode.chatOnly) unawaited(_refreshOverlays());
     }
     final serving = _hostedSources;
@@ -3485,6 +3511,7 @@ class _CanoaAppState extends State<CanoaApp> {
       unawaited(_grants?.refresh());
       unawaited(_accounts?.refresh());
       unawaited(_services.environmentsHeld?.refresh());
+      unawaited(_services.assistant?.refresh());
       _running?.keepFresh();
     });
     if (store.secretIdentity == null) unawaited(_loadSecretIdentity());
@@ -3928,6 +3955,7 @@ class _CanoaAppState extends State<CanoaApp> {
           startOptions: _startOptions(),
           shortcutOverrides: config.shortcuts,
           tasks: _services.jobsHeld,
+          assistant: _services.assistant,
           grouping: _grouping,
           kit: _kit,
           renderers: widget.renderers,

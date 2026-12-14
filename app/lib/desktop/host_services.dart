@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/widgets.dart' show BuildContext, VoidCallback;
 
 import '../accounts/accounts_controller.dart';
+import '../assistant/assistant.dart';
 import '../chat/session_watch.dart' show SessionWatches;
+import '../session_store.dart' show ChatSession;
 import '../history/agent_switch.dart';
 import '../ledger/running_sessions.dart';
 import '../profile/profile_items.dart';
@@ -60,6 +62,9 @@ final class HostServices {
     Future<bool> Function()? onRestartForExtensions,
     Future<void> Function()? onExtensionsSaved,
     Future<void> Function(BuildContext, String)? onAfterExtensionInstall,
+    Future<ChatSession> Function(AssistantOpened)? attachAssistant,
+    void Function(ChatSession)? widenAssistant,
+    bool Function(ChatSession)? assistantOpen,
   }) : hostFiles = hostFilesOverride ?? (control == null ? null : HostFiles(control)),
        hostFolders = hostFoldersOverride ?? (control == null ? null : HostFolders(control)) {
     final c = control;
@@ -72,6 +77,14 @@ final class HostServices {
             if (answer is! Map || answer['sessions'] is! List) return const [];
             return [for (final each in answer['sessions'] as List) ?RunningSession.parse(each)];
           });
+    assistant = c == null || attachAssistant == null || widenAssistant == null
+        ? null
+        : AssistantController(
+            (method, params) async => (await c.ready(wait: false)).call(method, params),
+            attach: attachAssistant,
+            widen: widenAssistant,
+            isOpen: assistantOpen ?? (_) => true,
+          );
     jobsHeld = c == null ? null : StoreJobs(control: () => c.ready(wait: false));
     programsHeld = c == null
         ? null
@@ -153,6 +166,9 @@ final class HostServices {
   final AccountsController? Function()? _accountsController;
   late final HostGrants? grants;
   late final RunningSessions? running;
+
+  /// The host's assistant, when this app is connected to a host that can be asked.
+  late final AssistantController? assistant;
 
   /// The watches of the host's shared sessions.
   late final SessionWatches? watches = control == null
@@ -259,6 +275,7 @@ final class HostServices {
 
   void dispose() {
     running?.dispose();
+    assistant?.dispose();
     jobsHeld?.dispose();
     hostFolders?.dispose();
     unawaited(control?.close());

@@ -4,7 +4,10 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show KeyUpEvent;
 
+import '../assistant/assistant.dart';
+import '../assistant/assistant_panel.dart';
 import '../chat/composer.dart' show ComposerKit;
+import '../chat/palette.dart' show appShortcutTable;
 import '../l10n/app_text.dart';
 import '../chat/conversation_view.dart';
 import '../chat/session_watch.dart' show SessionWatches;
@@ -80,7 +83,12 @@ class CanoaHome extends StatelessWidget {
     this.startOptions,
     this.shortcutOverrides = const {},
     this.tasks,
+    this.assistant,
   });
+
+  /// The assistant: its button in the rail, its shortcut and its panel over the app; null where the app has none (the chat-only app, a
+  /// client with no host).
+  final AssistantController? assistant;
 
   /// The host's installs, updates and removals, shown at the foot of the section rail.
   final StoreJobs? tasks;
@@ -163,30 +171,42 @@ class CanoaHome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: buildAppShortcuts(
-        context,
-        store: store,
-        grouping: grouping,
-        layout: layout,
-        surfaces: chatOnly ? WorkSurfaces(const []) : surfaces,
-        conversation: conversation,
-        kit: kit,
-        onNewSession: onNewSession,
-        onSettings: onSettings,
-        onZoom: onZoom,
-        onPalette: () => _palette(context),
-        overrides: shortcutOverrides,
-      ),
-      child: Focus(
-        autofocus: true,
-        // Push to talk ends when any key of the shortcut comes up.
-        onKeyEvent: (_, event) {
-          if (event is KeyUpEvent && kit.dictation?.holding == true) unawaited(kit.dictation!.release());
-          return KeyEventResult.ignored;
-        },
-        child: _layout(context),
-      ),
+    final assistant = chatOnly ? null : this.assistant;
+    Map<ShortcutActivator, VoidCallback> bindings() => buildAppShortcuts(
+      context,
+      store: store,
+      grouping: grouping,
+      layout: layout,
+      surfaces: chatOnly ? WorkSurfaces(const []) : surfaces,
+      conversation: conversation,
+      kit: kit,
+      onNewSession: onNewSession,
+      onSettings: onSettings,
+      onZoom: onZoom,
+      onPalette: () => _palette(context),
+      onAssistant: assistant != null && assistant.configured ? () => unawaited(assistant.toggle()) : null,
+      overrides: shortcutOverrides,
+    );
+    final body = Focus(
+      autofocus: true,
+      // Push to talk ends when any key of the shortcut comes up.
+      onKeyEvent: (_, event) {
+        if (event is KeyUpEvent && kit.dictation?.holding == true) unawaited(kit.dictation!.release());
+        return KeyEventResult.ignored;
+      },
+      child: assistant == null
+          ? _layout(context)
+          : Stack(fit: StackFit.expand, children: [
+              _layout(context),
+              AssistantPanel(controller: assistant, store: store, layout: layout, handle: conversation, kit: kit, renderers: renderers),
+            ]),
+    );
+    if (assistant == null) return CallbackShortcuts(bindings: bindings(), child: body);
+    // The shortcut is there only while the host has an assistant; the layout under it is not rebuilt when that changes.
+    return ListenableBuilder(
+      listenable: assistant,
+      builder: (context, child) => CallbackShortcuts(bindings: bindings(), child: child!),
+      child: body,
     );
   }
 
@@ -206,6 +226,8 @@ class CanoaHome extends StatelessWidget {
             banner: localHost == null ? null : LocalHostBanner(bridge: localHost!),
             selector: !chatOnly,
             tasks: tasks,
+            assistant: chatOnly ? null : assistant,
+            assistantKeys: appShortcutTable.firstWhere((spec) => spec.id == 'assistant').keysWith(shortcutOverrides),
             sections: [
               AppSection(
                 id: ShellLayout.conversations,

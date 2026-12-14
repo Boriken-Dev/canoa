@@ -13,6 +13,13 @@ SingleActivator chord(LogicalKeyboardKey key, {bool shift = false, bool alt = fa
 /// The keys that start and end a dictation, as the tooltip and the help sheet name them.
 String get dictationKeys => '${_onMac ? "⌘" : "Ctrl"}+Shift+Space';
 
+/// The keys that open the assistant: Ctrl+Alt+I, and Control+Command+I on a Mac, where Option+I types a character.
+SingleActivator assistantActivator() =>
+    SingleActivator(LogicalKeyboardKey.keyI, control: true, meta: _onMac, alt: !_onMac);
+
+/// [assistantActivator] as the help sheet and the tooltip name it.
+String get assistantKeys => _onMac ? '⌃⌘I' : 'Ctrl+Alt+I';
+
 /// One line of the help sheet: the keys and what they do.
 typedef ShortcutLine = ({String keys, String what});
 
@@ -99,6 +106,7 @@ LogicalKeyboardKey? _parseKey(String name) => switch (name) {
 /// The one canonical shortcut table: bindings in `app_shortcuts.dart`, [showShortcutHelp], and Settings > Shortcuts all read this.
 final List<ShortcutSpec> appShortcutTable = [
   ShortcutSpec(id: 'palette', what: 'Open the command palette', defaultKeys: (m) => '$m+K', defaultActivator: () => chord(LogicalKeyboardKey.keyK)),
+  ShortcutSpec(id: 'assistant', what: 'Open the assistant, or hide it', defaultKeys: (_) => assistantKeys, defaultActivator: assistantActivator),
   ShortcutSpec(id: 'find', what: 'Find in the conversation', defaultKeys: (m) => '$m+F', defaultActivator: () => chord(LogicalKeyboardKey.keyF)),
   ShortcutSpec(id: 'new_session', what: 'Start a new session', defaultKeys: (m) => '$m+N', defaultActivator: () => chord(LogicalKeyboardKey.keyN)),
   ShortcutSpec(id: 'close_session', what: 'Close the active conversation', defaultKeys: (m) => '$m+W', defaultActivator: () => chord(LogicalKeyboardKey.keyW)),
