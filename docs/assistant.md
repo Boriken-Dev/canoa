@@ -1,6 +1,6 @@
 # The assistant (design)
 
-**This page is a design. Only step 1's host side is built** (`[host.assistant]` and the control methods `assistant/info` and `assistant/open`, see [Configuration](#configuration)): [the roadmap](roadmap.md) says what is. It says what the
+**This page is a design. Only step 1's host side and step 2's service are built** (`[host.assistant]` and the control methods `assistant/info` and `assistant/open`, see [Configuration](#configuration)): [the roadmap](roadmap.md) says what is. It says what the
 assistant is, which parts of {{ name }} it is made of, what has to be added, and in which order.
 
 ## What it is
@@ -117,8 +117,9 @@ one of the conversations the pane offers.
 
 ## Memory
 
-A new extension, `canoa-memory`, a session service as `canoa-mail` is: an MCP server for the agent, control
-methods and a page in Settings for the person.
+`canoa-memory` is a session service as `canoa-mail` is: an MCP server for the agent and control methods for the person
+(built, with the shared memory contract's rules; see the extension's own header), and a page in Settings for the person (not
+built).
 
 - **Kept in the host's home**, as Markdown files under `memory/`, one per memory: an id, a title, a one-line
   summary, the text, who wrote it and when, and its earlier revisions. One host per person makes it per person.
@@ -180,7 +181,7 @@ session. Whether the chip may be on by default is an open question.
    session and makes it when missing, the panel and its shortcut, the composer with only source and model.
    Beside it, in coqui-acp, the narrowing that turns an agent's built-in tools off (`mcp_only`: done for Claude, refused by Codex). Then the
    extension's panel and the Office pane on the same simple start (Resume, New, source and model set).
-2. **`canoa-memory`**, with the exposure mark.
+2. **`canoa-memory`**, with the exposure mark. Built: the extension, a session service carried like `canoa-mail`, the five tools of the shared memory contract, the files under `memory/` of the host's home, the `memory/*` control methods (the mark shown on each memory, and clearing it) and the starting summaries block as `memory/context`; the memory page of Settings and putting the block into the assistant's first turn are not built.
 3. **Check-ins and the brief**: the schedule that targets a session, `tell`, the `assistant` event.
 4. **Tasks and Inbox**: `tasks/list`, `permissions/waiting`, the delegation changes above.
 5. **Where you are**: the page and item chips.
