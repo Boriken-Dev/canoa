@@ -176,7 +176,11 @@ mod tests {
 
     #[test]
     fn every_key_of_the_shipped_policy_is_documented_with_the_rule_it_ships() {
-        let docs = include_str!("../../../../docs/configuration.md");
+        let docs = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/configuration.md"
+        ))
+        .expect("docs/configuration.md");
         for fact in Fact::ALL {
             assert!(
                 docs.contains(&format!("[policies.default.\"{}\"]", fact.key())),
