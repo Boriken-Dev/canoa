@@ -1,4 +1,4 @@
-"""The `panel_tab` kind: a kind of tab the application's bottom panel can open.
+"""The `panel_tab` kind: a view the application's panels can open.
 
 ```python
 class Builds(LogPanelTab):
@@ -14,29 +14,30 @@ the application asks for every couple of seconds while the tab is open (`shows =
 serves on this computer's loopback (`shows = "page"`, at `url`: `http` or `https` on `127.0.0.1`, `[::1]` or `localhost`, which the
 application opens in the person's browser).
 
-The classes that mirror what Canoa carries are `TerminalPanelTab` (a shell), `LogPanelTab` (a log whose lines the subclass supplies)
-and `PagePanelTab` (a page at `url`).
+A `SurfacePanelTab` draws A2UI in the bottom or side panel and receives its button events through the host.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any, ClassVar, Dict, List, Optional
 
 from guatiao import Ref, provide
+from guatiao.errors import Unsupported
 from guatiao.kinds import Lent, ValueAnswer
 
 from . import kinds
 from ._model import present
-from ._provider import WithForm
+from ._provider import WithForm, abstract
 
-__all__ = ["LogPanelTab", "MAX_TAIL_LINES", "PagePanelTab", "PanelTab", "TerminalPanelTab"]
+__all__ = ["LogPanelTab", "MAX_TAIL_LINES", "PagePanelTab", "PanelTab", "SurfacePanelTab", "TerminalPanelTab"]
 
 #: The most lines a `tail` answers.
 MAX_TAIL_LINES = 5000
 
 
 class PanelTab(WithForm, provide.Provider, kinds.PanelTab, abstract=True):
-    """Subclass it with `tab` (1 to 32 lower-case letters, digits and `_`), `title` and `shows` (`"terminal"`, `"log"` or `"page"`, which also names `url`); a log answers `tail`."""
+    """Subclass it with `tab` (1 to 32 lower-case letters, digits and `_`), `title` and `shows`."""
 
     tab: ClassVar[str]
     title: ClassVar[str]
@@ -45,6 +46,8 @@ class PanelTab(WithForm, provide.Provider, kinds.PanelTab, abstract=True):
     shows: ClassVar[str] = "log"
     shell: ClassVar[Optional[str]] = None
     url: ClassVar[Optional[str]] = None
+    place: ClassVar[str] = "bottom"
+    refresh_seconds: ClassVar[Optional[int]] = None
 
     def info(self) -> Dict[str, Any]:
         """The description, from the class attributes."""
@@ -57,6 +60,8 @@ class PanelTab(WithForm, provide.Provider, kinds.PanelTab, abstract=True):
                 "shows": self.shows,
                 "shell": self.shell,
                 "url": self.url,
+                "place": self.place if self.shows == "surface" else None,
+                "refresh_seconds": self.refresh_seconds,
             }
         )
 
@@ -66,6 +71,12 @@ class PanelTab(WithForm, provide.Provider, kinds.PanelTab, abstract=True):
     def tail(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
         """The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log."""
         return ""
+
+    def render(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
+        raise Unsupported("this tab shows no surface")
+
+    def act(self, action: Ref, reach: Lent[kinds.HostReach]) -> str:
+        raise Unsupported("this tab shows no surface")
 
 
 class TerminalPanelTab(PanelTab, abstract=True):
@@ -95,3 +106,25 @@ class LogPanelTab(PanelTab, abstract=True):
         wanted = min(max(int(asked or 0), 0), MAX_TAIL_LINES)
         latest = self.lines()[-wanted:] if wanted else []
         return "".join(f"{line}\n" for line in latest)
+
+
+class SurfacePanelTab(PanelTab, abstract=True):
+    """A provider-drawn view. Implement `surface(request)` and `action(event)` to return A2UI messages."""
+
+    shows = "surface"
+
+    @abstract
+    def surface(self, request: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """A complete view, given the tab, folder, place and state."""
+
+    @abstract
+    def action(self, event: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Updates in response to an event's name, surfaceId and context."""
+
+    def render(self, request: Ref, reach: Lent[kinds.HostReach]) -> str:
+        data = request.to_python() if hasattr(request, "to_python") else request
+        return json.dumps(self.surface(data))
+
+    def act(self, action: Ref, reach: Lent[kinds.HostReach]) -> str:
+        data = action.to_python() if hasattr(action, "to_python") else action
+        return json.dumps(self.action(data))

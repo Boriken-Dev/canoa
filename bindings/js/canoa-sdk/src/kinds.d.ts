@@ -2229,6 +2229,10 @@ export interface PanelTab {
   describe(): unknown;
   /** The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log. */
   tail(request: g.Ref, reach: HostReachRemote): string;
+  /** A complete A2UI view as a JSON array of messages. Called for `Shows::Surface` only. */
+  render(request: g.Ref, reach: HostReachRemote): string;
+  /** An A2UI update as a JSON array of messages. Called for `Shows::Surface` only. */
+  act(action: g.Ref, reach: HostReachRemote): string;
 }
 
 /** A caller's handle on a `panel_tab` table: a method per slot. */
@@ -2237,6 +2241,10 @@ export interface PanelTabRemote extends k.RemoteBase<typeof PanelTab> {
   describe(): g.Value;
   /** The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log. */
   tail(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
+  /** A complete A2UI view as a JSON array of messages. Called for `Shows::Surface` only. */
+  render(request: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
+  /** An A2UI update as a JSON array of messages. Called for `Shows::Surface` only. */
+  act(action: unknown, reach: HostReach | k.ObjectHandle<typeof HostReach>): string;
 }
 
 /**

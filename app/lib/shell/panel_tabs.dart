@@ -1,6 +1,4 @@
-/// The kinds of tab the panel can open that the host's providers offer (the `panel_tab` kind): each says its name, icon and what a tab of
-/// it shows, a shell, a log or a page. The app knows a kind only by what its provider says of it; it draws a shell and a log itself and
-/// takes everything else from the listing, so the terminal and the host's log are listed the way an extension's tab is. A page is
+/// The host's `panel_tab` providers describe each tab's name, icon and contents: a shell, a log, a page or an A2UI surface. A page is
 /// opened in the person's own browser: the app has no web view of its own, and a browser tab keeps the page's sign-ins and the
 /// extension's own permissions out of the app.
 library;
@@ -17,11 +15,14 @@ import '../store/store_extensions.dart' show extensionIcons;
 import 'surface.dart';
 
 /// What a tab of a kind shows.
-enum PanelShows { terminal, log, page }
+enum PanelShows { terminal, log, page, surface }
 
 /// One kind of tab the host lists.
 final class PanelTabKind {
-  const PanelTabKind({required this.id, required this.title, required this.shows, required this.origin, this.help, this.icon, this.shell, this.url});
+  const PanelTabKind({
+    required this.id, required this.title, required this.shows, required this.origin,
+    this.help, this.icon, this.shell, this.url, this.place = SurfaceSlot.bottom, this.refreshSeconds = 0,
+  });
 
   final String id;
   final String title;
@@ -38,10 +39,15 @@ final class PanelTabKind {
   /// For a page: the address the extension serves it at, on this computer's loopback.
   final Uri? url;
 
+  /// Where an A2UI surface opens and how often it is rendered while open.
+  final SurfaceSlot place;
+  final int refreshSeconds;
+
   IconData get iconData => extensionIcons[icon] ?? switch (shows) {
     PanelShows.log => Icons.article_outlined,
     PanelShows.page => Icons.public,
     PanelShows.terminal => Icons.terminal,
+    PanelShows.surface => Icons.dashboard_outlined,
   };
 
   static PanelTabKind? read(Object? raw) {
@@ -50,6 +56,7 @@ final class PanelTabKind {
       'terminal' => PanelShows.terminal,
       'log' => PanelShows.log,
       'page' => PanelShows.page,
+      'surface' => PanelShows.surface,
       _ => null,
     };
     if (shows == null) return null;
@@ -57,6 +64,13 @@ final class PanelTabKind {
     // A page without an address the browser may be given is no page: only a plain http or https address opens.
     final url = shows == PanelShows.page && text(raw['url']) != null ? links.webLink(text(raw['url'])!) : null;
     if (shows == PanelShows.page && url == null) return null;
+    final place = switch (raw['place']) {
+      'side_panel' => SurfaceSlot.right,
+      'bottom' || null => SurfaceSlot.bottom,
+      _ => null,
+    };
+    if (shows == PanelShows.surface && place == null) return null;
+    final interval = raw['refresh_seconds'];
     return PanelTabKind(
       id: raw['id'] as String,
       title: raw['title'] as String,
@@ -66,11 +80,13 @@ final class PanelTabKind {
       icon: text(raw['icon']),
       shell: text(raw['shell']),
       url: url,
+      place: place ?? SurfaceSlot.bottom,
+      refreshSeconds: interval is int && interval > 0 && interval <= 0xffffffff ? interval : 0,
     );
   }
 }
 
-/// The kinds the host lists, and the lines of a log kind.
+/// The kinds the host lists and the control calls a log or surface uses.
 final class PanelTabKinds extends ChangeNotifier {
   PanelTabKinds(this._call);
 
@@ -84,6 +100,7 @@ final class PanelTabKinds extends ChangeNotifier {
   List<PanelTabKind> get terminals => [for (final each in _kinds) if (each.shows == PanelShows.terminal) each];
   List<PanelTabKind> get logs => [for (final each in _kinds) if (each.shows == PanelShows.log) each];
   List<PanelTabKind> get pages => [for (final each in _kinds) if (each.shows == PanelShows.page) each];
+  List<PanelTabKind> get surfaces => [for (final each in _kinds) if (each.shows == PanelShows.surface) each];
 
   @override
   void dispose() {
@@ -116,6 +133,22 @@ final class PanelTabKinds extends ChangeNotifier {
   Future<String> tail(String id, {int lines = 500}) async {
     final answer = await _call('panel_tabs/tail', {'id': id, 'lines': lines});
     return answer is Map && answer['text'] is String ? answer['text']! as String : '';
+  }
+
+  Future<List<Object?>> render(String id, String? folder, Map<String, Object?> state) =>
+      _messages('panel_tabs/render', {'id': id, 'folder': ?folder, 'state': state});
+
+  Future<List<Object?>> act(String id, Map<String, Object?> action) => _messages('panel_tabs/act', {
+    'id': id,
+    'name': action['name'],
+    'surfaceId': action['surfaceId'],
+    'context': action['context'],
+  });
+
+  Future<List<Object?>> _messages(String method, Map<String, Object?> params) async {
+    final answer = await _call(method, params);
+    if (answer case {'messages': final List<Object?> messages}) return messages;
+    throw const FormatException();
   }
 }
 

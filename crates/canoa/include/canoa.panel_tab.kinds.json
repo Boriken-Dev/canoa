@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "panel_tab",
-      "floor_hash": 2822959130,
+      "floor_hash": 2573997446,
       "object": false,
       "doc": "A kind of tab.\n\n`describe` answers the same on every call with nothing run. `tail` is asked only of a [`Shows::Log`] kind.",
       "slots": [
@@ -37,6 +37,50 @@
             "type": "text"
           },
           "doc": "The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log."
+        },
+        {
+          "name": "render",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "A complete A2UI view as a JSON array of messages. Called for `Shows::Surface` only."
+        },
+        {
+          "name": "act",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "action",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "An A2UI update as a JSON array of messages. Called for `Shows::Surface` only."
         }
       ]
     },

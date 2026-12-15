@@ -30,12 +30,14 @@
         "enum": [
           "terminal",
           "log",
-          "page"
+          "page",
+          "surface"
         ],
         "x-enum-labels": {
           "terminal": "A shell on the host: the one named by [`TabInfo::shell`], or the host's own choice.",
           "log": "Lines of text the provider keeps, which [`PanelTab::tail`] answers and the application shows as they come.",
-          "page": "A page the extension serves on this computer's loopback, at [`TabInfo::url`]: the tab names it and opens it in the person's browser, since the application has no web view of its own."
+          "page": "A page the extension serves on this computer's loopback, at [`TabInfo::url`]: the tab names it and opens it in the person's browser, since the application has no web view of its own.",
+          "surface": "A view drawn by the application from the provider's A2UI messages."
         },
         "description": "What a tab of this kind shows."
       },
@@ -52,6 +54,28 @@
           "null"
         ],
         "description": "For [`Shows::Page`]: the address of the page, `http` or `https` on this computer's loopback (`127.0.0.1`, `[::1]` or `localhost`, with or without a port), which the extension's own server answers."
+      },
+      "place": {
+        "type": "string",
+        "enum": [
+          "bottom",
+          "side_panel"
+        ],
+        "x-enum-labels": {
+          "bottom": "A tab of the bottom panel.",
+          "side_panel": "The right panel beside the conversation."
+        },
+        "description": "Where a surface tab opens.",
+        "default": "bottom"
+      },
+      "refresh_seconds": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Seconds between renders while the tab is open. Zero or absent disables polling."
       }
     },
     "additionalProperties": false,
@@ -77,18 +101,94 @@
       "lines"
     ]
   },
+  "RenderRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "tab": {
+        "type": "string",
+        "description": "The id from the tab's description."
+      },
+      "folder": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The conversation's working folder, when it has one."
+      },
+      "place": {
+        "type": "string",
+        "enum": [
+          "bottom",
+          "side_panel"
+        ],
+        "x-enum-labels": {
+          "bottom": "A tab of the bottom panel.",
+          "side_panel": "The right panel beside the conversation."
+        },
+        "description": "The panel from the tab's description."
+      },
+      "state": {
+        "description": "Data models of the currently drawn surfaces, keyed by surface id."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "tab",
+      "place",
+      "state"
+    ]
+  },
+  "SurfaceAction": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "The event name declared by the button."
+      },
+      "surfaceId": {
+        "type": "string",
+        "description": "The id of the surface that raised the event."
+      },
+      "context": {
+        "description": "The event context after the app reads its bindings."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "surfaceId",
+      "context"
+    ]
+  },
+  "Place": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "bottom",
+      "side_panel"
+    ],
+    "x-enum-labels": {
+      "bottom": "A tab of the bottom panel.",
+      "side_panel": "The right panel beside the conversation."
+    },
+    "properties": {}
+  },
   "Shows": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "string",
     "enum": [
       "terminal",
       "log",
-      "page"
+      "page",
+      "surface"
     ],
     "x-enum-labels": {
       "terminal": "A shell on the host: the one named by [`TabInfo::shell`], or the host's own choice.",
       "log": "Lines of text the provider keeps, which [`PanelTab::tail`] answers and the application shows as they come.",
-      "page": "A page the extension serves on this computer's loopback, at [`TabInfo::url`]: the tab names it and opens it in the person's browser, since the application has no web view of its own."
+      "page": "A page the extension serves on this computer's loopback, at [`TabInfo::url`]: the tab names it and opens it in the person's browser, since the application has no web view of its own.",
+      "surface": "A view drawn by the application from the provider's A2UI messages."
     },
     "properties": {}
   }

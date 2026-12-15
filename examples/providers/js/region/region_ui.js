@@ -12,7 +12,7 @@ import {
   scheme,
   statFile,
 } from '../../../../bindings/js/canoa-sdk/src/content.js';
-import { LogPanelTab, PagePanelTab } from '../../../../bindings/js/canoa-sdk/src/panel.js';
+import { LogPanelTab, PagePanelTab, SurfacePanelTab } from '../../../../bindings/js/canoa-sdk/src/panel.js';
 import { EnvProfileItem } from '../../../../bindings/js/canoa-sdk/src/profile.js';
 import { SettingsSection } from '../../../../bindings/js/canoa-sdk/src/section.js';
 import { SurfaceViewer } from '../../../../bindings/js/canoa-sdk/src/viewer.js';
@@ -126,6 +126,36 @@ export class DocsTab extends PagePanelTab {
   static tab = 'docs';
   static title = 'Team docs';
   static url = 'http://127.0.0.1:4100/docs';
+}
+
+/** A panel that keeps a count in its view data. */
+export class SummaryTab extends SurfacePanelTab {
+  static tab = 'summary';
+  static title = 'Build summary';
+  static place = /** @type {const} */ ('side_panel');
+  static refreshSeconds = 10;
+
+  /** @param {import('../../../../bindings/js/canoa-sdk/src/panel.js').RenderRequest} request */
+  surface(request) {
+    const summary = /** @type {{count?: number} | undefined} */ (request.state.summary);
+    const count = Number(summary?.count ?? 0);
+    return [
+      { version: '1.0', createSurface: { surfaceId: 'summary', components: [
+        { id: 'root', component: 'Column', children: ['folder', 'count', 'more'] },
+        { id: 'folder', component: 'Text', text: request.folder ?? 'Builds' },
+        { id: 'count', component: 'Text', text: `Checked: ${count}` },
+        { id: 'more', component: 'Button', child: 'more_label', action: { event: { name: 'check', context: { count: { '@path': '/count' } } } } },
+        { id: 'more_label', component: 'Text', text: 'Mark checked' },
+      ] } },
+      { version: '1.0', updateDataModel: { surfaceId: 'summary', path: '/count', value: count } },
+    ];
+  }
+
+  /** @param {import('../../../../bindings/js/canoa-sdk/src/panel.js').SurfaceAction} event */
+  action(event) {
+    if (event.name !== 'check' || event.surfaceId !== 'summary') return [];
+    return [{ version: '1.0', updateDataModel: { surfaceId: event.surfaceId, path: '/count', value: Number(event.context.count) + 1 } }];
+  }
 }
 
 /** Somewhere a notice could be sent: it keeps the notice's id and says it was delivered. */

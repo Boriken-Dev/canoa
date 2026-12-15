@@ -2877,7 +2877,7 @@ const described = kindsOf({
     },
     {
       "name": "panel_tab",
-      "floor_hash": 2822959130,
+      "floor_hash": 2573997446,
       "object": false,
       "slots": [
         {
@@ -2896,6 +2896,48 @@ const described = kindsOf({
           "args": [
             {
               "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "render",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "act",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "action",
               "type": "value",
               "pass": "borrowed"
             },

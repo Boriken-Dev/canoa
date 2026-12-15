@@ -10,8 +10,11 @@
 use canoa::reach::HostReach;
 use std::sync::Arc;
 
-use canoa::panel_tab::{PanelTab, Shows, TabInfo, TailRequest};
+use canoa::panel_tab::{
+    PanelTab, Place, RenderRequest, Shows, SurfaceAction, TabInfo, TailRequest,
+};
 use coqui_acp_api::guatiao::Provider;
+use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 use serde_json::{Value, json};
 
@@ -29,6 +32,20 @@ pub(crate) const BUILT_IN: &str = "built-in";
 pub struct TerminalTab;
 
 impl PanelTab for TerminalTab {
+    fn render(&self, _: RenderRequest, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
+    fn act(&self, _: SurfaceAction, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
     fn describe(&self) -> Result<TabInfo, ProviderError> {
         let mut info = TabInfo::new("terminal", "Terminal", Shows::Terminal);
         info.icon = Some("terminal".to_owned());
@@ -47,6 +64,20 @@ impl PanelTab for TerminalTab {
 pub struct LogsTab;
 
 impl PanelTab for LogsTab {
+    fn render(&self, _: RenderRequest, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
+    fn act(&self, _: SurfaceAction, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
     fn describe(&self) -> Result<TabInfo, ProviderError> {
         let mut info = TabInfo::new("logs", "Logs", Shows::Log);
         info.icon = Some("article".to_owned());
@@ -184,8 +215,7 @@ impl TabCatalog {
         Self::from_arcs(&crate::control::providers::loaded(config))
     }
 
-    /// The kinds as `panel_tabs/list` answers: each with its `id`, `title`, `help`, `icon`, `shows` (`terminal`, `log` or `page`),
-    /// `shell`, `url` and `origin` (`built-in`, or the name of the entry or extension that loads it).
+    /// The descriptions as `panel_tabs/list` answers them, with the origin of each.
     pub(crate) fn list(&self) -> Value {
         let tabs: Vec<Value> = self
             .entries
@@ -194,12 +224,37 @@ impl TabCatalog {
                 let info = &entry.info;
                 json!({
                     "id": info.id, "title": info.title, "help": info.help, "icon": info.icon,
-                    "shows": match info.shows { Shows::Terminal => "terminal", Shows::Log => "log", Shows::Page => "page" },
+                    "shows": match info.shows {
+                        Shows::Terminal => "terminal", Shows::Log => "log",
+                        Shows::Page => "page", Shows::Surface => "surface",
+                    },
                     "shell": info.shell, "url": info.url, "origin": entry.origin,
+                    "place": match info.place { Place::Bottom => "bottom", Place::SidePanel => "side_panel" },
+                    "refresh_seconds": info.refresh_seconds,
                 })
             })
             .collect();
         json!({ "tabs": tabs })
+    }
+
+    pub(crate) fn info(&self, id: &str) -> Option<&TabInfo> {
+        self.entries
+            .iter()
+            .find(|entry| entry.info.id == id)
+            .map(|entry| &entry.info)
+    }
+
+    pub(crate) fn surface(
+        &self,
+        id: &str,
+        work: impl FnOnce(&dyn PanelTab, &TabInfo, &dyn HostReach) -> Result<String, ProviderError>,
+    ) -> Result<String, String> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.info.id == id && entry.info.shows == Shows::Surface)
+            .ok_or_else(|| format!("the panel tab {id} shows no surface"))?;
+        entry.with(|tab| work(tab, &entry.info, &crate::reach::host()))
     }
 
     /// The latest `lines` lines of the log kind `id`; an error in words for a kind that is none, shows no log, or whose provider

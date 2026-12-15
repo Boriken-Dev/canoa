@@ -70,7 +70,7 @@ from .forms import Section, form_meta, form_of, section, ui
 from .gateway import GatewayInfo, GatewayLease, ModelGateway, request_of
 from .knowledge import KbProvider
 from .notifier import Notifier, delivery, notice_of, settings_of
-from .panel import LogPanelTab, PagePanelTab, PanelTab, TerminalPanelTab
+from .panel import LogPanelTab, PagePanelTab, PanelTab, SurfacePanelTab, TerminalPanelTab
 from .viewer import FileViewer, PageViewer, SurfaceViewer, ViewedFile, viewed_file
 from .telemetry import TelemetryExporter
 from .reach import PlaceInfo, ReachScope, UnknownPlaceError, env, host, places, scope
@@ -159,6 +159,7 @@ __all__ = [
     "Lock",
     "ItemEffect",
     "LogPanelTab",
+    "SurfacePanelTab",
     "LoginForm",
     "LoginMethodInfo",
     "LoginOutcome",

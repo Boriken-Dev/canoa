@@ -655,6 +655,34 @@ mod with_source {
         assert_eq!(docs["shows"], "page");
         assert_eq!(docs["url"], "http://127.0.0.1:4100/docs");
         assert_eq!(docs["origin"], "examples");
+        let summary = tabs["tabs"]
+            .as_array()
+            .expect("tabs")
+            .iter()
+            .find(|row| row["id"] == "summary")
+            .unwrap_or_else(|| panic!("the surface tab is listed: {tabs}"));
+        assert_eq!(summary["shows"], "surface");
+        assert_eq!(summary["place"], "side_panel");
+        assert_eq!(summary["refresh_seconds"], 10);
+        let (drawn, _) = ask(
+            &link,
+            61,
+            "panel_tabs/render",
+            json!({"id": "summary", "folder": "/work", "state": {"summary": {"count": 4}}}),
+        )
+        .expect("the surface");
+        assert_eq!(
+            drawn["messages"][0]["createSurface"]["components"][1]["text"],
+            "/work"
+        );
+        assert_eq!(drawn["messages"][1]["updateDataModel"]["value"], 4);
+        let (acted, _) = ask(
+            &link,
+            62,
+            "panel_tabs/act",
+            json!({"id": "summary", "name": "check", "surfaceId": "summary", "context": {"count": 4}}),
+        ).expect("the action update");
+        assert_eq!(acted["messages"][0]["updateDataModel"]["value"], 5);
         let (tail, _) = ask(
             &link,
             6,

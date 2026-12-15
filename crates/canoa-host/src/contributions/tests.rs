@@ -8,9 +8,10 @@
 use super::*;
 use canoa::config_store::value_of;
 use canoa::contribution::{Contribution, ContributionInfo};
-use canoa::panel_tab::{PanelTab, Shows, TabInfo, TailRequest};
+use canoa::panel_tab::{PanelTab, RenderRequest, Shows, SurfaceAction, TabInfo, TailRequest};
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::Provider;
+use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 use serde_json::json;
 
@@ -45,6 +46,20 @@ macro_rules! extension {
 struct HubTab;
 
 impl PanelTab for HubTab {
+    fn render(&self, _: RenderRequest, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
+    fn act(&self, _: SurfaceAction, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
     fn describe(&self) -> Result<TabInfo, ProviderError> {
         Ok(TabInfo::new("hub", "Hub", Shows::Log))
     }
@@ -59,6 +74,20 @@ impl PanelTab for HubTab {
 struct OtherTab;
 
 impl PanelTab for OtherTab {
+    fn render(&self, _: RenderRequest, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
+    fn act(&self, _: SurfaceAction, _: &dyn HostReach) -> Result<String, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this tab shows no surface",
+        ))
+    }
+
     fn describe(&self) -> Result<TabInfo, ProviderError> {
         Ok(TabInfo::new("other", "Other", Shows::Log))
     }

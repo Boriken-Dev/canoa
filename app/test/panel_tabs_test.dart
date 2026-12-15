@@ -10,6 +10,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/layout_state.dart';
 import 'package:canoa/shell/panel_tabs.dart';
+import 'package:canoa/shell/provider_panel_surface.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/store/links.dart' as links;
@@ -27,13 +28,16 @@ const _logs = {'id': 'logs', 'title': 'Logs', 'icon': 'article', 'shows': 'log',
 const _buildLog = {'id': 'buildlog', 'title': 'Build log', 'icon': null, 'shows': 'log', 'shell': null, 'origin': 'builds'};
 const _docs = {'id': 'docs', 'title': 'Docs', 'icon': 'book', 'shows': 'page', 'url': 'http://127.0.0.1:8123/docs', 'help': 'The extension\'s documentation.', 'origin': 'builds'};
 const _devShell = {'id': 'devshell', 'title': 'Dev shell', 'icon': 'code', 'shows': 'terminal', 'shell': 'git-bash', 'origin': 'builds'};
+const _surface = {'id': 'summary', 'title': 'Summary', 'shows': 'surface', 'place': 'side_panel', 'refresh_seconds': 2, 'origin': 'builds'};
 
 /// The host's two methods over what each log holds.
 final class _Host {
   List<Object?> listed = [_terminal, _logs, _buildLog, _devShell];
   final lines = <String, String>{'logs': 'INFO host started\nINFO listening\n', 'buildlog': 'step 1\nstep 2\n'};
   final asked = <String>[];
+  final surfaceCalls = <(String, Map<String, Object?>)>[];
   String? refuse;
+  String? actionRefusal;
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
     switch (method) {
@@ -44,6 +48,34 @@ final class _Host {
         asked.add(id);
         if (refuse case final why?) throw ControlFailed(-32001, why);
         return {'id': id, 'text': lines[id] ?? ''};
+      case 'panel_tabs/render':
+        surfaceCalls.add((method, params));
+        if (refuse case final why?) throw ControlFailed(-32002, why);
+        final state = (params['state'] as Map)['summary'] as Map?;
+        final count = state?['count'] ?? 0;
+        return {
+          'messages': [
+            {'version': '1.0', 'createSurface': {'surfaceId': 'summary', 'components': [
+              {'id': 'root', 'component': 'Column', 'children': ['count', 'button']},
+              {'id': 'count', 'component': 'Text', 'text': 'Checked: $count'},
+              {'id': 'button', 'component': 'Button', 'child': 'label', 'action': {
+                'event': {'name': 'check', 'context': {'count': {'@path': '/count'}}},
+              }},
+              {'id': 'label', 'component': 'Text', 'text': 'Mark checked'},
+            ]}},
+            {'version': '1.0', 'updateDataModel': {'surfaceId': 'summary', 'path': '/count', 'value': count}},
+          ],
+        };
+      case 'panel_tabs/act':
+        surfaceCalls.add((method, params));
+        if (actionRefusal case final why?) throw ControlFailed(-32002, why);
+        return {
+          'messages': [
+            {'version': '1.0', 'updateDataModel': {
+              'surfaceId': 'summary', 'path': '/count', 'value': ((params['context'] as Map)['count'] as int) + 1,
+            }},
+          ],
+        };
     }
     throw ControlFailed(-32601, 'no $method');
   }
@@ -103,6 +135,80 @@ void main() {
     await silent.load();
     expect(silent.kinds, isEmpty, reason: 'a host that cannot answer lists none');
   });
+
+  test('the host can list a provider-drawn surface', () async {
+    final kinds = PanelTabKinds(_Host().call)..adopt({'tabs': [_surface, {..._surface, 'id': 'bottom', 'place': 'bottom', 'refresh_seconds': 0}]});
+    addTearDown(kinds.dispose);
+    expect(kinds.kinds.first.id, 'summary');
+    expect(kinds.surfaces.map((tab) => ProviderPanelSurface(tab, kinds).placements.single), [SurfaceSlot.right, SurfaceSlot.bottom]);
+    expect(kinds.surfaces.map((tab) => tab.refreshSeconds), [2, 0]);
+  });
+
+  for (final (place, slot) in [('side_panel', SurfaceSlot.right), ('bottom', SurfaceSlot.bottom)]) {
+    testWidgets('a provider tab in $place renders, handles events and refreshes until closed', (tester) async {
+      final host = _Host()..listed = [{..._surface, 'place': place}];
+      final kinds = PanelTabKinds(host.call);
+      addTearDown(kinds.dispose);
+      await kinds.load();
+      final store = SessionStore();
+      addTearDown(store.dispose);
+      final session = store.addProviderSession(title: 'Builds', agent: 'Stand-in', peerId: 'standin', remoteSessionId: 'builds', cwd: '/work');
+      final tab = ProviderPanelSurface(kinds.surfaces.single, kinds);
+      final registry = WorkSurfaces([tab]);
+      addTearDown(registry.dispose);
+      final open = registry.of(session.id);
+      final layout = ShellLayout();
+      addTearDown(layout.dispose);
+      final other = slot == SurfaceSlot.right ? SurfaceSlot.bottom : SurfaceSlot.right;
+      expect(registry.availableFor(session, other), isEmpty);
+      final agentMessages = <Object?>[];
+      store.a2uiOf(session).outbound = agentMessages.add;
+
+      await tester.pumpWidget(MaterialApp(
+        theme: themeFor(LookId.canoa, Brightness.dark),
+        home: Scaffold(body: WorkPanel(slot: slot, session: session, surfaces: open, offered: registry.availableFor(session, slot), layout: layout)),
+      ));
+      await tester.tap(_key('launch surface:summary'));
+      await tester.pumpAndSettle();
+      expect(find.text('Checked: 0'), findsOneWidget);
+      expect(host.surfaceCalls.single.$1, 'panel_tabs/render');
+      expect(host.surfaceCalls.single.$2, {'id': 'summary', 'folder': '/work', 'state': {}});
+
+      await tester.tap(find.text('Mark checked'));
+      await tester.pumpAndSettle();
+      expect(host.surfaceCalls[1].$1, 'panel_tabs/act');
+      expect(host.surfaceCalls[1].$2, {'id': 'summary', 'name': 'check', 'surfaceId': 'summary', 'context': {'count': 0}});
+      expect(host.surfaceCalls[2].$1, 'panel_tabs/render');
+      expect(host.surfaceCalls[2].$2, {'id': 'summary', 'folder': '/work', 'state': {'summary': {'count': 1}}});
+      expect(find.text('Checked: 1'), findsOneWidget);
+      expect(agentMessages, isEmpty);
+
+      host.actionRefusal = 'Check refused by provider';
+      await tester.tap(find.text('Mark checked'));
+      await tester.pump();
+      expect(host.surfaceCalls.where((call) => call.$1 == 'panel_tabs/act'), hasLength(2));
+      expect(find.textContaining('Check refused by provider'), findsOneWidget);
+      expect(find.text('Checked: 1'), findsOneWidget);
+
+      host.refuse = 'Could not read builds';
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Could not read builds'), findsOneWidget);
+      expect(find.text('Checked: 1'), findsOneWidget);
+      final requests = host.surfaceCalls.length;
+      host.refuse = null;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(host.surfaceCalls, hasLength(requests + 1));
+      expect(find.textContaining('Could not read builds'), findsNothing);
+
+      open.close(tab.id);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(host.surfaceCalls, hasLength(requests + 1));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('the + menu offers what the host lists: Terminal with its shells, the logs and an extension\'s kinds; taking the extension away takes them away', (tester) async {
     final host = _Host();

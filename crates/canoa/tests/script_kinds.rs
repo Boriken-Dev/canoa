@@ -76,7 +76,9 @@ use canoa::notifier::{
     Action, Delivery, Notice, NotifierInfo, NotifierVtable, Reply, ReplyRequest, ReplyTo,
     SendRequest, SessionRef, Urgency, WithdrawRequest,
 };
-use canoa::panel_tab::{PanelTabVtable, Shows, TabInfo, TailRequest};
+use canoa::panel_tab::{
+    PanelTabVtable, Place, RenderRequest, Shows, SurfaceAction, TabInfo, TailRequest,
+};
 use canoa::profile_item::{
     ApplyRequest, ClientCertificateHost, ItemEffect, ItemInfo, ProfileItemVtable, RouteEffect,
     RouteRule, Setting, Variable,
@@ -457,6 +459,9 @@ fn the_committed_panel_tab_schemas_are_what_this_build_describes() {
         &schemas(vec![
             ("TabInfo", schema_of::<TabInfo>()),
             ("TailRequest", schema_of::<TailRequest>()),
+            ("RenderRequest", schema_of::<RenderRequest>()),
+            ("SurfaceAction", schema_of::<SurfaceAction>()),
+            ("Place", schema_of::<Place>()),
             ("Shows", schema_of::<Shows>()),
         ]),
     );

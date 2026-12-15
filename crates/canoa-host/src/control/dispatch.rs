@@ -350,6 +350,16 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_panel_tabs_tail,
     ),
     rpc(
+        "panel_tabs/render",
+        Access::Require(Grant::Hosting),
+        Control::r_panel_tabs_surface,
+    ),
+    rpc(
+        "panel_tabs/act",
+        Access::Require(Grant::Hosting),
+        Control::r_panel_tabs_surface,
+    ),
+    rpc(
         "file_viewers/list",
         Access::Require(Grant::ConfigRead),
         Control::r_config_view,

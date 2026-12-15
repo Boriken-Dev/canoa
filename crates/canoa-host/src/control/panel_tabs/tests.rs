@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{list, tail};
+use super::{list, surface, tail};
 use crate::panel_tabs::TabCatalog;
 use crate::panel_tabs::standin::with_extension;
 
@@ -27,7 +27,9 @@ fn the_hosts_terminal_and_log_are_providers_like_an_extensions_and_the_list_has_
     let answer = list(&with_extension());
     assert_eq!(
         ids(&answer),
-        ["terminal", "logs", "buildlog", "devshell", "docs"]
+        [
+            "terminal", "logs", "buildlog", "devshell", "docs", "summary"
+        ]
     );
     assert_eq!(row(&answer, "terminal")["origin"], "built-in");
     assert_eq!(row(&answer, "terminal")["shows"], "terminal");
@@ -117,4 +119,45 @@ fn listing_needs_the_grant_that_reads_the_configuration_and_the_log_the_one_that
     assert_eq!(refused["error"]["code"], DENIED, "{refused}");
     let tailed = ask(&[Grant::Hosting], "panel_tabs/tail", json!({"id": "logs"}));
     assert!(tailed["result"]["text"].is_string(), "{tailed}");
+    for method in ["panel_tabs/render", "panel_tabs/act"] {
+        let params = json!({"id": "terminal", "name": "check", "surfaceId": "summary"});
+        let denied = ask(&[Grant::ConfigRead], method, params.clone());
+        assert_eq!(denied["error"]["code"], DENIED, "{denied}");
+        let refused = ask(&[Grant::Hosting], method, params);
+        assert_eq!(refused["error"]["code"], super::REFUSED, "{refused}");
+    }
+}
+
+#[test]
+fn a_surface_is_rendered_and_its_events_are_answered_by_the_provider() {
+    let catalog = with_extension();
+    let listed = list(&catalog);
+    let info = row(&listed, "summary");
+    assert_eq!(info["shows"], "surface");
+    assert_eq!(info["place"], "side_panel");
+    assert_eq!(info["refresh_seconds"], 2);
+    let rendered = surface(
+        &catalog,
+        "panel_tabs/render",
+        &json!({"id": "summary", "folder": "/builds", "state": {"count": 4}}),
+    )
+    .expect("renders");
+    assert_eq!(
+        rendered["messages"][0]["createSurface"]["components"][0]["text"],
+        "/builds: 4"
+    );
+    let action =
+        json!({"id": "summary", "name": "check", "surfaceId": "summary", "context": {"count": 5}});
+    let acted = surface(&catalog, "panel_tabs/act", &action).expect("answers");
+    assert_eq!(
+        acted["messages"][0]["updateDataModel"],
+        json!({"surfaceId": "summary", "path": "/count", "value": 5})
+    );
+    let refused = surface(
+        &catalog,
+        "panel_tabs/act",
+        &json!({"id": "summary", "name": "missing", "surfaceId": "summary"}),
+    )
+    .expect_err("provider refuses");
+    assert!(refused.1.contains("unknown action"), "{refused:?}");
 }

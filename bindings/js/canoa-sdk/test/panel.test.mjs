@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { LogPanelTab, PagePanelTab, PanelTab, TerminalPanelTab } from '../src/panel.js';
+import { LogPanelTab, PagePanelTab, PanelTab, SurfacePanelTab, TerminalPanelTab } from '../src/panel.js';
 
 test('a log answers the latest lines it was asked for', () => {
   class Builds extends LogPanelTab {
@@ -52,4 +52,31 @@ test('a tab can show a page at an address', () => {
   }
   assert.equal(new Plain().describe().shows, 'page');
   assert.equal(new Plain().describe().url, 'https://localhost/');
+});
+
+test('a surface tab describes its placement and answers both A2UI slots', () => {
+  class Status extends SurfacePanelTab {
+    static tab = 'status';
+    static title = 'Status';
+    static place = 'side_panel';
+    static refreshSeconds = 3;
+
+    surface({ folder }) {
+      return [{ version: '1.0', createSurface: { surfaceId: folder } }];
+    }
+
+    action({ surfaceId, context }) {
+      return [{ version: '1.0', updateDataModel: { surfaceId, path: '/value', value: context.value } }];
+    }
+  }
+  const status = new Status();
+  assert.deepEqual(status.describe(), {
+    id: 'status', title: 'Status', shows: 'surface', place: 'side_panel', refresh_seconds: 3,
+  });
+  assert.deepEqual(JSON.parse(status.render({ tab: 'status', place: 'side_panel', folder: '/work', state: {} })), [
+    { version: '1.0', createSurface: { surfaceId: '/work' } },
+  ]);
+  assert.deepEqual(JSON.parse(status.act({ name: 'check', surfaceId: '/work', context: { value: 7 } })), [
+    { version: '1.0', updateDataModel: { surfaceId: '/work', path: '/value', value: 7 } },
+  ]);
 });

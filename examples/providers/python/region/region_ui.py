@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Annotated, List
+from typing import Annotated, Any, Dict, List
 
 from canoa_sdk import (
     CatalogGenerator,
@@ -19,6 +19,7 @@ from canoa_sdk import (
     PagePanelTab,
     SettingsSection,
     delivery,
+    SurfacePanelTab,
     SurfaceViewer,
     ViewedFile,
     fields_json,
@@ -32,7 +33,7 @@ from canoa_sdk import (
 )
 
 __version__ = "1.0.0"
-__all__ = ["BuildsTab", "DocsTab", "RegionItem", "RegionSection", "StampViewer", "TeamChat", "TeamFiles", "TeamListing", "TeamSource"]
+__all__ = ["BuildsTab", "DocsTab", "RegionItem", "RegionSection", "StampViewer", "SummaryTab", "TeamChat", "TeamFiles", "TeamListing", "TeamSource"]
 
 
 @dataclass
@@ -133,6 +134,37 @@ class DocsTab(PagePanelTab):
     tab = "docs"
     title = "Team docs"
     url = "http://127.0.0.1:4100/docs"
+
+
+class SummaryTab(SurfacePanelTab):
+    """A panel that keeps a count in its view data."""
+
+    tab = "summary"
+    title = "Build summary"
+    place = "side_panel"
+    refresh_seconds = 10
+
+    def surface(self, request: Dict[str, Any]) -> List[Dict[str, Any]]:
+        count = request["state"].get("summary", {}).get("count", 0)
+        return [
+            {"version": "1.0", "createSurface": {"surfaceId": "summary", "components": [
+                {"id": "root", "component": "Column", "children": ["folder", "count", "more"]},
+                {"id": "folder", "component": "Text", "text": request.get("folder") or "Builds"},
+                {"id": "count", "component": "Text", "text": f"Checked: {count}"},
+                {"id": "more", "component": "Button", "child": "more_label", "action": {
+                    "event": {"name": "check", "context": {"count": {"@path": "/count"}}},
+                }},
+                {"id": "more_label", "component": "Text", "text": "Mark checked"},
+            ]}},
+            {"version": "1.0", "updateDataModel": {"surfaceId": "summary", "path": "/count", "value": count}},
+        ]
+
+    def action(self, event: Dict[str, Any]) -> List[Dict[str, Any]]:
+        if event["name"] != "check" or event["surfaceId"] != "summary":
+            return []
+        return [{"version": "1.0", "updateDataModel": {
+            "surfaceId": "summary", "path": "/count", "value": event["context"]["count"] + 1,
+        }}]
 
 
 class TeamChat(Notifier):

@@ -388,6 +388,16 @@ impl Control {
         panel_tabs::tail(&crate::panel_tabs::TabCatalog::of(&config), params)
     }
 
+    pub(super) fn r_panel_tabs_surface(
+        &self,
+        _: &Caller,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        let config = self.loaded_config()?;
+        panel_tabs::surface(&crate::panel_tabs::TabCatalog::of(&config), method, params)
+    }
+
     pub(super) fn r_file_viewers_render(
         &self,
         _: &Caller,

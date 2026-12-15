@@ -1577,7 +1577,7 @@ class Notifier(KindProtocol, Protocol, kind="notifier", floor_hash=1971194872):
         ...
 
 
-class PanelTab(KindProtocol, Protocol, kind="panel_tab", floor_hash=2822959130):
+class PanelTab(KindProtocol, Protocol, kind="panel_tab", floor_hash=2573997446):
     """A kind of tab.
 
     `describe` answers the same on every call with nothing run. `tail` is asked only of a [`Shows::Log`] kind.
@@ -1593,6 +1593,18 @@ class PanelTab(KindProtocol, Protocol, kind="panel_tab", floor_hash=2822959130):
     @fallible
     def tail(self, request: Ref, reach: Lent[HostReach]) -> str:
         """The latest lines of the log, oldest first, each ended by a newline; empty for a kind that shows no log."""
+        ...
+
+    @required
+    @fallible
+    def render(self, request: Ref, reach: Lent[HostReach]) -> str:
+        """A complete A2UI view as a JSON array of messages. Called for `Shows::Surface` only."""
+        ...
+
+    @required
+    @fallible
+    def act(self, action: Ref, reach: Lent[HostReach]) -> str:
+        """An A2UI update as a JSON array of messages. Called for `Shows::Surface` only."""
         ...
 
 
