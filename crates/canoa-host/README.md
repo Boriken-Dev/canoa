@@ -141,6 +141,8 @@ Exit status: 0 success, 1 the operation failed, 2 the invocation or canoa.cfg wa
   as configuration, the host's `PYTHONPATH` too. On Windows, when the narrow search leaves an import the source names missing,
   such as `python3.dll`, it is looked for in `import_dirs`, the working directory and on `PATH` as well. What it prints
   goes to the host's log, never to the client.
+  The source declares the settings it reads: an entry's `source_settings` naming another key is refused, and a source file
+  that declares none is not added.
 - **A stdio agent** is the program the file names, found as the operating system finds a command.
 
 ## Development
