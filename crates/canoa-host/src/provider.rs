@@ -391,10 +391,17 @@ pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), Provi
                 crate::config::ImportSearch::Path => ImportSearch::Path,
                 _ => ImportSearch::Library,
             });
-            let config = map_of(&with_kinds(settings)).map_err(ProviderError::Source)?;
             if file == Path::new(BUNDLED_JS) {
+                let config = map_of(&with_kinds(settings)).map_err(ProviderError::Source)?;
                 return add_bundled_js(registry, &config);
             }
+            // A source that does not declare `kinds` refuses the key, so it is added only where the source reads it.
+            let config = if declares_kinds(registry, file) {
+                map_of(&with_kinds(settings))
+            } else {
+                map_of(settings)
+            }
+            .map_err(ProviderError::Source)?;
             registry
                 .add_source_file(file, &config)
                 .map_err(|error| ProviderError::Source(error.to_string()))?;
@@ -408,6 +415,16 @@ pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), Provi
         }
     }
     Ok(())
+}
+
+/// Whether the source file declares a `kinds` setting. A file whose settings cannot be read answers no, and `add_source_file`
+/// refuses it with the reason.
+fn declares_kinds(registry: &Registry, file: &Path) -> bool {
+    registry
+        .source_file_settings(file)
+        .ok()
+        .and_then(|schema| guatiao_serde::adapt::from_value::<serde_json::Value>(&schema).ok())
+        .is_some_and(|schema| schema["properties"].get("kinds").is_some())
 }
 
 /// `settings` with the descriptions of the kinds a script library may serve added to the source's `kinds`: a source of a language with
