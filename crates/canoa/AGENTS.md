@@ -194,6 +194,7 @@ Two more slots are optional (`"required": false` in the description; a provider 
 #[non_exhaustive] pub struct Lock { pub state: LockState, pub why: Option<String>, pub takes_secret: bool }   // Lock::unlocked(), Lock::locked(why, takes_secret), Lock::unavailable(why); `takes_secret` defaults to false
 #[non_exhaustive] pub struct Unlocking { pub secret: Option<Secret<String>> }   // Unlocking::with(secret), Unlocking::without()
     fn lock(&self, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<Lock, ProviderError>;                      // default: Lock::unlocked(); asked without changing anything
+    fn discover(&self, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<FoundProviders, ProviderError>;  // default: none; instances found on this computer, `FoundProvider { id, title?, capabilities, settings? }`: listed beside `[secrets]`'s entries (an entry of the same id wins) and made by id when a reference names one; never a value
     fn unlock(&self, request: Unlocking, spawner: Object<dyn ProcessSpawner>, reach: &dyn HostReach) -> Result<(), ProviderError>;  // default: UNSUPPORTED; a secret that does not open it is BAD_VALUE and it stays locked
 ```
 
@@ -541,6 +542,7 @@ pub trait NetworkRoute: Send + Sync {
     fn describe(&self) -> Result<RouteInfo, ProviderError>;                                   // cheap, the same every call
     fn check(&self, request: OpenRequest) -> Result<Checked, ProviderError>;                  // judges the settings with nothing started
     fn open(&self, request: OpenRequest) -> Result<Object<dyn RouteLease>, ProviderError>;    // a lease; a refusal names the setting and holds no password
+    fn discover(&self) -> Result<FoundRoutes, ProviderError>;                                  // default: none; the routes found on this computer, `FoundRoute { id, title?, capabilities, settings? }`: listed beside `[network.routes]` (an entry of the same id wins, `system` and `direct` are never taken) and opened by id when a reference names one no table defines; the settings are for opening and never listed
 }
 #[guatiao::kind(object, name = "route_lease")]
 pub trait RouteLease: Send + Sync {                                                           // destroying it ends it

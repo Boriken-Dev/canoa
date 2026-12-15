@@ -10,7 +10,7 @@ A script is shared between hosts as the files it is.
 | `agent_vendor` | who an agent is and how {{ name }} shows it | `AgentVendor` |
 | `usage_reader` | how an agent's quota is read | `UsageReader`, `UsageReading` |
 | `store_extension`, `program_store`, `model_store` | a Store type, a program the Store installs, and the models it lists | `StoreExtension`, `ProgramStore`, `ModelStore` |
-| `secret_provider` | somewhere a secret comes from; a provider that holds its secrets behind a password also answers `lock` and `unlock` (both optional) | `SecretProvider`, `FormSecretProvider`, `SystemStoreSecretProvider` |
+| `secret_provider` | somewhere a secret comes from; a provider that holds its secrets behind a password also answers `lock` and `unlock` (both optional), and any may answer `discover` with the instances it finds on this computer (optional) | `SecretProvider`, `FormSecretProvider`, `SystemStoreSecretProvider` |
 | `profile_item` | one thing a profile may set | `ProfileItem`, `SettingProfileItem`, `EnvProfileItem`, `NetworkProfileItem` |
 | `content_source` | a file or a folder by URI, for the schemes it serves (read-only) | `ContentSource` |
 | `catalog_generator` | what makes a catalog from what a source holds | `CatalogGenerator` |
