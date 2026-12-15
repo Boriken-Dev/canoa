@@ -85,7 +85,7 @@ final class HostServices {
             widen: widenAssistant,
             isOpen: assistantOpen ?? (_) => true,
           );
-    jobsHeld = c == null ? null : StoreJobs(control: () => c.ready(wait: false));
+    jobsHeld = StoreJobs(control: c == null ? null : () => c.ready(wait: false));
     programsHeld = c == null
         ? null
         : (ProgramStores(control: () => c.ready(wait: false), open: c.open, afterChange: afterProgramChange, jobs: jobsHeld)

@@ -12,9 +12,26 @@ import 'store_update_all.dart';
 /// the count and each item's progress, and a summary that names each failure and offers to run only those again. Closes when the
 /// person does; nothing is applied before they confirm. While it runs, Minimize puts it in the tasks area (when the page has one)
 /// and the run goes on: the host carries the jobs out whether or not the screen is open, and the tasks panel opens it again.
-Future<void> showUpdateAll(BuildContext context, List<UpdateCandidate> candidates, {StoreJobs? jobs}) async {
+Future<void> showUpdateAll(
+  BuildContext context,
+  List<UpdateCandidate> candidates, {
+  StoreJobs? jobs,
+  Future<List<UpdateCandidate>> Function()? moreUpdates,
+  VoidCallback? onEnded,
+}) async {
   jobs?.start();
-  final run = UpdateAllRun(candidates, jobs: jobs);
+  final run = UpdateAllRun(candidates, jobs: jobs, moreUpdates: moreUpdates, text: AppText.of(context));
+  if (onEnded != null) {
+    var notEnded = true;
+    void watch() {
+      if (notEnded && run.phase == UpdatePhase.ended) {
+        notEnded = false;
+        run.removeListener(watch);
+        onEnded();
+      }
+    }
+    run.addListener(watch);
+  }
   unawaited(run.plan());
   await openUpdateAll(context, run, jobs);
 }

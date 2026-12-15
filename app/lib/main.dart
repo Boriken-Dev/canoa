@@ -1171,6 +1171,7 @@ class _CanoaAppState extends State<CanoaApp> {
     onSave: _saveLoadout,
     agents: _profileAgents,
     programs: _programs,
+    jobs: _services.jobsHeld,
     extensionTypes: _storeTypes(),
     runtimes: _programs == null ? null : _extensionsHeld?.programs,
     // The host reads catalogs and looks programs up, for a page and the desktop alike.

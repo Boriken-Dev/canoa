@@ -581,11 +581,14 @@ List<UpdateCandidate> overlayUpdates(LoadoutController c, AppText text) {
           from: home.overlays.installed(name)?.commit == null ? null : shortCommit(home.overlays.installed(name)!.commit),
           to: c.availability[name]?.latest == null ? null : shortCommit(c.availability[name]!.latest!),
           plan: () async {
-            final update = await home.overlays.check(name, source.pinnedTo(null), catalog: home.overlays.installed(name)?.catalog);
+            final current = c.config.overlays[name];
+            final checkSource = current is GitOverlay ? current : source;
+            final update = await home.overlays.check(name, checkSource.pinnedTo(null), catalog: home.overlays.installed(name)?.catalog);
             final manifest = [...update.added, ...update.changed].any((path) => path == 'overlay.cfg' || path == 'OVERLAY.md');
             return UpdateItem(
               from: update.from == null ? null : shortCommit(update.from!),
               to: shortCommit(update.commit),
+              target: '${update.commit}\n${update.digest}',
               changes: [
                 update.changesNothing
                     ? text('store.update_all_nothing_changes')

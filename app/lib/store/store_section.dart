@@ -22,11 +22,13 @@ import 'catalog_types.dart' show CatalogRead, CatalogTypesRead;
 import 'store_catalogs.dart';
 import 'store_extension.dart';
 import 'store_index.dart';
+import 'store_jobs.dart';
 import 'store_mcps.dart';
 import 'contents_reader.dart';
 import 'contents_storage.dart';
 import 'store.dart' show LoadedCatalog;
 import 'store_overlays.dart';
+import 'store_runtimes.dart' show programsTypeId;
 import 'store_selection.dart';
 import 'store_skills.dart';
 import 'store_update_all.dart';
@@ -58,6 +60,7 @@ class StoreSection extends StatefulWidget {
     this.readAhead = true,
     this.extensionTypes = const [],
     this.runtimes,
+    this.jobs,
     this.rereadEvery = const Duration(minutes: 1),
     this.rereadWhileChecking = const Duration(seconds: 3),
   });
@@ -118,6 +121,9 @@ class StoreSection extends StatefulWidget {
   /// The runtimes the host's Store installs, which an overlay's unmet need is installed from; none where the host does not grant
   /// installing programs.
   final ProgramStores? runtimes;
+
+  /// Tracks a minimized Update all run in the tasks area, whether or not [programs] is granted.
+  final StoreJobs? jobs;
 
   @override
   State<StoreSection> createState() => StoreSectionState();
@@ -368,11 +374,25 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
   /// Plans the updates of the type [id], or of every type when null, and shows them for the person to confirm.
   Future<void> _updateAll(String? id) async {
     final text = AppText.of(context);
-    final candidates = id == null
+    List<UpdateCandidate> collect() => id == null
         ? [for (final each in types) ..._candidates(each, text).map((candidate) => candidate.inGroup(_labelOf(each)))]
         : _candidates(id, text);
+    final candidates = collect();
     if (candidates.isEmpty) return;
-    await showUpdateAll(context, candidates, jobs: widget.programs?.jobs);
+    final jobs = widget.jobs ?? widget.programs?.jobs ?? ShellScope.maybeOf(context)?.tasks;
+    await showUpdateAll(
+      context,
+      candidates,
+      jobs: jobs,
+      moreUpdates: () async {
+        if (id == null || id == StoreType.overlays.id) await controller.readUpdates();
+        if (id == null || id == StoreType.agents.id || id == programsTypeId) await widget.programs?.refresh(latest: true);
+        return collect();
+      },
+      onEnded: () {
+        if (mounted) unawaited(controller.readUpdates());
+      },
+    );
     if (mounted) await controller.readUpdates();
   }
 

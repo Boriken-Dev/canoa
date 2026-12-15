@@ -118,11 +118,19 @@ final class OverlayAvailability {
 
 /// A git operation or an overlay's content that was refused. Never quotes a file's content.
 final class OverlayException implements Exception {
-  const OverlayException(this.message);
+  const OverlayException(this.message, {this.planGone = false});
   final String message;
+
+  /// Whether the host refused the call because the checked plan is unknown, dropped or expired.
+  final bool planGone;
+
   @override
   String toString() => message;
 }
+
+/// Whether a host refusal says an overlay plan is unknown, dropped or expired and must be checked again.
+bool isPlanGoneMessage(String message) =>
+    message.contains('that plan') && message.contains('check again');
 
 /// Installs named overlays from git and syncs them, each verified by its AOS tree digest.
 abstract interface class OverlayManager {

@@ -110,17 +110,18 @@ final class StoreJob {
 
 /// The host's jobs, kept in the order the host made them. It starts reading when [start] is called, hears every change after that,
 /// and reads again when its link to the host ends and comes back, so what it shows is the host's, whichever client started a job.
+/// Without [control] it tracks only a minimized Update all run locally.
 class StoreJobs extends ChangeNotifier {
-  StoreJobs({Future<ControlClient> Function()? open, required Future<ControlClient> Function() control, this.retryAfter = const Duration(seconds: 3)})
+  StoreJobs({Future<ControlClient> Function()? open, Future<ControlClient> Function()? control, this.retryAfter = const Duration(seconds: 3)})
     : _open = open ?? control,
       _control = control,
       _ownsLink = open != null;
 
   /// The link kept for what the host says about the jobs, opened anew when [open] is given and otherwise shared via [control].
-  final Future<ControlClient> Function() _open;
+  final Future<ControlClient> Function()? _open;
 
   /// The shared link, for asking the host to stop one.
-  final Future<ControlClient> Function() _control;
+  final Future<ControlClient> Function()? _control;
 
   final bool _ownsLink;
 
@@ -157,13 +158,17 @@ class StoreJobs extends ChangeNotifier {
 
   /// Keeps [run] here while its dialog is minimized, so the tasks area can open it again; it leaves when the run ends and is closed.
   void minimizeUpdateAll(UpdateAllRun run) {
+    if (identical(_minimized, run)) return;
+    _minimized?.removeListener(notifyListeners);
     _minimized = run;
+    run.addListener(notifyListeners);
     notifyListeners();
   }
 
   /// Lets go of the minimized run, once it is over.
   void releaseUpdateAll(UpdateAllRun run) {
     if (!identical(_minimized, run)) return;
+    run.removeListener(notifyListeners);
     _minimized = null;
     notifyListeners();
   }
@@ -246,14 +251,16 @@ class StoreJobs extends ChangeNotifier {
 
   /// Asks the host to stop the job [id]: a queued one is dropped, a running one ends when its install does. Throws [ControlFailed].
   Future<void> cancel(String id) async {
-    final client = await _control();
+    final control = _control ?? (throw StateError('the host is not connected'));
+    final client = await control();
     final answer = _map(await client.call('store/job_cancel', {'id': id}));
     _take(StoreJob.parse(answer['job']));
   }
 
   /// Answers the question the job [id] waits at; it goes on. Throws [ControlFailed].
   Future<void> answer(String id, Map<String, Object?> answer) async {
-    final client = await _control();
+    final control = _control ?? (throw StateError('the host is not connected'));
+    final client = await control();
     final result = _map(await client.call('store/job_answer', {'id': id, 'answer': answer}));
     _take(StoreJob.parse(result['job']));
   }
@@ -263,7 +270,9 @@ class StoreJobs extends ChangeNotifier {
 
   /// What binds a question the host sealed to this app: the secret of the link this listens on, read once for that link.
   Future<LinkSecretIdentity?> secrets() async {
-    final client = _client ?? await _control();
+    final control = _control;
+    final client = _client ?? (control == null ? null : await control());
+    if (client == null) return null;
     if (!identical(_secretsOf, client)) {
       _secretsOf = client;
       _secretsHeld = client.linkSecrets();
@@ -272,9 +281,10 @@ class StoreJobs extends ChangeNotifier {
   }
 
   Future<void> _attach() async {
-    if (_disposed) return;
+    final open = _open;
+    if (_disposed || open == null) return;
     try {
-      final client = await _open();
+      final client = await open();
       if (_disposed) {
         if (_ownsLink) unawaited(client.close());
         return;
@@ -361,6 +371,7 @@ class StoreJobs extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _minimized?.removeListener(notifyListeners);
     _retry?.cancel();
     unawaited(_pushes?.cancel());
     if (_ownsLink) unawaited(_client?.close());

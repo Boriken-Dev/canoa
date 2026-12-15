@@ -46,13 +46,25 @@ class _TasksButtonState extends State<TasksButton> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: jobs,
     builder: (context, _) {
-      if (jobs.jobs.isEmpty && jobs.minimizedUpdateAll == null) return const SizedBox.shrink();
+      final updateAll = jobs.minimizedUpdateAll;
+      if (jobs.jobs.isEmpty && updateAll == null) return const SizedBox.shrink();
       final active = jobs.active;
+      final updateAllActive = updateAll != null && updateAll.phase != UpdatePhase.ended;
       final running = active.where((job) => job.running).firstOrNull;
       final asking = active.any((job) => job.waiting);
+      final activeCount = active.isNotEmpty
+          ? active.length
+          : updateAllActive
+              ? (updateAll.total - updateAll.finished).clamp(1, updateAll.total == 0 ? 1 : updateAll.total)
+              : 0;
+      final double? barValue = running != null
+          ? running.fraction
+          : updateAllActive && updateAll.total > 0
+              ? updateAll.finished / updateAll.total
+              : null;
       final scheme = Theme.of(context).colorScheme;
       return Tooltip(
-        message: active.isEmpty ? context.t('tasks.tooltip_idle') : context.t('tasks.tooltip', {'count': active.length}),
+        message: activeCount == 0 ? context.t('tasks.tooltip_idle') : context.t('tasks.tooltip', {'count': activeCount}),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -64,13 +76,13 @@ class _TasksButtonState extends State<TasksButton> {
                 // A job that waits for an answer says so in the attention colour.
                 backgroundColor: asking ? scheme.error : null,
                 textColor: asking ? scheme.onError : null,
-                isLabelVisible: active.isNotEmpty,
-                label: Text('${active.length}'),
-                child: Icon(active.isEmpty ? Icons.download_done_outlined : Icons.downloading_outlined, size: 22, color: scheme.onSurfaceVariant),
+                isLabelVisible: activeCount > 0,
+                label: Text('$activeCount'),
+                child: Icon(activeCount == 0 ? Icons.download_done_outlined : Icons.downloading_outlined, size: 22, color: scheme.onSurfaceVariant),
               ),
             ),
-            if (running != null)
-              SizedBox(width: 32, child: LinearProgressIndicator(key: const Key('tasks-bar'), value: running.fraction)),
+            if (running != null || updateAllActive)
+              SizedBox(width: 32, child: LinearProgressIndicator(key: const Key('tasks-bar'), value: barValue)),
           ]),
         ),
       );
@@ -143,7 +155,9 @@ class _UpdateAllRow extends StatelessWidget {
               Text(context.t('store.update_all'), style: Theme.of(context).textTheme.titleSmall),
               Text(
                 ended
-                    ? context.t('store.update_all_summary', {'done': run.updated, 'failed': run.failed.length, 'skipped': run.notRun})
+                    ? (run.failed.isEmpty && run.notRun == 0
+                        ? context.t('store.update_all_summary_ok', {'done': run.updated})
+                        : context.t('store.update_all_summary', {'done': run.updated, 'failed': run.failed.length, 'skipped': run.notRun}))
                     : context.t('store.update_all_running', {'done': (run.finished + 1).clamp(1, run.total), 'total': run.total}),
                 key: const Key('task-update-all-state'),
                 style: Theme.of(context).textTheme.bodySmall,

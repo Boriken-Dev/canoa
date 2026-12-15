@@ -1,5 +1,6 @@
 // What the store's tests share: repositories in a temporary directory, real PNG bytes, and an in-memory overlay manager
 // for widget tests, which cannot wait on processes.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -176,11 +177,23 @@ final class MemoryTree implements FetchedTree {
 /// Overlays and catalogs in memory, keyed by the repository and path a source names: checks, installs and removals
 /// as [OverlayManager] defines them, with no git.
 final class MemoryOverlays implements OverlayManager {
+  MemoryOverlays({this.maxPlans});
+
+  /// When set, the most plans this fake host keeps at once; older plans are dropped as the real host drops them.
+  final int? maxPlans;
+
   /// Repository location to its files, path to bytes.
   final repos = <String, Map<String, List<int>>>{};
   final records = <String, InstalledOverlay>{};
   final installedFiles = <String, Map<String, List<int>>>{};
   final fetched = <String>[];
+  final _plans = <OverlayUpdate>[];
+
+  /// Optional per-overlay failure message or gate for [apply], and hooks for tests.
+  final failApply = <String, String>{};
+  Completer<void>? applyGate;
+  void Function(OverlayUpdate update)? onCheck;
+  void Function(OverlayUpdate update)? onApply;
 
   /// The overlays prepared, in order, and the failure the next preparation is to have.
   final prepared = <String>[];
@@ -230,7 +243,7 @@ final class MemoryOverlays implements OverlayManager {
     }
     final before = records[name];
     final old = before?.files ?? const {};
-    return OverlayUpdate(
+    final update = OverlayUpdate(
       name: name, source: source, from: before?.commit, fromSource: before?.source, fromDigest: before?.digest,
       commit: digest.substring(7, 47), digest: digest, files: blobs, skipped: const [],
       added: [for (final path in blobs.keys) if (!old.containsKey(path)) path],
@@ -238,16 +251,40 @@ final class MemoryOverlays implements OverlayManager {
       removed: [for (final path in old.keys) if (!blobs.containsKey(path)) path],
       manifest: switch (files['OVERLAY.md'] ?? files['overlay.cfg']) { final bytes? => utf8.decode(bytes), _ => null },
     );
+    if (maxPlans case final cap?) {
+      while (_plans.length >= cap) {
+        _plans.removeAt(0);
+      }
+      _plans.add(update);
+    }
+    onCheck?.call(update);
+    return update;
+  }
+
+  void _requirePlan(OverlayUpdate update) {
+    final cap = maxPlans;
+    if (cap == null) return;
+    if (!_plans.contains(update)) {
+      throw OverlayException('that plan was dropped because more than $cap plans were made for this key: check again');
+    }
   }
 
   @override
-  Future<Map<String, List<int>>> read(OverlayUpdate update) async =>
-      {for (final MapEntry(:key, :value) in update.files.entries) key: _blobs[value]!};
+  Future<Map<String, List<int>>> read(OverlayUpdate update) async {
+    _requirePlan(update);
+    return {for (final MapEntry(:key, :value) in update.files.entries) key: _blobs[value]!};
+  }
 
   @override
   Future<InstalledOverlay> apply(OverlayUpdate update, {String? catalog}) async {
-    installedFiles[update.name] = await read(update);
+    _requirePlan(update);
+    if (applyGate case final gate?) await gate.future;
+    if (failApply[update.name] case final why?) throw OverlayException(why);
+    final files = await read(update);
+    _plans.remove(update);
+    installedFiles[update.name] = files;
     availability.remove(update.name);
+    onApply?.call(update);
     final before = records[update.name];
     return records[update.name] = InstalledOverlay(name: update.name, source: update.source.spec, commit: update.commit,
         digest: update.digest, files: update.files,

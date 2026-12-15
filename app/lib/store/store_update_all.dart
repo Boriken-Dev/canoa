@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../desktop/control_client.dart' show hostWords, linkEnded;
+import '../l10n/app_text.dart';
+import '../profile/overlays.dart' show OverlayException, isPlanGoneMessage;
 import 'store_jobs.dart';
 
 // "Update all" without the screen: what one update is, planned and run through the same per-item paths the Store's single Update
@@ -12,10 +14,13 @@ import 'store_jobs.dart';
 
 /// What one planned update does, in the words the plan dialog shows: nothing here has been applied.
 final class UpdateItem {
-  const UpdateItem({this.run, this.queue, this.settle, this.from, this.to, this.changes = const [], this.details = const [], this.attention = const []});
+  const UpdateItem({this.run, this.queue, this.settle, this.from, this.to, this.target, this.changes = const [], this.details = const [], this.attention = const []});
 
   /// The version or commit it leaves and the one it goes to, as the item's own page words them.
   final String? from, to;
+
+  /// The exact target version/digest identity confirmed by the person, compared when re-planning; [to] is used when null.
+  final String? target;
 
   /// What it changes, one line each, always shown.
   final List<String> changes;
@@ -82,6 +87,9 @@ final class UpdateEntry {
   /// Whether the host stopped listing its job, which it does when it restarts.
   bool lost = false;
 
+  /// Whether a re-plan after confirmation saw a different target version, so [retry] checks it fresh.
+  bool changed = false;
+
   String? get from => item?.from ?? candidate.from;
   String? get to => item?.to ?? candidate.to;
 }
@@ -92,12 +100,33 @@ enum UpdatePhase { planning, review, running, ended }
 /// A run of updates: planned together, confirmed once, then applied one at a time. One failing item does not stop the others, it is
 /// recorded with its reason; [stop] ends the run after the item being applied; [retry] runs only the failed ones again.
 class UpdateAllRun extends ChangeNotifier {
-  UpdateAllRun(Iterable<UpdateCandidate> candidates, {this.jobs, this.linkWait = const Duration(seconds: 90), this.linkPause = const Duration(seconds: 1)}) : entries = [for (final each in candidates) UpdateEntry(each)];
+  UpdateAllRun(
+    Iterable<UpdateCandidate> candidates, {
+    this.jobs,
+    this.moreUpdates,
+    this.text,
+    this.batchSize = defaultBatchSize,
+    this.maxFollowUpPasses = 5,
+    this.linkWait = const Duration(seconds: 90),
+    this.linkPause = const Duration(seconds: 1),
+  }) : entries = [for (final each in candidates) UpdateEntry(each)];
+
+  /// Default batch size matching the host's default overlay plan limit.
+  static const defaultBatchSize = 16;
 
   final List<UpdateEntry> entries;
 
   /// The host's jobs, which the items it queues are followed in.
   final StoreJobs? jobs;
+
+  /// Asks after each pass whether applying updates made any new updates available.
+  final Future<List<UpdateCandidate>> Function()? moreUpdates;
+
+  /// Localized text provider for messages built during the run; falls back to [AppText.current].
+  final AppText? text;
+
+  /// Maximum number of non-queued items applied before re-planning the next batch, and maximum follow-up passes.
+  final int batchSize, maxFollowUpPasses;
 
   /// How long a request is tried again while the link to the host is down, and the pause between tries.
   final Duration linkWait, linkPause;
@@ -152,9 +181,10 @@ class UpdateAllRun extends ChangeNotifier {
       entry.status = UpdateStatus.pending;
       entry.reason = null;
       entry.lines = [];
-      // The host took the plan of a queued item when it queued it: asked again, it makes a new one.
-      if (entry.item?.queue != null) {
+      // The host took the plan of a queued item when it queued it, and a changed item needs a fresh plan.
+      if (entry.item?.queue != null || entry.changed) {
         entry.item = null;
+        entry.changed = false;
         entry.jobId = null;
         entry.job = null;
       }
@@ -187,9 +217,28 @@ class UpdateAllRun extends ChangeNotifier {
     }
   }
 
-  Future<void> _pass(List<UpdateEntry> list) async {
+  static bool _isPlanGone(Object error) =>
+      (error is OverlayException && error.planGone) || isPlanGoneMessage(hostWords(error));
+
+  static bool _sameUpdate(UpdateItem confirmed, UpdateItem fresh) {
+    if (confirmed.target != null || fresh.target != null) {
+      return confirmed.target == fresh.target;
+    }
+    return confirmed.to == fresh.to;
+  }
+
+  String _changedReason(UpdateItem confirmed, UpdateItem fresh) {
+    final t = text ?? AppText.current;
+    final was = confirmed.to, now = fresh.to;
+    if (was != null && now != null) {
+      return t('store.update_all_changed', {'confirmed': was, 'now': now});
+    }
+    return t('store.update_all_changed_plain');
+  }
+
+  Future<void> _pass(List<UpdateEntry> initial) async {
     _stop = false;
-    _passTotal = list.length;
+    _passTotal = initial.length;
     _passDone = 0;
     _phase = UpdatePhase.running;
     notifyListeners();
@@ -197,6 +246,44 @@ class UpdateAllRun extends ChangeNotifier {
     jobs?.addListener(_jobsChanged);
     // The host is not to restart for what an item changed until every one is done: it would end the jobs it has not run.
     final release = jobs?.hold();
+    var list = initial;
+    for (var round = 0; round <= maxFollowUpPasses; round++) {
+      await _runPass(list);
+      if (_stop || _disposed || moreUpdates == null || round == maxFollowUpPasses) break;
+      final added = await _discoverMore();
+      if (added.isEmpty || _stop || _disposed) break;
+      final toRun = <UpdateEntry>[];
+      for (final entry in added) {
+        if (_stop || _disposed) {
+          entry.status = UpdateStatus.notRun;
+          entries.add(entry);
+          continue;
+        }
+        entries.add(entry);
+        entry.planning = true;
+        notifyListeners();
+        try {
+          entry.item = await _whileLinked(entry.candidate.plan);
+        } on Object catch (error) {
+          entry.status = UpdateStatus.failed;
+          entry.reason = hostWords(error);
+        }
+        entry.planning = false;
+        notifyListeners();
+        if (entry.status == UpdateStatus.pending && entry.item != null) toRun.add(entry);
+      }
+      if (toRun.isEmpty) break;
+      _passTotal += toRun.length;
+      notifyListeners();
+      list = toRun;
+    }
+    jobs?.removeListener(_jobsChanged);
+    _phase = UpdatePhase.ended;
+    notifyListeners();
+    release?.call();
+  }
+
+  Future<void> _runPass(List<UpdateEntry> list) async {
     for (final entry in list) {
       if (_stop) break;
       try {
@@ -221,6 +308,12 @@ class UpdateAllRun extends ChangeNotifier {
       }
     }
     _jobsChanged();
+    final localEntries = [
+      for (final entry in list)
+        if (entry.status != UpdateStatus.failed && entry.item?.queue == null) entry,
+    ];
+    final batchReplan = batchSize > 0 && localEntries.length > batchSize;
+    final batchPlanned = <UpdateEntry>{};
     for (final entry in list) {
       if (entry.status == UpdateStatus.failed) continue;
       if (_stop) {
@@ -228,11 +321,46 @@ class UpdateAllRun extends ChangeNotifier {
         await _stopJob(entry);
         continue;
       }
+      if (batchReplan && entry.item?.queue == null && !batchPlanned.contains(entry)) {
+        final startAt = localEntries.indexOf(entry);
+        final batch = localEntries.skip(startAt).take(batchSize).toList();
+        for (final each in batch) {
+          batchPlanned.add(each);
+          if (_stop || _disposed) break;
+          if (each.status == UpdateStatus.failed) continue;
+          final confirmed = each.item;
+          each.planning = true;
+          notifyListeners();
+          try {
+            final fresh = await _whileLinked(each.candidate.plan);
+            if (confirmed != null && !_sameUpdate(confirmed, fresh)) {
+              each.status = UpdateStatus.failed;
+              each.changed = true;
+              each.reason = _changedReason(confirmed, fresh);
+              _passDone++;
+            } else {
+              each.item = fresh;
+            }
+          } on Object catch (error) {
+            each.status = UpdateStatus.failed;
+            each.reason = hostWords(error);
+            _passDone++;
+          } finally {
+            each.planning = false;
+            notifyListeners();
+          }
+        }
+        if (_stop) {
+          if (entry.status == UpdateStatus.pending) entry.status = UpdateStatus.notRun;
+          continue;
+        }
+        if (entry.status == UpdateStatus.failed) continue;
+      }
       current = entry;
       entry.status = UpdateStatus.running;
       notifyListeners();
       try {
-        entry.item ??= await entry.candidate.plan();
+        entry.item ??= await _whileLinked(entry.candidate.plan);
         if (entry.jobId case final id?) {
           await _ending[id]!.future;
           final job = entry.job;
@@ -246,7 +374,7 @@ class UpdateAllRun extends ChangeNotifier {
           if (job?.state == 'failed') throw StateError(job?.error ?? 'it failed');
           entry.status = job?.state == 'cancelled' ? UpdateStatus.notRun : UpdateStatus.done;
         } else {
-          await entry.item!.run!(this);
+          await _runWithPlanRetry(entry);
           entry.status = UpdateStatus.done;
         }
       } on Object catch (error) {
@@ -258,16 +386,60 @@ class UpdateAllRun extends ChangeNotifier {
         notifyListeners();
       }
     }
-    jobs?.removeListener(_jobsChanged);
-    _phase = UpdatePhase.ended;
-    notifyListeners();
-    release?.call();
+  }
+
+  Future<void> _runWithPlanRetry(UpdateEntry entry) async {
+    final confirmed = entry.item!;
+    try {
+      await confirmed.run!(this);
+    } on Object catch (error) {
+      if (!_isPlanGone(error)) rethrow;
+      final fresh = await _whileLinked(entry.candidate.plan);
+      if (!_sameUpdate(confirmed, fresh)) {
+        entry.changed = true;
+        throw StateError(_changedReason(confirmed, fresh));
+      }
+      entry.item = fresh;
+      await fresh.run!(this);
+    }
+  }
+
+  Future<List<UpdateEntry>> _discoverMore() async {
+    final ask = moreUpdates;
+    if (ask == null) return const [];
+    final List<UpdateCandidate> found;
+    try {
+      found = await ask();
+    } on Object {
+      return const [];
+    }
+    final blocked = <String>{
+      for (final each in entries)
+        if (each.status != UpdateStatus.done) each.candidate.id,
+    };
+    final doneTargets = <String, String?>{
+      for (final each in entries)
+        if (each.status == UpdateStatus.done) each.candidate.id: each.item?.to ?? each.candidate.to,
+    };
+    final added = <UpdateEntry>[];
+    for (final candidate in found) {
+      if (blocked.contains(candidate.id)) continue;
+      if (doneTargets.containsKey(candidate.id)) {
+        final prev = doneTargets[candidate.id];
+        final next = candidate.to;
+        if (next == null || prev == next) continue;
+      }
+      blocked.add(candidate.id);
+      added.add(UpdateEntry(candidate));
+    }
+    return added;
   }
 
   /// Takes the host's rows into the entries: what each says, how far it is, and whether it has ended.
   void _jobsChanged() {
     final held = jobs;
     if (held == null || _disposed) return;
+    var changed = false;
     for (final entry in entries) {
       final id = entry.jobId;
       if (id == null) continue;
@@ -277,14 +449,21 @@ class UpdateAllRun extends ChangeNotifier {
         if (entry.job != null && held.listed && _ending[id]?.isCompleted == false) {
           entry.lost = true;
           _ending[id]!.complete();
+          changed = true;
         }
         continue;
       }
-      entry.job = job;
-      entry.lines = job.lines;
-      if (!job.active && _ending[id]?.isCompleted == false) _ending[id]!.complete();
+      if (!identical(entry.job, job)) {
+        entry.job = job;
+        entry.lines = job.lines;
+        changed = true;
+      }
+      if (!job.active && _ending[id]?.isCompleted == false) {
+        _ending[id]!.complete();
+        changed = true;
+      }
     }
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   /// Asks the host to drop or stop the job of [entry], if it has one that has not ended.

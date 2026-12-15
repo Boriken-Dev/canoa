@@ -20,7 +20,7 @@ String shortcutLabel(String key) => defaultTargetPlatform == TargetPlatform.macO
 
 /// What a section's main view can ask of the shell it sits in.
 class ShellScope extends InheritedWidget {
-  const ShellScope({super.key, required this.narrow, required this.openNavigation, required this.layout, required super.child});
+  const ShellScope({super.key, required this.narrow, required this.openNavigation, required this.layout, this.tasks, required super.child});
 
   /// Whether the selector and the index are in a drawer.
   final bool narrow;
@@ -28,6 +28,9 @@ class ShellScope extends InheritedWidget {
   /// Opens the drawer; only meaningful when [narrow].
   final VoidCallback openNavigation;
   final ShellLayout layout;
+
+  /// The Store's tasks holder, when the shell shows a tasks area.
+  final StoreJobs? tasks;
 
   static ShellScope? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ShellScope>();
 
@@ -39,7 +42,7 @@ class ShellScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(ShellScope oldWidget) => narrow != oldWidget.narrow || layout != oldWidget.layout;
+  bool updateShouldNotify(ShellScope oldWidget) => narrow != oldWidget.narrow || layout != oldWidget.layout || tasks != oldWidget.tasks;
 }
 
 /// The three areas: the section selector, the selected section's index, and its main view. A narrow window puts the selector and
@@ -167,6 +170,7 @@ class _AppShellState extends State<AppShell> {
         key: _mainKey,
         narrow: widget.narrow,
         layout: layout,
+        tasks: widget.tasks,
         openNavigation: () => _scaffold.currentState?.openDrawer(),
         child: Stack(fit: StackFit.expand, children: [
           _stack(current),

@@ -41,7 +41,7 @@ final class ControlOverlayManager implements OverlayManager {
       final result = await client.call(method, params, null, wait ?? const Duration(minutes: 6));
       return result is Map<Object?, Object?> ? result : const {};
     } on ControlFailed catch (error) {
-      throw OverlayException(error.message);
+      throw OverlayException(error.message, planGone: error.code == -32002 && isPlanGoneMessage(error.message));
     }
   }
 
