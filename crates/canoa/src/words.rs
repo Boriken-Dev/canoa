@@ -302,8 +302,8 @@ pub fn texts() -> Texts {
                 "Pares `estándar=credencial`, separados por comas, para un estándar que toma su clave de otra forma que `api_key`: `anthropic-api=auth_token` la envía como token de portador. Opcional.",
             ),
             (
-                "the key is sent to the address you gave, by each program that runs on the account: use an address you trust",
-                "la clave se envía a la dirección que diste, por cada programa que corre en la cuenta: usa una dirección de confianza",
+                "the key is sent to the address you gave, by each program that runs on the account",
+                "la clave se envía a la dirección que diste, por cada programa que corre en la cuenta",
             ),
         ],
     )
