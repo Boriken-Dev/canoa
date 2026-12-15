@@ -39,6 +39,16 @@ fn service(client_root: Option<&[u8]>) -> Service {
 
 /// The same service, which says `body`.
 fn service_saying(client_root: Option<&[u8]>, body: String) -> Service {
+    service_with(client_root, Some(body))
+}
+
+/// The same service, which sends back every byte as it reads it and never stops to read all of them first.
+fn echoing_service(client_root: Option<&[u8]>) -> Service {
+    service_with(client_root, None)
+}
+
+/// A service that says `body`, or, with none, echoes.
+fn service_with(client_root: Option<&[u8]>, body: Option<String>) -> Service {
     let body = Arc::new(body);
     let (root, root_params, root_key) = authority("service root", 0);
     let made = leaf(
@@ -86,6 +96,15 @@ fn service_saying(client_root: Option<&[u8]>, body: String) -> Service {
                     return;
                 };
                 let mut stream = StreamOwned::new(tls, socket);
+                let Some(body) = body.as_ref() else {
+                    let mut buffer = vec![0_u8; 16 * 1024];
+                    while let Ok(read) = stream.read(&mut buffer) {
+                        if read == 0 || stream.write_all(&buffer[..read]).is_err() {
+                            break;
+                        }
+                    }
+                    return;
+                };
                 let mut head = Vec::new();
                 let mut byte = [0_u8; 1];
                 while !head.ends_with(b"\r\n\r\n") {
@@ -607,4 +626,57 @@ fn the_authority_and_the_certificates_it_signs_use_ecdsa_p256_which_schannel_rea
     // A certificate is signed afresh at each start, with the key the secret makes: what the first one vouched for, the next does.
     let again = Authority::derive(b"a secret", &["127.0.0.1".to_owned()]).expect("made");
     shown_by(&again, &ca, "127.0.0.1");
+}
+
+#[test]
+fn a_client_uploading_four_mebibytes_while_the_service_echoes_does_not_deadlock_the_proxy() {
+    let made = client("alice", 0);
+    let service = echoing_service(Some(&made.root));
+    let (proxy, ours) = proxy_presenting(&["127.0.0.1"], &made, &service);
+    let port = proxy.port();
+    let (done, finished) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let sent: Vec<u8> = (0..4 * 1024 * 1024_u32)
+            .map(|at| u8::try_from(at % 251).expect("small"))
+            .collect();
+        let mut socket = TcpStream::connect(("127.0.0.1", port)).expect("connects");
+        write!(
+            socket,
+            "CONNECT 127.0.0.1:{} HTTP/1.1
+Host: x
+{}
+",
+            service.port,
+            authenticated()
+        )
+        .expect("writes");
+        let mut reader = BufReader::new(socket.try_clone().expect("clones"));
+        let mut status = String::new();
+        reader.read_line(&mut status).expect("a status");
+        assert!(status.contains(" 200 "), "{status}");
+        reader.read_line(&mut String::new()).expect("blank");
+        let mut roots = RootCertStore::empty();
+        roots.add(CertificateDer::from(ours)).expect("a root");
+        let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let tls = ClientConnection::new(
+            Arc::new(config),
+            ServerName::try_from("127.0.0.1".to_owned()).expect("a name"),
+        )
+        .expect("begins");
+        let mut stream = StreamOwned::new(tls, socket);
+        // Everything is written before anything is read: a proxy that stops reading the service while it writes to it stalls both.
+        stream.write_all(&sent).expect("uploads");
+        stream.flush().expect("flushes");
+        let mut back = vec![0_u8; sent.len()];
+        stream.read_exact(&mut back).expect("reads the echo");
+        let _ = done.send(back == sent);
+    });
+    let same = finished
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the upload finished within a minute");
+    assert!(same, "the echo differs from what was sent");
 }
