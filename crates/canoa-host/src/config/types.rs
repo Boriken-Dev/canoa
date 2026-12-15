@@ -2,6 +2,7 @@
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use std::path::PathBuf;
@@ -139,6 +140,8 @@ pub struct Config {
     pub service_providers: IndexMap<String, String>,
     /// `[host.secrets.ID]`, in the file's order: what the person says of the secrets of the host's store.
     pub secrets_shared: IndexMap<String, SecretConfig>,
+    /// The policy in force: `policy` and `[policies.NAME]` of the layers of canoa.cfg, under the limits an install or a system sets.
+    pub policy: Arc<canoa::policy::Policy>,
     /// The account makers the libraries this config names offer, found when first asked for.
     pub(crate) makers: crate::makers::Cell,
     /// Opened provider registries for this config, cached on first read.
@@ -213,6 +216,7 @@ impl Default for Config {
             env: IndexMap::new(),
             service_providers: IndexMap::new(),
             secrets_shared: IndexMap::new(),
+            policy: Arc::new(canoa::policy::Policy::shipped()),
             makers: Default::default(),
             providers: Default::default(),
         }

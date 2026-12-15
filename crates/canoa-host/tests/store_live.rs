@@ -59,8 +59,12 @@ fn each_store_installs_its_real_program_into_a_throwaway_folder_and_changes_noth
         std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).expect("a home"),
     );
     let mut options = Options::default();
-    // A host that runs as root installs only when told it may: a probe machine without another user says so here.
-    options.allow_elevated = std::env::var_os("CANOA_STORE_LIVE_ELEVATED").is_some();
+    // A host that runs as root installs only when its policy lets it: a probe machine without another user says so here.
+    if std::env::var_os("CANOA_STORE_LIVE_ELEVATED").is_some() {
+        options.policy = std::sync::Arc::new(
+            canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+        );
+    }
     let path_dirs: Vec<PathBuf> = canoa_host::store::footprint::user_path_dirs(
         &std::ffi::OsString::from(options.environment.get("PATH").unwrap_or("")),
     );

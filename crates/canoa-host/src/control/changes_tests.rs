@@ -538,7 +538,9 @@ fn echo_stores(rig: &Rig, protected: Option<Vec<String>>) -> Stores {
     options.home = Some(home);
     options.watch_registry = false;
     options.settle = Duration::from_millis(100);
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     if let Some(protected) = protected {
         options.protected = protected;
     }

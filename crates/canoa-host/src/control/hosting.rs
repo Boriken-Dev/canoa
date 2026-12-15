@@ -266,6 +266,7 @@ pub(crate) fn pair<C: Channel>(
                 home: setup.home,
                 timeout: asked.timeout,
                 cancelled,
+                policy: canoa::policy::current(),
             };
             let shown = out.clone();
             let done = crate::pair_run::run(asked.door, &run, &mut |value| {

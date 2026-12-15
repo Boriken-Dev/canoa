@@ -445,6 +445,7 @@ pub struct LocalTools {
     limits: ToolsLimits,
     loopback_http: bool,
     allow_unverified: bool,
+    policy: Arc<canoa::policy::Policy>,
     anywhere: bool,
     cancel: Arc<AtomicBool>,
     deadline: Option<std::time::Instant>,
@@ -480,6 +481,7 @@ impl LocalTools {
             limits: ToolsLimits::default(),
             loopback_http: false,
             allow_unverified: false,
+            policy: Arc::new(canoa::policy::Policy::shipped()),
             anywhere: false,
             cancel: Arc::new(AtomicBool::new(false)),
             deadline: None,
@@ -561,10 +563,16 @@ impl LocalTools {
         self
     }
 
-    /// Lets `fetch` take a download nothing checks (`Check::Unverified`). Off by default: the person allows it, knowing the plan
-    /// said which downloads those are.
+    /// Lets `fetch` take a download nothing checks (`Check::Unverified`) without asking the policy: for the host's own catalog documents
+    /// and the model files whose row says they are not verified. Off by default, when `store.download_checked` of the policy decides.
     pub const fn allow_unverified(mut self, allowed: bool) -> Self {
         self.allow_unverified = allowed;
+        self
+    }
+
+    /// The policy that judges a download nothing checks when [`allow_unverified`](Self::allow_unverified) has not let it through.
+    pub fn policy(mut self, policy: Arc<canoa::policy::Policy>) -> Self {
+        self.policy = policy;
         self
     }
 
@@ -640,11 +648,18 @@ impl LocalTools {
         let (content, stat, body) = self.delivery(&request.uri, request.max_bytes)?;
         let check = check_of(&request.check, &stat);
         if matches!(check, Check::Unverified { .. }) && !self.allow_unverified {
-            return Err(refused(
-                Status::GUATIAO_ERR_BAD_VALUE,
-                "a download nothing checks is not allowed here",
-            )
-            .into());
+            let said = self.policy.judge(
+                canoa::policy::Fact::DownloadChecked,
+                false,
+                "a download that nothing checks: the plan names no digest for it",
+            );
+            match said {
+                canoa::policy::Verdict::Refused(why) => {
+                    return Err(refused(Status::GUATIAO_ERR_BAD_VALUE, &why).into());
+                }
+                canoa::policy::Verdict::Reported(note) => tracing::info!("non-default: {note}"),
+                _ => {}
+            }
         }
         // A file nothing checks cannot be told from a spliced one, so only a checked file is kept to go on.
         let staged = match (&self.resume, matches!(check, Check::Unverified { .. })) {

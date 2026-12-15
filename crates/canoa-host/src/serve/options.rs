@@ -226,6 +226,13 @@ pub enum ServeError {
         /// Why; names a setting, never a value.
         what: String,
     },
+    /// The policy in force refuses what an entry is set to: its words name the policy, the rule and the setting.
+    Policy {
+        /// The entry.
+        entry: String,
+        /// Why.
+        what: String,
+    },
     /// The accounts canoa.cfg names cannot be served.
     Accounts {
         /// Why; names a key, never a value.
@@ -272,6 +279,7 @@ impl fmt::Display for ServeError {
                     "host entry {entry}: its harness provider is unusable: {what}"
                 )
             }
+            Self::Policy { entry, what } => write!(f, "host entry {entry}: {what}"),
             Self::Accounts { what } => write!(f, "[host.accounts]: {what}"),
             Self::Network { what } => write!(f, "[host.network]: {what}"),
             Self::Usage { entry, what } => {

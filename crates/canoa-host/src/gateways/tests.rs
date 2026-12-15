@@ -333,14 +333,29 @@ fn the_kind_and_its_method_are_the_makers_and_only_a_harness_that_can_be_given_a
 fn the_kinds_settings_are_checked_like_any_others() {
     let catalog = catalog_of("claude");
     let kind = catalog.kind(KIND).expect("the kind");
-    assert!(crate::accounts::check_settings(kind, Some(&settings("m"))).is_ok());
+    assert!(
+        crate::accounts::check_settings(
+            kind,
+            Some(&settings("m")),
+            &canoa::policy::Policy::shipped()
+        )
+        .is_ok()
+    );
     // Plain http to another computer is the person's choice: accepted, and told of.
     let mut far = serde_json::Map::new();
     far.insert("model".to_owned(), json!("m"));
     far.insert("endpoint".to_owned(), json!("http://example.org:1"));
     let far = Settings::new(far);
-    assert!(crate::accounts::check_settings(kind, Some(&far)).is_ok());
-    let notes = crate::accounts::address_notes("local", kind, Some(&far));
+    assert!(
+        crate::accounts::check_settings(kind, Some(&far), &canoa::policy::Policy::shipped())
+            .is_ok()
+    );
+    let notes = crate::accounts::address_notes(
+        "local",
+        kind,
+        Some(&far),
+        &canoa::policy::Policy::shipped(),
+    );
     assert!(
         notes.len() == 1 && notes[0].contains("plain http to example.org"),
         "{notes:?}"
@@ -348,13 +363,24 @@ fn the_kinds_settings_are_checked_like_any_others() {
     let mut foreign = serde_json::Map::new();
     foreign.insert("model".to_owned(), json!("m"));
     foreign.insert("endpoint".to_owned(), json!("ftp://example.org:1"));
-    let refused = crate::accounts::check_settings(kind, Some(&Settings::new(foreign)))
-        .expect_err("not an http address");
+    let refused = crate::accounts::check_settings(
+        kind,
+        Some(&Settings::new(foreign)),
+        &canoa::policy::Policy::shipped(),
+    )
+    .expect_err("not an http address");
     assert!(refused.contains("endpoint"), "{refused}");
     let mut stray = serde_json::Map::new();
     stray.insert("model".to_owned(), json!("m"));
     stray.insert("password".to_owned(), json!("x"));
-    assert!(crate::accounts::check_settings(kind, Some(&Settings::new(stray))).is_err());
+    assert!(
+        crate::accounts::check_settings(
+            kind,
+            Some(&Settings::new(stray)),
+            &canoa::policy::Policy::shipped()
+        )
+        .is_err()
+    );
 }
 
 #[test]

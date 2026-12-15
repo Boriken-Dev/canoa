@@ -190,7 +190,7 @@ pub(crate) fn offered_accounts(
             &info,
         )
         .map_err(|why| format!("account {name} cannot run on {harness}: {why}"))?;
-        crate::accounts::check_settings(&info, account.settings.as_ref())
+        crate::accounts::check_settings(&info, account.settings.as_ref(), &config.policy)
             .map_err(|why| format!("account {name}: {why}"))?;
         listed.push((name.clone(), account.clone(), info));
     }
@@ -257,7 +257,9 @@ pub(crate) fn other_accounts(
         {
             continue;
         }
-        if crate::accounts::check_settings(&info, account.settings.as_ref()).is_err() {
+        if crate::accounts::check_settings(&info, account.settings.as_ref(), &config.policy)
+            .is_err()
+        {
             continue;
         }
         let one = (name.clone(), account.clone(), info);

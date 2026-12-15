@@ -105,7 +105,9 @@ fn setup_with(name: &str, store_variant: Variant, tune: impl FnOnce(&mut Options
     options.verify_copies = true;
     options.settle = std::time::Duration::from_millis(100);
     // The tests run wherever a developer does, an elevated shell included: elevation is checked by its own test.
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     options.environment = {
         let mut env = coqui_acp_api::Environment::new();
         for name in ["PATH", "Path", "SystemRoot"] {
@@ -742,7 +744,7 @@ fn an_elevated_host_installs_only_when_told_it_may() {
     options.watch_registry = false;
     options.verify_copies = true;
     options.settle = std::time::Duration::from_millis(100);
-    options.allow_elevated = false;
+    options.policy = Default::default();
     let programs = Programs::new(Shelf::unchecked(s.dir.0.join("strict")), registry())
         .transport(s.transport.clone())
         .options(options);
@@ -775,7 +777,7 @@ fn an_elevated_host_installs_only_when_told_it_may() {
         })
         .unwrap_or(false);
     assert_eq!(
-        matches!(result, Err(StoreError::Elevated)),
+        matches!(result, Err(StoreError::Refused(_))),
         elevated,
         "{result:?}"
     );
@@ -853,7 +855,9 @@ fn a_download_nothing_checks_goes_ahead_and_is_recorded_as_not_verified() {
     options.watch_registry = false;
     options.verify_copies = true;
     options.settle = std::time::Duration::from_millis(100);
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     let programs = Programs::new(Shelf::unchecked(dir.0.join("programs")), registry())
         .transport(s.transport.clone())
         .options(options);
@@ -981,7 +985,9 @@ fn only_the_copy_the_person_picked_is_run_among_those_outside_the_host() {
     options.watch_registry = false;
     options.verify_copies = true;
     options.settle = std::time::Duration::from_millis(100);
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     options.environment = {
         let mut env = coqui_acp_api::Environment::new();
         env.insert("PATH", bin.to_string_lossy().into_owned());
@@ -1205,7 +1211,9 @@ fn a_writer_that_outlives_the_apply_is_caught_in_the_settle_window() {
     options.home = Some(s.dir.0.join("home"));
     options.watch_registry = false;
     options.verify_copies = true;
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     options.settle = std::time::Duration::from_millis(1500);
     let programs = Programs::unchecked_for_tests(&s, options);
     let s = Setup { programs, ..s };
@@ -1383,7 +1391,9 @@ fn files_unpacked_from_an_archive_are_recorded_and_so_are_the_ones_added_later()
     options.watch_registry = false;
     options.verify_copies = true;
     options.settle = std::time::Duration::from_millis(100);
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     let programs = Programs::new(Shelf::unchecked(dir.0.join("programs")), registry())
         .transport(transport)
         .options(options);
@@ -1446,7 +1456,9 @@ fn a_plan_that_has_expired_or_was_pushed_out_is_not_applied() {
     options.home = Some(s.dir.0.join("home"));
     options.watch_registry = false;
     options.verify_copies = true;
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     options.settle = std::time::Duration::from_millis(50);
     options.plan_ttl = std::time::Duration::from_millis(200);
     options.plan_limit = 2;

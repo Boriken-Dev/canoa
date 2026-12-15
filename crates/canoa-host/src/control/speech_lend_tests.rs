@@ -818,7 +818,9 @@ pub(super) fn talk_stores(name: &str) -> (Stores, Arc<Programs>, PathBuf) {
     let options = Options {
         home: Some(home.clone()),
         watch_registry: false,
-        allow_elevated: true,
+        policy: std::sync::Arc::new(
+            canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+        ),
         settle: Duration::from_millis(100),
         environment,
         ..Options::default()

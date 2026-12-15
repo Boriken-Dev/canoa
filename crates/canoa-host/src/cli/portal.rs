@@ -203,6 +203,11 @@ fn portal_settings(
     use crate::portal::Settings;
     let files = portal_layers(args)?;
     say_ignored(files.ignored.clone(), front)?;
+    // The controller the portal builds (a cluster's kubeconfig) asks the policy these files put in force.
+    let layers = crate::config::Layers::from_files(files.read.clone());
+    canoa::policy::install(std::sync::Arc::new(
+        crate::config::Config::policy_of_layers(&layers).map_err(Failed::usage)?,
+    ));
     let mut settings = Settings::from_table(&files.table().map_err(Failed::usage)?)
         .map_err(|why| Failed::usage(format!("[portal] {why}")))?;
     if let Some(site) = &args.site {

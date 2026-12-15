@@ -185,6 +185,12 @@ pub(super) struct RawFile {
     /// `[ext.ID]`: the person's settings for an extension, and the values it shares.
     #[serde(default)]
     pub(super) ext: IndexMap<String, toml::Value>,
+    /// `policy`: the name of the policy in force.
+    #[serde(default)]
+    pub(super) policy: Option<String>,
+    /// `[policies.NAME]`: the rules of each policy, by the key of the setting.
+    #[serde(default)]
+    pub(super) policies: toml::Table,
 }
 
 /// `[notifications]`: `notifiers`, and every other key is an event's list of notifier names, which the reader checks against the

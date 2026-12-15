@@ -2,6 +2,7 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use canoa::brand::CONFIG_FILE;
 use std::ffi::OsString;
@@ -17,6 +18,7 @@ mod entries_parse;
 pub(crate) mod layers;
 mod limits;
 mod notifications;
+mod policy;
 mod profiles;
 mod raw;
 mod sections;
@@ -52,6 +54,7 @@ pub(crate) const RECOMMENDED_PROTECTED: &str = include_str!("protected_default.t
 pub use limits::{
     DEFAULT_WARN_PERMILLE, LimitConfig, LimitFigure, LimitScope, LimitWindow, MAX_LIMIT_NAME,
 };
+use policy::{PolicyLayer, policy_error, policy_of};
 pub use profiles::CLIENT_KINDS;
 use profiles::{
     client_loadouts_of, default_loadout_of, loadouts_of, local_profiles_of, overlay_kb_of,
@@ -191,6 +194,7 @@ impl Config {
         let info = store.describe().map_err(unread)?;
         let snapshot = store.read(&crate::reach::host()).map_err(unread)?;
         let mut merged = toml::Value::Table(toml::Table::new());
+        let mut policy_layers: Vec<PolicyLayer> = Vec::new();
         for layer in &snapshot.layers {
             let document = canoa::config_store::json_of(&layer.document)
                 .and_then(|json| serde::Deserialize::deserialize(json).ok())
@@ -200,9 +204,19 @@ impl Config {
                 .iter()
                 .find(|each| each.id == layer.id)
                 .and_then(|each| each.origin.as_deref());
+            let mut document = document;
             let text = toml::to_string(&document).unwrap_or_default();
             read_raw(text.as_bytes(), Some(CONFIG_FILE))
                 .map_err(|error| config_error(&error, origin.map(Path::new)))?;
+            // The policy of each layer is read on its own: an install's or a system's rules are limits, not a layer to merge into.
+            let held = info.layers.iter().find(|each| each.id == layer.id);
+            policy_layers.push(PolicyLayer::take(
+                &mut document,
+                held.map_or_else(|| CONFIG_FILE.to_owned(), |each| each.label.clone()),
+                held.is_none_or(|each| {
+                    each.writable || each.role == canoa::config_store::LayerRole::Defaults
+                }),
+            ));
             merge_into(&mut merged, document);
         }
         let text = toml::to_string(&merged).map_err(|error| ConfigError::Parse {
@@ -212,7 +226,43 @@ impl Config {
             what: error.to_string(),
         })?;
         let base = info.base_dir.as_deref().map_or(Path::new(""), Path::new);
-        Self::from_str_named(&text, CONFIG_FILE, base)
+        let mut config = Self::from_str_named(&text, CONFIG_FILE, base)?;
+        config.policy = Arc::new(policy_of(&policy_layers)?);
+        Ok(config)
+    }
+
+    /// The policy in force for canoa.cfg's `layers`, and nothing else of the configuration read: what a command that does not load
+    /// the host's configuration (`canoa pair`) judges by.
+    ///
+    /// # Errors
+    ///
+    /// As [`Config::from_store`] for a layer that cannot be read, and the reason a `[policies]` table cannot be used.
+    pub fn policy_of_layers(layers: &Layers) -> Result<canoa::policy::Policy, ConfigError> {
+        let store = crate::config_store::FileStore::of(layers);
+        let unread = |error: coqui_acp_api::guatiao::library::ProviderError| ConfigError::Parse {
+            file: None,
+            line: None,
+            column: None,
+            what: error.to_string(),
+        };
+        let info = canoa::config_store::ConfigStore::describe(&store).map_err(unread)?;
+        let snapshot = canoa::config_store::ConfigStore::read(&store, &crate::reach::host())
+            .map_err(unread)?;
+        let mut taken = Vec::new();
+        for layer in &snapshot.layers {
+            let mut document = canoa::config_store::json_of(&layer.document)
+                .and_then(|json| serde::Deserialize::deserialize(json).ok())
+                .unwrap_or_else(|| toml::Value::Table(toml::Table::new()));
+            let held = info.layers.iter().find(|each| each.id == layer.id);
+            taken.push(PolicyLayer::take(
+                &mut document,
+                held.map_or_else(|| CONFIG_FILE.to_owned(), |each| each.label.clone()),
+                held.is_none_or(|each| {
+                    each.writable || each.role == canoa::config_store::LayerRole::Defaults
+                }),
+            ));
+        }
+        policy_of(&taken)
     }
 
     /// Parses canoa.cfg's text, in TOML, or in YAML or JSON when its first line says `#!yaml` or `#!json`, with relative
@@ -264,7 +314,15 @@ impl Config {
             ),
             None => (IndexMap::new(), IndexMap::new(), IndexMap::new()),
         };
+        let own = [canoa::policy::Layer {
+            label: CONFIG_FILE,
+            role: canoa::policy::Role::Own,
+            policy: raw.policy.as_deref(),
+            policies: Some(&raw.policies),
+        }];
+        let policy = canoa::policy::from_layers(&own).map_err(policy_error)?;
         let mut config = Self::from_raw_tables(raw, base)?;
+        config.policy = Arc::new(policy);
         config.ext = ext;
         config.env = env;
         config.service_providers = service_providers;
@@ -411,6 +469,7 @@ impl Config {
             env: IndexMap::new(),
             service_providers: IndexMap::new(),
             secrets_shared: IndexMap::new(),
+            policy: Arc::new(canoa::policy::Policy::shipped()),
             makers: crate::makers::Cell::default(),
             providers: crate::control::providers::Cell::default(),
         })

@@ -52,6 +52,8 @@ pub(crate) struct Run {
     pub(crate) timeout: Duration,
     /// Raised to end the pairing with the PIN unused.
     pub(crate) cancelled: Arc<AtomicBool>,
+    /// The policy that judges where the door listens.
+    pub(crate) policy: Arc<canoa::policy::Policy>,
 }
 
 /// Why a pairing did not end in a key.
@@ -117,9 +119,20 @@ pub(crate) fn run(
                 crate::serve::plain_listener(listen, limits, origins).map_err(Fail::run)?;
             let bound = listener.local_addr().map_err(Fail::run)?;
             if listener.plain_beyond_loopback() {
-                tracing::info!(
-                    "non-default: pair --listen is {bound}, default loopback: any machine that reaches it may try the PIN"
+                let said = run.policy.judge(
+                    canoa::policy::Fact::PlainWebsocket,
+                    true,
+                    &format!(
+                        "pair --listen is {bound}, default loopback: any machine that reaches it may try the PIN"
+                    ),
                 );
+                match said {
+                    canoa::policy::Verdict::Refused(why) => return Err(Fail::Usage(why)),
+                    canoa::policy::Verdict::Reported(note) => {
+                        tracing::info!("non-default: {note}");
+                    }
+                    _ => {}
+                }
             }
             let (identity, store, desk, dir) = (
                 Arc::clone(identity),

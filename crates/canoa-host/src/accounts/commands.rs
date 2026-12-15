@@ -338,7 +338,14 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                     .unwrap_or_default(),
                 warnings: kind
                     .as_ref()
-                    .map(|info| super::address_notes(name, info, account.settings.as_ref()))
+                    .map(|info| {
+                        super::address_notes(
+                            name,
+                            info,
+                            account.settings.as_ref(),
+                            &cfg.config.policy,
+                        )
+                    })
                     .unwrap_or_default(),
                 automatic: false,
                 disabled: disabled.flatten(),
@@ -554,7 +561,7 @@ pub(crate) fn add_with(
         ))
     })?;
     let settings = settings_of(&outcome)?;
-    check_account_settings(kind, &settings)?;
+    check_account_settings(kind, &settings, &cfg.config.policy)?;
     let id = new_id()?;
     let expires = outcome.expires_at.clone();
     accounts
@@ -589,8 +596,9 @@ pub(crate) fn add_with(
 fn check_account_settings(
     kind: &AccountKindInfo,
     settings: &serde_json::Map<String, serde_json::Value>,
+    policy: &canoa::policy::Policy,
 ) -> Result<(), Failed> {
-    check_settings(kind, Some(&Settings::new(settings.clone())))
+    check_settings(kind, Some(&Settings::new(settings.clone())), policy)
         .map_err(|why| Failed::run(format!("the sign-in's settings are refused: {why}")))
 }
 

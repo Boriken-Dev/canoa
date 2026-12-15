@@ -87,10 +87,22 @@ impl Registry {
                     .to_owned(),
             ));
         }
+        // The policy in force judges the address before it is read: a login in it, and plain http beyond this computer.
+        let said = canoa::policy::current().judge_address("the registry", &base);
+        if let Some(why) = said.iter().find_map(|verdict| match verdict {
+            canoa::policy::Verdict::Refused(why) => Some(why),
+            _ => None,
+        }) {
+            return Err((REFUSED, why.clone()));
+        }
         let body = self.read(url, "registry", REGISTRY_TIME, MAX_REGISTRY_BYTES)?;
         let mut answer = json!({"body": String::from_utf8_lossy(&body)});
-        if let Some(note) = canoa::address::plain_http_note("the registry", &base) {
-            answer["warning"] = Value::String(note);
+        let notes: Vec<&str> = said
+            .iter()
+            .filter_map(canoa::policy::Verdict::text)
+            .collect();
+        if !notes.is_empty() {
+            answer["warning"] = Value::String(notes.join("; "));
         }
         Ok(answer)
     }
@@ -284,8 +296,8 @@ fn list_endpoint_base(url: &str) -> Result<String, (i32, String)> {
         .ok_or_else(|| refused("it has no scheme"))?;
     let end = rest.find(['/', '?']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(end);
-    if authority.is_empty() || authority.contains('@') {
-        return Err(refused("it has no host, or holds user information"));
+    if authority.is_empty() {
+        return Err(refused("it has no host"));
     }
     let host = if let Some(inner) = authority.strip_prefix('[') {
         inner.split(']').next().map(|inside| format!("[{inside}]"))

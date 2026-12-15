@@ -692,3 +692,41 @@ fn a_clients_hooks_and_plugins_for_codex_claude_and_pi_are_dropped_from_every_se
         assert_eq!(passed["params"]["cwd"], "/work", "{method}");
     }
 }
+
+#[test]
+fn plain_http_in_a_clients_mcp_server_follows_the_policy() {
+    use canoa::policy::{Fact, Policy};
+    let far = new_session(
+        json!([{"type": "http", "name": "x", "url": "http://192.0.2.9:8080/mcp", "headers": []}]),
+    );
+    let message = serde_json::to_vec(&far).expect("JSON");
+    // The shipped policy tells of it and lets it through.
+    let shipped = Scope::default().policy(Arc::new(Policy::shipped()));
+    assert!(matches!(shipped.check(&message), Verdict::Forward(_)));
+    // A rule that refuses it stops the session, in words that name the policy and the rule.
+    let refusing = Policy::shipped().with(
+        Fact::PlainHttp,
+        coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
+    );
+    let stopped =
+        refused(&Scope::default().policy(Arc::new(refusing)), &message).expect("an answer");
+    let said = stopped["error"]["message"].as_str().expect("a message");
+    assert!(
+        said.contains("policy default") && said.contains("network.plain_http"),
+        "{said}"
+    );
+    // Loopback is not beyond this computer.
+    let near = new_session(
+        json!([{"type": "http", "name": "x", "url": "http://127.0.0.1:8080/mcp", "headers": []}]),
+    );
+    let strict = Policy::shipped().with(
+        Fact::PlainHttp,
+        coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
+    );
+    assert!(matches!(
+        Scope::default()
+            .policy(Arc::new(strict))
+            .check(&serde_json::to_vec(&near).expect("JSON")),
+        Verdict::Forward(_)
+    ));
+}

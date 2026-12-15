@@ -72,12 +72,8 @@ fn directory_base(address: &str) -> Result<String, (i32, String)> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(refused("it is an http or https address"));
     }
-    if !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(refused("it holds user information, a query or a fragment"));
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(refused("it holds a query or a fragment"));
     }
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
@@ -162,6 +158,14 @@ impl Control {
             .flatten()
             .unwrap_or(Value::Null);
         let base = search_base(&store)?;
+        // The policy in force judges the address before it is read: a login in it, and plain http beyond this computer.
+        let said = canoa::policy::current().judge_address("[store] skills_search", &base);
+        if let Some(why) = said.iter().find_map(|verdict| match verdict {
+            canoa::policy::Verdict::Refused(why) => Some(why),
+            _ => None,
+        }) {
+            return Err((REFUSED, why.clone()));
+        }
         let url = format!(
             "{base}/api/search?q={}&limit={limit}",
             utf8_percent_encode(query, NON_ALPHANUMERIC)
@@ -179,8 +183,12 @@ impl Control {
                 )
             })?;
         let mut answer = json!({"from": base, "skills": skills});
-        if let Some(note) = canoa::address::plain_http_note("[store] skills_search", &base) {
-            answer["warning"] = Value::String(note);
+        let notes: Vec<&str> = said
+            .iter()
+            .filter_map(canoa::policy::Verdict::text)
+            .collect();
+        if !notes.is_empty() {
+            answer["warning"] = Value::String(notes.join("; "));
         }
         Ok(answer)
     }

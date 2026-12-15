@@ -1120,6 +1120,7 @@ impl AccountKeeper for NoAccounts {
 pub(crate) fn check_settings(
     info: &AccountKindInfo,
     settings: Option<&Settings>,
+    policy: &canoa::policy::Policy,
 ) -> Result<(), String> {
     let map = settings.map(Settings::as_map).cloned().unwrap_or_default();
     let schema =
@@ -1141,17 +1142,25 @@ pub(crate) fn check_settings(
         let Some(key) = &slot.key else { continue };
         if let Some(url) = map.get(key).and_then(serde_json::Value::as_str) {
             canoa::address::parse(url).map_err(|why| format!("{key}: {why}"))?;
+            // What the policy refuses of an address stops the account; what it reports is `address_notes`'.
+            for verdict in policy.judge_address(key, url) {
+                if let canoa::policy::Verdict::Refused(why) = verdict {
+                    return Err(why);
+                }
+            }
         }
     }
     Ok(())
 }
 
-/// What the person is told of the addresses `settings` give `info`'s endpoint slots: each that is plain http beyond this computer.
-/// None of it is refused; `account` names the account in the words.
+/// What the person is told of the addresses `settings` give `info`'s endpoint slots, as `policy` judges them: each that is plain http
+/// beyond this computer or holds a login, when its rule says to report (or refuse: `check_settings` stops the account). `account`
+/// names the account in the words.
 pub(crate) fn address_notes(
     account: &str,
     info: &AccountKindInfo,
     settings: Option<&Settings>,
+    policy: &canoa::policy::Policy,
 ) -> Vec<String> {
     let Some(settings) = settings else {
         return Vec::new();
@@ -1161,8 +1170,10 @@ pub(crate) fn address_notes(
         .filter_map(|slot| slot.key.as_deref())
         .filter_map(|key| {
             let address = settings.as_map().get(key)?.as_str()?;
-            canoa::address::plain_http_note(&format!("account {account}: {key}"), address)
+            Some(policy.judge_address(&format!("account {account}: {key}"), address))
         })
+        .flatten()
+        .filter_map(|verdict| verdict.text().map(str::to_owned))
         .collect()
 }
 

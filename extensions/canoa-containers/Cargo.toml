@@ -19,7 +19,7 @@ publish = false
 standin = ["dep:rcgen", "dep:rustls"]
 
 [dependencies]
-canoa = { workspace = true, features = ["instance-controller", "network"] }
+canoa = { workspace = true, features = ["instance-controller", "network", "policy"] }
 coqui-acp-api.workspace = true
 data-encoding.workspace = true
 guatiao.workspace = true

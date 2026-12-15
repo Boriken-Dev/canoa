@@ -386,8 +386,8 @@ fn check_profiles(value: &Value) -> Result<(), (i32, String)> {
     }
 }
 
-/// Refuses a `connections` table that holds anything but those keys as text, or an address with a user name or password: a
-/// page writes this table, and what it keeps there is shown and dialled later.
+/// Refuses a `connections` table that holds anything but those keys as text, or an address with a user name or password where the
+/// policy in force refuses one (`address.login`): a page writes this table, and what it keeps there is shown and dialled later.
 fn check_connections(value: &Value) -> Result<(), (i32, String)> {
     let Some(table) = value.as_object() else {
         return Ok(());
@@ -412,10 +412,15 @@ fn check_connections(value: &Value) -> Result<(), (i32, String)> {
             let authority = address.split_once("://").map_or("", |(_, rest)| {
                 rest.split(['/', '?', '#']).next().unwrap_or("")
             });
-            if !url.username().is_empty() || url.password().is_some() || authority.contains('@') {
-                return Err(refused(&format!(
-                    "connections.{name}: an address holds no user name or password"
-                )));
+            if canoa::address::holds_login(&url) || authority.contains('@') {
+                let said = canoa::policy::current().judge(
+                    canoa::policy::Fact::AddressLogin,
+                    true,
+                    &format!("connections.{name}: the address holds a user name or password"),
+                );
+                if let canoa::policy::Verdict::Refused(why) = said {
+                    return Err(refused(&why));
+                }
             }
         }
     }

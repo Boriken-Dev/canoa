@@ -554,3 +554,24 @@ fn an_archives_one_file_can_be_given_another_name() {
     request.rename = Some("../agy".to_owned());
     assert!(tools.unpack(request).is_err());
 }
+
+#[test]
+fn a_policy_that_does_not_refuse_it_takes_a_download_nothing_checks() {
+    let origin = serve(vec![("/f", 200, None, b"x".to_vec())]);
+    let dir = Dir::new("unverified-allowed");
+    let policy = canoa::policy::Policy::shipped().without(canoa::policy::Fact::DownloadChecked);
+    let lenient = LocalTools::new(Arc::new(HttpTransport::default()), vec![origin.clone()])
+        .granted(&dir.0)
+        .loopback_http(true)
+        .policy(Arc::new(policy));
+    fetch(
+        &lenient,
+        &origin,
+        "/f",
+        Check::Unverified { why: "test".into() },
+        10,
+        false,
+    )
+    .expect("the policy has no expectation of a download's check");
+    assert!(dir.0.join("out.bin").exists());
+}

@@ -374,7 +374,11 @@ fn an_endpoint_is_any_http_or_https_address_and_plain_http_beyond_this_machine_i
         "http://llm.example",
     ] {
         let settings = settings_of_address(good);
-        assert_eq!(check_settings(&info, Some(&settings)), Ok(()), "{good}");
+        assert_eq!(
+            check_settings(&info, Some(&settings), &canoa::policy::Policy::shipped()),
+            Ok(()),
+            "{good}"
+        );
     }
     for bad in [
         "ftp://llm.example",
@@ -383,17 +387,31 @@ fn an_endpoint_is_any_http_or_https_address_and_plain_http_beyond_this_machine_i
         "https://user@llm.example",
     ] {
         let settings = settings_of_address(bad);
-        assert!(check_settings(&info, Some(&settings)).is_err(), "{bad}");
+        assert!(
+            check_settings(&info, Some(&settings), &canoa::policy::Policy::shipped()).is_err(),
+            "{bad}"
+        );
     }
     for quiet in ["https://llm.example", "http://127.0.0.1:8080"] {
         let settings = settings_of_address(quiet);
         assert!(
-            address_notes("gw", &info, Some(&settings)).is_empty(),
+            address_notes(
+                "gw",
+                &info,
+                Some(&settings),
+                &canoa::policy::Policy::shipped()
+            )
+            .is_empty(),
             "{quiet}"
         );
     }
     let settings = settings_of_address("http://192.0.2.11:4000");
-    let notes = address_notes("gw", &info, Some(&settings));
+    let notes = address_notes(
+        "gw",
+        &info,
+        Some(&settings),
+        &canoa::policy::Policy::shipped(),
+    );
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(
         notes[0].starts_with("account gw: base_url is plain http to 192.0.2.11"),
@@ -966,4 +984,40 @@ fn a_file_account_absent_while_its_replacement_is_being_put_in_place_is_waited_f
     // With nothing beside it, an absent file is an account that is not there.
     fs::remove_file(&path).expect("removed");
     assert_eq!(store.get("one").expect("read"), None);
+}
+
+#[test]
+fn a_policy_decides_what_becomes_of_a_login_and_of_plain_http_in_an_account_address() {
+    use canoa::policy::{Fact, Policy};
+    let info = endpoint_kind();
+    let login = settings_of_address("https://user:secret@llm.example");
+    // The shipped policy refuses a login, and names itself, the rule and the setting.
+    let why = check_settings(&info, Some(&login), &Policy::shipped()).expect_err("refused");
+    for part in ["policy default", "address.login", "base_url"] {
+        assert!(why.contains(part), "{why}");
+    }
+    assert!(!why.contains("secret"), "{why}");
+    // A person's policy that expects nothing of it lets the account through.
+    let lets = Policy::shipped().without(Fact::AddressLogin);
+    assert_eq!(check_settings(&info, Some(&login), &lets), Ok(()));
+    // Plain http beyond this computer is told of by the shipped policy and refused when a rule says refuse.
+    let plain = settings_of_address("http://192.0.2.11:4000");
+    let refusing = Policy::shipped().with(
+        Fact::PlainHttp,
+        coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
+    );
+    let why = check_settings(&info, Some(&plain), &refusing).expect_err("refused");
+    assert!(
+        why.contains("policy default") && why.contains("network.plain_http"),
+        "{why}"
+    );
+    assert!(
+        address_notes(
+            "gw",
+            &info,
+            Some(&plain),
+            &Policy::shipped().without(Fact::PlainHttp)
+        )
+        .is_empty()
+    );
 }

@@ -1527,16 +1527,104 @@ menu's and the bar's Paste have to read the clipboard, which a browser lets a pa
 localhost, and when it refuses, the terminal says so and names the keyboard paste. A copy writes from your key or click, with the browser's
 copy command where the clipboard API is not there.
 
+## Policies
+
+A policy is what a person, an install or a system says it accepts of the settings {{ name }} compares: a set of rules, each an
+expectation of one setting and what to do when a value is outside it. {{ name }} does not judge a value on its own; it asks the policy in
+force, and the policy ships as data you can read and change. A rule is the coqui-builder profile's:
+
+```toml
+[policies.default."network.plain_http"]
+expect = "equal"        # equal, one_of, within, at_least, at_most, subset_of, items_equal, required, absent, any
+value = "false"
+on_unmet = "report"     # report (the default): said in the log and where the setting is shown; refuse: what it governs does not go ahead
+```
+
+`expect = "any"` is no expectation: the value passes. A `report` says so as a `non-default:` line in the log at start, in `{{ program }} check`,
+in `{{ program }} accounts list` and on the account's row; a `refuse` stops what the setting belongs to (the account, the entry, the install,
+the controller) with a message that names the policy, the rule and the setting.
+
+**Which policy is in force.** The root key `policy = "NAME"` of {{ config_file }} names it (`default` when no layer sets it), and
+`[policies.NAME."KEY"]` tables write its rules. A policy is the shipped `default` with your rules laid over it, so a file writes only what it
+changes; `[policies.default."KEY"]` changes the shipped one in place. A policy that is named and not written, a key that is no setting
+below, and a rule that cannot be read refuse the configuration, naming them.
+
+**Limits from an install or a system.** The layers of {{ config_file }} (above) are read one at a time for the policy. The installed copy
+and the system's file put a policy in force of their own (their `policy`, `default` when they set none) and only the rules they write count:
+each is a limit that holds the same key in whatever policy your own file puts in force, so a machine's administrator sets what no
+person's file undoes. Between the two, the system's file wins a key. Your own rule for a key a limit holds is not used when it differs, and
+{{ program }} says so (`{{ program }} check` prints it as a `non-default:` line). Your rules for every other key are yours.
+
+**The settings a rule can name.** Each is a fact about what {{ config_file }} or the machine holds; a key not in this table is refused.
+
+| Key | It holds when | The shipped rule |
+| --- | --- | --- |
+| `network.plain_http` | an address of an account, a session service (`[host.services]`), an `[sdk.NAME]` server, the registry, the skills search or a client's MCP server is plain `http` to somewhere beyond this computer | `false`, report |
+| `network.plain_websocket` | a listener (an entry's `listen`, the control channel, `{{ program }} pair --listen`) is on an address beyond this computer | `false`, report |
+| `address.login` | an account's address, the registry's, the skills search's, a saved connection's, or a cluster's `api` holds `user:password@` | `false`, refuse |
+| `kubernetes.verify_server` | a portal's kubeconfig does not say `insecure-skip-tls-verify: true` | `true`, refuse |
+| `kubernetes.plain_http` | a cluster's `api` is plain `http` beyond this computer | `false`, refuse |
+| `store.install_elevated` | an install runs as an administrator or root, or its plan changes what only one can | `false`, refuse |
+| `store.download_checked` | a download of an install has a digest to check it against | `true`, refuse |
+
+The shipped policy keeps what {{ name }} did before policies: it reports a plain `http` address and a listener beyond this computer, and refuses the
+rest. `{{ program }} pair` reads the policy from the layers alone; the control channel's registry, skills search and saved-connection methods use
+the policy the host started with. Protections against a crash or a hang (sizes, parse limits, a catalog's address that must be `https`) are
+not policies and stay.
+
+The shipped policy, as it is written in the program (copy a rule into your file to change it):
+
+```toml
+[policies.default."network.plain_http"]
+expect = "equal"
+value = "false"
+on_unmet = "report"
+
+[policies.default."network.plain_websocket"]
+expect = "equal"
+value = "false"
+on_unmet = "report"
+
+[policies.default."address.login"]
+expect = "equal"
+value = "false"
+on_unmet = "refuse"
+
+[policies.default."kubernetes.verify_server"]
+expect = "equal"
+value = "true"
+on_unmet = "refuse"
+
+[policies.default."kubernetes.plain_http"]
+expect = "equal"
+value = "false"
+on_unmet = "refuse"
+
+[policies.default."store.install_elevated"]
+expect = "equal"
+value = "false"
+on_unmet = "refuse"
+
+[policies.default."store.download_checked"]
+expect = "equal"
+value = "true"
+on_unmet = "refuse"
+```
+
+A person who wants an account address with a login to go through writes `[policies.default."address.login"]` with `expect = "any"`; one who
+wants plain `http` beyond this computer stopped writes `on_unmet = "refuse"` in `[policies.default."network.plain_http"]`.
+
 ## Limits and warnings
 
 {{ name }} does not refuse a choice because it differs from the defaults or from what most people choose, and a limit is a setting with a default and no ceiling of its own. Where
-something is told instead of refused, it is in the log as `non-default:`, in `{{ program }} check`, and where the app shows the account.
+something is told instead of refused, it is in the log as `non-default:`, in `{{ program }} check`, and where the app shows the account. What is told and what is refused
+is the policy's rules (see Policies above), which you change.
 
 - **Plain http.** Any `http` or `https` address is accepted for an account's address (the API-gateway and LiteLLM kinds, and any
   kind's endpoint setting), a mail account's `server` and `autodiscover`, `[store] skills_search`, an MCP registry, the `address` of an `[sdk.NAME]` server,
   and the address of an MCP server a paired client hands a session. One that goes over plain `http`
   to somewhere other than this computer is told of: `{{ program }} check` and `{{ program }} accounts list` print it, the host logs it when it
-  starts, and the account's row in Settings shows it. An address that holds a login is still refused.
+  starts, and the account's row in Settings shows it. An address that holds a login is refused by the shipped policy's `address.login` rule, which you change.
 - **Messages.** `[host] max_message_bytes` (16 MiB) is the longest ACP message, as one line, either way on a connection: a prompt
   carrying an attachment is one message, and base64 makes a file a third larger. There is no ceiling of {{ name }}'s own, so raise it to
   send a larger file. A message over it is refused with the setting named (the link's error, the host's log), and the connection

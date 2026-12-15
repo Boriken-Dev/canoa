@@ -53,7 +53,9 @@ fn programs(root: PathBuf, home: PathBuf) -> Programs {
     options.home = Some(home);
     options.watch_registry = false;
     options.settle = Duration::from_millis(100);
-    options.allow_elevated = true;
+    options.policy = std::sync::Arc::new(
+        canoa::policy::Policy::shipped().without(canoa::policy::Fact::InstallElevated),
+    );
     options.environment = {
         let mut env = coqui_acp_api::Environment::new();
         for name in ["PATH", "Path", "SystemRoot"] {

@@ -653,6 +653,16 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
 pub(crate) const OWNED: &[(&str, &str, &str)] = &[
     (
         "(top level)",
+        "policy",
+        "written in canoa.cfg: the name of the policy in force, which no page offers yet",
+    ),
+    (
+        "(top level)",
+        "policies",
+        "written in canoa.cfg: each policy is rules by the key of a setting a policy can name, which no page offers yet",
+    ),
+    (
+        "(top level)",
         "ext",
         "each extension's own table, whose keys the extension names and the host passes on whole: no generic page can list them",
     ),

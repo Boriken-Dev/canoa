@@ -122,6 +122,7 @@ fn bind_listen(
     listen: &Listen,
     origins: &[String],
     shared: Option<&PortalSockets>,
+    policy: &canoa::policy::Policy,
 ) -> Result<(Bound, String), ServeError> {
     match listen {
         Listen::Address(address) => {
@@ -137,11 +138,25 @@ fn bind_listen(
                     failure,
                 })?;
             if listener.plain_beyond_loopback() {
-                tracing::info!(
-                    "non-default: host.{}.{}.listen is {bound}, default loopback: any machine that reaches it may try the proof",
-                    table,
-                    name
+                let said = policy.judge(
+                    canoa::policy::Fact::PlainWebsocket,
+                    true,
+                    &format!(
+                        "host.{table}.{name}.listen is {bound}, default loopback: any machine that reaches it may try the proof"
+                    ),
                 );
+                match said {
+                    canoa::policy::Verdict::Refused(what) => {
+                        return Err(ServeError::Policy {
+                            entry: name.to_owned(),
+                            what,
+                        });
+                    }
+                    canoa::policy::Verdict::Reported(note) => {
+                        tracing::info!("non-default: {note}");
+                    }
+                    _ => {}
+                }
             }
             Ok((Bound::Socket(listener), super::connection::url_of(bound)))
         }
@@ -606,6 +621,7 @@ fn bind_harness_entry(
                 .account(entry.name.clone())
                 .entry(entry.name.clone())
                 .limit_phrases(state.config.limit_phrases.clone())
+                .policy(Arc::clone(&state.config.policy))
                 .telemetry(Arc::clone(&state.telemetry))
                 .usage_log(state.usage_log.clone(), harness)
                 .watching(state.roles.clone()),
@@ -634,6 +650,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             &entry.listen,
             &state.config.origins,
             portal_of(state.options),
+            &state.config.policy,
         )?;
         (Some(bound), url)
     };
@@ -662,6 +679,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                 .account(entry.name.clone())
                 .entry(entry.name.clone())
                 .limit_phrases(state.config.limit_phrases.clone())
+                .policy(Arc::clone(&state.config.policy))
                 .telemetry(Arc::clone(&state.telemetry))
                 .usage_log(state.usage_log.clone(), &harness)
                 .watching(state.roles.clone());
@@ -786,7 +804,8 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                 },
                 scope: Scope::new(entry.working_roots.clone())
                     .account(entry.name.clone())
-                    .limit_phrases(state.config.limit_phrases.clone()),
+                    .limit_phrases(state.config.limit_phrases.clone())
+                    .policy(Arc::clone(&state.config.policy)),
                 offer: None,
                 refresh: None,
                 worktrees: Worktrees::new(entry.working_roots.clone(), entry.worktrees)
@@ -921,6 +940,7 @@ fn bind_control_entry(state: &mut BindState<'_>) -> Result<(), ServeError> {
         listen,
         &state.config.origins,
         portal_of(state.options),
+        &state.config.policy,
     )?;
     let id = ServiceId::new(control::NAME.to_owned());
     state.registry.register(
@@ -1263,6 +1283,7 @@ impl Serving {
         store: TrustStore,
         options: &ServeOptions,
     ) -> Result<Self, ServeError> {
+        canoa::policy::install(Arc::clone(&config.policy));
         crate::network::install(config).map_err(|error| ServeError::Network {
             what: error.to_string(),
         })?;
@@ -1836,5 +1857,48 @@ mod store_caches_tests {
                 Duration::from_secs(4)
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    use canoa::policy::{Fact, Policy};
+
+    fn everywhere(policy: &Policy) -> Result<(), ServeError> {
+        let listen = Listen::Address("0.0.0.0:0".parse().expect("address"));
+        bind_listen("wide", "agents", &listen, &[], None, policy).map(|_| ())
+    }
+
+    #[test]
+    fn a_listener_beyond_loopback_is_reported_by_the_shipped_policy_and_stopped_by_a_rule_that_refuses()
+     {
+        everywhere(&Policy::shipped()).expect("the shipped policy only reports it");
+        let refusing = Policy::shipped().with(
+            Fact::PlainWebsocket,
+            coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
+        );
+        let Err(ServeError::Policy { entry, what }) = everywhere(&refusing) else {
+            panic!("the rule refuses a listener beyond loopback");
+        };
+        assert_eq!(entry, "wide");
+        for part in [
+            "policy default",
+            "network.plain_websocket",
+            "host.agents.wide.listen",
+        ] {
+            assert!(what.contains(part), "{what}");
+        }
+        everywhere(&Policy::shipped().without(Fact::PlainWebsocket)).expect("no expectation");
+    }
+
+    #[test]
+    fn a_listener_on_loopback_meets_every_rule() {
+        let refusing = Policy::shipped().with(
+            Fact::PlainWebsocket,
+            coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
+        );
+        let listen = Listen::Address("127.0.0.1:0".parse().expect("address"));
+        bind_listen("near", "agents", &listen, &[], None, &refusing).expect("loopback");
     }
 }

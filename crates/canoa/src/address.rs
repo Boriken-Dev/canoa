@@ -17,8 +17,6 @@ pub enum Error {
     NotHttpOrHttps,
     /// The URL names no host.
     MissingHost,
-    /// The URL holds user credentials.
-    HasCredentials,
 }
 
 impl fmt::Display for Error {
@@ -29,18 +27,16 @@ impl fmt::Display for Error {
             }
             Self::NotHttpOrHttps => f.write_str("the address starts with https:// or http://"),
             Self::MissingHost => f.write_str("the address names no host"),
-            Self::HasCredentials => f.write_str(
-                "the address holds a login: a key goes in the key field, a password in the password field",
-            ),
         }
     }
 }
 
 impl core::error::Error for Error {}
 
-/// `address` as an `http` or `https` address with a host, no user information and no space or control character.
+/// `address` as an `http` or `https` address with a host and no space or control character.
 ///
-/// Plain `http` is accepted wherever the host is: it is the person's network, and [`plain_http_note`] says what it costs.
+/// Plain `http` is accepted wherever the host is, and so is user information: [`plain_beyond_loopback`] and [`holds_login`] say
+/// what an address is, and the application's policy decides what to do about it.
 ///
 /// # Errors
 ///
@@ -59,10 +55,13 @@ pub fn parse(address: &str) -> Result<Url, Error> {
     if url.host().is_none() {
         return Err(Error::MissingHost);
     }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(Error::HasCredentials);
-    }
     Ok(url)
+}
+
+/// Whether `url` holds user information (`user:password@`).
+#[must_use]
+pub fn holds_login(url: &Url) -> bool {
+    !url.username().is_empty() || url.password().is_some()
 }
 
 /// Whether `url` names this computer: `localhost`, or an address of its loopback (`127.0.0.0/8`, `::1`).
@@ -122,14 +121,22 @@ mod tests {
             "ftp://llm.example",
             "llm.example",
             "https://",
-            "https://user@llm.example",
-            "https://user:pw@llm.example",
             "http://llm .example",
             "http://llm.example/\n",
             "file:///etc/passwd",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn an_address_that_holds_a_login_is_parsed_and_said_to_hold_one() {
+        for with in ["https://user@llm.example", "https://user:pw@llm.example"] {
+            assert!(holds_login(&parse(with).expect(with)), "{with}");
+        }
+        assert!(!holds_login(
+            &parse("https://llm.example/v1").expect("plain")
+        ));
     }
 
     #[test]

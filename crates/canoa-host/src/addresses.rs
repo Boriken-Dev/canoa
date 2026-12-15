@@ -1,6 +1,7 @@
-//! What the person is told of the addresses canoa.cfg names: each one that is plain http beyond this computer. Nothing here refuses
-//! an address; it is the person's network, and the cost is said where they look (`canoa check`, `canoa accounts list`, the log
-//! when the host starts, and the application's account rows).
+//! What the person is told of the addresses canoa.cfg names, as the policy in force judges them: by the shipped policy each one that is
+//! plain http beyond this computer. The notes are where the person looks (`canoa check`, `canoa accounts list`, the log when the host
+//! starts, and the application's account rows); an address a rule refuses stops the account or service it belongs to where that is
+//! used (`accounts::check_settings`).
 
 use crate::accounts::{self, matching::Catalogs};
 use crate::config::Config;
@@ -15,10 +16,13 @@ pub(crate) fn warnings(config: &Config) -> Vec<String> {
                 name,
                 &info,
                 account.settings.as_ref(),
+                &config.policy,
             ));
         }
     }
     notes.extend(service_and_sdk_warnings(config));
+    // A rule of the person's own that an install's or a system's limit holds the key of.
+    notes.extend(config.policy.ignored().iter().cloned());
     notes
 }
 
@@ -27,12 +31,18 @@ pub(crate) fn service_and_sdk_warnings(config: &Config) -> Vec<String> {
     let mut notes = Vec::new();
     for (service, text) in &config.services {
         if let Ok(table) = serde_json::from_str::<serde_json::Value>(text) {
-            plain_http_in(&format!("host.services.{service}"), &table, &mut notes);
+            plain_http_in(
+                &config.policy,
+                &format!("host.services.{service}"),
+                &table,
+                &mut notes,
+            );
         }
     }
     for (name, table) in &config.assist.sdk {
         if let Some(address) = &table.address {
-            notes.extend(canoa::address::plain_http_note(
+            notes.extend(said(
+                &config.policy,
                 &format!("[sdk.{name}] address"),
                 address,
             ));
@@ -41,8 +51,22 @@ pub(crate) fn service_and_sdk_warnings(config: &Config) -> Vec<String> {
     notes
 }
 
+/// What `policy` says of `address`, in the words of each verdict.
+fn said(policy: &canoa::policy::Policy, what: &str, address: &str) -> Vec<String> {
+    policy
+        .judge_plain_http(what, address)
+        .iter()
+        .filter_map(|verdict| verdict.text().map(str::to_owned))
+        .collect()
+}
+
 /// Notes each text value of `value`, at any depth, that is a plain http address, under the name of the table that holds it.
-fn plain_http_in(path: &str, value: &serde_json::Value, notes: &mut Vec<String>) {
+fn plain_http_in(
+    policy: &canoa::policy::Policy,
+    path: &str,
+    value: &serde_json::Value,
+    notes: &mut Vec<String>,
+) {
     let Some(table) = value.as_object() else {
         return;
     };
@@ -54,12 +78,11 @@ fn plain_http_in(path: &str, value: &serde_json::Value, notes: &mut Vec<String>)
                     .to_ascii_lowercase()
                     .starts_with("http://") =>
             {
-                notes.extend(canoa::address::plain_http_note(
-                    &format!("[{path}] {key}"),
-                    address,
-                ));
+                notes.extend(said(policy, &format!("[{path}] {key}"), address));
             }
-            serde_json::Value::Object(_) => plain_http_in(&format!("{path}.{key}"), value, notes),
+            serde_json::Value::Object(_) => {
+                plain_http_in(policy, &format!("{path}.{key}"), value, notes);
+            }
             _ => {}
         }
     }
@@ -104,5 +127,19 @@ mod tests {
             notes[1].starts_with("[sdk.remote] address is plain http to 192.0.2.9"),
             "{notes:?}"
         );
+        assert!(
+            notes
+                .iter()
+                .all(|note| note.contains("policy default, rule network.plain_http")),
+            "a note says which rule it is: {notes:?}"
+        );
+    }
+
+    #[test]
+    fn a_policy_that_expects_nothing_of_plain_http_says_nothing_of_it() {
+        let text = "[sdk.remote]\nprovider = \"server\"\naddress = \"http://192.0.2.9:60570\"\n";
+        assert_eq!(warnings(&config_of(text)).len(), 1);
+        let mine = format!("{text}[policies.default.\"network.plain_http\"]\nexpect = \"any\"\n");
+        assert!(warnings(&config_of(&mine)).is_empty());
     }
 }

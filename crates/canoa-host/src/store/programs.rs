@@ -49,8 +49,8 @@ pub enum StoreError {
     Store(ProviderError),
     /// The folder refused: held, not private, or a copy that does not check.
     Shelf(ShelfError),
-    /// The host runs with elevated rights and was not allowed to install.
-    Elevated,
+    /// The policy in force refuses the install: its words name the policy, the rule and the setting.
+    Refused(String),
     /// The install changed what its plan did not declare; the version folder was removed.
     Undeclared {
         /// Each change, named.
@@ -78,9 +78,7 @@ impl fmt::Display for StoreError {
             Self::Settings(why) => write!(f, "the store's settings were refused: {why}"),
             Self::Store(error) => write!(f, "{}", error.message()),
             Self::Shelf(error) => write!(f, "{error}"),
-            Self::Elevated => f.write_str(
-                "the host runs as an administrator or root, and installs only when told it may",
-            ),
+            Self::Refused(why) => f.write_str(why),
             Self::Undeclared {
                 items,
                 restored,
@@ -240,8 +238,9 @@ impl InstallPrompter for RelayPrompter {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Options {
-    /// Lets an install run as an administrator or root, and a plan that needs one.
-    pub allow_elevated: bool,
+    /// The policy that judges an install: `store.install_elevated` for one that runs as an administrator or root or whose plan
+    /// needs one, and `store.download_checked` for a download of an install that nothing checks. The shipped policy by default.
+    pub policy: Arc<canoa::policy::Policy>,
     /// Lets `http` reach a loopback address (a test's setting).
     pub loopback_http: bool,
     /// The environment installs and probes start from; the process's own, less every credential, by default.
@@ -277,7 +276,7 @@ impl Default for Options {
     fn default() -> Self {
         crate::isolated();
         Self {
-            allow_elevated: false,
+            policy: Arc::new(canoa::policy::Policy::shipped()),
             loopback_http: false,
             environment: process_environment(),
             home: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
@@ -609,7 +608,8 @@ impl Programs {
             .resume_in(self.shelf.root().join(".partial"))
             .limits(limits)
             .lookup(self.lookup(&self.options.environment))
-            .loopback_http(self.options.loopback_http);
+            .loopback_http(self.options.loopback_http)
+            .policy(Arc::clone(&self.options.policy));
         let content = self
             .content
             .read()
@@ -989,7 +989,7 @@ impl Programs {
     ///
     /// # Errors
     ///
-    /// [`StoreError::Elevated`] when the host is elevated and not allowed to be; [`StoreError::Undeclared`] when the install
+    /// [`StoreError::Refused`] when the policy refuses an elevated install; [`StoreError::Undeclared`] when the install
     /// changed what its plan did not declare (the folder is removed and `current.json` is as it was); what the store and the
     /// shelf refuse. A failure of any kind leaves the copy that was current as it was.
     pub fn apply(
@@ -1081,14 +1081,25 @@ impl Programs {
     ) -> Result<Option<Applied>, StoreError> {
         let info = store.describe()?;
         self.check_changes(plan, &info.program)?;
-        if (!self.options.allow_elevated)
-            && (running_elevated()
-                || plan
-                    .changes
-                    .iter()
-                    .any(|c| c.kind == ELEVATION || c.kind == SYSTEM_PATH))
-        {
-            return Err(StoreError::Elevated);
+        let elevated = running_elevated()
+            || plan
+                .changes
+                .iter()
+                .any(|c| c.kind == ELEVATION || c.kind == SYSTEM_PATH);
+        if elevated {
+            let said = self.options.policy.judge(
+                canoa::policy::Fact::InstallElevated,
+                true,
+                &format!(
+                    "installing {} runs as an administrator or root, or changes what only one can",
+                    info.program
+                ),
+            );
+            match said {
+                canoa::policy::Verdict::Refused(why) => return Err(StoreError::Refused(why)),
+                canoa::policy::Verdict::Reported(note) => tracing::info!("non-default: {note}"),
+                _ => {}
+            }
         }
         // One install at a time on the shelf: two measured together would each see the other's changes.
         let _one_at_a_time = self.shelf.apply_lock()?;

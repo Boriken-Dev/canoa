@@ -479,6 +479,16 @@ pub(super) fn native_host(origin: &str, front: &dyn Front) -> Result<(), Failed>
     .map_err(Failed::run)
 }
 
+/// The policy `canoa pair` judges by: the one canoa.cfg's layers put in force, read on its own, and the process's own when they
+/// cannot be read.
+fn policy_in_force() -> Arc<canoa::policy::Policy> {
+    let listed = std::env::var(canoa::brand::CONFIG).ok();
+    crate::config::Layers::resolve(listed.as_deref(), false)
+        .ok()
+        .and_then(|layers| Config::policy_of_layers(&layers).ok())
+        .map_or_else(canoa::policy::current, Arc::new)
+}
+
 /// Runs `door` to its end for `canoa pair`: prints what is shown, then `{"paired"}`.
 fn pair_at(
     door: crate::pair_run::Door,
@@ -505,6 +515,7 @@ fn pair_at(
         home: home.dir().to_owned(),
         timeout,
         cancelled,
+        policy: policy_in_force(),
     };
     let peer = crate::pair_run::run(door, &run, &mut |shown| {
         front

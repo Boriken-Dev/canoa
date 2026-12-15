@@ -1,0 +1,50 @@
+# The policy Canoa ships: what it does with each setting a rule can name. Copy a rule into your canoa.cfg to change it.
+#
+#   [policies.default."KEY"]
+#   expect = "equal"        # equal, one_of, within, at_least, at_most, required, absent, any (any: no expectation)
+#   value = "false"
+#   on_unmet = "report"     # report: say so in the start log and where the setting is shown; refuse: stop what it governs
+#
+# A policy of your own is `[policies.NAME]` and `policy = "NAME"` at the top of canoa.cfg; it is this one with your rules laid over it.
+
+# An address that is plain http to somewhere beyond this computer is told of.
+[policies.default."network.plain_http"]
+expect = "equal"
+value = "false"
+on_unmet = "report"
+
+# A listener on an address beyond this computer is told of.
+[policies.default."network.plain_websocket"]
+expect = "equal"
+value = "false"
+on_unmet = "report"
+
+# An address that holds a login (user:password@) is refused: a key goes in the key field, a password in the password field.
+[policies.default."address.login"]
+expect = "equal"
+value = "false"
+on_unmet = "refuse"
+
+# A kubeconfig that asks for the cluster's certificate not to be checked is refused.
+[policies.default."kubernetes.verify_server"]
+expect = "equal"
+value = "true"
+on_unmet = "refuse"
+
+# A cluster's API address that is plain http beyond this computer is refused: its bearer token would travel in the clear.
+[policies.default."kubernetes.plain_http"]
+expect = "equal"
+value = "false"
+on_unmet = "refuse"
+
+# An install that runs elevated is refused.
+[policies.default."store.install_elevated"]
+expect = "equal"
+value = "false"
+on_unmet = "refuse"
+
+# A download nothing checks is refused.
+[policies.default."store.download_checked"]
+expect = "equal"
+value = "true"
+on_unmet = "refuse"

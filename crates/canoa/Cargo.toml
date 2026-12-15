@@ -79,6 +79,8 @@ gateway = ["reach", "dep:coqui-acp-api"]
 network = ["dep:coqui-syshttp", "dep:data-encoding", "dep:ureq", "dep:rustls", "dep:tracing", "dep:url"]
 # The `network_route` kind: how traffic leaves this computer (the system's choice, direct, a typed proxy, a PAC script, a program, or an extension's own), set for the host, an account or a profile's sessions.
 network-route = ["network", "dep:coqui-acp-api", "dep:guatiao"]
+# The policy: coqui-builder rules over the facts about the settings Canoa compares (a plain http address, a download nothing checks), shipped as data.
+policy = ["network", "dep:coqui-builder", "dep:toml", "dep:serde"]
 
 # Text to and from the derived structs of a kind's slots (settings, parameters, arguments), and the refusal that names the member.
 typed = ["dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
@@ -109,6 +111,8 @@ ed25519-dalek = { workspace = true, optional = true }
 httparse = { workspace = true, optional = true }
 guatiao-serde = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
+coqui-builder = { workspace = true, optional = true, features = ["derive", "serde"] }
+toml = { workspace = true, optional = true }
 
 # Proxy login with the logon session (Negotiate and NTLM through SSPI) needs no library on Windows; elsewhere it needs the system's GSSAPI
 # library to build, so it is left out.

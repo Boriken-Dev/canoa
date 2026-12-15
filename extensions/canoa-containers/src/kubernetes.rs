@@ -6,6 +6,7 @@
 //! cluster, found again by its name and its labels: a portal that starts again loses nothing.
 
 use alloc::sync::Arc;
+use canoa::policy::{Fact, Policy, Verdict};
 use canoa::reach::HostReach;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
@@ -184,20 +185,34 @@ fn pairs(what: &str, each: &[String], reserved: bool) -> Result<Vec<(String, Str
         .collect()
 }
 
+/// What `policy` says of `fact` holding for the cluster's address: the refusal's words, or nothing (a report is logged).
+fn judged(policy: &Policy, fact: Fact, value: bool, what: &str) -> Result<(), String> {
+    match policy.judge(fact, value, what) {
+        Verdict::Refused(why) => Err(why),
+        Verdict::Reported(note) => {
+            tracing::info!("non-default: {note}");
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// An API server's URL as where to connect and what every path is under.
-fn server(text: &str) -> Result<(Endpoint, String), String> {
+fn server(text: &str, policy: &Policy) -> Result<(Endpoint, String), String> {
     let url = url::Url::parse(text.trim()).map_err(|_| format!("`{text}` is not an address"))?;
     let host = url
         .host_str()
         .ok_or_else(|| format!("`{text}` names no host"))?;
-    if !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(format!(
-            "`{text}`: no login, query or fragment in the address"
-        ));
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(format!("`{text}`: no query or fragment in the address"));
+    }
+    if canoa::address::holds_login(&url) {
+        judged(
+            policy,
+            Fact::AddressLogin,
+            true,
+            "the cluster's address holds a login: a token goes in token_env or token_file",
+        )?;
     }
     let port = url
         .port_or_known_default()
@@ -216,9 +231,12 @@ fn server(text: &str) -> Result<(Endpoint, String), String> {
                     .parse::<core::net::IpAddr>()
                     .is_ok_and(|address| address.is_loopback());
             if !local {
-                return Err(format!(
-                    "`{text}` is plain http beyond this computer: a cluster is reached over https"
-                ));
+                judged(
+                    policy,
+                    Fact::KubernetesPlainHttp,
+                    true,
+                    "the cluster's address is plain http beyond this computer: its bearer token travels in the clear",
+                )?;
             }
             Endpoint::Http(hostport)
         }
@@ -232,8 +250,17 @@ fn named(value: &Option<String>) -> Option<&str> {
     value.as_deref().filter(|text| !text.is_empty())
 }
 
-/// How the API is reached, from the settings.
+/// How the API is reached, from the settings, as the policy in force allows.
 fn connect(settings: &KubernetesSettings, timeout: Duration) -> Result<Api, String> {
+    connect_under(settings, timeout, &canoa::policy::current())
+}
+
+fn connect_under(
+    settings: &KubernetesSettings,
+    timeout: Duration,
+    policy: &Policy,
+) -> Result<Api, String> {
+    let mut verify_server = true;
     let (address, ca_pem, client, bearer) = if let Some(file) = named(&settings.kubeconfig) {
         if named(&settings.api).is_some()
             || named(&settings.ca_file).is_some()
@@ -248,6 +275,17 @@ fn connect(settings: &KubernetesSettings, timeout: Duration) -> Result<Api, Stri
             return Err(String::from("kubeconfig: an absolute path"));
         }
         let found = kubeconfig::load(Path::new(file), named(&settings.context))?;
+        verify_server = found.verify_server;
+        if !verify_server {
+            judged(
+                policy,
+                Fact::KubernetesVerifyServer,
+                false,
+                &format!(
+                    "{file}: the cluster's certificate is not checked (insecure-skip-tls-verify)"
+                ),
+            )?;
+        }
         (found.server, found.ca_pem, found.client, found.bearer)
     } else {
         if named(&settings.context).is_some() {
@@ -313,13 +351,18 @@ fn connect(settings: &KubernetesSettings, timeout: Duration) -> Result<Api, Stri
             )
         }
     };
-    let (endpoint, base) = server(&address)?;
+    let (endpoint, base) = server(&address, policy)?;
     let mut api = Api::new(endpoint.clone(), timeout).with_base(&base);
     if matches!(endpoint, Endpoint::Https(_)) {
-        if let Some(network) = crate::tls::network_of_pem(
-            ca_pem.as_deref(),
-            client.as_ref().map(|(chain, key)| (&chain[..], &key[..])),
-        )? {
+        let held = client.as_ref().map(|(chain, key)| (&chain[..], &key[..]));
+        let network = if verify_server {
+            crate::tls::network_of_pem(ca_pem.as_deref(), held)?
+        } else {
+            Some(alloc::sync::Arc::new(
+                canoa::network::Network::unverified(held).map_err(|error| error.to_string())?,
+            ))
+        };
+        if let Some(network) = network {
             api = api.with_network(network);
         }
     } else if client.is_some() {
@@ -1012,6 +1055,75 @@ impl InstanceController for Kubernetes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `server` under the shipped policy.
+    fn server(text: &str) -> Result<(Endpoint, String), String> {
+        super::server(text, &Policy::shipped())
+    }
+
+    const INSECURE_KUBECONFIG: &str = "current-context: c
+contexts:
+- name: c
+  context:
+    cluster: k
+    user: u
+clusters:
+- name: k
+  cluster:
+    server: https://10.0.0.1:6443
+    insecure-skip-tls-verify: true
+users:
+- name: u
+  user:
+    token: t
+";
+
+    fn insecure_kubeconfig(name: &str) -> (KubernetesSettings, std::path::PathBuf) {
+        let folder = std::env::temp_dir().join(format!("canoa-kube-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = folder.join("config");
+        std::fs::write(&file, INSECURE_KUBECONFIG).expect("write");
+        let mut settings = KubernetesSettings::new("canoa");
+        settings.kubeconfig = Some(file.to_string_lossy().into_owned());
+        (settings, folder)
+    }
+
+    #[test]
+    fn the_shipped_policy_refuses_a_kubeconfig_that_asks_for_no_certificate_check_and_names_its_rule()
+     {
+        let (settings, folder) = insecure_kubeconfig("refused");
+        let why = connect_under(&settings, Duration::from_secs(1), &Policy::shipped())
+            .expect_err("refused");
+        for part in ["policy default", "kubernetes.verify_server"] {
+            assert!(why.contains(part), "{why}");
+        }
+        std::fs::remove_dir_all(folder).expect("cleanup");
+    }
+
+    #[test]
+    fn a_policy_that_does_not_refuse_it_carries_the_kubeconfig_out() {
+        let (settings, folder) = insecure_kubeconfig("carried");
+        let policy = Policy::shipped().without(Fact::KubernetesVerifyServer);
+        connect_under(&settings, Duration::from_secs(1), &policy).expect("carried out");
+        std::fs::remove_dir_all(folder).expect("cleanup");
+    }
+
+    #[test]
+    fn plain_http_beyond_this_computer_and_a_login_in_the_address_follow_the_policy() {
+        let shipped = Policy::shipped();
+        for refused in ["http://10.0.0.1:8080", "https://u:p@x:1"] {
+            let why = super::server(refused, &shipped).expect_err(refused);
+            assert!(why.contains("policy default"), "{why}");
+        }
+        let lets = Policy::shipped()
+            .without(Fact::KubernetesPlainHttp)
+            .without(Fact::AddressLogin);
+        for allowed in ["http://10.0.0.1:8080", "https://u:p@x:1"] {
+            assert!(super::server(allowed, &lets).is_ok(), "{allowed}");
+        }
+        // A query is no judgement: it cannot be a path prefix.
+        assert!(super::server("https://x:1/?a=1", &lets).is_err());
+    }
 
     #[test]
     fn a_server_is_an_endpoint_and_a_path_and_plain_http_stays_on_this_computer() {

@@ -61,6 +61,8 @@ pub(crate) struct Scope {
     ends: Option<Arc<dyn Ends>>,
     /// The name of the entry in canoa.cfg, which those who hear a turn end are told it under.
     entry: Option<String>,
+    /// The policy the entry's clients' requests are judged by; the process's own when none is set.
+    policy: Option<Arc<canoa::policy::Policy>>,
 }
 
 /// What becomes of one message from the client.
@@ -82,6 +84,7 @@ impl Scope {
         Self {
             roots,
             account: None,
+            policy: None,
             usage: Arc::new(Inference::default()),
             documents: None,
             log: None,
@@ -183,6 +186,13 @@ impl Scope {
         self
     }
 
+    /// This scope judging what a client names (an MCP server's address) by `policy`.
+    #[must_use]
+    pub(crate) fn policy(mut self, policy: Arc<canoa::policy::Policy>) -> Self {
+        self.policy = Some(policy);
+        self
+    }
+
     /// This scope with `account` as the id usage is reported under.
     #[must_use]
     pub(crate) fn account(mut self, account: String) -> Self {
@@ -221,11 +231,12 @@ impl Scope {
         let checked = match object.get_mut("params") {
             None => Ok(()),
             Some(Value::Object(params)) => self.check_params(params),
-            Some(_) => Err("params must be an object"),
+            Some(_) => Err(Cow::Borrowed("params must be an object")),
         };
         if let Err(why) = checked {
             return Verdict::Refuse(
-                is_request.then(|| error(id.as_ref().unwrap_or(&Value::Null), INVALID_PARAMS, why)),
+                is_request
+                    .then(|| error(id.as_ref().unwrap_or(&Value::Null), INVALID_PARAMS, &why)),
             );
         }
         match serde_json::to_vec(&value) {
@@ -297,11 +308,12 @@ impl Scope {
         serde_json::to_vec(&value).map_or(Cow::Borrowed(message), Cow::Owned)
     }
 
-    fn check_params(&self, params: &mut Map<String, Value>) -> Result<(), &'static str> {
+    fn check_params(&self, params: &mut Map<String, Value>) -> Result<(), Cow<'static, str>> {
         if let Some(servers) = params.get("mcpServers") {
             let servers = servers.as_array().ok_or("mcpServers is not a list")?;
+            let policy = self.policy.clone().unwrap_or_else(canoa::policy::current);
             for server in servers {
-                check_server(server)?;
+                check_server(server, &policy)?;
             }
         }
         if let Some(cwd) = params.get_mut("cwd") {
@@ -350,11 +362,11 @@ impl Scope {
 
 /// An MCP server the agent would reach over the network, which starts nothing here. One with a command, or of any type
 /// but these, is refused whole; an `http` or `sse` one may be at any http or https address.
-fn check_server(server: &Value) -> Result<(), &'static str> {
+fn check_server(server: &Value, policy: &canoa::policy::Policy) -> Result<(), Cow<'static, str>> {
     const STDIO: &str = "a stdio MCP server would start a program on this machine, which this host does not do for a client";
     let server = server.as_object().ok_or("an MCP server is not an object")?;
     if server.contains_key("command") {
-        return Err(STDIO);
+        return Err(Cow::Borrowed(STDIO));
     }
     match server.get("type").and_then(Value::as_str) {
         Some("http" | "sse") => {
@@ -363,17 +375,19 @@ fn check_server(server: &Value) -> Result<(), &'static str> {
                 .ok()
                 .filter(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some())
                 .ok_or("an http or sse MCP server is an http or https address")?;
-            // The client is the person's own, and so is its choice of address: plain http beyond this computer is told of, not refused.
-            if canoa::address::plain_beyond_loopback(&parsed) {
-                tracing::info!(
-                    "non-default: a client's MCP server is plain http to {}: what the agent sends it crosses the network unprotected",
-                    parsed.host_str().unwrap_or("another computer")
-                );
+            // The client's choice of address is judged by the policy: by the shipped one plain http beyond this computer is told
+            // of, and what a rule refuses is refused whole.
+            for verdict in policy.judge_plain_http("a client's MCP server", parsed.as_str()) {
+                match verdict {
+                    canoa::policy::Verdict::Refused(why) => return Err(Cow::Owned(why)),
+                    canoa::policy::Verdict::Reported(note) => tracing::info!("non-default: {note}"),
+                    _ => {}
+                }
             }
             Ok(())
         }
         Some("acp") => Ok(()),
-        _ => Err(STDIO),
+        _ => Err(Cow::Borrowed(STDIO)),
     }
 }
 

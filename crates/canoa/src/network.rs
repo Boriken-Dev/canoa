@@ -414,6 +414,34 @@ impl Network {
         ))
     }
 
+    /// A network that verifies no server's certificate and presents `client`, a certificate chain and its unencrypted private key, both
+    /// PEM, to a server that asks for one. For an address the person's own configuration says is reached without a check (a
+    /// kubeconfig's `insecure-skip-tls-verify`); whether that is allowed is the policy's to say, not this function's.
+    ///
+    /// # Errors
+    ///
+    /// The client certificate and key are not a usable pair.
+    pub fn unverified(client: Option<(&[u8], &[u8])>) -> Result<Self, NetworkError> {
+        let mut tls = TlsBuilder::default().trust(Trust::Disabled);
+        tls = tls.client_certificates(match client {
+            None => ClientCertificates::None,
+            Some((chain, key)) => {
+                ClientCertificates::Identity(Identity::from_pem(chain, key).map_err(|error| {
+                    NetworkError::new(alloc::format!(
+                        "the client certificate and key are not a usable pair: {error}"
+                    ))
+                })?)
+            }
+        });
+        Ok(Self::from_parts(
+            Resolver::system(),
+            tls,
+            false,
+            GitTls::System,
+            Vec::new(),
+        ))
+    }
+
     /// A network from a resolver and TLS settings of the caller's own, for a host or a test that
     /// builds them itself.
     pub fn with(resolver: Resolver, tls: TlsBuilder) -> Self {

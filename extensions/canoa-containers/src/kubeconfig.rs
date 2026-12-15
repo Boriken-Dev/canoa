@@ -20,6 +20,9 @@ pub struct Connection {
     pub client: Option<(Vec<u8>, Vec<u8>)>,
     /// The token to send.
     pub bearer: Option<Bearer>,
+    /// Whether the server's certificate is checked: false when the cluster says `insecure-skip-tls-verify: true`. Whether that is
+    /// allowed is the policy's to say (`kubernetes.verify_server`).
+    pub verify_server: bool,
 }
 
 /// The fields of a kubeconfig this client reads; the rest of the file is ignored.
@@ -138,11 +141,6 @@ pub fn load(path: &Path, context: Option<&str>) -> Result<Connection, String> {
     let server = text(&cluster.server)
         .ok_or_else(|| format!("{shown}: cluster `{cluster_name}` has no server"))?
         .to_owned();
-    if cluster.insecure_skip_tls_verify == Some(true) {
-        return Err(format!(
-            "{shown}: insecure-skip-tls-verify is not carried out: name the cluster's certificate authority"
-        ));
-    }
     let ca_pem = material(
         &cluster.certificate_authority_data,
         &cluster.certificate_authority,
@@ -207,6 +205,7 @@ pub fn load(path: &Path, context: Option<&str>) -> Result<Connection, String> {
         ca_pem,
         client,
         bearer,
+        verify_server: cluster.insecure_skip_tls_verify != Some(true),
     })
 }
 
@@ -295,6 +294,7 @@ users:
         assert_eq!(connection.ca_pem.as_deref(), Some(&b"ca-pem"[..]));
         assert_eq!(connection.client, Some((b"cert".to_vec(), b"key".to_vec())));
         assert!(connection.bearer.is_none());
+        assert!(connection.verify_server);
         let why = load(&file, Some("nowhere")).expect_err("no such context");
         assert!(why.contains("nowhere"), "{why}");
         std::fs::remove_file(&file).expect("remove");
@@ -302,7 +302,8 @@ users:
     }
 
     #[test]
-    fn a_login_that_runs_a_program_or_skips_verification_is_refused() {
+    fn a_login_that_runs_a_program_is_refused_and_skipped_verification_is_a_fact_of_the_connection()
+    {
         let folder =
             std::env::temp_dir().join(format!("canoa-kubeconfig-x-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("folder");
@@ -319,8 +320,8 @@ users:
             "current-context: c\ncontexts:\n- name: c\n  context:\n    cluster: k\n    user: u\nclusters:\n- name: k\n  cluster:\n    server: https://x:1\n    insecure-skip-tls-verify: true\nusers:\n- name: u\n  user:\n    token: t\n",
         )
         .expect("write");
-        let why = load(&file, None).expect_err("insecure");
-        assert!(why.contains("insecure-skip-tls-verify"), "{why}");
+        let skipped = load(&file, None).expect("a kubeconfig that asks for no check is read");
+        assert!(!skipped.verify_server);
         std::fs::remove_file(&file).expect("remove");
         std::fs::remove_dir(&folder).expect("remove folder");
     }

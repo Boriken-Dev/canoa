@@ -62,6 +62,9 @@ pub mod notifier;
 #[cfg(feature = "panel-tab")]
 #[cfg_attr(docsrs, doc(cfg(feature = "panel-tab")))]
 pub mod panel_tab;
+#[cfg(feature = "policy")]
+#[cfg_attr(docsrs, doc(cfg(feature = "policy")))]
+pub mod policy;
 pub mod preset;
 #[cfg(feature = "profile-item")]
 #[cfg_attr(docsrs, doc(cfg(feature = "profile-item")))]
