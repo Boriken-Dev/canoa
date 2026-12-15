@@ -32,6 +32,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `environment` | `canoa::environment` | the `environment` kind (`agentic-host`'s, re-exported): a place an agent works, which hands out the spawner programs start through, starts programs, opens folders and terminals |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
+| `policy` | `canoa::policy` | the policy: coqui-builder rules over the facts about settings Canoa compares, shipped as data (implies `network`; `coqui-builder`, `toml`, `serde`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution`, `canoa::host_daemon`, `canoa::setup` | the `extension_contribution` kind (environment variables, default and enforced settings, shared values, host services and daemons an extension gives the host) and the `host_daemon` kind (a process the host keeps), with `Need` (implies `config-store`) |
 | `reach` | `canoa::reach` | the `host_reach` kind: places (this computer, an environment) for programs, terminals and files, and HTTP through the call's route, lent to a provider for one call (implies `environment`, `network`) |
@@ -547,15 +548,37 @@ pub trait RouteLease: Send + Sync {                                             
 
 ## `canoa::address` (feature `network`)
 
-The http and https addresses a person types. Any is accepted; plain `http` beyond this computer is told of and never refused (a library does not decide what the person's own network may carry).
+The http and https addresses a person types. Any is accepted; what an address is (plain `http` beyond this computer, holding a login) is a fact it states, and the application's policy (`canoa::policy`) decides what to do about it: a library does not decide what the person's own network may carry.
 
 ```rust
-#[non_exhaustive] pub enum Error { ControlOrWhitespace, NotHttpOrHttps, MissingHost, HasCredentials }
-pub fn parse(address: &str) -> Result<url::Url, Error>;       // `http` or `https`, a host, no user information, no space or control character; the reason never repeats the address
+#[non_exhaustive] pub enum Error { ControlOrWhitespace, NotHttpOrHttps, MissingHost }
+pub fn parse(address: &str) -> Result<url::Url, Error>;       // `http` or `https`, a host, no space or control character, user information kept; the reason never repeats the address
+pub fn holds_login(url: &url::Url) -> bool;                     // `user:password@` in the address
 pub fn is_loopback(url: &url::Url) -> bool;                     // `localhost`, 127.0.0.0/8 or ::1
 pub fn plain_beyond_loopback(url: &url::Url) -> bool;           // `http` to anywhere else
 pub fn plain_http_note(what: &str, address: &str) -> Option<String>;  // the sentence for such an address (`WHAT is plain http to HOST: ...`), `None` for any other, valid or not
 ```
+
+## `canoa::policy` (feature `policy`, implies `network`)
+
+What the application expects of the settings Canoa compares, as coqui-builder rules: a library states a value as a fact, the application compares it here. `Policy` holds one coqui-builder `Rule` (an `Expect` and `on_unmet`, `report` or `refuse`) per key of `Facts`; the shipped policy is `src/policy/default.toml` (`SHIPPED_TEXT`), a canoa.cfg fragment (`[policies.default."KEY"]`) a person copies.
+
+```rust
+pub const DEFAULT: &str = "default";  pub const SHIPPED_TEXT: &str;
+pub struct Facts { network: { plain_http, plain_websocket }, address: { login }, kubernetes: { verify_server (true), plain_http }, store: { install_elevated, download_checked (true) } }   // Describe; bool facts, each a fact about the settings
+#[non_exhaustive] pub enum Fact { PlainHttp, PlainWebsocket, AddressLogin, KubernetesVerifyServer, KubernetesPlainHttp, InstallElevated, DownloadChecked }   // ALL; key() -> "network.plain_http", ...
+#[non_exhaustive] pub enum Verdict { Met, Reported(String), Refused(String) }   // is_refused(); text()
+impl Policy { pub fn shipped() -> Policy;  pub fn without(self, Fact) -> Policy;  pub fn with(self, Fact, impl Into<Rule>) -> Policy;
+    pub fn name(&self) -> &str;  pub fn profile(&self) -> &Profile;  pub fn ignored(&self) -> &[String];
+    pub fn judge(&self, Fact, value: bool, what: &str) -> Verdict;                  // `what` says which setting holds the fact; the verdict adds "policy NAME", the rule and what it expects
+    pub fn judge_address(&self, what: &str, address: &str) -> Vec<Verdict>;           // an address's login and plain http
+    pub fn judge_plain_http(&self, what: &str, address: &str) -> Vec<Verdict> }       // plain http alone (an address whose login was never judged)
+pub struct Layer<'a> { label, role: Role (Limit | Own), policy: Option<&str>, policies: Option<&toml::Table> }
+pub fn from_layers(layers: &[Layer<'_>]) -> Result<Policy, String>;               // the person's policy over the shipped one, the limits' rules over those; Err names a policy not written, a key that is no Fact, a rule that cannot be read
+pub fn install(Arc<Policy>);  pub fn current() -> Arc<Policy>;                      // the process's policy (the shipped one until installed): what a library with no policy handed to it asks (`canoa-containers`)
+```
+
+`Network::unverified(client)` (feature `network`) is a network that checks no server's certificate; whether a caller may use it is the policy's to say.
 
 ## `canoa::network` (feature `network`)
 

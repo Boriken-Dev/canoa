@@ -84,7 +84,7 @@ pub fn Listening::on_address(&self) -> bool    // whether a browser can dial it;
 - `max_peers` connections per entry at once; past it a proven peer is turned away. Past `MAX_UNPROVEN` handshakes at once across entries, a new connection is dropped.
 
 ```rust
-#[non_exhaustive] pub enum ServeError { NothingToServe, Listen { entry: String, failure: Failure }, Pipe { entry: String, error: pipe::Error }, Transport { entry: String, what: String }, Proof(String), Harness { entry: String, what: String }, Accounts { what: String } }
+#[non_exhaustive] pub enum ServeError { NothingToServe, Listen { entry: String, failure: Failure }, Pipe { entry: String, error: pipe::Error }, Transport { entry: String, what: String }, Proof(String), Harness { entry: String, what: String }, Policy { entry: String, what: String }, Accounts { what: String } }
 ```
 
 ## Shared sessions (`shared = true`)

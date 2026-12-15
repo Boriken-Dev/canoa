@@ -120,8 +120,8 @@ pub mod kube_standin {
 
 | key | default | meaning |
 | --- | --- | --- |
-| `kubeconfig`, `context` | none | an absolute path to a kubeconfig (YAML or JSON); its current context, or `context`: the cluster's server and certificate authority, a token, a token file or a client certificate. A login that runs a program (`exec`, `auth-provider`), a user name and password, and `insecure-skip-tls-verify` are refused. Not with `api` |
-| `api`, `ca_file`, `token_env`, `token_file` | none | the API server (`https://HOST:PORT[/path]`; plain `http` only on this computer), the file whose certificates are its only trust (the system's when unset), the environment variable or file that holds the bearer token (never a setting) |
+| `kubeconfig`, `context` | none | an absolute path to a kubeconfig (YAML or JSON); its current context, or `context`: the cluster's server and certificate authority, a token, a token file or a client certificate. A login that runs a program (`exec`, `auth-provider`) and a user name and password are refused. `insecure-skip-tls-verify` is carried out (the cluster's certificate is not checked) unless the policy in force (`canoa::policy::current()`, rule `kubernetes.verify_server`) refuses it, as the shipped one does, naming the policy and the rule. Not with `api` |
+| `api`, `ca_file`, `token_env`, `token_file` | none | the API server (`https://HOST:PORT[/path]`; plain `http` beyond this computer and a login in the address are the policy's: `kubernetes.plain_http` and `address.login`, refused by the shipped policy), the file whose certificates are its only trust (the system's when unset), the environment variable or file that holds the bearer token (never a setting) |
 | `namespace` | `canoa-people` | where the pods, secrets and claims are |
 | `image`, `pull` | required, `missing` | `never` (`Never`), `missing` (`IfNotPresent`), `always`; the kubelet pulls, so `never` with an absent image is `GONE` naming the image |
 | `pull_secret`, `storage_class`, `runtime_class` | none | an `imagePullSecret`, the claim's class (the cluster's default when unset), the pod's runtime class |

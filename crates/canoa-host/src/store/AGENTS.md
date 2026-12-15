@@ -88,8 +88,8 @@ stores that know each program. Nothing runs at startup, and the host holds no pr
   watching for `Options::settle` (2 s) and measures then: a change in that window is undeclared. A writer outside the job that waits longer than
   the window is not detectable. A failed install that declared changes is reported as `StoreError::LeftBehind`, naming them. Registry values are
   put back only where undeclared and still what the install wrote; a value the person changed since is left and named. Installs and updates on a
-  shelf run one at a time (`Shelf::apply_lock`). It refuses an elevated host (root; on Windows `is_elevated`) and an `ELEVATION` plan unless
-  `Options::allow_elevated`.
+  shelf run one at a time (`Shelf::apply_lock`). For an elevated host (root; on Windows `is_elevated`) or an `ELEVATION` plan it asks
+  `Options::policy` about `store.install_elevated`: the shipped policy refuses (`StoreError::Refused`), a policy that only reports lets the install run.
 - `registry::built_in()`: `PiperStore` (in `canoa-stores`) and the bundled libraries registered from `bundled::ALL` and `bundled::INCLUDED` (`canoa-{node,python,git-bash,powershell,bitwarden,foundry,litellm,openai,whisper}`, `coqui-acp-gateway`): `registry::agent_stores` lists the agent store ids and `store::runtimes` derives the OS-filtered runtime stores, `PATH`-exposed runtime programs (`!commands.is_empty()`), command-to-runtime offers and off-`PATH` extension programs (`secret_programs`) from registered `StoreInfo` and `StoreExtension` descriptions, so an agent or store added to `bundled.rs` needs no host table. The engine that runs a `Recipe` (`canoa::store::engine::Engine`), the process spawner
   `canoa::store::exec` and the protected-paths matcher `canoa::store::protect` are in `canoa`; `canoa::store_provider!` makes a provider of a recipe. Each vendor crate
   (`canoa-claude`, `canoa-codex`, `canoa-grok`, `canoa-antigravity`, `canoa-opencode`, `canoa-pi`) carries that agent's recipe and store provider, its source
