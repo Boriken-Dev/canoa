@@ -435,7 +435,7 @@ OverlayReport overlayReport(LayerId layer, AosLayer layerAos) {
     // Canoa runs no script, setup or install, so what only those would make non-default is not Canoa's to report.
     nonDefaults = [
       for (final setting in found.nonDefaults)
-        if (const {'unpinned', 'env-passthrough', 'secret-read', 'env-sensitive', 'insecure-transport'}.contains(setting.id)) setting,
+        if (const {'unpinned', 'env-passthrough', 'secret-read', 'env-sensitive', 'plain-transport'}.contains(setting.id)) setting,
     ];
   } on aos.AosError {
     // An overlay whose environment cannot be built starts no session; its view then lists no settings.

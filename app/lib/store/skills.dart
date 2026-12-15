@@ -71,7 +71,7 @@ final class SkillItem {
   final SkillCopy? previous;
   final String? why;
 
-  /// `insecure-transport` and `private-source`, the settings of the source that are not the default.
+  /// `plain-transport` and `private-source`, the settings of the source that are not the default.
   final List<String> warnings;
 
   /// Whether the person typed the source themselves, so that fetching it uses their git settings, credentials and keys as a shell

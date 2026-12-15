@@ -556,7 +556,7 @@ pdf = { source = "$skillsHost/pdf.git", pin = "${pinOf('pdf', pdfFiles)}" }
       expect(overlays.skills['pdf']!.chosen, isTrue);
     });
 
-    test('an insecure transport and a private address are shown in the review', () async {
+    test('a plain transport and a private address are shown in the review', () async {
       final overlays = MemoryOverlays()
         ..put(teamRepo, {
           'overlay.cfg': 'name = "team"\nskills = [\n'
@@ -565,7 +565,7 @@ pdf = { source = "$skillsHost/pdf.git", pin = "${pinOf('pdf', pdfFiles)}" }
         });
       final shown = await preview(overlays, catalogs: []);
       final byName = {for (final item in shown.skills!.items) item.name: item};
-      expect(byName['plain']!.warnings, ['insecure-transport']);
+      expect(byName['plain']!.warnings, ['plain-transport']);
       expect(byName['lan']!.warnings, ['private-source']);
     });
 

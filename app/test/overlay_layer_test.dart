@@ -236,7 +236,7 @@ void main() {
       expect(layer.aos!.notApplied, isNot(contains(contains('never sent'))));
       expect(
         [for (final setting in mergeProfiles([layer]).overlays.single.nonDefaults) setting.id],
-        contains('insecure-transport'),
+        contains('plain-transport'),
       );
     });
 

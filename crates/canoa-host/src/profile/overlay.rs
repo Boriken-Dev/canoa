@@ -771,7 +771,7 @@ pub(crate) fn report(layer: &LayerId, aos: &AosLayer) -> OverlayReport {
                     | aos::NonDefaultId::EnvPassthrough
                     | aos::NonDefaultId::SecretRead
                     | aos::NonDefaultId::EnvSensitive
-                    | aos::NonDefaultId::InsecureTransport
+                    | aos::NonDefaultId::PlainTransport
             )
         })
         .collect();

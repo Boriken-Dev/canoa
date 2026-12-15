@@ -421,7 +421,7 @@ pub(super) fn deliver_fetched(
                 aos::normalize_name(&read.identity) == *overlay && read.fetched.contains_key(name)
             });
         if delivered {
-            let how = if id == "insecure-transport" {
+            let how = if id == "plain-transport" {
                 "its source is not over an encrypted transport"
             } else {
                 "its source is on a private network address"

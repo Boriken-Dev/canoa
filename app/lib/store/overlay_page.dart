@@ -522,7 +522,7 @@ class SkillRows extends StatelessWidget {
               if (item.configuredPin != null) 'pin required by ${Brand.configFile} [skill_pins]',
               for (final warning in item.warnings)
                 switch (warning) {
-                  'insecure-transport' => 'over a transport that is not encrypted',
+                  'plain-transport' => 'over a transport that is not encrypted',
                   'private-source' => 'from a private network address',
                   _ => warning,
                 },

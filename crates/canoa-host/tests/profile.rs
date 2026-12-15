@@ -651,5 +651,5 @@ fn a_header_is_read_from_the_variable_even_over_plain_http_and_the_report_lists_
         .iter()
         .filter_map(|setting| setting[0].as_str())
         .collect();
-    assert!(listed.contains(&"insecure-transport"), "{listed:?}");
+    assert!(listed.contains(&"plain-transport"), "{listed:?}");
 }

@@ -945,7 +945,7 @@ fn a_fetched_skill_over_plain_http_is_reported_with_its_setting() {
     install_naming(&temp, source, None);
     let (_connection, parts) = audit_parts(&temp);
     assert_eq!(item(&parts.report, "skills.audit")["state"], "applied");
-    let note = item(&parts.report, "skills.audit.insecure-transport");
+    let note = item(&parts.report, "skills.audit.plain-transport");
     assert_eq!(note["state"], "applied", "{}", parts.report);
 }
 

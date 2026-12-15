@@ -1957,7 +1957,7 @@
                 "TOOL_TOKEN"
               ],
               [
-                "insecure-transport",
+                "plain-transport",
                 "remote"
               ],
               [
