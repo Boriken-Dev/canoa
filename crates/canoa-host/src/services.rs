@@ -180,6 +180,14 @@ impl ServiceHost for HostServices {
         Box::new(crate::reach::host())
     }
 
+    fn state_dir(&self, service: &str) -> Result<PathBuf, String> {
+        let home = self
+            .home
+            .as_deref()
+            .ok_or("this host has no home to keep a service's files in")?;
+        Ok(home.join(service))
+    }
+
     fn new_id(&self) -> Result<String, String> {
         crate::accounts::commands::new_id().map_err(|failed| failed.why)
     }
@@ -211,8 +219,77 @@ fn set_in(root: &mut toml::Table, path: &[&str], table: Option<toml::Table>) {
     }
 }
 
+/// What each session has been exposed to, by the session's id: the sources the host marked it with for having had an answer from a
+/// tool whose answers hold text others wrote, and those a service named ([`Outcome::exposes`]). A service reads them as
+/// [`ToolCall::exposed`] and marks what it keeps with them. Kept in the service's folder `exposure`, so a session that is loaded again
+/// after a restart is as exposed as it was.
+struct Exposures {
+    file: Option<PathBuf>,
+    by_session: Mutex<BTreeMap<String, BTreeSet<String>>>,
+}
+
+impl Exposures {
+    fn open(host: &dyn ServiceHost) -> Self {
+        let file = host
+            .state_dir("exposure")
+            .ok()
+            .map(|dir| dir.join("sessions.json"));
+        let by_session = file
+            .as_ref()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        Self {
+            file,
+            by_session: Mutex::new(by_session),
+        }
+    }
+
+    fn of(&self, session: &str) -> Vec<String> {
+        self.by_session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(session)
+            .map(|sources| sources.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Adds `sources` to the session's, and keeps them on disk when that changed something.
+    fn add(&self, session: &str, sources: &[String]) {
+        if sources.is_empty() {
+            return;
+        }
+        let mut all = self
+            .by_session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let held = all.entry(session.to_owned()).or_default();
+        let before = held.len();
+        held.extend(sources.iter().cloned());
+        if held.len() == before {
+            return;
+        }
+        if let Some(file) = &self.file
+            && let Ok(text) = serde_json::to_string(&*all)
+        {
+            let written = file
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| {
+                    let temporary = file.with_extension("tmp");
+                    std::fs::write(&temporary, text)?;
+                    std::fs::rename(&temporary, file)
+                });
+            if let Err(error) = written {
+                tracing::warn!("the sessions' exposure could not be kept: {error}");
+            }
+        }
+    }
+}
+
 /// One service a registry offers.
 struct ServiceEntry {
+    exposures: Arc<Exposures>,
     /// Keeps the host known to the providers while the service is held.
     _registration: Arc<Registration>,
     registry: Arc<Registry>,
@@ -263,6 +340,7 @@ impl Services {
     /// The services `host`'s registries offer, valid and unique by id, in the order the registries are.
     pub(crate) fn new(host: Arc<dyn ServiceHost>) -> Self {
         let registries = host.registries();
+        let exposures = Arc::new(Exposures::open(&*host));
         let registration = Arc::new(canoa::session_service::register(host));
         let mut entries: Vec<Arc<ServiceEntry>> = Vec::new();
         for registry in registries {
@@ -298,6 +376,7 @@ impl Services {
                     continue;
                 }
                 entries.push(Arc::new(ServiceEntry {
+                    exposures: Arc::clone(&exposures),
                     _registration: Arc::clone(&registration),
                     registry: Arc::clone(&registry),
                     key,
@@ -415,16 +494,34 @@ pub(crate) enum Failure {
 struct ServiceExtra(Arc<ServiceEntry>);
 
 impl ServiceExtra {
-    /// `tools/call`'s answer of an outcome that has no question left.
-    fn finished(outcome: &Outcome, access: &Access) -> ToolResult {
+    /// `tools/call`'s answer of an outcome that has no question left. A session that has had an answer from a tool whose answers hold
+    /// text others wrote is exposed to that tool from then on, and to what the service named.
+    fn finished(&self, outcome: &Outcome, access: &Access, tool: &str) -> ToolResult {
         if let Some(note) = &outcome.note {
             access.note(note);
         }
-        outcome
+        let result: Option<ToolResult> = outcome
             .result
             .as_deref()
-            .and_then(|text| serde_json::from_str(text).ok())
-            .unwrap_or_else(|| ToolResult::refused("the service gave no answer"))
+            .and_then(|text| serde_json::from_str(text).ok());
+        if let Some(session) = access.session() {
+            let mut sources = outcome.exposes.clone();
+            if result.as_ref().is_some_and(|result| !result.is_error)
+                && self
+                    .0
+                    .info
+                    .tools
+                    .iter()
+                    .any(|each| each.name == tool && each.untrusted)
+            {
+                sources.push(format!(
+                    "tool:{}/{tool}",
+                    self.0.info.server.as_deref().unwrap_or_default()
+                ));
+            }
+            self.0.exposures.add(&session, &sources);
+        }
+        result.unwrap_or_else(|| ToolResult::refused("the service gave no answer"))
     }
 }
 
@@ -461,7 +558,12 @@ impl Extra for ServiceExtra {
             |arguments| serde_json::to_string(arguments).unwrap_or_else(|_| "{}".to_owned()),
         );
         let name = call.name.as_str();
-        let call = ToolCall::new(name, arguments);
+        let session = access.session();
+        let exposed = session
+            .as_deref()
+            .map(|session| entry.exposures.of(session))
+            .unwrap_or_default();
+        let call = ToolCall::new(name, arguments).in_session(session, exposed);
         let outcome = match entry
             .with(|service| service.call(entry.context.clone(), call, &crate::reach::host()))
         {
@@ -469,7 +571,7 @@ impl Extra for ServiceExtra {
             Err(why) => return ToolResult::refused(why),
         };
         let Some(question) = outcome.ask else {
-            return Self::finished(&outcome, access);
+            return self.finished(&outcome, access, name);
         };
         // The person is asked about one change of a session at a time, so an agent cannot pile questions on them.
         let Some(_one) = access.begin_change() else {
@@ -490,7 +592,7 @@ impl Extra for ServiceExtra {
         match entry
             .with(|service| service.resume(entry.context.clone(), resume, &crate::reach::host()))
         {
-            Ok(outcome) => Self::finished(&outcome, access),
+            Ok(outcome) => self.finished(&outcome, access, name),
             Err(why) => ToolResult::refused(why),
         }
     }
@@ -581,12 +683,36 @@ pub(crate) mod standin {
             self.inner.is_off(kind, id)
         }
 
+        fn state_dir(&self, service: &str) -> Result<PathBuf, String> {
+            self.inner.state_dir(service)
+        }
+
         fn new_id(&self) -> Result<String, String> {
             self.inner.new_id()
         }
     }
 
     impl TestHost {
+        /// A host bound with `config_text` that keeps its services' files under `home`.
+        pub(crate) fn kept_in(
+            config_text: &str,
+            secrets: &[(&str, &str)],
+            home: PathBuf,
+        ) -> Arc<dyn ServiceHost> {
+            let config = Config::from_str_in(config_text, &std::env::temp_dir())
+                .expect("the test's canoa.cfg parses");
+            Arc::new(Self {
+                inner: HostServices::new(&config, None, Some(home)),
+                bare: false,
+                secrets: Mutex::new(
+                    secrets
+                        .iter()
+                        .map(|(id, secret)| ((*id).to_owned(), (*secret).to_owned()))
+                        .collect(),
+                ),
+            })
+        }
+
         /// A host that loaded no library, as one built without the service's library would be.
         pub(crate) fn without_libraries() -> Arc<dyn ServiceHost> {
             let config = Config::from_str_in("", &std::env::temp_dir()).expect("parses");
@@ -596,6 +722,15 @@ pub(crate) mod standin {
                 secrets: Mutex::new(BTreeMap::new()),
             })
         }
+    }
+
+    /// The services over a host that keeps their files under `home`, with canoa.cfg's text `config_text`.
+    pub(crate) fn kept_over(
+        home: PathBuf,
+        config_text: &str,
+        secrets: &[(&str, &str)],
+    ) -> Services {
+        Services::new(TestHost::kept_in(config_text, secrets, home))
     }
 
     /// The mail service over `accounts` (name, address of an Exchange stand-in, password), each signed in as `EXAMPLE\me`.

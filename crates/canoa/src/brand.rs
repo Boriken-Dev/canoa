@@ -70,6 +70,11 @@ server!(
     "mail"
 );
 server!(
+    /// The tool server of the person's memory, and the skill that says when to use it.
+    MEMORY_SERVER,
+    "memory"
+);
+server!(
     /// The tool server of secrets.
     SECRETS_SERVER,
     "secrets"
@@ -199,6 +204,7 @@ mod tests {
             (ENVIRONMENTS_SERVER, "environments"),
             (TOOLS_SERVER, "tools"),
             (MAIL_SERVER, "mail"),
+            (MEMORY_SERVER, "memory"),
         ] {
             assert_eq!(name, format!("{PROGRAM}-{suffix}"));
         }

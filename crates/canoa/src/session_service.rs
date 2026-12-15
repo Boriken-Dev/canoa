@@ -65,6 +65,10 @@ pub struct ToolInfo {
     pub description: String,
     /// The JSON Schema of its arguments, as JSON text of an object.
     pub input_schema: String,
+    /// Whether its answers hold text that others wrote (a message, a page): a session that has had such an answer is exposed, which
+    /// the host keeps for the session's later calls ([`ToolCall::exposed`]).
+    #[map(default)]
+    pub untrusted: bool,
 }
 
 impl ToolInfo {
@@ -79,7 +83,15 @@ impl ToolInfo {
             name: name.into(),
             description: description.into(),
             input_schema: input_schema.into(),
+            untrusted: false,
         }
+    }
+
+    /// This tool marked as one whose answers hold text that others wrote.
+    #[must_use]
+    pub fn untrusted(mut self) -> Self {
+        self.untrusted = true;
+        self
     }
 
     /// A tool called `name` that `description` says, taking the arguments `A` holds: its JSON Schema is `A`'s, so the schema the
@@ -254,16 +266,32 @@ pub struct ToolCall {
     pub tool: String,
     /// Its arguments, as JSON text.
     pub arguments: String,
+    /// The session the call is made in, as the host names it; none while the host does not know it yet.
+    pub session: Option<String>,
+    /// What that session has been exposed to so far: the sources the host and the services' earlier answers gave it
+    /// ([`Outcome::exposes`]), such as `tool:canoa-mail/mail_read`.
+    #[map(default)]
+    pub exposed: Vec<String>,
 }
 
 impl ToolCall {
-    /// A call of `tool` with `arguments` (JSON text).
+    /// A call of `tool` with `arguments` (JSON text), in no known session.
     #[must_use]
     pub fn new(tool: impl Into<String>, arguments: impl Into<String>) -> Self {
         Self {
             tool: tool.into(),
             arguments: arguments.into(),
+            session: None,
+            exposed: Vec::new(),
         }
+    }
+
+    /// This call made in `session`, whose exposure so far is `exposed`.
+    #[must_use]
+    pub fn in_session(mut self, session: Option<String>, exposed: Vec<String>) -> Self {
+        self.session = session;
+        self.exposed = exposed;
+        self
     }
 
     /// The arguments read as the struct `A` the tool takes; blank arguments are an object with no members.
@@ -358,6 +386,9 @@ pub struct Outcome {
     pub note: Option<String>,
     /// A question to put to the person before the call goes on.
     pub ask: Option<Question>,
+    /// Sources the answer exposes the session to, which the host keeps for the session and hands back on its later calls.
+    #[map(default)]
+    pub exposes: Vec<String>,
 }
 
 impl Outcome {
@@ -368,6 +399,7 @@ impl Outcome {
             result: Some(result.into()),
             note: None,
             ask: None,
+            exposes: Vec::new(),
         }
     }
 
@@ -384,7 +416,15 @@ impl Outcome {
             result: None,
             note: None,
             ask: Some(question),
+            exposes: Vec::new(),
         }
+    }
+
+    /// This outcome exposing the session to `sources`.
+    #[must_use]
+    pub fn exposing(mut self, sources: Vec<String>) -> Self {
+        self.exposes = sources;
+        self
     }
 
     /// This outcome with `note` said in the session.
@@ -588,6 +628,16 @@ pub trait ServiceHost: Send + Sync {
     /// host answers its own.
     fn reach(&self) -> alloc::boxed::Box<dyn HostReach> {
         alloc::boxed::Box::new(crate::reach::NoReach)
+    }
+
+    /// The folder the host keeps `service`'s own files in, made when it is first needed; a host with no home to keep files in
+    /// answers why not.
+    ///
+    /// # Errors
+    ///
+    /// Why this host has no such folder.
+    fn state_dir(&self, _service: &str) -> Result<std::path::PathBuf, String> {
+        Err("this host keeps no files for a service".to_owned())
     }
 
     /// A new id for a secret: a random UUID in lower-case hex.

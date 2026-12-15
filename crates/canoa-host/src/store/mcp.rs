@@ -880,4 +880,6 @@ impl<C: Channel + ?Sized> Channel for StoreLayer<'_, C> {
 #[cfg(test)]
 mod extra_tests;
 #[cfg(test)]
+mod memory_tests;
+#[cfg(test)]
 mod tests;

@@ -88,18 +88,18 @@ impl MailTools {
                 "Search and filter the person's mail. Every field narrows; with none it lists the newest. Answers messages, \
                  newest first, each with its id, sender, recipients, date and flags, never the body: read one with \
                  mail_read. `query` is the mail server's own search syntax, so `budget AND (Q3 OR Q4)` works. Read only.",
-            )?,
+            )?.untrusted(),
             ToolInfo::taking::<ReadArgs>(
                 "mail_read",
                 "Read one message in full: headers, body as text and attachment names. Name the message by `id`, or, \
                  for one a mail program is showing, by its Internet message id or item id. With `thread` it reads the whole \
                  conversation the message belongs to, oldest first. Read only.",
-            )?,
+            )?.untrusted(),
             ToolInfo::taking::<RelatedArgs>(
                 "mail_related",
                 "Find mail related to a message: the same conversation, the same subject, or the same people. Use it to \
                  gather what was said before drafting a reply or a new message. Each result says why it is related. Read only.",
-            )?,
+            )?.untrusted(),
             ToolInfo::taking::<DraftArgs>(
                 "mail_draft",
                 "Save a draft in the person's Drafts folder: a new message (`to`, `subject`, `body`) or a reply (`reply_to` \

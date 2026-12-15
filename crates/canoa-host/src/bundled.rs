@@ -296,6 +296,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: canoa_memory::LIBRARY,
+        library: canoa_memory::library,
+        helper: None,
+    },
+    Included {
         name: canoa_microsoft_mail::LIBRARY,
         library: canoa_microsoft_mail::library,
         helper: None,

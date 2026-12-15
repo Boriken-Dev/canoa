@@ -1,0 +1,391 @@
+//! The memory service as an extra server of the store's link, through the extension's own library: who is given the tools, what a
+//! change shows, the question a change under `agent = "ask"` puts to the person, and the exposure mark a session carries into what
+//! it writes after it has read mail.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "tests name what they use from std"
+)]
+
+use std::path::PathBuf;
+
+use super::tests::{
+    answer, bridge, call, failed, http_capabilities, mode_list, opened, person_answers, question,
+    said, servers, session_new,
+};
+use super::*;
+use crate::services::standin::kept_over;
+use canoa_microsoft_mail::standin::{Mailbox, Standin};
+
+const MEMORY: &str = "canoa-memory";
+const MAIL: &str = "canoa-mail";
+
+/// A folder of the test's own, empty.
+fn home(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("canoa-host-memory-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// canoa.cfg's text for the memory service, and for an account of the mail service signed in to `server`.
+fn config(memory: &str, server: Option<&str>) -> String {
+    let mut text = format!("[host.services.memory]\n{memory}\n");
+    if let Some(server) = server {
+        text.push_str(&format!(
+            "[host.services.mail.accounts.work]\nbackend = \"ews\"\nserver = \"{server}\"\nemail = \"me@example.test\"\nuser = 'EXAMPLE\\me'\nid = \"work\"\n"
+        ));
+    }
+    text
+}
+
+fn hub_over(services: &crate::services::Services) -> Arc<Hub> {
+    let hub = Hub::new(true, bridge());
+    for extra in services.extras() {
+        hub.serve_extra(extra);
+    }
+    hub
+}
+
+/// The address and bearer of the server `name` in a session request.
+fn server_of(message: &[u8], name: &str) -> (String, String) {
+    let server = servers(message)
+        .into_iter()
+        .find(|server| server["name"] == name)
+        .unwrap_or_else(|| panic!("no server {name}"));
+    let token = server["headers"][0]["value"]
+        .as_str()
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .expect("a bearer");
+    (
+        server["url"].as_str().expect("a url").to_owned(),
+        token.to_owned(),
+    )
+}
+
+/// A connection whose agent named session `s1`, and the servers it was given.
+fn session(hub: &Arc<Hub>, names: &[&str]) -> (Arc<Link>, Vec<(String, String)>) {
+    let link = hub
+        .for_connection(Some(&[Grant::Services].into()))
+        .expect("a link");
+    opened(&link, false, &http_capabilities());
+    let request = link.client_said(session_new(2));
+    let given = names.iter().map(|name| server_of(&request, name)).collect();
+    link.agent_said(&answer(
+        2,
+        &json!({"sessionId": "s1", "modes": mode_list()}),
+    ));
+    (link, given)
+}
+
+fn fenced(result: &Value) -> Value {
+    let text = result["content"][0]["text"].as_str().expect("text");
+    assert_eq!(result["isError"], false, "{text}");
+    let body = text
+        .strip_prefix("<memory-data tool=\"")
+        .and_then(|rest| rest.split_once("\">\n"))
+        .and_then(|(_, rest)| rest.strip_suffix("\n</memory-data>"))
+        .unwrap_or_else(|| panic!("not fenced: {text}"));
+    serde_json::from_str(body).expect("json")
+}
+
+fn drained_text(link: &Arc<Link>) -> String {
+    link.drain()
+        .iter()
+        .map(|message| String::from_utf8_lossy(message).into_owned())
+        .collect()
+}
+
+#[test]
+fn a_key_with_the_services_grant_is_given_the_five_tools_and_a_change_is_kept_shown_and_read_back()
+{
+    let dir = home("tools");
+    let services = kept_over(dir.clone(), &config("", None), &[]);
+    let hub = hub_over(&services);
+    assert!(hub.for_connection(Some(&BTreeSet::new())).is_none());
+    let (link, given) = session(&hub, &[MEMORY]);
+    let (url, token) = &given[0];
+    let listed = {
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+        let (status, text) =
+            super::tests::post(url, &[("Authorization", &format!("Bearer {token}"))], body);
+        assert_eq!(status, 200, "{text}");
+        serde_json::from_str::<Value>(&text).expect("json")
+    };
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "memory_search",
+            "memory_read",
+            "memory_write",
+            "memory_forget",
+            "memory_versions"
+        ]
+    );
+
+    let kept = fenced(&call(
+        url,
+        token,
+        "memory_write",
+        &json!({"title": "Prefers tables", "summary": "Answer with tables", "text": "She likes tables.", "topics": ["style"]}),
+    ));
+    assert_eq!(kept["outcome"], "kept");
+    assert_eq!(kept["scope"], "person");
+    let id = kept["id"].as_str().expect("an id").to_owned();
+    let said_in_session = drained_text(&link);
+    assert!(
+        said_in_session.contains("Memory kept") && said_in_session.contains("She likes tables."),
+        "the change is shown in the session: {said_in_session}"
+    );
+    assert!(
+        dir.join("memory")
+            .join("current")
+            .join(format!("{id}.md"))
+            .exists(),
+        "kept as a file under the host's home"
+    );
+
+    let found = fenced(&call(
+        url,
+        token,
+        "memory_search",
+        &json!({"words": "tables"}),
+    ));
+    assert_eq!(found["total"], 1);
+    assert_eq!(found["memories"][0]["exposed"], false);
+    let read = fenced(&call(url, token, "memory_read", &json!({"id": id})));
+    assert_eq!(read["text"], "She likes tables.");
+    assert_eq!(read["updated_by"], "agent:s1");
+
+    let stale = failed(&call(
+        url,
+        token,
+        "memory_write",
+        &json!({"id": id, "revision": 5, "title": "x", "text": "y"}),
+    ));
+    assert!(
+        stale.contains("\"error\":\"stale\"") && stale.contains("\"revision\":1"),
+        "{stale}"
+    );
+    let hidden = failed(&call(
+        url,
+        token,
+        "memory_write",
+        &json!({"title": "a\u{200b}b", "text": "y"}),
+    ));
+    assert!(hidden.contains("hidden_character"), "{hidden}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_session_that_read_mail_marks_what_it_writes_and_a_marked_memory_stays_out_of_the_start_until_the_person_clears_it()
+ {
+    let dir = home("marks");
+    let standin = Standin::start(Mailbox::sample(), Some(("EXAMPLE\\me", "s3cret")));
+    let text = config("", Some(&standin.server()));
+    let services = kept_over(dir.clone(), &text, &[("work", "s3cret")]);
+    let hub = hub_over(&services);
+    let (_link, given) = session(&hub, &[MEMORY, MAIL]);
+    let (memory_url, memory_token) = &given[0];
+    let (mail_url, mail_token) = &given[1];
+
+    // Before any exposed answer, a write is not marked.
+    let clean = fenced(&call(
+        memory_url,
+        memory_token,
+        "memory_write",
+        &json!({"title": "Lives in San Juan", "summary": "Where they live", "text": "San Juan."}),
+    ));
+    let clean_id = clean["id"].as_str().expect("an id").to_owned();
+    let before = fenced(&call(
+        memory_url,
+        memory_token,
+        "memory_read",
+        &json!({"id": clean_id}),
+    ));
+    assert_eq!(before["exposures"], json!([]));
+
+    // A tool whose answers hold what others wrote exposes the session.
+    let message = said(&call(
+        mail_url,
+        mail_token,
+        "mail_read",
+        &json!({"id": "work:AAMk/1+x="}),
+    ));
+    assert!(message["body"].is_string());
+    let marked = fenced(&call(
+        memory_url,
+        memory_token,
+        "memory_write",
+        &json!({"title": "Budget cap", "summary": "The 2027 cap", "text": "The cap is 120k."}),
+    ));
+    let marked_id = marked["id"].as_str().expect("an id").to_owned();
+    let read = fenced(&call(
+        memory_url,
+        memory_token,
+        "memory_read",
+        &json!({"id": marked_id}),
+    ));
+    assert_eq!(read["exposed"], true);
+    assert_eq!(read["exposures"], json!(["tool:canoa-mail/mail_read"]));
+    let found = fenced(&call(memory_url, memory_token, "memory_search", &json!({})));
+    let rows = found["memories"].as_array().expect("rows");
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|row| row["id"] == marked_id.as_str() && row["exposed"] == true)
+    );
+
+    // The control methods show the mark, and the starting block counts the memory without naming it.
+    let listed = services.control("memory/list", &json!({})).expect("list");
+    let row = listed["memories"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|row| row["id"] == marked_id.as_str())
+        .expect("the marked memory");
+    assert_eq!(row["exposed"], true);
+    assert_eq!(row["exposures"], json!(["tool:canoa-mail/mail_read"]));
+    let start = services
+        .control("memory/context", &json!({}))
+        .expect("context");
+    let block = start["block"].as_str().expect("a block");
+    assert!(block.contains("Lives in San Juan"), "{block}");
+    assert!(
+        !block.contains("Budget cap") && !block.contains(&marked_id),
+        "{block}"
+    );
+    assert_eq!(start["marked_not_shown"], 1);
+
+    // A person clears the mark by writing the memory themselves: the same text, the next revision.
+    let cleared = services
+        .control("memory/clear", &json!({"id": marked_id, "revision": 1}))
+        .expect("clear");
+    assert_eq!(cleared["revision"], 2);
+    let after = services
+        .control("memory/read", &json!({"id": marked_id}))
+        .expect("read");
+    assert_eq!(after["memory"]["exposures"], json!([]));
+    assert_eq!(after["memory"]["updated_by"], "person");
+    assert_eq!(after["versions"].as_array().expect("versions").len(), 1);
+    let start = services
+        .control("memory/context", &json!({}))
+        .expect("context");
+    assert!(
+        start["block"]
+            .as_str()
+            .expect("a block")
+            .contains("Budget cap")
+    );
+    assert_eq!(start["marked_not_shown"], 0);
+    let log =
+        std::fs::read_to_string(dir.join("memory").join("audit.jsonl")).expect("the audit log");
+    assert!(log.contains("memory.mark_cleared"), "{log}");
+
+    // The session's exposure outlives the host: a host started again over the same home hands the same sources to the tools.
+    drop(hub);
+    drop(services);
+    let services = kept_over(dir.clone(), &text, &[("work", "s3cret")]);
+    let hub = hub_over(&services);
+    let (_link, given) = session(&hub, &[MEMORY]);
+    let (url, token) = &given[0];
+    let again = fenced(&call(
+        url,
+        token,
+        "memory_write",
+        &json!({"title": "Another", "text": "After a restart."}),
+    ));
+    let read = fenced(&call(
+        url,
+        token,
+        "memory_read",
+        &json!({"id": again["id"]}),
+    ));
+    // The session read mail and then the marked memory, so both sources are carried.
+    assert_eq!(
+        read["exposures"],
+        json!([format!("memory:{marked_id}"), "tool:canoa-mail/mail_read"])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn under_ask_a_change_is_put_to_the_person_and_made_only_on_their_yes() {
+    let dir = home("ask");
+    let services = kept_over(dir.clone(), &config("agent = \"ask\"", None), &[]);
+    let hub = hub_over(&services);
+    let (link, given) = session(&hub, &[MEMORY]);
+    let (url, token) = given[0].clone();
+    let args = json!({"title": "Prefers tables", "text": "She likes tables."});
+    let waiting = {
+        let (url, token, args) = (url.clone(), token.clone(), args.clone());
+        std::thread::spawn(move || call(&url, &token, "memory_write", &args))
+    };
+    let asked = question(&link);
+    assert_eq!(asked["method"], "session/request_permission");
+    assert_eq!(asked["params"]["sessionId"], "s1");
+    let card = asked["params"]["toolCall"]["content"][0]["content"]["text"]
+        .as_str()
+        .expect("text");
+    assert!(
+        card.contains("Prefers tables") && card.contains("She likes tables."),
+        "{card}"
+    );
+    assert!(
+        !dir.join("memory").join("current").exists()
+            || std::fs::read_dir(dir.join("memory").join("current"))
+                .expect("a folder")
+                .count()
+                == 0,
+        "nothing is kept while the person is asked"
+    );
+    assert!(person_answers(&link, &asked, "reject"));
+    let declined = failed(&waiting.join().expect("ends"));
+    assert!(declined.contains("\"error\":\"declined\""), "{declined}");
+    let none = fenced(&call(&url, &token, "memory_search", &json!({})));
+    assert_eq!(none["total"], 0);
+
+    let waiting = {
+        let (url, token, args) = (url.clone(), token.clone(), args.clone());
+        std::thread::spawn(move || call(&url, &token, "memory_write", &args))
+    };
+    let asked = question(&link);
+    assert!(person_answers(&link, &asked, "allow-once"));
+    let kept = fenced(&waiting.join().expect("ends"));
+    assert_eq!(kept["outcome"], "kept");
+    assert_eq!(
+        fenced(&call(&url, &token, "memory_search", &json!({})))["total"],
+        1
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn with_the_right_read_nothing_is_written_and_with_tools_off_no_server_is_offered() {
+    let dir = home("read");
+    let services = kept_over(dir.clone(), &config("agent = \"read\"", None), &[]);
+    let hub = hub_over(&services);
+    let (_link, given) = session(&hub, &[MEMORY]);
+    let (url, token) = &given[0];
+    let refused = failed(&call(
+        url,
+        token,
+        "memory_write",
+        &json!({"title": "t", "text": "x"}),
+    ));
+    assert!(refused.contains("\"error\":\"forbidden\""), "{refused}");
+
+    let off = kept_over(dir.clone(), &config("tools = false", None), &[]);
+    assert!(
+        hub_over(&off)
+            .for_connection(Some(&[Grant::Services].into()))
+            .is_none(),
+        "no service gives a session anything"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
