@@ -3,7 +3,7 @@
 //! A library states a setting's value as a fact (`address::holds_login`, a kubeconfig's `insecure-skip-tls-verify`); the application
 //! compares it here and does what the rule says: report it, or refuse what it governs. Nothing in Canoa judges a value on its own.
 //!
-//! A [`Policy`] is a coqui-builder [`Profile`](coqui_builder::Profile): one [`Rule`] per key of [`Facts`], each an expectation and
+//! A [`Policy`] is a coqui-builder [`Profile`]: one [`Rule`] per key of [`Facts`], each an expectation and
 //! what to do with a value outside it (`on_unmet`, `report` by default or `refuse`). The shipped policy ([`Policy::shipped`],
 //! `default.toml`) is data: it keeps what Canoa did before policies existed, and a person copies it into canoa.cfg to change it.
 //!
