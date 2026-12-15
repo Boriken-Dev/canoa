@@ -1723,6 +1723,7 @@ dependencies = [
  "coqui-acp-api",
  "data-encoding",
  "p12-keystore",
+ "p256",
  "pkcs8",
  "rcgen",
  "rustls",

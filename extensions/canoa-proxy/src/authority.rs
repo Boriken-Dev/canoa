@@ -1,7 +1,7 @@
 //! The certificate authority the proxy signs with when it ends TLS for the hosts an identity names.
 //!
-//! Its key is derived from a secret the host made once and keeps in its store, so the authority is the same at every start and a
-//! program that trusts its certificate keeps trusting it. The authority is limited by a critical name constraint to the hosts the
+//! Its key (ECDSA P-256) is derived from a secret the host made once and keeps in its store, so its key and name are the same at
+//! every start and a program that trusts it keeps trusting it (its certificate is signed afresh, with the same key, each start). The authority is limited by a critical name constraint to the hosts the
 //! identities name: a program that trusts it cannot be given a certificate for any other host, and the key is never written
 //! anywhere. A certificate for a host is made when a program first connects to it and kept until shortly before it expires.
 #![allow(
@@ -136,18 +136,21 @@ fn constraints(hosts: &[String]) -> NameConstraints {
     }
 }
 
-/// An Ed25519 key made from `secret` alone, as the PKCS#8 form that holds only the seed.
+/// An ECDSA P-256 key made from `secret` alone, which every TLS stack reads (Windows' Schannel does not read Ed25519): the scalar is
+/// a hash of it, hashed again with a counter in the rare case the hash is no scalar.
 fn derived_key(secret: &[u8]) -> Result<KeyPair, String> {
-    let mut digest = Sha256::new();
-    digest.update(b"canoa-proxy authority key\0");
-    digest.update(secret);
-    let seed = digest.finalize();
-    let mut der = vec![
-        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
-        0x20,
-    ];
-    der.extend_from_slice(&seed);
-    KeyPair::try_from(der.as_slice()).map_err(|error| error.to_string())
+    use p256::pkcs8::EncodePrivateKey as _;
+    for round in 0_u8..=u8::MAX {
+        let mut digest = Sha256::new();
+        digest.update(b"canoa-proxy authority key\0");
+        digest.update([round]);
+        digest.update(secret);
+        if let Ok(key) = p256::SecretKey::from_slice(&digest.finalize()) {
+            let der = key.to_pkcs8_der().map_err(|error| error.to_string())?;
+            return KeyPair::try_from(der.as_bytes()).map_err(|error| error.to_string());
+        }
+    }
+    Err("no key could be made from the secret".to_owned())
 }
 
 impl Authority {

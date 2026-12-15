@@ -303,8 +303,15 @@ fn the_authority_is_the_same_for_the_same_secret_and_vouches_only_for_its_hosts(
     let first = Authority::derive(b"one", &hosts).expect("made");
     let again = Authority::derive(b"one", &hosts).expect("made");
     let other = Authority::derive(b"two", &hosts).expect("made");
-    assert_eq!(first.certificate_pem(), again.certificate_pem());
-    assert_ne!(first.certificate_pem(), other.certificate_pem());
+    let first_der = der_of(first.certificate_pem());
+    shown_by(&again, &first_der, "127.0.0.1");
+    let other_leaf = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        shown_by(&other, &first_der, "127.0.0.1")
+    }));
+    assert!(
+        other_leaf.is_err(),
+        "another secret's authority is trusted as this one"
+    );
 
     let trusted = |authority: &Authority, host: &str| -> Result<(), String> {
         let mut roots = RootCertStore::empty();
@@ -535,4 +542,69 @@ fn a_key_that_belongs_to_no_certificate_is_refused_by_name_to_whoever_asks_for_t
     )
     .expect_err("refused");
     assert!(refused.contains("differ"), "{refused}");
+}
+
+/// The certificates a program is shown when it connects to `host` and the authority answers.
+fn shown_by(authority: &Authority, trusted: &[u8], host: &str) -> Vec<Vec<u8>> {
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(CertificateDer::from(trusted.to_vec()))
+        .expect("a root");
+    let config = Arc::new(
+        ClientConfig::builder_with_provider(Arc::new(default_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    let name = ServerName::try_from(host.to_owned()).expect("a name");
+    let mut client = ClientConnection::new(config, name).expect("begins");
+    let mut server =
+        ServerConnection::new(authority.answer(host).expect("answers")).expect("begins");
+    for _ in 0..8 {
+        let mut bytes = Vec::new();
+        client.write_tls(&mut bytes).expect("writes");
+        server.read_tls(&mut bytes.as_slice()).expect("reads");
+        server.process_new_packets().expect("server");
+        let mut back = Vec::new();
+        server.write_tls(&mut back).expect("writes");
+        client.read_tls(&mut back.as_slice()).expect("reads");
+        client
+            .process_new_packets()
+            .expect("the client trusts what it is shown");
+    }
+    client
+        .peer_certificates()
+        .expect("a certificate")
+        .iter()
+        .map(|cert| cert.as_ref().to_vec())
+        .collect()
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+#[test]
+fn the_authority_and_the_certificates_it_signs_use_ecdsa_p256_which_schannel_reads() {
+    const ECDSA_SHA256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
+    const P256: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+    const ED25519: &[u8] = &[0x06, 0x03, 0x2b, 0x65, 0x70];
+    let authority =
+        Authority::derive(b"a secret", &["127.0.0.1".to_owned()]).expect("an authority");
+    let ca = der_of(authority.certificate_pem());
+    let leaf = shown_by(&authority, &ca, "127.0.0.1").remove(0);
+    for (which, der) in [("authority", &ca), ("leaf", &leaf)] {
+        assert!(
+            contains(der, ECDSA_SHA256),
+            "{which} is not signed with ECDSA/SHA-256"
+        );
+        assert!(contains(der, P256), "{which} has no P-256 key");
+        assert!(!contains(der, ED25519), "{which} uses Ed25519");
+    }
+    // A certificate is signed afresh at each start, with the key the secret makes: what the first one vouched for, the next does.
+    let again = Authority::derive(b"a secret", &["127.0.0.1".to_owned()]).expect("made");
+    shown_by(&again, &ca, "127.0.0.1");
 }

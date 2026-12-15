@@ -18,6 +18,7 @@ canoa = { workspace = true, features = ["contribution"] }
 coqui-acp-api.workspace = true
 data-encoding.workspace = true
 p12-keystore.workspace = true
+p256.workspace = true
 pkcs8.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
