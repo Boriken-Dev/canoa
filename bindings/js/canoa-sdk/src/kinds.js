@@ -2705,7 +2705,7 @@ const described = kindsOf({
     },
     {
       "name": "network_route",
-      "floor_hash": 2708680487,
+      "floor_hash": 4055194965,
       "object": false,
       "slots": [
         {
@@ -2746,6 +2746,15 @@ const described = kindsOf({
           "answer": {
             "type": "object",
             "kind": "route_lease"
+          }
+        },
+        {
+          "name": "discover",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
           }
         }
       ]
@@ -3235,7 +3244,7 @@ const described = kindsOf({
     },
     {
       "name": "secret_provider",
-      "floor_hash": 1285414326,
+      "floor_hash": 1171555613,
       "object": false,
       "slots": [
         {
@@ -3389,6 +3398,28 @@ const described = kindsOf({
               "pass": "lent"
             }
           ]
+        },
+        {
+          "name": "discover",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "spawner",
+              "type": "object",
+              "kind": "process_spawner",
+              "pass": "taken"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
         }
       ]
     },

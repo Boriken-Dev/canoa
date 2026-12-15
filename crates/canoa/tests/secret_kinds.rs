@@ -81,7 +81,7 @@ fn a_value_round_trips_through_a_guatiao_value_and_is_not_printed() {
 }
 
 #[test]
-fn the_kind_is_the_five_calls_two_that_lock_and_no_listing_of_values() {
+fn the_kind_is_the_five_calls_two_that_lock_one_that_discovers_and_no_listing_of_values() {
     let document: Json = serde_json::from_str(&SecretProviderVtable::description()).expect("JSON");
     let spawned = |name: &str| {
         document["slots"]
@@ -91,7 +91,9 @@ fn the_kind_is_the_five_calls_two_that_lock_and_no_listing_of_values() {
     };
     // Every call that may run a program is handed the host's spawner; `describe` runs nothing.
     assert_eq!(spawned("describe"), Some(false));
-    for call in ["names", "get", "put", "forget", "lock", "unlock"] {
+    for call in [
+        "names", "get", "put", "forget", "lock", "unlock", "discover",
+    ] {
         assert_eq!(spawned(call), Some(true), "{call}");
     }
     let methods: Vec<&str> = document["methods"]
@@ -104,11 +106,11 @@ fn the_kind_is_the_five_calls_two_that_lock_and_no_listing_of_values() {
     assert_eq!(
         methods,
         [
-            "describe", "names", "get", "put", "forget", "lock", "unlock"
+            "describe", "names", "get", "put", "forget", "lock", "unlock", "discover"
         ]
     );
-    // The two that lock are not required: a provider that cannot be locked writes neither.
-    for call in ["lock", "unlock"] {
+    // The two that lock and the one that discovers are not required: a provider that cannot be locked or finds nothing writes none.
+    for call in ["lock", "unlock", "discover"] {
         let slot = document["slots"]
             .as_array()
             .and_then(|slots| slots.iter().find(|slot| slot["name"] == call))

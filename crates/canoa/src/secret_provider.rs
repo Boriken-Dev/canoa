@@ -217,6 +217,61 @@ pub enum LockState {
     Unavailable,
 }
 
+/// An instance of a provider found on this computer, from [`SecretProvider::discover`]. A listing shows its `id`, `title` and
+/// `capabilities` and nothing of its settings.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct FoundProvider {
+    /// The name the instance is referred to by; an entry of `[secrets.providers]` of the same name takes its place.
+    pub id: String,
+    /// Its name for people.
+    pub title: Option<String>,
+    /// What it can do, in the provider's own words (`store`, `list`, `lock`).
+    #[map(default)]
+    pub capabilities: Vec<String>,
+    /// The settings the provider is made with, as its schema says them; absent makes it with the provider's defaults. Never a
+    /// secret: they are plain data.
+    pub settings: Option<guatiao::Value>,
+}
+
+impl FoundProvider {
+    /// An instance called `id` with nothing else said.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: None,
+            capabilities: Vec::new(),
+            settings: None,
+        }
+    }
+}
+
+/// What [`SecretProvider::discover`] found.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq)]
+#[map(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct FoundProviders {
+    /// The instances found, each with an id of its own.
+    #[map(default)]
+    pub found: Vec<FoundProvider>,
+}
+
+impl FoundProviders {
+    /// Nothing found.
+    #[must_use]
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// These instances.
+    #[must_use]
+    pub fn of(found: Vec<FoundProvider>) -> Self {
+        Self { found }
+    }
+}
+
 /// A provider's lock state, from [`SecretProvider::lock`].
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(deny_unknown_fields)]
@@ -360,6 +415,18 @@ pub trait SecretProvider: Send + Sync {
     ) -> Result<(), ProviderError> {
         let _ = (request, spawner, reach);
         Err(crate::status::unsupported("this provider cannot be locked"))
+    }
+
+    /// The instances of this provider found on this computer that no configuration names (a password manager's vaults, say). The
+    /// host lists them beside the configured entries and makes one by its id when a reference names it and no entry does; an entry of
+    /// the same id wins. It lists names and capabilities, never a value. The default: none.
+    fn discover(
+        &self,
+        spawner: Object<dyn ProcessSpawner>,
+        reach: &dyn HostReach,
+    ) -> Result<FoundProviders, ProviderError> {
+        let _ = (spawner, reach);
+        Ok(FoundProviders::none())
     }
 }
 

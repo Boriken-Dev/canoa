@@ -18,7 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{FromValue, Schema, Secret, ToValue};
+use coqui_acp_api::guatiao::{FromValue, Schema, Secret, ToValue, Value};
 
 use crate::network::{
     ClientCertificate, GitTls, Network, NetworkError, NetworkSettings, ProxyChoice,
@@ -407,6 +407,60 @@ impl LeaseStatus {
     }
 }
 
+/// A route a provider found on this computer, from [`NetworkRoute::discover`]. A listing shows its `id`, `title` and `capabilities`
+/// and nothing of its settings.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct FoundRoute {
+    /// The name the route is referred to by; an entry of `[network.routes]` of the same name takes its place.
+    pub id: String,
+    /// Its name for people.
+    pub title: Option<String>,
+    /// What it can do, in the provider's own words (`proxy`, `pac`, `client_certificate`).
+    #[map(default)]
+    pub capabilities: Vec<String>,
+    /// The settings the provider opens it with, as the provider's schema says them; absent opens it with the provider's defaults.
+    pub settings: Option<Value>,
+}
+
+impl FoundRoute {
+    /// A route called `id` with nothing else said.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            title: None,
+            capabilities: Vec::new(),
+            settings: None,
+        }
+    }
+}
+
+/// What [`NetworkRoute::discover`] found.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct FoundRoutes {
+    /// The routes found, each with an id of its own.
+    #[map(default)]
+    pub found: Vec<FoundRoute>,
+}
+
+impl FoundRoutes {
+    /// Nothing found.
+    #[must_use]
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// These routes.
+    #[must_use]
+    pub fn of(found: Vec<FoundRoute>) -> Self {
+        Self { found }
+    }
+}
+
 /// One way for traffic to leave, as configured. An instance is one configuration of one provider; the provider's settings are its
 /// schema.
 ///
@@ -424,6 +478,13 @@ pub trait NetworkRoute: Send + Sync {
 
     /// A lease for `request.scope`, started when the host holds none that serves it.
     fn open(&self, request: OpenRequest) -> Result<Object<dyn RouteLease>, ProviderError>;
+
+    /// The routes this provider finds on this computer that no configuration names (a proxy a program of the machine runs, say). The
+    /// host lists them beside the configured ones and opens one by its id when a reference names it and no configuration does; an
+    /// entry of `[network.routes]` of the same id wins. The default: none.
+    fn discover(&self) -> Result<FoundRoutes, ProviderError> {
+        Ok(FoundRoutes::none())
+    }
 }
 
 /// A route in use. Destroying it ends it.

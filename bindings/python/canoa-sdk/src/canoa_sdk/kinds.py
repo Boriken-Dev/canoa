@@ -1517,7 +1517,7 @@ class RouteLease(KindProtocol, Protocol, kind="route_lease", floor_hash=58650340
         ...
 
 
-class NetworkRoute(KindProtocol, Protocol, kind="network_route", floor_hash=2708680487):
+class NetworkRoute(KindProtocol, Protocol, kind="network_route", floor_hash=4055194965):
     """One way for traffic to leave, as configured. An instance is one configuration of one provider; the provider's settings are its
     schema.
 
@@ -1544,6 +1544,14 @@ class NetworkRoute(KindProtocol, Protocol, kind="network_route", floor_hash=2708
     @fallible
     def open(self, request: Ref) -> RouteLease:
         """A lease for `request.scope`, started when the host holds none that serves it."""
+        ...
+
+    @fallible
+    def discover(self) -> ValueAnswer:
+        """The routes this provider finds on this computer that no configuration names (a proxy a program of the machine runs, say). The
+        host lists them beside the configured ones and opens one by its id when a reference names it and no configuration does; an
+        entry of `[network.routes]` of the same id wins. The default: none.
+        """
         ...
 
 
@@ -1761,7 +1769,7 @@ class SdkProvider(KindProtocol, Protocol, kind="sdk_provider", floor_hash=260085
         ...
 
 
-class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=1285414326):
+class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=1171555613):
     """A provider of secrets. One instance is one configuration of one provider. Every setting has a default, so a host can make an
     instance with none to describe the provider before anyone has set it up.
 
@@ -1817,6 +1825,14 @@ class SecretProvider(KindProtocol, Protocol, kind="secret_provider", floor_hash=
     def unlock(self, request: Ref, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> None:
         """Unlocks it with the secret in `request`. A secret that does not unlock it answers `BAD_VALUE` and leaves it locked. The
         default: `UNSUPPORTED`.
+        """
+        ...
+
+    @fallible
+    def discover(self, spawner: Taken[ProcessSpawner], reach: Lent[HostReach]) -> ValueAnswer:
+        """The instances of this provider found on this computer that no configuration names (a password manager's vaults, say). The
+        host lists them beside the configured entries and makes one by its id when a reference names it and no entry does; an entry of
+        the same id wins. It lists names and capabilities, never a value. The default: none.
         """
         ...
 

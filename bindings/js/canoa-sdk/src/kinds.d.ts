@@ -2114,6 +2114,12 @@ export interface NetworkRoute {
   check(request: g.Ref): unknown;
   /** A lease for `request.scope`, started when the host holds none that serves it. */
   open(request: g.Ref): RouteLease | k.ObjectHandle<typeof RouteLease>;
+  /**
+   * The routes this provider finds on this computer that no configuration names (a proxy a program of the machine runs, say). The
+   * host lists them beside the configured ones and opens one by its id when a reference names it and no configuration does; an
+   * entry of `[network.routes]` of the same id wins. The default: none.
+   */
+  discover?(): unknown;
 }
 
 /** A caller's handle on a `network_route` table: a method per slot. */
@@ -2127,6 +2133,14 @@ export interface NetworkRouteRemote extends k.RemoteBase<typeof NetworkRoute> {
   check(request: unknown): g.Value;
   /** A lease for `request.scope`, started when the host holds none that serves it. */
   open(request: unknown): k.ObjectHandle<typeof RouteLease>;
+  /**
+   * The routes this provider finds on this computer that no configuration names (a proxy a program of the machine runs, say). The
+   * host lists them beside the configured ones and opens one by its id when a reference names it and no configuration does; an
+   * entry of `[network.routes]` of the same id wins. The default: none.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  discover(): g.Value;
 }
 
 /**
@@ -2502,6 +2516,12 @@ export interface SecretProvider {
    * default: `UNSUPPORTED`.
    */
   unlock?(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): void;
+  /**
+   * The instances of this provider found on this computer that no configuration names (a password manager's vaults, say). The
+   * host lists them beside the configured entries and makes one by its id when a reference names it and no entry does; an entry of
+   * the same id wins. It lists names and capabilities, never a value. The default: none.
+   */
+  discover?(spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
 }
 
 /** A caller's handle on a `secret_provider` table: a method per slot. */
@@ -2529,6 +2549,14 @@ export interface SecretProviderRemote extends k.RemoteBase<typeof SecretProvider
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
   unlock(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): void;
+  /**
+   * The instances of this provider found on this computer that no configuration names (a password manager's vaults, say). The
+   * host lists them beside the configured entries and makes one by its id when a reference names it and no entry does; an entry of
+   * the same id wins. It lists names and capabilities, never a value. The default: none.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  discover(spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
 }
 
 /**
