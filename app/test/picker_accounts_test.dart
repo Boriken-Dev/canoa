@@ -50,6 +50,34 @@ Future<void> _open(WidgetTester tester, String source, {OptionsAgent? agent, Ses
 }
 
 void main() {
+  for (final (harness, source, kind, name) in [
+    ('claude', 'Claude', 'claude-login', 'Claude sign-in'),
+    ('codex', 'Codex', 'codex-chatgpt', 'Codex sign-in'),
+  ]) {
+    testWidgets('$source shows one entry for the machine login and keeps a different login', (tester) async {
+      final defaultLogin = AccountInfo.parse({
+        'name': name, 'provider': '${harness}_accounts', 'agent': harness, 'fits': [harness],
+        'kind': kind, 'id': 'same-login', 'state': 'signed in', 'machine_login': true,
+      })!;
+      final otherLogin = AccountInfo.parse({
+        'name': 'Work sign-in', 'provider': '${harness}_accounts', 'agent': harness, 'fits': [harness],
+        'kind': kind, 'id': 'different-login', 'state': 'signed in',
+      })!;
+      final config = CanoaConfig(host: {
+        'agents': {source: {'harness': harness}},
+      });
+      await _open(tester, source, config: config, host: FakeAccountsHost(accounts: [defaultLogin, otherLogin]));
+      await tester.tap(find.byKey(const Key('option-account')));
+      await frames(tester);
+      expect(find.byKey(const Key('account-machine')), findsNothing);
+      final same = find.byKey(Key('account-choice $name'));
+      expect(same, findsOneWidget);
+      expect(find.descendant(of: same, matching: find.byIcon(Icons.check)), findsOneWidget);
+      expect(find.byKey(const Key('account-choice Work sign-in')), findsOneWidget);
+      await finish(tester);
+    });
+  }
+
   testWidgets('an entry that lists no account still offers the machine login, every account of its kind and Add account', (tester) async {
     await _open(tester, 'Claude');
     expect(find.text(machineLoginText), findsOneWidget, reason: 'the chip says what the session runs on');

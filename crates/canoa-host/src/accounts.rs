@@ -20,6 +20,7 @@ mod lent;
 #[cfg(test)]
 mod lent_tests;
 pub(crate) mod login;
+mod machine_login;
 pub(crate) mod matching;
 #[cfg(test)]
 mod names_tests;

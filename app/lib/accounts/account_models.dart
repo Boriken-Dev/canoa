@@ -472,6 +472,7 @@ final class AccountInfo {
     this.via,
     this.note,
     this.route,
+    this.machineLogin = false,
   });
 
   /// One object of `accounts list --format json`, or null when it is not one.
@@ -503,6 +504,7 @@ final class AccountInfo {
       via: map['via'] as String?,
       note: map['note'] as String?,
       route: map['route'] as String?,
+      machineLogin: map['machine_login'] == true,
     );
   }
 
@@ -533,6 +535,9 @@ final class AccountInfo {
 
   /// The network route the account's own requests leave by; null when it has none and the host's carries them.
   final String? route;
+
+  /// The host matched this account to the CLI's own login for [agent].
+  final bool machineLogin;
 
   /// The credential standards the account works for (`claude-code`, `anthropic-api`), as its provider answers them for this account.
   final List<String> types;

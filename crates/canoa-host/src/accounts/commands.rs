@@ -7,6 +7,7 @@
     reason = "files, threads and channels are std's"
 )]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ use coqui_acp_api::guatiao::schema::{SchemaRef, inline_refs};
 use coqui_acp_api::{AccountKindInfo, AccountProvider, LoginMethodInfo};
 
 use super::login;
+use super::machine_login::LoginFile;
 use super::providers::{self, Listed};
 use super::{Accounts, Refusal, check_settings};
 use crate::cli::{Failed, Format, Front};
@@ -182,12 +184,15 @@ pub(crate) fn accounts_of(cfg: Cfg<'_>) -> Result<Arc<Accounts>, Failed> {
     Accounts::open(cfg.config, cfg.home.dir()).map_err(|error| Failed::run(error.to_string()))
 }
 
-fn state_of(accounts: &Accounts, account: &AccountConfig) -> (String, u64, Option<String>) {
+fn state_of(
+    accounts: &Accounts,
+    account: &AccountConfig,
+) -> (String, u64, Option<String>, Option<super::Record>) {
     if account.kind == coqui_acp_api::HARNESS_LOGIN {
-        return ("signed in where it runs".to_owned(), 0, None);
+        return ("signed in where it runs".to_owned(), 0, None, None);
     }
     match accounts.load(&account.id) {
-        Ok(None) => ("needs sign-in".to_owned(), 0, None),
+        Ok(None) => ("needs sign-in".to_owned(), 0, None, None),
         Ok(Some(record)) => {
             let state = if record.needs_sign_in {
                 "needs sign-in"
@@ -196,9 +201,14 @@ fn state_of(accounts: &Accounts, account: &AccountConfig) -> (String, u64, Optio
             } else {
                 "signed in"
             };
-            (state.to_owned(), record.revision, record.expires_at.clone())
+            (
+                state.to_owned(),
+                record.revision,
+                record.expires_at.clone(),
+                Some(record),
+            )
         }
-        Err(error) => (format!("unreadable: {error}"), 0, None),
+        Err(error) => (format!("unreadable: {error}"), 0, None, None),
     }
 }
 
@@ -235,6 +245,9 @@ pub(crate) struct Row {
     pub(crate) note: Option<String>,
     /// The network route the account's own requests leave by; `None` for the host's.
     pub(crate) route: Option<String>,
+    /// Whether this saved account matches the CLI's login of the same harness.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    pub(crate) machine_login: bool,
 }
 
 /// Every account canoa.cfg names, with its state, then the automatic `local` account of each harness that has a login of its own.
@@ -278,14 +291,29 @@ pub(crate) fn kinds_of_off_providers(config: &crate::config::Config) -> Vec<(Str
 fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
     let catalogs = super::matching::Catalogs::new(cfg.config);
     let off = kinds_of_off_providers(cfg.config);
+    let mut machine_files = BTreeMap::new();
     let mut rows: Vec<Row> = cfg
         .config
         .accounts
         .iter()
         .map(|(name, account)| {
-            let (state, revision, expires_at) = state_of(accounts, account);
+            let (state, revision, expires_at, record) = state_of(accounts, account);
             let kind = catalogs.kind(account);
             let made = catalogs.made(&account.kind).map(|(made, _)| made);
+            let agent = made.as_ref().and_then(|made| made.harness.clone());
+            let machine_login = (|| {
+                let harness = agent.as_deref()?;
+                let record = record.as_ref().filter(|record| !record.needs_sign_in)?;
+                let file = LoginFile::of(harness, &account.kind)?;
+                let saved = record.credentials.get(file.credential())?;
+                let local = machine_files.entry(file).or_insert_with(|| {
+                    matches!(catalogs.login(harness), Some(kind::Login::SignedIn(None)))
+                        .then(|| file.read())
+                        .flatten()
+                });
+                Some(file.matches(local.as_ref()?, saved))
+            })()
+            .unwrap_or(false);
             let disabled = made.is_none().then(|| {
                 off.iter()
                     .find(|(_, kinds)| kinds.contains(&account.kind))
@@ -293,7 +321,7 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
             });
             Row {
                 name: name.clone(),
-                agent: made.as_ref().and_then(|made| made.harness.clone()),
+                agent,
                 provider: made.map(|made| made.provider).unwrap_or_default(),
                 kind: account.kind.clone(),
                 id: account.id.clone(),
@@ -317,12 +345,13 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                 via: None,
                 note: None,
                 route: account.route.clone(),
+                machine_login,
             }
         })
         .collect();
     for (harness, kind) in catalogs.locals() {
         let account = AccountConfig::local(&harness);
-        let (state, revision, expires_at) = state_of(accounts, &account);
+        let (state, revision, expires_at, _) = state_of(accounts, &account);
         let login = catalogs.login(&harness);
         let (via, note) = login
             .as_ref()
@@ -344,6 +373,7 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
             warnings: Vec::new(),
             disabled: None,
             route: None,
+            machine_login: false,
         });
     }
     rows

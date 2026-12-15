@@ -164,6 +164,12 @@ class AccountsController extends ChangeNotifier {
     return [...listed, for (final each in rest) if (!listed.any((one) => one.name == each.name)) each];
   }
 
+  /// The named choice for the login the agent has where it runs, when the host matched it to an account of this harness.
+  AccountInfo? machineLoginChoice(String entry, Iterable<AccountInfo> choices) {
+    final harness = harnessOf(entry);
+    return choices.where((each) => each.machineLogin && each.agent == harness).firstOrNull;
+  }
+
   /// Whether the credential of [account] reaches the agent in its environment (an API key or a token, not a login kept in a folder
   /// of its own), so a repository's settings could redirect it unless the entry that runs it lists it and limits them.
   bool keyReachesAgent(AccountInfo account) {
