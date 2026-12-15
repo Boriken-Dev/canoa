@@ -28,3 +28,9 @@ Each type has **Installed** and **Discover** tabs and a search box. Open an entr
     Removing it from **Installed** takes it away again.
 
 Each Store type lists its own catalogs, and you add one in that type's settings. Catalogs and what they may install are also settings of the host, which [the host's page](../host.md) describes for people who run one.
+
+## Update all
+
+When **Installed** lists updates for the current type (such as **Overlays**, skills or programs), **Update all** checks what each update changes, asks once for confirmation across every listed item, and applies them together. While a run is in progress, choose **Minimize** on any Store page (including **Overlays** on a host without program stores) to keep working elsewhere; the tasks bar shows its progress, opens it again on click, and removes the finished run once closed.
+
+Any item that becomes updatable as a result of the run is checked and applied in the same run. An item that cannot be updated (or whose planned target changed before it ran) stays listed with its reason instead of failing silently or offering the same update again.
