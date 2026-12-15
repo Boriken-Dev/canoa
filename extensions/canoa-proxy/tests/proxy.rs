@@ -393,10 +393,21 @@ fn the_plan_gives_the_program_each_identity_and_the_authority_as_secret_referenc
         secrets,
         [
             ("CANOA_PROXY_CREDENTIAL", "proxy_credential"),
-            ("CANOA_PROXY_IDENTITY_0", "corp_identity"),
             ("CANOA_PROXY_IDENTITY_PASSWORD_0", "corp_identity_pw"),
-            ("CANOA_PROXY_IDENTITY_1", "lab_identity"),
             ("CANOA_PROXY_AUTHORITY", "proxy_authority"),
+        ]
+    );
+    // An identity may be far larger than a variable can be, so the host hands it over as a file.
+    let files: Vec<(&str, &str)> = plan
+        .secret_files
+        .iter()
+        .map(|file| (file.variable.as_str(), file.secret.as_str()))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("CANOA_PROXY_IDENTITY_0", "corp_identity"),
+            ("CANOA_PROXY_IDENTITY_1", "lab_identity"),
         ]
     );
     assert!(

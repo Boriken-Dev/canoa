@@ -143,6 +143,17 @@ pub fn client(common: &str, pad: usize) -> Client {
 
 /// `chain` and `key` as a PKCS#12 file under `password`.
 pub fn pkcs12(chain: &[Vec<u8>], key: &[u8], password: &str, how: EncryptionAlgorithm) -> Vec<u8> {
+    pkcs12_with(chain, key, password, how, &[])
+}
+
+/// The same file, which also holds the certificates `others` (a bundle of authorities, as a person's export often is).
+pub fn pkcs12_with(
+    chain: &[Vec<u8>],
+    key: &[u8],
+    password: &str,
+    how: EncryptionAlgorithm,
+    others: &[Vec<u8>],
+) -> Vec<u8> {
     let certificates = chain
         .iter()
         .map(|der| Certificate::from_der(der).expect("a certificate"));
@@ -155,6 +166,12 @@ pub fn pkcs12(chain: &[Vec<u8>], key: &[u8], password: &str, how: EncryptionAlgo
             certificates,
         )),
     );
+    for (at, der) in others.iter().enumerate() {
+        store.add_entry(
+            &format!("other {at}"),
+            KeyStoreEntry::Certificate(Certificate::from_der(der).expect("a certificate")),
+        );
+    }
     store
         .writer(password)
         .encryption_algorithm(how)

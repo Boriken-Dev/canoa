@@ -7,7 +7,7 @@
 //! input ends, which is how it ends with the host that started it.
 //!
 //! Each `--present HOSTS` (comma-separated hosts) names a client identity, the `n`th (from 0) being the text of the variable
-//! `CANOA_PROXY_IDENTITY_n` with its password, if it has one, in `CANOA_PROXY_IDENTITY_PASSWORD_n`. The proxy then ends the TLS of
+//! `CANOA_PROXY_IDENTITY_n` (the path of a file that holds it) with its password, if it has one, in `CANOA_PROXY_IDENTITY_PASSWORD_n`. The proxy then ends the TLS of
 //! those hosts with certificates of an authority made from `CANOA_PROXY_AUTHORITY`, whose certificate and the system's roots it
 //! writes to `--trust-dir`, and presents the identity to them; `--service-root` is a PEM file of roots to trust for those services
 //! besides the system's. An identity that cannot be used is said on the standard error, and a CONNECT to its hosts is answered
@@ -118,7 +118,10 @@ fn with_identities(
         }
     }
     for (at, hosts) in present.into_iter().enumerate() {
-        let text = std::env::var(canoa_proxy::identity_variable(at)).unwrap_or_default();
+        let text = std::env::var(canoa_proxy::identity_variable(at))
+            .ok()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default();
         let password =
             std::env::var(canoa_proxy::identity_password_variable(at)).unwrap_or_default();
         settings = match Identity::load(&text, &password) {

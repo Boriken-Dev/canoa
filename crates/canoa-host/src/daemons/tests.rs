@@ -111,6 +111,14 @@ impl HostDaemon for Daemon {
                     .filter_map(|arg| arg.as_str().map(str::to_owned)),
             );
         }
+        if let Some(secret) = text_of(&own, "file_secret") {
+            plan.args.push("--record-file".into());
+            plan.args.push("CANOA_DAEMON_FILE".into());
+            plan.secret_files.push(canoa::host_daemon::SecretFile::new(
+                "CANOA_DAEMON_FILE",
+                secret,
+            ));
+        }
         plan.env.push(EnvOp::from_secret(
             "CANOA_DAEMON_CREDENTIAL",
             EnvAction::Set,
@@ -609,6 +617,46 @@ fn a_missing_secret_need_keeps_it_stopped_with_the_reason_until_it_is_stored() {
         .expect("stores");
     rig.ready_port();
     assert_eq!(rig.folder.starts().len(), 1);
+}
+
+#[test]
+fn a_secret_too_large_for_a_variable_reaches_the_process_as_a_private_file_removed_when_it_ends() {
+    let big = "A".repeat(600 * 1024);
+    let rig = Rig::new(
+        "file",
+        json!({"file_secret": "identity"}),
+        &[("identity", &big)],
+    );
+    rig.ready_port();
+    let path = rig
+        .folder
+        .read("path-CANOA_DAEMON_FILE")
+        .expect("it recorded the path");
+    assert_eq!(
+        rig.folder
+            .read("file-CANOA_DAEMON_FILE")
+            .expect("it read the file")
+            .len(),
+        big.len(),
+        "the process read all of it"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&path)
+            .expect("a file")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0, "no one else may read it: {mode:o}");
+    }
+    assert!(
+        std::path::Path::new(path.trim()).exists(),
+        "kept while it runs"
+    );
+    rig.supervisor.stop();
+    until(10, "the file to be removed", || {
+        !std::path::Path::new(path.trim()).exists()
+    });
 }
 
 #[test]

@@ -223,6 +223,29 @@
         "description": "What is set in its environment beside the host's own: a value may be a secret or a template.",
         "default": []
       },
+      "secret_files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "variable": {
+              "type": "string",
+              "description": "The variable the process is given the file's path in."
+            },
+            "secret": {
+              "type": "string",
+              "description": "The id of the secret of the host's store whose content the file holds."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "variable",
+            "secret"
+          ]
+        },
+        "description": "Secrets it is given as files, each in the variable that holds its path.",
+        "default": []
+      },
       "working_dir": {
         "type": [
           "string",

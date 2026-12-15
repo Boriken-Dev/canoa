@@ -25,7 +25,7 @@ use canoa::contribution::{
     ContributeRequest, Contribution, ContributionInfo, DaemonDecl, EnvAction, EnvOp,
     ExtensionContribution,
 };
-use canoa::host_daemon::{DaemonPlan, DaemonRequest, HostDaemon, Ready};
+use canoa::host_daemon::{DaemonPlan, DaemonRequest, HostDaemon, Ready, SecretFile};
 use canoa::reach::HostReach;
 use canoa::setup::Need;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -68,7 +68,8 @@ pub const AUTHORITY: &str = "proxy_authority";
 /// The variable the program is given the authority's secret in.
 pub const AUTHORITY_VARIABLE: &str = "CANOA_PROXY_AUTHORITY";
 
-/// The variable the program is given the `n`th identity in (`CANOA_PROXY_IDENTITY_0`, ...): the text of its secret.
+/// The variable the program is given the `n`th identity's file in (`CANOA_PROXY_IDENTITY_0`, ...): the path of a file the host wrote
+/// with the text of its secret, which no variable could hold if it is large.
 #[must_use]
 pub fn identity_variable(n: usize) -> String {
     format!("CANOA_PROXY_IDENTITY_{n}")
@@ -327,9 +328,8 @@ impl HostDaemon for ProxyDaemon {
             for (at, identity) in settings.identities.iter().enumerate() {
                 plan.args.push("--present".to_owned());
                 plan.args.push(identity.hosts.join(","));
-                plan.env.push(EnvOp::from_secret(
+                plan.secret_files.push(SecretFile::new(
                     identity_variable(at),
-                    EnvAction::Set,
                     &identity.identity_secret,
                 ));
                 if let Some(secret) = &identity.password_secret {

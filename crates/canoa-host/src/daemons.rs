@@ -590,9 +590,63 @@ fn value_of_op(shared: &Shared, op: &EnvOp) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// Secrets written as files for one process, in a folder only the person can enter; the folder and what is in it go when this does.
+struct PrivateFiles {
+    dir: std::path::PathBuf,
+}
+
+impl PrivateFiles {
+    fn make() -> std::io::Result<Self> {
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = format!(
+            "canoa-daemon-{}-{}-{}",
+            std::process::id(),
+            MADE.fetch_add(1, Ordering::SeqCst),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_nanos())
+        );
+        let dir = std::env::temp_dir().join(unique);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        }
+        #[cfg(not(unix))]
+        std::fs::create_dir(&dir)?;
+        Ok(Self { dir })
+    }
+
+    /// Writes `content` to a new file named for `variable` and answers its path.
+    fn put(&self, variable: &str, content: &str) -> std::io::Result<std::path::PathBuf> {
+        let name: String = variable
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let path = self.dir.join(name);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        options.open(&path)?.write_all(content.as_bytes())?;
+        Ok(path)
+    }
+}
+
+impl Drop for PrivateFiles {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 /// A process the host started, and what ends its tree.
 struct Running {
     child: Child,
+    /// The secrets it was given as files, removed when it is dropped.
+    _files: Option<PrivateFiles>,
     #[cfg(windows)]
     job: Option<win32job::Job>,
     /// What it wrote to its standard output, until ready.
@@ -641,7 +695,40 @@ fn launch(shared: &Shared, key: &str, plan: &DaemonPlan) -> Result<Running, Stri
         crate::stored_secrets::ensure(&*shared.book, id)
             .map_err(|why| format!("the secret {id} cannot be made: {why}"))?;
     }
+    let files = if plan.secret_files.is_empty() {
+        None
+    } else {
+        Some(
+            PrivateFiles::make()
+                .map_err(|error| format!("its secret files cannot be made: {error}"))?,
+        )
+    };
     let mut command = Command::new(&plan.program);
+    for file in &plan.secret_files {
+        let value = match shared.book.read(&file.secret) {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                return Err(format!(
+                    "{} needs the secret {}, which the store does not hold",
+                    file.variable, file.secret
+                ));
+            }
+            Err(why) => {
+                return Err(format!(
+                    "{} needs the secret {}: {why}",
+                    file.variable, file.secret
+                ));
+            }
+        };
+        let path = files
+            .as_ref()
+            .map(|files| files.put(&file.variable, &value))
+            .transpose()
+            .map_err(|error| format!("the file of {} cannot be written: {error}", file.variable))?;
+        if let Some(path) = path {
+            command.env(&file.variable, path);
+        }
+    }
     command
         .args(&plan.args)
         .stdin(Stdio::Piped)
@@ -703,6 +790,7 @@ fn launch(shared: &Shared, key: &str, plan: &DaemonPlan) -> Result<Running, Stri
     }
     Ok(Running {
         child,
+        _files: files,
         #[cfg(windows)]
         job,
         lines: Some(lines),

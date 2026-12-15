@@ -436,6 +436,9 @@ impl Program {
         std::fs::create_dir_all(&dir).expect("a folder");
         let root = dir.join("service-root.pem");
         std::fs::write(&root, common::pem("CERTIFICATE", &service.root)).expect("writes");
+        // The identity is a file the host wrote, whose path is the variable: a variable could not hold a large one.
+        let file = dir.join("identity");
+        std::fs::write(&file, identity).expect("writes");
         let mut command = std::process::Command::new(standin());
         command
             .args(["--listen", "127.0.0.1:0", "--present", "127.0.0.1"])
@@ -445,7 +448,7 @@ impl Program {
             .arg(&root)
             .env(canoa_proxy::CREDENTIAL_VARIABLE, CREDENTIAL)
             .env(canoa_proxy::AUTHORITY_VARIABLE, "made once by the host")
-            .env(canoa_proxy::identity_variable(0), identity)
+            .env(canoa_proxy::identity_variable(0), &file)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
@@ -679,4 +682,44 @@ Host: x
         .recv_timeout(std::time::Duration::from_secs(60))
         .expect("the upload finished within a minute");
     assert!(same, "the echo differs from what was sent");
+}
+
+#[test]
+fn an_identity_of_six_hundred_kilobytes_reaches_the_program_and_is_presented() {
+    // The identity, and a bundle of twenty-five other authorities of 30 000 bytes each: a file no environment variable could hold.
+    let made = client("alice", 0);
+    let service = service(Some(&made.root));
+    let others: Vec<Vec<u8>> = (0..25)
+        .map(|at| common::authority(&format!("other {at}"), 30_000).0.der)
+        .collect();
+    let file = common::pkcs12_with(
+        &made.chain,
+        &made.key,
+        "big",
+        p12_keystore::EncryptionAlgorithm::PbeWithHmacSha256AndAes256,
+        &others,
+    );
+    let text = data_encoding::BASE64.encode(&file);
+    assert!(
+        text.len() > 600_000,
+        "the identity is {} characters",
+        text.len()
+    );
+    assert_eq!(
+        canoa_proxy::identity::Identity::load(&text, "big")
+            .expect("loads")
+            .chain()
+            .len(),
+        3,
+        "the bundle's other certificates are not part of the chain"
+    );
+    let program = Program::start("large", &text, Some("big"), &service);
+    let body = fetch(
+        program.port,
+        "127.0.0.1",
+        service.port,
+        &program.authority(),
+    )
+    .expect("answered");
+    assert_eq!(body, "secure hello");
 }

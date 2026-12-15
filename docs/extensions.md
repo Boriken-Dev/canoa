@@ -82,7 +82,7 @@ trust_dir = "C:/Users/me/proxy"   # optional: where the files programs are told 
 ```
 
 - **The proxy reads the traffic of those hosts, and only those.** For a listed host it answers with TLS of its own, from a certificate
-  signed by an authority made for this host once (the secret `proxy_authority`, kept in the store), and makes the service's TLS
+  signed by an authority made for this host once (the secret `proxy_authority`, kept in the store, from which its ECDSA P-256 key is made), and makes the service's TLS
   itself with your identity, checking the service against the system's roots. It holds that traffic in the clear while it carries it,
   keeps no copy and no log, and every other host passes through byte for byte. A program that pins the certificate of a listed host
   will refuse the one it is given, and one that speaks only HTTP/2 cannot use a listed host.
@@ -156,6 +156,7 @@ daemon's also its `name`) and answers one part:
 | `ready` | `Ready.immediately()`, `tcp(port)`, `on_line(text)` (`line` in JavaScript) with `{port}` in it, or `http(port, path)` |
 | `restart`, `stop_seconds` | `Restart.standard()`, `never()`, `by([ms], max)` and how long it has to end |
 | `generate` | the ids of secrets the host makes at random once; hand one to the process with `EnvOp.from_secret` |
+| `secret_files` | secrets handed over as files: `{ variable, secret }`; the host writes the secret to a file only you can read, sets `variable` to its path and removes it when the process ends, for a secret too large for a variable |
 | `publishes` | a `Contribution` in force only while the process is ready; `{port}` in any text is the port it announced |
 
 Override `contribution(request)` or `build(request)` to answer the whole of it at once. `examples/providers/python/beacon` and

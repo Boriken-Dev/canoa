@@ -205,6 +205,47 @@ impl Restart {
     }
 }
 
+/// A secret handed to the process as a file, for what is too large for a variable (a certificate and key: the system allows a
+/// variable 128 KiB on Linux and 32 KiB on Windows).
+///
+/// Before it starts the process the host writes the secret's content to a file only the person can read, sets `variable` to its
+/// path, and removes the file when the process has ended.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct SecretFile {
+    /// The variable the process is given the file's path in.
+    pub variable: String,
+    /// The id of the secret of the host's store whose content the file holds.
+    pub secret: String,
+}
+
+impl SecretFile {
+    /// The content of the secret `secret` as a file whose path is `variable`.
+    #[must_use]
+    pub fn new(variable: impl Into<String>, secret: impl Into<String>) -> Self {
+        Self {
+            variable: variable.into(),
+            secret: secret.into(),
+        }
+    }
+
+    /// Why this cannot be used, or `None` when it can.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        let name = &self.variable;
+        if name.is_empty()
+            || name.len() > 128
+            || name.contains('=')
+            || name.chars().any(|c| c == '\u{0}' || c.is_whitespace())
+        {
+            return Some(alloc::format!("the variable name {name:?} is not a name"));
+        }
+        (!crate::setup::word(&self.secret, crate::contribution::MAX_SERVICE))
+            .then(|| alloc::format!("{name} names the secret {:?}, which is no id", self.secret))
+    }
+}
+
 /// What the host runs, and what it does with it.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
@@ -218,6 +259,9 @@ pub struct DaemonPlan {
     /// What is set in its environment beside the host's own: a value may be a secret or a template.
     #[map(default)]
     pub env: Vec<EnvOp>,
+    /// Secrets it is given as files, each in the variable that holds its path.
+    #[map(default)]
+    pub secret_files: Vec<SecretFile>,
     /// Its working folder; the host's when none.
     pub working_dir: Option<String>,
     /// When it is ready.
@@ -245,6 +289,7 @@ impl DaemonPlan {
             program: program.into(),
             args: Vec::new(),
             env: Vec::new(),
+            secret_files: Vec::new(),
             working_dir: None,
             ready: Ready::immediately(),
             restart: Restart::standard(),
@@ -269,6 +314,9 @@ impl DaemonPlan {
             .find(|id| !crate::setup::word(id, crate::contribution::MAX_SERVICE))
         {
             return Some(alloc::format!("the secret {id:?} to make is no id"));
+        }
+        if let Some(problem) = self.secret_files.iter().find_map(SecretFile::problem) {
+            return Some(problem);
         }
         self.env
             .iter()
@@ -373,5 +421,18 @@ mod tests {
         plan.env.clear();
         plan.generate.push("Bad Id".into());
         assert!(plan.problem().is_some());
+    }
+
+    #[test]
+    fn a_secret_file_names_a_variable_and_a_secret_id() {
+        assert_eq!(SecretFile::new("IDENTITY", "my_identity").problem(), None);
+        let mut plan = DaemonPlan::new("proxy");
+        plan.secret_files
+            .push(SecretFile::new("IDENTITY", "my_identity"));
+        assert_eq!(plan.problem(), None);
+        for (variable, secret) in [("", "x"), ("A B", "x"), ("A=B", "x"), ("A", "No Id")] {
+            plan.secret_files = vec![SecretFile::new(variable, secret)];
+            assert!(plan.problem().is_some(), "{variable:?} {secret:?}");
+        }
     }
 }
