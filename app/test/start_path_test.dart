@@ -162,6 +162,8 @@ void main() {
     await chooseSource(tester, 'Scripted');
     final session = store.selected!;
     expect(store.addFile(session, 'gone.txt', '${Directory.systemTemp.path}/canoa-no-such-file.txt', 5), isNull);
+    // The attachment is drawn (and the one-line box grows) before the text is typed, as a person would see it.
+    await tester.pump();
     await send(tester, 'Read it');
     await until(tester, () => find.textContaining('Message not accepted').evaluate().isNotEmpty, 'the refusal');
     expect(find.textContaining('Not started'), findsNothing);

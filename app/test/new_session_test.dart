@@ -247,7 +247,7 @@ void main() {
       final field = tester.getRect(find.byType(TextField).last);
       final mic = tester.getRect(find.byKey(const Key('dictate')));
       final box = tester.getRect(find.byKey(const Key('composer')));
-      expect(box.height, greaterThanOrEqualTo(112), reason: 'the welcome box is the taller one');
+      expect(box.height, lessThan(112), reason: 'the welcome box is one line until something is attached');
       expect((field.center.dy - plus.center.dy).abs(), lessThan(12), reason: '+ is beside the text, not on a row of its own');
       expect((field.center.dy - mic.center.dy).abs(), lessThan(14), reason: 'the microphone is beside the text');
       expect(plus.right, lessThanOrEqualTo(field.left + 1));
