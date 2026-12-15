@@ -295,3 +295,161 @@ fn the_program_it_ships_listens_as_the_plan_says_serves_the_credential_and_ends_
     let ended = child.wait().expect("ends");
     assert!(ended.success(), "{ended:?}");
 }
+
+fn identities_settings() -> serde_json::Value {
+    json!({
+        "enabled": true,
+        "trust_dir": "/var/canoa/proxy",
+        "identities": [
+            {"hosts": ["api.corp.example", "*.mtls.example"], "identity_secret": "corp_identity", "password_secret": "corp_identity_pw"},
+            {"hosts": ["10.1.2.3"], "identity_secret": "lab_identity"},
+        ],
+    })
+}
+
+#[test]
+fn each_identity_is_a_required_need_so_the_first_start_screen_and_canoa_setup_ask_for_it() {
+    let held = contributed(identities_settings());
+    let needs: Vec<(&str, &str, bool)> = held.daemons[0]
+        .needs
+        .iter()
+        .map(|need| (need.id.as_str(), need.target.as_str(), need.required))
+        .collect();
+    assert_eq!(
+        needs,
+        [
+            ("identity_1", "corp_identity", true),
+            ("identity_1_password", "corp_identity_pw", true),
+            ("identity_2", "lab_identity", true),
+        ]
+    );
+    assert!(
+        held.daemons[0]
+            .needs
+            .iter()
+            .all(|need| need.kind == NeedKind::Secret)
+    );
+    assert_eq!(held.daemons[0].problem(), None);
+    let off = contributed(json!({"identities": [{"hosts": ["a"], "identity_secret": "x"}]}));
+    assert!(
+        off.daemons.is_empty(),
+        "nothing is asked for until the proxy is on"
+    );
+}
+
+#[test]
+fn an_identity_with_no_hosts_or_a_secret_that_is_no_id_is_refused_by_name() {
+    for (settings, word) in [
+        (
+            json!({"enabled": true, "identities": [{"hosts": [], "identity_secret": "x"}]}),
+            "identities[0]",
+        ),
+        (
+            json!({"enabled": true, "identities": [{"hosts": ["a b"], "identity_secret": "x"}]}),
+            "identities[0]",
+        ),
+        (
+            json!({"enabled": true, "identities": [{"hosts": ["a"], "identity_secret": "No Id"}]}),
+            "No Id",
+        ),
+        (
+            json!({"enabled": true, "identities": [{"hosts": ["a"], "identity_secret": "x", "password": "p"}]}),
+            "password",
+        ),
+    ] {
+        let error = ProxyExtension
+            .contribute(
+                ContributeRequest::new("linux", "x86_64", value_of(&settings)),
+                &reach(),
+            )
+            .expect_err("refused");
+        assert!(error.to_string().contains(word), "{error}");
+    }
+}
+
+#[test]
+fn the_plan_gives_the_program_each_identity_and_the_authority_as_secret_references() {
+    let plan = planned(identities_settings());
+    assert_eq!(plan.problem(), None);
+    assert_eq!(
+        plan.args,
+        [
+            "--listen",
+            "127.0.0.1:0",
+            "--trust-dir",
+            "/var/canoa/proxy",
+            "--present",
+            "api.corp.example,*.mtls.example",
+            "--present",
+            "10.1.2.3",
+        ]
+    );
+    let secrets: Vec<(&str, &str)> = plan
+        .env
+        .iter()
+        .map(|op| (op.name.as_str(), op.secret.as_deref().expect("a secret")))
+        .collect();
+    assert_eq!(
+        secrets,
+        [
+            ("CANOA_PROXY_CREDENTIAL", "proxy_credential"),
+            ("CANOA_PROXY_IDENTITY_0", "corp_identity"),
+            ("CANOA_PROXY_IDENTITY_PASSWORD_0", "corp_identity_pw"),
+            ("CANOA_PROXY_IDENTITY_1", "lab_identity"),
+            ("CANOA_PROXY_AUTHORITY", "proxy_authority"),
+        ]
+    );
+    assert!(
+        plan.env.iter().all(|op| op.value.is_none()),
+        "no value written out"
+    );
+    assert_eq!(plan.generate, ["proxy_credential", "proxy_authority"]);
+}
+
+#[test]
+fn while_an_identity_is_set_programs_are_told_to_trust_the_authority_beside_the_system_roots() {
+    let plan = planned(identities_settings());
+    let published = &plan.publishes;
+    let value = |name: &str| {
+        published
+            .env
+            .iter()
+            .find(|op| op.name == name)
+            .and_then(|op| op.value.clone())
+    };
+    let roots = std::path::Path::new("/var/canoa/proxy").join("proxy-roots.pem");
+    let only = std::path::Path::new("/var/canoa/proxy").join("proxy-ca.pem");
+    for name in ["SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"] {
+        assert_eq!(value(name).as_deref(), roots.to_str(), "{name}");
+    }
+    assert_eq!(value("NODE_EXTRA_CA_CERTS").as_deref(), only.to_str());
+    assert!(published.env.iter().all(|op| op.problem().is_none()));
+
+    let without = planned(json!({"enabled": true}));
+    assert!(
+        without
+            .publishes
+            .env
+            .iter()
+            .all(|op| !["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"].contains(&op.name.as_str())),
+        "a proxy with no identity changes no program's roots"
+    );
+    assert!(without.args.iter().all(|arg| arg != "--present"));
+    assert_eq!(without.generate, ["proxy_credential"]);
+}
+
+#[test]
+fn identities_need_a_folder_for_what_programs_trust() {
+    let error = ProxyDaemon
+        .plan(
+            DaemonRequest::new(
+                "proxy",
+                "linux",
+                "x86_64",
+                value_of(&json!({"enabled": true, "identities": [{"hosts": ["a"], "identity_secret": "x"}]})),
+            ),
+            &reach(),
+        )
+        .expect_err("no folder is known");
+    assert!(error.to_string().contains("trust_dir"), "{error}");
+}

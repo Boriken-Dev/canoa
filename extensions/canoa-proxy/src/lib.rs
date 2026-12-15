@@ -7,6 +7,11 @@
 //! the host starts, the endpoint under `[ext.proxy]` for providers and scripts, and the route `localproxy` for the host's own
 //! traffic. When it is not ready none of that is in force, so nothing is told to use a proxy that is down.
 //!
+//! The person may give it client identities (`[ext.proxy] identities`): for the hosts one names, the proxy ends the program's TLS with
+//! a certificate of an [`authority`] the host made once and presents the identity to the service, so a program that cannot hold a
+//! client certificate reaches a service that asks for one. Those hosts' traffic is the one thing it reads; every other host stays a
+//! blind tunnel. While an identity is set, the authority's certificate is published to programs beside the system's roots.
+//!
 //! The program is the person's: any program that takes `--listen ADDR`, reads its credential from `CANOA_PROXY_CREDENTIAL`, says
 //! `listening on 127.0.0.1:PORT` on its standard output once it listens, and ends when its standard input does. [`server`] is a
 //! small one of those, which `examples/standin.rs` runs.
@@ -26,6 +31,7 @@ use canoa::setup::Need;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue, Value};
 
+pub mod authority;
 pub mod identity;
 pub mod server;
 
@@ -56,6 +62,24 @@ pub const UPSTREAM_PASSWORD_VARIABLE: &str = "CANOA_PROXY_UPSTREAM_PASSWORD";
 /// The line the program says once it listens; `{port}` stands for the digits of its port.
 pub const READY_LINE: &str = "listening on 127.0.0.1:{port}";
 
+/// The id of the secret the host makes once for the authority that signs for the hosts an identity names.
+pub const AUTHORITY: &str = "proxy_authority";
+
+/// The variable the program is given the authority's secret in.
+pub const AUTHORITY_VARIABLE: &str = "CANOA_PROXY_AUTHORITY";
+
+/// The variable the program is given the `n`th identity in (`CANOA_PROXY_IDENTITY_0`, ...): the text of its secret.
+#[must_use]
+pub fn identity_variable(n: usize) -> String {
+    format!("CANOA_PROXY_IDENTITY_{n}")
+}
+
+/// The variable the program is given the `n`th identity's password in.
+#[must_use]
+pub fn identity_password_variable(n: usize) -> String {
+    format!("CANOA_PROXY_IDENTITY_PASSWORD_{n}")
+}
+
 /// What the person's `[ext.proxy]` table says.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
@@ -84,11 +108,60 @@ pub struct ProxySettings {
     /// Hosts that go direct, in `NO_PROXY` form, when the person's own environment names none.
     #[map(default)]
     pub no_proxy: Vec<String>,
+    /// Services that ask for a client certificate, and the identity the proxy presents to each. The proxy ends TLS for these hosts
+    /// and only these.
+    #[map(default)]
+    pub identities: Vec<IdentitySettings>,
+    /// The folder the files programs are told to trust are written to while identities are set: the authority's certificate, and the
+    /// system's roots with it. The brand's folder in the person's home, under `proxy`, when none.
+    pub trust_dir: Option<String>,
+}
+
+/// One client identity, and the hosts it is presented to.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub struct IdentitySettings {
+    /// The hosts that ask for the certificate: a name, `*.name` for the name and what is under it, or an address, on any port.
+    pub hosts: Vec<String>,
+    /// The id of the secret of the host's store that holds the identity: PEM with the chain and the key (the key encrypted or not),
+    /// or a PKCS#12 file as base64.
+    pub identity_secret: String,
+    /// The id of the secret that holds its password; none for a file that has none (an empty password is a password).
+    pub password_secret: Option<String>,
 }
 
 impl ProxySettings {
     fn read(settings: &Value) -> Result<Self, ProviderError> {
-        Self::from_value(settings).map_err(|error| canoa::status::bad_value(error.to_string()))
+        let read = Self::from_value(settings)
+            .map_err(|error| canoa::status::bad_value(error.to_string()))?;
+        match read.problem() {
+            Some(problem) => Err(canoa::status::bad_value(problem)),
+            None => Ok(read),
+        }
+    }
+
+    /// Why these settings cannot be used, or `None` when they can.
+    fn problem(&self) -> Option<String> {
+        for (at, identity) in self.identities.iter().enumerate() {
+            let which = format!("[ext.proxy] identities[{at}]");
+            if identity.hosts.is_empty()
+                || identity.hosts.iter().any(|host| {
+                    host.is_empty() || host.contains(|c: char| c.is_whitespace() || c == ',')
+                })
+            {
+                return Some(format!("{which} names no hosts, or a host that is not one"));
+            }
+            for secret in
+                core::iter::once(&identity.identity_secret).chain(&identity.password_secret)
+            {
+                if !canoa::setup::word(secret, canoa::contribution::MAX_SERVICE) {
+                    return Some(format!(
+                        "{which} names the secret {secret:?}, which is no id"
+                    ));
+                }
+            }
+        }
+        None
     }
 }
 
@@ -137,6 +210,17 @@ struct SecretRef {
     secret: String,
 }
 
+/// The variables that name a file of roots a program trusts in place of its own.
+const TRUST_FILE_VARIABLES: [&str; 7] = [
+    "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "PIP_CERT",
+    "CARGO_HTTP_CAINFO",
+    "NPM_CONFIG_CAFILE",
+];
+
 /// What the proxy asks of the host before it starts, and its declaration.
 #[derive(Default, Debug, Provider)]
 #[provider(ExtensionContribution, id = "proxy", crate = ::coqui_acp_api::guatiao)]
@@ -166,6 +250,31 @@ impl ExtensionContribution for ProxyExtension {
                     .required(),
             );
         }
+        for (at, identity) in settings.identities.iter().enumerate() {
+            let hosts = identity.hosts.join(", ");
+            daemon = daemon.needing(
+                Need::secret(
+                    format!("identity_{}", at + 1),
+                    format!("The client identity for {hosts}"),
+                    &identity.identity_secret,
+                )
+                .detailed(
+                    "The local proxy presents it to those hosts when they ask for a client certificate: PEM with the chain and the key, or a PKCS#12 file as base64.",
+                )
+                .required(),
+            );
+            if let Some(secret) = &identity.password_secret {
+                daemon = daemon.needing(
+                    Need::secret(
+                        format!("identity_{}_password", at + 1),
+                        format!("The password of the client identity for {hosts}"),
+                        secret,
+                    )
+                    .detailed("It opens the identity's file; a file with no password needs none.")
+                    .required(),
+                );
+            }
+        }
         let mut contribution = Contribution::new();
         contribution.daemons.push(daemon);
         Ok(contribution)
@@ -181,7 +290,7 @@ impl HostDaemon for ProxyDaemon {
     fn plan(
         &self,
         request: DaemonRequest,
-        _reach: &dyn HostReach,
+        reach: &dyn HostReach,
     ) -> Result<DaemonPlan, ProviderError> {
         let settings = ProxySettings::read(&request.settings)?;
         let mut plan = DaemonPlan::new(settings.program.as_deref().unwrap_or(DEFAULT_PROGRAM));
@@ -210,15 +319,90 @@ impl HostDaemon for ProxyDaemon {
             ));
         }
         plan.generate.push(CREDENTIAL.to_owned());
+        let mut trust = None;
+        if !settings.identities.is_empty() {
+            let dir = trust_dir(&settings, reach)?;
+            plan.args.push("--trust-dir".to_owned());
+            plan.args.push(dir.to_string_lossy().into_owned());
+            for (at, identity) in settings.identities.iter().enumerate() {
+                plan.args.push("--present".to_owned());
+                plan.args.push(identity.hosts.join(","));
+                plan.env.push(EnvOp::from_secret(
+                    identity_variable(at),
+                    EnvAction::Set,
+                    &identity.identity_secret,
+                ));
+                if let Some(secret) = &identity.password_secret {
+                    plan.env.push(EnvOp::from_secret(
+                        identity_password_variable(at),
+                        EnvAction::Set,
+                        secret,
+                    ));
+                }
+            }
+            plan.env.push(EnvOp::from_secret(
+                AUTHORITY_VARIABLE,
+                EnvAction::Set,
+                AUTHORITY,
+            ));
+            plan.generate.push(AUTHORITY.to_owned());
+            trust = Some(dir);
+        }
         plan.ready = Ready::line(READY_LINE);
-        plan.publishes = published(&settings)?;
+        plan.publishes = published(&settings, trust.as_deref())?;
         Ok(plan)
     }
 }
 
+/// The folder the trust files are written to: the person's, or the brand's folder in the home of this computer.
+fn trust_dir(
+    settings: &ProxySettings,
+    reach: &dyn HostReach,
+) -> Result<std::path::PathBuf, ProviderError> {
+    if let Some(dir) = &settings.trust_dir {
+        return Ok(dir.into());
+    }
+    let home = reach
+        .places()
+        .ok()
+        .and_then(|places| places.into_iter().find(|place| place.local))
+        .and_then(|place| place.home);
+    match home {
+        Some(home) => Ok(std::path::Path::new(&home)
+            .join(canoa::brand::HOME_DIR)
+            .join(ID)),
+        None => Err(canoa::status::bad_value(
+            "[ext.proxy] identities need a folder for the files programs trust, and this computer's home is not known: set `trust_dir`",
+        )),
+    }
+}
+
 /// What is in force while the proxy is ready; `{port}` is the port it announced.
-fn published(settings: &ProxySettings) -> Result<Contribution, ProviderError> {
+fn published(
+    settings: &ProxySettings,
+    trust: Option<&std::path::Path>,
+) -> Result<Contribution, ProviderError> {
     let mut contribution = Contribution::new();
+    if let Some(dir) = trust {
+        // Programs that read a file in place of their own roots are given the system's roots with the authority; one that adds to
+        // its roots is given the authority alone.
+        let roots = dir
+            .join(authority::ROOTS_FILE)
+            .to_string_lossy()
+            .into_owned();
+        let only = dir
+            .join(authority::ONLY_FILE)
+            .to_string_lossy()
+            .into_owned();
+        for name in TRUST_FILE_VARIABLES {
+            contribution
+                .env
+                .push(EnvOp::new(name, EnvAction::Set, Some(roots.clone())).scoped(&["all"]));
+        }
+        contribution
+            .env
+            .push(EnvOp::new("NODE_EXTRA_CA_CERTS", EnvAction::Set, Some(only)).scoped(&["all"]));
+    }
     contribution.env.push(
         EnvOp::from_template(
             "HTTPS_PROXY",
