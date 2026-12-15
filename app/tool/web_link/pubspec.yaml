@@ -10,12 +10,12 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 7473cdcfcf806af9b98357c10598a57e3c544835
+      ref: b5e67fa870fb040feea1fddab647c84c3f9e7b0c
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 7473cdcfcf806af9b98357c10598a57e3c544835
+      ref: b5e67fa870fb040feea1fddab647c84c3f9e7b0c
   web: ^1.1.1
 
 dev_dependencies:
