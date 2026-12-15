@@ -70,10 +70,11 @@ fieldsOf(request); releaseSpawner(handle)
 class SettingsSection extends Provider {      // section.js: static section, title, help, icon, group, under, keywords, texts, collection, stored = 'config'|'provider', values, form
   read()  // {} for a config section; write(values)
 }
-class PanelTab extends Provider {             // panel.js: static tab, title, help, icon, shows = 'log'|'terminal'|'page', shell, url; tail(request)
+class PanelTab extends Provider {             // panel.js: static tab, title, help, icon, shows = 'log'|'terminal'|'page'|'surface', shell, url; tail(request), render(request), act(event)
 }
 class TerminalPanelTab extends PanelTab; class PagePanelTab extends PanelTab   // a page at `url`, on this computer's loopback
 class LogPanelTab extends PanelTab   // lines() -> the log's lines, oldest first
+class SurfacePanelTab extends PanelTab   // static place = 'bottom'|'side_panel', refreshSeconds?; surface({tab, folder?, place, state}), action({name, surfaceId, context}) -> A2UI message arrays
 class FileViewer extends Provider    // viewer.js: static viewer, title, help, mimeTypes, extensions, priority, shows = 'surface'|'page', opensSections; render(request)
 class SurfaceViewer extends FileViewer   // surface(file: ViewedFile) -> the A2UI messages, an array of objects
 class PageViewer extends FileViewer      // page(file: ViewedFile) -> one self-contained HTML document

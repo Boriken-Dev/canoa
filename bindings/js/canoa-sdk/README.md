@@ -34,7 +34,7 @@ nothing else, so a library imports the SDK by a relative path to where it is und
 | `content_source`, `catalog_generator` | `ContentSource`, `CatalogGenerator` | `canoa-sdk/content` |
 | `settings_section` | `SettingsSection` | `canoa-sdk/section` |
 | `notifier` | `Notifier`, `delivery`, `noticeOf`, `settingsOf` | `canoa-sdk/notifier` |
-| `panel_tab` | `PanelTab`, `TerminalPanelTab`, `LogPanelTab`, `PagePanelTab` | `canoa-sdk/panel` |
+| `panel_tab` | `PanelTab`, `TerminalPanelTab`, `LogPanelTab`, `PagePanelTab`, `SurfacePanelTab` | `canoa-sdk/panel` |
 | `file_viewer` | `FileViewer`, `SurfaceViewer`, `PageViewer` | `canoa-sdk/viewer` |
 | `kb_provider` | `KbProvider`, `hitsOf` | `canoa-sdk/knowledge` |
 | `usage_reader` | `UsageReader`, `UsageReading` | `canoa-sdk/usage` |

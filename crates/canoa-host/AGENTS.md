@@ -27,7 +27,7 @@ The root re-exports `SITE_META`, `ACCOUNT_META`, `MAX_MESSAGE_META`, `MODEL_META
 | [`src/config/AGENTS.md`](src/config/AGENTS.md) | `canoa.cfg` (`canoa_host::config`) and shells (`canoa_host::shells`) |
 | [`src/serve/AGENTS.md`](src/serve/AGENTS.md) | Serving (`canoa_host::serve`), shared sessions and their watch schedules, transports, pipes, native host, web app, stdio providers, CLI tools, and environments (`[host.environments]`) |
 | [`src/profile/AGENTS.md`](src/profile/AGENTS.md) | Layered profiles (`canoa_host::profile`), overlay hooks, and AOS overlays |
-| [`src/control/AGENTS.md`](src/control/AGENTS.md) | Control channel (`canoa_host::control`), worktrees, and pairing (`canoa_host::peers`) |
+| [`src/control/AGENTS.md`](src/control/AGENTS.md) | Control channel (`canoa_host::control`), provider-drawn panel tabs, worktrees, and pairing (`canoa_host::peers`) |
 | [`src/portal/AGENTS.md`](src/portal/AGENTS.md) | Multi-user portal (`canoa_host::portal`) and host lock (`canoa_host::home`) |
 | [`src/delegate/AGENTS.md`](src/delegate/AGENTS.md) | Delegation (`[host.delegate]`), secret prompts/providers, store tools, and accounts |
 | [`src/store/AGENTS.md`](src/store/AGENTS.md) | CLI library (`canoa_host::cli`), network, spawner, program stores (`canoa_host::store`), and KB tools |

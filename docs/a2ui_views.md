@@ -69,3 +69,19 @@ it in the conversation that is open (and the reason, when it cannot be drawn):
 The host reads the files with the rest of the overlay (`store/read_ahead` answers `views`: the top-level JSON files of the two
 folders, at most 16 files of 128 KiB), and the app checks each view against the catalogs the overlay brought before offering it.
 A WebAssembly module or a web page as a widget is not supported: it needs a sandbox {{ name }} does not have.
+
+## From a panel provider
+
+A `panel_tab` provider with `shows = "surface"` adds a tab to the bottom panel (`place = "bottom"`) or the right panel
+(`place = "side_panel"`). The tab appears in that panel's menu on web and desktop. The app draws the A2UI messages returned by
+`panel_tabs/render` when you open the tab, use **Refresh**, or leave the tab open for the provider's `refresh_seconds` interval.
+Omit the interval or set it to zero for manual refresh.
+
+Button events go to the tab's own provider through `panel_tabs/act`. The provider receives the event name, surface id and resolved
+context. The app applies any messages it returns, then renders again with the resulting data models as `state`, keyed by surface id.
+Render also receives the tab id, the conversation's working folder when set, and the panel named by the provider. Errors appear
+above the view. Both calls require the `hosting` grant and lend the provider host reach.
+
+To write a provider in JavaScript or Python, subclass `SurfacePanelTab` and implement `surface(request)` and `action(event)`.
+Return a complete view from `surface`, including a `root` component for each surface, and return A2UI updates from `action`.
+An event that needs no update can return an empty array.

@@ -56,9 +56,11 @@ class CatalogGenerator:   # canoa_sdk.content: generator: str (the id canoa.cfg 
                           # abstract slot generate(request, spawner, host) -> the catalog's text; host reads (stat, list, open_text, open_json, open_bytes, resolve, child) only under the entry's source; destroy both objects
 request_of(request); fields_json(request); stat_file(size=, etag=, content_type=, revision=, immutable=); stat_dir(); stat_found(stat); list_found(entries, next=); opened_inline(stat, data); resolved(uri, revision, immutable=); refused(kind, why, retry_after_seconds=); scheme(...)
 class SettingsSection:    # canoa_sdk.settings: section, title, help, icon, group, under, keywords, texts, collection (a list of rows a service's control methods manage), stored = "config" | "provider", values; read(), write(values)
-class PanelTab:           # canoa_sdk.panel: tab, title, help, icon, shows = "log" | "terminal" | "page", shell, url; tail(request)
+class PanelTab:           # canoa_sdk.panel: tab, title, help, icon, shows = "log" | "terminal" | "page" | "surface", shell, url; tail(request), render(request), act(event)
 class TerminalPanelTab(PanelTab); class PagePanelTab(PanelTab)   # a page at `url`, on this computer's loopback
 class LogPanelTab(PanelTab)   # lines() -> the log's lines, oldest first
+class SurfacePanelTab(PanelTab)   # place = "bottom" | "side_panel", refresh_seconds; surface(request), action(event) -> lists of A2UI messages
+    # request: tab, folder (when set), place, state (data models by surface id); event: name, surfaceId, context
 class FileViewer:         # canoa_sdk.viewer: viewer, title, help, mime_types, extensions, priority, shows = "surface" | "page", opens_sections; render(request)
 class SurfaceViewer(FileViewer)   # surface(file: ViewedFile) -> the A2UI messages, a list of dicts
 class PageViewer(FileViewer)      # page(file: ViewedFile) -> one self-contained HTML document

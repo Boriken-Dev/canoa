@@ -1430,6 +1430,9 @@ own, or one it names), a log whose latest lines the provider answers, or a page 
 Opening Logs and an extension's logs needs the key to hold `hosting`. A page's tab names its address and has a button that opens it in
 your browser; {{ name }} embeds no web view, and a page on a host that runs on another computer is not offered, since its loopback is not yours.
 
+A provider can also draw an [A2UI surface](a2ui_views.md#from-a-panel-provider) in the bottom or right panel. Rendering and using its
+buttons require the `hosting` grant.
+
 ### What extensions give the host
 
 An extension can give the host more than providers, and none of it is written in your {{ config_file }}:

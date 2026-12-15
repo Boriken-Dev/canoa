@@ -17,7 +17,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `settings-section` | `canoa::settings_section` | the `settings_section` kind: Settings pages and groups (`coqui-acp-api`, `guatiao`, `guatiao-intake`) |
 | `notifier` | `canoa::notifier` | the `notifier` kind: somewhere a notice about what happened on the host is sent (`coqui-acp-api`, `guatiao`, `guatiao-intake`) |
 | `approver` | `canoa::approver` | the `approver` kind: somewhere a permission request can be answered from, besides the window (`coqui-acp-api`, `guatiao`) |
-| `panel-tab` | `canoa::panel_tab` | the `panel_tab` kind: bottom-panel tabs (`coqui-acp-api`, `guatiao`) |
+| `panel-tab` | `canoa::panel_tab` | the `panel_tab` kind: bottom-panel tabs and provider-drawn views in the side panel (`coqui-acp-api`, `guatiao`) |
 | `file-viewer` | `canoa::file_viewer` | the `file_viewer` kind: a way to show a file of some type in the Files surface, as an A2UI surface or a sealed page (`coqui-acp-api`, `guatiao`) |
 | `kb-provider` | `canoa::kb_provider` | the `kb_provider` kind: knowledge an agent can search beside the overlays' own, served by an extension (a wiki, a ticket system) (`coqui-acp-api`, `guatiao`) |
 | `telemetry` | `canoa::telemetry` | the `telemetry_exporter` kind: somewhere the host's traces, metrics and events go, and OTLP's JSON for a batch (`coqui-acp-api`, `guatiao`, `serde_json`) |
@@ -289,17 +289,22 @@ impl Answer { pub fn allow() / reject() / waiting(ticket) / abstain(why) -> Self
 
 ## `canoa::panel_tab` (feature `panel-tab`)
 
-The `panel_tab` kind: a kind of tab the application's bottom panel can open. Which kinds of tab the panel offers is not Canoa's to say: each is a provider, the ones Canoa carries (a terminal, the host's log) and the ones an extension adds alike.
+The `panel_tab` kind describes a view the application can open in a panel. Built-in terminals and logs and extension tabs are providers of this kind.
 
 ```rust
-pub const KIND: &str = "panel_tab";   pub const MAX_TAIL_LINES: u32 = 5000;
-pub enum Shows { Terminal, Log, Page }
+pub const KIND: &str = "panel_tab";   pub const MAX_TAIL_LINES: u32 = 5000;   pub const MAX_SURFACE_BYTES: usize = 4 * 1024 * 1024;
+pub enum Shows { Terminal, Log, Page, Surface }
+pub enum Place { Bottom /* default */, SidePanel }
 #[non_exhaustive] pub struct TabInfo { pub id: String, pub title: String, pub help: Option<String>, pub icon: Option<String>,
-    pub shows: Shows, pub shell: Option<String>, pub url: Option<String> }
+    pub shows: Shows, pub shell: Option<String>, pub url: Option<String>, pub place: Place, pub refresh_seconds: Option<u32> }
 #[non_exhaustive] pub struct TailRequest { pub lines: u32 }
+#[non_exhaustive] pub struct RenderRequest { pub tab: String, pub folder: Option<String>, pub place: Place, pub state: Value }
+#[non_exhaustive] pub struct SurfaceAction { pub name: String, pub surface_id: String, pub context: Value }
 #[guatiao::kind(name = "panel_tab")] pub trait PanelTab: Send + Sync {
     fn describe(&self) -> Result<TabInfo, ProviderError>;                    // the same on every call, with nothing run
     fn tail(&self, request: TailRequest, reach: &dyn HostReach) -> Result<String, ProviderError>;   // `Shows::Log`: the latest lines, oldest first; empty for a terminal
+    fn render(&self, request: RenderRequest, reach: &dyn HostReach) -> Result<String, ProviderError>;
+    fn act(&self, action: SurfaceAction, reach: &dyn HostReach) -> Result<String, ProviderError>;
 }
 impl TabInfo { pub fn new(id, title, shows) -> Self; pub fn page(id, title, url) -> Self; pub fn problem(&self) -> Option<String> }
 pub fn loopback_problem(url: &str) -> Option<&'static str>;   // None for http/https on 127.0.0.1, [::1] or localhost, no user information, a numeric port if any
@@ -307,6 +312,8 @@ pub fn loopback_problem(url: &str) -> Option<&'static str>;   // None for http/h
 
 - `id` is a word of lower-case letters, digits and `_` (1 to 32). `Shows::Terminal` opens a shell on the host: `shell` is the id of one the host lists (`shell/list`), none for the host's own choice. `Shows::Log` is a text the provider keeps: the application asks for the latest lines every couple of seconds while the tab is open. `Shows::Page` is a page the extension's own server answers on this computer's loopback, at `url`: the application has no web view of its own, so the tab names the page and a button opens it in the person's browser (the same decision as the Browser surface: nothing is embedded, and the extension's own permissions stay in the browser).
 - `TabInfo::problem` says why a description cannot be used (a bad id, no title, a shell named by a kind that shows no terminal, an address on a kind that shows no page, a page with none or one that is not `http`/`https` on the loopback: a tab names a server on this computer, not another site).
+- `Shows::Surface` draws A2UI in `place` (`bottom` or `side_panel`). An absent or zero `refresh_seconds` disables periodic renders. `render` receives the conversation's working folder when set and the current data models by surface id as `state`. It returns a complete view as a JSON array of A2UI messages. `act` receives the button event's `name`, `surfaceId` and resolved `context`. It returns an array of updates applied before the next render. Both replies have the `MAX_SURFACE_BYTES` limit.
+- Every provider implements all four slots. The required slots determine the kind's Guatiao floor hash. Regenerate `include/canoa.panel_tab.{kinds,schemas}.json` with `CANOA_WRITE_KINDS=1 cargo test -p canoa --all-features --test script_kinds the_committed_panel_tab`, then rerun the two SDK generators.
 
 ## `canoa::notifier` (feature `notifier`)
 
