@@ -1188,6 +1188,22 @@ backend = "outlook"                      # classic Outlook for Windows, every ac
   Gmail, a PST) as Outlook is signed in to them. Outlook may ask the person to allow programmatic access (an antivirus product or a
   policy decides), and the call waits for the answer up to `timeout_secs` (default 60). `command` replaces the PowerShell command.
 
+## Memory as a source
+
+The host keeps the person's memory as Markdown files under `memory/` of its home, and gives an agent tools to search, read, write and
+forget them (`canoa-memory`, a `session_service` library the host carries; a host built without it has no memory).
+
+```toml
+[host.services.memory]
+tools = true      # left out: only the assistant's session has the tools; true: every session; false: none, the assistant's included
+agent = "write"   # what the agent may do to the memories: write (at once, shown in the session), ask (the person is asked first) or read
+```
+
+- **Who gets the tools.** The assistant's session always (the connection held to `mcp_only`), unless `tools = false`; any other
+  session only with `tools = true`. Either needs a connection whose key holds the `services` grant, as the mail tools do.
+- **Marked memories.** A memory an agent writes after reading text others wrote (a mail) carries a mark and stays out of the summaries a
+  conversation starts with until the person clears it (the `memory/clear` method).
+
 ## Delegating a task to another agent
 
 With `[host.delegate]` on (the default) and a client that asks for it, an agent is given four tools, `delegate_targets`, `delegate_task`, `task_status` and `cancel`, on a loopback server behind a bearer made for that one session. An agent that takes HTTP MCP servers reaches it directly; any other reaches it through a small stdio server, `{{ program }} mcp-bridge`, that the host starts for it with the address and the bearer in its environment, never on its command line. A task runs as a session of another source in a folder at or inside the delegating session's own, in the delegating session's permission mode or one that asks for more, and everything it asks the person goes to the person on the delegating session. `max_depth`, `max_children`, `max_running` and `sources` bound it; see the host's API header for every setting. A client that says it can show tasks, answer a task's permission request and stop it is told what becomes of each task (`_canoa/delegate/event`) and can ask for a task's updates and stop it; the app keeps each conversation's task list from these, shows a task's request with its title and source, and an "allow for the session" given there covers that task only.

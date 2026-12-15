@@ -126,6 +126,8 @@ built).
 - **Tools**: `memory_search` (by words, best first: ids, titles, summaries), `memory_read` (the text and its
   revision), `memory_write` (a new memory, or a change naming the revision it read: a change to a memory that
   moved on is refused, so nothing written meanwhile is lost) and `memory_forget` (with its revisions).
+- **Who has the tools**: the assistant's session, always; any other session only when the person sets
+  `[host.services.memory] tools = true`. `tools = false` gives none, the assistant's included.
 - **Seen as it happens**: a write is a tool call whose content is the diff, so the chat shows it.
 - **Read at start**: a new session of the assistant starts with the newest summaries, fenced as data, within
   a byte bound; it reads the rest when it needs it.

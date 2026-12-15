@@ -16,7 +16,7 @@ pub const SERVICE: &str = "memory";                     // the table's key and t
 
 ```toml
 [host.services.memory]
-tools = true                          # false gives sessions no tools while the memories stay (default true)
+tools = true                          # true gives every session the tools; false gives none, not the assistant's either, while the memories stay (left out: only the assistant's session has them)
 agent = "write"                       # the agent's right in the person's scope: write | ask | read (default write)
 [host.services.memory.limits]         # each of the contract's limits, by name; a key left out keeps its default
 text_bytes = 262144                   # name_bytes, summary_bytes, text_bytes, topics, scope_entries, versions, search_results,
@@ -41,7 +41,7 @@ A file is written in a temporary file of its folder and renamed over the old one
 
 ## The tools (`canoa-memory` MCP server)
 
-Offered to the sessions of a connection whose key holds the host's `services` grant, when `tools` is not false, with the built-in skill `canoa-memory`.
+Offered to the sessions of a connection whose key holds the host's `services` grant, with the built-in skill `canoa-memory`: always to the host's assistant (the connection held to `mcp_only`; `SessionService::offered`'s `assistant`) unless `tools = false`, and to every other session only when `tools = true`.
 
 - `memory_search {words?, kind?, topics?, title?, scope?}` (ids, titles and summaries, best first; with no words the newest; at most `search_results` and a `total`), `memory_read {id}`, `memory_write {id?, revision?, scope?, kind?, title, summary?, topics?, text}`, `memory_forget {id, revision}` and `memory_versions {id}`. Every schema refuses a property it does not list. Results are fenced as data in an element `memory-data` and written as canonical JSON, with every `<` escaped; a refusal is not fenced and carries `error` (`invalid`, `hidden_character`, `not_found`, `forbidden`, `stale`, `full`, `declined`, `failed`).
 - **A change names the revision it read.** A write or forget from a revision that has moved on is refused `stale` with the current revision, and nothing changes; the store checks again as it replaces.
