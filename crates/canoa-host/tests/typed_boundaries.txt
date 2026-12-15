@@ -352,7 +352,7 @@ crates/canoa-host/src/serve/sessions.rs json_parse 5
 crates/canoa-host/src/serve/sessions.rs key_read 14
 crates/canoa-host/src/serve/watch.rs json_macro 16
 crates/canoa-host/src/serve/watch.rs key_read 2
-crates/canoa-host/src/services.rs json_parse 4
+crates/canoa-host/src/services.rs json_parse 3
 crates/canoa-host/src/services.rs value_sig 2
 crates/canoa-host/src/settings_sections.rs json_macro 2
 crates/canoa-host/src/settings_sections/built_in.rs value_sig 2

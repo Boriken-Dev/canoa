@@ -9,7 +9,7 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::files::FileStore;
 use crate::model::{Asked, Asking, Diff, Limits, Memory, MemoryHost, Right};
@@ -24,7 +24,8 @@ pub const UNKNOWN_SESSION: &str = "session:unknown";
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// `false` gives sessions no tools while the memories stay; left out is true.
+    /// `true` gives every session the tools; left out, only the host's assistant has them; `false` gives none the tools while the
+    /// memories stay.
     pub tools: Option<bool>,
     /// What the agent may do to the person's memories: `write` (applied at once, shown in the session), `ask` (applied once the
     /// person allows it) or `read`. Left out is `write`.
@@ -40,16 +41,21 @@ impl Config {
     ///
     /// The member that does not fit, or an agent right that is none of the three.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self =
-            serde_json::from_str(text).map_err(|why| format!("[host.services.memory]: {why}"))?;
+        let config: Self = serde_json::from_str::<Self>(text)
+            .map_err(|why| format!("[host.services.memory]: {why}"))?;
         config.agent_right()?;
         Ok(config)
     }
 
-    /// Whether the service gives sessions its tools.
+    /// Whether the service gives its tools to the sessions of a connection: the assistant's unless `tools` is `false`, any other's
+    /// only when `tools` is `true`.
     #[must_use]
-    pub fn offers_tools(&self) -> bool {
-        self.tools != Some(false)
+    pub fn offers_tools(&self, assistant: bool) -> bool {
+        if assistant {
+            self.tools != Some(false)
+        } else {
+            self.tools == Some(true)
+        }
     }
 
     /// The agent's right in the person's scope.
@@ -67,6 +73,16 @@ impl Config {
             )),
         }
     }
+}
+
+/// One line of `audit.jsonl`.
+#[derive(Serialize)]
+struct AuditLine<'a> {
+    at_ms: u64,
+    action: &'a str,
+    scope: &'a str,
+    target: &'a str,
+    by: String,
 }
 
 /// Who calls.
@@ -225,14 +241,15 @@ impl MemoryHost for ServiceHost {
         scope: &str,
         target: &str,
     ) -> Result<(), String> {
-        let line = serde_json::json!({
-            "at_ms": self.now_ms(),
-            "action": action,
-            "scope": scope,
-            "target": target,
-            "by": self.by(caller),
-        });
-        self.store.append_audit(&line.to_string())
+        let line = AuditLine {
+            at_ms: self.now_ms(),
+            action,
+            scope,
+            target,
+            by: self.by(caller),
+        };
+        let text = serde_json::to_string(&line).map_err(|why| why.to_string())?;
+        self.store.append_audit(&text)
     }
 
     fn diff_path(&self, scope: &str, id: &str) -> String {

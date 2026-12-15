@@ -167,6 +167,7 @@ fn schema(tool: &str) -> &'static [(&'static str, Kind, bool)] {
     }
 }
 
+// typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
 fn fits(kind: Kind, value: &Value) -> bool {
     match kind {
         Kind::Text => value.is_string(),
@@ -178,6 +179,7 @@ fn fits(kind: Kind, value: &Value) -> bool {
     }
 }
 
+// typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
 /// The input against its schema: an object that names only the tool's properties, each of its type, with every required one.
 fn check_input<'a>(
     tool: &str,
@@ -213,10 +215,12 @@ fn check_input<'a>(
     Ok(object)
 }
 
+// typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
 fn text_of<'a>(object: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a str> {
     object.get(key).and_then(Value::as_str)
 }
 
+// typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
 fn texts_of(object: &serde_json::Map<String, Value>, key: &str) -> Vec<String> {
     object
         .get(key)
@@ -231,6 +235,7 @@ fn texts_of(object: &serde_json::Map<String, Value>, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+// typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
 /// The first hidden character of a `memory_write` input, fields in the contract's order whatever order the object lists them in.
 #[must_use]
 pub fn hidden_in(object: &serde_json::Map<String, Value>) -> Option<Refusal> {
@@ -279,6 +284,7 @@ impl<'a, S: MemoryStore, H: MemoryHost> Tools<'a, S, H> {
         Self { store, host }
     }
 
+    // typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
     /// Runs the tool `tool` with `arguments` for `caller`.
     pub fn call(&self, caller: &H::Caller, tool: &str, arguments: &Value) -> Reply {
         let done = if TOOLS.contains(&tool) {
@@ -335,6 +341,7 @@ impl<'a, S: MemoryStore, H: MemoryHost> Tools<'a, S, H> {
         }
     }
 
+    // typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
     fn search(&self, caller: &H::Caller, object: &serde_json::Map<String, Value>) -> Done {
         let limits = self.host.limits();
         let words = text_of(object, "words");
@@ -395,12 +402,14 @@ impl<'a, S: MemoryStore, H: MemoryHost> Tools<'a, S, H> {
         ]))
     }
 
+    // typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
     fn read(&self, caller: &H::Caller, object: &serde_json::Map<String, Value>) -> Done {
         let memory = self.find(caller, text_of(object, "id").unwrap_or_default())?;
         self.saw(caller, [&memory]);
         Ok(record_json(&memory))
     }
 
+    // typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
     fn versions(&self, caller: &H::Caller, object: &serde_json::Map<String, Value>) -> Done {
         let memory = self.find(caller, text_of(object, "id").unwrap_or_default())?;
         let prior = self.store.versions(&memory.id).map_err(from_store)?;
@@ -532,6 +541,7 @@ impl<'a, S: MemoryStore, H: MemoryHost> Tools<'a, S, H> {
         }
     }
 
+    // typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
     #[allow(clippy::too_many_lines)]
     fn write(&self, caller: &H::Caller, object: &serde_json::Map<String, Value>) -> Done {
         if let Some(refusal) = hidden_in(object) {
@@ -717,6 +727,7 @@ impl<'a, S: MemoryStore, H: MemoryHost> Tools<'a, S, H> {
         Ok(kept(&next.id, &scope, next.revision))
     }
 
+    // typed-boundary: free-form an agent's tool arguments are checked member by member against the tool's schema, so each refusal names its input
     fn forget(&self, caller: &H::Caller, object: &serde_json::Map<String, Value>) -> Done {
         let current = self.find(caller, text_of(object, "id").unwrap_or_default())?;
         let scope = current.scope.clone();

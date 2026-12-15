@@ -62,10 +62,10 @@ fn server_of(message: &[u8], name: &str) -> (String, String) {
     )
 }
 
-/// A connection whose agent named session `s1`, and the servers it was given.
+/// The assistant's connection: held to `mcp_only`, it is given the tools whatever `tools` says, unless it is `false`.
 fn session(hub: &Arc<Hub>, names: &[&str]) -> (Arc<Link>, Vec<(String, String)>) {
     let link = hub
-        .for_connection(Some(&[Grant::Services].into()))
+        .for_connection_of(Some(&[Grant::Services].into()), true)
         .expect("a link");
     opened(&link, false, &http_capabilities());
     let request = link.client_said(session_new(2));
@@ -383,9 +383,30 @@ fn with_the_right_read_nothing_is_written_and_with_tools_off_no_server_is_offere
     let off = kept_over(dir.clone(), &config("tools = false", None), &[]);
     assert!(
         hub_over(&off)
-            .for_connection(Some(&[Grant::Services].into()))
+            .for_connection_of(Some(&[Grant::Services].into()), true)
             .is_none(),
         "no service gives a session anything"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_session_that_is_not_the_assistants_is_given_the_tools_only_when_the_person_turns_them_on() {
+    let dir = home("others");
+    let held = |text: &str, assistant: bool| {
+        let services = kept_over(dir.clone(), &config(text, None), &[]);
+        hub_over(&services)
+            .for_connection_of(Some(&[Grant::Services].into()), assistant)
+            .is_some()
+    };
+    assert!(!held("", false), "left out, another session has none");
+    assert!(held("", true), "left out, the assistant has them");
+    assert!(held("tools = true", false), "on, another session has them");
+    assert!(held("tools = true", true));
+    assert!(!held("tools = false", false));
+    assert!(
+        !held("tools = false", true),
+        "off is off for the assistant too"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

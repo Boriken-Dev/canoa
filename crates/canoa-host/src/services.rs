@@ -237,7 +237,7 @@ impl Exposures {
         let by_session = file
             .as_ref()
             .and_then(|file| std::fs::read_to_string(file).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
+            .and_then(|text| serde_json::from_str::<BTreeMap<String, BTreeSet<String>>>(&text).ok())
             .unwrap_or_default();
         Self {
             file,
@@ -316,8 +316,8 @@ impl ServiceEntry {
         body(instance).map_err(|error| error.to_string())
     }
 
-    fn offered(&self) -> bool {
-        self.with(|service| service.offered(self.context.clone(), &crate::reach::host()))
+    fn offered(&self, assistant: bool) -> bool {
+        self.with(|service| service.offered(self.context.clone(), &crate::reach::host(), assistant))
             .unwrap_or(false)
     }
 }
@@ -407,7 +407,7 @@ impl Services {
 
     /// Whether any service gives its sessions something now.
     pub(crate) fn offered_any(&self) -> bool {
-        self.entries.iter().any(|entry| entry.offered())
+        self.entries.iter().any(|entry| entry.offered(true))
     }
 
     /// The skill delivered with the server `server`: its name and files by path.
@@ -500,10 +500,10 @@ impl ServiceExtra {
         if let Some(note) = &outcome.note {
             access.note(note);
         }
-        let result: Option<ToolResult> = outcome
+        let result = outcome
             .result
             .as_deref()
-            .and_then(|text| serde_json::from_str(text).ok());
+            .and_then(|text| serde_json::from_str::<ToolResult>(text).ok());
         if let Some(session) = access.session() {
             let mut sources = outcome.exposes.clone();
             if result.as_ref().is_some_and(|result| !result.is_error)
@@ -530,8 +530,8 @@ impl Extra for ServiceExtra {
         self.0.info.server.as_deref().unwrap_or_default()
     }
 
-    fn offered(&self, grants: &BTreeSet<Grant>) -> bool {
-        grants.contains(&Grant::Services) && self.0.offered()
+    fn offered(&self, grants: &BTreeSet<Grant>, assistant: bool) -> bool {
+        grants.contains(&Grant::Services) && self.0.offered(assistant)
     }
 
     fn list(&self) -> ToolList {

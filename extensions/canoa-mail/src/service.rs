@@ -79,7 +79,12 @@ impl SessionService for MailService {
         Ok(info)
     }
 
-    fn offered(&self, context: Context, _reach: &dyn HostReach) -> Result<bool, ProviderError> {
+    fn offered(
+        &self,
+        context: Context,
+        _reach: &dyn HostReach,
+        _assistant: bool,
+    ) -> Result<bool, ProviderError> {
         let Ok(host) = host_of(&context) else {
             return Ok(false);
         };

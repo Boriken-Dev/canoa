@@ -540,8 +540,14 @@ pub trait SessionService: Send + Sync {
     fn describe(&self) -> Result<ServiceInfo, ProviderError>;
 
     /// Whether the sessions of a connection that may have it are given the service now: a service with nothing to read has
-    /// nothing to give.
-    fn offered(&self, context: Context, reach: &dyn HostReach) -> Result<bool, ProviderError>;
+    /// nothing to give. `assistant` is true for the connection of the host's assistant, which a service may give what it gives
+    /// no other session until the person turns it on.
+    fn offered(
+        &self,
+        context: Context,
+        reach: &dyn HostReach,
+        assistant: bool,
+    ) -> Result<bool, ProviderError>;
 
     /// Runs a tool, or says what the person must allow first.
     fn call(

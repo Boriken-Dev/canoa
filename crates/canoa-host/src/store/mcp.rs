@@ -106,8 +106,8 @@ pub(crate) trait Backend: Send + Sync {
 pub(crate) trait Extra: Send + Sync {
     /// The name of the MCP server the host adds to a session.
     fn server(&self) -> &str;
-    /// Whether a connection whose key holds `grants` is given the server.
-    fn offered(&self, grants: &BTreeSet<Grant>) -> bool;
+    /// Whether a connection whose key holds `grants` is given the server; `assistant` is true for the host's assistant's connection.
+    fn offered(&self, grants: &BTreeSet<Grant>, assistant: bool) -> bool;
     /// The tools and their input, as `tools/list` answers.
     fn list(&self) -> ToolList;
     /// Runs the tool `call` names and answers as `tools/call` does.
@@ -235,16 +235,27 @@ impl Hub {
             .map(|listener| format!("http://{}/mcp", listener.addr()))
     }
 
-    /// The store tools of one connection whose key holds `grants`, or `None` when it is given none: they are off, it is a task
-    /// another agent handed out (`grants` is `None`), or the key reads neither half of the index.
+    /// [`Self::for_connection_of`] for a connection that is not the assistant's.
+    #[cfg(test)]
     pub(crate) fn for_connection(
         self: &Arc<Self>,
         grants: Option<&BTreeSet<Grant>>,
     ) -> Option<Arc<Link>> {
+        self.for_connection_of(grants, false)
+    }
+
+    /// The store tools of one connection whose key holds `grants`, or `None` when it is given none: they are off, it is a task
+    /// another agent handed out (`grants` is `None`), or the key reads neither half of the index. `assistant` is true for the host's
+    /// assistant's connection.
+    pub(crate) fn for_connection_of(
+        self: &Arc<Self>,
+        grants: Option<&BTreeSet<Grant>>,
+        assistant: bool,
+    ) -> Option<Arc<Link>> {
         let grants = grants?;
         let extras: Vec<Arc<dyn Extra>> = lock(&self.extras)
             .iter()
-            .filter(|extra| extra.offered(grants))
+            .filter(|extra| extra.offered(grants, assistant))
             .cloned()
             .collect();
         let store = self.enabled && self.backend.get().is_some();

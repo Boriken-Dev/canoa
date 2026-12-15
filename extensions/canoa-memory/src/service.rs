@@ -17,12 +17,13 @@ use canoa::session_service::{
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Provider, Status as Code};
 use coqui_acp_api::mcp::ToolResult;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use crate::files::FileStore;
 use crate::host::{Caller, Config, SCOPE, ServiceHost as Host};
+use crate::json::Json;
 use crate::model::{Asked, Asking, Memory, MemoryStore as _};
 use crate::rank::{Query, rank, summaries_block};
 use crate::tools::{Reply, Tools, record_json};
@@ -45,6 +46,7 @@ pub struct MemoryService;
 /// The input schemas of the five tools, as the contract lists them.
 fn tool_infos() -> Vec<ToolInfo> {
     let object = |properties: &str, required: &str| {
+        // typed-boundary: free-form a tool's input schema is a JSON Schema document the host forwards as text
         format!(
             r#"{{"type":"object","additionalProperties":false,"properties":{properties},"required":[{required}]}}"#
         )
@@ -191,14 +193,16 @@ fn first_line(text: &str) -> String {
 }
 
 /// What a call keeps to be run again when the person has answered: the tool's arguments and who asked.
-#[derive(serde::Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct Pending {
+    /// The tool's arguments as the agent sent them.
     arguments: Value,
     session: Option<String>,
     exposed: Vec<String>,
 }
 
 impl MemoryService {
+    // typed-boundary: free-form an agent's tool arguments are checked against the tool's schema by the tools
     fn run(
         context: &Context,
         tool: &str,
@@ -258,7 +262,12 @@ impl SessionService for MemoryService {
         Ok(info)
     }
 
-    fn offered(&self, context: Context, _reach: &dyn HostReach) -> Result<bool, ProviderError> {
+    fn offered(
+        &self,
+        context: Context,
+        _reach: &dyn HostReach,
+        assistant: bool,
+    ) -> Result<bool, ProviderError> {
         let Ok(host) = host_of(&context) else {
             return Ok(false);
         };
@@ -267,9 +276,10 @@ impl SessionService for MemoryService {
             && host
                 .config(SERVICE)
                 .and_then(|text| Config::parse(&text))
-                .is_ok_and(|config| config.offers_tools()))
+                .is_ok_and(|config| config.offers_tools(assistant)))
     }
 
+    // typed-boundary: free-form an agent's tool arguments are checked against the tool's schema by the tools
     fn call(
         &self,
         context: Context,
@@ -277,9 +287,9 @@ impl SessionService for MemoryService {
         _reach: &dyn HostReach,
     ) -> Result<Outcome, ProviderError> {
         let arguments = if call.arguments.trim().is_empty() {
-            json!({})
+            Value::Object(serde_json::Map::new())
         } else {
-            serde_json::from_str(&call.arguments).unwrap_or(Value::Null)
+            serde_json::from_str::<Value>(&call.arguments).unwrap_or(Value::Null)
         };
         let caller = Caller::Agent {
             session: call.session,
@@ -323,7 +333,7 @@ impl SessionService for MemoryService {
     ) -> Result<ControlReply, ProviderError> {
         let host = host_of(&context)?;
         Ok(match control(&*host, &call) {
-            Ok(value) => ControlReply::ok(value.to_string()),
+            Ok(text) => ControlReply::ok(text),
             Err(reply) => reply,
         })
     }
@@ -343,7 +353,7 @@ fn params<P: for<'a> Deserialize<'a>>(call: &ControlCall) -> Result<P, ControlRe
     } else {
         &call.params
     };
-    serde_json::from_str(text)
+    serde_json::from_str::<P>(text)
         .map_err(|why| bad(format!("the parameters of {}: {why}", call.method)))
 }
 
@@ -380,11 +390,6 @@ struct ContextParams {
     budget: Option<usize>,
 }
 
-/// A memory as the control methods list it: the whole record, its marks shown.
-fn row(memory: &Memory) -> Value {
-    record_json(memory).to_value()
-}
-
 fn found(store: &FileStore, id: &str) -> Result<Memory, ControlReply> {
     store
         .read(id)
@@ -392,20 +397,26 @@ fn found(store: &FileStore, id: &str) -> Result<Memory, ControlReply> {
         .ok_or_else(|| ControlReply::refused(Why::NotFound, "there is no such memory"))
 }
 
+/// What a refusal of the tools says: its `error` code and its `message`.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Refused {
+    error: Option<String>,
+    message: Option<String>,
+}
+
 /// What the person's tools answer, as the control methods give it: a result is the JSON it holds, a refusal is why.
-fn as_reply(reply: Reply) -> Result<Value, ControlReply> {
+fn as_reply(reply: Reply) -> Result<String, ControlReply> {
     match reply {
-        Reply::Result(text) => {
-            let body = text
-                .split_once('\n')
-                .and_then(|(_, rest)| rest.rsplit_once('\n'))
-                .map_or("null", |(body, _)| body);
-            serde_json::from_str(body).map_err(|_| refused("the answer is not JSON"))
-        }
+        Reply::Result(text) => text
+            .split_once('\n')
+            .and_then(|(_, rest)| rest.rsplit_once('\n'))
+            .map(|(body, _)| body.to_owned())
+            .ok_or_else(|| refused("the answer is not JSON")),
         Reply::Refused(text) => {
-            let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            let message = value["message"].as_str().unwrap_or("refused").to_owned();
-            Err(match value["error"].as_str() {
+            let wire = serde_json::from_str::<Refused>(&text).unwrap_or_default();
+            let message = wire.message.unwrap_or_else(|| "refused".to_owned());
+            Err(match wire.error.as_deref() {
                 Some("invalid" | "hidden_character") => bad(message),
                 Some("not_found") => ControlReply::refused(Why::NotFound, message),
                 _ => refused(message),
@@ -415,17 +426,52 @@ fn as_reply(reply: Reply) -> Result<Value, ControlReply> {
     }
 }
 
-fn control(service: &dyn ServiceHost, call: &ControlCall) -> Result<Value, ControlReply> {
+/// The arguments of `memory_versions`.
+#[derive(Serialize)]
+struct IdArguments<'a> {
+    id: &'a str,
+}
+
+/// The arguments of `memory_forget`.
+#[derive(Serialize)]
+struct RevisionArguments<'a> {
+    id: &'a str,
+    revision: u64,
+}
+
+/// The arguments of `memory_write` that name the whole memory again.
+#[derive(Serialize)]
+struct RewriteArguments<'a> {
+    id: &'a str,
+    revision: u64,
+    title: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<&'a str>,
+    topics: &'a [String],
+    text: &'a str,
+}
+
+/// The person's call of a tool: `arguments` as the tool's JSON.
+fn as_person<A: Serialize>(
+    tools: &Tools<'_, FileStore, Host>,
+    tool: &str,
+    arguments: &A,
+) -> Result<String, ControlReply> {
+    let arguments = serde_json::to_value(arguments).map_err(|why| refused(why.to_string()))?;
+    as_reply(tools.call(&Caller::Person, tool, &arguments))
+}
+
+fn control(service: &dyn ServiceHost, call: &ControlCall) -> Result<String, ControlReply> {
     let open = Open::of(service).map_err(refused)?;
     let host = open.host().map_err(refused)?;
-    let person = Caller::Person;
     let tools = Tools::new(&open.store, &host);
+    let scopes = [SCOPE.to_owned()];
     match call.method.as_str() {
         "list" => {
             let asked: ListParams = params(call)?;
             let all = open
                 .store
-                .candidates(&[SCOPE.to_owned()], &[])
+                .candidates(&scopes, &[])
                 .map_err(|why| refused(why.to_string()))?;
             let query = Query {
                 words: asked.words,
@@ -438,11 +484,15 @@ fn control(service: &dyn ServiceHost, call: &ControlCall) -> Result<Value, Contr
                 .into_iter()
                 .filter(|memory| !asked.marked || memory.exposed())
                 .collect();
-            Ok(json!({
-                "memories": ranked.iter().map(|memory| row(memory)).collect::<Vec<_>>(),
-                "total": ranked.len(),
-                "scopes": [SCOPE],
-            }))
+            Ok(Json::Object(vec![
+                (
+                    "memories",
+                    Json::Array(ranked.iter().map(|memory| record_json(memory)).collect()),
+                ),
+                ("total", Json::Int(ranked.len() as u64)),
+                ("scopes", Json::strings(&scopes)),
+            ])
+            .canonical())
         }
         "read" => {
             let asked: IdParams = params(call)?;
@@ -451,63 +501,72 @@ fn control(service: &dyn ServiceHost, call: &ControlCall) -> Result<Value, Contr
                 .store
                 .versions(&asked.id)
                 .map_err(|why| refused(why.to_string()))?;
-            Ok(json!({
-                "memory": row(&memory),
-                "versions": versions.iter().map(row).collect::<Vec<_>>(),
-            }))
+            Ok(Json::Object(vec![
+                ("memory", record_json(&memory)),
+                (
+                    "versions",
+                    Json::Array(versions.iter().map(record_json).collect()),
+                ),
+            ])
+            .canonical())
         }
         "versions" => {
             let asked: IdParams = params(call)?;
-            as_reply(tools.call(&person, "memory_versions", &json!({"id": asked.id})))
+            as_person(&tools, "memory_versions", &IdArguments { id: &asked.id })
         }
         "write" => {
             let arguments: Value = params(call)?;
-            as_reply(tools.call(&person, "memory_write", &arguments))
+            as_reply(tools.call(&Caller::Person, "memory_write", &arguments))
         }
         "forget" => {
             let asked: RevisionParams = params(call)?;
-            as_reply(tools.call(
-                &person,
+            as_person(
+                &tools,
                 "memory_forget",
-                &json!({"id": asked.id, "revision": asked.revision}),
-            ))
+                &RevisionArguments {
+                    id: &asked.id,
+                    revision: asked.revision,
+                },
+            )
         }
         "clear" => {
             // A person's own change clears a memory's marks: the same text, as the next revision.
             let asked: RevisionParams = params(call)?;
             let memory = found(&open.store, &asked.id)?;
-            let mut arguments = json!({
-                "id": memory.id,
-                "revision": asked.revision,
-                "title": memory.title,
-                "topics": memory.topics,
-                "text": memory.text,
-            });
-            if let Some(summary) = &memory.summary {
-                arguments["summary"] = Value::from(summary.clone());
-            }
-            as_reply(tools.call(&person, "memory_write", &arguments))
+            as_person(
+                &tools,
+                "memory_write",
+                &RewriteArguments {
+                    id: &memory.id,
+                    revision: asked.revision,
+                    title: &memory.title,
+                    summary: memory.summary.as_deref(),
+                    topics: &memory.topics,
+                    text: &memory.text,
+                },
+            )
         }
         "context" => {
             let asked: ContextParams = params(call)?;
             let all = open
                 .store
-                .candidates(&[SCOPE.to_owned()], &[])
+                .candidates(&scopes, &[])
                 .map_err(|why| refused(why.to_string()))?;
             let limits = crate::model::MemoryHost::limits(&host);
             let block = summaries_block(
                 &all,
-                &[SCOPE.to_owned()],
+                &scopes,
                 LEAD,
                 &crate::model::MemoryHost::fence_name(&host),
                 Some(asked.budget.unwrap_or(limits.context_bytes)),
             );
-            Ok(json!({
-                "block": block.text,
-                "shown": block.shown,
-                "not_shown": block.not_shown,
-                "marked_not_shown": block.marked_not_shown,
-            }))
+            Ok(Json::Object(vec![
+                ("block", Json::opt(block.text.as_deref())),
+                ("shown", Json::strings(&block.shown)),
+                ("not_shown", Json::Int(block.not_shown as u64)),
+                ("marked_not_shown", Json::Int(block.marked_not_shown as u64)),
+            ])
+            .canonical())
         }
         _ => Err(ControlReply::refused(
             Why::NotFound,

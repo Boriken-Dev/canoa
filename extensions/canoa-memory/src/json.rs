@@ -43,6 +43,7 @@ impl Json {
 
     /// This value as plain JSON (object members in the order of `serde_json`'s map, which is not the order written here).
     #[must_use]
+    // typed-boundary: free-form the conformance tests compare a result with the contract's vectors as parsed JSON
     pub fn to_value(&self) -> Value {
         match self {
             Self::Null => Value::Null,

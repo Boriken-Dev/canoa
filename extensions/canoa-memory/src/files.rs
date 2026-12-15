@@ -24,8 +24,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use serde_json::{Map, Value};
-
 use crate::model::{Memory, MemoryStore, StoreError};
 
 /// One writer at a time over every folder of this process: the folders are small and a write is a few files.
@@ -54,29 +52,24 @@ fn is_id(id: &str) -> bool {
 /// A memory as the text of its file.
 fn render(memory: &Memory) -> String {
     let mut out = String::from("---\n");
-    let mut line = |key: &str, value: Value| {
+    let mut line = |key: &str, value: Result<String, serde_json::Error>| {
         out.push_str(key);
         out.push_str(": ");
-        out.push_str(&value.to_string());
+        // A string, a number, a list of strings or `null` always serializes.
+        out.push_str(&value.unwrap_or_else(|_| "null".to_owned()));
         out.push('\n');
     };
-    line("id", Value::from(memory.id.clone()));
-    line("scope", Value::from(memory.scope.clone()));
-    line("kind", Value::from(memory.kind.clone()));
-    line("title", Value::from(memory.title.clone()));
-    line(
-        "summary",
-        memory.summary.clone().map_or(Value::Null, Value::from),
-    );
-    line("topics", Value::from(memory.topics.clone()));
-    line("revision", Value::from(memory.revision));
-    line("created_ms", Value::from(memory.created_ms));
-    line("updated_ms", Value::from(memory.updated_ms));
-    line(
-        "updated_by",
-        memory.updated_by.clone().map_or(Value::Null, Value::from),
-    );
-    line("exposures", Value::from(memory.exposures.clone()));
+    line("id", serde_json::to_string(&memory.id));
+    line("scope", serde_json::to_string(&memory.scope));
+    line("kind", serde_json::to_string(&memory.kind));
+    line("title", serde_json::to_string(&memory.title));
+    line("summary", serde_json::to_string(&memory.summary));
+    line("topics", serde_json::to_string(&memory.topics));
+    line("revision", serde_json::to_string(&memory.revision));
+    line("created_ms", serde_json::to_string(&memory.created_ms));
+    line("updated_ms", serde_json::to_string(&memory.updated_ms));
+    line("updated_by", serde_json::to_string(&memory.updated_by));
+    line("exposures", serde_json::to_string(&memory.exposures));
     out.push_str("---\n");
     out.push_str(&memory.text);
     out
@@ -85,7 +78,21 @@ fn render(memory: &Memory) -> String {
 /// A memory from the text of its file; none when the file is not one.
 fn parse(file: &str) -> Option<Memory> {
     let rest = file.strip_prefix("---\n")?;
-    let mut members = Map::new();
+    let mut memory = Memory {
+        id: String::new(),
+        scope: String::new(),
+        kind: String::new(),
+        title: String::new(),
+        summary: None,
+        topics: Vec::new(),
+        text: String::new(),
+        revision: 0,
+        created_ms: 0,
+        updated_ms: 0,
+        updated_by: None,
+        exposures: Vec::new(),
+    };
+    let mut seen = 0u32;
     let mut at = 0;
     loop {
         let line_end = rest[at..].find('\n')? + at;
@@ -95,10 +102,58 @@ fn parse(file: &str) -> Option<Memory> {
             break;
         }
         let (key, value) = line.split_once(": ")?;
-        members.insert(key.to_owned(), serde_json::from_str(value).ok()?);
+        let bit = match key {
+            "id" => {
+                memory.id = serde_json::from_str::<String>(value).ok()?;
+                1
+            }
+            "scope" => {
+                memory.scope = serde_json::from_str::<String>(value).ok()?;
+                2
+            }
+            "kind" => {
+                memory.kind = serde_json::from_str::<String>(value).ok()?;
+                4
+            }
+            "title" => {
+                memory.title = serde_json::from_str::<String>(value).ok()?;
+                8
+            }
+            "summary" => {
+                memory.summary = serde_json::from_str::<Option<String>>(value).ok()?;
+                16
+            }
+            "topics" => {
+                memory.topics = serde_json::from_str::<Vec<String>>(value).ok()?;
+                32
+            }
+            "revision" => {
+                memory.revision = serde_json::from_str::<u64>(value).ok()?;
+                64
+            }
+            "created_ms" => {
+                memory.created_ms = serde_json::from_str::<u64>(value).ok()?;
+                128
+            }
+            "updated_ms" => {
+                memory.updated_ms = serde_json::from_str::<u64>(value).ok()?;
+                256
+            }
+            "updated_by" => {
+                memory.updated_by = serde_json::from_str::<Option<String>>(value).ok()?;
+                512
+            }
+            "exposures" => {
+                memory.exposures = serde_json::from_str::<Vec<String>>(value).ok()?;
+                1024
+            }
+            _ => 0,
+        };
+        seen |= bit;
     }
-    members.insert("text".to_owned(), Value::from(&rest[at..]));
-    serde_json::from_value(Value::Object(members)).ok()
+    memory.text = rest[at..].to_owned();
+    // Every member but the text is on a line of its own.
+    (seen == 0x7FF).then_some(memory)
 }
 
 /// Writes `text` to `path` through a temporary file of the same folder.

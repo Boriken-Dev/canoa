@@ -1345,7 +1345,7 @@ pub const KIND: &str = "session_service";
 #[guatiao::kind(name = "session_service")]
 pub trait SessionService: Send + Sync {
     fn describe(&self) -> Result<ServiceInfo, ProviderError>;
-    fn offered(&self, context: Context, reach: &dyn HostReach) -> Result<bool, ProviderError>;                      // anything to give a session now?
+    fn offered(&self, context: Context, reach: &dyn HostReach, assistant: bool) -> Result<bool, ProviderError>;     // anything to give a session now? `assistant`: the host's assistant's connection
     fn call(&self, context: Context, call: ToolCall, reach: &dyn HostReach) -> Result<Outcome, ProviderError>;      // a tool of its MCP server
     fn resume(&self, context: Context, resume: Resume) -> Result<Outcome, ProviderError>;    // after the person answered a question
     fn control(&self, context: Context, call: ControlCall, reach: &dyn HostReach) -> Result<ControlReply, ProviderError>;  // `ID/METHOD` on the control channel

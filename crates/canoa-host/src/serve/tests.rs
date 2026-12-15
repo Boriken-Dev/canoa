@@ -69,7 +69,10 @@ fn an_admitted_page_is_given_the_services_only_when_one_has_something_to_give() 
         let services =
             crate::services::Services::new(crate::services::standin::TestHost::over(text, &[]));
         let given = page_grants(&config, &services);
-        let offered = services.extras().iter().any(|extra| extra.offered(&given));
+        let offered = services
+            .extras()
+            .iter()
+            .any(|extra| extra.offered(&given, false));
         (given, offered)
     };
     let account = "[host.services.mail.accounts.desktop]\nbackend = \"outlook\"\n";
