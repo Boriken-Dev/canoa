@@ -4391,35 +4391,35 @@
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "671e8abaa25e3cd64792b51bb2a37f84256a37e8",
+        "ref": "7473cdcfcf806af9b98357c10598a57e3c544835",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "671e8abaa25e3cd64792b51bb2a37f84256a37e8",
+        "ref": "7473cdcfcf806af9b98357c10598a57e3c544835",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "671e8abaa25e3cd64792b51bb2a37f84256a37e8",
+        "ref": "7473cdcfcf806af9b98357c10598a57e3c544835",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_aos",
         "path": "dart",
-        "ref": "ebf26aeb79ea31911ee52927a932972b8e20ee4e",
+        "ref": "fb732b2fc8de8aed70b89b5fa849d7391a4521db",
         "url": "https://github.com/Boriken-Dev/coqui-aos.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_transport_web",
         "path": "bindings/dart/coqui_transport_web",
-        "ref": "0e2e35ec995b03dd4700355cae90c6f8cc59e648",
+        "ref": "fd9439260619bfd5d41ca3718e5fbc0c2ae6593e",
         "url": "https://github.com/Boriken-Dev/coqui-transport-web.git"
       },
       {
@@ -4608,7 +4608,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "26891663dbd7a9cd8f3ac4e2d7d1b4ff81bb88d3",
+  "sourceCommit": "fe2f9a76a369aab6648822e1451b4aae600b49e0",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8483,7 +8483,7 @@
       "crates": 831,
       "gitSources": 26,
       "lock": "Cargo.lock",
-      "lockSha256": "f9fabc2bf27b926e89a43cfc741bd1c1a26d62f9a363d47ea411eb1c28b0a8f9"
+      "lockSha256": "c6deb5c2e0e5a26a90477403951c1b9338651d86fe92a4e17ffc0b8272557859"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,

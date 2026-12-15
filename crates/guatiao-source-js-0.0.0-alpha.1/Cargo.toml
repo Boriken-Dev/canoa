@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-source-js at 8b0bee8e0c9f76741deab1b45ec8a36b7940ee79, with what it inherits written out.
+# guatiao/crates/guatiao-source-js at b45fd7131dc44887eae3a72eefc061f8b9bda4c3, with what it inherits written out.
 [package]
 name = "guatiao-source-js"
 description = "A guatiao source of JavaScript libraries, run by QuickJS built into the file: ES modules written as the Node binding's providers are"

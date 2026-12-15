@@ -38,7 +38,7 @@ use super::raw::{
     ProviderView, ReadError, ReadFile, Rejected, Shared, Snapshot, SnapshotEntry,
 };
 use super::scan::{Admitted, Reprobe};
-use super::verify::{Checked, Role, Unsupported, Verified, Verify, Weakening};
+use super::verify::{Allowance, Checked, Role, Unsupported, Verified, Verify};
 use crate::value::alloc::Alloc;
 use crate::value::status::Status;
 use crate::value::types::Text;
@@ -52,8 +52,9 @@ use crate::value::types::Text;
 /// already loaded answers an import of its name wherever it came from,
 /// under either search.
 ///
-/// **Only Windows has a per-load choice; elsewhere this is ignored.** On
-/// Linux and FreeBSD `dlopen` finds a library's imports on
+/// **Only Windows has a per-load choice; elsewhere this is ignored** (a
+/// source file's `import_dirs` apply on Linux and FreeBSD as well, whatever
+/// this says). On Linux and FreeBSD `dlopen` finds a library's imports on
 /// `LD_LIBRARY_PATH`, in the directories its own `RUNPATH` names
 /// (`$ORIGIN` is its directory) and in the system's, never in its own
 /// directory unless the `RUNPATH` says so: a plugin built with
@@ -154,7 +155,7 @@ pub enum LoadError {
         reason: String,
     },
     /// The file could not be verified, and nothing of it was mapped: a
-    /// strict check failed, and the reason names the [`Weakening`] that
+    /// check failed, and the reason names the [`Allowance`] that
     /// would allow it; or the placement cannot work here (no sealed
     /// anonymous file, no `/proc`, the foreign loader).
     Unverifiable {
@@ -799,7 +800,7 @@ impl Loaded {
     }
 
     /// What verified loading did for this library: the digest of the bytes
-    /// checked and mapped, and the weakenings that applied. `None` when the
+    /// checked and mapped, and the allowances that applied. `None` when the
     /// registry had no [`Verify`] when it loaded.
     pub fn verified(&self) -> Option<&Verified> {
         self.verified.as_ref()
@@ -842,7 +843,7 @@ pub(crate) struct ReadChecked {
     pub(crate) file: ReadFile,
     /// Their SHA-256.
     pub(crate) digest: [u8; 32],
-    /// The digest as text, and the weakenings that applied.
+    /// The digest as text, and the allowances that applied.
     pub(crate) verified: Verified,
 }
 
@@ -876,8 +877,8 @@ fn read_hashed(path: &Path, verify: &Verify) -> Result<ReadChecked, LoadError> {
             reason,
         },
     })?;
-    let weakened = if file.unheld() {
-        vec![Weakening::Unheld]
+    let allowances = if file.unheld() {
+        vec![Allowance::Unheld]
     } else {
         Vec::new()
     };
@@ -890,7 +891,7 @@ fn read_hashed(path: &Path, verify: &Verify) -> Result<ReadChecked, LoadError> {
             sha256,
             copy: None,
             reused: false,
-            weakened,
+            allowances,
         },
     })
 }
@@ -1669,11 +1670,11 @@ impl Registry {
             return Ok(Loading::Skipped(Skipped::AlreadyLoaded { from }));
         }
         if let Some(admitted) = admitted {
-            let allow = verify.allows(Weakening::ChangedDeclaration);
+            let allow = verify.allows(Allowance::ChangedDeclaration);
             match super::scan::reprobe(&read.file.bytes, admitted, allow) {
                 Reprobe::Same => {}
                 Reprobe::Changed(Ok(())) => {
-                    read.verified.weakened.push(Weakening::ChangedDeclaration);
+                    read.verified.allowances.push(Allowance::ChangedDeclaration);
                 }
                 Reprobe::Changed(Err(skipped)) => return Ok(Loading::Skipped(skipped)),
                 Reprobe::Refused(reason) => {
@@ -1713,9 +1714,9 @@ impl Registry {
                 })?;
         verified.copy = placed.copy;
         verified.reused = placed.reused;
-        for weakening in placed.weakened {
-            if !verified.weakened.contains(&weakening) {
-                verified.weakened.push(weakening);
+        for allowance in placed.allowances {
+            if !verified.allowances.contains(&allowance) {
+                verified.allowances.push(allowance);
             }
         }
         self.absorb_file(path, source, opened, None, Some(verified))

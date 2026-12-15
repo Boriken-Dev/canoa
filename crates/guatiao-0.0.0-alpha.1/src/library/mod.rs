@@ -131,10 +131,13 @@ pub use kind::{
 pub use notices::{Notice, declare_notice, notices};
 pub use raw::{
     DECLARES_SYMBOL, ENTRY_SYMBOL, EntryFn, Host, LibraryView, LocalLibrary, ProviderView,
-    SOURCE_SYMBOL, SourceFn, answer, read_host,
+    SOURCE_SETTINGS_MAX, SOURCE_SETTINGS_SYMBOL, SOURCE_SYMBOL, SourceFn, answer, read_host,
 };
 #[doc(hidden)]
-pub use raw::{declaration, declaration_len, source_entry};
+pub use raw::{
+    declaration, declaration_len, settings_bytes, settings_current, source_entry,
+    typed_source_entry,
+};
 #[cfg(feature = "loader")]
 pub use registry::{
     Dlopen, ImportSearch, LoadError, Loaded, Loading, Provider, Registry, Retired, Skipped,
@@ -150,4 +153,4 @@ pub use serving::{Candidate, Note, Source};
 #[cfg(feature = "loader")]
 pub use source::{Refreshed, Refused, Served, SourceError};
 #[cfg(feature = "loader")]
-pub use verify::{Checked, Placement, Role, Unsupported, Verified, Verify, Weakening};
+pub use verify::{Allowance, Checked, Placement, Role, Unsupported, Verified, Verify};

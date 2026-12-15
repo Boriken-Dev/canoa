@@ -192,6 +192,12 @@ fn entry_file(manifest: &Manifest) -> Result<PathBuf, BridgeError> {
             None => "index.js".to_string(),
         },
     };
+    if let Some(rule) = guatiao_bridge::manifest::escapes_library(&named) {
+        return Err(BridgeError::engine(format!(
+            "{}: the entry `{named}` {rule}",
+            manifest.path().display()
+        )));
+    }
     let base = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
     Ok(modules::normalize(&base.join(named)))
 }
@@ -672,6 +678,7 @@ fn kind_of(kind: &Js<'_>) -> Result<(String, Option<u32>, bool), String> {
 
 impl Engine for JsEngine {
     type Library = u64;
+    type Settings = guatiao_bridge::NoSettings;
 
     /// A QuickJS runtime is not `Send`: it lives on the bridge's thread.
     const THREADS: ThreadModel = ThreadModel::Pinned;

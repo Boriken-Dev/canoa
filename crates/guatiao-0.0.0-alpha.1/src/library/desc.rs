@@ -690,6 +690,15 @@ impl ProviderInfo<'_> {
 /// and words in `err`; the table, its slots and its `ctx` stay valid for
 /// the life of the process. It declares `source=<what it serves>` in its
 /// `guatiao_declares`, so a scan reports it and never loads it.
+///
+/// It may also export the data symbol `const char guatiao_source_settings[]`:
+/// the configuration it accepts, as a JSON Schema in UTF-8 text ended by a
+/// NUL, at most 65536 bytes before it. A host reads it as data, without
+/// mapping the file, and checks the configuration against it before it
+/// calls `guatiao_source` (`guatiao_registry_source_file_settings` answers
+/// it as a value); a source should check again, as it may be called by a
+/// host that did not. The schema must not declare `import_dirs`, which is
+/// the registry's.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct SourceInfo {
@@ -742,7 +751,7 @@ pub struct SourceInfo {
     pub close:
         Option<unsafe extern "C" fn(ctx: *mut c_void, id: Str, info: *const LibraryInfo<'static>)>,
     /// What the source wants its host to see now that is neither a refusal
-    /// nor a skip (a setting it runs looser than its default, say), asked
+    /// nor a skip (a setting given at other than its default, say), asked
     /// after every `list`: writes a list into `out`, one map per note,
     /// `{"subject": text, "text": text, "detail": map}`. `text` is words for
     /// a person and required; `subject` names the part of the source it

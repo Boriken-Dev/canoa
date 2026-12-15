@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Built against guatiao b45fd713, coqui-builder fe34266e, coqui-transport-pipe 00aa9f60 and coqui-transport-web fd943926, all on coqui-transport 3eb6ba03. No setting, default or API of this crate changed.
 - Built against guatiao a1ebd394, coqui-transport-pipe 939dbdc3 (a too-long pipe path is `Error::PathTooLong`, refused as an endpoint like `InvalidName`) and coqui-transport-web 0e2e35ec, all on coqui-transport 996d917b.
 
 ### Fixed
