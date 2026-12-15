@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# From Boriken-Dev/agent-overlays, overlays/release/repo/tools/build.py, at commit e29cf9a5a6afb1116661c41f39546525257c709f.
+# From Boriken-Dev/agent-overlays, overlays/release/repo/tools/build.py, at commit 27e25acb716fc8e941087778d3559394a6cb8990.
 # Copyright (c) 2026 Jose A.
 """One build tool for a repository: vendored crates, scans, SDK lock, offline and release builds.
 
@@ -562,7 +562,9 @@ DEV_TOP = re.compile(
     r"|^\.(editorconfig|envrc|ignore|travis\.ya?ml|codecov\.ya?ml|gitlab-ci\.ya?ml|appveyor\.ya?ml)$",
     re.IGNORECASE,
 )
-INCLUDE = re.compile(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*,?\s*\)|\binclude!\s*\(\s*"([^"]+)"\s*,?\s*\)')
+# A string literal that may name a file; where it is used (`include_str!`, `concat!(env!("CARGO_MANIFEST_DIR"), ..)`, a
+# macro, `build.rs` reading it) is not asked, since any of them compiles the file.
+LITERAL = re.compile(r'"([^"\\\n]{1,160})"')
 INCLUDE_BYTES = re.compile(r'(\*\s*)?include_bytes!\s*\(\s*"([^"]+)"\s*,?\s*\)')
 # A source file only tests, fuzzing or benchmarks compile; what it includes is not worth carrying.
 TEST_ONLY = re.compile(r"(^|/)(fuzz|tests?|test_vectors|test-vectors|benches|bench|examples?)(\.rs)?(/|$)")
@@ -617,6 +619,8 @@ class Tree(NamedTuple):
     loose: list[str]
     # Directory name -> the files in it that are not text or images, as "path: kind".
     binaries: dict[str, list[str]]
+    # Directory name -> the paths its Rust sources name in string literals (see `source_references`).
+    refs: dict[str, set[str]]
 
 
 class Scan(NamedTuple):
@@ -699,10 +703,12 @@ class Adder:
                 self.tree.sums[directory] = {}
         elif rest == "Cargo.toml":
             self.tree.heads[directory] = data.split(b"\n", 1)[0].decode("utf-8", "replace")
+        elif rest.endswith(".rs"):
+            self.tree.refs.setdefault(directory, set()).update(source_references(rest, data))
 
 
 def empty_tree() -> Tree:
-    return Tree({}, {}, {}, [], {})
+    return Tree({}, {}, {}, [], {}, {})
 
 
 def read_dir(crates: Path, deep: bool = True, allow: Allow | None = None) -> Tree:
@@ -750,6 +756,12 @@ def package_problems(
     if not deep:
         return found
     found += [f"{where}/{line}; run sync" for line in tree.binaries.get(name, [])]
+    named = tree.refs.get(name, set())
+    for path in sums.get("dropped", []):
+        if keeps(path):
+            found.append(f"{where}/{path}: left out, but the rules now keep it; run sync")
+        elif path in named:
+            found.append(f"{where}/{path}: left out, but a source names it; run sync")
     listed = sums.get("files", {})
     have = {p: d for p, d in tree.dirs[name].items() if p != CHECKSUM}
     for path in sorted(set(listed) - set(have)):
@@ -1117,18 +1129,31 @@ def package_patch(crate: str) -> Callable[[str, dict[str, bytes], dict[str, byte
     return {"ring": patch_ring}.get(crate)
 
 
+def source_references(path: str, data: bytes) -> set[str]:
+    """The package paths a Rust source (PATH below the package) may name: each path-like string literal, taken
+    relative to the source's directory (`include_str!("../docs/x.md")`) and to the package (`concat!(env!("CARGO_MANIFEST_DIR"), "/docs/x.md")`)."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return set()
+    found: set[str] = set()
+    base = posixpath.dirname(path)
+    for literal in LITERAL.findall(text):
+        if ("/" not in literal and "." not in literal) or any(c.isspace() or c in "{}:*?<>|" for c in literal):
+            continue
+        for target in (posixpath.normpath(posixpath.join(base, literal)), posixpath.normpath(literal.lstrip("/"))):
+            if target and not target.startswith(("/", "..")) and target != ".":
+                found.add(target)
+    return found
+
+
 def include_closure(files: dict[str, bytes]) -> dict[str, bytes]:
-    """The files compiling can read: `keeps`, and whatever a kept source file includes by path."""
+    """The files compiling can read: `keeps`, and whatever a kept source file names by path."""
     kept = {p: b for p, b in files.items() if keeps(p)}
     pending = [p for p in kept if p.endswith(".rs")]
     while pending:
         path = pending.pop()
-        try:
-            text = kept[path].decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        for found in INCLUDE.finditer(text):
-            target = posixpath.normpath(posixpath.join(posixpath.dirname(path), found[1] or found[2]))
+        for target in source_references(path, kept[path]):
             if target in files and target not in kept:
                 kept[target] = files[target]
                 if target.endswith(".rs"):
@@ -1170,7 +1195,9 @@ def write_package(target: Path, everything: dict[str, bytes], checksum: str | No
         (partial / path).parent.mkdir(parents=True, exist_ok=True)
         (partial / path).write_bytes(body)
     listed = {path: sha256(body) for path, body in sorted(kept.items())}
-    (partial / CHECKSUM).write_bytes(json.dumps({"files": listed, "package": checksum}, separators=(",", ":")).encode())
+    # What the package carries and these rules left out, so a check can tell a file left out on purpose from one lost.
+    dropped = sorted(set(everything) - set(files))
+    (partial / CHECKSUM).write_bytes(json.dumps({"files": listed, "package": checksum, "dropped": dropped}, separators=(",", ":")).encode())
     shutil.rmtree(target, ignore_errors=True)
     partial.rename(target)
 
@@ -1380,7 +1407,9 @@ def sync_crates(deps_dir: Path, lock: Lock, template: str, jobs: int, folder: st
     for name in sorted(set(tree.dirs) - set(wanted)):
         shutil.rmtree(crates / name)
         changes.append(f"removed {name}")
-    stale = {n for n, (c, r) in wanted.items() if package_problems(tree, n, c, r) or untrimmed(crates, tree, n)}
+    stale = {
+        n for n, (c, r) in wanted.items() if package_problems(tree, n, c, r) or "dropped" not in tree.sums[n] or untrimmed(crates, tree, n)
+    }
     crate_jobs = [c for c in lock.crates if c.dir in stale]
     repo_jobs = [(r, p) for r, p in lock.repos.items() if any(f"{n}-{v}" in stale for n, v in p)]
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
@@ -1630,7 +1659,14 @@ def vendor_problems(
         except Problem as problem:
             found.append(str(problem))
             continue
-        found += problems(locks[vendor.folder][0], tree_of(vendor.folder), deep, vendor.folder)
+        tree = tree_of(vendor.folder)
+        found += problems(locks[vendor.folder][0], tree, deep, vendor.folder)
+        unlisted = sorted(n for n in tree.dirs if tree.sums.get(n) and "dropped" not in tree.sums[n])
+        if deep and unlisted:
+            notes.append(
+                f"{vendor.folder}: {len(unlisted)} packages ({unlisted[0]}, ...) do not record the files they left out, so their "
+                f"completeness is not checked; `deps sync` records them"
+            )
     return found, locks
 
 
@@ -3056,6 +3092,18 @@ def offline_env_command(ctx: Ctx, args: argparse.Namespace) -> int:
     return 0
 
 
+def with_cargo_config(command: list[str], config: Path) -> list[str]:
+    """A cargo command with CONFIG on its command line, which outranks every configuration file.
+
+    CARGO_HOME alone ranks below the `.cargo/config.toml` of each directory above the working directory,
+    such as the user's own, whose source replacement would then win. Other programs are returned as they are.
+    """
+    if Path(command[0]).stem.lower() != "cargo":
+        return command
+    at = 2 if len(command) > 1 and command[1].startswith("+") else 1
+    return [*command[:at], "--config", str(config), *command[at:]]
+
+
 def offline_run_command(ctx: Ctx, args: argparse.Namespace) -> int:
     command = list(args.cmd)
     if command[:1] == ["--"]:
@@ -3071,6 +3119,8 @@ def offline_run_command(ctx: Ctx, args: argparse.Namespace) -> int:
             env.pop(key, None)
         else:
             env[key] = value
+    if plan["cargo_home"]:
+        command = with_cargo_config(command, Path(plan["cargo_home"]) / "config.toml")
     program = shutil.which(command[0], path=env.get("PATH")) or command[0]
     try:
         return subprocess.run([program, *command[1:]], env=env).returncode
