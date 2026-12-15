@@ -365,7 +365,6 @@ impl Config {
             core::mem::take(&mut host.accounts),
             core::mem::take(&mut host.pools),
         )?;
-        check_account_routes(&accounts, &top.network)?;
         let roles = build_roles(
             core::mem::take(&mut host.roles),
             &accounts,
@@ -754,28 +753,6 @@ type AccountsAndPools = (
     IndexMap<String, AccountConfig>,
     IndexMap<String, PoolConfig>,
 );
-
-/// An account's route is one the host has: `system`, `direct` or a table of `[network.routes]`.
-fn check_account_routes(
-    accounts: &IndexMap<String, AccountConfig>,
-    network: &NetworkRoutes,
-) -> Result<(), ConfigError> {
-    for (name, account) in accounts {
-        if let Some(route) = &account.route
-            && route != SYSTEM_ROUTE
-            && route != DIRECT_ROUTE
-            && !network.routes.contains_key(route)
-        {
-            return Err(ConfigError::Invalid {
-                entry: None,
-                what: format!(
-                    "account {name}: route names {route}, which [network.routes] does not hold"
-                ),
-            });
-        }
-    }
-    Ok(())
-}
 
 fn build_accounts_and_pools(
     raw_accounts: IndexMap<String, RawAccount>,

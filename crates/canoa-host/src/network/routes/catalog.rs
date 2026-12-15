@@ -39,6 +39,16 @@ pub(crate) struct Listed {
     pub(crate) form: Option<Form>,
 }
 
+/// A route a provider found on this computer, as the host holds it. Its settings are for opening it and are never listed.
+#[derive(Debug, Clone)]
+pub(crate) struct Discovered {
+    pub(crate) provider: String,
+    pub(crate) id: String,
+    pub(crate) title: Option<String>,
+    pub(crate) capabilities: Vec<String>,
+    pub(crate) settings: Value,
+}
+
 /// The providers of the `network_route` kind this host offers.
 pub(crate) struct RouteCatalog {
     offered: Vec<Offered>,
@@ -186,6 +196,72 @@ impl RouteCatalog {
                 form: offered.form.clone(),
             })
             .collect()
+    }
+
+    /// The routes the providers find on this computer, asked now. A provider that cannot be asked, an id that is empty, taken by
+    /// `system` or `direct`, or found twice (the first provider's wins) is left out and logged.
+    pub(crate) fn discovered(&self) -> Vec<Discovered> {
+        let mut found: Vec<Discovered> = Vec::new();
+        for offered in &self.offered {
+            let asked = instantiate(
+                &offered.registry,
+                &offered.key,
+                &Value::Object(serde_json::Map::new()),
+            )
+            .and_then(|route| route.discover().map_err(|error| error.to_string()));
+            let routes = match asked {
+                Ok(routes) => routes,
+                Err(why) => {
+                    tracing::warn!(
+                        provider = offered.id,
+                        "a network route provider could not say what it finds: {why}"
+                    );
+                    continue;
+                }
+            };
+            for route in routes.found {
+                if let Some(why) = canoa::config_store::id_problem(&route.id) {
+                    tracing::warn!(
+                        provider = offered.id,
+                        "a discovered route is left out: {why}"
+                    );
+                    continue;
+                }
+                if route.id == crate::config::SYSTEM_ROUTE
+                    || route.id == crate::config::DIRECT_ROUTE
+                    || found.iter().any(|each| each.id == route.id)
+                {
+                    tracing::warn!(
+                        provider = offered.id,
+                        id = route.id,
+                        "a discovered route is left out: its id is taken"
+                    );
+                    continue;
+                }
+                let settings = match route.settings {
+                    None => Value::Object(serde_json::Map::new()),
+                    Some(settings) => match guatiao_serde::adapt::from_value::<Value>(&settings) {
+                        Ok(settings) => settings,
+                        Err(_) => {
+                            tracing::warn!(
+                                provider = offered.id,
+                                id = route.id,
+                                "a discovered route is left out: its settings cannot be read"
+                            );
+                            continue;
+                        }
+                    },
+                };
+                found.push(Discovered {
+                    provider: offered.id.clone(),
+                    id: route.id,
+                    title: route.title,
+                    capabilities: route.capabilities,
+                    settings,
+                });
+            }
+        }
+        found
     }
 
     /// The route the provider `id` makes of `settings`.

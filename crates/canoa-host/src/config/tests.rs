@@ -2837,8 +2837,9 @@ share_with = [\"{bad}\"]
 }
 
 #[test]
-fn a_route_must_be_one_the_host_has() {
-    assert!(parse("[network]\nroute = \"ghost\"\n").is_err());
+fn a_route_name_is_kept_as_a_reference_and_the_names_every_host_has_are_not_given_to_another() {
+    let config = parse("[network]\nroute = \"ghost\"\n").expect("a reference is kept");
+    assert_eq!(config.network.default_route(), "ghost");
     assert!(parse("[network]\nroute = \"direct\"\n").is_ok());
     assert!(parse("[network.routes.system]\nprovider = \"manual\"\n").is_err());
     assert!(parse("[network.routes.direct]\nprovider = \"manual\"\n").is_err());
@@ -2846,7 +2847,9 @@ fn a_route_must_be_one_the_host_has() {
     assert!(parse("[network]\nopen_seconds = 0\n").is_err());
     assert!(parse("[network]\nmax_leases = 0\n").is_err());
     assert!(parse("[network]\nother = 1\n").is_err());
-    assert!(parse("[host.accounts.w]\nkind = \"k\"\nid = \"i\"\nroute = \"ghost\"\n").is_err());
+    let account = parse("[host.accounts.w]\nkind = \"k\"\nid = \"i\"\nroute = \"ghost\"\n")
+        .expect("an account's reference is kept");
+    assert_eq!(account.accounts["w"].route.as_deref(), Some("ghost"));
 }
 
 #[test]

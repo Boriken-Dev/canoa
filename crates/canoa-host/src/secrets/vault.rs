@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use super::builtin::{FILE, FORM, SYSTEM};
-use super::catalog::{Catalog, Listed};
+use super::catalog::{Catalog, Discovered, Listed};
 use super::settings::{Entry, Keep, Settings};
 
 pub(crate) use unlock::Opened;
@@ -598,10 +598,26 @@ impl Vault {
     /// The entry `entry_name` made, for a read or a write of another kind's: its provider, its settings and any secret they are taken from.
     fn provider_of(&self, entry_name: &str) -> Result<(Settings, Arc<dyn SecretProvider>), String> {
         let settings = self.settings();
-        let entry = settings
-            .entries
-            .get(entry_name)
-            .ok_or_else(|| format!("there is no provider entry {entry_name}"))?;
+        // An entry the settings hold wins; a name only a provider's discovery gives is made from what the provider said.
+        let found;
+        let entry = if let Some(entry) = settings.entries.get(entry_name) {
+            entry
+        } else if let Some(instance) = self
+            .discovered()
+            .into_iter()
+            .find(|found| found.id == entry_name)
+        {
+            found = Entry {
+                provider: instance.provider,
+                keep: settings.first,
+                config: instance.config,
+                from: std::collections::BTreeMap::new(),
+                unlock_with: None,
+            };
+            &found
+        } else {
+            return Err(format!("there is no provider entry {entry_name}"));
+        };
         let catalog = self.catalog();
         let provider = self
             .instance(&catalog, &settings, entry, 0)
@@ -680,6 +696,17 @@ impl Vault {
     /// The providers this host offers.
     pub(crate) fn providers(&self) -> Vec<Listed> {
         self.catalog().list()
+    }
+
+    /// The instances the providers find on this computer that no entry of the settings names (an entry of the same name wins).
+    pub(crate) fn discovered(&self) -> Vec<Discovered> {
+        let settings = self.settings();
+        let spawners = Arc::clone(&lock(&self.spawners));
+        self.catalog()
+            .discovered(&*spawners, &crate::reach::host())
+            .into_iter()
+            .filter(|found| !settings.entries.contains_key(&found.id))
+            .collect()
     }
 
     /// The entries the settings hold, as the table names them.

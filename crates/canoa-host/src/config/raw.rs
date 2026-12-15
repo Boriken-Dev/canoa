@@ -526,15 +526,8 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
             },
         );
     }
-    if let Some(route) = &raw.route
-        && route != SYSTEM_ROUTE
-        && route != DIRECT_ROUTE
-        && !routes.contains_key(route)
-    {
-        return Err(refused(&format!(
-            "route names {route}, which [network.routes] does not hold"
-        )));
-    }
+    // A route a name refers to may be defined by another configuration layer or found by a provider on this computer, so a name no
+    // table here holds is kept as a reference and looked up when the route is used.
     Ok(NetworkRoutes {
         route: raw.route,
         routes,

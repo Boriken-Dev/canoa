@@ -204,9 +204,12 @@ fn the_answers_keep_their_members() {
         members,
         [
             "builtin",
+            "capabilities",
             "default",
+            "kind",
             "leases",
             "name",
+            "origin",
             "problems",
             "provider",
             "settings",
@@ -345,4 +348,51 @@ fn the_scopes_a_route_is_shared_with_are_written_listed_kept_and_judged() {
     .expect_err("refused");
     assert_eq!(code, BAD_PARAMS, "{why}");
     assert_eq!(home.text(), before);
+}
+
+#[test]
+fn routes_a_provider_finds_are_listed_with_the_configured_ones_and_show_an_id_a_kind_and_capabilities_only()
+ {
+    use super::network_routes::list_with;
+    use crate::network::routes::discovery_tests::{HIDDEN, finder_catalog};
+    let dir = Dir::new("routes-discovered");
+    let text =
+        format!("{START}route = \"phantom\"\n[network.routes.corp]\nprovider = \"direct\"\n");
+    let config = Config::from_str_in(&text, &dir.0).expect("parses");
+    let listed = list_with(&config, &finder_catalog());
+    let found = row(&listed, "lan-proxy");
+    assert_eq!(found["origin"], "discovered", "{found}");
+    assert_eq!(found["kind"], "network_route", "{found}");
+    assert_eq!(found["capabilities"], json!(["proxy"]), "{found}");
+    assert_eq!(found["title"], "Office proxy", "{found}");
+    assert!(found["settings"].is_null(), "{found}");
+    // An entry of canoa.cfg with the same name wins: one row, the configured one, with the provider canoa.cfg names.
+    let same: Vec<&Value> = listed["routes"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|each| each["name"] == "corp")
+        .collect();
+    assert_eq!(same.len(), 1, "{listed}");
+    assert_eq!(same[0]["origin"], "configured");
+    assert_eq!(same[0]["provider"], "direct");
+    // A name the account refers to that nothing defines says so.
+    let missing = row(&listed, "phantom");
+    assert_eq!(missing["origin"], "unresolved", "{missing}");
+    assert!(
+        missing["problems"][0]
+            .as_str()
+            .is_some_and(|why| why.contains("defines")),
+        "{missing}"
+    );
+    // The settings a provider gave to open a found route are in no listing.
+    assert!(!listed.to_string().contains(HIDDEN), "{listed}");
+    // The two every host has stay first, then the configured, then the found.
+    let names: Vec<&str> = listed["routes"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter_map(|each| each["name"].as_str())
+        .collect();
+    assert_eq!(&names[..3], ["system", "direct", "corp"], "{names:?}");
 }

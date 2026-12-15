@@ -182,18 +182,45 @@ fn lease_key(provider: &str, settings: &Value, variables: &[HostVariable]) -> St
     )
 }
 
-/// The provider and settings of the route `name`: a table of `[network.routes]`, or `system` and `direct` with none.
-fn definition(state: &State, name: &str) -> Result<(String, Value), RouteFailure> {
+/// Who names a route, for the sentence that says a reference found nothing: `scope` is `host`, `account:ID` or `session:N`.
+fn named_by(state: &State, scope: &str) -> String {
+    if let Some(id) = scope.strip_prefix("account:") {
+        return match state.names_of_ids.get(id) {
+            Some(account) => format!("the account {account}"),
+            None => format!("the account {id}"),
+        };
+    }
+    if scope.starts_with("session:") {
+        return "a session's profile or account".to_owned();
+    }
+    "the host".to_owned()
+}
+
+/// The provider and settings of the route `name`: a table of `[network.routes]` (whichever layer of the configuration wrote it),
+/// `system` and `direct` with none, or a route a provider discovers on this computer. A reference that none of them answers is an
+/// error that says who named it; no other route stands in for it.
+fn definition(state: &State, name: &str, scope: &str) -> Result<(String, Value), RouteFailure> {
     if let Some(route) = state.routes.get(name) {
         return Ok((route.provider.clone(), route.settings.clone()));
     }
     if name == SYSTEM_ROUTE || name == DIRECT_ROUTE {
         return Ok((name.to_owned(), Value::Object(serde_json::Map::new())));
     }
+    if let Some(found) = state
+        .catalog
+        .discovered()
+        .into_iter()
+        .find(|found| found.id == name)
+    {
+        return Ok((found.provider, found.settings));
+    }
     Err(failure(
         name,
         FailureKind::Settings,
-        "the host has no such route",
+        format!(
+            "{} names it, and no configuration layer and no discovery defines it",
+            named_by(state, scope)
+        ),
     ))
 }
 
@@ -207,7 +234,7 @@ fn request_of(state: &State, scope: &str, info: &RouteInfo, settings: &Value) ->
 
 /// The lease of `name`, opened now or found.
 fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailure> {
-    let (provider, settings) = definition(state, name)?;
+    let (provider, settings) = definition(state, name, scope)?;
     let route = state
         .catalog
         .instance(&provider, &settings)
@@ -492,7 +519,9 @@ pub(crate) fn shared_with(name: &str, scope: &str) -> bool {
 /// What the provider of the route `name` is, for a sentence that says where requests leave by.
 pub(crate) fn provider_of(name: &str) -> Option<String> {
     let state = state()?;
-    definition(&state, name).ok().map(|(provider, _)| provider)
+    definition(&state, name, "host")
+        .ok()
+        .map(|(provider, _)| provider)
 }
 
 /// The network of the route the account whose id is `id` names, when it names one.
@@ -608,3 +637,6 @@ pub(crate) fn shown_texts() -> std::collections::BTreeSet<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod discovery_tests;

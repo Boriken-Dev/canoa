@@ -10,7 +10,9 @@ use canoa::reach::HostReach;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use canoa::secret_provider::{Held, Keeping, Named, Names, ProviderInfo, SecretProvider};
+use canoa::secret_provider::{
+    FoundProvider, FoundProviders, Held, Keeping, Named, Names, ProviderInfo, SecretProvider,
+};
 use canoa::status::{unavailable, unsupported};
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
@@ -197,10 +199,97 @@ impl SecretProvider for Keeper {
     }
 }
 
+/// A made-up value in the settings of what the stand-in finds, which no listing may show.
+const HIDDEN: &str = "zq9-not-a-real-setting-7f3a";
+
+/// Finds two instances of itself on this computer: one nobody configured and one an entry of the same name replaces.
+#[derive(Provider)]
+#[provider(SecretProvider, id = "finder", config = ManagerSettings, crate = ::coqui_acp_api::guatiao)]
+struct Finder {
+    settings: ManagerSettings,
+}
+
+impl From<ManagerSettings> for Finder {
+    fn from(settings: ManagerSettings) -> Self {
+        Self { settings }
+    }
+}
+
+impl SecretProvider for Finder {
+    fn describe(&self) -> Result<ProviderInfo, ProviderError> {
+        Ok(ProviderInfo::new("Finder"))
+    }
+
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
+        Err(unsupported("it holds nothing"))
+    }
+
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
+        let values: HashMap<String, String> = self
+            .settings
+            .values
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        Ok(values
+            .get(&request.name)
+            .map_or_else(Held::none, |value| Held::of(value.clone())))
+    }
+
+    fn put(
+        &self,
+        _: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        Err(unsupported("it keeps nothing"))
+    }
+
+    fn forget(
+        &self,
+        _: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        Err(unsupported("it keeps nothing"))
+    }
+
+    fn discover(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<FoundProviders, ProviderError> {
+        let manager = |tag: &str| {
+            let values = json!({"token": HIDDEN}).to_string();
+            guatiao_serde::adapt::to_value_in(
+                &json!({"tag": tag, "values": values}),
+                coqui_acp_api::guatiao::Alloc::rust(),
+            )
+            .ok()
+        };
+        let mut vault = FoundProvider::new("found-vault");
+        vault.title = Some("A vault on this computer".to_owned());
+        vault.capabilities = vec!["list".to_owned()];
+        vault.settings = manager("found");
+        let mut twin = FoundProvider::new("mine");
+        twin.settings = manager("twin");
+        Ok(FoundProviders::of(vec![vault, twin]))
+    }
+}
+
 coqui_acp_api::guatiao::local_providers!(
     id = "canoa-secret-standins",
     version = "0.0.0",
-    providers = [Manager, Keeper]
+    providers = [Manager, Keeper, Finder]
 );
 
 fn catalog() -> Catalog {
@@ -819,4 +908,46 @@ fn no_unlock_password_is_in_a_print_a_row_a_listing_or_the_answer_to_a_request_f
     for name in ["safe", "unlock:safe", "no_leak", "password"] {
         assert_eq!(recalled(&rig.vault, "s1", name), None, "{name}");
     }
+}
+
+#[test]
+fn an_instance_a_provider_finds_is_listed_with_the_configured_entries_and_made_by_its_id_and_never_shown()
+ {
+    use canoa::connection_layer::Vault as _;
+    let rig = rig(json!({"providers": {"mine": {"provider": "manager", "tag": "configured"}}}));
+    // An entry of the same name wins, so only the other is found.
+    let ids: Vec<String> = rig
+        .vault
+        .discovered()
+        .into_iter()
+        .map(|found| found.id)
+        .collect();
+    assert_eq!(ids, ["found-vault"]);
+    // A reference to the found instance reads from it, made from what its provider said.
+    let value = rig.vault.get_in("found-vault", "token").expect("asked");
+    assert_eq!(value.as_deref().map(String::as_str), Some(HIDDEN));
+    assert!(rig.vault.get_in("nobody", "token").is_err());
+    // The listing has the configured entry and the found one, each with an id, a kind, capabilities and where it came from.
+    let seam = crate::secrets::seam::Seam::new(
+        Arc::clone(&rig.vault),
+        Arc::new(crate::control::Files::default()),
+    );
+    let listed = seam.providers();
+    let entries = listed["entries"].as_array().expect("entries");
+    let named = |name: &str| -> Vec<&Value> {
+        entries.iter().filter(|each| each["name"] == name).collect()
+    };
+    assert_eq!(named("mine").len(), 1, "{listed}");
+    assert_eq!(named("mine")[0]["origin"], "configured");
+    assert_eq!(named("mine")[0]["provider"], "manager");
+    let found = named("found-vault");
+    assert_eq!(found.len(), 1, "{listed}");
+    assert_eq!(found[0]["origin"], "discovered");
+    assert_eq!(found[0]["kind"], "secret_provider");
+    assert_eq!(found[0]["capabilities"], json!(["list"]));
+    assert!(found[0]["settings"].is_null(), "{}", found[0]);
+    assert!(
+        !listed.to_string().contains(HIDDEN),
+        "no listing shows what a found instance is made from"
+    );
 }

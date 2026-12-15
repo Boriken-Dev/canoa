@@ -23,8 +23,15 @@ use crate::config::{Config, DIRECT_ROUTE, RouteConfig, SYSTEM_ROUTE};
 use crate::network::routes::{self, RouteCatalog};
 
 /// Whether `name` is a route of `config`'s host.
+/// A route a provider finds on this computer counts, since a reference may name it.
 fn has(config: &Config, name: &str) -> bool {
-    name == SYSTEM_ROUTE || name == DIRECT_ROUTE || config.network.routes.contains_key(name)
+    name == SYSTEM_ROUTE
+        || name == DIRECT_ROUTE
+        || config.network.routes.contains_key(name)
+        || RouteCatalog::of(config)
+            .discovered()
+            .iter()
+            .any(|found| found.id == name)
 }
 
 fn write(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Refusal> {
@@ -111,6 +118,13 @@ struct Uses {
 #[derive(Debug, Serialize)]
 struct RouteRow {
     name: String,
+    /// What the instance is a provider of: always `network_route`.
+    kind: &'static str,
+    /// `configured` (canoa.cfg, or one of the two every host has), `discovered` (a provider found it on this computer) or
+    /// `unresolved` (a reference no configuration layer and no discovery defines).
+    origin: &'static str,
+    /// What a discovered route can do, as its provider says; empty for the others.
+    capabilities: Vec<String>,
     provider: String,
     title: Option<String>,
     default: bool,
@@ -223,11 +237,17 @@ fn uses_of(config: &Config, name: &str) -> Uses {
 }
 
 /// `routes/list` `{}`: the routes of this host, `system` and `direct` first, each with its provider, whether it is the host's, where
-/// it is used, how many leases are open and what is wrong with it.
+/// it is used, how many leases are open and what is wrong with it; then the routes providers find on this computer (an entry of
+/// `[network.routes]` of the same name wins), and the names that are referred to and defined nowhere. A discovered or unresolved row
+/// carries no settings.
 pub(super) fn list(config: &Config) -> Value {
-    let catalog = RouteCatalog::of(config);
+    list_with(config, &RouteCatalog::of(config))
+}
+
+/// [`list`] over `catalog`.
+pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> Value {
     let providers = catalog.list();
-    let routes =
+    let mut rows: Vec<RouteRow> =
         routes::names(config)
             .into_iter()
             .map(|name| {
@@ -238,8 +258,11 @@ pub(super) fn list(config: &Config) -> Value {
                     .map_or(name.as_str(), |route| route.provider.as_str())
                     .to_owned();
                 let listed = providers.iter().find(|each| each.id == provider);
-                let standing = routes::standing(&catalog, config, &name);
+                let standing = routes::standing(catalog, config, &name);
                 RouteRow {
+                    kind: "network_route",
+                    origin: "configured",
+                    capabilities: Vec::new(),
                     title: listed.map(|each| each.info.title.clone()),
                     default: config.network.default_route() == name,
                     builtin: name == SYSTEM_ROUTE || name == DIRECT_ROUTE,
@@ -262,10 +285,73 @@ pub(super) fn list(config: &Config) -> Value {
                 }
             })
             .collect();
+    for found in catalog.discovered() {
+        if rows.iter().any(|row| row.name == found.id) {
+            continue;
+        }
+        let listed = providers.iter().find(|each| each.id == found.provider);
+        rows.push(RouteRow {
+            kind: "network_route",
+            origin: "discovered",
+            capabilities: found.capabilities,
+            title: found
+                .title
+                .or_else(|| listed.map(|each| each.info.title.clone())),
+            default: config.network.default_route() == found.id,
+            builtin: false,
+            sharing: listed.map(|each| format!("{:?}", each.info.sharing)),
+            settings: None,
+            share_with: Vec::new(),
+            uses: uses_of(config, &found.id),
+            leases: 0,
+            state: None,
+            problems: Vec::new(),
+            provider: found.provider,
+            name: found.id,
+        });
+    }
+    for name in referred_to(config) {
+        if rows.iter().any(|row| row.name == name) {
+            continue;
+        }
+        rows.push(RouteRow {
+            kind: "network_route",
+            origin: "unresolved",
+            capabilities: Vec::new(),
+            title: None,
+            default: config.network.default_route() == name,
+            builtin: false,
+            sharing: None,
+            settings: None,
+            share_with: Vec::new(),
+            uses: uses_of(config, &name),
+            leases: 0,
+            state: None,
+            problems: vec![
+                "it is named, and no configuration layer and no discovery defines it".to_owned(),
+            ],
+            provider: String::new(),
+            name,
+        });
+    }
     reply(&RouteList {
-        routes,
+        routes: rows,
         default: config.network.default_route().to_owned(),
     })
+}
+
+/// The route names the host's default and the accounts refer to.
+fn referred_to(config: &Config) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    names.push(config.network.default_route().to_owned());
+    names.extend(
+        config
+            .accounts
+            .values()
+            .filter_map(|account| account.route.clone()),
+    );
+    names.dedup();
+    names
 }
 
 /// `routes/offers` `{}`: the providers of the kind, each with its schema and form, from which a route is made.

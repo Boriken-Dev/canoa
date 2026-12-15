@@ -96,7 +96,44 @@ impl VaultSeam for Seam {
         let vault = &self.vault;
         let system = crate::accounts::store::os_store();
         let off = |provider: &str| provider == SYSTEM && system.is_err();
-        let listed = vault.providers().into_iter().filter(|each| !off(&each.id));
+        let all = vault.providers();
+        let listed = all.iter().filter(|each| !off(&each.id));
+        // What a configured entry can do is what its provider says of itself; a discovered one says its own.
+        let abilities = |provider: &str| -> Vec<&'static str> {
+            let Some(info) = all
+                .iter()
+                .find(|each| each.id == provider)
+                .map(|each| &each.info)
+            else {
+                return Vec::new();
+            };
+            [
+                (info.can_store, "store"),
+                (info.can_list, "list"),
+                (info.needs_person, "needs_person"),
+                (info.can_lock, "lock"),
+            ]
+            .into_iter()
+            .filter_map(|(has, word)| has.then_some(word))
+            .collect()
+        };
+        let mut entries: Vec<Value> = vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
+            "name": name, "kind": "secret_provider", "origin": "configured", "capabilities": abilities(&entry.provider),
+            "provider": entry.provider, "keep": entry.keep.id(),
+            "settings": entry.config,
+            "lock": vault.lock_of(&name).map(|lock| lock.json()),
+            "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
+            "from": entry.from.iter().map(|(setting, taken)| (
+                setting.clone(), json!({"entry": taken.entry, "name": taken.name}),
+            )).collect::<Map<String, Value>>(),
+        })).collect();
+        // What a provider finds on this computer comes after the configured entries and never repeats one; it shows an id, a kind
+        // and capabilities, with no settings and no value.
+        entries.extend(vault.discovered().into_iter().filter(|found| !off(&found.provider)).map(|found| json!({
+            "name": found.id, "kind": "secret_provider", "origin": "discovered", "capabilities": found.capabilities,
+            "provider": found.provider, "title": found.title, "keep": null, "settings": null,
+            "lock": null, "unlock_with": null, "from": {},
+        })));
         json!({
             "providers": listed.map(|each| {
                 let mut shown = each.json();
@@ -111,15 +148,7 @@ impl VaultSeam for Seam {
                 }
                 shown
             }).collect::<Vec<_>>(),
-            "entries": vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
-                "name": name, "provider": entry.provider, "keep": entry.keep.id(),
-                "settings": entry.config,
-                "lock": vault.lock_of(&name).map(|lock| lock.json()),
-                "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
-                "from": entry.from.iter().map(|(setting, taken)| (
-                    setting.clone(), json!({"entry": taken.entry, "name": taken.name}),
-                )).collect::<Map<String, Value>>(),
-            })).collect::<Vec<_>>(),
+            "entries": entries,
             "system_store": match &system {
                 Ok(()) => json!({"available": true}),
                 Err(why) => json!({"available": false, "why": why}),

@@ -60,6 +60,16 @@ impl Listed {
     }
 }
 
+/// An instance of a provider that the provider found on this computer. Its settings make the instance and are never listed.
+#[derive(Debug, Clone)]
+pub(crate) struct Discovered {
+    pub(crate) provider: String,
+    pub(crate) id: String,
+    pub(crate) title: Option<String>,
+    pub(crate) capabilities: Vec<String>,
+    pub(crate) config: Map<String, Value>,
+}
+
 /// The providers a host offers, from every registry it was given.
 pub(crate) struct Catalog {
     offered: Vec<Offered>,
@@ -239,6 +249,69 @@ impl Catalog {
                 form: offered.form.clone(),
             })
             .collect()
+    }
+
+    /// The instances the providers find on this computer, asked now with the `spawner` and `reach` of the host. A provider that cannot
+    /// be asked, or an id that is empty or found twice (the first provider's wins), is left out and logged.
+    pub(crate) fn discovered(
+        &self,
+        spawner: &dyn Fn() -> coqui_acp_api::guatiao::library::Object<
+            dyn coqui_acp_api::ProcessSpawner,
+        >,
+        reach: &dyn canoa::reach::HostReach,
+    ) -> Vec<Discovered> {
+        let mut found: Vec<Discovered> = Vec::new();
+        for offered in &self.offered {
+            let asked =
+                instantiate(&offered.registry, &offered.key, &Map::new()).and_then(|provider| {
+                    provider
+                        .discover(spawner(), reach)
+                        .map_err(|error| error.message().to_owned())
+                });
+            let instances = match asked {
+                Ok(instances) => instances,
+                Err(why) => {
+                    tracing::warn!(
+                        provider = offered.id,
+                        "a secret provider could not say what it finds: {why}"
+                    );
+                    continue;
+                }
+            };
+            for instance in instances.found {
+                if instance.id.trim().is_empty() || found.iter().any(|each| each.id == instance.id)
+                {
+                    tracing::warn!(
+                        provider = offered.id,
+                        "a discovered secret provider is left out: its id is empty or taken"
+                    );
+                    continue;
+                }
+                let config = match instance.settings {
+                    None => Map::new(),
+                    Some(settings) => {
+                        match guatiao_serde::adapt::from_value::<Map<String, Value>>(&settings) {
+                            Ok(config) => config,
+                            Err(_) => {
+                                tracing::warn!(
+                                    provider = offered.id,
+                                    "a discovered secret provider is left out: its settings cannot be read"
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                };
+                found.push(Discovered {
+                    provider: offered.id.clone(),
+                    id: instance.id,
+                    title: instance.title,
+                    capabilities: instance.capabilities,
+                    config,
+                });
+            }
+        }
+        found
     }
 
     /// The settings of provider `id` that may be another secret: the fields its schema marks `x-from-secret`.
