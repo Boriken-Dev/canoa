@@ -30,7 +30,7 @@ pub const SHIPPED_TEXT: &str = include_str!("policy/default.toml");
 
 /// The settings a rule can name, by the keys of this struct, each a fact about what canoa.cfg or the machine holds. A key not here is
 /// no setting, and a policy that names one is refused.
-#[derive(Describe, Debug, Clone, PartialEq)]
+#[derive(Describe, Debug, Clone, PartialEq, Default)]
 pub struct Facts {
     /// Addresses and listeners.
     #[map(default)]
@@ -104,17 +104,6 @@ impl Default for StoreFacts {
         Self {
             install_elevated: false,
             download_checked: true,
-        }
-    }
-}
-
-impl Default for Facts {
-    fn default() -> Self {
-        Self {
-            network: NetworkFacts::default(),
-            address: AddressFacts::default(),
-            kubernetes: KubernetesFacts::default(),
-            store: StoreFacts::default(),
         }
     }
 }
@@ -506,12 +495,12 @@ pub fn from_layers(layers: &[Layer<'_>]) -> Result<Policy, String> {
     })?;
     if let Some((_, limits)) = limits {
         for (key, rule) in limits.entries() {
-            if let Some(mine) = own_rules.as_ref().and_then(|own| own.rule(key)) {
-                if mine != rule {
-                    policy.ignored.push(format!(
-                        "policy {selected}: your rule for {key} is not used: an install or system layer sets it",
-                    ));
-                }
+            if let Some(mine) = own_rules.as_ref().and_then(|own| own.rule(key))
+                && mine != rule
+            {
+                policy.ignored.push(format!(
+                    "policy {selected}: your rule for {key} is not used: an install or system layer sets it",
+                ));
             }
             policy.profile.insert(key.clone(), rule.clone());
         }
