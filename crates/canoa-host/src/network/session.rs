@@ -33,7 +33,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use canoa::network::{
-    BypassRules, Connection, Dialect, Network, NetworkSettings, ProxyChoice, SecureConnection,
+    BypassRules, ClientCertificate, Connection, Dialect, Network, NetworkSettings, ProxyChoice,
+    SecureConnection,
 };
 use canoa::profile_item::{ClientCertificateHost, HostPattern, RouteEffect};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -54,11 +55,35 @@ const PROXY_USER: &str = "canoa";
 const POLL: Duration = Duration::from_millis(5);
 
 /// What the host has for a session's network beyond what its profile says.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Services<'a> {
     /// The session's private directory, where what its programs are given to trust is written; made by the caller, and only when
-    /// the profile names destinations to end TLS for.
+    /// the profile or an account route names destinations to end TLS for.
     pub(crate) private: Option<&'a Path>,
+    /// Deferred maker for [`Self::private`], called only when a resolved route requires trust files.
+    pub(crate) ensure_private: Option<&'a dyn Fn() -> io::Result<&'a Path>>,
+}
+
+impl core::fmt::Debug for Services<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Services")
+            .field("private", &self.private)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Services<'a> {
+    fn private_dir(&self) -> Result<&'a Path, String> {
+        if let Some(dir) = self.private {
+            return Ok(dir);
+        }
+        if let Some(ensure) = self.ensure_private {
+            return ensure().map_err(|error| {
+                format!("the session's private directory could not be made: {error}")
+            });
+        }
+        Err("the session has no private directory to keep what its programs trust in".to_owned())
+    }
 }
 
 /// What a session's network is: the variables its programs are given, the network the host's requests for it use, and what keeps the
@@ -139,12 +164,12 @@ pub(crate) fn account_rule(account: Option<&str>, variables: &[(String, String)]
     };
     let mut hosts: Vec<String> = Vec::new();
     for (_, value) in variables {
-        let Some(rest) = value
-            .strip_prefix("https://")
-            .or_else(|| value.strip_prefix("http://"))
-        else {
+        let Some((scheme, rest)) = value.split_once("://") else {
             continue;
         };
+        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+            continue;
+        }
         let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
         let authority = authority.rsplit('@').next().unwrap_or("");
         let host = if let Some(inner) = authority.strip_prefix('[') {
@@ -209,6 +234,12 @@ pub(crate) fn start_with(
     Ok(made)
 }
 
+fn has_custom_trust(settings: &NetworkSettings) -> bool {
+    settings.ca_file.is_some()
+        || settings.ca_pem.is_some()
+        || matches!(settings.client_certificate, ClientCertificate::File(_))
+}
+
 fn start_over(
     effect: &RouteEffect,
     extra: &[Extra],
@@ -218,23 +249,51 @@ fn start_over(
     own: u64,
 ) -> Result<SessionNetwork, String> {
     let mut table: Vec<Chosen> = Vec::new();
-    let patterned = effect
-        .routes
+    let mut extra_intercept: Vec<ClientCertificateHost> = Vec::new();
+    let profile_patterns: Vec<HostPattern> = effect
+        .intercept
         .iter()
-        .filter(|rule| !rule.hosts.is_empty())
-        .map(|rule| (rule.route.as_str(), &rule.hosts))
-        .chain(extra.iter().map(|each| (each.route.as_str(), &each.hosts)));
-    for (route, hosts) in patterned {
-        if hosts.is_empty() {
-            continue;
-        }
-        let hosts = hosts
+        .filter_map(|entry| HostPattern::parse(&entry.pattern).ok())
+        .collect();
+    for rule in effect.routes.iter().filter(|rule| !rule.hosts.is_empty()) {
+        let hosts = rule
+            .hosts
             .iter()
-            .map(|host| HostPattern::parse(host).map_err(|error| format!("route {route}: {error}")))
+            .map(|host| {
+                HostPattern::parse(host).map_err(|error| format!("route {}: {error}", rule.route))
+            })
             .collect::<Result<Vec<_>, _>>()?;
         table.push(Chosen {
             hosts,
-            network: resolve(Some(route))?.network,
+            network: resolve(Some(&rule.route))?.network,
+        });
+    }
+    for rule in extra {
+        if rule.hosts.is_empty() {
+            continue;
+        }
+        let hosts = rule
+            .hosts
+            .iter()
+            .map(|host| {
+                HostPattern::parse(host).map_err(|error| format!("route {}: {error}", rule.route))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let resolved = resolve(Some(&rule.route))?;
+        if has_custom_trust(&resolved.settings) {
+            for host in &rule.hosts {
+                if !profile_patterns.iter().any(|pattern| pattern.matches(host))
+                    && !extra_intercept
+                        .iter()
+                        .any(|entry| entry.pattern.eq_ignore_ascii_case(host))
+                {
+                    extra_intercept.push(ClientCertificateHost::new(host.as_str()));
+                }
+            }
+        }
+        table.push(Chosen {
+            hosts,
+            network: resolved.network,
         });
     }
     let general = effect
@@ -254,7 +313,13 @@ fn start_over(
         || "the host's route".to_owned(),
         |route| format!("route {route}"),
     );
-    if table.is_empty() && effect.intercept.is_empty() {
+    let effective_intercept: Vec<ClientCertificateHost> = effect
+        .intercept
+        .iter()
+        .cloned()
+        .chain(extra_intercept)
+        .collect();
+    if table.is_empty() && effective_intercept.is_empty() {
         match &resolved.settings.proxy {
             ProxyChoice::None => {
                 return Ok(SessionNetwork {
@@ -287,7 +352,7 @@ fn start_over(
     };
     middleman(
         registry(),
-        (effect, extra, general),
+        (effect, extra, &effective_intercept, general),
         per_session.get().then_some(own),
         &how,
         services,
@@ -313,7 +378,12 @@ struct ProxyKey {
 }
 
 impl ProxyKey {
-    fn of(effect: &RouteEffect, extra: &[Extra], general: Option<&str>) -> Self {
+    fn of(
+        effect: &RouteEffect,
+        extra: &[Extra],
+        intercept: &[ClientCertificateHost],
+        general: Option<&str>,
+    ) -> Self {
         Self {
             general: general.map(str::to_owned),
             routes: effect
@@ -328,8 +398,7 @@ impl ProxyKey {
                 )
                 .collect(),
             bypass: effect.bypass.clone(),
-            rules: effect
-                .intercept
+            rules: intercept
                 .iter()
                 .map(|entry| {
                     (
@@ -503,24 +572,27 @@ pub(crate) fn registry() -> &'static Arc<Registry> {
 /// A session's network through a proxy the host runs: the one already running for the same settings, or a new one.
 fn middleman(
     registry: &Arc<Registry>,
-    (effect, extra, general): (&RouteEffect, &[Extra], Option<&str>),
+    (effect, extra, intercept_entries, general): (
+        &RouteEffect,
+        &[Extra],
+        &[ClientCertificateHost],
+        Option<&str>,
+    ),
     own: Option<u64>,
     how: &str,
     services: &Services<'_>,
     (network, table): (Arc<Network>, Vec<Chosen>),
 ) -> Result<SessionNetwork, String> {
-    let mut key = ProxyKey::of(effect, extra, general);
+    let mut key = ProxyKey::of(effect, extra, intercept_entries, general);
     key.own = own;
     // What its programs are given to trust is written first, so a session that cannot have it is refused before a proxy is made.
-    let intercept = if effect.intercept.is_empty() {
+    let intercept = if intercept_entries.is_empty() {
         None
     } else {
-        Some(Arc::new(Intercept::for_entries(&effect.intercept)?))
+        Some(Arc::new(Intercept::for_entries(intercept_entries)?))
     };
     let private = if intercept.is_some() {
-        Some(services.private.ok_or_else(|| {
-            "the session has no private directory to keep what its programs trust in".to_owned()
-        })?)
+        Some(services.private_dir()?)
     } else {
         None
     };

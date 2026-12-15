@@ -468,6 +468,7 @@ fn what_a_session_is_given_to_trust_holds_the_authoritys_certificate_and_never_i
     asked.intercept = entries(&["api.example.test"]);
     let services = Services {
         private: Some(&private.0),
+        ..Services::default()
     };
     let session = start(&asked, &[], &services).expect("starts");
     let value = |name: &str| {
@@ -553,6 +554,7 @@ fn sessions_that_name_the_same_hosts_are_given_the_same_authority_and_the_limit_
         asked.intercept = entries(patterns);
         let services = Services {
             private: Some(&dir.0),
+            ..Services::default()
         };
         let session = start(&asked, &[], &services).expect("starts");
         let roots = session
@@ -811,6 +813,7 @@ fn sessions_whose_proxy_settings_are_equal_share_one_proxy_and_its_secret_and_di
         }];
         let services = Services {
             private: Some(&dir.0),
+            ..Services::default()
         };
         start(&asked, &[], &services).expect("starts")
     };
@@ -876,7 +879,7 @@ fn a_proxy_no_session_uses_is_kept_for_the_idle_time_for_the_next_session_and_th
     registry.set_idle(std::time::Duration::from_secs(2));
     let mut asked = RouteEffect::new();
     asked.bypass = vec!["idle.example.test".to_owned()];
-    let key = super::ProxyKey::of(&asked, &[], None);
+    let key = super::ProxyKey::of(&asked, &[], &asked.intercept, None);
     let first = registry.acquire(key.clone(), running_proxy).expect("made");
     let address = first.running.proxy.addr;
     drop(first);
@@ -905,4 +908,144 @@ fn a_proxy_no_session_uses_is_kept_for_the_idle_time_for_the_next_session_and_th
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     assert!(!reachable(address));
+}
+
+#[test]
+fn an_account_route_with_trust_settings_applies_them_only_to_the_accounts_declared_addresses() {
+    let ca = Ca::new("Account CA");
+    let (origin, _origin_leaf, client) = insisting(&ca);
+    let unrelated_leaf = ca.issue_server(&["127.0.0.1"]);
+    let unrelated = TlsServer::start(
+        &unrelated_leaf,
+        &[ca.der()],
+        ClientAuth::Required,
+        Arc::new(|_, seen| {
+            if seen {
+                b"client certificate seen".to_vec()
+            } else {
+                b"no client certificate".to_vec()
+            }
+        }),
+    );
+    let cert_dir = Dir::new("account-trust-files");
+    let account_network = with_file(&ca, &client, &cert_dir);
+    let mut account_settings = NetworkSettings::default();
+    account_settings.proxy = ProxyChoice::None;
+    account_settings.ca_file = Some(cert_dir.0.join("ca.pem"));
+    account_settings.client_certificate = ClientCertificate::File(cert_dir.0.join("client.pem"));
+
+    let mut host_settings = NetworkSettings::default();
+    host_settings.proxy = ProxyChoice::None;
+    host_settings.client_certificate = ClientCertificate::None;
+    let host_network = Arc::new(Network::new(&host_settings).expect("host"));
+
+    let private = Dir::new("account-trust-private");
+    let extra = [super::Extra {
+        hosts: vec!["localhost".to_owned()],
+        route: "corp".to_owned(),
+    }];
+    let session = super::start_with(
+        &RouteEffect::new(),
+        &extra,
+        &Services {
+            private: Some(&private.0),
+            ..Services::default()
+        },
+        &|route| match route {
+            None => Ok(super::Resolved::of(
+                Arc::clone(&host_network),
+                host_settings.clone(),
+            )),
+            Some("corp") => Ok(super::Resolved::of(
+                Arc::clone(&account_network),
+                account_settings.clone(),
+            )),
+            Some(other) => Err(format!("route {other}: missing")),
+        },
+    )
+    .expect("starts");
+
+    let cert_file = session
+        .variables
+        .iter()
+        .find(|(name, _)| name == "NODE_EXTRA_CA_CERTS")
+        .map(|(_, value)| value.clone())
+        .expect("trust file must be set for account TLS interception");
+    let proxy_url = session
+        .variables
+        .iter()
+        .find(|(name, _)| name == "HTTPS_PROXY")
+        .map(|(_, value)| value.clone())
+        .expect("proxy variable");
+    let token = proxy_url
+        .trim_start_matches("http://canoa:")
+        .split('@')
+        .next()
+        .expect("token")
+        .to_owned();
+    let addr: SocketAddr = proxy_url
+        .rsplit_once('@')
+        .and_then(|(_, host)| host.parse().ok())
+        .expect("proxy addr");
+    let trust = fs::read_to_string(cert_file).expect("reads trust");
+    let get_with_token = |host: &str, port: u16| -> Result<(Vec<u8>, String), String> {
+        let (mut stream, head) = ask(
+            addr,
+            &connect(&format!("{host}:{port}"), Some(&basic(&token))),
+        );
+        if !head.starts_with("HTTP/1.1 200") {
+            let mut rest = String::new();
+            let _ = stream.read_to_string(&mut rest);
+            return Err(format!("{head}{rest}"));
+        }
+        let mut roots = RootCertStore::empty();
+        for der in CertificateDer::pem_slice_iter(trust.as_bytes()).flatten() {
+            roots.add(der).map_err(|error| error.to_string())?;
+        }
+        let config =
+            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .map_err(|error| error.to_string())?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+        let name = ServerName::try_from(host.to_owned()).map_err(|error| error.to_string())?;
+        let connection =
+            ClientConnection::new(Arc::new(config), name).map_err(|error| error.to_string())?;
+        let mut tls = StreamOwned::new(connection, stream);
+        tls.write_all(
+            format!("GET /x HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes(),
+        )
+        .map_err(|error| format!("the program's TLS failed: {error}"))?;
+        let mut reply = Vec::new();
+        let _ = tls.read_to_end(&mut reply);
+        let shown = tls
+            .conn
+            .peer_certificates()
+            .and_then(|chain| chain.first())
+            .map(|der| der.as_ref().to_vec())
+            .ok_or_else(|| "the far side showed no certificate".to_owned())?;
+        let text = String::from_utf8_lossy(&reply).into_owned();
+        let body = text.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+        Ok((shown, body.to_owned()))
+    };
+
+    let (_shown, body) = get_with_token("localhost", origin.addr.port())
+        .expect("declared account host reached with account trust");
+    assert_eq!(body, "client certificate seen");
+    assert_eq!(
+        origin.presented(),
+        [Some(client.chain[0].as_ref().to_vec())],
+        "the account endpoint saw the account route's client certificate"
+    );
+
+    // An unrelated address must NOT receive the account's trust settings or client certificate.
+    let err = get_with_token("127.0.0.1", unrelated.addr.port());
+    assert!(
+        err.is_err(),
+        "unrelated host must not trust account CA via proxy interception: {err:?}"
+    );
+    assert!(
+        unrelated.presented().iter().all(Option::is_none),
+        "unrelated host must never receive account client certificate"
+    );
 }

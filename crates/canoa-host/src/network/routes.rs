@@ -259,9 +259,17 @@ fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailur
     let reach = lease
         .reach()
         .map_err(|error| failure(name, FailureKind::Unreachable, error.to_string()))?;
+    let trust = lease
+        .trust()
+        .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
     let mut settings = reach
         .settings()
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
+    if let Some(trust) = trust
+        && !trust.roots_pem.trim().is_empty()
+    {
+        settings.ca_pem = Some(trust.roots_pem);
+    }
     settings.send_sole_certificate = state.send_sole_certificate;
     settings.failover = state.failover;
     settings.bad_proxy_ttl = state.bad_proxy_ttl;

@@ -568,8 +568,10 @@ fn each_destination_is_carried_by_the_first_rule_that_names_it_then_the_accounts
         world("session-routes-one", &["one.example.test"], b"x"),
         world("session-routes-two", &["two.example.test"], b"x"),
     );
+    let mut one_settings = crate::network::tests::settings(&one, PASSWORD);
+    one_settings.ca_file = None;
     let known = routes(vec![
-        ("one", crate::network::tests::settings(&one, PASSWORD)),
+        ("one", one_settings),
         ("two", crate::network::tests::settings(&two, PASSWORD)),
     ]);
     let mut asked = RouteEffect::new();

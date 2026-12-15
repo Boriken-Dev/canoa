@@ -4136,3 +4136,50 @@ fn mcp_skills_deduplicate_between_scripts_mode_and_mcp_only_mode() {
             .contains("not delivered")
     );
 }
+
+#[test]
+fn an_account_endpoint_initializes_the_session_network_even_when_profile_has_no_network_item() {
+    let temp = temp_with_skill();
+    let cfg = "[network.routes.corp]\n\
+               provider = \"manual\"\n\
+               settings = { all_proxy = \"http://127.0.0.1:9\" }\n\
+               [host.accounts.work]\n\
+               kind = \"k\"\n\
+               id = \"id-1\"\n\
+               route = \"corp\"\n\
+               [host.agents.a]\n\
+               program = \"agent\"\n\
+               [profiles.default]\n\
+               model = \"m\"\n";
+    let config = crate::config::Config::from_str_in(cfg, &temp.0).expect("parses");
+    crate::network::routes::install(&config).expect("installs routes");
+    let offer = offer_with_items(
+        &temp,
+        "[profiles.default]\nmodel = \"m\"\n",
+        crate::profile::items::ItemCatalog::from_registries(Vec::new()),
+    );
+    let connection = Connection::prepare_with(
+        &offer,
+        0,
+        "a",
+        &lookup,
+        Choices::default(),
+        Starting {
+            who: crate::profile::session::Who {
+                harness: Some("claude-code"),
+                account: Some("work"),
+                ..Default::default()
+            },
+            account: vec![(
+                "ANTHROPIC_BASE_URL".to_owned(),
+                "https://llm.corp.internal:8443/v1".to_owned(),
+            )],
+            ..Starting::default()
+        },
+    )
+    .expect("prepares");
+    assert!(
+        var(&connection, "HTTPS_PROXY").is_some(),
+        "session proxy env must be initialized from the account rule even without items.network"
+    );
+}

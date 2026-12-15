@@ -34,6 +34,7 @@ mod offer;
 mod overlays;
 mod parts;
 mod private;
+pub(crate) use private::Private;
 mod project_context;
 mod template;
 
@@ -460,8 +461,18 @@ impl Connection {
         env: &mut Vec<(String, Secret)>,
         notes: &mut Vec<Item>,
     ) -> Result<Option<crate::network::session::SessionNetwork>, String> {
-        let Some(asked) = items::network_of(applied) else {
+        let extra = crate::network::session::account_rule(account.0, account.1);
+        let asked_item = items::network_of(applied);
+        if asked_item.is_none() && extra.is_empty() {
             return Ok(None);
+        }
+        let default_effect;
+        let asked = match asked_item {
+            Some(asked) => asked,
+            None => {
+                default_effect = canoa::profile_item::RouteEffect::new();
+                &default_effect
+            }
         };
         let id = applied
             .iter()
@@ -473,22 +484,17 @@ impl Connection {
             .unwrap_or_default();
         let layer = LayerId::new(LayerKind::Session, "");
         // What the session's programs are given to trust, when the proxy ends TLS for some destinations, goes in the connection's
-        // private directory, which is made only for that.
-        let private = if asked.intercept.is_empty() {
-            Ok(None)
+        // private directory, which is made only when needed.
+        let ensure = || skills.ensure();
+        let services = crate::network::session::Services {
+            private: None,
+            ensure_private: Some(&ensure),
+        };
+        let made = crate::network::session::start(asked, &extra, &services);
+        let note_key = if id.is_empty() {
+            "account.network".to_owned()
         } else {
-            skills.ensure().map(Some)
-        };
-        let services = match &private {
-            Ok(dir) => crate::network::session::Services { private: *dir },
-            Err(_) => crate::network::session::Services::default(),
-        };
-        let extra = crate::network::session::account_rule(account.0, account.1);
-        let made = match &private {
-            Err(error) => Err(format!(
-                "the session's private directory could not be made: {error}"
-            )),
-            Ok(_) => crate::network::session::start(asked, &extra, &services),
+            format!("items.{id}.network")
         };
         match made {
             Ok(started) => {
@@ -498,7 +504,7 @@ impl Connection {
                     }
                 }
                 notes.push(Item::new(
-                    format!("items.{id}.network"),
+                    note_key,
                     &layer,
                     State::Applied,
                     format!("its programs reach the network {}", started.description),
@@ -506,12 +512,7 @@ impl Connection {
                 Ok(Some(started))
             }
             Err(why) => {
-                notes.push(Item::new(
-                    format!("items.{id}.network"),
-                    &layer,
-                    State::Refused,
-                    why.clone(),
-                ));
+                notes.push(Item::new(note_key, &layer, State::Refused, why.clone()));
                 Err(format!("the session's network: {why}"))
             }
         }

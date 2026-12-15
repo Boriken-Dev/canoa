@@ -119,6 +119,9 @@ pub struct NetworkSettings {
     pub bad_proxy_ttl: Option<Duration>,
     /// Trust exactly the certificates of this PEM file, replacing the system's trust.
     pub ca_file: Option<PathBuf>,
+    /// Certificates as PEM to trust in addition to `ca_file`, or instead of the system's trust
+    /// when `ca_file` is absent.
+    pub ca_pem: Option<String>,
     /// The git TLS library.
     pub git_tls: GitTls,
     /// URLs a program Canoa starts will use, added to the built-in list a PAC script is asked
@@ -337,8 +340,15 @@ impl Network {
             resolver = resolver.resolver_settings(bounds);
         }
         let mut tls = TlsBuilder::default();
+        let mut roots = Vec::new();
         if let Some(path) = &settings.ca_file {
-            tls = tls.trust(Trust::Roots(read_roots(path)?));
+            roots.extend(read_roots(path)?);
+        }
+        if let Some(pem) = &settings.ca_pem {
+            roots.extend(parse_roots(pem.as_bytes(), "route trust")?);
+        }
+        if !roots.is_empty() {
+            tls = tls.trust(Trust::Roots(roots));
         }
         let mut file_identity = None;
         tls = tls.send_sole_candidate(
@@ -802,6 +812,18 @@ impl Network {
     }
 }
 
+fn parse_roots(bytes: &[u8], source: &str) -> Result<Vec<CertificateDer<'static>>, NetworkError> {
+    let roots: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(bytes)
+        .filter_map(Result::ok)
+        .collect();
+    if roots.is_empty() {
+        return Err(NetworkError::new(alloc::format!(
+            "{source} holds no certificate"
+        )));
+    }
+    Ok(roots)
+}
+
 fn read_roots(path: &Path) -> Result<Vec<CertificateDer<'static>>, NetworkError> {
     let bytes = std::fs::read(path).map_err(|error| {
         NetworkError::new(alloc::format!(
@@ -809,16 +831,7 @@ fn read_roots(path: &Path) -> Result<Vec<CertificateDer<'static>>, NetworkError>
             path.display()
         ))
     })?;
-    let roots: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&bytes)
-        .filter_map(Result::ok)
-        .collect();
-    if roots.is_empty() {
-        return Err(NetworkError::new(alloc::format!(
-            "ca_file: {} holds no certificate",
-            path.display()
-        )));
-    }
-    Ok(roots)
+    parse_roots(&bytes, &alloc::format!("ca_file: {}", path.display()))
 }
 
 fn read_identity(path: &Path) -> Result<Identity, NetworkError> {

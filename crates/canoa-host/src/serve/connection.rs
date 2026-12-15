@@ -829,6 +829,14 @@ pub(super) fn give_agent_flow<C: Channel>(
         role: context.is_some().then_some("delegate"),
         ..Who::default()
     };
+    let account_env = if offer.is_none() {
+        match &agent {
+            Agent::Harness(harness) => harness.account_environment(first, any_account),
+            Agent::Program { .. } => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
     let connection = match offer {
         Some(offer) => match prepare(
             served,
@@ -851,13 +859,64 @@ pub(super) fn give_agent_flow<C: Channel>(
         },
         None => None,
     };
-    let identity: Vec<(String, String)> = if offer.is_none() {
+    let mut _account_network = None;
+    let mut identity: Vec<(String, String)> = if offer.is_none() {
         Session::new(who, Vec::new(), &|name| std::env::var(name).ok())
             .identity()
             .to_vec()
     } else {
         Vec::new()
     };
+    if offer.is_none() {
+        let extra = crate::network::session::account_rule(who.account, &account_env);
+        if !extra.is_empty() {
+            let private = crate::profile::hosted::Private::new("canoa-profile");
+            let ensure = || private.ensure();
+            let services = crate::network::session::Services {
+                private: None,
+                ensure_private: Some(&ensure),
+            };
+            match crate::network::session::start(
+                &canoa::profile_item::RouteEffect::new(),
+                &extra,
+                &services,
+            ) {
+                Ok(started) => {
+                    for (name, value) in &started.variables {
+                        if !identity
+                            .iter()
+                            .any(|(each, _)| each.eq_ignore_ascii_case(name))
+                        {
+                            identity.push((name.clone(), value.clone()));
+                        }
+                    }
+                    _account_network = Some((started, private));
+                }
+                Err(why) => {
+                    let id = serde_json::from_slice::<serde_json::Value>(first)
+                        .ok()
+                        .and_then(|message| message.get("id").cloned());
+                    if let Some(id) = id {
+                        let answer = serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": {
+                                "code": -32603,
+                                "message": format!("the account's network cannot be started: {why}"),
+                            }
+                        });
+                        let _ = channel.send(answer.to_string().as_bytes());
+                    }
+                    tracing::info!(
+                        entry = served.name,
+                        %peer,
+                        "the account's network could not start, so no agent started: {why}"
+                    );
+                    return;
+                }
+            }
+        }
+    }
     let connection = attach_connection_tools(
         shared,
         first,
