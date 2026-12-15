@@ -189,6 +189,11 @@ is_elevated = "0.1"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # The roots the operating system trusts, as a program that reads a CA file is given them beside the session proxy's authority; already in the graph.
 rustls-native-certs = "0.8"
+# PKCS#12 files a person gives the local proxy as its client identity: pure Rust, reads and writes, PBES2 and the older 3DES and RC2 forms
+# (`pbes1`, on by default) that Windows and OpenSSL 1 still export. No other maintained pure-Rust crate reads them.
+p12-keystore = "0.4"
+# What opens a PEM private key that is encrypted (`ENCRYPTED PRIVATE KEY`, PBES2); already beneath p12-keystore.
+pkcs8 = { version = "0.11", default-features = false, features = ["encryption"] }
 windows-permissions = "0.2"
 win-msgbox = "0.2"
 # The COM add-in for classic desktop Office: the interfaces Office calls and the controls it hosts, in a DLL.

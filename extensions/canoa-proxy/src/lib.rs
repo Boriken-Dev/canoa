@@ -26,6 +26,7 @@ use canoa::setup::Need;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue, Value};
 
+pub mod identity;
 pub mod server;
 
 /// The name this crate's library is registered under.
