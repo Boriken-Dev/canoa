@@ -66,6 +66,38 @@ required = false
 A route reads a password from the host's store with `password_secret` in place of `password_env`: the password is never in
 {{ config_file }} or in a variable of the host's own.
 
+### A client certificate through the proxy
+
+Some services ask for a client certificate, and a program that cannot hold one cannot reach them. The local proxy can present one for
+it. Give it the identity (a PKCS#12 file or PEM) as a secret of the host's store, and the hosts that ask:
+
+```toml
+[ext.proxy]
+enabled = true
+identities = [
+  { hosts = ["api.corp.example", "*.mtls.example"], identity_secret = "corp_identity", password_secret = "corp_identity_password" },
+  { hosts = ["10.1.2.3"], identity_secret = "lab_identity" },   # a file with no password needs no password secret
+]
+trust_dir = "C:/Users/me/proxy"   # optional: where the files programs are told to trust are written
+```
+
+- **The proxy reads the traffic of those hosts, and only those.** For a listed host it answers with TLS of its own, from a certificate
+  signed by an authority made for this host once (the secret `proxy_authority`, kept in the store), and makes the service's TLS
+  itself with your identity, checking the service against the system's roots. It holds that traffic in the clear while it carries it,
+  keeps no copy and no log, and every other host passes through byte for byte. A program that pins the certificate of a listed host
+  will refuse the one it is given, and one that speaks only HTTP/2 cannot use a listed host.
+- **The programs trust the authority, and only for those hosts.** While an identity is set, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+  `CURL_CA_BUNDLE` (and `GIT_SSL_CAINFO`, `PIP_CERT`, `CARGO_HTTP_CAINFO`, `NPM_CONFIG_CAFILE`) name a file of the system's roots with
+  the authority's certificate, and `NODE_EXTRA_CA_CERTS` the certificate alone. The authority is limited by its own certificate to
+  the hosts you listed, so what trusts it cannot be shown a certificate for any other host. It is never added to the operating
+  system's store.
+- **The identity is a need.** Each one is asked for on the first-start screen, in Setup needed and by `canoa setup` (the daemon stays
+  stopped until the store holds it): give a PKCS#12 file as its base64, or the PEM text with the chain and the key (the key may be
+  encrypted, with its password as the other secret). A file of any size is read, with any password or none.
+- **A refusal says why.** An identity the proxy cannot use (a wrong password, no private key, a key that is not the certificate's, an
+  algorithm it does not read) is said on its standard error, and a program that asks for one of its hosts is answered `502` with the
+  cause, while every other host works as before.
+
 ## What must be in place first: setup
 
 A need is how an extension (or {{ name }}) says "this cannot start until that exists": a setting of {{ config_file }}, a secret in the

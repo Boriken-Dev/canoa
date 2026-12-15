@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-proxy`: a local proxy for Canoa, an extension whose `host_daemon` has the host run a loopback CONNECT proxy for as long as it runs, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `contribution`), `coqui-acp-api` and `data-encoding`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `contribution`), `coqui-acp-api`, `data-encoding`, `rustls` (the `ring` provider), `rustls-native-certs`, `rcgen`, `p12-keystore` (PKCS#12, pure Rust), `pkcs8` (an encrypted PEM key), `sha2` and `time`.
 
 What a host loads is `library` (below). The host runs the daemon once its libraries are loaded and what it needs is in place; the person turns it off with `[host.disabled] extension_contribution = ["proxy"]`.
 
@@ -18,11 +18,15 @@ pub const ROUTE: &str = "localproxy";                        // the route the ho
 pub const CREDENTIAL_VARIABLE: &str = "CANOA_PROXY_CREDENTIAL";
 pub const UPSTREAM_PASSWORD_VARIABLE: &str = "CANOA_PROXY_UPSTREAM_PASSWORD";
 pub const READY_LINE: &str = "listening on 127.0.0.1:{port}"; // what the program says on its standard output once it listens
+pub const AUTHORITY: &str = "proxy_authority";                // the id of the secret the host makes once for the authority (only while identities are set)
+pub const AUTHORITY_VARIABLE: &str = "CANOA_PROXY_AUTHORITY";
+pub fn identity_variable(n: usize) -> String;                  // CANOA_PROXY_IDENTITY_{n}: the text of the n-th identity's secret
+pub fn identity_password_variable(n: usize) -> String;         // CANOA_PROXY_IDENTITY_PASSWORD_{n}
 
 /// What a host links: handed to `Registry::register_local`.
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;   // ProxyExtension, ProxyDaemon
 
-pub struct ProxyExtension;   // an `extension_contribution`, id "proxy": declares the daemon `proxy`, with a required need (`upstream_password`, a secret) for `upstream_password_secret` when it is set, which the first-start screen, the Setup needed page and `canoa setup` ask for, `required` from `[ext.proxy] required`
+pub struct ProxyExtension;   // an `extension_contribution`, id "proxy": declares the daemon `proxy`, with a required need (`upstream_password`, a secret) for `upstream_password_secret` when it is set, which the first-start screen, the Setup needed page and `canoa setup` ask for, `required` from `[ext.proxy] required`; and one more, `identity_N` (with `identity_N_password`), for each of `identities`
 pub struct ProxyDaemon;      // a `host_daemon`, id "proxy_daemon": the plan below
 
 pub struct ProxySettings {   // `[ext.proxy]`, from the person's files; an unknown key is refused by name
@@ -35,6 +39,14 @@ pub struct ProxySettings {   // `[ext.proxy]`, from the person's files; an unkno
     pub upstream_password_secret: Option<String>,// a secret id of the host's store; the daemon stays stopped until the store holds it
     pub required: bool,                          // the host waits for it (at most `[host] daemon_wait_seconds`) before it serves
     pub no_proxy: Vec<String>,                   // `NO_PROXY` when the person's environment has none; `127.0.0.1,localhost` when empty
+    pub identities: Vec<IdentitySettings>,       // client identities (below); none by default
+    pub trust_dir: Option<String>,               // where the files programs trust are written while identities are set; `<home>/<brand folder>/proxy` of this computer when none
+}
+
+pub struct IdentitySettings {
+    pub hosts: Vec<String>,                      // a name, `*.name` (the name and what is under it) or an address, on any port; at least one
+    pub identity_secret: String,                 // a secret id of the host's store: PEM (chain and key, the key encrypted or not) or a PKCS#12 file as base64
+    pub password_secret: Option<String>,         // a secret id: the file's or the key's password; none for a file without one (an empty password is a password)
 }
 ```
 
@@ -45,19 +57,51 @@ The program is `[ext.proxy] program`, run with `args`, then `--listen 127.0.0.1:
 While it is ready the host has in force:
 
 - `HTTPS_PROXY = http://canoa:{secret:proxy_credential}@127.0.0.1:{port}` for every program the host starts (the secret is read when a program starts), and `NO_PROXY` set to `no_proxy` where nothing else sets it;
+- with identities set, the files programs trust (see "Client identities"): `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `PIP_CERT`, `CARGO_HTTP_CAINFO` and `NPM_CONFIG_CAFILE` name `{trust_dir}/proxy-roots.pem` (the system's roots and the authority's certificate) and `NODE_EXTRA_CA_CERTS` names `{trust_dir}/proxy-ca.pem` (the authority's certificate alone), for every program;
 - `ext.proxy.endpoint = "127.0.0.1:PORT"`, `ext.proxy.user = "canoa"`, `ext.proxy.credential = { secret = "proxy_credential" }` (a reference the reader resolves with its own access to the store);
 - `[network.routes.localproxy]`: the `manual` provider with `https_proxy = "127.0.0.1:PORT"`, `user = "canoa"`, `password_secret = "proxy_credential"`. It is not chosen: an account's `route` or `[network] route` names it.
+
+## Client identities
+
+`[ext.proxy] identities` gives the proxy a certificate and key to present to services that ask for a client certificate, which a program that cannot hold one then reaches through it. **For the hosts an identity names, and only those, the proxy reads the traffic**: it answers the CONNECT with TLS from a certificate of its own authority, makes the service's TLS itself (directly or through the upstream) presenting the identity, verifying the service against the system's roots, and carries the decrypted bytes between the two. Every other host is the blind tunnel below, byte for byte. It keeps no log and writes nothing of what it carries. ALPN on both sides is `http/1.1`, so a client that offers only `h2` cannot use a listed host.
+
+- **The authority** is limited by a critical name constraint to the listed hosts. Its key is derived (Ed25519) from the secret `proxy_authority`, which the host makes once at random in its store, so the authority is the same at every start and a program that trusts it keeps trusting it; the key is never written anywhere, and a certificate for a host is made when a program first connects to it (30 days, remade a day before it ends). Schannel on Windows does not read Ed25519 certificates, so a program that verifies through Schannel and takes its roots from the files above is not served for a listed host.
+- **The plan** adds `--trust-dir DIR` and, for each identity in order, `--present HOST,HOST...`, with the variables `CANOA_PROXY_IDENTITY_n` and `CANOA_PROXY_IDENTITY_PASSWORD_n` as secret references and `CANOA_PROXY_AUTHORITY`; the secret `proxy_authority` is in `generate`. The program writes `proxy-ca.pem` and `proxy-roots.pem` to the folder before it says it is ready.
+- **Needs**: each identity is a required need of the daemon, `identity_N` (the secret `identity_secret`) and, with a password, `identity_N_password`, so the first-start screen, Setup needed and `canoa setup` ask for them and the daemon stays stopped until the store holds them. The setup screen takes one line of text: give a PKCS#12 file as its base64, or PEM (a one-line paste, whose line breaks are lost, is read).
+- **Files**: `Identity::load(text, password)` reads PEM (a `CERTIFICATE` chain and one `PRIVATE KEY`, `RSA PRIVATE KEY`, `EC PRIVATE KEY` or `ENCRYPTED PRIVATE KEY`) or base64 of a PKCS#12 file (AES-256/HMAC-SHA-256 or the older triple-DES and RC2 forms), of any size, with any password including an empty one. The leaf is the certificate the key belongs to, the rest of the chain follows by issuer; certificates that do not link are dropped.
+- **Refusals name the cause** and never quote the file or password: `IdentityError::{Unreadable, WrongPassword, NoPrivateKey, NoCertificate, KeyMismatch, Unsupported}`. A program that cannot use an identity says so on its standard error and answers a CONNECT to that identity's hosts with `502` and the cause (`the client identity for HOST cannot be used: the identity's password is wrong`), carrying every other host as usual; a PEM key with OpenSSL's own encryption (`Proc-Type: 4,ENCRYPTED`) is `Unsupported`: convert it to an `ENCRYPTED PRIVATE KEY`.
+- The identity reaches the program in an environment variable, so the operating system's limit on one (about 32 000 characters on Windows, 128 KiB on Linux) bounds the file a daemon can be given; the reader itself has no limit.
+
+```rust
+// canoa_proxy::identity
+pub struct Identity;   // Debug shows only the number of certificates
+impl Identity {
+    pub fn load(text: &str, password: &str) -> Result<Identity, IdentityError>;        // PEM, or base64 of PKCS#12
+    pub fn from_pkcs12(file: &[u8], password: &str) -> Result<Identity, IdentityError>;
+    pub fn from_pem(text: &str, password: &str) -> Result<Identity, IdentityError>;
+    pub fn chain(&self) -> &[CertificateDer<'static>];                                  // leaf first
+    pub fn client_config(&self, roots: RootCertStore) -> Result<ClientConfig, String>;  // ALPN http/1.1
+}
+// canoa_proxy::authority
+pub struct Authority;  // ::derive(secret: &[u8], hosts: &[String]) -> Result<Authority, String>: the same one for the same secret and hosts
+impl Authority {
+    pub fn certificate_pem(&self) -> &str;
+    pub fn with_system_roots(&self) -> String;                                          // the authority first, then every system root
+    pub fn write_trust_files(&self, dir: &Path) -> io::Result<TrustFiles>;             // ONLY_FILE, ROOTS_FILE, each replaced whole
+    pub fn answer(&self, host: &str) -> Result<Arc<ServerConfig>, String>;
+}
+```
 
 ## `server` (always built)
 
 ```rust
 pub const USER: &str = "canoa";                   // the user name a client gives with the credential
-pub struct Settings { pub credential: Option<String>, pub upstream: Option<Upstream> }   // Debug leaves the credential out; ::new(credential), .through(upstream)
+pub struct Settings { pub credential: Option<String>, pub upstream: Option<Upstream> }   // Debug leaves the credential out; ::new(credential), .through(upstream), .presenting(hosts, identity), .refusing(hosts, why), .signing_with(authority), .trusting(root)
 pub struct Upstream { pub address: String, pub login: Option<(String, String)> }          // ::at(address), .logging_in(user, password)
 pub struct Server;                                // a CONNECT proxy on loopback, ended on drop
 impl Server { pub fn start(port: u16, settings: Settings) -> std::io::Result<Server>; pub fn port(&self) -> u16; }
 ```
 
-It serves `CONNECT host:port` with a tunnel, direct or through the upstream proxy, to a request whose `Proxy-Authorization: Basic` is `canoa` with the credential (`407` otherwise; `405` for any other method; `502` when the target or the upstream refuses). It reads no certificate, changes no byte and keeps no log of what it carries.
+It serves `CONNECT host:port` with a tunnel, direct or through the upstream proxy, to a request whose `Proxy-Authorization: Basic` is `canoa` with the credential (`407` otherwise; `405` for any other method; `502` when the target or the upstream refuses). For a host `presenting` names it is the TLS-ending proxy above (`Server::start` refuses a `presenting` with no `signing_with`; `refusing` answers `502` with the cause; `trusting` adds a root for the services). For every other host it reads no certificate, changes no byte and keeps no log of what it carries.
 
-`examples/standin.rs` is a program that runs it as a plan has it run: `--listen ADDR`, `--upstream`, `--upstream-user`, the credential and the upstream password from the two variables, the ready line on its standard output, and it ends with its standard input. `cargo build -p canoa-proxy --example standin`.
+`examples/standin.rs` is a program that runs it as a plan has it run: `--listen ADDR`, `--upstream`, `--upstream-user`, `--trust-dir DIR`, `--present HOSTS` (repeated), `--service-root FILE` (a PEM file of roots to trust for the services besides the system's), the credential, the upstream password, the identities and the authority from their variables, the ready line on its standard output, and it ends with its standard input. `cargo build -p canoa-proxy --example standin`.
