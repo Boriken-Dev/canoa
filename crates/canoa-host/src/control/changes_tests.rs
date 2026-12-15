@@ -189,7 +189,7 @@ fn a_plan_is_its_sessions_alone_and_a_digest_other_than_the_one_shown_applies_no
         .control
         .tool_commit("s2", &grants(), &prepared, &no_cancel())
         .expect_err("not s2's plan");
-    assert!(other.contains("not one this host made"), "{other}");
+    assert!(other.contains("unknown to this host"), "{other}");
     // A digest other than the one the host kept is refused, and the plan is given up.
     let mut forged = prepared.clone();
     forged.digest = format!("sha256:{}", "0".repeat(64));
@@ -204,7 +204,7 @@ fn a_plan_is_its_sessions_alone_and_a_digest_other_than_the_one_shown_applies_no
         .control
         .tool_commit("s1", &grants(), &prepared, &no_cancel())
         .expect_err("the plan was given up");
-    assert!(gone.contains("not one this host made"), "{gone}");
+    assert!(gone.contains("unknown to this host"), "{gone}");
     assert!(!path_exists(&rig.overlays().join("alpha")));
 }
 
