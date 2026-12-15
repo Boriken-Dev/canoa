@@ -33,6 +33,8 @@ Everything about the site's policy and settings is in [The host](../host.md#the-
 
 The sign-in page asks for the account and password, and can offer a certificate, a passkey or a second step as the administrator allowed.
 
+After signing in, the chat's agent picker uses the programs installed on your portal host. You can find agents to install in **Store** and **Settings, Sources**.
+
 ![The portal's sign-in page](../assets/screens/portal-signin-dark.png#only-dark)
 ![The portal's sign-in page](../assets/screens/portal-signin-light.png#only-light)
 

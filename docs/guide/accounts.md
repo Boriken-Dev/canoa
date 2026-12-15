@@ -27,6 +27,8 @@ An account's row has a menu with the other actions, including removing it.
 
 Accounts are also where a local model (Foundry Local) or a LiteLLM proxy is added; the [host's page](../host.md#accounts) lists the account kinds and their settings.
 
+The session picker calls a CLI's own login **This machine's login**. For Claude and Codex, when the host can match that login to a saved sign-in, the picker shows it once under the saved account's name. Separate logins keep their own entries, even when both use the same provider.
+
 ## Roles
 
 A role is a pool named by the work: a planner, an executor, a reviewer, or any you define. It lists, in order, the agents, accounts and models that can do that work, and the first one with usage left serves it.

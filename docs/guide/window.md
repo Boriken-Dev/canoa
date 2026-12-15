@@ -10,6 +10,8 @@ Press **Ctrl+N** (or choose **New session** at the top of the list). The page as
 - The first menu chooses where it runs (**Local** is this computer, other hosts you added are listed too) and the second chooses the folder. Folders you used recently are listed under **Recent workspaces**, one click away.
 - Under the message box you choose the model and effort (they apply once the session starts), the agent, and whether it works in your folder (**Local**) or in a separate git worktree (**Worktree**).
 
+The agent picker offers the agents installed on the host you chose. To install another agent, open **Store** or **Settings, Sources**. If an agent is removed, its existing conversations still show its name and the picker marks it **Not installed**.
+
 ![A new session waiting for its first message](../assets/screens/window-new-session-dark.png#only-dark)
 ![A new session waiting for its first message](../assets/screens/window-new-session-light.png#only-light)
 
@@ -53,6 +55,7 @@ The box at the bottom of a conversation is the composer.
 - Type **`/`** for a list of commands: the ones the agent offers (such as `/compact` and `/review`) and {{ name }}'s own (`/mode`, `/settings`, `/sources`, `/loadout`, `/delegate`).
 - Type **`@`** to mention a file or folder from the session's workspace.
 - The model button opens the model and effort picker, and the **Mode** button chooses what the agent may do without asking (see [Permissions](permissions.md)).
+- When you switch a conversation to another agent or use **Delegate task**, the choices come from the host's installed agents.
 
 ![Typing a slash lists the commands](../assets/screens/window-slash-dark.png#only-dark)
 ![Typing a slash lists the commands](../assets/screens/window-slash-light.png#only-light)
