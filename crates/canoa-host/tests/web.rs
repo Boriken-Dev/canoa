@@ -547,3 +547,39 @@ fn the_add_ins_page_is_admitted_by_asking_and_nothing_else_the_host_holds_is_ope
         "a key listed in no grant has no control channel"
     );
 }
+
+#[test]
+fn the_host_index_names_the_programs_an_agent_entry_lacks() {
+    let site = site();
+    let present = quoted(&example("stdio_agent", false).to_string_lossy());
+    let config = format!(
+        "[host.agents.here]\nprogram = {present}\n[host.agents.gone]\nprogram = \"canoa-test-no-such-program\"\n"
+    );
+    let host = Host::start_with(
+        &config,
+        3,
+        &[
+            "--web",
+            &site.to_string_lossy(),
+            "--web-listen",
+            "127.0.0.1:0",
+        ],
+        &[],
+    );
+    let url = web_url(&host);
+    let listed: Value = serde_json::from_slice(&get(&url, "/canoa.json").1).expect("JSON");
+    let entry = |name: &str| {
+        listed["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .find(|entry| entry["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .clone()
+    };
+    assert_eq!(
+        entry("gone")["missing"],
+        serde_json::json!(["canoa-test-no-such-program"])
+    );
+    assert!(entry("here").get("missing").is_none());
+}

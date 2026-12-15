@@ -164,7 +164,7 @@ void main() {
       expect(_markAt(tester, find.byKey(const Key('account-chip-mark'))), 'claude', reason: 'the machine login of a Claude entry');
       await tester.tap(find.byKey(const Key('option-account')));
       await frames(tester);
-      expect(_markAt(tester, find.byKey(const Key('account-mark $machineLoginLabel'))), 'claude');
+      expect(_markAt(tester, find.byKey(Key('account-mark $machineLoginLabel'))), 'claude');
       expect(_markAt(tester, find.byKey(const Key('account-mark work'))), 'claude');
       expect(_markAt(tester, find.byKey(const Key('account-mark metered'))), 'claude');
       expect(find.byKey(const Key('account-mark team')), findsNothing, reason: 'a Codex account is not offered to Claude');

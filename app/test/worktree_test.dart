@@ -1,5 +1,6 @@
 // A git worktree per session: the branch a session gets, the host's answers, the ledger's note of it, the list showing the
 // branch, and what closing a session asks. A widget test cannot wait on a host, so the widgets are given its state.
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:canoa/auth/peer_proof.dart' show PeerMethod;
@@ -15,6 +16,8 @@ import 'package:canoa/worktree/host.dart';
 import 'package:canoa/worktree/worktree.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   group('a branch', () {
@@ -188,7 +191,21 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await open(host, const HostStatus(HostState.online, agents: [HostAgent('Claude', 'wss://desk:7801/claude')]));
+    final client = MockClient((_) async => http.Response(jsonEncode({
+      'peer': peer, 'method': 'webcrypto', 'entries': [
+        {'name': 'Codex', 'kind': 'agent', 'url': 'wss://desk:7801/codex', 'missing': ['codex']},
+        {'name': 'Claude', 'kind': 'agent', 'url': 'wss://desk:7801/claude'},
+      ],
+    }), 200));
+    addTearDown(client.close);
+    final status = (await tester.runAsync(() => probeConnection(host, client: client)))!;
+    await open(host, status);
+    await tester.tap(find.byKey(const ValueKey('start-agent')));
+    await tester.pumpAndSettle();
+    expect(find.text('Claude'), findsWidgets);
+    expect(find.text('Codex'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
     final box = find.byKey(const ValueKey('worktree'));
     expect(tester.widget<CheckboxListTile>(box).value, isFalse, reason: 'off unless asked');
     await tester.ensureVisible(box);

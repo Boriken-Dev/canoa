@@ -805,15 +805,43 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             Capability::new(ACP_CAPABILITY),
         );
     }
-    let missing = if entry.local {
-        state
-            .missing_of
-            .get(entry.name.as_str())
-            .map(|missing| (*missing).clone())
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let missing = state
+        .missing_of
+        .get(entry.name.as_str())
+        .map(|missing| (*missing).clone())
+        .unwrap_or_else(|| match (&entry.kind, &run) {
+            (
+                EntryKind::Harness { harness, .. },
+                Run::Agent {
+                    agent: Agent::Harness(provider),
+                    ..
+                },
+            ) if provider.program_missing() => {
+                let name = sources::preset_of_harness(harness)
+                    .map_or(harness.as_str(), |preset| preset.program);
+                vec![name.to_owned()]
+            }
+            (
+                EntryKind::Agent { .. },
+                Run::Agent {
+                    agent: Agent::Program { program, .. },
+                    ..
+                },
+            ) => {
+                let path = std::path::Path::new(program);
+                // A relative path can resolve against the session's working folder.
+                let can_check = path.is_absolute() || path.components().count() == 1;
+                if can_check && sources::find(&program.to_string_lossy(), &[]).is_none() {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .into_iter()
+                        .collect()
+                } else {
+                    Vec::new()
+                }
+            }
+            _ => Vec::new(),
+        });
     state.listening.push(Listening {
         name: entry.name.clone(),
         kind,

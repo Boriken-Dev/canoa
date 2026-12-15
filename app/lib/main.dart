@@ -55,7 +55,7 @@ import 'desktop/child_flag.dart';
 import 'package:coqui_acp/page.dart';
 import 'connect_dialog.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import 'accounts/account_models.dart' show AccountEntry, AccountInfo, LimitHint, TurnAdvice, accountMeta, machineLogin, modelMeta;
@@ -1836,7 +1836,7 @@ class _CanoaAppState extends State<CanoaApp> {
   Map<String, String> _moveTargets(ChatSession session) => store.canMove(session) && _control != null && widget.served == null
       ? {
           for (final source in _hostedSources)
-            if (source.local && source.label != session.agent) source.label: source.displayName,
+            if (source.local && source.label != session.agent && sourceInstalled(source, _checks)) source.label: source.displayName,
         }
       : const {};
 
@@ -1961,6 +1961,8 @@ class _CanoaAppState extends State<CanoaApp> {
       if (!source.local) source,
   ];
 
+  List<AgentSource> get _installedSources => [for (final source in _sources) if (sourceInstalled(source, _checks)) source];
+
   /// What each source needs and whether it is here, as last checked.
   Map<AgentSource, SourceCheck> get _checks => _sourceChecks.results;
 
@@ -1971,7 +1973,7 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     // The Store's extension for the source's program says whether it is here, which version and whether a newer one exists;
     // only a source no extension serves keeps the host's own list of what it is missing.
-    if (_programs case final programs?) {
+    if (_programs case final programs? when source.local) {
       final reported = await storeReadiness(programs, source);
       if (reported != null) return reported;
     }
@@ -1983,6 +1985,7 @@ class _CanoaAppState extends State<CanoaApp> {
   /// The link to the host was made again after it ended (the host restarted, or the connection came back): what the page read of
   /// it before is read once more, since an account made or a grant changed meanwhile would otherwise stay unseen until a reload.
   Future<void> _hostCameBack() async {
+    unawaited(widget.served?.refreshEntries());
     unawaited(_loadLooks());
     unawaited(_loadProviders());
     unawaited(_loadProfileItems());
@@ -2389,14 +2392,14 @@ class _CanoaAppState extends State<CanoaApp> {
       }
     }
     if (!_checked) unawaited(_checkSources());
-    final sources = _sources;
+    final sources = _installedSources;
     // The chat-only app starts at once, so its source is the default profile's where that names one, else the last used.
     final named = _mode.chatOnly ? config.presets[presetDefault]?.source : null;
     final preferred = named == null ? null : sources.where((source) => source.label == named).firstOrNull;
     final source = preferred ??
         (sources.contains(_lastSource)
             ? _lastSource
-            : sources.where((source) => _checks[source]?.ready ?? false).firstOrNull ?? sources.firstOrNull);
+            : sources.firstOrNull);
     // A chat unless a workspace is chosen, where this build can make a chat's folder.
     final kind = _kit.scratchFolder == null ? SessionKind.workspace : SessionKind.chat;
     final draft = store.createDraft(source: source, kind: kind);
@@ -2514,7 +2517,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (remote == null) return const [];
     return [
       for (final entry in remote.agents)
-        AgentSource.hosted(entry.name, harness: entry.harness, title: entry.title, host: host),
+        AgentSource.hosted(entry.name, harness: entry.harness, title: entry.title, host: host, missing: entry.missing),
     ];
   }
 
@@ -2523,11 +2526,11 @@ class _CanoaAppState extends State<CanoaApp> {
   void _chooseHost(ChatSession draft, String? name) {
     store.updateDraft(draft, host: name, localHost: name == null);
     if (name == null) {
-      final sources = _sources;
+      final sources = _installedSources;
       final back = sources.contains(_lastSource)
           ? _lastSource
-          : sources.where((source) => _checks[source]?.ready ?? false).firstOrNull ?? sources.firstOrNull;
-      if (back != null) store.updateDraft(draft, source: back);
+          : sources.firstOrNull;
+      store.updateDraft(draft, source: back, clearSource: back == null);
       return;
     }
     unawaited(_enterRemote(draft, name));
@@ -2547,10 +2550,10 @@ class _CanoaAppState extends State<CanoaApp> {
     if (!mounted || draft.host != name || !draft.isDraft) return;
     final remote = _remoteReady[name];
     if (remote != null) _askAccountsOf(remote);
-    final offered = _sourcesOn(name);
+    final offered = _kit.sourcesFor(draft);
     final kept = offered.where((source) => source == draft.source).firstOrNull;
     final chosen = kept ?? offered.firstOrNull;
-    if (chosen != null && chosen != draft.source) store.updateDraft(draft, source: chosen);
+    store.updateDraft(draft, source: chosen, clearSource: chosen == null);
     setState(() {});
   }
 
@@ -3392,7 +3395,11 @@ class _CanoaAppState extends State<CanoaApp> {
       if (!_mode.chatOnly) unawaited(_refreshOverlays());
     }
     final serving = _hostedSources;
-    if (_serving != null && _serving!.length == serving.length && _serving!.every(serving.contains)) return;
+    final before = _serving;
+    if (before != null && listEquals(before, serving) &&
+        before.indexed.every((item) => listEquals(item.$2.missing, serving[item.$1].missing))) {
+      return;
+    }
     _serving = serving;
     store.resolveKeptSources((label) =>
         _sources.where((source) => source.label == label).firstOrNull);

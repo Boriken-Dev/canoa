@@ -15,7 +15,7 @@ const _inPage = bool.fromEnvironment('dart.library.js_interop');
 
 /// One entry the host that served this page lists.
 final class ServedEntry {
-  const ServedEntry({required this.name, required this.kind, required this.url, this.harness, this.title});
+  const ServedEntry({required this.name, required this.kind, required this.url, this.harness, this.title, this.missing = const []});
 
   final String name;
 
@@ -30,6 +30,9 @@ final class ServedEntry {
 
   /// The entry's `title`; null shows its name.
   final String? title;
+
+  /// The programs this entry's host did not find.
+  final List<String> missing;
 }
 
 /// What the `canoa` that served this page says it serves, from `canoa.json` beside the page. It only fills the
@@ -87,6 +90,7 @@ final class ServedHost {
           url: url,
           harness: harness is String ? harness : null,
           title: title is String ? title : null,
+          missing: [if (entry['missing'] case final List missing) for (final program in missing) if (program is String) program],
         );
         if (kind == 'control') {
           control ??= listed;

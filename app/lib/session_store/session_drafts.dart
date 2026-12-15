@@ -350,6 +350,7 @@ extension SessionDrafts on SessionStore {
   void updateDraft(
     ChatSession session, {
     AgentSource? source,
+    bool clearSource = false,
     String? cwd,
     bool? worktree,
     Set<String>? overlays,
@@ -378,7 +379,7 @@ extension SessionDrafts on SessionStore {
           ..cwd = null
           ..account = null;
       }
-      if (source != null && source != session.source) {
+      if ((source != null || clearSource) && source != session.source) {
         // Choices for another source's options mean nothing to this one's. They go first: the conversation tells its listeners as
         // each goes, and none should see a new source with the old one's choices.
         session.chat.dropChoices();
@@ -387,8 +388,8 @@ extension SessionDrafts on SessionStore {
         session
           ..source = source
           ..keptSource = null
-          ..agent = source.label;
-        _askChoices(source);
+          ..agent = source?.label ?? SessionStore.draftTitle;
+        if (source != null) _askChoices(source);
       }
       // A folder chosen makes it a workspace session; a chat has no folder of the person's, which a worktree needs.
       if (kind != null) session.kind = kind;

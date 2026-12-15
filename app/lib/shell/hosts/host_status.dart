@@ -34,9 +34,10 @@ enum HostState {
 
 /// An agent a host lists: the name it shows and the address a client dials for it.
 final class HostAgent {
-  const HostAgent(this.name, this.url);
+  const HostAgent(this.name, this.url, {this.installed = true});
   final String name;
   final String url;
+  final bool installed;
 }
 
 /// What a look at a host found: the state, and what the host says of itself. Everything but the state is the host's claim; the proof
@@ -112,7 +113,10 @@ Future<HostStatus> _readHostList(Connection connection, http.Client ask, Uri lis
     HostState.online,
     peer: host.peer,
     method: host.method.id,
-    agents: [for (final entry in host.entries) if (entry.kind == 'agent') HostAgent(entry.title ?? entry.name, entry.url)],
+    agents: [
+      for (final entry in host.entries)
+        if (entry.kind == 'agent') HostAgent(entry.title ?? entry.name, entry.url, installed: entry.missing.isEmpty),
+    ],
     capabilities: [if (host.control != null) 'Management (sessions, folders, files)'],
     served: host,
   );

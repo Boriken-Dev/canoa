@@ -15,7 +15,7 @@ import 'modes.dart';
 import 'session_options.dart';
 import 'session_picker.dart';
 
-/// Where a draft's agent comes from: the sources Settings has, each saying what it needs when it cannot run here.
+/// Where the conversation's agent comes from, and whether its program is installed there.
 class SourceChooser extends StatelessWidget {
   const SourceChooser({super.key, required this.store, required this.session, required this.kit, this.simple = false});
 
@@ -29,7 +29,9 @@ class SourceChooser extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final source = session.source;
-    final problem = source == null ? null : kit.checks[source]?.describe(source.displayName);
+    final problem = source == null ? null : kit.sourceMissing(session, source)
+        ? context.t('composer.source_not_installed', {'name': source.displayName})
+        : kit.checks[source]?.describe(source.displayName);
     return InkWell(
       key: const Key('new-session-source'),
       borderRadius: BorderRadius.circular(8),
@@ -537,7 +539,7 @@ class PresetChooser extends StatelessWidget {
   void _use(String name) {
     final preset = kit.presets[name];
     if (preset == null) return;
-    final source = kit.sources.where((each) => each.label == preset.source).firstOrNull;
+    final source = kit.sourcesFor(session).where((each) => each.label == preset.source).firstOrNull;
     store.usePreset(session, name, preset, source: source, loadoutHeld: preset.loadout == null || kit.loadouts.containsKey(preset.loadout));
   }
 

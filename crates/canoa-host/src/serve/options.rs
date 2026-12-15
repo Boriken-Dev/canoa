@@ -307,7 +307,7 @@ pub struct Listening {
     pub title: Option<String>,
     /// Whether it is reached over [`super::Local`] only: one of the host's own sources, with no address.
     pub local: bool,
-    /// The programs a local entry needs that were not found; empty for any other, and for a source that can start.
+    /// The programs an agent entry needs that the host did not find.
     pub missing: Vec<String>,
 }
 
@@ -319,16 +319,18 @@ impl Listening {
         self.transport.is_none() && !self.url.starts_with("pipe:") && !self.url.starts_with("unix:")
     }
 
-    /// The entry as `serve` prints it and `/canoa.json` lists it: `name`, `kind`, `url`, and `harness` and `title` when set.
+    /// The entry as `serve` prints it and `/canoa.json` lists it, including the programs the host did not find.
     pub(crate) fn to_json(&self) -> serde_json::Map<String, serde_json::Value> {
         let mut map = serde_json::Map::new();
         map.insert("name".into(), self.name.clone().into());
         map.insert("kind".into(), self.kind.into());
         if self.local {
             map.insert("local".into(), true.into());
-            map.insert("missing".into(), self.missing.clone().into());
         } else {
             map.insert("url".into(), self.url.clone().into());
+        }
+        if self.local || !self.missing.is_empty() {
+            map.insert("missing".into(), self.missing.clone().into());
         }
         if let Some(harness) = &self.harness {
             map.insert("harness".into(), harness.clone().into());

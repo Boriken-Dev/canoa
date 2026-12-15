@@ -3,6 +3,7 @@
 import 'dart:io' show Directory;
 
 import 'package:canoa/ledger/session_ledger.dart';
+import 'package:canoa/client/client_mode.dart';
 import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +42,20 @@ Future<(SessionStore, SessionLedger, FakeHost)> _draft(WidgetTester tester, {Siz
 
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/session_picker_test.dart')));
+
+  for (final chatOnly in [false, true]) {
+    testWidgets('the composer agent pill lists installed agents (chat only: $chatOnly)', (tester) async {
+      await pumpApp(tester, SessionStore(), missing: {'codex'}, mode: ClientMode(chatOnly: chatOnly));
+      if (!chatOnly) {
+        await newSession(tester);
+        await openFolder(tester);
+      }
+      await _open(tester, 'new-session-source');
+      expect(_inPicker(find.byKey(const Key('source Claude'))), findsOneWidget);
+      expect(_inPicker(find.byKey(const Key('source Codex'))), findsNothing);
+      await finish(tester);
+    });
+  }
 
   testWidgets('the agents are down the side, and choosing one lists its models', (tester) async {
     final (store, _, _) = await _draft(tester);

@@ -3,12 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../auth/peer_proof.dart' show PeerMethod;
 import '../../config/connection.dart';
 import '../../connect_dialog.dart' show ConnectTarget;
+import '../../l10n/app_text.dart';
 import '../../selectable.dart';
 import 'host_status.dart';
 
 /// Asks which agent, workspace and title a new session on [connection] starts with, and answers the target to connect to.
 ///
-/// A Canoa host offers the agents it lists, and may make a worktree for the session; a direct agent is the one agent, with no
+/// A Canoa host offers its installed agents, and may make a worktree for the session; a direct agent is the one agent, with no
 /// worktree, since nothing there can make one. The workspace is a path on that machine, typed: browsing it needs the host's own
 /// listing, which a direct agent does not offer.
 Future<ConnectTarget?> showStartSessionDialog(BuildContext context, {required Connection connection, required HostStatus status}) =>
@@ -33,13 +34,15 @@ class _StartSessionDialogState extends State<_StartSessionDialog> {
   bool worktree = false;
   HostAgent? agent;
   String? error;
+  late final List<HostAgent> _offered;
 
   bool get _host => widget.connection.kind == ConnectionKind.canoa;
 
   @override
   void initState() {
     super.initState();
-    agent = widget.status.agents.firstOrNull;
+    _offered = widget.status.agents.where((agent) => agent.installed).toList();
+    agent = _offered.firstOrNull;
   }
 
   @override
@@ -59,10 +62,7 @@ class _StartSessionDialogState extends State<_StartSessionDialog> {
     final String url;
     if (_host) {
       final chosen = agent;
-      if (chosen == null) {
-        setState(() => error = 'This host lists no agent yet: check it, or hit Reconnect.');
-        return;
-      }
+      if (chosen == null) return;
       url = chosen.url;
     } else {
       url = connection.address;
@@ -87,14 +87,14 @@ class _StartSessionDialogState extends State<_StartSessionDialog> {
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_host) ...[
-            if (widget.status.agents.isEmpty)
-              const Text('This host has listed no agent.', key: ValueKey('start-no-agents'))
+            if (_offered.isEmpty)
+              Text(context.t('composer.no_installed_agents'), key: const ValueKey('start-no-agents'))
             else
               DropdownButtonFormField<HostAgent>(
                 key: const ValueKey('start-agent'),
                 initialValue: agent,
                 decoration: const InputDecoration(labelText: 'Agent'),
-                items: [for (final each in widget.status.agents) DropdownMenuItem(value: each, child: Text(each.name))],
+                items: [for (final each in _offered) DropdownMenuItem(value: each, child: Text(each.name))],
                 onChanged: (chosen) => setState(() => agent = chosen),
               ),
           ],
@@ -129,7 +129,7 @@ class _StartSessionDialogState extends State<_StartSessionDialog> {
     ),
     actions: [
       TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-      FilledButton(key: const ValueKey('start-session'), onPressed: _start, child: const Text('Start')),
+      FilledButton(key: const ValueKey('start-session'), onPressed: _host && agent == null ? null : _start, child: const Text('Start')),
     ],
   );
 }

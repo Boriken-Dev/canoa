@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/composer.dart' show ComposerKit;
 import '../chat/session_picker.dart';
+import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../sources/source_icons.dart';
 
@@ -39,7 +40,7 @@ class AccountChooser extends StatelessWidget {
           child: Tooltip(
             message: session.isDraft ? 'The account this session runs on' : 'The account this session runs on; another needs a new conversation',
             child: ComposerPill(
-              label: pool == null ? chosen?.name ?? machineLoginLabel : ran == null ? pool.name : '${pool.name} · $ran',
+              label: pool == null ? chosen?.name ?? context.t('accounts.machine_login') : ran == null ? pool.name : '${pool.name} · $ran',
               leading: pool != null
                   ? const Icon(Icons.layers_outlined, size: 16, key: Key('account-chip-pool'))
                   : SourceMark.provider(

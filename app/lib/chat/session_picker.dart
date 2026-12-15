@@ -55,16 +55,17 @@ Future<void> showSessionPicker(
 }
 
 /// What the login the agent has where it runs is called.
-const machineLoginLabel = "This machine's login";
+String get machineLoginLabel => AppText.current('accounts.machine_login');
 
 /// The account for [entry]'s session named [account], or null when it runs on the login the agent has where it runs: the person's
 /// own choice of that, else the entry's first listed account, else that login too.
 AccountInfo? chosenAccount(AccountsController accounts, String entry, String? account) {
-  if (account == machineLogin) return null;
+  final available = accounts.availableTo(entry);
+  if (account == machineLogin) return accounts.machineLoginChoice(entry, available);
   // A pool is a choice of its own, not an account: the pool tile says so, and no account tile is the chosen one.
   if (chosenPool(accounts, entry, account) != null) return null;
-  final named = accounts.availableTo(entry).where((each) => each.name == account).firstOrNull;
-  return named ?? accounts.offeredBy(entry).firstOrNull;
+  final named = available.where((each) => each.name == account).firstOrNull;
+  return named ?? accounts.offeredBy(entry).firstOrNull ?? accounts.machineLoginChoice(entry, available);
 }
 
 /// The pool [entry]'s session runs on when [account] names one, or none was named and the entry's first is a pool; else null.
@@ -144,7 +145,7 @@ class _SessionPickerState extends State<SessionPicker> {
     final rows = <_ModelRow>[];
     if (_stars) {
       for (final (label, id) in store.ledger?.favourites ?? const <(String, String)>[]) {
-        final source = kit.sources.where((each) => each.label == label).firstOrNull;
+        final source = kit.sourcesFor(session).where((each) => each.label == label).firstOrNull;
         final model = source == null ? null : store.choicesOf(source)?.models.where((each) => each.id == id).firstOrNull;
         if (source == null || model == null) continue;
         rows.add(_ModelRow(value: id, label: model.name, detail: '${source.displayName}${model.description == null ? '' : ' · ${model.description}'}', source: source));
@@ -303,6 +304,8 @@ class _SessionPickerState extends State<SessionPicker> {
 
   Widget _rail(BuildContext context, {required bool vertical}) {
     final look = context.chatLook;
+    final available = kit.sourcesFor(session);
+    final current = session.source;
     final tiles = <Widget>[
       _railTile(
         context,
@@ -312,7 +315,8 @@ class _SessionPickerState extends State<SessionPicker> {
         selected: _stars,
         onTap: () => setState(() => _stars = !_stars),
       ),
-      for (final each in kit.sourcesFor(session)) _sourceTile(context, each),
+      for (final each in available) _sourceTile(context, each),
+      if (!draft && current != null && !available.contains(current)) _sourceTile(context, current),
     ];
     final settings = kit.onSourceSettings;
     final link = settings == null
@@ -341,7 +345,10 @@ class _SessionPickerState extends State<SessionPicker> {
     final choices = store.choicesOf(each);
     final trouble = sourceTrouble(each, choices, accounts: kit.accountsFor(session));
     final check = kit.checks[each];
-    final needs = check != null && !check.ready ? 'Needs ${_and(check.missing.isEmpty ? ['setting up'] : check.missing)}' : trouble?.message;
+    final missing = kit.sourceMissing(session, each);
+    final needs = missing
+        ? context.t('hosting.not_installed')
+        : check?.problem ?? trouble?.message;
     final here = each == session.source && !_stars;
     final cannot = _cannotSwitchTo(each);
     final portable = kit.portable?.of(each.label);
@@ -354,7 +361,7 @@ class _SessionPickerState extends State<SessionPicker> {
       title: each.displayName,
       caption: saysNo ? 'Cannot take a conversation' : needs,
       selected: here,
-      enabled: (draft || each == session.source || cannot == null) && (draft || each == session.source || needs == null),
+      enabled: !missing && (draft || each == session.source || (cannot == null && needs == null)),
       tooltip: cannot ?? needs ?? each.displayName,
       captionColor: look.danger,
       onTap: () => _pickSource(each),
@@ -556,6 +563,7 @@ class _SessionPickerState extends State<SessionPicker> {
     final harness = accounts.harnessOf(entry);
     if (harness == null) return const SizedBox.shrink();
     final offered = accounts.availableTo(entry);
+    final machine = accounts.machineLoginChoice(entry, offered);
     final look = context.chatLook;
     final chosen = chosenAccount(accounts, entry, session.account);
     final pool = chosenPool(accounts, entry, session.account);
@@ -567,8 +575,9 @@ class _SessionPickerState extends State<SessionPicker> {
         Text('Account', style: TextStyle(fontSize: 11.5, color: look.muted)),
         const SizedBox(height: 2),
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 260), child: SingleChildScrollView(child: SizedBox(width: double.infinity, child: Wrap(spacing: 6, runSpacing: 6, children: [
-          _accountTile(context, accounts, null, chosen: chosen == null && pool == null, now: now),
-          for (final account in offered) _accountTile(context, accounts, account, chosen: account.name == chosen?.name, now: now),
+          if (machine == null) _accountTile(context, accounts, null, chosen: chosen == null && pool == null, now: now),
+          for (final account in offered)
+            _accountTile(context, accounts, account, chosen: account.name == chosen?.name, now: now, machineAlias: account == machine),
           for (final each in pools) _poolTile(context, each, chosen: each.name == pool?.name),
           ActionChip(
             key: const Key('account-add'),
@@ -599,7 +608,7 @@ class _SessionPickerState extends State<SessionPicker> {
   Widget _poolTile(BuildContext context, EntryPool pool, {required bool chosen}) {
     final look = context.chatLook;
     final enabled = draft && pool.members.isNotEmpty;
-    final members = pool.members.map((each) => each.name == localAccount ? machineLoginLabel : each.name).join(', ');
+    final members = pool.members.map((each) => each.name == localAccount ? context.t('accounts.machine_login') : each.name).join(', ');
     final ran = !draft && chosen ? session.ranOnAccount : null;
     final state = [
       standardTitle(pool.standard),
@@ -669,20 +678,24 @@ class _SessionPickerState extends State<SessionPicker> {
 
   /// One account's tile, or, for a null [account], the login the agent has where it runs, which every agent that takes accounts can
   /// start on.
-  Widget _accountTile(BuildContext context, AccountsController accounts, AccountInfo? account, {required bool chosen, required int now}) {
+  Widget _accountTile(BuildContext context, AccountsController accounts, AccountInfo? account, {
+    required bool chosen, required int now, bool machineAlias = false,
+  }) {
     final look = context.chatLook;
-    final name = account?.name ?? machineLoginLabel;
+    final name = account?.name ?? context.t('accounts.machine_login');
     final holder = account == null ? null : accounts.heldBy(account.name);
-    final usable = (account?.usable ?? true) && holder == null;
+    final useMachine = account == null || (machineAlias && (!account.usable || holder != null));
+    final selection = useMachine ? machineLogin : account.name;
+    final usable = useMachine || (account.usable && holder == null);
     final block = _accountBlock(accounts);
     final canMove = !draft && !chosen && block == null && kit.switchAccount != null;
     final entry = session.source?.hostEntry ?? session.agent;
-    final offerFirst = account != null && accounts.needsOffer(entry, account);
+    final offerFirst = !useMachine && accounts.needsOffer(entry, account);
     final enabled = usable && !offerFirst && (draft || canMove);
     final state = !draft && chosen
         ? 'This conversation'
-        : account == null
-            ? 'The login on this computer'
+        : useMachine
+            ? context.t('accounts.machine_login_detail')
             : offerFirst
                 ? 'Its key reaches the agent; offer it to this agent first'
                 : holder == null ? account.statusLabel : 'In use by "$holder"';
@@ -695,10 +708,10 @@ class _SessionPickerState extends State<SessionPicker> {
         onTap: !enabled
             ? null
             : draft
-                ? () => store.setAccount(session, account?.name ?? machineLogin)
+                ? () => store.setAccount(session, selection)
                 : () {
                     _close();
-                    unawaited(kit.switchAccount!(session, account?.name ?? machineLogin));
+                    unawaited(kit.switchAccount!(session, selection));
                   },
         child: Container(
           constraints: const BoxConstraints(minWidth: 120),
@@ -812,6 +825,4 @@ class _SessionPickerState extends State<SessionPicker> {
     ]);
   }
 
-  static String _and(List<String> words) =>
-      words.length < 2 ? words.join() : '${words.sublist(0, words.length - 1).join(', ')} and ${words.last}';
 }

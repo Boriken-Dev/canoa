@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../accounts/accounts_controller.dart';
 import '../accounts/add_account_dialog.dart';
+import '../l10n/app_text.dart';
 import '../providers/provider_catalog.dart';
 import '../selectable.dart';
 import '../session_store.dart';
@@ -58,7 +59,7 @@ SourceTrouble? sourceTrouble(AgentSource? source, SourceChoices? choices, {Accou
   switch (choices.unknownKind) {
     case UnknownKind.notInstalled:
       return SourceTrouble(
-        TroubleKind.notInstalled, source, "${SourceTrouble.programName(source)} isn't installed on this host",
+        TroubleKind.notInstalled, source, AppText.current('composer.source_not_installed', {'name': SourceTrouble.programName(source)}),
         detail: choices.unknownBecause,
       );
     case UnknownKind.failed:

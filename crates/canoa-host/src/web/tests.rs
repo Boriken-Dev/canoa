@@ -522,7 +522,7 @@ fn the_host_index_lists_the_entries_it_was_given() {
             transport: None,
             title: Some("Claude for review".to_owned()),
             local: false,
-            missing: Vec::new(),
+            missing: vec!["claude".to_owned()],
         },
         Listening {
             name: "py".to_owned(),
@@ -549,7 +549,7 @@ fn the_host_index_lists_the_entries_it_was_given() {
             "os": std::env::consts::OS,
             "web": "local",
             "entries": [
-                {"name": "echo", "kind": "agent", "url": "ws://127.0.0.1:7801", "harness": "claude", "title": "Claude for review"},
+                {"name": "echo", "kind": "agent", "url": "ws://127.0.0.1:7801", "harness": "claude", "title": "Claude for review", "missing": ["claude"]},
                 {"name": "py", "kind": "provider", "url": "ws://127.0.0.1:7802"},
             ],
         })

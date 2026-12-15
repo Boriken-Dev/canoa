@@ -71,13 +71,13 @@ class _DelegateDialogState extends State<DelegateDialog> {
     setState(() {
       _targets = targets;
       _loading = false;
-      final all = targets?.targets ?? const <DelegateTarget>[];
+      final all = targets?.readyTargets ?? const <DelegateTarget>[];
       final preferred = all.where((target) => target.source == targets?.defaultSource).firstOrNull ?? all.firstOrNull;
       if (preferred != null) _pick(preferred);
     });
   }
 
-  List<DelegateTarget> get _shown => [for (final target in _targets?.targets ?? const <DelegateTarget>[]) if (target.hostLabel == _host) target];
+  List<DelegateTarget> get _shown => [for (final target in _targets?.readyTargets ?? const <DelegateTarget>[]) if (target.hostLabel == _host) target];
 
   void _edited() => _requestId = _newId();
 
@@ -191,6 +191,7 @@ class _DelegateDialogState extends State<DelegateDialog> {
   @override
   Widget build(BuildContext context) {
     final targets = _targets;
+    final ready = targets?.readyTargets ?? const <DelegateTarget>[];
     final target = _target;
     return AlertDialog(
       key: const Key('delegate dialog'),
@@ -199,11 +200,11 @@ class _DelegateDialogState extends State<DelegateDialog> {
         width: 460,
         child: _loading
             ? const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
-            : targets == null || targets.targets.isEmpty
+            : targets == null || ready.isEmpty
             ? Text(targets == null ? 'The host did not say what it can hand a task to.' : 'This conversation may not hand a task to any agent.', key: const Key('delegate none'))
             : SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (targets.targets.any((each) => each.remote) && targets.targets.any((each) => !each.remote))
+                  if (ready.any((each) => each.remote) && ready.any((each) => !each.remote))
                     DropdownButtonFormField<String>(
                       key: const Key('delegate host'),
                       initialValue: _host,
@@ -221,7 +222,7 @@ class _DelegateDialogState extends State<DelegateDialog> {
                     decoration: const InputDecoration(labelText: 'Agent'),
                     items: [
                       for (final each in _shown)
-                        DropdownMenuItem(value: each.source, child: Text(each.ready ? each.title : '${each.title} (not ready)')),
+                        DropdownMenuItem(value: each.source, child: Text(each.title)),
                     ],
                     onChanged: (source) => setState(() {
                       final next = _shown.where((each) => each.source == source).firstOrNull;
@@ -233,11 +234,6 @@ class _DelegateDialogState extends State<DelegateDialog> {
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text('Chosen first because the profile ($layer) suggests it.', key: const Key('delegate default from'), style: const TextStyle(fontSize: 12)),
-                    ),
-                  if (target != null && !target.ready)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text('Not ready: ${target.missing.join(', ')} is missing.', key: const Key('delegate not ready'), style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
                     ),
                   if (target != null && !target.remote && target.accounts.isNotEmpty)
                     DropdownButtonFormField<String?>(

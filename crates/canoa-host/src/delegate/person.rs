@@ -385,7 +385,7 @@ pub(crate) fn listing(
         json!(
             DelegationAgent::offered(engine, session)
                 .iter()
-                .map(|source| json!({"source": source.name, "title": source.title.as_ref().unwrap_or(&source.name)}))
+                .map(|source| json!({"source": source.name, "title": source.title.as_ref().unwrap_or(&source.name), "ready": source.missing.is_empty()}))
                 .collect::<Vec<_>>()
         ),
     );

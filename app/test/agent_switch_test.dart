@@ -4,6 +4,7 @@
 // running. What the host does is a stand-in here (`FakeAgentMoves`); the host's own export and import are `agent_switch.rs`.
 import 'dart:io' show Directory;
 
+import 'package:canoa/desktop/host_supervisor.dart';
 import 'package:canoa/history/agent_switch.dart';
 import 'package:canoa/history/session_move.dart';
 import 'package:canoa/ledger/session_ledger.dart';
@@ -13,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart';
+import 'fixtures/fake_host.dart';
 import 'fixtures/options_agent.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
@@ -50,11 +52,16 @@ final class FakeAgentMoves implements AgentMoves {
   }
 }
 
-Future<(SessionStore, OptionsAgent, ChatSession, FakeAgentMoves)> _running(WidgetTester tester, {FakeAgentMoves? moves}) async {
+Future<(SessionStore, OptionsAgent, ChatSession, FakeAgentMoves)> _running(
+  WidgetTester tester, {
+  FakeAgentMoves? moves,
+  Set<String> missing = const {},
+  HostSupervisor Function(OptionsAgent)? appHost,
+}) async {
   final agent = OptionsAgent(modes: OptionsAgent.claudeModes);
   final host = moves ?? FakeAgentMoves();
   final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
-  await pumpApp(tester, store, linked: agent.openLink, agentMoves: host);
+  await pumpApp(tester, store, linked: agent.openLink, agentMoves: host, missing: missing, host: appHost?.call(agent));
   await newSession(tester);
   await chooseSource(tester, 'Claude');
   await openFolder(tester);
@@ -73,6 +80,32 @@ InkWell _tile(WidgetTester tester, String label) => tester.widget<InkWell>(find.
 
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/agent_switch_test.dart')));
+
+  testWidgets('switching a running conversation leaves missing agents out of the picker', (tester) async {
+    await _running(tester, missing: {'codex'});
+    await _openPicker(tester);
+    expect(find.byKey(const Key('source Claude')), findsOneWidget);
+    expect(find.byKey(const Key('source Pi')), findsOneWidget);
+    expect(find.byKey(const Key('source Codex')), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('a conversation keeps its current agent when that agent is removed', (tester) async {
+    final missing = <String, List<String>>{};
+    late HostSupervisor host;
+    final (store, _, session, _) = await _running(tester, appHost: (agent) => host = linkedHost(agent.openLink, missing: missing));
+    missing['Claude'] = ['claude'];
+    await tester.runAsync(() => host.apply(configPath: '/c/canoa.cfg'));
+    await settle(tester);
+    await _openPicker(tester);
+    expect(store.selected, same(session));
+    expect(session.source?.label, 'Claude');
+    final current = find.byKey(const Key('source Claude'));
+    expect(find.descendant(of: current, matching: find.text('Not installed')), findsOneWidget);
+    expect(tester.widget<InkWell>(current).onTap, isNull);
+    expect(find.byKey(const Key('source Codex')), findsOneWidget);
+    await finish(tester);
+  });
 
   testWidgets('a running conversation goes to another agent with the whole conversation, and back, each time as the agent\'s own session', (tester) async {
     final (store, agent, session, host) = await _running(tester);

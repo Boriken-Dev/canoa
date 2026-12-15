@@ -128,7 +128,14 @@ final class ComposerKit {
   /// Whether a path [session] is given is taken as typed, with nothing on its host to check it against (a direct ACP endpoint).
   final bool Function(ChatSession session)? pathUnchecked;
 
-  List<AgentSource> sourcesFor(ChatSession session) => sourcesOf?.call(session) ?? sources;
+  List<AgentSource> _sourcesFor(ChatSession session) => sourcesOf?.call(session) ?? sources;
+
+  List<AgentSource> sourcesFor(ChatSession session) => [
+    for (final source in _sourcesFor(session)) if (sourceInstalled(source, checks)) source,
+  ];
+
+  bool sourceMissing(ChatSession session, AgentSource source) =>
+      !sourceInstalled(_sourcesFor(session).where((each) => each == source).firstOrNull ?? source, checks);
 
   List<String> recentFor(ChatSession session) => recentFoldersOf?.call(session) ?? recentFolders;
 
@@ -460,6 +467,8 @@ class SessionComposer extends StatelessWidget {
   /// [narrow] is a phone's width, where the placeholder is one line and so takes its short forms.
   Widget _composer(BuildContext context, {required bool narrow}) {
     final draft = session.status == SessionStatus.draft;
+    final source = session.source;
+    final missingSource = source != null && kit.sourceMissing(session, source);
     final options = store.optionsOf(session);
     final seen = store.optionsSeen(session);
     final remote = kit.remoteFolders?.call(session);
@@ -560,7 +569,7 @@ class SessionComposer extends StatelessWidget {
           : simple
           ? [
               // A draft's source and model are chosen from the picker; once the agent runs they are only read.
-              if (draft) SourceChooser(store: store, session: session, kit: kit, simple: true) else AssistantSourcePill(session: session),
+              if (draft || missingSource) SourceChooser(store: store, session: session, kit: kit, simple: true) else AssistantSourcePill(session: session),
               ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen, modelOnly: !draft, showEffort: false),
               if (working) const _Busy(),
             ]
@@ -568,7 +577,7 @@ class SessionComposer extends StatelessWidget {
         ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen),
         ModeChooser(store: store, session: session, options: options, seen: seen),
         AccountChooser(store: store, session: session, kit: kit),
-        if (draft) SourceChooser(store: store, session: session, kit: kit),
+        if (draft || missingSource) SourceChooser(store: store, session: session, kit: kit),
         if (draft) SourceTroubleChip(store: store, session: session, kit: kit),
         if (draft && session.kind == SessionKind.workspace) PlaceToggle(store: store, session: session, kit: kit),
         if (draft && (kit.presets.isNotEmpty || kit.savePreset != null)) PresetChooser(store: store, session: session, kit: kit),

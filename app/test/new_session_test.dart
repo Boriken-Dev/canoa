@@ -113,11 +113,8 @@ void main() {
     expect(offered, containsAll(['Claude', 'Codex', 'Grok', 'Pi', 'Scripted']));
   });
 
-  testWidgets('a preset that cannot run says what it is missing, in Settings and for a new session, and starts nothing', (tester) async {
-    final logged = <String>[];
-    final before = debugPrint;
-    debugPrint = (message, {wrapWidth}) => logged.add(message ?? '');
-    final (store, starts, _, _) = await _app(tester, missing: {'claude'}, size: const Size(1280, 1400));
+  testWidgets('a missing agent stays in Settings and is omitted from the new-session choices', (tester) async {
+    await _app(tester, missing: {'claude'}, size: const Size(1280, 1400));
     await _openSources(tester);
     await tester.tap(find.byKey(const Key('source-row Claude')));
     await tester.pumpAndSettle();
@@ -128,25 +125,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await newSession(tester);
-    expect(await _offered(tester), contains('Claude'), reason: 'never hidden for what it lacks');
-    await tester.tap(find.byKey(const Key('new-session-source')));
-    await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('source Claude')), matching: find.text('Needs claude')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('source Claude')).last);
-    await tester.pumpAndSettle();
-    await closePicker(tester);
-    await tester.enterText(find.byType(TextField), 'Fix it');
-    await tester.pump();
-    await tester.tap(find.byTooltip('Send'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pumpAndSettle();
-    debugPrint = before;
-    expect(find.textContaining('Not started: Claude needs claude on PATH'), findsWidgets);
-    expect(logged.where((line) => line.contains('Claude was not started: Claude needs claude on PATH')), hasLength(1),
-        reason: 'the reason on screen is in the log too');
-    expect(starts.opened, isEmpty);
-    expect(store.selected?.status, SessionStatus.draft);
-    expect(find.widgetWithText(TextField, 'Fix it'), findsOneWidget, reason: 'the message stays to send again');
+    final offered = await _offered(tester);
+    expect(offered, contains('Codex'));
+    expect(offered, isNot(contains('Claude')));
   });
 
   testWidgets('with no Node on this computer Claude, Codex and Pi are ready, and Pi needs only pi', (tester) async {
@@ -160,13 +141,12 @@ void main() {
     }
   });
 
-  testWidgets('Pi is not ready until pi is found, and its readiness names pi alone', (tester) async {
+  testWidgets('Pi is absent from the picker until its program is found', (tester) async {
     await _app(tester, missing: {'pi'}, size: const Size(1280, 1400));
     await newSession(tester);
     await tester.tap(find.byKey(const Key('new-session-source')));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byKey(const Key('source Pi')), matching: find.text('Needs pi')), findsOneWidget);
-    expect(find.textContaining('npx'), findsNothing);
+    expect(find.byKey(const Key('source Pi')), findsNothing);
   });
 
   testWidgets('a new session has no row until Send, with no agent started and no worktree made', (tester) async {

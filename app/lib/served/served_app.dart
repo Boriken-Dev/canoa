@@ -32,7 +32,13 @@ import 'served_control.dart';
 final class ServedSupervisor extends HostSupervisor {
   ServedSupervisor(this._served, [this._control]) : super(null);
 
-  final ServedHost _served;
+  ServedHost _served;
+
+  void _adoptIndex(ServedHost index) {
+    if (index.peer != _served.peer || index.method != _served.method) return;
+    _served = index;
+    if (hasListeners) notifyListeners();
+  }
   final HostControl? _control;
 
   HostControl get _host => _control ?? (throw const HostCommandFailed('this page has no control channel to its host'));
@@ -169,6 +175,7 @@ final class ServedSupervisor extends HostSupervisor {
           method: _served.method.id,
           harness: entry.harness,
           title: entry.title,
+          missing: entry.missing,
         ),
   ];
 
@@ -195,7 +202,7 @@ final class ServedSupervisor extends HostSupervisor {
 /// uploads, canoa.cfg and the overlay store. The control channel is the one the host lists; a key it has no grant for gets the
 /// host's own refusal for that request, and nothing else is lost.
 final class ServedApp {
-  ServedApp._(this.host, this.control, this.portal, this.admission, Uri? page)
+  ServedApp._(ServedHost host, this.control, this.portal, this.admission, Uri? page, [this._readIndex])
       : page = page ?? Uri.base,
         supervisor = ServedSupervisor(host, control),
         overlays = ControlOverlayManager(control),
@@ -226,16 +233,24 @@ final class ServedApp {
     final admission = portal != null || path == null
         ? null
         : LocalAdmission(base: base ?? Uri.base, path: path, client: client, localPeer: localPeer);
-    return ServedApp.over(
+    return ServedApp._(
       host,
       (control ?? (host) => servedControl(host, failed: portal?.active))(host),
-      portal: portal,
-      admission: admission,
-      page: base,
+      portal,
+      admission,
+      base,
+      () => loadServedHost(base: base, client: client, signedOut: (_) {}),
     );
   }
 
-  final ServedHost host;
+  ServedHost get host => supervisor._served;
+  final Future<ServedHost?> Function()? _readIndex;
+
+  /// Refreshes the entries and their installation state after the control channel reconnects.
+  Future<void> refreshEntries() async {
+    final index = await _readIndex?.call();
+    if (index != null) supervisor._adoptIndex(index);
+  }
 
   /// The address this page was reached at.
   final Uri page;

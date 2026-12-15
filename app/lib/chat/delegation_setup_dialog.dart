@@ -39,8 +39,11 @@ class _DelegationSetupDialogState extends State<DelegationSetupDialog> {
   String? _problem;
 
   List<(String, String)> get _offered {
-    final offered = widget.current.offered;
-    return offered.isNotEmpty ? offered : [for (final target in widget.current.targets) (target.source, target.title)];
+    final current = widget.current;
+    final missing = {for (final target in current.targets) if (!target.ready) target.source};
+    return current.offered.isNotEmpty
+        ? [for (final each in current.offered) if (!missing.contains(each.$1)) each]
+        : [for (final target in current.readyTargets) (target.source, target.title)];
   }
 
   /// What says where a value in effect comes from, when a profile suggested it and the person has not set their own.
@@ -78,7 +81,8 @@ class _DelegationSetupDialogState extends State<DelegationSetupDialog> {
       _saving = true;
       _problem = null;
     });
-    final names = [for (final (source, _) in _offered) if (_allowed.contains(source)) source];
+    final offered = _offered.map((each) => each.$1).toSet();
+    final names = [for (final source in offered) if (_allowed.contains(source)) source, ..._allowed.difference(offered)];
     final defaultSource = _default != null && names.contains(_default) ? _default : null;
     final current = widget.current;
     // A value the profile suggested and the person left as it was stays the profile's: it is not written as theirs.
@@ -143,7 +147,7 @@ class _DelegationSetupDialogState extends State<DelegationSetupDialog> {
             DropdownButtonFormField<String?>(
               key: const Key('delegation setup default'),
               isExpanded: true,
-              initialValue: _default,
+              initialValue: offered.any((each) => each.$1 == _default) ? _default : null,
               decoration: InputDecoration(
                 labelText: 'Agent a task goes to when none is named',
                 helperText: _suggestion('default'),

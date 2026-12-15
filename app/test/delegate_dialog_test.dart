@@ -10,13 +10,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/delegate_host.dart';
 
-Map<String, Object?> _target(String source, {bool remote = false, List<String> accounts = const [], List<Object?>? models}) => {
+Map<String, Object?> _target(String source, {bool remote = false, List<String> accounts = const [], List<Object?>? models, List<String> missing = const []}) => {
   'source': source,
   'title': source.toUpperCase(),
   'host': remote ? 'another machine' : 'this host',
   'remote': remote,
   'accounts': accounts,
-  'ready': true,
+  'ready': missing.isEmpty,
+  if (missing.isNotEmpty) 'missing': missing,
   'workspace': remote ? {'kind': 'required'} : {'kind': 'folder', 'default': '/work'},
   if (models != null) 'models': {'known': true, 'list': models},
 };
@@ -57,6 +58,17 @@ void main() {
       _target('far', remote: true),
     ],
   };
+
+  testWidgets('delegation offers only installed agents, even when a missing agent was the default', (tester) async {
+    await open(tester, targets: {
+      'targets': [_target('claude', missing: ['claude']), _target('codex')],
+      'default': 'claude',
+    });
+    await tester.tap(find.byKey(const Key('delegate agent')));
+    await tester.pumpAndSettle();
+    expect(find.text('CODEX'), findsWidgets);
+    expect(find.textContaining('CLAUDE'), findsNothing);
+  });
 
   testWidgets('it asks the host what it may hand a task to and sends the choices as one request', (tester) async {
     await open(tester, targets: listed);

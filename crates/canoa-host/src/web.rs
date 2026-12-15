@@ -60,7 +60,7 @@ use wire::MAX_HEADERS;
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 7800);
 /// Where a page served under `[host.web] office_local` asks for its own key to be accepted: `POST` with `?peer=<id>`.
 pub const ADMIT_PATH: &str = "/office/admit";
-/// The path of the list of this host's entries: `{"peer", "method", "os", "web", "entries": [{"name", "kind", "url", "harness"?, "title"?}]}`.
+/// The path of the list of this host's entries: `{"peer", "method", "os", "web", "entries": [{"name", "kind", "url", "harness"?, "title"?, "missing"?}]}`.
 pub const HOST_INDEX: &str = "/canoa.json";
 /// Whether this build holds a site of its own (feature `web`), served when no directory is given.
 pub const BUILT_IN: bool = cfg!(feature = "web");

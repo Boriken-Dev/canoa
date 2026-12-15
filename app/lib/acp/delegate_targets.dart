@@ -118,7 +118,8 @@ final class DelegateTargets {
       offered: [
         if (raw['offered'] is List)
           for (final each in raw['offered'] as List)
-            if (each is Map && each['source'] is String) (each['source'] as String, each['title'] is String ? each['title'] as String : each['source'] as String),
+            if (each is Map && each['source'] is String && each['ready'] != false)
+              (each['source'] as String, each['title'] is String ? each['title'] as String : each['source'] as String),
       ],
       context: [if (raw['context'] is List) for (final kind in raw['context'] as List) if (kind is String) kind],
       contextBytes: raw['contextBytes'] is int ? raw['contextBytes'] as int : null,
@@ -147,6 +148,7 @@ final class DelegateTargets {
   }
 
   final List<DelegateTarget> targets;
+  List<DelegateTarget> get readyTargets => targets.where((target) => target.ready).toList();
   final String? defaultSource;
   final int? maxRunning;
 

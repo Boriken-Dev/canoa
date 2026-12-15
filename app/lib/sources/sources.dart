@@ -5,7 +5,7 @@ import '../desktop/host_tool.dart';
 /// runs, which is one of the host's own sources (a built-in one, or a command of canoa.cfg's `[agents.NAME]`), or an entry
 /// canoa.cfg's `[host]` names.
 final class AgentSource {
-  const AgentSource.hosted(String this.hostEntry, {this.harness, this.title, this.local = false, this.host});
+  const AgentSource.hosted(String this.hostEntry, {this.harness, this.title, this.local = false, this.host, this.missing = const []});
 
   /// The saved connection whose host serves the entry; null for this app's own host. Two hosts may serve entries of one name.
   final String? host;
@@ -24,6 +24,9 @@ final class AgentSource {
   /// Whether it is one of the host's own sources (Claude, Codex, ...), reached through the in-process link and not an address.
   final bool local;
 
+  /// The programs this entry's host did not find.
+  final List<String> missing;
+
   /// What a person is shown: a hosted entry's title, else its name. [label] stays the identity, which sessions remember.
   String get displayName => title ?? label;
 
@@ -38,8 +41,14 @@ final class AgentSource {
 /// naming any provider included, is a source here as soon as the host serves it, with nothing for the app to know of it.
 List<AgentSource> hostedSources(Iterable<HostListening> serving) => [
   for (final entry in serving)
-    if (entry.kind == 'agent') AgentSource.hosted(entry.name, harness: entry.harness, title: entry.title, local: entry.local),
+    if (entry.kind == 'agent') AgentSource.hosted(entry.name, harness: entry.harness, title: entry.title, local: entry.local, missing: entry.missing),
 ];
+
+/// Whether the entry and its Store check name any missing programs.
+bool sourceInstalled(AgentSource source, Map<AgentSource, SourceCheck> checks) {
+  final check = checks[source];
+  return source.missing.isEmpty && (check == null || check.problem != null || check.missing.isEmpty);
+}
 
 /// What a source needs and whether it is here: each program it runs or requires, found or not.
 final class SourceCheck {

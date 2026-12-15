@@ -18,6 +18,8 @@ import 'package:canoa/workspace/site.dart';
 import 'package:canoa/workspace/site_meta.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'fixtures/app_fixture.dart';
 
@@ -46,6 +48,41 @@ final class _Control implements HostLink {
 }
 
 void main() {
+  testWidgets('the served host index keeps missing agents out of session choices', (tester) async {
+    var missing = 'Codex';
+    final client = MockClient((_) async => http.Response(jsonEncode({
+      'peer': 'sha256:${'a' * 64}',
+      'method': 'noise',
+      'entries': [
+        for (final agent in ['Claude', 'Codex']) {
+          'name': agent, 'kind': 'agent', 'url': 'ws://127.0.0.1:1/${agent.toLowerCase()}',
+          if (agent == missing) 'missing': [agent.toLowerCase()],
+        },
+      ],
+    }), 200));
+    addTearDown(client.close);
+    final served = (await tester.runAsync(() => ServedApp.discover(
+      base: Uri.parse('http://127.0.0.1:1/'), client: client,
+      control: (_) => HostControl.dialing(() async => _Control()),
+    )))!;
+    final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
+    await pumpApp(tester, store, host: served.supervisor, served: served);
+    await newSession(tester);
+    await tester.tap(find.byKey(const Key('new-session-source')));
+    await frames(tester);
+    expect(find.byKey(const Key('source Claude')), findsOneWidget);
+    expect(find.byKey(const Key('source Codex')), findsNothing);
+    await closePicker(tester);
+    missing = 'Claude';
+    await tester.runAsync(served.refreshEntries);
+    await frames(tester);
+    await tester.tap(find.byKey(const Key('new-session-source')));
+    await frames(tester);
+    expect(find.byKey(const Key('source Claude')), findsNothing);
+    expect(find.byKey(const Key('source Codex')), findsOneWidget);
+    await finish(tester);
+  });
+
   testWidgets('a served page starts as a Chat with no workspace chosen, and Workspace is still offered', (tester) async {
     final host = ServedHost(
       peer: 'sha256:${'a' * 64}',
