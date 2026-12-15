@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"prefix":{"type":["string","null"],"description":"The text each answer starts with."},"prefix_file":{"type":["string","null"],"description":"A file, read from the working directory, whose trimmed text is the prefix."}},"additionalProperties":false}

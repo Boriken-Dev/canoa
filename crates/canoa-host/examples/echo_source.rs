@@ -16,8 +16,7 @@ use coqui_acp_provider::guatiao::library::kind::{LibraryParts, ProviderParts};
 use coqui_acp_provider::guatiao::library::{
     Candidate, Host, KindTable, LocalLibrary, Object, ProviderError, Source,
 };
-use coqui_acp_provider::guatiao::value::convert::TryAsRef;
-use coqui_acp_provider::guatiao::{self, Map, Status};
+use coqui_acp_provider::guatiao::{self, FromValue, Schema, Status};
 use coqui_acp_provider::{
     AgentProvider, AgentProviderVtable, AgentSession, ResumeRequest, StartRequest,
 };
@@ -81,18 +80,19 @@ fn refused(why: &str) -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, why)
 }
 
+/// What the source reads: the prefix, or a file holding it.
+#[derive(Schema, FromValue)]
+struct EchoSettings {
+    /// The text each answer starts with.
+    prefix: Option<String>,
+    /// A file, read from the working directory, whose trimmed text is the prefix.
+    prefix_file: Option<String>,
+}
+
 /// Reads `{"prefix": text}` or `{"prefix_file": path}`.
-fn start(_host: Host, config: &Map) -> Result<Shelf, ProviderError> {
-    let text = |key: &str| {
-        config
-            .get(key)
-            .map(|value| {
-                TryAsRef::<str>::try_as_ref(value).ok_or_else(|| refused("a setting is not text"))
-            })
-            .transpose()
-    };
-    let prefix = match (text("prefix")?, text("prefix_file")?) {
-        (Some(prefix), None) => prefix.to_owned(),
+fn start(_host: Host, settings: EchoSettings) -> Result<Shelf, ProviderError> {
+    let prefix = match (settings.prefix, settings.prefix_file) {
+        (Some(prefix), None) => prefix,
         (None, Some(file)) => std::fs::read_to_string(file)
             .map_err(|_| refused("prefix_file could not be read"))?
             .trim()
@@ -102,4 +102,4 @@ fn start(_host: Host, config: &Map) -> Result<Shelf, ProviderError> {
     Ok(Shelf { prefix })
 }
 
-guatiao::source!(serves = "echoes", make = start);
+guatiao::source!(serves = "echoes", settings = EchoSettings, make = start);

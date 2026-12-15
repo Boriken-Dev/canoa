@@ -379,6 +379,30 @@ fn a_source_entry_serves_the_provider_its_settings_describe() {
 }
 
 #[test]
+fn a_source_is_refused_a_setting_it_does_not_declare() {
+    // Each entry holds a valid prefix, so only the extra key tells them apart.
+    let config = source_entry(
+        "declared",
+        "[host.providers.declared.source_settings]
+prefix = \"kept\"",
+    ) + &source_entry(
+        "undeclared",
+        "[host.providers.undeclared.source_settings]
+prefix = \"kept\"
+prefx = \"typo\"",
+    );
+    let host = Host::start(&config, 2);
+    let client = support::key();
+    host.pair(&client);
+    assert_eq!(
+        hello(&host, &client, "declared").as_deref(),
+        Ok("kept: hello")
+    );
+    let refused = hello(&host, &client, "undeclared");
+    assert!(refused.is_err(), "{refused:?}");
+}
+
+#[test]
 fn a_relative_path_in_source_settings_is_taken_from_the_configs_directory() {
     let scratch = Scratch::new();
     std::fs::write(scratch.0.join("prefix.txt"), "from a file\n").expect("written");

@@ -287,10 +287,12 @@ macro_rules! bundle_js {
         $crate::provider::bundle_js(
             |registry, config| {
                 let host = registry.host();
+                let settings = ::guatiao_bridge::BridgeSettings::from_map(config)
+                    .map_err(|error| error.to_string())?;
                 let source =
                     ::guatiao_bridge::BridgeSource::<::guatiao_source_js::JsEngine>::pinned(
                         host,
-                        config,
+                        settings,
                         "guatiao-source-js",
                     )
                     .map_err(|error| error.to_string())?
@@ -321,9 +323,11 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
         Js {
             add: |registry, config| {
                 let host = registry.host();
+                let settings = guatiao_bridge::BridgeSettings::from_map(config)
+                    .map_err(|error| error.to_string())?;
                 let source = guatiao_bridge::BridgeSource::<guatiao_source_js::JsEngine>::pinned(
                     host,
-                    config,
+                    settings,
                     "guatiao-source-js",
                 )
                 .map_err(|error| error.to_string())?
