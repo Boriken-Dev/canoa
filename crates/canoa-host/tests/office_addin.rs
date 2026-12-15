@@ -58,16 +58,13 @@ fn only_a_key_under_the_users_own_hive_is_taken_as_a_root() {
 
 #[test]
 fn a_package_keeps_one_dll_for_each_architecture_beside_the_program() {
-    let program = Path::new(r"C:\canoa\CanoaUI.exe");
+    // Built with the platform's separator: a `C:\...` literal has no parent folder on Linux.
+    let root = Path::new("canoa");
+    let program = root.join("CanoaUI.exe");
     for (arch, folder) in [(Bitness::X64, "x64"), (Bitness::Arm64, "arm64")] {
         assert_eq!(
-            bundled_dll(program, arch),
-            Some(
-                PathBuf::from(r"C:\canoa")
-                    .join("office")
-                    .join(folder)
-                    .join(DLL_NAME)
-            )
+            bundled_dll(&program, arch),
+            Some(root.join("office").join(folder).join(DLL_NAME))
         );
     }
 }
