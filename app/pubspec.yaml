@@ -14,24 +14,24 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 671e8abaa25e3cd64792b51bb2a37f84256a37e8
+      ref: 78e4690317ff8d13936a9eb435579706300a3312
   # The chat's model and widgets, from the same commit as coqui_acp, which they depend on by path.
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 671e8abaa25e3cd64792b51bb2a37f84256a37e8
+      ref: 78e4690317ff8d13936a9eb435579706300a3312
   coqui_acp_chat_ui:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat_ui
-      ref: 671e8abaa25e3cd64792b51bb2a37f84256a37e8
+      ref: 78e4690317ff8d13936a9eb435579706300a3312
   # Agent overlays: reading, validating, digests, composition and the environment, shared with the other consumers.
   coqui_aos:
     git:
       url: https://github.com/Boriken-Dev/coqui-aos.git
       path: dart
-      ref: ebf26aeb79ea31911ee52927a932972b8e20ee4e
+      ref: 25fa2fa8ed99255ed6038ba45fd87f85dce491a0
   coqui_transport_web:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git

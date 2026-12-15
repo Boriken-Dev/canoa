@@ -99,7 +99,7 @@ dependencies = [
 [[package]]
 name = "agentic-host"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/agentic-host?rev=531be629279be175fbf729c7aff95a2fd667d046#531be629279be175fbf729c7aff95a2fd667d046"
+source = "git+https://github.com/Boriken-Dev/agentic-host?rev=f66c9f45fc51bf879a4a04cecfde3e87afc4469c#f66c9f45fc51bf879a4a04cecfde3e87afc4469c"
 dependencies = [
  "guatiao",
 ]
@@ -107,7 +107,7 @@ dependencies = [
 [[package]]
 name = "agentic-host-bohio"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/agentic-host?rev=531be629279be175fbf729c7aff95a2fd667d046#531be629279be175fbf729c7aff95a2fd667d046"
+source = "git+https://github.com/Boriken-Dev/agentic-host?rev=f66c9f45fc51bf879a4a04cecfde3e87afc4469c#f66c9f45fc51bf879a4a04cecfde3e87afc4469c"
 dependencies = [
  "agentic-host",
  "bohio",
@@ -895,7 +895,7 @@ dependencies = [
 [[package]]
 name = "bohio"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/bohio?rev=3bf45c1fe006eda5ddefe55c57d0b9e642744609#3bf45c1fe006eda5ddefe55c57d0b9e642744609"
+source = "git+https://github.com/Boriken-Dev/bohio?rev=ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b#ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b"
 dependencies = [
  "arboard",
  "block2",
@@ -927,7 +927,7 @@ dependencies = [
 [[package]]
 name = "bohio-api"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/bohio?rev=3bf45c1fe006eda5ddefe55c57d0b9e642744609#3bf45c1fe006eda5ddefe55c57d0b9e642744609"
+source = "git+https://github.com/Boriken-Dev/bohio?rev=ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b#ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b"
 dependencies = [
  "guatiao",
 ]
@@ -935,7 +935,7 @@ dependencies = [
 [[package]]
 name = "bohio-client"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/bohio?rev=3bf45c1fe006eda5ddefe55c57d0b9e642744609#3bf45c1fe006eda5ddefe55c57d0b9e642744609"
+source = "git+https://github.com/Boriken-Dev/bohio?rev=ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b#ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b"
 dependencies = [
  "bohio-proto",
  "bohio-transfer",
@@ -960,7 +960,7 @@ dependencies = [
 [[package]]
 name = "bohio-proto"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/bohio?rev=3bf45c1fe006eda5ddefe55c57d0b9e642744609#3bf45c1fe006eda5ddefe55c57d0b9e642744609"
+source = "git+https://github.com/Boriken-Dev/bohio?rev=ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b#ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b"
 dependencies = [
  "ciborium",
  "serde",
@@ -970,7 +970,7 @@ dependencies = [
 [[package]]
 name = "bohio-provider-ssh"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/bohio?rev=3bf45c1fe006eda5ddefe55c57d0b9e642744609#3bf45c1fe006eda5ddefe55c57d0b9e642744609"
+source = "git+https://github.com/Boriken-Dev/bohio?rev=ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b#ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b"
 dependencies = [
  "bohio-api",
  "bohio-x11",
@@ -985,7 +985,7 @@ dependencies = [
 [[package]]
 name = "bohio-transfer"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/bohio?rev=3bf45c1fe006eda5ddefe55c57d0b9e642744609#3bf45c1fe006eda5ddefe55c57d0b9e642744609"
+source = "git+https://github.com/Boriken-Dev/bohio?rev=ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b#ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b"
 dependencies = [
  "blake3",
  "bohio-proto",
@@ -1002,7 +1002,7 @@ dependencies = [
 [[package]]
 name = "bohio-x11"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/bohio?rev=3bf45c1fe006eda5ddefe55c57d0b9e642744609#3bf45c1fe006eda5ddefe55c57d0b9e642744609"
+source = "git+https://github.com/Boriken-Dev/bohio?rev=ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b#ea01e83eeb21b8c9efeb8f7deca3d2eef3b66e3b"
 dependencies = [
  "bohio-api",
  "bohio-proto",
@@ -2136,7 +2136,7 @@ dependencies = [
 [[package]]
 name = "coqui-access"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-builder",
  "guatiao",
@@ -2145,7 +2145,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-claims"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-peer-tls",
@@ -2157,7 +2157,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-kit"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "argon2 0.6.0",
  "coqui-access",
@@ -2174,7 +2174,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-mtls"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-claims",
@@ -2187,7 +2187,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-mtls-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2204,7 +2204,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-passkey"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2221,7 +2221,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-passkey-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2237,7 +2237,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-password"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2246,7 +2246,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-password-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2261,7 +2261,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-signin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-builder",
@@ -2272,7 +2272,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-system"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-builder",
@@ -2285,7 +2285,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-totp"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2302,7 +2302,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-totp-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d#eecbbd8d34c96bef2261ed57b4aba9f31a9ea61d"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86#6d99928d73cb3d3a1a0a1ad86f7e332389a2fa86"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2317,7 +2317,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "agent-client-protocol",
  "base64 0.22.1",
@@ -2336,7 +2336,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-anthropic"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2345,7 +2345,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-api"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "agentic-host",
  "guatiao",
@@ -2381,7 +2381,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-claude"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2395,7 +2395,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-codex"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2409,7 +2409,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-env"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "agentic-host",
  "coqui-acp-api",
@@ -2425,7 +2425,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-gateway"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2434,7 +2434,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-harness"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
@@ -2462,7 +2462,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-history"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "agent-client-protocol",
  "data-encoding",
@@ -2477,7 +2477,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-hub"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "serde_json",
 ]
@@ -2485,7 +2485,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-litellm"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2500,7 +2500,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-openai"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2509,7 +2509,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-openwebui"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -2519,7 +2519,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-pi"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "clap",
  "coqui-acp-api",
@@ -2534,7 +2534,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-pool"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "coqui-acp-api",
  "coqui-acp-history",
@@ -2544,7 +2544,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-provider"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "agent-client-protocol",
  "coqui-acp-api",
@@ -2559,7 +2559,7 @@ dependencies = [
 [[package]]
 name = "coqui-acp-secrets"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=671e8abaa25e3cd64792b51bb2a37f84256a37e8#671e8abaa25e3cd64792b51bb2a37f84256a37e8"
+source = "git+https://github.com/Boriken-Dev/coqui-acp?rev=78e4690317ff8d13936a9eb435579706300a3312#78e4690317ff8d13936a9eb435579706300a3312"
 dependencies = [
  "base64 0.22.1",
  "coqui-acp",
@@ -2576,7 +2576,7 @@ dependencies = [
 [[package]]
 name = "coqui-aos"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-aos?rev=ebf26aeb79ea31911ee52927a932972b8e20ee4e#ebf26aeb79ea31911ee52927a932972b8e20ee4e"
+source = "git+https://github.com/Boriken-Dev/coqui-aos?rev=25fa2fa8ed99255ed6038ba45fd87f85dce491a0#25fa2fa8ed99255ed6038ba45fd87f85dce491a0"
 dependencies = [
  "data-encoding",
  "globset",
@@ -2751,7 +2751,7 @@ dependencies = [
 [[package]]
 name = "coqui-transport-guatiao"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-transport-guatiao?rev=6f2e18ac434bb7b5cc9a33b8c781cb1551fa2b3c#6f2e18ac434bb7b5cc9a33b8c781cb1551fa2b3c"
+source = "git+https://github.com/Boriken-Dev/coqui-transport-guatiao?rev=d277c9a1e771fe999bcf10a1f09890f96c5e33cc#d277c9a1e771fe999bcf10a1f09890f96c5e33cc"
 dependencies = [
  "coqui-builder",
  "coqui-transport",
@@ -4368,7 +4368,7 @@ dependencies = [
 [[package]]
 name = "guatiao"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao-derive",
  "libloading",
@@ -4380,7 +4380,7 @@ dependencies = [
 [[package]]
 name = "guatiao-bridge"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "anycfg",
  "guatiao",
@@ -4390,7 +4390,7 @@ dependencies = [
 [[package]]
 name = "guatiao-builder"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "coqui-builder",
  "guatiao",
@@ -4400,7 +4400,7 @@ dependencies = [
 [[package]]
 name = "guatiao-channel"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao",
 ]
@@ -4408,7 +4408,7 @@ dependencies = [
 [[package]]
 name = "guatiao-derive"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4418,7 +4418,7 @@ dependencies = [
 [[package]]
 name = "guatiao-intake"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao",
  "guatiao-derive",
@@ -4427,7 +4427,7 @@ dependencies = [
 [[package]]
 name = "guatiao-libffi"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao",
  "libffi",
@@ -4436,7 +4436,7 @@ dependencies = [
 [[package]]
 name = "guatiao-serde"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao",
  "serde",
@@ -4448,7 +4448,7 @@ dependencies = [
 [[package]]
 name = "guatiao-source-js"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=8b0bee8e0c9f76741deab1b45ec8a36b7940ee79#8b0bee8e0c9f76741deab1b45ec8a36b7940ee79"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=2e32b75a3d7bb30e6db4d723f80ba4056539f7aa#2e32b75a3d7bb30e6db4d723f80ba4056539f7aa"
 dependencies = [
  "guatiao",
  "guatiao-bridge",
