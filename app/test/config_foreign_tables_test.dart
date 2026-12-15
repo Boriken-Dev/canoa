@@ -136,7 +136,7 @@ depth = 2
       expect(((written(own.copyWith(brightness: 'dark')))['desktop'] as Map)['tray_flavor'], 'lime');
     });
 
-    test('does not loosen the value of a key the app reads', () {
+    test('does not change the value of a key the app reads', () {
       expect(() => CanoaConfig.parse('[desktop]\nstart_hidden = "yes"\ntray_flavor = 1\n'), throwsFormatException);
     });
   });

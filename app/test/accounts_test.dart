@@ -85,7 +85,7 @@ void main() {
   );
 
   testWidgets(
-    'Add account renders the provider\'s sign-in methods and what their kinds weaken, from the catalog alone',
+    'Add account renders the provider\'s sign-in methods and the notes their kinds carry, from the catalog alone',
     (tester) async {
       final host = FakeAccountsHost();
       await _show(tester, _controller(host));
@@ -205,7 +205,7 @@ void main() {
   );
 
   testWidgets(
-    'OpenCode is listed with its mark, and Add account offers its provider-key sign-in with what that kind weakens',
+    'OpenCode is listed with its mark, and Add account offers its provider-key sign-in with the notes that kind carries',
     (tester) async {
       // No account of its own yet: the group is there because the section offers OpenCode, not because an account names it.
       final host = FakeAccountsHost();

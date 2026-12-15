@@ -482,7 +482,7 @@ A session runs on one account, with a model that account lists, or on a pool: a 
   such store, a Linux service with no session bus for one, keeps a file per account in the host's directory instead,
   sealed to a key beside it, with nothing to set: `[secrets] accounts = "auto"` is the default, probes the operating system's
   store once and falls back to files when it does not answer. That keeps a copied file closed and nothing from anyone who
-  can read the directory, so the host logs it as a weakening with the reason, and `{{ program }} accounts list` prints the same
+  can read the directory, so the host logs it as a `non-default:` setting with the reason, and `{{ program }} accounts list` prints the same
   note. Once files hold an account, `auto` stays on files, so a store that answers later does not hide them. `"file"`
   chooses files outright; `"os"` insists on the operating system's store and fails, naming `auto` and `file`, where there
   is none.
@@ -827,7 +827,7 @@ that origin, which can then use the key you paired. Serve over HTTPS there, with
 you can read, or reach the host from the browser extension.
 
 **The Office add-in** is off unless `[host.web] office = true`. It makes the host serve the add-in's task pane under `/office/`
-(the page that loads Office.js and frames the chat-only app) and relaxes the policy of those routes only: Office.js is served
+(the page that loads Office.js and frames the chat-only app) and answers those routes with a policy of their own, and those routes only: Office.js is served
 by the host itself (`/office/js/`: the build carries it, so a pane asks Microsoft for nothing; a build made with `CANOA_OFFICE_JS=cdn`
 names Microsoft's address instead and the policy of the pane and the dialog allows that one origin), and Outlook on the web may frame
 the pane and the app's page. Every other path keeps the

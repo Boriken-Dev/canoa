@@ -351,7 +351,7 @@ directory: {{ config_file }}'s for yours and an agent's, the overlay's, or the w
   a secret is read only if, its links followed, it is still inside.
 - It reads any variable of this computer, by `${NAME}` in its text or by a `from_env` or `env` provider reference, as
   your own layers do. An overlay's report lists each such read as `env-passthrough`, and an MCP server it reaches over
-  plain `http` as `insecure-transport`; its headers are still sent.
+  plain `http` as `plain-transport`; its headers are still sent.
 - It may set any variable, including `PATH`, `NODE_OPTIONS`, `LD_PRELOAD`, `HTTPS_PROXY`, a harness's home or an
   endpoint: you chose the overlay, and what it sets is applied. The one exception is the format's own: a name the AOS
   specification reserves for the host, `AOS_*`, `*_OVERLAY_ROOT` and `*_OVERLAY_STATE`, leaves the overlay out whole.
@@ -470,7 +470,7 @@ session's Profile line says the access did not set it.
 
 With nothing set, every agent starts with the standard access, whatever the configuration of its own command line says: no
 sandbox, the network on, everything asked. Every mode the agent has is offered in the mode control, Bypass included, and any
-paired key may choose any of them. An overlay or a project may not set `access`: a layer from elsewhere could loosen it, so
+paired key may choose any of them. An overlay or a project may not set `access`: a layer from elsewhere could change it, so
 such a file is refused (`reserved`). `{{ program }} agent ID` takes the same as `--sandbox none|workspace|read-only`,
 `--no-network` and `--approvals ask|edits|never`.
 
@@ -1529,7 +1529,7 @@ copy command where the clipboard API is not there.
 
 ## Limits and warnings
 
-{{ name }} does not refuse a choice because it is weak or unusual, and a limit is a setting with a default and no ceiling of its own. Where
+{{ name }} does not refuse a choice because it differs from the defaults or from what most people choose, and a limit is a setting with a default and no ceiling of its own. Where
 something is told instead of refused, it is in the log as `non-default:`, in `{{ program }} check`, and where the app shows the account.
 
 - **Plain http.** Any `http` or `https` address is accepted for an account's address (the API-gateway and LiteLLM kinds, and any

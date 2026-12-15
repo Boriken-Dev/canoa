@@ -264,7 +264,7 @@ final class Profile {
   /// What it suggests about delegation, key by key.
   final ProfileDelegate delegate;
 
-  /// The access agents are run with. Only the person's own layers may set it: an overlay or a project may not loosen it.
+  /// The access agents are run with. Only the person's own layers may set it: an overlay or a project may not set it.
   final ProfileAccess access;
 
   /// What an AOS overlay adds to the initial context, in order: its rules, routing lines, context files and the
@@ -458,7 +458,7 @@ Profile _checked(Map<dynamic, dynamic> map, bool confined) {
   }
   var access = const ProfileAccess();
   if (map['access'] case final Map<dynamic, dynamic> raw) {
-    // A layer from elsewhere could loosen it: only the person's own layers say how much a command may reach.
+    // A layer from elsewhere could change it: only the person's own layers say how much a command may reach.
     if (confined) _invalid('reserved', 'access');
     final sandbox = raw['sandbox'] as String?;
     if (sandbox != null && !ProfileAccess.sandboxes.contains(sandbox)) _invalid('value', 'access.sandbox');

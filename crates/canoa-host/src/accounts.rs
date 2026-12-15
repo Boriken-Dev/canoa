@@ -296,7 +296,7 @@ impl Accounts {
     /// The accounts under `home` (the directory `accounts/` of it), their credentials kept by the secret provider `[secrets] accounts`
     /// names: the operating system's store when it answers and sealed files when there is none (`auto`, the default), or the entry the
     /// person chose. What an earlier host kept in the operating system's store under the home's own service, or in sealed files in
-    /// `accounts/`, is moved into the provider the first time it is read. The sealed files are a weakening, logged as one.
+    /// `accounts/`, is moved into the provider the first time it is read. The sealed files are not the operating system's store, and the host logs them as a `non-default:` setting.
     ///
     /// # Errors
     ///

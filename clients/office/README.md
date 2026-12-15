@@ -77,7 +77,7 @@ office = true
 ```
 
 `office` is off by default and every route but the add-in's keeps its headers: see "The Office add-in's routes" in
-`crates/canoa-host/AGENTS.md` for exactly what is relaxed where. A proxy in front of either must not add `X-Frame-Options` or
+`crates/canoa-host/AGENTS.md` for exactly what differs where. A proxy in front of either must not add `X-Frame-Options` or
 its own `Content-Security-Policy` to `/office/` paths. The web app's page connects to the host's entries, which listen on
 loopback, so a browser on another machine needs a proxy that carries them as well (the portal relays them itself).
 

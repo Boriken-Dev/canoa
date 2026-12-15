@@ -841,7 +841,7 @@ impl Harness {
             .host
             .begin(name, config, info, self.runs(), holder)
             .map_err(|refusal| refusal.client_reason())?;
-        // What using the kind weakens is said at every start, and so is a credential the host's own environment sets that
+        // What the kind notes about itself is logged at every start, and so is a credential the host's own environment sets that
         // the account takes the place of.
         for notice in &info.notices {
             tracing::info!("account {name}: {notice}");

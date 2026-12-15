@@ -343,8 +343,8 @@ need only the session: a stolen cookie can take a way in out, and never put one 
 
 The first passkey has no passkey to show, so it is added after the other things the `enrol` rule names, a certificate or a
 password with a one-time code, say. An `enrol` rule that allows a password alone lets anyone who knows the password, from where
-the rule allows, add a passkey that then signs in from wherever a passkey is accepted: write the rule as strict as the way in
-you want to protect, and loosen it for the first passkey only for as long as that takes.
+the rule allows, add a passkey that then signs in from wherever a passkey is accepted: write the rule to ask as much as the way in
+you want to protect, and drop a step of it for the first passkey only for as long as that takes.
 
 `{{ program }} portal --config FILE passkeys ...`, run as the portal's account, is the administrator's way, and there is no way to add
 one from the command line, since a passkey is made by the person's device:
@@ -1186,7 +1186,7 @@ string, which Office carries from the dialog to the pane. So:
    `__Host-canoa` does; a request holding both is the site's.
 
 A state-changing request never relied on `SameSite`: each `POST` and WebSocket upgrade checks `Origin` and `Sec-Fetch-Site`, and
-`/canoa.json` refuses a request the browser says crossed sites, so the weaker cookie opens nothing a cross-site page could use. Safari
+`/canoa.json` refuses a request the browser says crossed sites, so the `SameSite=None` cookie opens nothing a cross-site page could use. Safari
 and WKWebView block third-party cookies, and a pane in them is expected to ask for the sign-in again at once.
 
 ## What to know

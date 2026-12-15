@@ -110,7 +110,7 @@ final class AccountKindInfo {
   final bool historyPortable;
   final bool stateDir, renews;
 
-  /// What using this kind weakens, to be read before it is added.
+  /// Notes shown before the kind is added: what using it does that the plain sign-in does not.
   final List<String> notices;
 
   /// The URL the kind talks to as the model's API, when its settings do not name another.

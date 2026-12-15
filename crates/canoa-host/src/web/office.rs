@@ -1,10 +1,10 @@
 //! The Office add-in's routes: the task pane's pages, the page of the app they frame, and the add-in's icons, under `/office/`.
 //!
 //! Off unless `[host.web] office = true`. With it off, `/office/...` is an ordinary path and every answer has the one policy
-//! of [`super::policy`]. With it on, only the routes named here are answered differently, each with a policy that relaxes
-//! exactly what Office needs of it and nothing else:
+//! of [`super::policy`]. With it on, only the routes named here are answered differently, each with a policy that differs
+//! in exactly what Office needs of it and nothing else:
 //!
-//! | Route | Relaxed |
+//! | Route | Differs |
 //! | --- | --- |
 //! | `/office/taskpane.html` | Office on the web may frame it (no `X-Frame-Options`); it may frame `/office/app/` |
 //! | `/office/dialog.html` | no `Cross-Origin-Opener-Policy`, so the dialog keeps its link to the window that opened it |
@@ -73,7 +73,7 @@ pub(crate) struct Page {
     kind: Kind,
 }
 
-/// What a page is, which says what is relaxed for it.
+/// What a page is, which says how its policy differs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
     /// The task pane, framed by Office.
@@ -195,7 +195,7 @@ pub(crate) fn frame_source(source: &str) -> bool {
         && port.parse::<u16>().is_ok()
 }
 
-/// The three policies of the routes that are relaxed, made once when the server binds.
+/// The three policies of the routes that differ, made once when the server binds.
 pub(crate) struct Office {
     pane: String,
     dialog: String,

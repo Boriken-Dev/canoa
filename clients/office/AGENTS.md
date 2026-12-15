@@ -11,7 +11,7 @@ serves them under `/office/` when `[host.web] office = true`. [`README.md`](READ
   `relation.js`; `app/lib/client/pane_message.dart`): change both sides together. The portal's half is
   `crates/canoa-host/src/portal/office.rs`; its routes and cookies are in the host's `AGENTS.md`.
 - A page added under `taskpane/` is served only once `office.rs` lists it, with the policy it needs; a new route there needs a
-  test in `crates/canoa-host/src/web/tests.rs` saying what it relaxes and that every other route keeps its headers.
+  test in `crates/canoa-host/src/web/tests.rs` saying how its policy differs and that every other route keeps its headers.
 - Inline script is refused by the policy: scripts are files of this origin. Office.js is loaded from `<head>`, where the page has `@OFFICE_JS@` as the script's `src`: `office.rs` puts in the host's own copy
   (`js/office.js`, carried from the deps mirror of OfficeDev/office-js) or, in a build made with `CANOA_OFFICE_JS=cdn`, Microsoft's address (`JS_ORIGIN`, the
   one origin that build's policy allows); a page that loads it from another address fails under the policy. A page that needs a file

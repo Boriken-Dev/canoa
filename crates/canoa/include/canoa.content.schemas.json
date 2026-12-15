@@ -148,7 +148,7 @@
     "properties": {
       "algorithm": {
         "type": "string",
-        "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and weaker ones recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
+        "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and any other the publisher names, recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
       },
       "value": {
         "type": "string",
@@ -375,7 +375,7 @@
               "properties": {
                 "algorithm": {
                   "type": "string",
-                  "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and weaker ones recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
+                  "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and any other the publisher names, recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
                 },
                 "value": {
                   "type": "string",
@@ -572,7 +572,7 @@
                     "properties": {
                       "algorithm": {
                         "type": "string",
-                        "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and weaker ones recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
+                        "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and any other the publisher names, recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
                       },
                       "value": {
                         "type": "string",
@@ -807,7 +807,7 @@
               "properties": {
                 "algorithm": {
                   "type": "string",
-                  "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and weaker ones recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
+                  "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and any other the publisher names, recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
                 },
                 "value": {
                   "type": "string",
@@ -1076,7 +1076,7 @@
           "properties": {
             "algorithm": {
               "type": "string",
-              "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and weaker ones recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
+              "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and any other the publisher names, recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
             },
             "value": {
               "type": "string",
@@ -1189,7 +1189,7 @@
               "properties": {
                 "algorithm": {
                   "type": "string",
-                  "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and weaker ones recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
+                  "description": "The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and any other the publisher names, recorded as given. Never another algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content."
                 },
                 "value": {
                   "type": "string",

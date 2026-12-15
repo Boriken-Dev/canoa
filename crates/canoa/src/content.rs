@@ -154,7 +154,7 @@ pub enum Provenance {
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct Digest {
-    /// The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and weaker ones recorded as given. Never another
+    /// The algorithm as the publisher names it: `sha256`, `sha512`, `git_blob`, and any other the publisher names, recorded as given. Never another
     /// algorithm than the publisher's, and never a hash-shaped value that is not a digest of the content.
     pub algorithm: String,
     /// The digest, as the publisher writes it.

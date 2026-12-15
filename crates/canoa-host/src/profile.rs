@@ -307,7 +307,7 @@ pub struct Profile {
     pub context: Option<Context>,
     /// What it suggests about delegation, key by key.
     pub delegate: Delegate,
-    /// The access the agent is run with. Only the person's own layers may set it: an overlay or a project may not loosen
+    /// The access the agent is run with. Only the person's own layers may set it: an overlay or a project may not set
     /// it, so neither sets any.
     pub access: AccessSetting,
     /// Values of lower layers this one takes back.
@@ -577,7 +577,7 @@ impl Profile {
             profile.delegate = checked_delegate(delegate)?;
         }
         if let Some(access) = raw.access {
-            // A layer from elsewhere could loosen it: only the person's own layers say how much a command may reach.
+            // A layer from elsewhere could change it: only the person's own layers say how much a command may reach.
             if confined {
                 return Err(invalid("access", Rule::Reserved));
             }

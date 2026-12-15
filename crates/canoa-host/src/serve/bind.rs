@@ -182,8 +182,8 @@ fn bind_listen(
             if let Some(origin) = &spec.origin {
                 say_transport_origin(name, table, origin);
             }
-            // The provider says what of its settings is not its default: a weakening, such as plain WebSocket beyond
-            // loopback, is never silent.
+            // The provider says what of its settings is not its default: a setting off its default, such as plain WebSocket beyond
+            // loopback, is logged.
             for (setting, value, default) in listening.non_defaults() {
                 tracing::info!(
                     "non-default: host.{table}.{name}.transport has {setting} at {value}, default {default}"

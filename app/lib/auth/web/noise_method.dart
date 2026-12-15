@@ -71,7 +71,7 @@ Future<JSObject> loadNoise({Uri? base}) => _loading ??= () async {
 
 Algorithm _x25519([web.CryptoKey? peer]) => Algorithm(name: 'X25519', public: peer);
 
-/// Whether this browser's WebCrypto computes X25519 on a non-extractable key. Without it Noise is unavailable, never weaker.
+/// Whether this browser's WebCrypto computes X25519 on a non-extractable key. Without it Noise is unavailable, never replaced by another method.
 Future<bool> _hasX25519() async {
   try {
     final pair = (await subtle().generateKey(_x25519(), false, usages(['deriveBits'])).toDart)! as KeyPair;
