@@ -14,29 +14,29 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 78e4690317ff8d13936a9eb435579706300a3312
+      ref: 7473cdcfcf806af9b98357c10598a57e3c544835
   # The chat's model and widgets, from the same commit as coqui_acp, which they depend on by path.
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 78e4690317ff8d13936a9eb435579706300a3312
+      ref: 7473cdcfcf806af9b98357c10598a57e3c544835
   coqui_acp_chat_ui:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat_ui
-      ref: 78e4690317ff8d13936a9eb435579706300a3312
+      ref: 7473cdcfcf806af9b98357c10598a57e3c544835
   # Agent overlays: reading, validating, digests, composition and the environment, shared with the other consumers.
   coqui_aos:
     git:
       url: https://github.com/Boriken-Dev/coqui-aos.git
       path: dart
-      ref: 25fa2fa8ed99255ed6038ba45fd87f85dce491a0
+      ref: fb732b2fc8de8aed70b89b5fa849d7391a4521db
   coqui_transport_web:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
       path: bindings/dart/coqui_transport_web
-      ref: 0e2e35ec995b03dd4700355cae90c6f8cc59e648
+      ref: fd9439260619bfd5d41ca3718e5fbc0c2ae6593e
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native
