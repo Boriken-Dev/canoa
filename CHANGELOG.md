@@ -681,6 +681,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A Claude subscription sign-in no longer waits for ever after the code is pasted.** When Claude Code refuses the code (a
+  code copied without its `#` part, for example), the sign-in asks for it again at once with Claude Code's reason, up to
+  three times; when it says nothing, the sign-in ends after `login_finish_timeout_ms` (120 s) with what it printed.
+- **The first message's box is one line until something is attached**, then taller.
 - **Excel ends after its last window is closed once the add-in's pane was shown.** The window a pane was made for was handed to Office in a value that was never released, so Excel kept a reference to its own window and stayed running with none.
 - **An agent's program that runs in an environment on another computer is looked up there, by that computer's own system.** A host on Windows looked for a Linux machine's agent in Windows' folders and sent it the Windows file it had found; now the environment's own operating system (the `os` it describes) picks the agent's install folders, `~` and the per-user variables are filled in from the home it names, and the file is written with its separators and suffix (no `.exe` on Linux). An agent with no file found there is started by its name, for that computer's `PATH`; a file the entry itself names runs as written, and the host's own computer keeps its lookup.
 - **A Foundry Local model's size range holds no English word.** The range of a model's builds read "1.2 GB to 3 GB", with an English "to" inside a value that is not translated; it is now "1.2–3 GB" (an en dash), "800 MB–1.2 GB" when the units differ.
