@@ -900,6 +900,8 @@ pub(crate) fn with_page_control(config: &Config) -> Option<Config> {
         max_upload_bytes: control::DEFAULT_MAX_UPLOAD_BYTES,
         max_upload_total_bytes: control::DEFAULT_MAX_UPLOAD_TOTAL,
         max_uploads: control::DEFAULT_MAX_UPLOADS,
+        max_overlay_plans: control::DEFAULT_MAX_OVERLAY_PLANS,
+        overlay_plan_seconds: control::DEFAULT_OVERLAY_PLAN_SECONDS,
     });
     control.listen = Some(Listen::Address(SocketAddr::from(([127, 0, 0, 1], 0))));
     config.control = Some(control);
@@ -1131,7 +1133,21 @@ fn build_control_hub(
                     .as_ref()
                     .and_then(|file| file.parent())
                     .map(|dir| dir.join("overlays")),
-                control::OverlayLimits::default(),
+                control::OverlayLimits {
+                    max_plans: config
+                        .control
+                        .as_ref()
+                        .map_or(control::DEFAULT_MAX_OVERLAY_PLANS, |c| c.max_overlay_plans),
+                    plan_time: core::time::Duration::from_secs(
+                        config
+                            .control
+                            .as_ref()
+                            .map_or(control::DEFAULT_OVERLAY_PLAN_SECONDS, |c| {
+                                c.overlay_plan_seconds
+                            }),
+                    ),
+                    ..control::OverlayLimits::default()
+                },
             )
             .with_skill_folders(config.store.skill_folders.clone()),
         )

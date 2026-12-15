@@ -9,7 +9,7 @@
 )]
 
 use canoa::brand::CONFIG_FILE;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[cfg(test)]
 use std::ffi::OsString;
 use std::fs;
@@ -58,20 +58,24 @@ pub(crate) enum Trust {
 pub const DEFAULT_MAX_FILES: usize = 4096;
 /// The most bytes its files may hold in all.
 pub const DEFAULT_MAX_BYTES: u64 = 64 * 1024 * 1024;
-/// What a plan is good for after it was made.
-const PLAN_TIME: Duration = Duration::from_secs(15 * 60);
-/// The plans one caller may hold; the oldest goes first.
 /// The `ref` that names the repository's default branch, which no branch of a repository can be called.
 pub(crate) const HEAD: &str = "HEAD";
-const MAX_PLANS: usize = 16;
+/// Plans one key may hold before the oldest is dropped.
+pub const DEFAULT_MAX_OVERLAY_PLANS: usize = 16;
+/// Seconds a checked overlay plan remains valid.
+pub const DEFAULT_OVERLAY_PLAN_SECONDS: u64 = 15 * 60;
+/// Bounded history of dropped or expired plan tokens so refusals report why one is gone.
+const MAX_GONE_PLANS: usize = 512;
 /// The most bytes of file contents one answer carries.
 pub const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 
-/// The limits of what one overlay may hold.
+/// The limits of what one overlay may hold and how many plans a key keeps.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct OverlayLimits {
     pub(crate) files: usize,
     pub(crate) bytes: u64,
+    pub(crate) max_plans: usize,
+    pub(crate) plan_time: Duration,
 }
 
 impl Default for OverlayLimits {
@@ -79,8 +83,22 @@ impl Default for OverlayLimits {
         Self {
             files: DEFAULT_MAX_FILES,
             bytes: DEFAULT_MAX_BYTES,
+            max_plans: DEFAULT_MAX_OVERLAY_PLANS,
+            plan_time: Duration::from_secs(DEFAULT_OVERLAY_PLAN_SECONDS),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum GoneReason {
+    Dropped,
+    Expired,
+}
+
+#[derive(Debug, Default)]
+struct PlanBook {
+    active: Vec<Plan>,
+    gone: VecDeque<(String, String, GoneReason)>,
 }
 
 /// What `overlay/check` found, kept by the host for the `overlay/apply` that follows it.
@@ -107,7 +125,7 @@ pub(crate) struct Overlays {
     /// The overlays folder, beside canoa.cfg; none leaves every method refused.
     root: Option<PathBuf>,
     limits: OverlayLimits,
-    plans: Mutex<Vec<Plan>>,
+    plans: Mutex<PlanBook>,
     /// One install or removal at a time.
     gates: Mutex<BTreeMap<String, std::sync::Arc<Mutex<()>>>>,
     git: OnceLock<Result<PathBuf, String>>,
@@ -217,12 +235,21 @@ impl Overlays {
         std::sync::Arc::clone(gates.entry(name.to_owned()).or_default())
     }
 
-    /// Drops the plans that have expired. What was fetched for them stays for `overlay/discard`, `overlay/remove` and the caps.
-    fn expire(&self, plans: &mut Vec<Plan>) {
-        plans.retain(|plan| plan.at.elapsed() < PLAN_TIME);
+    /// Moves plans past their lifetime to the gone ledger. What was fetched for them stays for `overlay/discard`, `overlay/remove` and the caps.
+    fn expire(&self, book: &mut PlanBook) {
+        let limit = self.limits.plan_time;
+        let mut i = 0;
+        while i < book.active.len() {
+            if book.active[i].at.elapsed() >= limit {
+                let old = book.active.remove(i);
+                record_gone(&mut book.gone, old.token, old.owner, GoneReason::Expired);
+            } else {
+                i += 1;
+            }
+        }
     }
 
-    fn plans(&self) -> std::sync::MutexGuard<'_, Vec<Plan>> {
+    fn plans(&self) -> std::sync::MutexGuard<'_, PlanBook> {
         self.plans.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -431,15 +458,25 @@ impl Overlays {
             removed,
             manifest,
         };
-        let mut plans = self.plans();
-        self.expire(&mut plans);
+        let mut book = self.plans();
+        self.expire(&mut book);
         let owner = caller.owner().to_owned();
-        while plans.iter().filter(|plan| plan.owner == owner).count() >= MAX_PLANS {
-            if let Some(oldest) = plans.iter().position(|plan| plan.owner == owner) {
-                plans.remove(oldest);
+        let cap = self.limits.max_plans.max(1);
+        while book
+            .active
+            .iter()
+            .filter(|plan| plan.owner == owner)
+            .count()
+            >= cap
+        {
+            if let Some(oldest) = book.active.iter().position(|plan| plan.owner == owner) {
+                let old = book.active.remove(oldest);
+                record_gone(&mut book.gone, old.token, old.owner, GoneReason::Dropped);
+            } else {
+                break;
             }
         }
-        plans.push(Plan {
+        book.active.push(Plan {
             token,
             owner,
             name: name.to_owned(),
@@ -457,16 +494,20 @@ impl Overlays {
 
     /// The plan held under `token`, if it is this caller's and still good; kept unless `take`.
     fn plan(&self, caller: &Caller, token: &str, take: bool) -> Done<Plan> {
-        let mut plans = self.plans();
-        self.expire(&mut plans);
-        let at = plans
+        let mut book = self.plans();
+        self.expire(&mut book);
+        let owner = caller.owner();
+        let Some(at) = book
+            .active
             .iter()
-            .position(|plan| plan.token == token && plan.owner == caller.owner())
-            .ok_or_else(|| refused("that plan is not one this host made for this key, or it has expired: check again"))?;
+            .position(|plan| plan.token == token && plan.owner == owner)
+        else {
+            return Err(refused(self.gone_reason(&book.gone, owner, token)));
+        };
         if take {
-            Ok(plans.remove(at))
+            Ok(book.active.remove(at))
         } else {
-            let plan = &plans[at];
+            let plan = &book.active[at];
             Ok(Plan {
                 token: plan.token.clone(),
                 owner: plan.owner.clone(),
@@ -480,6 +521,30 @@ impl Overlays {
                 contents: plan.contents.clone(),
                 at: plan.at,
             })
+        }
+    }
+
+    fn gone_reason(
+        &self,
+        gone: &VecDeque<(String, String, GoneReason)>,
+        owner: &str,
+        token: &str,
+    ) -> String {
+        match gone
+            .iter()
+            .rfind(|(t, o, _)| t == token && o == owner)
+            .map(|(_, _, reason)| *reason)
+        {
+            Some(GoneReason::Dropped) => format!(
+                "that plan was dropped because more than {} plans were made for this key: check again",
+                self.limits.max_plans.max(1)
+            ),
+            Some(GoneReason::Expired) => {
+                let secs = self.limits.plan_time.as_secs();
+                let unit = if secs == 1 { "second" } else { "seconds" };
+                format!("that plan expired after {secs} {unit}: check again")
+            }
+            None => "that plan is unknown to this host for this key: check again".to_owned(),
         }
     }
 
@@ -686,9 +751,21 @@ impl Overlays {
         self.root()?;
         let gate = self.gate(name);
         let _one = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        self.plans().retain(|plan| plan.name != name);
+        self.plans().active.retain(|plan| plan.name != name);
         Ok(Discarded { discarded: true })
     }
+}
+
+fn record_gone(
+    gone: &mut VecDeque<(String, String, GoneReason)>,
+    token: String,
+    owner: String,
+    reason: GoneReason,
+) {
+    if gone.len() >= MAX_GONE_PLANS {
+        gone.pop_front();
+    }
+    gone.push_back((token, owner, reason));
 }
 
 fn unique<'a>(ids: impl IntoIterator<Item = &'a String>) -> Vec<String> {

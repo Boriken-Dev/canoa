@@ -128,6 +128,8 @@ pub(crate) const TABLES: &[Table] = &[
             ("max_upload_bytes", Int),
             ("max_upload_total_bytes", Int),
             ("max_uploads", Int),
+            ("max_overlay_plans", Int),
+            ("overlay_plan_seconds", Int),
         ],
     },
     Table {

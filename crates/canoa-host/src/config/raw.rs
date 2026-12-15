@@ -1072,6 +1072,8 @@ pub(super) struct RawControl {
     pub(super) max_upload_bytes: Option<u64>,
     pub(super) max_upload_total_bytes: Option<u64>,
     pub(super) max_uploads: Option<usize>,
+    pub(super) max_overlay_plans: Option<usize>,
+    pub(super) overlay_plan_seconds: Option<u64>,
 }
 
 /// `[host.accounts.NAME]`. A key it does not list is collected, so that it is refused by name and a credential written

@@ -724,6 +724,10 @@ pub struct ControlConfig {
     pub max_upload_total_bytes: u64,
     /// The files one key may keep uploaded.
     pub max_uploads: usize,
+    /// Overlay plans one key may hold before the oldest is dropped.
+    pub max_overlay_plans: usize,
+    /// Seconds a checked overlay plan remains valid.
+    pub overlay_plan_seconds: u64,
 }
 
 /// `[host.worktrees]`: the worktrees the host makes for a session. Every limit is a setting, and none has a ceiling.

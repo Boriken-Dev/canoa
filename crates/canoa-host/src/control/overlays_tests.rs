@@ -407,6 +407,7 @@ fn an_overlay_is_held_to_its_limits() {
         OverlayLimits {
             files: 2,
             bytes: 10,
+            ..OverlayLimits::default()
         },
     );
     let who = Caller::Owner;
@@ -1337,4 +1338,112 @@ fn read_ahead_refuses_a_parameter_of_the_wrong_type_naming_it() {
         );
     }
     let _ = fs::remove_dir_all(s.tmp);
+}
+
+fn local_source(dir: &Path) -> Value {
+    json!({"uri": crate::content::tree::file_uri(&dir.to_string_lossy())})
+}
+
+#[test]
+fn plan_refusals_distinguish_unknown_dropped_and_expired_plans() {
+    let s = setup(None, OverlayLimits::default());
+    let who = Caller::Owner;
+    let upstream = repo(&s.tmp, "up", &[("OVERLAY.md", "x\n")]);
+    let src = local_source(&upstream);
+
+    let unknown = ask(
+        &s.control,
+        &who,
+        "overlay/apply",
+        json!({"token": "ov-missing"}),
+    );
+    assert_eq!(unknown["error"]["code"], REFUSED, "{unknown}");
+    let unknown_msg = unknown["error"]["message"].as_str().expect("message");
+    assert!(
+        unknown_msg.contains("unknown"),
+        "expected unknown plan reason, got: {unknown_msg}"
+    );
+
+    let first_checked = check(&s, &who, "o-0", &src);
+    let first = first_checked["result"]["token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected token: {first_checked}"))
+        .to_owned();
+    for i in 1..=16 {
+        let checked = check(&s, &who, &format!("o-{i}"), &src);
+        assert!(checked["result"]["token"].is_string(), "{checked}");
+    }
+    let dropped = ask(&s.control, &who, "overlay/apply", json!({"token": first}));
+    assert_eq!(dropped["error"]["code"], REFUSED, "{dropped}");
+    let dropped_msg = dropped["error"]["message"].as_str().expect("message");
+    assert!(
+        dropped_msg.contains("dropped") && dropped_msg.contains("16"),
+        "expected dropped-plan reason naming cap 16, got: {dropped_msg}"
+    );
+
+    let other = key("other", &BOTH);
+    let other_read = ask(&s.control, &other, "overlay/apply", json!({"token": first}));
+    let other_msg = other_read["error"]["message"].as_str().expect("message");
+    assert!(
+        other_msg.contains("unknown"),
+        "other key must see unknown, got: {other_msg}"
+    );
+    let _ = fs::remove_dir_all(s.tmp);
+
+    let capped = setup(
+        None,
+        OverlayLimits {
+            max_plans: 2,
+            ..OverlayLimits::default()
+        },
+    );
+    let up2 = repo(&capped.tmp, "up", &[("OVERLAY.md", "x\n")]);
+    let src2 = local_source(&up2);
+    let c0 = check(&capped, &who, "c-0", &src2);
+    let gone_by_two = c0["result"]["token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected token: {c0}"))
+        .to_owned();
+    assert!(check(&capped, &who, "c-1", &src2)["result"]["token"].is_string());
+    assert!(check(&capped, &who, "c-2", &src2)["result"]["token"].is_string());
+    let capped_err = ask(
+        &capped.control,
+        &who,
+        "overlay/apply",
+        json!({"token": gone_by_two}),
+    );
+    let capped_msg = capped_err["error"]["message"].as_str().expect("message");
+    assert!(
+        capped_msg.contains("dropped") && capped_msg.contains("2"),
+        "expected dropped-plan reason naming configured cap 2, got: {capped_msg}"
+    );
+    let _ = fs::remove_dir_all(capped.tmp);
+
+    let short = setup(
+        None,
+        OverlayLimits {
+            plan_time: std::time::Duration::from_secs(1),
+            ..OverlayLimits::default()
+        },
+    );
+    let up3 = repo(&short.tmp, "up", &[("OVERLAY.md", "x\n")]);
+    let exp_checked = check(&short, &who, "e-0", &local_source(&up3));
+    let exp_token = exp_checked["result"]["token"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected token: {exp_checked}"))
+        .to_owned();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let expired = ask(
+        &short.control,
+        &who,
+        "overlay/apply",
+        json!({"token": exp_token}),
+    );
+    assert_eq!(expired["error"]["code"], REFUSED, "{expired}");
+    let expired_msg = expired["error"]["message"].as_str().expect("message");
+    assert!(
+        expired_msg.contains("expired") && expired_msg.contains("1 second"),
+        "expected expired-plan reason naming 1 second life, got: {expired_msg}"
+    );
+    let _ = fs::remove_dir_all(short.tmp);
 }

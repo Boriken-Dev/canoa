@@ -187,6 +187,17 @@ pub(super) fn control_of(raw: RawControl) -> Result<ControlConfig, ConfigError> 
             "max_upload_bytes, max_upload_total_bytes and max_uploads are at least 1",
         ));
     }
+    let max_overlay_plans = raw
+        .max_overlay_plans
+        .unwrap_or(crate::control::DEFAULT_MAX_OVERLAY_PLANS);
+    let overlay_plan_seconds = raw
+        .overlay_plan_seconds
+        .unwrap_or(crate::control::DEFAULT_OVERLAY_PLAN_SECONDS);
+    if max_overlay_plans == 0 || overlay_plan_seconds == 0 {
+        return Err(refused(
+            "max_overlay_plans and overlay_plan_seconds are at least 1",
+        ));
+    }
     if listen.is_some() && grants.is_empty() {
         tracing::info!(
             "host.control: listen with no key under grants serves only the keys marked as your own devices (canoa own) until a key is named there"
@@ -200,6 +211,8 @@ pub(super) fn control_of(raw: RawControl) -> Result<ControlConfig, ConfigError> 
         max_upload_bytes,
         max_upload_total_bytes,
         max_uploads,
+        max_overlay_plans,
+        overlay_plan_seconds,
     })
 }
 

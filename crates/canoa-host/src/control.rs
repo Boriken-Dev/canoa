@@ -37,6 +37,7 @@ pub(crate) use import::{Homes, IMPORT_KEY};
 use ledger::private_file;
 pub(crate) use moves::Moves;
 pub(crate) use overlays::rows as overlay_rows;
+pub use overlays::{DEFAULT_MAX_OVERLAY_PLANS, DEFAULT_OVERLAY_PLAN_SECONDS};
 pub(crate) use overlays::{
     Fetched, GitNode, HEAD, OverlayLimits, Overlays, Trust, valid_skill_name,
 };

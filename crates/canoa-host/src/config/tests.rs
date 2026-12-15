@@ -2746,6 +2746,8 @@ fn a_control_channel_with_no_key_under_grants_is_accepted_for_the_persons_own_de
     let control = config.control.expect("the table");
     assert!(control.listen.is_some());
     assert!(control.grants.is_empty());
+    assert_eq!(control.max_overlay_plans, 16);
+    assert_eq!(control.overlay_plan_seconds, 900);
     assert!(
         parse(&format!(
             "{channel}[host.web]\noffice = true\noffice_local = true\n"
@@ -2753,6 +2755,15 @@ fn a_control_channel_with_no_key_under_grants_is_accepted_for_the_persons_own_de
         .is_ok()
     );
     assert!(parse(&format!("{channel}surprise = 1\n")).is_err());
+
+    let custom = parse("[host.control]\nmax_overlay_plans = 48\noverlay_plan_seconds = 120\n")
+        .expect("custom overlay plan limits parse")
+        .control
+        .expect("control table");
+    assert_eq!(custom.max_overlay_plans, 48);
+    assert_eq!(custom.overlay_plan_seconds, 120);
+    assert!(parse("[host.control]\nmax_overlay_plans = 0\n").is_err());
+    assert!(parse("[host.control]\noverlay_plan_seconds = 0\n").is_err());
 }
 
 #[test]

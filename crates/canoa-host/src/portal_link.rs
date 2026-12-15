@@ -449,6 +449,8 @@ pub(crate) fn adapt(config: &Config, sockets: &PortalSockets) -> Result<Config, 
         max_upload_bytes: crate::control::DEFAULT_MAX_UPLOAD_BYTES,
         max_upload_total_bytes: crate::control::DEFAULT_MAX_UPLOAD_TOTAL,
         max_uploads: crate::control::DEFAULT_MAX_UPLOADS,
+        max_overlay_plans: crate::control::DEFAULT_MAX_OVERLAY_PLANS,
+        overlay_plan_seconds: crate::control::DEFAULT_OVERLAY_PLAN_SECONDS,
     });
     control.listen = Some(Listen::Pipe(listen));
     config.control = Some(control);

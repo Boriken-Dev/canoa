@@ -34,6 +34,8 @@ max_record_bytes = 262144                           # one ledger record
 max_upload_bytes = 8388608                          # one uploaded file, sent in chunks of at most 512 KiB
 max_upload_total_bytes = 268435456                  # what one key may keep uploaded
 max_uploads = 256                                   # files one key may keep uploaded
+max_overlay_plans = 16                              # checked overlay plans held per key before the oldest is dropped
+overlay_plan_seconds = 900                          # seconds a checked overlay plan remains valid
 ```
 
 | Grant | Methods |
@@ -241,7 +243,7 @@ in `overlays/.cache/<name>.git` (a catalog's in `overlays/.catalogs/<label>.git`
   4096 files, 64 MiB, or 16384 entries is refused. The tree digest is AOS's and must equal `pin` when one is given (`-32002`, nothing
   installed). It answers `{"token", "name", "from", "fromSource", "fromDigest", "commit", "digest", "files": {path: blob id},
   "skipped", "added", "changed", "removed", "manifest"}` and changes nothing installed; the host keeps the plan under `token` for
-  its caller, good for 15 minutes, 16 at most.
+  its caller, good for `overlay_plan_seconds` (15 minutes) and `max_overlay_plans` (16) at most, the oldest dropped first. A call that names a plan the host no longer holds is `-32002` and says which: unknown to this key, dropped because more than `max_overlay_plans` were made, or expired after `overlay_plan_seconds`.
 - `overlay/updates` `{"refresh"?: bool}` -> `{"overlays": {name: look}, "available": n, "checked": ms|null, "stale": bool, "refreshing": bool, "checking": bool}` (grant `overlay.read`; `refresh: true` needs `overlay.write`): whether the source each installed overlay's record names holds something newer, as last looked at. A `look` is `{state, installed, checked, follows?, latest?, problem?}`: `state` is `current`, `available` (`latest` is the source's commit), `pinned` (the record's ref is a whole commit id: no `ls-remote`, never an update), `unreachable` (`problem` says why; never an update), `unknown` (a source this host does not ask) or, for an overlay not looked at yet, `checking`; `follows` is `branch`, `tag` or `commit`.
   One `ls-remote` of the ref (a branch wins over a tag of the name, as the fetch decides); when the head is not the installed commit the overlay's folder is fetched into its cache and its tree digest compared with the record's, so a commit elsewhere in a shared repository is `current`, and a head already compared is not fetched again. An overlay whose record names a `catalog` is asked under `Trust::Isolated` (none of the person's git settings), any other under `Trust::Own`; both go through the host's git runs, so its proxy, `http.sslBackend` and credential rules apply.
   The looks are kept in memory for `[host.store] latest_ttl` (an unreachable one for at most 60 s); an answer never waits on git: what is past its time (`refreshing`), or was never looked at (`checking`), is answered as kept; `stale` is true only when a look could not ask its source (`unreachable`) and looked at again on one thread of its own, and `refresh` looks at every source on the caller's thread. The host also looks at start (`Control::look_at_overlays`) and in `renew_stale`, every `refresh_every` while a client is connected. An overlay installed since the look, at the commit the look found, reads `current` with no new look.

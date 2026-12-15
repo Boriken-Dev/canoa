@@ -201,6 +201,7 @@ impl Overlays {
         let limits = OverlayLimits {
             files: MAX_SKILL_FILES,
             bytes: MAX_SKILL_BYTES,
+            ..OverlayLimits::default()
         };
         let tree = self
             .read_tree(content, named.trust, &named.uri, &limits)
