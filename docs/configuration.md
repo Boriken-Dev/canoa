@@ -225,6 +225,11 @@ the addresses that account sets for the agent; then the item's route with no `ho
 set, its program does not start), refuses the session's start and says which route and why, so traffic never leaves by a path the
 profile did not name.
 
+The account's route applies with or without a `network` item: a session whose account names a route and sets agent addresses gets that
+route, and the `ca_file`, `client_certificate` and trust the route's provider gives, for exactly those addresses. When the route carries
+its own trust or client certificate the host's proxy ends TLS for those addresses alone and gives the programs the authority to trust,
+and every other address keeps the route it had.
+
 How the programs are given the network follows from what the routes are. One route for every destination that is a proxy is given as it
 is (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, with the login in the address); a direct one is `NO_PROXY=*`, which the
 host adds no system proxy to. Anything else (the system's or a PAC script's choice, several routes, a client certificate) runs a

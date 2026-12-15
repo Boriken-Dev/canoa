@@ -2818,6 +2818,7 @@ impl<V, T> ppv_lite86::types::VZip<V> for canoa::network::NetworkError where V: 
 pub fn canoa::network::NetworkError::vzip(self) -> V
 #[non_exhaustive] pub struct canoa::network::NetworkSettings
 pub canoa::network::NetworkSettings::ca_file: core::option::Option<std::path::PathBuf>
+pub canoa::network::NetworkSettings::ca_pem: core::option::Option<alloc::string::String>
 pub canoa::network::NetworkSettings::client_certificate: canoa::network::ClientCertificate
 pub canoa::network::NetworkSettings::endpoints: alloc::vec::Vec<alloc::string::String>
 pub canoa::network::NetworkSettings::git_tls: canoa::network::GitTls
