@@ -1567,6 +1567,32 @@ person's file undoes. Between the two, the system's file wins a key. Your own ru
 | `store.install_elevated` | an install runs as an administrator or root, or its plan changes what only one can | `false`, refuse |
 | `store.download_checked` | a download of an install has a digest to check it against | `true`, refuse |
 
+**The settings a source file declares.** A provider or agent entry that names a `source` file (a script that provides a library) gives
+it `source_settings`, and the file declares which settings it accepts. {{ name }} reads that declaration without running the file, so the
+form that adds the source can be drawn before it is added, and a rule can name one of those settings as `source.SETTING` (the setting's
+path in the file's schema: `source.isolation`, `source.limits.memory`). The key is not in the table above because the file decides which
+settings there are; a rule holds for every source file that declares a setting at that path, compares the value the entry gives (the
+schema's default when it gives none) with `equal`, `one_of`, `within`, `at_least` and `at_most` (a larger number ranks higher) for a
+number, a name or true and false, and with `subset_of` and `items_equal` for a list; a bound on a setting that cannot be ordered is said
+and refuses nothing. The shipped policy has no such rule, so nothing is said of a source's settings until you write one:
+
+```toml
+# Say which isolation a source may be added with, and refuse a memory limit outside 64 to 1024.
+[policies.default."source.isolation"]
+expect = "one_of"
+values = ["isolated", "sandboxed"]        # on_unmet defaults to report: said in the log and under the field of the add form
+
+[policies.default."source.limits.memory"]
+expect = "within"
+min = "64"
+max = "1024"
+on_unmet = "refuse"                       # the source is not added, and the entry does not start, with the rule's words
+```
+
+A `report` is a `non-default:` line when the host starts and in `{{ program }} check`, and a note under the setting in the form that adds
+the agent (Hosting, Add an agent, with the source file named); a `refuse` stops the add, the check of {{ config_file }} and the start of the
+entry.
+
 The shipped policy keeps what {{ name }} did before policies: it reports a plain `http` address and a listener beyond this computer, and refuses the
 rest. `{{ program }} pair` reads the policy from the layers alone; the control channel's registry, skills search and saved-connection methods use
 the policy the host started with. Protections against a crash or a hang (sizes, parse limits, a catalog's address that must be `https`) are
