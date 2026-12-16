@@ -122,8 +122,8 @@ void main() {
       await live.refresh();
       final heard = live.backends.single.start(language: 'en');
       final stream = StreamIterator(heard);
-      // The tone is half a second; the dictation ends when the person stops it.
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // The tone is half a second; the dictation ends when the person stops it, once the tone has been delivered.
+      await recorder.toneDelivered.timeout(const Duration(seconds: 60));
       expect(recorder.recording, isTrue);
       await live.backends.single.stop();
       final texts = <Transcript>[];

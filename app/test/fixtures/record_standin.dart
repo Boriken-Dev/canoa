@@ -23,6 +23,10 @@ final class StandInRecorder extends RecordPlatform {
   final calls = <String>[];
   RecordConfig? config;
   StreamController<Uint8List>? _stream;
+  final _delivered = Completer<void>();
+
+  /// Completes once the recorded tone has been handed to the stream.
+  Future<void> get toneDelivered => _delivered.future;
 
   bool get recording => _stream != null;
 
@@ -43,9 +47,11 @@ final class StandInRecorder extends RecordPlatform {
     final stream = _stream = StreamController<Uint8List>();
     final tone = recordedTone();
     Timer(const Duration(milliseconds: 20), () {
+      if (_delivered.isCompleted) return;
       for (var at = 0; at < tone.length; at += 4096) {
         stream.add(Uint8List.sublistView(tone, at, math.min(at + 4096, tone.length)));
       }
+      _delivered.complete();
     });
     return stream.stream;
   }
