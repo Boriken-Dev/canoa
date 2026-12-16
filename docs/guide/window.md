@@ -80,6 +80,16 @@ The buttons at the right of the conversation's header open panels: **Files** for
 
 When the host has an assistant (this needs `[host.assistant]` in the host's configuration), a button at the foot of the rail, and **Ctrl+Alt+I** (**Control+Command+I** on a Mac), open it as a panel over the right of the window; the same keys hide it. It is one lasting conversation that every device you use joins. Its composer shows only the source and model its setup chose, with nothing else to pick. Its header can widen the conversation into the middle of the window or open it in a window of its own, as any conversation can, and the conversation is also in the session list like any other. Without `[host.assistant]` the button and the keys are not there.
 
+### The assistant's memories
+
+The assistant keeps what it learns about you as memories, and you can see all of them. The memory button in the assistant's header replaces the conversation with the list, newest first: each memory shows its title (or the start of its text) and when it was written, and **Back to the conversation** returns.
+
+- **Open** a memory (click it) to read its whole text and the earlier revisions kept of it.
+- **Forget** removes a memory and its earlier revisions after you confirm. It cannot be undone.
+- **A mark** appears on a memory the assistant wrote after it had read something others wrote, such as the body of an email. The mark says what it was exposed to, and that the memory is kept out of the context a new conversation starts with. **Clear the mark** once you have read the memory and trust it: it is written again as yours, and the assistant starts from it again.
+
+If the host has no memory service, the list is replaced by the host's own words saying so, with **Try again**.
+
 ## On a phone-sized window
 
 Everything above works at phone width. The conversation takes the whole window, the list becomes a drawer, and panels open over the conversation.

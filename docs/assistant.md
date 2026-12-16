@@ -118,8 +118,8 @@ one of the conversations the pane offers.
 ## Memory
 
 `canoa-memory` is a session service as `canoa-mail` is: an MCP server for the agent and control methods for the person
-(built, with the shared memory contract's rules; see the extension's own header), and a page in Settings for the person (not
-built).
+(built, with the shared memory contract's rules; see the extension's own header), and a Memories view in the assistant's
+panel for the person (built; a page in Settings is not).
 
 - **Kept in the host's home**, as Markdown files under `memory/`, one per memory: an id, a title, a one-line
   summary, the text, who wrote it and when, and its earlier revisions. One host per person makes it per person.
@@ -135,8 +135,13 @@ built).
   body, a fetched page, a page or item sent with a message, a delegated task's output), what it writes to
   memory carries the mark and where it came from. A marked memory is found by search and shown with the mark,
   but is not put in a new session's starting summaries until you clear the mark on the memory page.
-- **The memory page** lists, searches, edits and forgets them, and shows the revisions. The person can export
-  the folder; it is plain files.
+- **The Memories view** is where you see and forget them: the memory button in the panel's header swaps the
+  conversation for the list, newest first, each with its title or text and when it was written. A marked memory
+  shows the mark, what it was exposed to, and that it is kept out of the assistant's context until cleared; **Clear
+  the mark** writes it again as you, which removes the mark. Opening a memory shows its whole text and the earlier
+  revisions kept. **Forget** asks first and removes the memory with its revisions. A host without the service
+  shows the host's own refusal in place of the list. Searching and editing the text are not built. The person can
+  export the folder; it is plain files.
 
 ## Check-ins and the brief
 
