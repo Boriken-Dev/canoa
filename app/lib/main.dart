@@ -1210,6 +1210,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (control == null) return null;
     await allowOverlayExtension(control, overlay, digest);
     await _extensionsSaved();
+    if (mounted) unawaited(_panelTabs?.load());
     if (mounted && widget.served != null) _offerRestart();
     return config;
   }
