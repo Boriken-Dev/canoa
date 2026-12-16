@@ -498,10 +498,14 @@ pub fn failure(word: &str, message: &str) -> ProviderError;   // "word: message"
 
 ## `canoa_account_provider` (`canoa::acp`, feature `acp`)
 
-coqui-acp's `account_provider` extended on Canoa's side: coqui-acp is unchanged, and this kind is its trait with the call's `host_reach` (`canoa::reach`) added as the last argument of each slot that works, so a provider reaches the network, programs and files through the host's configuration (the route an account names, the environment) and not through whatever its own process has. Every model is coqui-acp's (`AccountOffer`, `LoginRequest`, `AccountUsage`, ...); `include/canoa.acp.{kinds,schemas}.json` describe it.
+This kind adds the call's `host_reach` (`canoa::reach`) as the last argument of each coqui-acp account-provider work slot. The call models come from coqui-acp (`AccountOffer`, `LoginRequest`, `AccountUsage`, and others). The kind and its models are described in `include/canoa.acp.{kinds,schemas}.json` and `include/canoa.reach.{kinds,schemas}.json`.
+
+- `reach.scope()?.account_http_version == Some(canoa::acp::ACCOUNT_HTTP_VERSION)` identifies version 1 of account HTTP. The host derives origins from the kind's endpoint slots, the account's settings and its declared per-standard addresses. The initial URL and every followed redirect must use a declared HTTP or HTTPS origin, including its port. A refusal names the account and origin. The check covers buffered and streaming requests, including those made with an egress. The default HTTP capability uses the selected route and its trust. A configured route that cannot open fails by name.
+- A first sign-in uses the host's route and the endpoint inputs and defaults of the kind the method produces. A repeat sign-in uses the stored account's route and origins. The program's automatic login check has host scope.
 
 ```rust
 pub const KIND: &str = "canoa_account_provider";
+pub const ACCOUNT_HTTP_VERSION: u32 = 1;
 #[coqui_acp_api::guatiao::kind(name = "canoa_account_provider", ...)]
 pub trait CanoaAccountProvider: Send + Sync {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError>;            // no reach: cheap, the same on every call

@@ -29,6 +29,10 @@ Accounts are also where a local model (Foundry Local) or a LiteLLM proxy is adde
 
 The session picker calls a CLI's own login **This machine's login**. For Claude and Codex, when the host can match that login to a saved sign-in, the picker shows it once under the saved account's name. Separate logins keep their own entries, even when both use the same provider.
 
+## Account routes
+
+Set `route` on an account to use that route's proxy and TLS settings. A linked or loaded Canoa account provider uses this route for host HTTP requests such as usage checks, model listings and repeat sign-ins. Requests and redirects must stay within the HTTP or HTTPS origins declared for the account. An origin includes the scheme, hostname and port. If Canoa cannot open the selected route, the request fails with its name.
+
 ## Roles
 
 A role is a pool named by the work: a planner, an executor, a reviewer, or any you define. It lists, in order, the agents, accounts and models that can do that work, and the first one with usage left serves it.

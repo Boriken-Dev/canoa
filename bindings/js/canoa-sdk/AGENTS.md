@@ -83,7 +83,7 @@ hitsOf(found, note?)                   // what `search` answers
 class ViewedFile                         // name, size, data (Uint8Array the host read), mime, truncated, section; text(); never a path
 class TelemetryExporter extends Provider {    // telemetry.js: somewhere the host's traces, metrics and events go; static title, help, signals = ['spans','metrics','logs']; export(batch) (throw Gone to be tried again, BadValue to have the batch dropped); flush() does nothing unless overridden
 }
-class AccountProvider extends Provider {      // account.js: the `canoa_account_provider` kind (coqui-acp's account provider; each slot that works is lent the call's reach, so `http`, `fetch` and `host()` leave by the account's route: the host's own in `login` and `signedIn`, and for `watch` only while it starts); static title, description, offeredKinds, logins, usageKinds, local; offer(), provides(account) (the `provides` of the kind it names; override when settings pick the standards), login/renew/watch throw Unsupported, usage/models answer unsupported/unknown (and release handles); signedIn(query) says whether the program's own login exists (`loginPresent`, `loginAbsent`, `loginUnknown`): Unsupported without `local`, unknown with it, until overridden
+class AccountProvider extends Provider {      // account.js: the `canoa_account_provider` kind. Each work slot is lent reach. static title, description, offeredKinds, logins, usageKinds, local; offer(), provides(account) (the `provides` of the kind it names; override when settings pick the standards), login/renew/watch throw Unsupported, usage/models answer unsupported/unknown (and release handles); signedIn(query) says whether the program's own login exists (`loginPresent`, `loginAbsent`, `loginUnknown`): Unsupported without `local`, unknown with it, until overridden
 }
 class AccountWatch   // account.js: stop()
 credentialSchema(title?, description?); accountKind(fields); loginMethod(fields); endpointSlot(fields); loginOutcome(fields); modelsListed(models, signedOut?) (a model: id, name, ..., capabilities, capabilities_from, limits); modelsUnknown(reason, unknownKind?); loginPresent(variable?); loginAbsent(reason); loginUnknown(reason); usageUnsupported(reason, account?); renewed(credentials, expiresAt?); renewUnchanged(reason); release(...handles)
@@ -166,7 +166,7 @@ returns, so there is no `await` inside a slot. Importing the modules needs no ex
 host() -> Host                               // this computer: always the place `here`, whatever the session runs on
 env(name?) -> Host                           // the environment `name`; none: the scope's place (the session's environment). UnknownPlaceError for one the host does not have
 places() -> PlaceInfo[]                      // `here` first, then [host.environments] in order: name, title, os, arch, paths ('posix' | 'windows'), local, state, detail, exec, files, terminal, home, cwd
-scope() -> { kind, name, place, route }      // kind 'host' | 'account' | 'session'; route is a sentence, never an address with a secret
+scope() -> { kind, name, place, route, accountHttpVersion? } // accountHttpVersion === 1 for origin-scoped account HTTP
 current() -> Reach | undefined               // the lent handle itself; undefined outside a slot call
 bound(reach, () => ...)                      // makes `reach` current while the function runs (a test's way to call code that uses host())
 forgetHosts()                                // drops the Hosts made so far, so the next host() or env() describes its place again
