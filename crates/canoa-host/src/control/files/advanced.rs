@@ -682,6 +682,16 @@ pub(crate) const OWNED: &[(&str, &str, &str)] = &[
         "the table moved to [network]: the host refuses one that is still here, naming it, so no setting is dropped unseen",
     ),
     (
+        "host",
+        "allow_extensions",
+        "the Store's overlay page writes the digest of an overlay's package when the person presses Allow",
+    ),
+    (
+        "host",
+        "overlay_python",
+        "written in canoa.cfg: the Python source that runs an overlay's Python packages, which no page offers yet",
+    ),
+    (
         "host.extensions.NAME",
         "pin",
         "the Store writes the pin when it installs the extension",
