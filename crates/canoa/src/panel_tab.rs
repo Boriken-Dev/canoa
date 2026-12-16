@@ -219,6 +219,7 @@ pub struct RenderRequest {
 
 impl RenderRequest {
     /// A request for a tab in its declared panel.
+    // typed-boundary: free-form the data models of A2UI surfaces are open data the provider produced and the application draws
     #[must_use]
     pub fn new(tab: String, folder: Option<String>, place: Place, state: Value) -> Self {
         Self {
@@ -246,6 +247,7 @@ pub struct SurfaceAction {
 
 impl SurfaceAction {
     /// An event from a surface of this tab.
+    // typed-boundary: free-form the event context is open data the application read from the provider's A2UI bindings
     #[must_use]
     pub fn new(name: String, surface_id: String, context: Value) -> Self {
         Self {

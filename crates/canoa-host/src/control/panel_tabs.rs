@@ -1,9 +1,13 @@
 //! Control methods for the panel tabs this host offers.
 
+use std::collections::BTreeMap;
+
 use canoa::panel_tab::{MAX_SURFACE_BYTES, RenderRequest, SurfaceAction};
-use coqui_acp_api::guatiao::{Alloc, Value as ProviderValue};
+use coqui_acp_api::guatiao::{Alloc, FromValue, ToValue, Value as ProviderValue};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::params::read;
 use super::{NOT_FOUND, REFUSED, bad, text_param};
 use crate::panel_tabs::TabCatalog;
 
@@ -34,59 +38,107 @@ pub(crate) fn tail(catalog: &TabCatalog, params: &Value) -> Outcome {
     Ok(json!({"id": id, "text": text}))
 }
 
-fn object(params: &Value, field: &str) -> Result<ProviderValue, (i32, String)> {
-    let empty = json!({});
-    let value = params.get(field).unwrap_or(&empty);
-    if !value.is_object() {
-        return Err(bad(&format!("{field} must be an object")));
-    }
-    guatiao_serde::adapt::to_value_in(value, Alloc::rust())
+/// What `panel_tabs/render` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct RenderParams {
+    /// The panel tab.
+    id: String,
+    /// The conversation's working folder, when it has one.
+    folder: Option<String>,
+    /// The data models of the surfaces drawn now, by surface id.
+    state: Option<BTreeMap<String, ProviderValue>>,
+}
+
+/// What `panel_tabs/act` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ActParams {
+    /// The panel tab.
+    id: String,
+    /// The event name the button declares.
+    name: String,
+    /// The surface that raised the event.
+    #[map(rename = "surfaceId")]
+    surface_id: String,
+    /// The event's context after the application reads its bindings.
+    context: Option<BTreeMap<String, ProviderValue>>,
+}
+
+/// One A2UI message: an object whose members the provider chose and the application draws.
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct Message(serde_json::Map<String, Value>);
+
+/// The answer of `panel_tabs/render` and `panel_tabs/act`.
+#[derive(Serialize)]
+struct Surface {
+    /// The panel tab.
+    id: String,
+    /// The provider's messages.
+    messages: Vec<Message>,
+}
+
+fn data(
+    map: Option<BTreeMap<String, ProviderValue>>,
+    field: &str,
+) -> Result<ProviderValue, (i32, String)> {
+    map.unwrap_or_default()
+        .to_value_in(Alloc::rust())
         .map_err(|_| bad(&format!("{field} could not be read")))
 }
 
+/// `panel_tabs/render` and `panel_tabs/act`.
+// typed-boundary: free-form a control method's parameters and answer are the JSON-RPC envelope, read into a struct on the first line
 pub(crate) fn surface(catalog: &TabCatalog, method: &str, params: &Value) -> Outcome {
-    let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
-    if catalog.info(id).is_none() {
-        return Err((NOT_FOUND, format!("this host has no panel tab {id}")));
-    }
-    let reply = if method == "panel_tabs/render" {
-        let folder = text_param(params, "folder")?.map(str::to_owned);
-        let state = object(params, "state")?;
-        catalog.surface(id, |tab, info, reach| {
+    let (id, reply) = if method == "panel_tabs/render" {
+        let asked: RenderParams = read(method, params)?;
+        let state = data(asked.state, "state")?;
+        let id = asked.id;
+        ensure_known(catalog, &id)?;
+        let reply = catalog.surface(&id, |tab, info, reach| {
             tab.render(
-                RenderRequest::new(id.to_owned(), folder, info.place, state),
+                RenderRequest::new(id.clone(), asked.folder, info.place, state),
                 reach,
             )
-        })
+        });
+        (id, reply)
     } else {
-        let name = text_param(params, "name")?
-            .filter(|name| !name.is_empty())
-            .ok_or_else(|| bad("name is needed"))?;
-        let surface_id = text_param(params, "surfaceId")?
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| bad("surfaceId is needed"))?;
-        let action = SurfaceAction::new(
-            name.to_owned(),
-            surface_id.to_owned(),
-            object(params, "context")?,
-        );
-        catalog.surface(id, |tab, _, reach| tab.act(action, reach))
-    }
-    .map_err(|why| (REFUSED, why))?;
+        let asked: ActParams = read(method, params)?;
+        if asked.name.is_empty() {
+            return Err(bad("name is needed"));
+        }
+        if asked.surface_id.is_empty() {
+            return Err(bad("surfaceId is needed"));
+        }
+        let context = data(asked.context, "context")?;
+        let id = asked.id;
+        ensure_known(catalog, &id)?;
+        let action = SurfaceAction::new(asked.name, asked.surface_id, context);
+        let reply = catalog.surface(&id, |tab, _, reach| tab.act(action, reach));
+        (id, reply)
+    };
+    let reply = reply.map_err(|why| (REFUSED, why))?;
     if reply.len() > MAX_SURFACE_BYTES {
         return Err((
             REFUSED,
             format!("the panel tab reply exceeds {MAX_SURFACE_BYTES} bytes"),
         ));
     }
-    let messages =
-        serde_json::from_str::<Vec<serde_json::Map<String, Value>>>(&reply).map_err(|_| {
-            (
-                REFUSED,
-                "the panel tab reply is not a JSON array of messages".to_owned(),
-            )
-        })?;
-    Ok(json!({"id": id, "messages": messages}))
+    let messages = serde_json::from_str::<Vec<Message>>(&reply).map_err(|_| {
+        (
+            REFUSED,
+            "the panel tab reply is not a JSON array of messages".to_owned(),
+        )
+    })?;
+    Ok(super::params::reply(&Surface { id, messages }))
+}
+
+fn ensure_known(catalog: &TabCatalog, id: &str) -> Result<(), (i32, String)> {
+    if catalog.info(id).is_none() {
+        return Err((NOT_FOUND, format!("this host has no panel tab {id}")));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

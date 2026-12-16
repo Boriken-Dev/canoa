@@ -388,6 +388,7 @@ impl Control {
         panel_tabs::tail(&crate::panel_tabs::TabCatalog::of(&config), params)
     }
 
+    // typed-boundary: free-form a control method's parameters and answer are the JSON-RPC envelope, read into a struct on the first line
     pub(super) fn r_panel_tabs_surface(
         &self,
         _: &Caller,
