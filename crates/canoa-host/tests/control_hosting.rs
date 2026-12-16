@@ -73,7 +73,18 @@ fn a_key_lists_pairs_and_removes_keys_and_sees_what_the_trust_store_holds() {
     let _ = with_link(host.url("@control"), &guest, host.peer, |_| ());
     let guest_id = guest.peer_id().to_string();
 
-    let listed = call(&host, &admin, "host/keys", json!({}));
+    // The host records the waiting key as its link ends, which is later than the link's closing returns here.
+    let until = std::time::Instant::now() + WAIT;
+    let listed = loop {
+        let listed = call(&host, &admin, "host/keys", json!({}));
+        let waits = listed["result"]["keys"]
+            .as_array()
+            .is_some_and(|keys| keys.iter().any(|key| key["id"] == guest_id));
+        if waits || std::time::Instant::now() >= until {
+            break listed;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
     let keys = listed["result"]["keys"].as_array().expect("keys");
     let find = |id: &str| keys.iter().find(|key| key["id"] == id).cloned();
     assert_eq!(

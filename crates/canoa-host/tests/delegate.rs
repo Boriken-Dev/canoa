@@ -1762,13 +1762,9 @@ fn the_bridge_relays_a_request_with_the_bearer_and_answers_what_the_server_canno
             .is_some_and(|text| text.contains("bearer")),
         "{refused}"
     );
-    let gone = {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bound");
-        format!(
-            "http://127.0.0.1:{}/mcp",
-            listener.local_addr().expect("an address").port()
-        )
-    };
+    // Port 1 is below the range the system hands out to a test, and no service of a test machine listens there; a port bound and
+    // freed would be one another test's listener can take before the bridge dials it.
+    let gone = "http://127.0.0.1:1/mcp".to_owned();
     let mut bridge = Bridge::start(Some(&gone), Some(&token));
     let silent = bridge.ask(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#);
     assert_eq!(silent["id"], 3);

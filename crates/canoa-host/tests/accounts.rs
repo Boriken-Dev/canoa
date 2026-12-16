@@ -516,16 +516,31 @@ fn a_session_on_a_pool_runs_on_the_first_of_its_accounts_that_is_free_and_says_w
     })
     .expect("served");
     // A start that names no account runs on the entry's first, which is the pool.
-    with_link(&url, &client, host.peer, |rpc| {
-        let answer = rpc
-            .request(
+    // The host lets go of an account some moments after its connection's link closes, so the start is asked again until the
+    // connections above have ended.
+    let until = std::time::Instant::now() + support::WAIT;
+    loop {
+        let answer = with_link(&url, &client, host.peer, |rpc| {
+            rpc.request(
                 "initialize",
                 json!({"protocolVersion": 1, "clientCapabilities": {}}),
             )
-            .expect("the entry's first");
-        assert_eq!(on(&answer).1.as_deref(), Some("both"), "{answer}");
-    })
-    .expect("served");
+        })
+        .expect("served");
+        match answer {
+            Ok(answer) => {
+                assert_eq!(on(&answer).1.as_deref(), Some("both"), "{answer}");
+                break;
+            }
+            Err(refused) => {
+                assert!(
+                    std::time::Instant::now() < until,
+                    "the entry's first never started: {refused}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
 }
 
 #[test]

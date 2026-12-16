@@ -18,6 +18,10 @@ use serde_json::{Value, json};
 
 use crate::support::{Scratch, WAIT, example, host_binary, quoted};
 
+/// How long a host started in this process has to hand over its way in: a start is slow when the machine runs the tests of a whole
+/// workspace at once.
+const HOST_START: Duration = Duration::from_secs(300);
+
 type Then = Box<dyn FnOnce() + Send>;
 
 pub struct TestFront {
@@ -138,7 +142,7 @@ impl Hosted {
         .expect("parses");
         let ended = std::thread::spawn(move || cli::run(parsed, &front));
         let local = receiver
-            .recv_timeout(WAIT)
+            .recv_timeout(HOST_START)
             .expect("the way in is handed over");
         Self {
             local,
