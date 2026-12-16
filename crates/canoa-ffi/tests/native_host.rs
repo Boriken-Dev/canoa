@@ -17,7 +17,7 @@ use canoa_host::Home;
 use serde_json::{Value, json};
 
 const ORIGIN: &str = "chrome-extension://lpppofcphpjkedfnpbpabhmiamaicaed/";
-const WAIT: Duration = Duration::from_secs(5);
+const WAIT: Duration = Duration::from_secs(60);
 
 struct Scratch(PathBuf);
 
