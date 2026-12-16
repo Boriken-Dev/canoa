@@ -118,10 +118,23 @@ mod with_source {
             copy_tree(&guatiao.join("examples"), &copy.join("examples"));
             std::fs::copy(guatiao.join("Cargo.toml"), copy.join("Cargo.toml")).expect("copied");
         }
+        // The copy has no lock of its own: the workspace's gives it the versions the machine already holds, and the build
+        // reads only them. The test process's environment names no home of the person's, so Cargo's own is named here; a build
+        // that reached the registry would dial out.
+        if !copy.join("Cargo.lock").is_file() {
+            std::fs::copy(repository().join("Cargo.lock"), copy.join("Cargo.lock"))
+                .expect("the workspace's lock is copied");
+        }
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let mut command = Command::new(cargo);
+        if std::env::var_os("CARGO_HOME").is_none()
+            && let Some(home) = crate::support::isolation::real_home()
+        {
+            command.env("CARGO_HOME", home.join(".cargo"));
+        }
         command
             .arg("build")
+            .arg("--offline")
             .arg("--manifest-path")
             .arg(copy.join(format!("crates/{krate}/Cargo.toml")))
             .arg("--target-dir")
