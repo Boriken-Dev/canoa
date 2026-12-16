@@ -94,3 +94,8 @@ above the view. Both calls require the `hosting` grant and lend the provider hos
 To write a provider in JavaScript or Python, subclass `SurfacePanelTab` and implement `surface(request)` and `action(event)`.
 Return a complete view from `surface`, including a `root` component for each surface, and return A2UI updates from `action`.
 An event that needs no update can return an empty array.
+
+An installed overlay can carry the provider in `canoa/extensions/NAME/`. Open the overlay's Store page to see the package's
+runtime, provider kinds and tree digest. **Allow** records that digest in `[host] allow_extensions`. The provider becomes
+available when the host reads that configuration and the installed package still has the approved digest.
+See [Providers written as scripts](script_providers.md#packages-carried-by-an-overlay).

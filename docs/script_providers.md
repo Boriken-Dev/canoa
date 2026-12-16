@@ -449,6 +449,25 @@ same bytes, and each checks them itself. The Store of a paired host is a client 
 (`extension/plan`, then `extension/apply`) and that host fetches the package and keeps it, with no copy made through the host you are
 sitting at.
 
+## Packages carried by an overlay
+
+Put a script provider and its imports in `canoa/extensions/NAME/` inside the overlay, with its `.guatiao` manifests at the
+package root. A package has one runtime, `type = "js"` or `type = "python"`. Its manifest `paths` stay inside the package.
+The Store reads the manifests' `kinds` and shows them with the runtime and digest before you allow the package.
+
+The host reads the installed overlay as it does for hooks. It offers the package only when `[host] allow_extensions` names the
+overlay and the digest of that **package folder**, using the overlay tree digest over paths relative to the package. One
+digest per overlay selects a package. Editing or updating a file in that package requires allowing its new digest. An
+extension whose digest changed is left out and the host logs both digests at info level. Removing the allowance takes it out
+when the host reads the configuration again. Restart the host to apply the change to services loaded at startup.
+
+JavaScript uses the built-in source. For Python, configure your Guatiao Python source under `[host.overlay_python]` with
+`source`, optional `import_search` and `source_settings`, as with a configured script provider. The host supplies the approved
+package's manifests.
+
+A panel provider can call a command exposed by the overlay's `[scripts]` through the launcher under
+`overlays/.environments/OVERLAY/commands`. Its host reach still supplies the file and other operations of the provider's kind.
+
 ## What ships as scripts
 
 {{ name }}'s own Bitwarden secret provider, the identity and proxy profile items (the proxy itself is the host's, the item only says which

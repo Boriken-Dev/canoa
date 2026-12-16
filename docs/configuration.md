@@ -653,6 +653,21 @@ SVG), shows only after its size (512 KiB) and the dimensions its header gives (1
 decoded; otherwise a placeholder shows. Those limits are the `[store]` settings below. An icon is shown as the still
 pixels of its first frame.
 
+#### Extensions carried by an overlay
+
+An installed overlay can carry script providers in `canoa/extensions/NAME/`. The overlay page in the Store shows each
+package's runtime, provider kinds and digest. **Allow** writes the selected package's digest under the installed overlay's
+name in `[host]`:
+
+```toml
+[host]
+allow_extensions = { team = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }
+```
+
+The digest covers the package folder. A changed package needs a new allowance. To use Python packages, set
+`[host.overlay_python] source` to your Guatiao Python source. See
+[Providers written as scripts](script_providers.md#packages-carried-by-an-overlay).
+
 #### Skills from elsewhere
 
 An overlay's `skills` may name a skill it does not bundle (the specification's

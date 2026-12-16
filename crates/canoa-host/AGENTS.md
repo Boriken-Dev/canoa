@@ -48,6 +48,19 @@ The host's seam for `session_service` providers (`canoa::session_service`), the 
 
 - **What a script's host answers.** The host keeps one registry for each origin (an agent entry's, a notifier's, a store's, an extension's, and the one each extension's store types are loaded into in `control/stores.rs`), since every consumer names the origin of what it lists, and joins what their hosts answer instead of the registries themselves (`Registry::add_peer`). `provider::open` makes the libraries this program carries a peer of every registry it opens an origin into, and `providers::join` makes the registries of `providers::libraries`, and those `Stores::extended` loads, peers of each other. A script library's host table (`guatiao.host` in Python, `guatiao/host` in JavaScript: `providers`, `get`, `bind`) then lists and finds the providers of the bundled libraries and of the other origins, its own registry's first, with a source's scope (`Registry::scope_source`) applied over all of them; canoa.cfg sets no scope today. A provider whose registry is dropped is no longer answered, and one a script holds stays loaded. A peer is not followed through its own peers.
 
+## Extensions carried by overlays (`src/overlay_extensions.rs`)
+
+- `[host] allow_extensions = { OVERLAY = "sha256:..." }` selects the package at that tree digest in the installed overlay's
+  `canoa/extensions/NAME/`. The same AOS tree reader as hooks checks the installed overlay against its record. The package's
+  digest uses paths relative to its own folder. A different digest leaves the package out and logs the name and both digests
+  at `info`.
+- The host reads top-level `.guatiao` manifests of a single runtime per package. `type = "js"` uses the bundled JS source and
+  `type = "python"` uses `[host.overlay_python]` (`source`, `import_search?`, `source_settings?`). The registry verifies the
+  package files read by the source against the approved bytes. Its providers have origin `overlay:OVERLAY/NAME`.
+- `store/read_ahead` includes `extensions: [{name, runtime, kinds, digest}]` in overlay contents. The Store allows a package by
+  writing its digest through `config/change` with the `hosting` grant. Panel provider commands resolve to the overlay's
+  `[scripts]` launchers under `overlays/.environments/OVERLAY/commands`.
+
 ## Extension contributions (`src/contributions.rs`)
 
 What the loaded libraries give the host besides providers: the `extension_contribution` providers (`canoa::contribution`) of the bundled libraries and of every origin `providers::loaded` opens, read once their libraries are loaded.
