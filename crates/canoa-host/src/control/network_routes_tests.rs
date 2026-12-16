@@ -354,12 +354,13 @@ fn the_scopes_a_route_is_shared_with_are_written_listed_kept_and_judged() {
 fn routes_a_provider_finds_are_listed_with_the_configured_ones_and_show_an_id_a_kind_and_capabilities_only()
  {
     use super::network_routes::list_with;
+    use super::params::reply;
     use crate::network::routes::discovery_tests::{HIDDEN, finder_catalog};
     let dir = Dir::new("routes-discovered");
     let text =
         format!("{START}route = \"phantom\"\n[network.routes.corp]\nprovider = \"direct\"\n");
     let config = Config::from_str_in(&text, &dir.0).expect("parses");
-    let listed = list_with(&config, &finder_catalog());
+    let listed = reply(&list_with(&config, &finder_catalog()));
     let found = row(&listed, "lan-proxy");
     assert_eq!(found["origin"], "discovered", "{found}");
     assert_eq!(found["kind"], "network_route", "{found}");

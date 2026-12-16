@@ -893,19 +893,12 @@ pub(super) fn give_agent_flow<C: Channel>(
                     _account_network = Some((started, private));
                 }
                 Err(why) => {
-                    let id = serde_json::from_slice::<serde_json::Value>(first)
-                        .ok()
-                        .and_then(|message| message.get("id").cloned());
-                    if let Some(id) = id {
-                        let answer = serde_json::json!({
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "error": {
-                                "code": -32603,
-                                "message": format!("the account's network cannot be started: {why}"),
-                            }
-                        });
-                        let _ = channel.send(answer.to_string().as_bytes());
+                    if let Some(answer) = error_answer(
+                        first,
+                        -32603,
+                        &format!("the account's network cannot be started: {why}"),
+                    ) {
+                        let _ = channel.send(&answer);
                     }
                     tracing::info!(
                         entry = served.name,
@@ -1038,15 +1031,11 @@ fn prepare<C: Channel>(
     ) {
         Ok(connection) => Some(connection.asking(in_process)),
         Err(why) => {
-            let id = serde_json::from_slice::<serde_json::Value>(first)
-                .ok()
-                .and_then(|message| message.get("id").cloned());
-            let answer = id.map(|id| {
-                serde_json::to_vec(&serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {
-                    "code": -32603, "message": "the host's profile for this entry cannot be applied",
-                }}))
-                .unwrap_or_default()
-            });
+            let answer = error_answer(
+                first,
+                -32603,
+                "the host's profile for this entry cannot be applied",
+            );
             refuse(
                 answer,
                 &format!("the profile could not be applied, so no agent started: {why}"),
@@ -1070,15 +1059,48 @@ type Joined<'a> = (
     ),
 );
 
+/// The id of a request, present even when it is `null`.
+#[derive(serde::Deserialize)]
+struct Asked {
+    #[serde(default, deserialize_with = "present")]
+    id: Option<serde_json::Value>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
+/// A JSON-RPC error reply.
+#[derive(serde::Serialize)]
+struct ErrorReply<'a> {
+    jsonrpc: &'static str,
+    id: serde_json::Value,
+    error: ErrorBody<'a>,
+}
+
+#[derive(serde::Serialize)]
+struct ErrorBody<'a> {
+    code: i32,
+    message: &'a str,
+}
+
+/// The error reply to the request in `first`, or `None` when `first` is not a request with an id.
+fn error_answer(first: &[u8], code: i32, message: &str) -> Option<Vec<u8>> {
+    let asked = serde_json::from_slice::<Asked>(first).ok()?;
+    serde_json::to_vec(&ErrorReply {
+        jsonrpc: "2.0",
+        id: asked.id?,
+        error: ErrorBody { code, message },
+    })
+    .ok()
+}
+
 /// Answers the `initialize` in `first` with `-32602` and `why`, and says in the log that the connection was turned away.
 fn turn_away<C: Channel>(channel: &C, first: &[u8], (entry, peer): (&str, &PeerId), why: String) {
-    let id = serde_json::from_slice::<serde_json::Value>(first)
-        .ok()
-        .and_then(|message| message.get("id").cloned());
-    if let Some(id) = id {
-        let answer = serde_json::json!({"jsonrpc": "2.0", "id": id,
-            "error": {"code": crate::control::BAD_PARAMS, "message": why}});
-        let _ = channel.send(answer.to_string().as_bytes());
+    if let Some(answer) = error_answer(first, crate::control::BAD_PARAMS, &why) {
+        let _ = channel.send(&answer);
     }
     tracing::info!(entry, %peer, "turned away: {why}");
 }

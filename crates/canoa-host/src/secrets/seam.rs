@@ -13,6 +13,7 @@ use std::time::Duration;
 use canoa::connection_layer::{
     Keep, PASSWORD_FIELD, Unlocking, VALUE_FIELD, Vault as VaultSeam, VaultError,
 };
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
@@ -20,6 +21,22 @@ use super::builtin::{FILE, SYSTEM};
 use super::prompt::{self, KeepChoice};
 use super::vault::{Opened, Row, Vault};
 use crate::control::Files;
+
+/// One discovered entry of `secrets/providers`, in the shape of a configured one with the fields it has no value for null.
+#[derive(Debug, Serialize)]
+struct FoundEntry {
+    name: String,
+    kind: &'static str,
+    origin: &'static str,
+    capabilities: Vec<String>,
+    provider: String,
+    title: Option<String>,
+    keep: Option<String>,
+    settings: Option<Value>,
+    lock: Option<Value>,
+    unlock_with: Option<String>,
+    from: Map<String, Value>,
+}
 
 /// The host's vault, and the files whose `[secrets]` section its entries are written to.
 pub(crate) struct Seam {
@@ -129,11 +146,28 @@ impl VaultSeam for Seam {
         })).collect();
         // What a provider finds on this computer comes after the configured entries and never repeats one; it shows an id, a kind
         // and capabilities, with no settings and no value.
-        entries.extend(vault.discovered().into_iter().filter(|found| !off(&found.provider)).map(|found| json!({
-            "name": found.id, "kind": "secret_provider", "origin": "discovered", "capabilities": found.capabilities,
-            "provider": found.provider, "title": found.title, "keep": null, "settings": null,
-            "lock": null, "unlock_with": null, "from": {},
-        })));
+        entries.extend(
+            vault
+                .discovered()
+                .into_iter()
+                .filter(|found| !off(&found.provider))
+                .map(|found| {
+                    let row = FoundEntry {
+                        name: found.id,
+                        kind: "secret_provider",
+                        origin: "discovered",
+                        capabilities: found.capabilities,
+                        provider: found.provider,
+                        title: found.title,
+                        keep: None,
+                        settings: None,
+                        lock: None,
+                        unlock_with: None,
+                        from: Map::new(),
+                    };
+                    serde_json::to_value(row).unwrap_or(Value::Null)
+                }),
+        );
         json!({
             "providers": listed.map(|each| {
                 let mut shown = each.json();

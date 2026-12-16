@@ -140,7 +140,7 @@ struct RouteRow {
 
 /// `routes/list`.
 #[derive(Debug, Serialize)]
-struct RouteList {
+pub(super) struct RouteList {
     routes: Vec<RouteRow>,
     default: String,
 }
@@ -241,11 +241,11 @@ fn uses_of(config: &Config, name: &str) -> Uses {
 /// `[network.routes]` of the same name wins), and the names that are referred to and defined nowhere. A discovered or unresolved row
 /// carries no settings.
 pub(super) fn list(config: &Config) -> Value {
-    list_with(config, &RouteCatalog::of(config))
+    reply(&list_with(config, &RouteCatalog::of(config)))
 }
 
 /// [`list`] over `catalog`.
-pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> Value {
+pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> RouteList {
     let providers = catalog.list();
     let mut rows: Vec<RouteRow> =
         routes::names(config)
@@ -334,10 +334,10 @@ pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> Value {
             name,
         });
     }
-    reply(&RouteList {
+    RouteList {
         routes: rows,
         default: config.network.default_route().to_owned(),
-    })
+    }
 }
 
 /// The route names the host's default and the accounts refer to.

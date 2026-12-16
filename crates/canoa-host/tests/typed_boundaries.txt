@@ -339,8 +339,6 @@ crates/canoa-host/src/serve.rs json_macro 1
 crates/canoa-host/src/serve/admission.rs json_macro 1
 crates/canoa-host/src/serve/admission.rs json_parse 1
 crates/canoa-host/src/serve/bind.rs json_macro 3
-crates/canoa-host/src/serve/connection.rs json_macro 2
-crates/canoa-host/src/serve/connection.rs json_parse 2
 crates/canoa-host/src/serve/door.rs json_macro 3
 crates/canoa-host/src/serve/kept.rs json_macro 1
 crates/canoa-host/src/serve/kept.rs json_parse 3
