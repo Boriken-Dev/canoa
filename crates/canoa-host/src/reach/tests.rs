@@ -1540,12 +1540,16 @@ fn what_an_accounts_settings_name_is_every_template_and_every_member_that_ends_i
 fn an_overlay_launcher_on_windows_quotes_each_argument_for_cmd() {
     let line = super::windows_launcher_line(
         r"C:\overlay commands\run.cmd",
-        &["reports & notes".to_owned(), String::new()],
+        &[
+            "reports & notes".to_owned(),
+            r"C:\notes\".to_owned(),
+            String::new(),
+        ],
     )
     .expect("the arguments fit the batch launcher");
     assert_eq!(
         line,
-        r#"""C:\overlay commands\run.cmd" "reports & notes" """"#
+        r#"""C:\overlay commands\run.cmd" "reports & notes" "C:\notes\\" """"#
     );
     assert!(super::windows_launcher_line("run.cmd", &["%value%".to_owned()]).is_err());
 }

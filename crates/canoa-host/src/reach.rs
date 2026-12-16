@@ -260,6 +260,9 @@ fn windows_launcher_line(launcher: &str, args: &[String]) -> Result<String, Prov
         }
         command.push('"');
         command.push_str(word);
+        // The program's argument parser treats a backslash before a closing quote as an escape.
+        let trailing_backslashes = word.len() - word.trim_end_matches('\\').len();
+        command.extend(core::iter::repeat_n('\\', trailing_backslashes));
         command.push('"');
     }
     command.push('"');
