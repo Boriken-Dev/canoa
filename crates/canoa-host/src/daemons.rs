@@ -597,6 +597,7 @@ struct PrivateFiles {
 
 impl PrivateFiles {
     fn make() -> std::io::Result<Self> {
+        /// Counts the folders this process made, so two made in the same instant get different names.
         static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let unique = format!(
             "canoa-daemon-{}-{}-{}",

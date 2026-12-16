@@ -36,6 +36,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("accounts/store.rs", "static TURN:"),
     ("accounts/store.rs", "static ONCE:"),
     ("accounts/store.rs", "static NEXT:"),
+    // A daemon's private-files folder name, unique among the folders this process makes
+    ("daemons.rs", "static MADE:"),
     // Immutable default preset cell
     ("config/types.rs", "static EMPTY:"),
     // Control channel dispatch table & lazy Stores cell on Control instances
