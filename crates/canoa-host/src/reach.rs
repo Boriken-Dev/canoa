@@ -244,6 +244,28 @@ fn put_contributions(placed: &Placed, start: &mut ExecStart) {
     start.env.splice(0..0, first);
 }
 
+/// A cmd launcher forwards its arguments as quoted words. Cmd expands percent and exclamation marks and reads embedded
+/// quotes and line breaks as syntax, so those cannot be passed literally through a batch launcher.
+fn windows_launcher_line(launcher: &str, args: &[String]) -> Result<String, ProviderError> {
+    let words = core::iter::once(launcher).chain(args.iter().map(String::as_str));
+    let mut command = String::from("\"");
+    for word in words {
+        if word.contains(['"', '%', '!', '\r', '\n', '\0']) {
+            return Err(unavailable(
+                "a Windows overlay launcher cannot pass quotes, percent signs, exclamation marks or line breaks literally",
+            ));
+        }
+        if command.len() > 1 {
+            command.push(' ');
+        }
+        command.push('"');
+        command.push_str(word);
+        command.push('"');
+    }
+    command.push('"');
+    Ok(command)
+}
+
 /// Gives a terminal a script opens in `placed` the same, below the variables the request set.
 fn put_terminal_contributions(placed: &Placed, request: &mut TerminalOpen) {
     if request.clear_env {
@@ -338,7 +360,7 @@ impl HostReach for Reach {
         if let Some(dir) = &self.launchers {
             let program = start
                 .argv
-                .first_mut()
+                .first()
                 .filter(|name| {
                     !name.is_empty()
                         && name.as_bytes()[0].is_ascii_alphanumeric()
@@ -346,6 +368,7 @@ impl HostReach for Reach {
                             byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
                         })
                         && start.script.is_none()
+                        && start.shell.is_none()
                         && placed.name == crate::environments::HERE
                 })
                 .ok_or_else(|| {
@@ -361,7 +384,14 @@ impl HostReach for Reach {
                     "the overlay exposes no command {program}"
                 )));
             }
-            *program = launcher.to_string_lossy().into_owned();
+            let launcher = launcher.to_string_lossy();
+            if cfg!(windows) {
+                start.script = Some(windows_launcher_line(&launcher, &start.argv[1..])?);
+                start.shell = Some("cmd".to_owned());
+                start.argv.clear();
+            } else {
+                start.argv[0] = launcher.into_owned();
+            }
         }
         put_contributions(&placed, &mut start);
         let slot = self.shared.acquire()?;
