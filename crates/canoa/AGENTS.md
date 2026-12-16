@@ -572,7 +572,12 @@ impl Policy { pub fn shipped() -> Policy;  pub fn without(self, Fact) -> Policy;
     pub fn name(&self) -> &str;  pub fn profile(&self) -> &Profile;  pub fn ignored(&self) -> &[String];
     pub fn judge(&self, Fact, value: bool, what: &str) -> Verdict;                  // `what` says which setting holds the fact; the verdict adds "policy NAME", the rule and what it expects
     pub fn judge_address(&self, what: &str, address: &str) -> Vec<Verdict>;           // an address's login and plain http
-    pub fn judge_plain_http(&self, what: &str, address: &str) -> Vec<Verdict> }       // plain http alone (an address whose login was never judged)
+    pub fn judge_plain_http(&self, what: &str, address: &str) -> Vec<Verdict>;        // plain http alone (an address whose login was never judged)
+    pub fn has_source_rules(&self) -> bool;                                            // any rule keyed `source.SETTING`
+    pub fn judge_source_setting(&self, what: &str, path: &str, setting: &SourceSetting) -> Verdict }   // the rule `source.<path>` against one setting a source file declares; Met when no rule names it
+pub struct SourceSetting { pub ty: SettingType, pub list: bool, pub value: SettingValue }   // one declared setting as the host read it: its type (or its items'), whether it is a list, what it holds
+#[non_exhaustive] pub enum SettingType { Text, Integer, Number, Boolean }   #[non_exhaustive] pub enum SettingValue { Unset, One(String), Items(Vec<String>) }
+pub const SOURCE_PREFIX: &str;                                                     // "source": a rule key `source.SETTING` is no `Fact`, so the policy accepts it and the source file's schema says which settings exist; an expectation a type cannot hold (a bound on text) is told as a report, never a refusal
 pub struct Layer<'a> { label, role: Role (Limit | Own), policy: Option<&str>, policies: Option<&toml::Table> }
 pub fn from_layers(layers: &[Layer<'_>]) -> Result<Policy, String>;               // the person's policy over the shipped one, the limits' rules over those; Err names a policy not written, a key that is no Fact, a rule that cannot be read
 pub fn install(Arc<Policy>);  pub fn current() -> Arc<Policy>;                      // the process's policy (the shipped one until installed): what a library with no policy handed to it asks (`canoa-containers`)

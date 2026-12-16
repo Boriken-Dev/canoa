@@ -264,8 +264,43 @@ fn settings_with_origins(
     Some(Settings::new(map))
 }
 
-fn say_origin(entry: &Entry, origin: &Origin) {
-    say_origin_of(&entry.name, table_of(&entry.kind), "", origin);
+fn say_origin(
+    entry: &Entry,
+    origin: &Origin,
+    policy: &canoa::policy::Policy,
+) -> Result<(), ServeError> {
+    let table = table_of(&entry.kind);
+    say_origin_of(&entry.name, table, "", origin);
+    judge_source_settings(&entry.name, table, origin, policy)
+}
+
+/// What the policy says of the settings a source file declares and the entry gives: a rule that reports is a `non-default` line of
+/// the log, and one that refuses stops the entry, in the rule's words. The file is read as data, so nothing of it runs.
+fn judge_source_settings(
+    name: &str,
+    table: &str,
+    origin: &Origin,
+    policy: &canoa::policy::Policy,
+) -> Result<(), ServeError> {
+    let Origin::Source { file, settings, .. } = origin else {
+        return Ok(());
+    };
+    let said = crate::source_settings::judge_file(
+        policy,
+        &format!("host.{table}.{name}.source_settings"),
+        file,
+        settings.as_map(),
+    );
+    if let Some(what) = crate::source_settings::refusal(&said) {
+        return Err(ServeError::Policy {
+            entry: name.to_owned(),
+            what: what.to_owned(),
+        });
+    }
+    for each in &said {
+        tracing::info!("non-default: {}", each.text());
+    }
+    Ok(())
 }
 
 fn say_transport_origin(name: &str, table: &str, origin: &Origin) {
@@ -483,7 +518,7 @@ fn bind_harness_entry(
     local_profile: Option<&crate::config::HostProfile>,
 ) -> Result<(&'static str, Run), ServeError> {
     if let Some(origin) = origin {
-        say_origin(entry, origin);
+        say_origin(entry, origin, &state.config.policy)?;
     }
     let refused = |what: String| ServeError::Harness {
         entry: entry.name.clone(),
@@ -752,7 +787,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
         } => {
             let mut line = HostLine::default();
             line.settings.clone_from(settings);
-            say_origin(entry, origin);
+            say_origin(entry, origin, &state.config.policy)?;
             if let Origin::Source { settings, .. } = origin {
                 line.source_settings = Some(settings.clone());
             }

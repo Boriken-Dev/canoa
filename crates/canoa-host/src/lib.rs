@@ -81,6 +81,7 @@ mod setup;
 mod share;
 pub mod shells;
 mod site;
+mod source_settings;
 mod sources;
 pub mod spawn;
 mod speech_scripts;

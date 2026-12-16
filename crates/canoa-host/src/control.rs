@@ -1408,6 +1408,7 @@ pub(crate) mod settings_sections;
 mod setup;
 #[cfg(test)]
 mod setup_tests;
+mod source_form;
 mod speech;
 
 #[cfg(test)]

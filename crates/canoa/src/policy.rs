@@ -3,7 +3,8 @@
 //! A library states a setting's value as a fact (`address::holds_login`, a kubeconfig's `insecure-skip-tls-verify`); the application
 //! compares it here and does what the rule says: report it, or refuse what it governs. Nothing in Canoa judges a value on its own.
 //!
-//! A [`Policy`] is a coqui-builder [`Profile`]: one [`Rule`] per key of [`Facts`], each an expectation and
+//! A [`Policy`] is a coqui-builder [`Profile`]: one [`Rule`] per key of [`Facts`] (and per setting of a source file, keyed
+//! `source.SETTING`, which [`Policy::judge_source_setting`] compares), each an expectation and
 //! what to do with a value outside it (`on_unmet`, `report` by default or `refuse`). The shipped policy ([`Policy::shipped`],
 //! `default.toml`) is data: it keeps what Canoa did before policies existed, and a person copies it into canoa.cfg to change it.
 //!
@@ -21,6 +22,10 @@ use coqui_builder::{
     Describe, Description, Expect, KeyPath, Partial, Profile, Report, Response, Rule,
 };
 use serde::Deserialize;
+
+mod source;
+
+pub use source::{SOURCE_PREFIX, SettingType, SettingValue, SourceSetting};
 
 /// The name of the policy in force when canoa.cfg names none, and of the one that ships.
 pub const DEFAULT: &str = "default";
@@ -256,6 +261,10 @@ fn profile_of(name: &str, table: &toml::Table) -> Result<Profile, String> {
 fn names_only_settings(profile: &Profile) -> Result<(), String> {
     profile.bind::<Facts>().map_err(|error| error.to_string())?;
     for (key, _) in profile.entries() {
+        // A rule of a source file's setting names a place its file declares, which only the file knows.
+        if source::is_source_key(key) {
+            continue;
+        }
         if !Fact::ALL.iter().any(|fact| fact.key() == key.to_string()) {
             return Err(format!("{key} is no setting a policy can name"));
         }

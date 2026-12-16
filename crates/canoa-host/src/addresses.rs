@@ -21,6 +21,7 @@ pub(crate) fn warnings(config: &Config) -> Vec<String> {
         }
     }
     notes.extend(service_and_sdk_warnings(config));
+    notes.extend(crate::source_settings::notes(config));
     // A rule of the person's own that an install's or a system's limit holds the key of.
     notes.extend(config.policy.ignored().iter().cloned());
     notes

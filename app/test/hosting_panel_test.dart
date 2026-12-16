@@ -9,6 +9,7 @@ import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/desktop/hosting_panel.dart';
 import 'package:canoa/loadout/loadout_controller.dart' show FindProgram;
 import 'package:canoa/providers/provider_catalog.dart' show providerCatalog;
+import 'package:canoa/providers/source_settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,6 +31,9 @@ final class _Harness {
   late final supervisor = HostSupervisor(tool);
   final saved = <CanoaConfig>[];
   String? refuseWith;
+
+  /// What the host answers when the dialog asks for the settings of a source file; null is a host that cannot be asked.
+  ReadSourceSettings? readSource;
 
   /// Whether the host says the paired key is one of the person's own devices.
   bool pairedIsOwn = false;
@@ -63,6 +67,7 @@ final class _Harness {
             freePort: () async => 7811,
             findProgram: findProgram,
             onStore: onStore,
+            readSourceSettings: readSource,
           )),
         ),
       ),
@@ -233,6 +238,97 @@ void main() {
     await addIt(tester);
     final entry = (host.saved.single.host!['agents'] as Map)['mine'] as Map;
     expect(entry, {'harness': 'codex', 'accounts': ['work', 'home'], 'listen': '127.0.0.1:7811'});
+  });
+
+  const sourceSchema = <String, Object?>{
+    'type': 'object',
+    'properties': {
+      'isolation': {'type': 'string', 'title': 'Isolation', 'default': 'isolated'},
+      'workers': {'type': 'integer', 'title': 'Workers'},
+    },
+  };
+
+  /// Opens Add an agent with a program, then names [source], which sits among the advanced keys.
+  Future<void> nameSource(WidgetTester tester, String source) async {
+    await addDialog(tester, {'name': 'mine', 'program': 'node'});
+    await tester.ensureVisible(find.byKey(const Key('agent-advanced')));
+    await tester.tap(find.byKey(const Key('agent-advanced')));
+    await tester.pumpAndSettle();
+    final box = find.byKey(const Key('agent-field-source'));
+    await tester.ensureVisible(box);
+    await tester.enterText(box, source);
+    // The host is asked once the person stops typing.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a source file named in Add an agent has its settings form drawn from what the host reads of the file, and the rule that refuses a value is said under it', (tester) async {
+    final host = _Harness();
+    final asked = <(String, Map<String, Object?>)>[];
+    host.readSource = (file, settings) async {
+      asked.add((file, settings));
+      return SourceSettingsRead(sourceSchema, [
+        if (settings['isolation'] == 'inherit')
+          const SourceSettingSaid(path: 'isolation', text: 'policy mine refuses it: host.agents.mine.source_settings: source setting isolation (rule source.isolation expects isolated)', refused: true),
+        if (settings['workers'] == 9) const SourceSettingSaid(path: 'workers', text: 'source setting workers (policy mine, rule source.workers expects at most 4)', refused: false),
+      ]);
+    };
+    await host.show(tester);
+    await nameSource(tester, 's.dll');
+    expect(asked.single.$1, 's.dll', reason: 'the file is read once');
+    expect(asked.single.$2, isEmpty, reason: 'with nothing entered yet');
+    expect(find.text('Settings of the source file'), findsOneWidget);
+    for (final member in ['isolation', 'workers']) {
+      expect(find.byKey(Key('source-settings-field-$member')), findsOneWidget, reason: member);
+    }
+    expect(find.byKey(const Key('source-settings-note-isolation')), findsNothing, reason: 'a rule that says nothing leaves the field alone');
+
+    // A value a rule reports is said under its field, and the entry can still be added.
+    await tester.enterText(find.byKey(const Key('source-settings-field-workers')), '9');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(asked.last.$1, 's.dll');
+    expect(asked.last.$2, {'workers': 9});
+    expect(tester.widget<Text>(find.byKey(const Key('source-settings-note-workers'))).data, contains('expects at most 4'));
+
+    // A value a rule refuses is said, and the entry is not added with it.
+    await tester.enterText(find.byKey(const Key('source-settings-field-isolation')), 'inherit');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('source-settings-note-isolation')), findsOneWidget);
+    await addIt(tester);
+    expect(find.byKey(const Key('agent-problem')), findsOneWidget);
+    expect(find.textContaining('policy mine refuses it'), findsWidgets);
+    expect(host.saved, isEmpty);
+
+    await tester.enterText(find.byKey(const Key('source-settings-field-isolation')), 'isolated');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    await addIt(tester);
+    final entry = (host.saved.single.host!['agents'] as Map)['mine'] as Map;
+    expect(entry['source'], 's.dll');
+    expect(entry['source_settings'], {'isolation': 'isolated', 'workers': 9});
+  });
+
+  testWidgets('a source file the host cannot read as a source says why and the entry is left to the host to refuse', (tester) async {
+    final host = _Harness();
+    host.readSource = (file, settings) async => throw const SourceSettingsFailed('s.dll is not a source file');
+    await host.show(tester);
+    await nameSource(tester, 's.dll');
+    expect(find.byKey(const Key('source-settings-unreadable')), findsOneWidget);
+    expect(find.textContaining('s.dll is not a source file'), findsOneWidget);
+    expect(find.text('Settings of the source file'), findsNothing);
+    await addIt(tester);
+    final entry = (host.saved.single.host!['agents'] as Map)['mine'] as Map;
+    expect(entry.containsKey('source_settings'), isFalse);
+  });
+
+  testWidgets('with no way to ask the host for a source file\'s settings, naming one draws no settings form', (tester) async {
+    final host = _Harness();
+    await host.show(tester);
+    await nameSource(tester, 's.dll');
+    expect(find.text('Settings of the source file'), findsNothing);
+    expect(find.byKey(const Key('source-settings-unreadable')), findsNothing);
   });
 
   testWidgets('a host that has not described an entry cannot have one added, and says so', (tester) async {

@@ -375,6 +375,11 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_providers_switch,
     ),
     rpc(
+        "providers/source_settings",
+        Access::Require(Grant::Hosting),
+        Control::r_providers_source_settings,
+    ),
+    rpc(
         "host/keys",
         Access::Require(Grant::Hosting),
         Control::r_hosting,

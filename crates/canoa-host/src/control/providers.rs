@@ -244,47 +244,53 @@ pub(crate) fn registries_of(config: Option<&Config>) -> Vec<Arc<Registry>> {
     vec![Arc::new(carried)]
 }
 
+/// Every library or source `config` names, as `(name, origin, entry)`: the agent entries', the extensions', the notifiers' and the
+/// history stores', where `entry` is false for an extension.
+pub(crate) fn origins(config: &Config) -> Vec<(&str, &Origin, bool)> {
+    config
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Harness {
+                origin: Some(origin),
+                ..
+            } => Some((entry.name.as_str(), origin, true)),
+            _ => None,
+        })
+        .chain(
+            config
+                .extensions
+                .iter()
+                .map(|extension| (extension.name.as_str(), &extension.origin, false)),
+        )
+        .chain(
+            config
+                .notifications
+                .notifiers
+                .iter()
+                .filter_map(|(name, notifier)| {
+                    notifier
+                        .origin
+                        .as_ref()
+                        .map(|origin| (name.as_str(), origin, true))
+                }),
+        )
+        .chain(config.history.stores.iter().filter_map(|(name, store)| {
+            store
+                .origin
+                .as_ref()
+                .map(|origin| (name.as_str(), origin, true))
+        }))
+        .collect()
+}
+
 /// The registries of the libraries and sources `config` names, each with the name of the entry or extension that loads it: the
 /// agent entries' and the extensions' (an extension verified as the Store verifies it), each origin once, cached per config.
 pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
     Arc::clone(config.providers.libraries.get_or_init(|| {
         let mut registries: Vec<(String, Arc<Registry>)> = Vec::new();
         let mut seen: Vec<Origin> = Vec::new();
-        let origins = config
-            .entries
-            .iter()
-            .filter_map(|entry| match &entry.kind {
-                EntryKind::Harness {
-                    origin: Some(origin),
-                    ..
-                } => Some((entry.name.as_str(), origin, true)),
-                _ => None,
-            })
-            .chain(
-                config
-                    .extensions
-                    .iter()
-                    .map(|extension| (extension.name.as_str(), &extension.origin, false)),
-            )
-            .chain(
-                config
-                    .notifications
-                    .notifiers
-                    .iter()
-                    .filter_map(|(name, notifier)| {
-                        notifier
-                            .origin
-                            .as_ref()
-                            .map(|origin| (name.as_str(), origin, true))
-                    }),
-            )
-            .chain(config.history.stores.iter().filter_map(|(name, store)| {
-                store
-                    .origin
-                    .as_ref()
-                    .map(|origin| (name.as_str(), origin, true))
-            }));
-        for (name, origin, entry) in origins {
+        for (name, origin, entry) in origins(config) {
             if seen.contains(origin) {
                 continue;
             }

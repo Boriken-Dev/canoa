@@ -28,6 +28,7 @@ import 'sources/control_choices.dart';
 import 'sources/source_choices.dart';
 import 'sources/source_options.dart' show knownModes;
 import 'providers/provider_catalog.dart';
+import 'providers/source_settings.dart' show controlSourceSettings;
 import 'profile/profile_items.dart';
 import 'sources/source_icons.dart' show sourceProvider;
 import 'extension/composer_extension.dart';
@@ -807,6 +808,7 @@ class _CanoaAppState extends State<CanoaApp> {
       onSave: _saveHosting,
       freePort: freePort ?? freeLoopbackPort,
       findProgram: _control == null ? null : controlFindProgram(_control!),
+      readSourceSettings: _control == null ? null : controlSourceSettings(_control!),
       onStore: () => unawaited(_showLoadout()),
     ),
     const SizedBox(height: 24),

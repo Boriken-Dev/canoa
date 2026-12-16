@@ -321,6 +321,48 @@ impl Files {
         self.change_section(section, params.get("value").unwrap_or(&Value::Null), false)
     }
 
+    /// Refuses a `[host]` table that adds a source file (`source`, with `source_settings`) whose settings a rule of `policy` refuses.
+    /// The file is read as data for the settings it declares, so nothing of it runs; one that cannot be read is left for the
+    /// host to refuse with the reason when it loads it.
+    // typed-boundary: free-form the `[host]` table a page writes
+    pub(crate) fn check_host_sources(
+        &self,
+        value: &Value,
+        policy: &canoa::policy::Policy,
+    ) -> Result<(), (i32, String)> {
+        if !policy.has_source_rules() {
+            return Ok(());
+        }
+        let base = self.config_file().and_then(Path::parent);
+        for table in ["agents", "providers"] {
+            let Some(entries) = value.get(table).and_then(Value::as_object) else {
+                continue;
+            };
+            for (name, entry) in entries {
+                let Some(file) = entry.get("source").and_then(Value::as_str) else {
+                    continue;
+                };
+                let file =
+                    base.map_or_else(|| Path::new(file).to_path_buf(), |base| base.join(file));
+                let settings = entry
+                    .get("source_settings")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                let said = crate::source_settings::judge_file(
+                    policy,
+                    &format!("host.{table}.{name}.source_settings"),
+                    &file,
+                    &settings,
+                );
+                if let Some(why) = crate::source_settings::refusal(&said) {
+                    return Err(refused(why));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn change_section(&self, section: &str, value: &Value, write: bool) -> Outcome {
         let store = self.store()?;
         if !(value.is_null() || value.is_object()) {
@@ -337,6 +379,9 @@ impl Files {
         }
         if section == "profiles" {
             check_profiles(value)?;
+        }
+        if section == HOST {
+            self.check_host_sources(value, &canoa::policy::current())?;
         }
         // The rules the person made are `[permissions.rules]`, which only `rules/write` changes.
         let kept;

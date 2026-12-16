@@ -104,6 +104,17 @@ class SchemaChoice {
   final String? detail;
 }
 
+/// What is said under a member of a form besides its own description: a rule of the person's policy that reports its value, or
+/// refuses it.
+class SchemaNote {
+  const SchemaNote(this.text, {this.refused = false});
+
+  final String text;
+
+  /// Whether the rule refuses the value, and does not only report it.
+  final bool refused;
+}
+
 /// A setting that is another secret: the entry that gives it and the secret's name there. A member its schema marks `x-from-secret` is
 /// drawn as a choice of this, since such a setting is never typed into the form or written down.
 final class SecretSource {
@@ -306,7 +317,11 @@ class SchemaFields extends StatefulWidget {
     this.onSource,
     this.sourceNamePrefix = '',
     this.textPrefix,
+    this.notes = const {},
   });
+
+  /// What is said under each member that has something said of it, by member name.
+  final Map<String, SchemaNote> notes;
 
   final Map<String, Object?> schema;
   final Map<String, Object?> form;
@@ -628,7 +643,19 @@ class _SchemaFieldsState extends State<SchemaFields> {
         ]),
       );
     }
-    return SettingsRow(title: title, description: description, control: _control(key));
+    final note = widget.notes[key];
+    return SettingsRow(
+      title: title,
+      description: description,
+      control: _control(key),
+      below: note == null
+          ? null
+          : Text(
+              note.text,
+              key: Key('${widget.idPrefix}-note-$key'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: note.refused ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+    );
   }
 
   @override

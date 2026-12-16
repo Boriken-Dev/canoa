@@ -395,6 +395,21 @@ pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), Provi
                 let config = map_of(&with_kinds(settings)).map_err(ProviderError::Source)?;
                 return add_bundled_js(registry, &config);
             }
+            // What the policy in force says of the settings the file declares is read from the file as data, before it is added.
+            let policy = canoa::policy::current();
+            if policy.has_source_rules()
+                && let Ok(schema) = source_schema_in(registry, file)
+            {
+                let said = crate::source_settings::judge(
+                    &policy,
+                    &file.display().to_string(),
+                    &schema,
+                    settings.as_map(),
+                );
+                if let Some(why) = crate::source_settings::refusal(&said) {
+                    return Err(ProviderError::Source(why.to_owned()));
+                }
+            }
             // A source that does not declare `kinds` refuses the key, so it is added only where the source reads it.
             let config = if declares_kinds(registry, file) {
                 map_of(&with_kinds(settings))
@@ -420,11 +435,29 @@ pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), Provi
 /// Whether the source file declares a `kinds` setting. A file whose settings cannot be read answers no, and `add_source_file`
 /// refuses it with the reason.
 fn declares_kinds(registry: &Registry, file: &Path) -> bool {
-    registry
-        .source_file_settings(file)
+    source_schema_in(registry, file)
         .ok()
-        .and_then(|schema| guatiao_serde::adapt::from_value::<serde_json::Value>(&schema).ok())
         .is_some_and(|schema| schema["properties"].get("kinds").is_some())
+}
+
+fn source_schema_in(registry: &Registry, file: &Path) -> Result<serde_json::Value, String> {
+    let schema = registry
+        .source_file_settings(file)
+        .map_err(|error| error.to_string())?;
+    guatiao_serde::adapt::from_value::<serde_json::Value>(&schema)
+        .map_err(|_| "the settings a source declares are not a schema".to_owned())
+}
+
+/// The JSON Schema of the settings the source file `file` declares, read as data: the file is checked and its declaration read, and
+/// none of its code runs. It is what the form that adds the source is drawn from, and what a policy's rules for its settings are
+/// compared along.
+///
+/// # Errors
+///
+/// The reason the file cannot be read, is no source file, or declares no settings.
+pub(crate) fn source_schema(file: &Path) -> Result<serde_json::Value, String> {
+    let registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
+    source_schema_in(&registry, file)
 }
 
 /// `settings` with the descriptions of the kinds a script library may serve added to the source's `kinds`: a source of a language with

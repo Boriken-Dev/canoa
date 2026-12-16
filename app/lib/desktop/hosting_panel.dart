@@ -11,6 +11,7 @@ import '../forms/schema_fields.dart';
 import '../l10n/app_text.dart';
 import '../loadout/loadout_controller.dart' show FindProgram;
 import '../providers/provider_catalog.dart' show AgentProvider, EntryForm, providerCatalog;
+import '../providers/source_settings.dart';
 import '../settings/setting_layers.dart' show SettingNote;
 import '../theme/look.dart';
 import 'host_supervisor.dart';
@@ -32,6 +33,7 @@ class HostingPanel extends StatefulWidget {
     this.freePort = freeLoopbackPort,
     this.findProgram,
     this.onStore,
+    this.readSourceSettings,
   });
 
   final HostSupervisor supervisor;
@@ -44,6 +46,10 @@ class HostingPanel extends StatefulWidget {
 
   /// Opens the Store, where an agent that is not installed is installed from.
   final VoidCallback? onStore;
+
+  /// Asks the host for the settings a source file declares and what the person's policy says of the values entered, so the form
+  /// of a source is drawn before it is added; null where the app cannot ask.
+  final ReadSourceSettings? readSourceSettings;
 
   @override
   State<HostingPanel> createState() => _HostingPanelState();
@@ -119,7 +125,7 @@ class _HostingPanelState extends State<HostingPanel> {
   }
 
   Future<void> _add() async {
-    final added = await showSelectableDialog<Map<String, Object?>>(context: context, builder: (_) => const _AddAgentDialog());
+    final added = await showSelectableDialog<Map<String, Object?>>(context: context, builder: (_) => _AddAgentDialog(readSource: widget.readSourceSettings));
     if (added == null) return;
     await _run(() async {
       final port = await widget.freePort();
@@ -617,7 +623,10 @@ class _Status extends StatelessWidget {
 }
 
 class _AddAgentDialog extends StatefulWidget {
-  const _AddAgentDialog();
+  const _AddAgentDialog({this.readSource});
+
+  final ReadSourceSettings? readSource;
+
   @override
   State<_AddAgentDialog> createState() => _AddAgentDialogState();
 }
@@ -628,14 +637,82 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
   Map<String, Object?> values = {};
   String? error;
 
+  /// The settings of the source file the entry names, as the host read them from the file, what was entered for them, and why the
+  /// file could not be read.
+  SourceSettingsRead? read;
+  Map<String, Object?> sourceValues = {};
+  String? unreadable;
+  String _readFile = '';
+  Timer? _later;
+  int _asked = 0;
+
+  @override
+  void dispose() {
+    _later?.cancel();
+    super.dispose();
+  }
+
+  String get _source => '${values['source'] ?? ''}'.trim();
+
+  /// The entry's values changed: a new source file is read again once the person stops typing its name.
+  void _valuesChanged(Map<String, Object?> held) {
+    values = held;
+    if (_source == _readFile) return;
+    _later?.cancel();
+    if (_source.isEmpty || widget.readSource == null) {
+      _readFile = '';
+      setState(() {
+        read = null;
+        unreadable = null;
+        sourceValues = {};
+      });
+      return;
+    }
+    _later = Timer(const Duration(milliseconds: 400), () => unawaited(_readSource()));
+  }
+
+  /// Reads the source file's settings and what the policy says of the values entered for them.
+  Future<void> _readSource() async {
+    final reader = widget.readSource;
+    final file = _source;
+    if (reader == null || file.isEmpty) return;
+    final asked = ++_asked;
+    if (file != _readFile) sourceValues = {};
+    try {
+      final answer = await reader(file, read == null || file != _readFile ? const {} : collectSchemaValues(read!.schema, const {}, sourceValues));
+      if (!mounted || asked != _asked) return;
+      setState(() {
+        _readFile = file;
+        read = answer;
+        unreadable = null;
+      });
+    } on SourceSettingsFailed catch (failed) {
+      if (!mounted || asked != _asked) return;
+      setState(() {
+        _readFile = file;
+        read = null;
+        unreadable = failed.why;
+      });
+    }
+  }
+
   /// What a choice the host knows the values of offers, with the first entry for leaving it unset.
   static List<SchemaChoice> _choices(String none, Iterable<SchemaChoice> offered) => [SchemaChoice(value: '', label: none), ...offered];
 
-  void _submit(EntryForm form) {
+  Future<void> _submit(EntryForm form) async {
+    // What the policy says is of the values as they are now, so a change not yet asked about is asked about first.
+    if ((_later?.isActive ?? false) || (read != null && widget.readSource != null)) {
+      _later?.cancel();
+      await _readSource();
+      if (!mounted) return;
+    }
     final kept = collectSchemaValues(form.schema, form.form, values);
+    final settings = read == null ? const <String, Object?>{} : collectSchemaValues(read!.schema, const {}, sourceValues);
+    if (settings.isNotEmpty && kept['source'] != null) kept['source_settings'] = settings;
     final roots = kept['working_roots'];
     final problem =
         schemaProblem(form.schema, form.form, values) ??
+        read?.refusal ??
         (kept['program'] == null && kept['harness'] == null
             ? 'Name a program or a harness.'
             : roots is List && roots.any((folder) => !isWholeFolderPath('$folder'))
@@ -688,7 +765,35 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
                         if (each.harness) SchemaChoice(value: each.id, label: each.title, detail: each.id),
                     ]),
                   },
-                  onValues: (held) => values = held,
+                  onValues: _valuesChanged,
+                ),
+              if (read case final read?) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text(context.t('hosting.source_settings_title'), style: Theme.of(context).textTheme.titleSmall),
+                ),
+                SchemaFields(
+                  key: ValueKey('source-settings-$_readFile'),
+                  schema: read.schema,
+                  form: const {},
+                  values: sourceValues,
+                  idPrefix: 'source-settings',
+                  notes: read.notes,
+                  onValues: (held) {
+                    sourceValues = held;
+                    _later?.cancel();
+                    _later = Timer(const Duration(milliseconds: 400), () => unawaited(_readSource()));
+                  },
+                ),
+              ],
+              if (unreadable != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12, left: 16, right: 16),
+                  child: Text(
+                    context.t('hosting.source_settings_unreadable', {'why': unreadable!}),
+                    key: const Key('source-settings-unreadable'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
                 ),
               if (error != null)
                 Padding(
@@ -701,7 +806,7 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: form == null ? null : () => _submit(form), child: const Text('Add')),
+        FilledButton(onPressed: form == null ? null : () => unawaited(_submit(form)), child: const Text('Add')),
       ],
     );
   }
