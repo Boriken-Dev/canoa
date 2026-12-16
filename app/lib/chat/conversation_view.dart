@@ -106,7 +106,10 @@ class ConversationView extends StatefulWidget {
 
 /// What the assistant's panel asks of the conversation view it holds.
 final class AssistantView {
-  const AssistantView({required this.onHide, required this.onWiden, this.onPoppedOut});
+  const AssistantView({required this.onHide, required this.onWiden, this.onPoppedOut, this.onMemories});
+
+  /// Shows the assistant's memories in the panel in place of the conversation.
+  final VoidCallback? onMemories;
 
   /// Hides the panel; the conversation goes on.
   final VoidCallback onHide;
@@ -400,6 +403,8 @@ class _ConversationViewState extends State<ConversationView> {
           (context.t('window.open'), Icons.open_in_new, () => unawaited(_popOut(session))),
       if (widget.assistant case final assistant? when session != null && !session.isDraft)
         (context.t('assistant.widen'), Icons.open_in_full, assistant.onWiden),
+      if (widget.assistant?.onMemories case final memories? when session != null && !session.isDraft)
+        (context.t('memories.title'), Icons.psychology_outlined, memories),
       if (!widget.chatOnly) ?_workspaceEntry(session),
       if (widget.chatOnly && widget.onOpenFullApp != null) ('Open in ${Brand.name}', Icons.open_in_new, widget.onOpenFullApp!),
       if (session?.profile case final report?)

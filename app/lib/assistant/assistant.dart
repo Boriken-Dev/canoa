@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../desktop/control_client.dart' show hostWords;
 import '../session_store.dart' show ChatSession;
+import 'memories.dart';
 
 /// Asks the host a control method and gives its answer; a refusal is thrown.
 typedef AssistantCall = Future<Object?> Function(String method, Map<String, Object?> params);
@@ -82,6 +83,9 @@ final class AssistantController extends ChangeNotifier {
   bool _shown = false, _opening = false, _disposed = false;
   String? _problem;
   ChatSession? _session;
+
+  /// The person's memories, asked of the same host the assistant runs on.
+  MemoryClient get memories => MemoryClient(_call);
 
   AssistantInfo get info => _info;
   bool get configured => _info.configured;

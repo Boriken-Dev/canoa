@@ -12,6 +12,7 @@ import '../shell/layout_state.dart';
 import '../shell/surface.dart' show WorkSurfaces;
 import '../theme/look.dart';
 import 'assistant.dart';
+import 'memories_view.dart';
 
 /// The assistant's conversation over the right of the app. It draws the assistant's session of the store as the chat-only app does,
 /// with a composer that has only the source and model pills; its header widens the conversation into the centre or pops it out into a
@@ -54,6 +55,26 @@ class _AssistantPanelState extends State<AssistantPanel> {
     super.dispose();
   }
 
+  /// Whether the panel shows the memories in place of the conversation.
+  bool _showMemories = false;
+
+  void _setMemories(bool shown) => setState(() => _showMemories = shown);
+
+  Widget _memoriesPage(BuildContext context) => Column(children: [
+    Material(
+      color: context.look.bar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(children: [
+          IconButton(key: const Key('memories-back'), tooltip: context.t('memories.back'), icon: const Icon(Icons.arrow_back), onPressed: () => _setMemories(false)),
+          Expanded(child: Text(context.t('memories.title'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+          IconButton(key: const Key('assistant-hide'), tooltip: context.t('assistant.hide'), icon: const Icon(Icons.close), onPressed: widget.controller.hide),
+        ]),
+      ),
+    ),
+    Expanded(child: MemoriesView(key: const Key('memories-view'), client: widget.controller.memories)),
+  ]);
+
   Widget _bare(BuildContext context, Widget child) => Column(children: [
     Material(
       color: context.look.bar,
@@ -61,6 +82,12 @@ class _AssistantPanelState extends State<AssistantPanel> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(children: [
           Expanded(child: Text(context.t('assistant.title'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+          IconButton(
+            key: const Key('assistant-memories'),
+            tooltip: context.t('memories.title'),
+            icon: const Icon(Icons.psychology_outlined),
+            onPressed: () => _setMemories(true),
+          ),
           IconButton(
             key: const Key('assistant-hide'),
             tooltip: context.t('assistant.hide'),
@@ -74,6 +101,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
   ]);
 
   Widget _content(BuildContext context) {
+    if (_showMemories) return _memoriesPage(context);
     final controller = widget.controller;
     final session = controller.session;
     if (session != null) {
@@ -92,7 +120,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
         welcome: const SizedBox.shrink(),
         chatOnly: true,
         only: session,
-        assistant: AssistantView(onHide: controller.hide, onWiden: controller.widenNow, onPoppedOut: controller.hide),
+        assistant: AssistantView(onHide: controller.hide, onWiden: controller.widenNow, onPoppedOut: controller.hide, onMemories: () => _setMemories(true)),
       );
     }
     if (controller.problem case final why?) {

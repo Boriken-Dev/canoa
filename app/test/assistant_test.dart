@@ -316,6 +316,22 @@ void main() {
       expect(controller.shown, isFalse);
     });
 
+    testWidgets('the header\'s memories button shows the memories in place of the conversation, and back returns', (tester) async {
+      final (controller, _, _, _) = await panel(tester);
+      await tester.tap(find.byTooltip('More'));
+      await frames(tester);
+      await tester.tap(find.text('Memories'));
+      await settle(tester);
+      expect(find.byKey(const Key('memories-view')), findsOneWidget);
+      // This stand-in host has no memory service: its refusal is shown in its words, which asked the host for the list.
+      expect(find.byKey(const Key('memories-error')), findsOneWidget);
+      expect(controller.shown, isTrue);
+      await tester.tap(find.byKey(const Key('memories-back')));
+      await settle(tester);
+      expect(find.byKey(const Key('memories-view')), findsNothing);
+      expect(find.byKey(const Key('assistant-memories')), findsNothing);
+    });
+
     testWidgets('a host that refuses says why, and Try again asks again', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
