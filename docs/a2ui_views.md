@@ -24,15 +24,24 @@ agent). A surface names its catalog with `catalogId`; the ones this app takes ar
 | Catalog | `catalogId` |
 | --- | --- |
 | A2UI's basic catalog | `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json` |
-| {{ name }}'s (the basic one and `Badge`, `Metric`, `Table`, `CodeBlock`, `Progress`) | `urn:dev.boriken.canoa:a2ui:catalog:1` |
+| {{ name }}'s (the basic one and `Badge`, `Metric`, `Table`, `CodeBlock`, `Markdown`, `Progress`) | `urn:dev.boriken.canoa:a2ui:catalog:1` |
 
 A surface that names none uses {{ name }}'s. Drawn from the basic catalog: `Text`, `Row`, `Column`, `List`, `Card`, `Tabs`, `Modal`,
-`Divider`, `Icon`, `Image`, `Button`, `TextField` and `CheckBox`. Not drawn yet: `Video`, `AudioPlayer`, `ChoicePicker`, `Slider`,
+`Divider`, `Icon`, `Image`, `Button`, `TextField`, `CheckBox` and `ChoicePicker`. Not drawn yet: `Video`, `AudioPlayer`, `Slider`,
 `DateTimeInput`; a component the catalog does not have shows a notice in its place and the rest is drawn. Values are literals,
 `{"@path": "/pointer"}` reads of the surface's data model (a path without a leading `/` is relative to the row of a list
 template), or `{"@call": "formatString" | "formatNumber" | "pluralize" | "required" | "and" | "or" | "not", "args": {...}}`.
-`TextField` and `CheckBox` write what you type or tick back to the data model. An `Image` is drawn only from a `data:image/` address
-in the message; no other address is fetched.
+`TextField` and `CheckBox` write what you type or tick back to the data model. A `TextField` with `"variant": "longText"` keeps
+line breaks in the bound string.
+
+`ChoicePicker` takes `options`, a list of objects with a display `label` and a string `value`. Bind the picker's own `value` to an
+array of selected strings. The default `mutuallyExclusive` variant replaces that array with the selected option.
+`multipleSelection` lets you toggle each option independently. Use `"displayStyle": "chips"` for a row of chips or
+`"filterable": true` for a search field above the options. [A2UI basic catalog guide](https://a2ui.org/specification/v1.0-basic-catalog-implementation-guide/#choicepicker)
+
+`Markdown` takes a `text` string or binding and draws it with the chat's Markdown widget. Its links copy the address when clicked,
+as chat links do. Both `Markdown` and `Image` draw images carried as `data:image/` addresses. For any other image address,
+`Markdown` displays the image's alt text or the address when the alt text is empty.
 
 ### What a button does
 
