@@ -4,9 +4,15 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data' show Uint8List;
 
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show AgentMarkdown;
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart' show MarkdownElementBuilder;
+import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
+import '../../highlight/highlighted.dart' show highlightedMarkdown;
+import '../../l10n/app_text.dart';
 import '../../theme/look.dart';
 import 'messages.dart';
 import 'model.dart';
@@ -191,6 +197,9 @@ final class _Draw {
     final base = scope.base;
     return base == null ? null : '$base/$path';
   }
+
+  String? _binding(Object? value, _Scope scope) =>
+      value is Map && value['@path'] is String ? _absolute(value['@path'] as String, scope) : null;
 
   Object? eval(Object? value, _Scope scope) {
     if (value is Map) {
@@ -380,19 +389,21 @@ final class _Draw {
       case 'Button':
         return _button(id, p, scope, child(p['child']));
       case 'TextField':
-        final bound = p['value'] is Map && (p['value'] as Map)['@path'] is String ? _absolute((p['value'] as Map)['@path'] as String, scope) : null;
+        final bound = _binding(p['value'], scope);
         final variant = p['variant'];
+        final value = eval(p['value'], scope);
         return _BoundField(
           key: ValueKey('a2ui field $id${scope.base ?? ''}'),
           label: str(p['label'], scope),
-          value: str(p['value'], scope),
+          placeholder: p['placeholder'] == null ? null : str(p['placeholder'], scope),
+          value: value is String ? value : str(value, scope),
           multiline: variant == 'longText',
           number: variant == 'number',
           obscured: variant == 'obscured',
           onChanged: bound == null ? null : (value) => surface.putData(bound, value),
         );
       case 'CheckBox':
-        final bound = p['value'] is Map && (p['value'] as Map)['@path'] is String ? _absolute((p['value'] as Map)['@path'] as String, scope) : null;
+        final bound = _binding(p['value'], scope);
         return CheckboxListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
@@ -400,6 +411,31 @@ final class _Draw {
           title: Text(str(p['label'], scope)),
           value: eval(p['value'], scope) == true,
           onChanged: bound == null ? null : (value) => surface.putData(bound, value ?? false),
+        );
+      case 'ChoicePicker':
+        final bound = _binding(p['value'], scope);
+        final selected = eval(p['value'], scope);
+        final options = p['options'];
+        return _ChoicePicker(
+          label: str(p['label'], scope),
+          options: [
+            if (options is List)
+              for (final option in options.take(surface.limits.maxRows))
+                if (option is Map && option['value'] is String)
+                  (label: str(option['label'], scope), value: option['value'] as String),
+          ],
+          omitted: options is List ? (options.length - surface.limits.maxRows).clamp(0, options.length) : 0,
+          moreRows: words.moreRows,
+          selected: selected is List ? selected.whereType<String>().toSet() : const {},
+          multiple: p['variant'] == 'multipleSelection',
+          chips: p['displayStyle'] == 'chips',
+          filterable: p['filterable'] == true,
+          onChanged: bound == null ? null : (value) => surface.putData(bound, value),
+        );
+      case 'Markdown':
+        return AgentMarkdown(
+          text: str(p['text'], scope),
+          builders: {...highlightedMarkdown, 'img': _MarkdownImage()},
         );
       case 'Badge':
         final tone = _tone(p['tone']);
@@ -467,28 +503,21 @@ final class _Draw {
       'header' => 140.0,
       _ => 120.0,
     };
-    // Only an image the message carries is drawn: nothing is fetched for a surface.
-    if (url.startsWith('data:image/')) {
-      try {
-        final bytes = UriData.parse(url).contentAsBytes();
-        if (bytes.length <= 2 * 1024 * 1024) {
-          return Image.memory(
-            bytes,
-            height: size,
-            semanticLabel: description.isEmpty ? null : description,
-            fit: switch (p['fit']) {
-              'cover' => BoxFit.cover,
-              'fill' => BoxFit.fill,
-              'none' => BoxFit.none,
-              'scaleDown' => BoxFit.scaleDown,
-              _ => BoxFit.contain,
-            },
-            errorBuilder: (_, _, _) => _imagePlaceholder(description, size),
-          );
-        }
-      } on Object {
-        // A picture that cannot be read is the placeholder.
-      }
+    final bytes = _imageBytes(url);
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        height: size,
+        semanticLabel: description.isEmpty ? null : description,
+        fit: switch (p['fit']) {
+          'cover' => BoxFit.cover,
+          'fill' => BoxFit.fill,
+          'none' => BoxFit.none,
+          'scaleDown' => BoxFit.scaleDown,
+          _ => BoxFit.contain,
+        },
+        errorBuilder: (_, _, _) => _imagePlaceholder(description, size),
+      );
     }
     return _imagePlaceholder(description, size);
   }
@@ -648,9 +677,124 @@ class _Modal extends StatelessWidget {
   );
 }
 
+/// Only image bytes carried in the surface can be drawn.
+Uint8List? _imageBytes(String url) {
+  if (!url.startsWith('data:image/')) return null;
+  try {
+    final bytes = UriData.parse(url).contentAsBytes();
+    return bytes.length <= 2 * 1024 * 1024 ? bytes : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+class _MarkdownImage extends MarkdownElementBuilder {
+  @override
+  Widget visitElementAfterWithContext(BuildContext context, md.Element element, TextStyle? preferredStyle, TextStyle? parentStyle) {
+    final url = element.attributes['src'] ?? '';
+    final alt = element.attributes['alt'];
+    final bytes = _imageBytes(url);
+    final description = Text(alt == null || alt.isEmpty ? url : alt, style: parentStyle);
+    return bytes == null ? description : Image.memory(bytes, semanticLabel: alt, errorBuilder: (_, _, _) => description);
+  }
+}
+
+class _ChoicePicker extends StatefulWidget {
+  const _ChoicePicker({
+    required this.label,
+    required this.options,
+    required this.omitted,
+    required this.moreRows,
+    required this.selected,
+    required this.multiple,
+    required this.chips,
+    required this.filterable,
+    required this.onChanged,
+  });
+
+  final String label;
+  final List<({String label, String value})> options;
+  final int omitted;
+  final String Function(int) moreRows;
+  final Set<String> selected;
+  final bool multiple, chips, filterable;
+  final ValueChanged<List<String>>? onChanged;
+
+  @override
+  State<_ChoicePicker> createState() => _ChoicePickerState();
+}
+
+class _ChoicePickerState extends State<_ChoicePicker> {
+  String _query = '';
+
+  void _select(String value, bool selected) {
+    final next = widget.multiple ? {...widget.selected} : <String>{};
+    if (selected) {
+      next.add(value);
+    } else {
+      next.remove(value);
+    }
+    widget.onChanged?.call(next.toList());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final options = widget.options.where((option) => !widget.filterable || option.label.toLowerCase().contains(_query));
+    final enabled = widget.onChanged != null;
+    final rows = [
+      for (final option in options)
+        if (widget.chips)
+          FilterChip(
+            label: Text(option.label),
+            selected: widget.selected.contains(option.value),
+            onSelected: enabled ? (selected) => _select(option.value, selected || !widget.multiple) : null,
+          )
+        else if (widget.multiple)
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(option.label),
+            value: widget.selected.contains(option.value),
+            onChanged: enabled ? (selected) => _select(option.value, selected == true) : null,
+          )
+        else
+          RadioListTile<String>(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(option.label),
+            value: option.value,
+            enabled: enabled,
+          ),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (widget.label.isNotEmpty) Text(widget.label, style: Theme.of(context).textTheme.labelLarge),
+      if (widget.filterable)
+        TextField(
+          decoration: InputDecoration(labelText: context.t('a2ui.filter_choices'), prefixIcon: const Icon(Icons.search), isDense: true),
+          onChanged: (query) => setState(() => _query = query.toLowerCase()),
+        ),
+      if (widget.chips)
+        Wrap(spacing: 8, runSpacing: 4, children: rows)
+      else if (widget.multiple)
+        Column(children: rows)
+      else
+        RadioGroup<String>(
+          groupValue: widget.selected.firstOrNull,
+          onChanged: (value) {
+            if (value != null) _select(value, true);
+          },
+          child: Column(children: rows),
+        ),
+      if (widget.omitted > 0) Text(widget.moreRows(widget.omitted), style: Theme.of(context).textTheme.bodySmall),
+    ]);
+  }
+}
+
 class _BoundField extends StatefulWidget {
-  const _BoundField({super.key, required this.label, required this.value, required this.multiline, required this.number, required this.obscured, this.onChanged});
+  const _BoundField({super.key, required this.label, required this.placeholder, required this.value, required this.multiline, required this.number, required this.obscured, this.onChanged});
   final String label, value;
+  final String? placeholder;
   final bool multiline, number, obscured;
   final ValueChanged<String>? onChanged;
 
@@ -678,10 +822,10 @@ class _BoundFieldState extends State<_BoundField> {
   @override
   Widget build(BuildContext context) => TextField(
     controller: _controller,
-    decoration: InputDecoration(labelText: widget.label, isDense: true),
+    decoration: InputDecoration(labelText: widget.label, hintText: widget.placeholder, isDense: true),
     minLines: widget.multiline ? 3 : 1,
     maxLines: widget.multiline ? 8 : 1,
-    keyboardType: widget.number ? TextInputType.number : null,
+    keyboardType: widget.multiline ? TextInputType.multiline : widget.number ? TextInputType.number : null,
     obscureText: widget.obscured,
     onChanged: widget.onChanged,
   );

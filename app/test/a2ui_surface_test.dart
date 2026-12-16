@@ -326,6 +326,52 @@ void main() {
       expect(p.surfaces['s']!.data, {'q': 'abc', 'on': true});
     });
 
+    testWidgets('a long text field reads and writes line breaks', (tester) async {
+      final p = processor()..receive([
+        create('s', data: {'notes': 'First\nSecond'}, components: [
+          {'id': 'root', 'component': 'TextField', 'variant': 'longText', 'label': 'Notes', 'value': {'@path': '/notes'}},
+        ]),
+      ]);
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).maxLines, greaterThan(1));
+      expect(tester.widget<TextField>(field).controller!.text, 'First\nSecond');
+      await tester.enterText(field, 'One\nTwo');
+      expect(p.surfaces['s']!.data, {'notes': 'One\nTwo'});
+      p.receive([data('s', '/notes', 'Three\nFour')]);
+      await tester.pump();
+      expect(tester.widget<TextField>(field).controller!.text, 'Three\nFour');
+    });
+
+    testWidgets('choice pickers write arrays for both selection modes', (tester) async {
+      final p = processor()..receive([_formScene()]);
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
+      await tester.tap(find.text('Weekly'));
+      await tester.pump();
+      await tester.tap(find.text('PDF'));
+      await tester.pump();
+      await tester.tap(find.text('CSV'));
+      await tester.pump();
+      expect(p.surfaces['s']!.data, {'notes': 'January report\nInclude totals', 'frequency': ['weekly'], 'formats': ['pdf', 'csv']});
+      await tester.tap(find.text('PDF'));
+      await tester.pump();
+      expect((p.surfaces['s']!.data as Map)['formats'], ['csv']);
+    });
+
+    testWidgets('Markdown draws inline images and shows other image descriptions as text', (tester) async {
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8F8AAAAASUVORK5CYII=';
+      final p = processor()..receive([
+        create('s', components: [
+          {'id': 'root', 'component': 'Markdown', 'text': '# Report\n\n![Inline](data:image/png;base64,$pixel)\n\n![Chart](https://example.test/chart.png)\n\n[Details](https://example.test)'},
+        ]),
+      ]);
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
+      expect(find.text('Report', findRichText: true), findsOneWidget);
+      expect(find.text('Chart'), findsOneWidget);
+      expect(find.text('Details', findRichText: true), findsOneWidget);
+      expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
+    });
+
     testWidgets('a button\'s event is the protocol\'s action, with its context read from the data model', (tester) async {
       final p = processor()
         ..receive([
@@ -431,4 +477,32 @@ void main() {
       expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).backgroundColor, isNot(canoa));
     });
   });
+
+  for (final (name, width) in [('desktop', 600.0), ('phone', 390.0)]) {
+    testWidgets('catalog form scene at $name width', (tester) async {
+      await tester.binding.setSurfaceSize(Size(width, 660));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final p = processor()..receive([_formScene()]);
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
+      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/a2ui_catalog_form_$name.png'));
+    });
+  }
 }
+
+Map<String, Object?> _formScene() => create('s', data: {
+  'notes': 'January report\nInclude totals',
+  'frequency': ['daily'],
+  'formats': <String>[],
+}, components: [
+  {'id': 'root', 'component': 'Column', 'children': ['intro', 'notes', 'frequency', 'formats']},
+  {'id': 'intro', 'component': 'Markdown', 'text': '## Report settings\n\nChoose a schedule and the **export formats**.'},
+  {'id': 'notes', 'component': 'TextField', 'variant': 'longText', 'label': 'Notes', 'value': {'@path': '/notes'}},
+  {'id': 'frequency', 'component': 'ChoicePicker', 'label': 'Schedule', 'value': {'@path': '/frequency'}, 'options': [
+    {'label': 'Daily', 'value': 'daily'},
+    {'label': 'Weekly', 'value': 'weekly'},
+  ]},
+  {'id': 'formats', 'component': 'ChoicePicker', 'variant': 'multipleSelection', 'displayStyle': 'chips', 'label': 'Formats', 'value': {'@path': '/formats'}, 'options': [
+    {'label': 'PDF', 'value': 'pdf'},
+    {'label': 'CSV', 'value': 'csv'},
+  ]},
+]);

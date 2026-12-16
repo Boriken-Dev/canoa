@@ -36,6 +36,7 @@ const Map<String, List<String>> _basic = {
   'Button': ['child', 'action'],
   'TextField': ['label', 'value'],
   'CheckBox': ['label', 'value'],
+  'ChoicePicker': ['options', 'value'],
 };
 
 /// The components only Canoa's catalog has.
@@ -44,6 +45,7 @@ const Map<String, List<String>> canoaOnly = {
   'Metric': ['label', 'value'],
   'Table': ['columns', 'rows'],
   'CodeBlock': ['text'],
+  'Markdown': ['text'],
   'Progress': ['value'],
 };
 
