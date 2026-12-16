@@ -1,4 +1,4 @@
-# coqui-access/crates/coqui-access-kit at e2bbc0c9f871f6b0f7a3fc41320b42658a5dd7de, with what it inherits written out.
+# coqui-access/crates/coqui-access-kit at ee231d60cd1aa91dc8ef0e3be09a9984c3d76ced, with what it inherits written out.
 [package]
 name = "coqui-access-kit"
 description = "Building blocks for access providers: typed tables, key and password hashing, generated secrets and private atomic files"

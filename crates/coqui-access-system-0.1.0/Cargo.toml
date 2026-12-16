@@ -1,4 +1,4 @@
-# coqui-access/providers/access/system at e2bbc0c9f871f6b0f7a3fc41320b42658a5dd7de, with what it inherits written out.
+# coqui-access/providers/access/system at ee231d60cd1aa91dc8ef0e3be09a9984c3d76ced, with what it inherits written out.
 [package]
 name = "coqui-access-system"
 description = "The operating system's own accounts: PAM and NSS on Unix, LogonUserW and the NetUser API on Windows"
@@ -35,4 +35,4 @@ default-features = false
 [target."cfg(windows)".dependencies.windows-sys]
 version = "0.61"
 default-features = false
-features = ["Win32_Foundation", "Win32_NetworkManagement_NetManagement", "Win32_Security", "Win32_Security_Authorization"]
+features = ["Win32_Foundation", "Win32_NetworkManagement_NetManagement", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_System_SystemInformation"]
