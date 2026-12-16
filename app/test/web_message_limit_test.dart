@@ -7,6 +7,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -79,15 +80,20 @@ program = ${jsonEncode(exampleBinary('stdio_agent'))}
   }
 }
 
-/// What the agent said in the turn that answers [text].
+/// What the agent said in the turn that answers [text]. The agent echoes `echo: ` and the text, and the updates that carry it
+/// arrive on their own schedule after the answer to the prompt, so the turn is read until all of it is there.
 Future<String> _said(VerifiedAgent client, String session, String text) async {
   final written = StringBuffer();
+  final wanted = 'echo: '.length + text.length;
+  final whole = Completer<void>();
   final listening = client.updates.listen((update) {
-    if (update.kind == 'agent_message_chunk') written.write(update.text ?? '');
+    if (update.kind != 'agent_message_chunk') return;
+    written.write(update.text ?? '');
+    if (written.length >= wanted && !whole.isCompleted) whole.complete();
   });
   try {
     await client.prompt(session, text);
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await whole.future.timeout(const Duration(seconds: 120), onTimeout: () {});
   } finally {
     await listening.cancel();
   }
@@ -117,7 +123,7 @@ void main() {
         final opened = await client.openSession(cwd: host.dir.path);
         final failed = client.events.where((event) => event is AcpFailed).cast<AcpFailed>().first;
         expect(await client.prompt(opened.id, 'a' * (20 * _mebibyte)), isNull);
-        expect((await failed.timeout(const Duration(seconds: 10))).message, contains('max_message_bytes'));
+        expect((await failed.timeout(const Duration(seconds: 60))).message, contains('max_message_bytes'));
         expect(await _said(client, opened.id, 'hi'), 'echo: hi');
       } finally {
         await client.close();
