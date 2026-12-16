@@ -531,8 +531,30 @@ impl Stores {
     /// each made of stores `registry` offers. One that adds a type already taken or a store it does not offer is skipped and
     /// logged: the others stay.
     pub(crate) fn with_included_extensions(
+        self,
+        registry: &Arc<coqui_acp_api::guatiao::library::Registry>,
+    ) -> Self {
+        self.with_registry_extensions(registry, "built-in")
+    }
+
+    pub(crate) fn with_overlay_extensions(mut self, config: &crate::config::Config) -> Self {
+        for (origin, registry) in super::providers::libraries(config).iter() {
+            if crate::overlay_extensions::identity(origin).is_none() {
+                continue;
+            }
+            if let Err(why) = self.sources.add(Some(origin), Arc::clone(registry)) {
+                tracing::warn!(origin, "overlay content sources are not listed: {why}");
+            }
+            self.programs.add_registry(Arc::clone(registry));
+            self = self.with_registry_extensions(registry, origin);
+        }
+        self
+    }
+
+    fn with_registry_extensions(
         mut self,
         registry: &Arc<coqui_acp_api::guatiao::library::Registry>,
+        origin: &str,
     ) -> Self {
         for offer in registry.offers::<dyn StoreExtension>() {
             let id = offer.id().to_owned();
@@ -578,7 +600,7 @@ impl Stores {
                 }
                 self.types.push(AddedType {
                     info: kind,
-                    extension: "built-in".to_owned(),
+                    extension: origin.to_owned(),
                     extension_title: info.title.clone(),
                     publisher: info.publisher.clone(),
                 });

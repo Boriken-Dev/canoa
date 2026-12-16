@@ -893,6 +893,8 @@ fn key_of(config: &Config) -> String {
     let mut hash = Sha256::new();
     hash.update(format!("{:?}", config.entries).as_bytes());
     hash.update(format!("{:?}", config.extensions).as_bytes());
+    hash.update(format!("{:?}", config.allow_extensions).as_bytes());
+    hash.update(format!("{:?}", config.overlay_python).as_bytes());
     hash.update(format!("{:?}", config.notifications).as_bytes());
     hash.update(format!("{:?}", config.history).as_bytes());
     hash.update(format!("{:?}", config.disabled).as_bytes());

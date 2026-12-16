@@ -103,6 +103,7 @@ struct Entry {
     registry: Arc<Registry>,
     key: String,
     info: TabInfo,
+    launchers: Option<std::path::PathBuf>,
 }
 
 impl Entry {
@@ -204,6 +205,7 @@ impl TabCatalog {
                     registry: Arc::clone(&registry),
                     key,
                     info,
+                    launchers: None,
                 });
             }
         }
@@ -212,7 +214,11 @@ impl TabCatalog {
 
     /// The built-in kinds and those the libraries of `config`'s entries and extensions add.
     pub(crate) fn of(config: &Config) -> Self {
-        Self::from_arcs(&crate::control::providers::loaded(config))
+        let mut catalog = Self::from_arcs(&crate::control::providers::loaded(config));
+        for entry in &mut catalog.entries {
+            entry.launchers = crate::overlay_extensions::launchers(config, &entry.origin);
+        }
+        catalog
     }
 
     /// The descriptions as `panel_tabs/list` answers them, with the origin of each.
@@ -254,7 +260,13 @@ impl TabCatalog {
             .iter()
             .find(|entry| entry.info.id == id && entry.info.shows == Shows::Surface)
             .ok_or_else(|| format!("the panel tab {id} shows no surface"))?;
-        entry.with(|tab| work(tab, &entry.info, &crate::reach::host()))
+        entry.with(|tab| {
+            work(
+                tab,
+                &entry.info,
+                &crate::reach::host().with_launchers(entry.launchers.clone()),
+            )
+        })
     }
 
     /// The latest `lines` lines of the log kind `id`; an error in words for a kind that is none, shows no log, or whose provider
@@ -269,6 +281,11 @@ impl TabCatalog {
             return Err(format!("the panel tab {id} shows no log"));
         }
         let lines = lines.clamp(1, canoa::panel_tab::MAX_TAIL_LINES);
-        entry.with(|tab| tab.tail(TailRequest::new(lines), &crate::reach::host()))
+        entry.with(|tab| {
+            tab.tail(
+                TailRequest::new(lines),
+                &crate::reach::host().with_launchers(entry.launchers.clone()),
+            )
+        })
     }
 }

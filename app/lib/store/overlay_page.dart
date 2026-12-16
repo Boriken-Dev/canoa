@@ -15,6 +15,7 @@ import '../profile/profiles_panel.dart' show EffectiveTable, OverlayReportView, 
 import 'contents_store.dart';
 import 'entry_details.dart';
 import 'links.dart';
+import 'overlay_contents.dart';
 import 'skills.dart';
 import 'store.dart';
 import 'store_icon.dart';
@@ -23,6 +24,8 @@ import '../shell/confirm_remove.dart';
 
 /// Saves a changed canoa.cfg and gives the configuration saved, or null when it was not.
 typedef SaveConfig = Future<CanoaConfig?> Function(CanoaConfig changed);
+
+typedef AllowOverlayExtension = Future<CanoaConfig?> Function(String overlay, String digest);
 
 /// [text] for a place that holds one line: as [visible] shows it, and a line break or tab named too, so text from a
 /// catalog or a manifest cannot add a line that reads as Canoa's own.
@@ -35,7 +38,7 @@ const shownTags = 40;
 /// overlay itself says and would do, from its own manifest and files; then install, update or remove.
 class OverlayPage extends StatefulWidget {
   const OverlayPage({super.key, required this.listed, required this.catalog, required this.config,
-      required this.home, required this.onSave, this.catalogs = const [], this.contents, this.onOpenView});
+      required this.home, required this.onSave, this.catalogs = const [], this.contents, this.onOpenView, this.onAllowExtension});
 
   final ListedEntry listed;
   final LoadedCatalog catalog;
@@ -51,6 +54,7 @@ class OverlayPage extends StatefulWidget {
 
   /// Draws a view the overlay ships in the open conversation; none where there is no conversation to draw in.
   final OpenOverlayView? onOpenView;
+  final AllowOverlayExtension? onAllowExtension;
 
   @override
   State<OverlayPage> createState() => OverlayPageState();
@@ -60,6 +64,23 @@ class OverlayPageState extends State<OverlayPage> {
   late CanoaConfig config = widget.config;
   OverlayPreview? preview;
   String? busy, problem;
+  String? _allowedExtension;
+  bool _allowingExtension = false;
+
+  Future<void> _allowExtension(String overlay, OverlayExtensionInfo extension) async {
+    setState(() => _allowingExtension = true);
+    try {
+      final saved = await widget.onAllowExtension!(overlay, extension.digest);
+      if (mounted) setState(() {
+        _allowedExtension = extension.digest;
+        if (saved != null) config = saved;
+      });
+    } on Object catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(oneLine('$error'))));
+    } finally {
+      if (mounted) setState(() => _allowingExtension = false);
+    }
+  }
 
   /// What became of the skills the last install fetched.
   SkillInstallReport? skillReport;
@@ -232,6 +253,14 @@ class OverlayPageState extends State<OverlayPage> {
                 return EntryFactsView(
                   overlay: entry.name,
                   onOpenView: widget.onOpenView,
+                  allowedExtension: _allowedExtension ?? switch (config.host?['allow_extensions']) {
+                    final Map allowances => allowances[target?.$1]?.toString().toLowerCase(),
+                    _ => null,
+                  },
+                  onAllowExtension: target == null || widget.onAllowExtension == null || _allowingExtension ||
+                          (state != EntryState.installed && state != EntryState.byHand)
+                      ? null
+                      : (extension) => unawaited(_allowExtension(target.$1, extension)),
                   facts: widget.catalog.facts['overlay:${entry.name}'],
                   read: widget.contents?.of(id),
                   reading: widget.contents?.isReading(id) ?? false,

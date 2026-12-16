@@ -274,6 +274,9 @@ pub(super) struct RawHost {
     #[serde(default)]
     pub(super) extensions: IndexMap<String, RawExtension>,
     #[serde(default)]
+    pub(super) allow_extensions: toml::Table,
+    pub(super) overlay_python: Option<RawOverlayPython>,
+    #[serde(default)]
     pub(super) profiles: IndexMap<String, toml::Table>,
     #[serde(default)]
     pub(super) accounts: IndexMap<String, RawAccount>,
@@ -319,6 +322,15 @@ pub(super) struct RawHost {
     /// `[host.secrets.ID]`: what the person says of a secret of the host's store.
     #[serde(default)]
     pub(super) secrets: IndexMap<String, RawSecret>,
+}
+
+/// The host's Python source for packages shipped by overlays.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawOverlayPython {
+    pub(super) source: String,
+    pub(super) source_settings: Option<toml::Table>,
+    pub(super) import_search: Option<String>,
 }
 
 /// `[host.secrets.ID]`.

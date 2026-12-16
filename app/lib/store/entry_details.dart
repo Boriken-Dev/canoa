@@ -23,6 +23,8 @@ class EntryFactsView extends StatelessWidget {
     this.reading = false,
     this.overlay,
     this.onOpenView,
+    this.allowedExtension,
+    this.onAllowExtension,
   });
 
   /// The overlay's name, which its views are drawn under.
@@ -30,6 +32,8 @@ class EntryFactsView extends StatelessWidget {
 
   /// Draws one of the overlay's views in the open conversation; null where there is none to draw in.
   final OpenOverlayView? onOpenView;
+  final String? allowedExtension;
+  final ValueChanged<OverlayExtensionInfo>? onAllowExtension;
 
   /// What reading the entry ahead found of what it provides; null before anything has been read.
   final EntryContents? read;
@@ -147,6 +151,29 @@ class EntryFactsView extends StatelessWidget {
       section('MCP servers (off until allowed)', [for (final server in provided.mcpServers) line(server)], const Key('details-mcp-servers')),
       section('Commands on its PATH', [for (final command in provided.bin) line(command)], const Key('details-bin')),
       _views(context, provided),
+      section(context.t('store.overlay_extensions'), [
+        for (final extension in provided.extensions)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(oneLine(extension.name), style: text.labelLarge),
+                line(context.t('store.overlay_extension_runtime', {'runtime': oneLine(extension.runtime)})),
+                if (extension.kinds.isNotEmpty)
+                  line(context.t('store.overlay_extension_kinds', {'kinds': extension.kinds.map(oneLine).join(', ')})),
+                line(extension.digest),
+              ])),
+              if (allowedExtension == extension.digest)
+                Text(context.t('store.overlay_extension_allowed'))
+              else if (onAllowExtension != null)
+                TextButton(
+                  key: Key('overlay-extension-allow-${extension.name}'),
+                  onPressed: () => onAllowExtension!(extension),
+                  child: Text(context.t('store.overlay_extension_allow')),
+                ),
+            ]),
+          ),
+      ], const Key('details-overlay-extensions')),
       const SizedBox(height: 12),
       Text('Requirements', style: text.titleSmall),
       if (needs.isEmpty)

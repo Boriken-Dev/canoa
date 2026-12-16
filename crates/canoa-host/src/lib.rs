@@ -55,6 +55,7 @@ mod network;
 mod notify;
 pub mod office_addin;
 pub mod options;
+mod overlay_extensions;
 pub mod own;
 mod pair_run;
 mod panel_tabs;

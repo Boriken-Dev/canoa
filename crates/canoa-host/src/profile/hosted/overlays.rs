@@ -36,12 +36,12 @@ pub(super) fn skill_limits() -> Settings {
 
 /// Whether two digests are the same, comparing the hexadecimal digits without regard to case; false when either is not
 /// `sha256:` and 64 of them.
-pub(super) fn same_digest(a: &str, b: &str) -> bool {
+pub(crate) fn same_digest(a: &str, b: &str) -> bool {
     matches!((aos::Digest::parse(a), aos::Digest::parse(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// The operating system as AOS's `os` keys name it.
-pub(super) const fn os() -> &'static str {
+pub(crate) const fn os() -> &'static str {
     if cfg!(windows) {
         "windows"
     } else if cfg!(target_os = "macos") {
@@ -54,6 +54,23 @@ pub(super) const fn os() -> &'static str {
 /// `name` is `other`, as the platform compares variable names.
 pub(super) fn same_name(name: &str, other: &str) -> bool {
     name == other || cfg!(windows) && name.eq_ignore_ascii_case(other)
+}
+
+/// Reads an installed overlay's bytes and the digest of those bytes in one walk.
+pub(crate) fn read_overlay_tree(root: &Path) -> Result<(OverlayTree, aos::TreeDigest), String> {
+    aos::read_tree(&StdFs, root, &Settings::default()).map_err(|error| {
+        format!(
+            "its files cannot be read ({}: {})",
+            error.class, error.subject
+        )
+    })
+}
+
+/// The digest recorded when the overlay was installed or synced.
+pub(crate) fn installed_overlay_digest(store: &Path, identity: &str) -> Option<String> {
+    let bytes = std::fs::read(store.join(format!("{identity}.json"))).ok()?;
+    let record: Value = serde_json::from_slice(&bytes).ok()?;
+    Some(record.get("digest")?.as_str()?.to_owned())
 }
 
 /// An installed overlay as read when a connection starts: its tree, never read again.
@@ -128,29 +145,16 @@ pub(super) fn read_overlays(host: &HostProfile, notes: &mut Vec<Item>) -> Vec<Re
                 format!("left out: {why}"),
             ))
         };
-        let record = std::fs::read(store.join(format!("{identity}.json")))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        let Some(expected) = record
-            .as_ref()
-            .and_then(|record| record.get("digest"))
-            .and_then(Value::as_str)
-        else {
+        let Some(expected) = installed_overlay_digest(&store, identity) else {
             leave_out(
                 "it is not installed, or its record holds no digest: install or sync it in Canoa",
             );
             continue;
         };
         let root = store.join(identity);
-        let tree = cache::overlay(&root, expected, || {
-            let (tree, digest) =
-                aos::read_tree(&StdFs, &root, &Settings::default()).map_err(|error| {
-                    format!(
-                        "its files cannot be read ({}: {})",
-                        error.class, error.subject
-                    )
-                })?;
-            if same_digest(&digest.digest.to_string(), expected) {
+        let tree = cache::overlay(&root, &expected, || {
+            let (tree, digest) = read_overlay_tree(&root)?;
+            if same_digest(&digest.digest.to_string(), &expected) {
                 Ok(tree)
             } else {
                 Err("its files are not those its record's digest names: sync it".to_owned())
@@ -170,7 +174,7 @@ pub(super) fn read_overlays(host: &HostProfile, notes: &mut Vec<Item>) -> Vec<Re
         out.push(ReadOverlay {
             identity: identity.clone(),
             root: root.to_string_lossy().into_owned(),
-            digest: expected.to_owned(),
+            digest: expected,
             tree,
             serve,
             fetched,

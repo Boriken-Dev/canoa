@@ -13,7 +13,7 @@ import '../profile/profile.dart';
 import '../profile/profiles_panel.dart' show OverlayIcon, OverlayUpdateDialog, visible;
 import '../selectable.dart';
 import 'overlay_needs.dart' show NeedLine;
-import 'overlay_page.dart' show OverlayPage, oneLine;
+import 'overlay_page.dart' show AllowOverlayExtension, OverlayPage, oneLine;
 import 'programs.dart' show ProgramStores;
 import 'programs_view.dart' show installRuntime;
 import 'store.dart';
@@ -28,10 +28,11 @@ import 'store_view.dart';
 
 /// The Overlays type: the overlays canoa.cfg names, and the overlays the catalogs list.
 class OverlaysBody extends StatefulWidget {
-  const OverlaysBody({super.key, required this.controller, required this.view, this.showType, this.runtimes});
+  const OverlaysBody({super.key, required this.controller, required this.view, this.showType, this.runtimes, this.onAllowExtension});
 
   final LoadoutController controller;
   final StoreView view;
+  final AllowOverlayExtension? onAllowExtension;
 
   /// Shows another type of the Store by its id, for an overlay that needs a runtime when there are no [runtimes] to install it from.
   final void Function(String id)? showType;
@@ -544,6 +545,7 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
         catalogs: skillCatalogs(c.loaded),
         contents: c.contents,
         onOpenView: c.onOpenView,
+        onAllowExtension: widget.onAllowExtension,
       ),
     ));
     if (saved != null) await c.adopt(saved);

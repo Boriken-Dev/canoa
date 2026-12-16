@@ -316,6 +316,10 @@ pub const BUNDLED_JS: &str = "bundled:js";
 ///
 /// [`ProviderError::Source`] with the source's words, or when the program carries none.
 pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<(), ProviderError> {
+    add_js(registry, config, true)
+}
+
+fn add_js(registry: &mut Registry, config: &Map, strip_types: bool) -> Result<(), ProviderError> {
     // A test of this library carries the engine itself.
     #[cfg(test)]
     JS.get_or_init(|| {
@@ -343,13 +347,17 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
         ProviderError::Source("this program carries no JavaScript source".to_owned())
     })?;
     // QuickJS runs JavaScript: a library with TypeScript files is read from a copy with their types stripped.
-    let prepared = crate::typescript::prepare(
-        config,
-        &crate::scripts::root(),
-        &js.manifests,
-        Some(registry.host()),
-    )
-    .map_err(ProviderError::Source)?;
+    let prepared = if strip_types {
+        crate::typescript::prepare(
+            config,
+            &crate::scripts::root(),
+            &js.manifests,
+            Some(registry.host()),
+        )
+        .map_err(ProviderError::Source)?
+    } else {
+        None
+    };
     (js.add)(registry, prepared.as_ref().unwrap_or(config)).map_err(ProviderError::Source)?;
     for refused in registry.refresh().refused {
         tracing::warn!(
@@ -368,6 +376,22 @@ pub(crate) fn add_bundled_js(registry: &mut Registry, config: &Map) -> Result<()
 ///
 /// [`ProviderError::Load`] or [`ProviderError::Source`] with the loader's words.
 pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), ProviderError> {
+    open_origin(registry, origin, true)
+}
+
+/// Loads a pinned script package directly from the files the registry checks.
+pub(crate) fn open_script_package(
+    registry: &mut Registry,
+    origin: &Origin,
+) -> Result<(), ProviderError> {
+    open_origin(registry, origin, false)
+}
+
+fn open_origin(
+    registry: &mut Registry,
+    origin: &Origin,
+    strip_types: bool,
+) -> Result<(), ProviderError> {
     // What a library of the origin asks its host for is answered from the libraries this program carries too, after its own.
     if let Some(bundled) = crate::vendors::bundled_providers_arc() {
         registry.add_peer(&bundled);
@@ -393,7 +417,7 @@ pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), Provi
             });
             if file == Path::new(BUNDLED_JS) {
                 let config = map_of(&with_kinds(settings)).map_err(ProviderError::Source)?;
-                return add_bundled_js(registry, &config);
+                return add_js(registry, &config, strip_types);
             }
             // What the policy in force says of the settings the file declares is read from the file as data, before it is added.
             let policy = canoa::policy::current();

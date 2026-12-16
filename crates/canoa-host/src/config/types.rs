@@ -131,6 +131,10 @@ pub struct Config {
     pub skill_pins: BTreeMap<String, String>,
     /// `[host.extensions.NAME]`: the `store_extension` providers that add types to the Store, in the file's order.
     pub extensions: Vec<Extension>,
+    /// `[host] allow_extensions`: the digest of the package allowed from each named overlay.
+    pub allow_extensions: BTreeMap<String, String>,
+    /// The source of Python packages carried by overlays.
+    pub overlay_python: Option<Origin>,
     /// `[ext.ID]` as JSON, by extension id: the person's settings for an extension, and the values it shares.
     pub ext: IndexMap<String, serde_json::Value>,
     /// `[host.env.NAME]`, in the file's order: the person's own environment for the programs the host starts, above what an extension
@@ -212,6 +216,8 @@ impl Default for Config {
             local_profiles: Default::default(),
             skill_pins: Default::default(),
             extensions: Default::default(),
+            allow_extensions: Default::default(),
+            overlay_python: None,
             ext: IndexMap::new(),
             env: IndexMap::new(),
             service_providers: IndexMap::new(),

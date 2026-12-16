@@ -725,8 +725,10 @@ pub fn apply_env(
 
 /// The tables and the keys of entries a contribution may not set, because they decide which libraries load and a contribution is
 /// read from those libraries.
-const PROTECTED_TABLES: [&[&str]; 3] = [
+const PROTECTED_TABLES: [&[&str]; 5] = [
     &["host", "extensions"],
+    &["host", "allow_extensions"],
+    &["host", "overlay_python"],
     &["host", "providers"],
     &["host", "disabled"],
 ];

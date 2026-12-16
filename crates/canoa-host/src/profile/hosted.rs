@@ -56,6 +56,9 @@ use overlays::{
     read_overlays, same_name,
 };
 pub(crate) use overlays::{harness_identity, harness_version, host_variables};
+pub(crate) use overlays::{
+    installed_overlay_digest, os as overlay_os, read_overlay_tree, same_digest,
+};
 pub(crate) use parts::{Written, merge_json, plugin_meta};
 #[cfg_attr(
     not(test),

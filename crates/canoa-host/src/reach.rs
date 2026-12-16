@@ -16,6 +16,7 @@
     reason = "threads, channels and clocks are std's"
 )]
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use agentic_host::environment::State;
@@ -71,6 +72,7 @@ pub(crate) struct Reach {
     shared: Arc<Shared>,
     /// The name of the route the scope's requests leave by, when the host knows it: the egress a call may always ask for.
     route_id: Option<String>,
+    launchers: Option<PathBuf>,
 }
 
 impl core::fmt::Debug for Reach {
@@ -110,7 +112,13 @@ impl Reach {
             resolver,
             network: Mutex::new(None),
             route_id: None,
+            launchers: None,
         }
+    }
+
+    pub(crate) fn with_launchers(mut self, launchers: Option<PathBuf>) -> Self {
+        self.launchers = launchers;
+        self
     }
 
     /// This reach, for a scope whose requests leave by the route `id`.
@@ -327,6 +335,34 @@ impl HostReach for Reach {
     ) -> Result<Object<dyn Process>, ProviderError> {
         let placed = self.place(place)?;
         Self::part(&placed, Part::Exec)?;
+        if let Some(dir) = &self.launchers {
+            let program = start
+                .argv
+                .first_mut()
+                .filter(|name| {
+                    !name.is_empty()
+                        && name.as_bytes()[0].is_ascii_alphanumeric()
+                        && name.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                        })
+                        && start.script.is_none()
+                        && placed.name == crate::environments::HERE
+                })
+                .ok_or_else(|| {
+                    unavailable("an overlay command names a launcher on this computer")
+                })?;
+            let launcher = dir.join(if cfg!(windows) {
+                format!("{program}.cmd")
+            } else {
+                program.clone()
+            });
+            if !launcher.is_file() {
+                return Err(unavailable(&format!(
+                    "the overlay exposes no command {program}"
+                )));
+            }
+            *program = launcher.to_string_lossy().into_owned();
+        }
         put_contributions(&placed, &mut start);
         let slot = self.shared.acquire()?;
         let process = placed.env.provider().start(start)?;

@@ -311,6 +311,7 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
                 Err(why) => tracing::warn!(entry = name, "its providers are not listed: {why}"),
             }
         }
+        registries.extend(crate::overlay_extensions::open(config));
         join(
             &registries
                 .iter()

@@ -1170,6 +1170,7 @@ class _CanoaAppState extends State<CanoaApp> {
     embedded: true,
     selection: _storeSelection,
     onOpenView: _openOverlayView,
+    onAllowExtension: _control != null && (_grants?.may(HostGrants.hosting) ?? false) ? _allowOverlayExtension : null,
     contentsStorage: _control == null ? null : ControlContentsStorage(_control!),
     contentsReader: _control == null ? null : ControlContentsReader(_control!, os: _home?.os ?? 'linux'),
     config: config,
@@ -1202,6 +1203,15 @@ class _CanoaAppState extends State<CanoaApp> {
     await _write(changed);
     if (mounted) setState(() => config = changed);
     return changed;
+  }
+
+  Future<CanoaConfig?> _allowOverlayExtension(String overlay, String digest) async {
+    final control = _control;
+    if (control == null) return null;
+    await allowOverlayExtension(control, overlay, digest);
+    await _extensionsSaved();
+    if (mounted && widget.served != null) _offerRestart();
+    return config;
   }
 
   /// What the conversation shown offers the keyboard and the palette.

@@ -83,7 +83,7 @@ pub(super) fn profile_of(
     let allow_hooks = match table.remove("allow_hooks") {
         None => BTreeMap::new(),
         Some(toml::Value::Table(allowed)) => {
-            hook_allowances(allowed).map_err(|what| refused(format!("allow_hooks{what}")))?
+            overlay_allowances(allowed).map_err(|what| refused(format!("allow_hooks{what}")))?
         }
         Some(_) => return Err(refused("allow_hooks has the wrong type".to_owned())),
     };
@@ -176,7 +176,7 @@ pub(super) fn local_profiles_of(
         match table.get("hooks") {
             None => {}
             Some(toml::Value::Table(allowed)) => {
-                layer.hooks = hook_allowances(allowed.clone())
+                layer.hooks = overlay_allowances(allowed.clone())
                     .map_err(|what| invalid(format!("agents.{label}.hooks{what}")))?;
             }
             Some(_) => return Err(invalid(format!("agents.{label}.hooks is not a table"))),
@@ -202,9 +202,9 @@ pub(super) fn local_profiles_of(
     })
 }
 
-/// A table of overlay names and the tree digests their hooks are allowed at. The error completes a setting's name and never
+/// A table of overlay names and the tree digests they are allowed at. The error completes a setting's name and never
 /// quotes a value.
-fn hook_allowances(allowed: toml::Table) -> Result<BTreeMap<String, String>, String> {
+pub(super) fn overlay_allowances(allowed: toml::Table) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     for (overlay, digest) in allowed {
         if !coqui_aos::valid_overlay_name(&overlay) {

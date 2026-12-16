@@ -1546,11 +1546,11 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
 }
 
 mod bundled;
-mod commands;
+pub(crate) mod commands;
 pub(crate) mod hosted;
 pub(crate) mod items;
 mod launch;
-mod needs;
+pub(crate) mod needs;
 #[cfg(test)]
 mod npm_registry;
 mod overlay;

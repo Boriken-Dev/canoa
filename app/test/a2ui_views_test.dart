@@ -319,6 +319,32 @@ void main() {
       expect(contents.isEmpty, isFalse);
       expect(OverlayContents.fromJson(contents.toJson()).views.single.text, '{}');
     });
+
+    testWidgets('the overlay details show the package before allowing its digest', (tester) async {
+      const pin = 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      final contents = OverlayContents.fromJson({
+        'extensions': [
+          {'name': 'files', 'runtime': 'js', 'kinds': ['panel_tab'], 'digest': pin},
+        ],
+      });
+      final offered = <OverlayExtensionInfo>[];
+      Widget details(String? allowed) => MaterialApp(home: Scaffold(body: EntryFactsView(
+        facts: null,
+        read: EntryContents(key: 'k', readAt: DateTime(2026), contents: contents),
+        allowedExtension: allowed,
+        onAllowExtension: offered.add,
+      )));
+      await tester.pumpWidget(details(null));
+      expect(find.text('Runtime: js'), findsOneWidget);
+      expect(find.text('Provider kinds: panel_tab'), findsOneWidget);
+      expect(find.text(pin), findsOneWidget);
+      await tester.tap(find.byKey(const Key('overlay-extension-allow-files')));
+      expect(offered.single.digest, pin);
+      expect(OverlayContents.fromJson(contents.toJson()).extensions.single.kinds, ['panel_tab']);
+      await tester.pumpWidget(details(pin));
+      expect(find.text('Allowed at this digest'), findsOneWidget);
+      expect(find.byKey(const Key('overlay-extension-allow-files')), findsNothing);
+    });
   });
 
   test('Canoa\'s two catalog ids are the ones a surface may name, and an unknown one is not guessed', () {

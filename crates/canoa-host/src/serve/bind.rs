@@ -1294,12 +1294,20 @@ fn build_control_hub(
         Some((programs, providers)) => kept.with_stores(
             control::Stores::new(Arc::clone(programs), providers.clone())
                 .with_caches(caches)
-                .extended(&config.extensions),
+                .extended(&config.extensions)
+                .with_overlay_extensions(config),
         ),
-        None if !config.extensions.is_empty() => match control::Stores::built_in(config) {
-            Ok(stores) => kept.with_stores(stores.with_caches(caches).extended(&config.extensions)),
-            Err(_) => kept,
-        },
+        None if !config.extensions.is_empty() || !config.allow_extensions.is_empty() => {
+            match control::Stores::built_in(config) {
+                Ok(stores) => kept.with_stores(
+                    stores
+                        .with_caches(caches)
+                        .extended(&config.extensions)
+                        .with_overlay_extensions(config),
+                ),
+                Err(_) => kept,
+            }
+        }
         None => kept,
     })
 }

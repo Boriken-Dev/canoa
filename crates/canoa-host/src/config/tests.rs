@@ -3272,3 +3272,22 @@ fn a_secret_shared_with_a_scope_of_no_form_or_under_an_unknown_key_is_refused_na
         parse("[host.secrets.\"has space\"]\nshare_with = [\"host\"]\n").expect_err("refused");
     assert!(named.to_string().contains("has space"), "{named}");
 }
+#[test]
+fn overlay_extension_allowances_take_named_tree_digests() {
+    let digest = format!("sha256:{}", "12".repeat(32));
+    let config = Config::from_str_in(
+        &format!("[host]\nallow_extensions = {{ team = \"{digest}\" }}"),
+        &base(),
+    )
+    .expect("an overlay and a tree digest");
+    assert_eq!(config.allow_extensions["team"], digest);
+    for bad in [
+        "team = \"always\"".to_owned(),
+        format!("\"../other\" = \"{digest}\""),
+    ] {
+        let error =
+            Config::from_str_in(&format!("[host]\nallow_extensions = {{ {bad} }}"), &base())
+                .expect_err("a named digest is required");
+        assert!(error.to_string().contains("allow_extensions"), "{error}");
+    }
+}

@@ -423,6 +423,22 @@ impl Config {
             &top.local_profiles.presets,
         )?;
         let sub = build_subsystems(&mut host, &directory, &entries, top.warn_permille)?;
+        let allow_extensions = profiles::overlay_allowances(host.allow_extensions)
+            .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
+        let overlay_python = match host.overlay_python {
+            Some(raw) => origin_of(
+                "host.overlay_python",
+                base,
+                &directory,
+                OriginKeys {
+                    library: None,
+                    source: Some(&raw.source),
+                    source_settings: raw.source_settings,
+                    import_search: raw.import_search.as_deref(),
+                },
+            )?,
+            None => None,
+        };
         Ok(Self {
             origins: host.origins,
             entries,
@@ -465,6 +481,8 @@ impl Config {
             delegate: sub.delegate,
             skill_pins: top.skill_pins,
             extensions,
+            allow_extensions,
+            overlay_python,
             ext: IndexMap::new(),
             env: IndexMap::new(),
             service_providers: IndexMap::new(),

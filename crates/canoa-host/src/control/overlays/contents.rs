@@ -381,6 +381,10 @@ fn contents_of(
         bin,
         requirements,
         views: views_of(files),
+        extensions: crate::overlay_extensions::packages(&tree)
+            .into_iter()
+            .filter_map(|package| package.info())
+            .collect(),
         generated: !has_manifest,
         digest: digest.to_owned(),
         issues,
@@ -405,6 +409,40 @@ fn contents_of(
 #[cfg(test)]
 mod views_tests {
     use super::*;
+
+    #[test]
+    fn the_overlay_contents_describe_a_script_package_at_its_own_tree_digest() {
+        let manifest =
+            b"type = \"js\"\nname = \"files\"\nmain = \"files.js\"\nkinds = [\"panel_tab\"]\n";
+        let files = BTreeMap::from([
+            ("overlay.cfg".to_owned(), b"name = \"team\"\n".to_vec()),
+            (
+                "canoa/extensions/files/files.guatiao".to_owned(),
+                manifest.to_vec(),
+            ),
+            (
+                "canoa/extensions/files/files.js".to_owned(),
+                b"export default [];".to_vec(),
+            ),
+        ]);
+        let listed = contents_of(&files, "team", "linux", "overlay digest").expect("contents");
+        let package = &listed.extensions[0];
+        assert_eq!(package.name, "files");
+        assert_eq!(package.runtime, "js");
+        assert_eq!(package.kinds, ["panel_tab"]);
+        let expected = coqui_aos::digest_entries([
+            (
+                vec![b"files.guatiao".as_slice()],
+                &coqui_aos::TreeEntry::File(manifest.to_vec()),
+            ),
+            (
+                vec![b"files.js".as_slice()],
+                &coqui_aos::TreeEntry::File(b"export default [];".to_vec()),
+            ),
+        ])
+        .expect("digest");
+        assert_eq!(package.digest, expected.digest.to_string());
+    }
 
     #[test]
     fn views_are_json_files_of_two_folders_within_the_size_and_count_limits() {

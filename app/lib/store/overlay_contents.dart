@@ -28,6 +28,16 @@ final class ViewFile {
   final String path, text;
 }
 
+/// A script package an overlay carries, as read from its manifests.
+final class OverlayExtensionInfo {
+  const OverlayExtensionInfo(this.name, this.runtime, this.kinds, this.digest);
+
+  final String name, runtime, digest;
+  final List<String> kinds;
+
+  Map<String, Object?> toJson() => {'name': name, 'runtime': runtime, 'kinds': kinds, 'digest': digest};
+}
+
 final class OverlayContents {
   const OverlayContents({
     this.skills = const [],
@@ -41,6 +51,7 @@ final class OverlayContents {
     this.bin = const [],
     this.requirements = const [],
     this.views = const [],
+    this.extensions = const [],
     this.generated = false,
     this.manifest,
     this.digest,
@@ -62,6 +73,7 @@ final class OverlayContents {
 
   /// The files of its views and their catalogs.
   final List<ViewFile> views;
+  final List<OverlayExtensionInfo> extensions;
 
   /// Whether the source had no overlay.cfg and [manifest] is the one Canoa made for it.
   final bool generated;
@@ -75,7 +87,7 @@ final class OverlayContents {
 
   bool get isEmpty =>
       skills.isEmpty && rules.isEmpty && context.isEmpty && knowledge.isEmpty && hooks.isEmpty && envScripts.isEmpty &&
-      setup.isEmpty && mcpServers.isEmpty && bin.isEmpty && requirements.isEmpty && views.isEmpty;
+      setup.isEmpty && mcpServers.isEmpty && bin.isEmpty && requirements.isEmpty && views.isEmpty && extensions.isEmpty;
 
   Map<String, Object?> toJson() => {
     'skills': [for (final skill in skills) skill.toJson()],
@@ -89,6 +101,7 @@ final class OverlayContents {
     'bin': bin,
     'requirements': requirements,
     'views': [for (final file in views) {'path': file.path, 'text': file.text}],
+    'extensions': [for (final extension in extensions) extension.toJson()],
     'generated': generated,
     'manifest': ?manifest,
     'digest': ?digest,
@@ -120,6 +133,12 @@ final class OverlayContents {
         if (json['views'] case final List<Object?> list)
           for (final each in list)
             if (each is Map<Object?, Object?> && each['path'] is String && each['text'] is String) ViewFile(each['path']! as String, each['text']! as String),
+      ],
+      extensions: [
+        if (json['extensions'] case final List<Object?> list)
+          for (final each in list)
+            if (each case {'name': final String name, 'runtime': final String runtime, 'digest': final String digest, 'kinds': final List<Object?> kinds})
+              OverlayExtensionInfo(name, runtime, kinds.whereType<String>().toList(), digest),
       ],
       generated: json['generated'] == true,
       manifest: json['manifest'] is String ? json['manifest']! as String : null,

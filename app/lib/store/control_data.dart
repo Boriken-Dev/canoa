@@ -14,6 +14,15 @@ Future<Map<Object?, Object?>> _ask(HostControl control, String method, Map<Strin
   return result is Map<Object?, Object?> ? result : const {};
 }
 
+/// Writes one overlay allowance through the host's configuration store.
+Future<void> allowOverlayExtension(HostControl control, String overlay, String digest) async {
+  await _ask(control, 'config/change', {
+    'ops': [
+      {'path': ['host', 'allow_extensions', overlay], 'value': digest},
+    ],
+  }, const Duration(seconds: 30));
+}
+
 /// Looks a program up on the host's PATH through `host/which`; null when it is not there or the host cannot say.
 FindProgram controlFindProgram(HostControl control) => (program) async {
   try {

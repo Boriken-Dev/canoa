@@ -14,7 +14,7 @@ import '../profile/profile_home.dart';
 import '../selectable.dart';
 import '../shell/layout_controls.dart';
 import '../shell/shell.dart' show ShellScope;
-import 'overlay_page.dart' show SaveConfig, oneLine, shownTags;
+import 'overlay_page.dart' show AllowOverlayExtension, SaveConfig, oneLine, shownTags;
 import 'programs.dart';
 import 'overlay_needs.dart';
 import 'programs_view.dart';
@@ -57,6 +57,7 @@ class StoreSection extends StatefulWidget {
     this.contentsStorage,
     this.contentsReader,
     this.onOpenView,
+    this.onAllowExtension,
     this.readAhead = true,
     this.extensionTypes = const [],
     this.runtimes,
@@ -111,6 +112,7 @@ class StoreSection extends StatefulWidget {
 
   /// Draws a view an overlay ships in the open conversation; none where there is no conversation to draw in.
   final OpenOverlayView? onOpenView;
+  final AllowOverlayExtension? onAllowExtension;
 
   /// Whether the catalogs' entries are read for what they provide when the catalogs are read.
   final bool readAhead;
@@ -584,7 +586,10 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
                   for (final each in types)
                     switch (_builtin(each)) {
                       StoreType.agents => AgentsBody(programs: widget.programs!, view: viewOf(each)),
-                      StoreType.overlays => OverlaysBody(controller: controller, view: viewOf(each), showType: _showType, runtimes: widget.runtimes),
+                      StoreType.overlays => OverlaysBody(
+                        controller: controller, view: viewOf(each), showType: _showType, runtimes: widget.runtimes,
+                        onAllowExtension: widget.onAllowExtension,
+                      ),
                       StoreType.skills => SkillsBody(controller: controller, view: viewOf(each)),
                       StoreType.mcps => McpsBody(controller: controller, view: viewOf(each)),
                       null => ExtensionBody(type: _extension(each)!, view: viewOf(each), config: controller.config),

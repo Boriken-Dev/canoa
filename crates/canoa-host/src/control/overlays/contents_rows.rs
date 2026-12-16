@@ -72,6 +72,7 @@ pub(crate) struct OverlayContents {
     pub bin: Vec<String>,
     pub requirements: Vec<String>,
     pub views: Vec<ViewRow>,
+    pub extensions: Vec<crate::overlay_extensions::PackageInfo>,
     /// Whether the manifest was made here because the source holds none.
     pub generated: bool,
     pub digest: String,
@@ -138,6 +139,7 @@ mod tests {
             bin: Vec::new(),
             requirements: Vec::new(),
             views: Vec::new(),
+            extensions: Vec::new(),
             generated: true,
             digest: "sha256:00".to_owned(),
             issues: Vec::new(),
@@ -159,6 +161,7 @@ mod tests {
                 "context",
                 "digest",
                 "env_scripts",
+                "extensions",
                 "generated",
                 "hooks",
                 "issues",
