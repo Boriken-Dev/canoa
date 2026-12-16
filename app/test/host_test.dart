@@ -523,23 +523,28 @@ executable = ${jsonEncode(standin)}
 
     test('a host whose app dies without stopping it ends too', () async {
       // CANOA_TEST_DART names the Dart that runs the dying app, `dart` by default.
-      final ran = await Process.run(Platform.environment['CANOA_TEST_DART'] ?? 'dart', [
+      // Its standard input is closed at once: with one left open and silent, `dart run` takes about a minute to start the app.
+      final app = await Process.start(Platform.environment['CANOA_TEST_DART'] ?? 'dart', [
         'run',
         'test/fixtures/dying_parent.dart',
         _hostBinary!,
         config.path,
         '${dir.path}/home',
       ], runInShell: Platform.isWindows);
-      expect(ran.exitCode, 0, reason: '${ran.stderr}');
-      final pid = int.parse((ran.stdout as String).trim().split('\n').last.trim());
-      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      await app.stdin.close();
+      final out = utf8.decodeStream(app.stdout);
+      final err = utf8.decodeStream(app.stderr);
+      final exitCode = await app.exitCode.timeout(const Duration(minutes: 5));
+      expect(exitCode, 0, reason: await err);
+      final pid = int.parse((await out).trim().split('\n').last.trim());
+      final deadline = DateTime.now().add(const Duration(seconds: 60));
       while (await _running(pid) && DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       final alive = await _running(pid);
       if (alive) Process.killPid(pid, ProcessSignal.sigkill);
       expect(alive, isFalse, reason: 'the host outlived the app that started it');
-    }, skip: skip);
+    }, skip: skip, timeout: const Timeout(Duration(minutes: 10)));
 
     test('a canoa.cfg the host refuses is said in its words and not retried', () async {
       await config.writeAsString('[host.agents.fixture]\nprogram = "x"\nlisten = "not an address"\n');

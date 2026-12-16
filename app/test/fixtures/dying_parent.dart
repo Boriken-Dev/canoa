@@ -7,8 +7,12 @@ import 'package:canoa/desktop/host_tool_io.dart';
 Future<void> main(List<String> args) async {
   final tool = ProcessHostTool(args[0], environment: {'AGENTIC_PEER_HOME': args[2]});
   final child = await tool.start(['serve', '--config', args[1], '--until-stdin-closes']);
-  child.errors.listen((_) {});
-  await child.lines.first;
+  child.errors.listen(stderr.writeln);
+  final said = await child.lines.take(1).toList();
+  if (said.isEmpty) {
+    stderr.writeln('the host ended with status ${await child.exitCode} before it printed a line');
+    exit(2);
+  }
   stdout.writeln(child.pid);
   await stdout.flush();
   exit(0);
