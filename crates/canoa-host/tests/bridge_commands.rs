@@ -629,3 +629,228 @@ fn mcp_shim_looks_for_its_door_in_this_hosts_home() {
         "the shim read the door in this host's home: {said}"
     );
 }
+
+/// One DER element: its tag, its content, and what follows it.
+fn der(bytes: &[u8]) -> (u8, &[u8], &[u8]) {
+    let tag = bytes[0];
+    let (length, header) = match bytes[1] {
+        short if short < 0x80 => (usize::from(short), 2),
+        long => {
+            let count = usize::from(long & 0x7f);
+            let length = bytes[2..2 + count]
+                .iter()
+                .fold(0_usize, |sum, byte| (sum << 8) | usize::from(*byte));
+            (length, 2 + count)
+        }
+    };
+    (
+        tag,
+        &bytes[header..header + length],
+        &bytes[header + length..],
+    )
+}
+
+/// Unix seconds of a certificate's `UTCTime` or `GeneralizedTime`, which are both whole seconds in UTC.
+fn der_time(tag: u8, content: &[u8]) -> i64 {
+    let text = std::str::from_utf8(content).expect("a time");
+    let (year, rest) = if tag == 0x17 {
+        let two: i64 = text[..2].parse().expect("a year");
+        (if two >= 50 { 1900 + two } else { 2000 + two }, &text[2..])
+    } else {
+        (text[..4].parse().expect("a year"), &text[4..])
+    };
+    let field = |at: usize| -> i64 { rest[at..at + 2].parse().expect("a number") };
+    let (month, day) = (field(0), field(2));
+    // Days from the civil date, as Howard Hinnant's algorithm counts them.
+    let shifted = if month <= 2 { year - 1 } else { year };
+    let era = shifted.div_euclid(400);
+    let of_year = shifted - era * 400;
+    let of_day = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let of_era = of_year * 365 + of_year / 4 - of_year / 100 + of_day;
+    let days = era * 146_097 + of_era - 719_468;
+    days * 86_400 + field(4) * 3_600 + field(6) * 60 + field(8)
+}
+
+/// What the browser's `serverCertificateHashes` looks at in a certificate: the object identifiers of its key's curve and of its
+/// signature, and the first and last second it is valid.
+struct Pinnable {
+    curve: Vec<u8>,
+    signature: Vec<u8>,
+    not_before: i64,
+    not_after: i64,
+}
+
+fn read_certificate(certificate: &[u8]) -> Pinnable {
+    let (_, certificate, _) = der(certificate);
+    let (_, tbs, _) = der(certificate);
+    let (mut tag, _, mut rest) = der(tbs);
+    if tag == 0xA0 {
+        (tag, _, rest) = der(rest);
+    }
+    assert_eq!(tag, 0x02, "the serial number");
+    let (_, signature, rest) = der(rest);
+    let (_, signature, _) = der(signature);
+    let (_, _issuer, rest) = der(rest);
+    let (_, validity, rest) = der(rest);
+    let (_, _subject, rest) = der(rest);
+    let (_, key, _) = der(rest);
+    let (_, algorithm, _) = der(key);
+    let (_, _public_key_oid, curve) = der(algorithm);
+    let (_, curve, _) = der(curve);
+    let (before_tag, before, rest) = der(validity);
+    let (after_tag, after, _) = der(rest);
+    Pinnable {
+        curve: curve.to_vec(),
+        signature: signature.to_vec(),
+        not_before: der_time(before_tag, before),
+        not_after: der_time(after_tag, after),
+    }
+}
+
+/// The rule a browser applies to a certificate named in `serverCertificateHashes`: ECDSA over P-256 with SHA-256, valid for 14
+/// days at most, and the published hash the SHA-256 of its DER.
+fn assert_pinnable(certificate: &[u8], published: &str) {
+    use sha2::{Digest as _, Sha256};
+    const P256: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+    const ECDSA_SHA256: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02];
+    let read = read_certificate(certificate);
+    assert_eq!(read.curve, P256, "the key is not on P-256");
+    assert_eq!(
+        read.signature, ECDSA_SHA256,
+        "the signature is not ECDSA with SHA-256"
+    );
+    let span = read.not_after - read.not_before;
+    assert!(
+        (1..=14 * 86_400).contains(&span),
+        "valid for {span} seconds, over 14 days"
+    );
+    let digest: String = Sha256::digest(certificate)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(published, format!("sha256:{digest}"));
+}
+
+/// The certificate a TLS server at `address` presents, taken whatever it is: the handshake is all that is read.
+fn presented_certificate(address: std::net::SocketAddr) -> Vec<u8> {
+    use std::sync::Arc;
+
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, SignatureScheme};
+
+    #[derive(Debug)]
+    struct Anything(Arc<rustls::crypto::CryptoProvider>);
+    impl ServerCertVerifier for Anything {
+        fn verify_server_cert(
+            &self,
+            _: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: &ServerName<'_>,
+            _: &[u8],
+            _: UnixTime,
+        ) -> Result<ServerCertVerified, rustls::Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.0.signature_verification_algorithms.supported_schemes()
+        }
+    }
+
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .expect("protocol versions")
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(Anything(provider)))
+        .with_no_client_auth();
+    let name = ServerName::try_from("localhost").expect("a name");
+    let mut connection = rustls::ClientConnection::new(Arc::new(config), name).expect("a client");
+    let mut stream = TcpStream::connect(address).expect("the listener");
+    stream.set_read_timeout(Some(WAIT)).expect("a read timeout");
+    while connection.is_handshaking() {
+        connection
+            .complete_io(&mut stream)
+            .expect("the TLS handshake");
+    }
+    connection
+        .peer_certificates()
+        .and_then(|chain| chain.first())
+        .expect("a certificate")
+        .as_ref()
+        .to_vec()
+}
+
+fn free_udp_port() -> u16 {
+    std::net::UdpSocket::bind("127.0.0.1:0")
+        .expect("a port")
+        .local_addr()
+        .expect("its address")
+        .port()
+}
+
+#[test]
+fn the_certificate_serve_program_makes_for_webtransport_is_one_a_browser_pins() {
+    let scratch = Scratch::new();
+    let agent = example("stdio_agent", false);
+    let key = scratch.0.join("agent.key");
+    let server_key = scratch.0.join("server.key");
+    let client = text(&run(canoa(&scratch.0).arg("id").arg("--identity").arg(&key)).stdout);
+    run(canoa(&scratch.0)
+        .arg("id")
+        .arg("--identity")
+        .arg(&server_key));
+    let port = free_port();
+    let webtransport = free_udp_port();
+    let mut command = canoa(&scratch.0);
+    command
+        .args(["serve", "--program", "--identity"])
+        .arg(&server_key)
+        .args(["--allow", &client, "--tls-short-lived", "--listen"])
+        .arg(format!("127.0.0.1:{port}"))
+        .args(["--webtransport-port", &webtransport.to_string()])
+        .args(["--advertise", "Pinnable certificate", "--"])
+        .arg(&agent);
+    let mut server = Running::start(command);
+    server.until("listening on");
+    let line = server.until("certificate sha256:");
+    let announced = line
+        .split_whitespace()
+        .nth(1)
+        .expect("the hash")
+        .trim_end_matches(',')
+        .to_owned();
+
+    // The hash a client finds is the one the server announced, and it names the certificate the server presents.
+    let found = run(canoa(&scratch.0).args(["discover", "--seconds", "0"]));
+    assert!(found.status.success(), "{}", text(&found.stderr));
+    let candidates: Vec<Value> = text(&found.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    let mine = candidates
+        .iter()
+        .find(|candidate| candidate["label"] == "Pinnable certificate")
+        .unwrap_or_else(|| panic!("{candidates:?}"));
+    assert_eq!(mine["webtransport"], webtransport);
+    let published = mine["webtransportHash"].as_str().expect("a published hash");
+    assert_eq!(published, announced);
+    let certificate = presented_certificate(std::net::SocketAddr::from(([127, 0, 0, 1], port)));
+    assert_pinnable(&certificate, published);
+}
