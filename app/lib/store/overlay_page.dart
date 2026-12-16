@@ -71,10 +71,12 @@ class OverlayPageState extends State<OverlayPage> {
     setState(() => _allowingExtension = true);
     try {
       final saved = await widget.onAllowExtension!(overlay, extension.digest);
-      if (mounted) setState(() {
-        _allowedExtension = extension.digest;
-        if (saved != null) config = saved;
-      });
+      if (mounted) {
+        setState(() {
+          _allowedExtension = extension.digest;
+          if (saved != null) config = saved;
+        });
+      }
     } on Object catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(oneLine('$error'))));
     } finally {
