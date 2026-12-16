@@ -129,11 +129,13 @@ panel for the person (built; a page in Settings is not).
 - **Who has the tools**: the assistant's session, always; any other session only when the person sets
   `[host.services.memory] tools = true`. `tools = false` gives none, the assistant's included.
 - **Seen as it happens**: a write is a tool call whose content is the diff, so the chat shows it.
-- **Read at start**: a new session of the assistant starts with the newest summaries, fenced as data, within
-  a byte bound; it reads the rest when it needs it.
+- **Read at start**: the first prompt of the assistant's session (again after a restart of the host) carries the
+  newest unmarked summaries before the person's message, introduced as their saved memories and fenced as data,
+  within a byte bound; it reads the rest when it needs it. Nothing is added when memory is off or empty, and no
+  other session gets it.
 - **Marked when exposed**: once a session has had an answer from a tool that returns untrusted input (a mail's
   body, a fetched page, a page or item sent with a message, a delegated task's output), what it writes to
-  memory carries the mark and where it came from. A marked memory is found by search and shown with the mark,
+  memory carries the mark and where it came from (`tool:SERVER/TOOL`, `page:ORIGIN`, `delegate:TASK`). A marked memory is found by search and shown with the mark,
   but is not put in a new session's starting summaries until you clear the mark on the memory page.
 - **The Memories view** is where you see and forget them: the memory button in the panel's header swaps the
   conversation for the list, newest first, each with its title or text and when it was written. A marked memory
@@ -188,7 +190,7 @@ session. Whether the chip may be on by default is an open question.
    session and makes it when missing, the panel and its shortcut, the composer with only source and model.
    Beside it, in coqui-acp, the narrowing that turns an agent's built-in tools off (`mcp_only`: done for Claude, refused by Codex). Then the
    extension's panel and the Office pane on the same simple start (Resume, New, source and model set).
-2. **`canoa-memory`**, with the exposure mark. Built: the extension, a session service carried like `canoa-mail`, the five tools of the shared memory contract, the files under `memory/` of the host's home, the `memory/*` control methods (the mark shown on each memory, and clearing it) and the starting summaries block as `memory/context`; the memory page of Settings and putting the block into the assistant's first turn are not built.
+2. **`canoa-memory`**, with the exposure mark. Built: the extension, a session service carried like `canoa-mail`, the five tools of the shared memory contract, the files under `memory/` of the host's home, the `memory/*` control methods (the mark shown on each memory, and clearing it) and the starting summaries block as `memory/context`; the starting block is put before the person's message in the assistant's first prompt, and a web page's address sent with a prompt and a delegated task's output mark the session; the memory page of Settings is not built.
 3. **Check-ins and the brief**: the schedule that targets a session, `tell`, the `assistant` event.
 4. **Tasks and Inbox**: `tasks/list`, `permissions/waiting`, the delegation changes above.
 5. **Where you are**: the page and item chips.
