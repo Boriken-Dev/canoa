@@ -37,6 +37,9 @@ fn one_host_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 
 #[cfg(any(canoa_test_python, canoa_test_js))]
 mod linked;
+#[cfg(canoa_test_js)]
+#[path = "script_providers/overlay_extension.rs"]
+mod overlay_extension;
 #[cfg(any(canoa_test_python, canoa_test_js))]
 mod support;
 
