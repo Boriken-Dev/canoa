@@ -50,7 +50,7 @@ impl World {
 
     fn offered(&self) -> bool {
         MailService
-            .offered(self.registration.context(), &canoa::reach::NoReach)
+            .offered(self.registration.context(), &canoa::reach::NoReach, false)
             .expect("answers")
     }
 }
