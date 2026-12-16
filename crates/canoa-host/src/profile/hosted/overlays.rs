@@ -69,8 +69,14 @@ pub(crate) fn read_overlay_tree(root: &Path) -> Result<(OverlayTree, aos::TreeDi
 /// The digest recorded when the overlay was installed or synced.
 pub(crate) fn installed_overlay_digest(store: &Path, identity: &str) -> Option<String> {
     let bytes = std::fs::read(store.join(format!("{identity}.json"))).ok()?;
-    let record: Value = serde_json::from_slice(&bytes).ok()?;
-    Some(record.get("digest")?.as_str()?.to_owned())
+    let record: InstallRecord = serde_json::from_slice(&bytes).ok()?;
+    Some(record.digest)
+}
+
+/// The part of an install record that names the digest.
+#[derive(serde::Deserialize)]
+struct InstallRecord {
+    digest: String,
 }
 
 /// An installed overlay as read when a connection starts: its tree, never read again.

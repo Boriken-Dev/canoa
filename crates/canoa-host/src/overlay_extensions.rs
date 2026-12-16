@@ -12,7 +12,6 @@ use std::sync::Arc;
 use coqui_acp_api::guatiao::library::{Placement, Registry, Role, Verify};
 use coqui_aos::{OverlayTree, TreeDigest, TreeEntry, valid_overlay_name, valid_relative_path};
 use serde::Serialize;
-use serde_json::json;
 
 use crate::config::{Config, ImportSearch, Origin, Settings};
 use crate::profile::{
@@ -88,33 +87,39 @@ fn manifest_name(path: &str) -> bool {
             }))
 }
 
+/// The fields of a script package's manifest that the host reads.
+#[derive(serde::Deserialize)]
+struct Manifest {
+    #[serde(rename = "type")]
+    runtime: String,
+    paths: Option<Vec<String>>,
+    kinds: Option<Vec<String>>,
+}
+
 fn source(files: &BTreeMap<&str, &[u8]>) -> Option<Source> {
     let mut runtimes = BTreeSet::new();
     let mut manifests = Vec::new();
     let mut kinds = BTreeSet::new();
     for (&path, &bytes) in files.iter().filter(|(path, _)| manifest_name(path)) {
-        let doc = crate::format::formats()
+        let manifest: Manifest = crate::format::formats()
             .from_slice(bytes, anycfg::Options::new().name("manifest.cfg"))
+            .ok()?
+            .try_into()
             .ok()?;
-        let runtime = doc.get("type")?.as_str()?;
-        if !matches!(runtime, "js" | "python") {
+        if !matches!(manifest.runtime.as_str(), "js" | "python") {
             return None;
         }
-        if let Some(paths) = doc.get("paths")
-            && !paths.as_array()?.iter().all(|path| {
-                path.as_str()
-                    .is_some_and(|path| path == "." || valid_relative_path(path))
-            })
+        if !manifest
+            .paths
+            .iter()
+            .flatten()
+            .all(|path| path == "." || valid_relative_path(path))
         {
             return None;
         }
-        runtimes.insert(runtime.to_owned());
+        runtimes.insert(manifest.runtime);
         manifests.push(path.to_owned());
-        if let Some(declared) = doc.get("kinds") {
-            for kind in declared.as_array()? {
-                kinds.insert(kind.as_str()?.to_owned());
-            }
-        }
+        kinds.extend(manifest.kinds.into_iter().flatten());
     }
     if runtimes.len() != 1 {
         return None;
@@ -263,8 +268,12 @@ fn open_package(config: &Config, overlay: &Path, package: Package) -> Result<Reg
         (file.clone(), settings.as_map().clone(), *import_search)
     };
     settings.remove("dirs");
-    settings.insert("manifests".to_owned(), json!(manifests));
+    settings.insert(
+        "manifests".to_owned(),
+        serde_json::to_value(&manifests).map_err(|error| error.to_string())?,
+    );
     let mut trusted = vec![crate::descriptions::file()?];
+    // typed-boundary: free-form the source's settings are the provider's own table
     if let Some(kinds) = settings.get("kinds").and_then(serde_json::Value::as_array) {
         trusted.extend(
             kinds
