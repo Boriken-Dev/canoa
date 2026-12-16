@@ -158,6 +158,7 @@ export function destroy(handle) {
  * @property {string | null} name the account's or the session's name
  * @property {string} place the place a call that names none is made in
  * @property {string} route a sentence for a log; never an address with a secret
+ * @property {number} [accountHttpVersion] the origin-scoped account HTTP contract version, when offered
  */
 
 /**
@@ -205,7 +206,11 @@ function placeOf(data) {
  */
 export function scope() {
   const data = call('scope');
-  return { kind: String(data.kind), name: data.name ?? null, place: String(data.place), route: String(data.route) };
+  const scope = { kind: String(data.kind), name: data.name ?? null, place: String(data.place), route: String(data.route) };
+  if (typeof data.account_http_version === 'number') {
+    return { ...scope, accountHttpVersion: data.account_http_version };
+  }
+  return scope;
 }
 
 /**

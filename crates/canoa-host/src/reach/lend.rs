@@ -46,6 +46,12 @@ pub(crate) fn account(id: &str) -> Reach {
     Reach::account(environments, limits, id)
 }
 
+/// A repeat sign-in: the host has opened the account's route for this call.
+pub(crate) fn account_sign_in(id: &str, route: Option<String>) -> Reach {
+    let (environments, limits) = made_over();
+    Reach::account_sign_in(environments, limits, id, route)
+}
+
 /// A reach for work done for the session `id` (scope `session`): in `place`, the environment the session runs in (this computer
 /// when it runs in none), and by `network`, the one the session's own requests use (the host's when it has none).
 pub(crate) fn session(id: &str, place: Option<&str>, network: Option<Arc<Network>>) -> Reach {

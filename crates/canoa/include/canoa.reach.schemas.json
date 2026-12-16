@@ -21,6 +21,15 @@
       "route": {
         "type": "string",
         "description": "The route its requests leave by, in a sentence for a log or a page: never an address with a secret."
+      },
+      "account_http_version": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Present for account-provider calls that use origin-scoped HTTP. The current contract is version 1."
       }
     },
     "additionalProperties": false,

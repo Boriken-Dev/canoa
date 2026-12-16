@@ -24,6 +24,7 @@ use coqui_acp_api::{
 use serde_json::json;
 
 use super::*;
+use crate::accounts::commands::Signing;
 use crate::accounts::login::{Interaction, sign_in};
 use crate::accounts::matching::Runs;
 use crate::accounts::store::FileStore;
@@ -414,24 +415,21 @@ fn signing_in_names_a_model_and_keeps_no_credential_whichever_provider_the_harne
     let accounts = accounts(&dir, offer);
     let mut inputs = serde_json::Map::new();
     inputs.insert("model".to_owned(), json!("qwen3-14b-generic-gpu:2"));
+    let makers = Makers::default();
+    let signing = Signing {
+        provider: &Plain,
+        makers: &makers,
+        account: None,
+    };
     // The harness's own provider makes no such account: the library's does, and the host finds it by the method.
-    let outcome = sign_in(
-        &accounts,
-        &Makers::default(),
-        &Plain,
-        KIND,
-        &inputs,
-        Arc::new(Mute),
-        None,
-    )
-    .expect("signs in");
+    let outcome =
+        sign_in(&accounts, &signing, KIND, &inputs, Arc::new(Mute), None).expect("signs in");
     assert_eq!(outcome.kind, KIND);
     assert_eq!(outcome.label.as_deref(), Some("qwen3-14b-generic-gpu:2"));
     assert!(outcome.credentials.expose().is_empty());
     let refused = sign_in(
         &accounts,
-        &Makers::default(),
-        &Plain,
+        &signing,
         KIND,
         &serde_json::Map::new(),
         Arc::new(Mute),
@@ -441,8 +439,10 @@ fn signing_in_names_a_model_and_keeps_no_credential_whichever_provider_the_harne
     assert!(refused.to_string().contains("model"), "{refused}");
     let own = sign_in(
         &accounts,
-        &Makers::default(),
-        &FoundryAccounts,
+        &Signing {
+            provider: &FoundryAccounts,
+            ..signing
+        },
         KIND,
         &inputs,
         Arc::new(Mute),

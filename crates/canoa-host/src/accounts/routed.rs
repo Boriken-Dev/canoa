@@ -29,7 +29,10 @@ type Resolve = Arc<
 >;
 
 /// [`wrap`] over `resolve`, which a test makes its own.
-fn wrap_with(inner: Arc<dyn AccountProvider>, resolve: Resolve) -> Arc<dyn AccountProvider> {
+pub(super) fn wrap_with(
+    inner: Arc<dyn AccountProvider>,
+    resolve: Resolve,
+) -> Arc<dyn AccountProvider> {
     Arc::new(Routed { inner, resolve })
 }
 

@@ -21,6 +21,29 @@ use ureq::config::AutoHeaderValue;
 use ureq::http::{HeaderName, HeaderValue, Method, Request, header};
 use url::Url;
 
+/// Destinations declared for one account-provider call.
+pub(super) struct AccountOrigins {
+    pub(super) account: String,
+    pub(super) origins: Vec<url::Origin>,
+}
+
+impl AccountOrigins {
+    fn check(&self, url: &Url) -> Result<(), ProviderError> {
+        let origin = url.origin();
+        if self.origins.contains(&origin) {
+            return Ok(());
+        }
+        Err(files::failure(
+            file_word::DENIED,
+            &format!(
+                "account {} does not declare origin {}",
+                self.account,
+                origin.ascii_serialization()
+            ),
+        ))
+    }
+}
+
 /// The body a request goes out with.
 pub(super) enum Outgoing {
     /// None.
@@ -235,11 +258,20 @@ pub(super) fn send(
     network: &Network,
     request: &HttpRequest,
     mut body: Outgoing,
+    origins: Option<&AccountOrigins>,
 ) -> Result<Reply, ProviderError> {
     let mut method = Method::from_bytes(request.method.to_ascii_uppercase().as_bytes())
         .map_err(|_| invalid("the method is not an HTTP method"))?;
     let mut url = address(&request.url)?;
     let mut headers = headers_of(request)?;
+    if origins.is_some() {
+        if method == Method::CONNECT {
+            return Err(invalid("account HTTP cannot open a CONNECT tunnel"));
+        }
+        if headers.iter().any(|(name, _)| name == header::HOST) {
+            return Err(invalid("account HTTP takes the Host header from the URL"));
+        }
+    }
     let agent = network
         .agent(client(request))
         .map_err(|error| unusable(&error))?;
@@ -249,6 +281,9 @@ pub(super) fn send(
         && !matches!(body, Outgoing::Stream(_));
     let mut hops = 0;
     loop {
+        if let Some(origins) = origins {
+            origins.check(&url)?;
+        }
         let response = once(
             &agent,
             &method,
@@ -301,12 +336,13 @@ pub(super) fn fetch(
     network: &Network,
     mut request: HttpRequest,
     limit: u64,
+    origins: Option<&AccountOrigins>,
 ) -> Result<HttpReply, ProviderError> {
     let outgoing = match request.body.take() {
         None => Outgoing::Nothing,
         Some(Bytes(bytes)) => Outgoing::Bytes(bytes),
     };
-    let mut reply = send(network, &request, outgoing)?;
+    let mut reply = send(network, &request, outgoing, origins)?;
     let mut body = Vec::new();
     let bound = if limit == 0 {
         u64::MAX

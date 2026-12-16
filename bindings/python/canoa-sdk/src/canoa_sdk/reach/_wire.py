@@ -93,14 +93,17 @@ class ReachScope:
     """Where the call in progress was made for: `kind` is `host`, `account` or `session`, `name` the account's or the session's, `place` the
     place a call that names none is made in, and `route` a sentence for a log (never an address with a secret)."""
 
-    __slots__ = ("kind", "name", "place", "route")
+    __slots__ = ("kind", "name", "place", "route", "account_http_version")
 
-    def __init__(self, kind: str, name: Optional[str], place: str, route: str) -> None:
+    def __init__(
+        self, kind: str, name: Optional[str], place: str, route: str, account_http_version: Optional[int] = None
+    ) -> None:
         self.kind, self.name, self.place, self.route = kind, name, place, route
+        self.account_http_version = account_http_version
 
     @classmethod
     def of(cls, data: Dict[str, Any]) -> "ReachScope":
-        return cls(str(data["kind"]), data.get("name"), str(data["place"]), str(data["route"]))
+        return cls(str(data["kind"]), data.get("name"), str(data["place"]), str(data["route"]), data.get("account_http_version"))
 
     def __repr__(self) -> str:
         return f"ReachScope(kind={self.kind!r}, name={self.name!r}, place={self.place!r}, route={self.route!r})"

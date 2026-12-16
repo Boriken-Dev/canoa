@@ -51,6 +51,7 @@ struct Handle {
     network: Arc<Network>,
     shared: Arc<Shared>,
     max_buffered: u64,
+    origins: Option<Arc<http::AccountOrigins>>,
     /// The lease of a route the scope was granted, held for the length of the call.
     _hold: Option<routes::Hold>,
 }
@@ -67,13 +68,19 @@ impl Egress for Handle {
             request.max_reply_bytes.unwrap_or(kind::MAX_REPLY_BYTES),
             self.max_buffered,
         );
-        http::fetch(&self.network, request, limit)
+        http::fetch(&self.network, request, limit, self.origins.as_deref())
     }
 
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
         self.shared.live()?;
         let slot = self.shared.acquire()?;
-        exchange::begin(&self.shared, Arc::clone(&self.network), request, slot)
+        exchange::begin(
+            &self.shared,
+            Arc::clone(&self.network),
+            request,
+            slot,
+            self.origins.clone(),
+        )
     }
 }
 
@@ -107,6 +114,7 @@ impl Reach {
             network,
             shared: Arc::clone(&self.shared),
             max_buffered: self.limits.max_buffered_bytes,
+            origins: self.origins.clone(),
             _hold: hold,
         }
         .into_object())

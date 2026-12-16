@@ -987,6 +987,43 @@ fn a_redirect_to_another_origin_takes_the_credentials_off_and_one_to_the_same_ke
 }
 
 #[test]
+fn account_http_refuses_an_undeclared_redirect_when_buffered_or_streamed() {
+    let first = Origin::start();
+    let second = Origin::start();
+    let config = Config::default();
+    let network = Arc::new(canoa::network::Network::system());
+    let reach = Reach::through(
+        Environments::of(&config),
+        config.reach,
+        Box::new(move || Ok(Arc::clone(&network))),
+    )
+    .for_account_provider(
+        "account-test".to_owned(),
+        vec![
+            url::Url::parse(&first.url("/"))
+                .expect("loopback URL")
+                .origin(),
+        ],
+    );
+    let mut request = HttpRequest::new(
+        "GET",
+        first.url(&format!("/to-other?{}", second.addr.port())),
+    );
+    request.max_redirects = 1;
+    let buffered = refused(reach.fetch(request.clone()));
+    let egress = reach.egress("").expect("selected egress");
+    let exchange = egress.begin(request).expect("started");
+    let streamed = refused(exchange.finish());
+    for error in [buffered, streamed] {
+        assert_eq!(word_of(&error), file_word::DENIED);
+        assert!(error.message().contains("account-test"));
+        assert!(error.message().contains(second.url("").as_str()));
+    }
+    assert_eq!(first.seen().len(), 2);
+    assert!(second.seen().is_empty());
+}
+
+#[test]
 fn a_reply_longer_than_it_may_be_is_too_large_and_one_that_fits_is_read() {
     let dir = Scratch::new("large");
     let origin = Origin::start();

@@ -21,7 +21,7 @@ class UnknownPlaceError(LookupError):
 
 
 def scope() -> ReachScope:
-    """Where the call in progress was made for (`ReachScope`: `kind`, `name`, `place`, `route`)."""
+    """Where the call was made for, including `account_http_version` when the host offers origin-scoped account HTTP."""
     return ReachScope.of(call("scope"))
 
 

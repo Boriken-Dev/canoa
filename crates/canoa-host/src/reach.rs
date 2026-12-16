@@ -54,7 +54,7 @@ pub(crate) mod seen;
 #[cfg(test)]
 mod lent_tests;
 
-pub(crate) use lend::{account, host, install, session};
+pub(crate) use lend::{account, account_sign_in, host, install, session};
 pub(crate) use scope::Resolver;
 pub(crate) use secret::install as install_secret_access;
 #[cfg(test)]
@@ -73,6 +73,8 @@ pub(crate) struct Reach {
     /// The name of the route the scope's requests leave by, when the host knows it: the egress a call may always ask for.
     route_id: Option<String>,
     launchers: Option<PathBuf>,
+    /// The declared HTTP origins of an account-provider call.
+    origins: Option<Arc<http::AccountOrigins>>,
 }
 
 impl core::fmt::Debug for Reach {
@@ -113,6 +115,7 @@ impl Reach {
             network: Mutex::new(None),
             route_id: None,
             launchers: None,
+            origins: None,
         }
     }
 
@@ -124,6 +127,17 @@ impl Reach {
     /// This reach, for a scope whose requests leave by the route `id`.
     fn named(mut self, id: String) -> Self {
         self.route_id = Some(id);
+        self
+    }
+
+    /// Lends the HTTP capability of an account provider for the declared destinations of this call.
+    pub(crate) fn for_account_provider(
+        mut self,
+        account: String,
+        origins: Vec<url::Origin>,
+    ) -> Self {
+        self.scope.account_http_version = Some(canoa::acp::ACCOUNT_HTTP_VERSION);
+        self.origins = Some(Arc::new(http::AccountOrigins { account, origins }));
         self
     }
 
@@ -538,14 +552,14 @@ impl HostReach for Reach {
             self.limits.max_buffered_bytes,
         );
         let network = self.network()?;
-        http::fetch(&network, request, limit)
+        http::fetch(&network, request, limit, self.origins.as_deref())
     }
 
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
         self.shared.live()?;
         let slot = self.shared.acquire()?;
         let network = self.network()?;
-        exchange::begin(&self.shared, network, request, slot)
+        exchange::begin(&self.shared, network, request, slot, self.origins.clone())
     }
 
     fn egress(&self, id: &str) -> Result<Object<dyn canoa::egress::Egress>, ProviderError> {

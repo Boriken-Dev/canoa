@@ -30,6 +30,7 @@ mod interact;
 pub(crate) struct Signing<'a> {
     pub(crate) provider: &'a dyn AccountProvider,
     pub(crate) makers: &'a crate::makers::Makers,
+    pub(crate) account: Option<(&'a Config, &'a AccountConfig)>,
 }
 
 impl<'a> From<&'a Listed> for Signing<'a> {
@@ -37,6 +38,7 @@ impl<'a> From<&'a Listed> for Signing<'a> {
         Self {
             provider: &*listed.provider,
             makers: &listed.makers,
+            account: None,
         }
     }
 }
@@ -673,7 +675,9 @@ pub(crate) fn login_with(
     check_inputs(method, inputs)?;
     let accounts = accounts_of(cfg)?;
     let _lease = accounts.exclusive(&account.id).map_err(refused)?;
-    let outcome = signer(&accounts, &Signing::from(&listed), &method.id)?;
+    let mut signing = Signing::from(&listed);
+    signing.account = Some((cfg.config, account));
+    let outcome = signer(&accounts, &signing, &method.id)?;
     if outcome.kind != account.kind {
         return Err(Failed::run(format!(
             "the sign-in made a {} account, and {name} is a {} one",
@@ -787,14 +791,6 @@ pub(crate) fn sign_in_relayed(
     inputs: &serde_json::Map<String, serde_json::Value>,
     relay: Arc<Relay>,
 ) -> Result<coqui_acp_api::LoginOutcome, Failed> {
-    login::sign_in(
-        accounts,
-        provider.makers,
-        provider.provider,
-        method,
-        inputs,
-        relay,
-        None,
-    )
-    .map_err(|error| Failed::run(error.to_string()))
+    login::sign_in(accounts, provider, method, inputs, relay, None)
+        .map_err(|error| Failed::run(error.to_string()))
 }

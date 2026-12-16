@@ -982,6 +982,8 @@ class CanoaAccountProvider(KindProtocol, Protocol, kind="canoa_account_provider"
 
     Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
     it uses an object it was handed still destroys the object, as the kind it extends says.
+    Check `reach.scope().account_http_version` for the versioned HTTP capability. Version 1 applies the selected route and trust,
+    and checks the origin of each request against the account's declared endpoints.
     """
 
     @required
@@ -1007,7 +1009,7 @@ class CanoaAccountProvider(KindProtocol, Protocol, kind="canoa_account_provider"
     @required
     @fallible
     def login(self, request: Ref, spawner: Taken[ProcessSpawner], prompter: Taken[LoginPrompter], reach: Lent[HostReach]) -> ValueAnswer:
-        """Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet."""
+        """Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's."""
         ...
 
     @required

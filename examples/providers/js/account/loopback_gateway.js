@@ -1,9 +1,7 @@
 // An account provider written in JavaScript: a gateway at an address, whose sign-in and model list ask the address a question.
 //
-// What a script asks the address, it asks through the host: `http` (and `fetch`) leave by the route the call's scope selected. The model list
-// is asked for an account, so it leaves by the route that account names in canoa.cfg (`[host.accounts.NAME] route`), and by the host's
-// own route when it names none; the sign-in is asked before the account exists, so it leaves by the host's. The address answers
-// with one word, which the sign-in keeps as the key and the model list shows as the one model there is.
+// HTTP uses the route in `[host.accounts.NAME] route` and the origin declared by `base_url`. A first sign-in uses the host's route.
+// The address answers with one word, which the sign-in keeps as the key and the model list shows as the one model there is.
 import {
   AccountProvider,
   accountKind,
@@ -15,6 +13,7 @@ import {
   usageUnsupported,
 } from '../../../../bindings/js/canoa-sdk/src/account.js';
 import { http } from '../../../../bindings/js/canoa-sdk/src/http.js';
+import { scope } from '../../../../bindings/js/canoa-sdk/src/reach.js';
 import { BadValue } from 'guatiao';
 
 const KIND = 'loopback-gateway';
@@ -37,7 +36,11 @@ export class Accounts extends AccountProvider {
       description: 'An address and a key, for a gateway that speaks the OpenAI API.',
       settings: {
         type: 'object',
-        properties: { base_url: { type: 'string', format: 'uri' }, api_key: credentialSchema() },
+        properties: {
+          base_url: { type: 'string', format: 'uri' },
+          usage_url: { type: 'string', format: 'uri' },
+          api_key: credentialSchema(),
+        },
         required: ['base_url', 'api_key'],
         additionalProperties: false,
       },
@@ -86,7 +89,9 @@ export class Accounts extends AccountProvider {
     release(spawner, keeper);
     const account = query?.toJS ? query.toJS().account : query?.account;
     const address = addressOf(account?.settings?.base_url);
-    const reply = http.get(`${address}/usage`);
+    const url = account?.settings?.usage_url ?? `${address}/usage`;
+    const reply = http.get(url);
+    if (scope().accountHttpVersion !== 1) throw new BadValue('origin-scoped account HTTP version 1 is required');
     // The gateway keeps no plan: what it said is the reason, so a reader sees which path the question took.
     return usageUnsupported(`the gateway said ${reply.text().trim()}`, account?.id);
   }

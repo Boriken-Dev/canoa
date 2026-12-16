@@ -31,7 +31,7 @@ impl Reach {
     pub(crate) fn account(environments: Arc<Environments>, limits: ReachConfig, id: &str) -> Self {
         let fallback = Network::current();
         let account = id.to_owned();
-        let named = routes::account_route(id).is_some();
+        let named = routes::account_has_route(id);
         let route = if named {
             "the account's route"
         } else {
@@ -48,6 +48,31 @@ impl Reach {
             }),
         )
         .named(routes::account_route_id(id))
+    }
+
+    pub(super) fn account_sign_in(
+        environments: Arc<Environments>,
+        limits: ReachConfig,
+        id: &str,
+        route: Option<String>,
+    ) -> Self {
+        let network = Network::current();
+        Self::made(
+            ReachScope::new(
+                "account",
+                Some(id.to_owned()),
+                HERE,
+                if route.is_some() {
+                    "the account's route"
+                } else {
+                    "the host's route"
+                },
+            ),
+            environments,
+            limits,
+            Box::new(move || Ok(Arc::clone(&network))),
+        )
+        .named(route.unwrap_or_else(routes::host_route_name))
     }
 
     /// A reach for the session `id`: requests leave by `network`, the one the session's own requests use (the host's when it has

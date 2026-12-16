@@ -733,6 +733,8 @@ export declare const AccountSpeechOutput: k.DescribedKind<AccountSpeechOutput, A
  *
  * Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
  * it uses an object it was handed still destroys the object, as the kind it extends says.
+ * Check `reach.scope().account_http_version` for the versioned HTTP capability. Version 1 applies the selected route and trust,
+ * and checks the origin of each request against the account's declared endpoints.
  *
  * The `canoa_account_provider` kind: what a provider of it implements.
  */
@@ -746,7 +748,7 @@ export interface CanoaAccountProvider {
   offers(): unknown;
   /** The standards the account `account` provides, as [`AccountProvider::provides`]. */
   provides(account: g.Ref): unknown;
-  /** Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet. */
+  /** Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's. */
   login(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, prompter: k.ObjectHandle<typeof LoginPrompter>, reach: HostReachRemote): unknown;
   /** Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route. */
   renew(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
@@ -774,7 +776,7 @@ export interface CanoaAccountProviderRemote extends k.RemoteBase<typeof CanoaAcc
   offers(): g.Value;
   /** The standards the account `account` provides, as [`AccountProvider::provides`]. */
   provides(account: unknown): g.Value;
-  /** Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet. */
+  /** Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's. */
   login(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, prompter: LoginPrompter | k.ObjectHandle<typeof LoginPrompter>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route. */
   renew(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
@@ -796,6 +798,8 @@ export interface CanoaAccountProviderRemote extends k.RemoteBase<typeof CanoaAcc
  *
  * Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
  * it uses an object it was handed still destroys the object, as the kind it extends says.
+ * Check `reach.scope().account_http_version` for the versioned HTTP capability. Version 1 applies the selected route and trust,
+ * and checks the origin of each request against the account's declared endpoints.
  */
 export declare const CanoaAccountProvider: k.DescribedKind<CanoaAccountProvider, CanoaAccountProviderRemote, false>;
 

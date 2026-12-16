@@ -4,7 +4,7 @@
       "name": "canoa_account_provider",
       "floor_hash": 959909289,
       "object": false,
-      "doc": "Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.\n\nEvery method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before\nit uses an object it was handed still destroys the object, as the kind it extends says.",
+      "doc": "Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.\n\nEvery method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before\nit uses an object it was handed still destroys the object, as the kind it extends says.\nCheck `reach.scope().account_http_version` for the versioned HTTP capability. Version 1 applies the selected route and trust,\nand checks the origin of each request against the account's declared endpoints.",
       "slots": [
         {
           "name": "describe",
@@ -74,7 +74,7 @@
           "answer": {
             "type": "value"
           },
-          "doc": "Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet."
+          "doc": "Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's."
         },
         {
           "name": "renew",

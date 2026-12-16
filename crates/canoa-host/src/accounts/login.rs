@@ -5,19 +5,20 @@
     reason = "directories and flags are std's"
 )]
 
-use std::fmt;
 use std::sync::Arc;
+use std::{cell::RefCell, fmt};
 
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::schema::{SchemaRef, inline_refs};
 use coqui_acp_api::guatiao::{Status, Value};
 use coqui_acp_api::{
-    AccountProvider, Credentials, LoginAnswer, LoginForm, LoginOutcome, LoginPrompter,
-    LoginRequest, OpenUrl, ProcessSpawner,
+    AccountGrant, AccountProvider, Credentials, LoginAnswer, LoginForm, LoginOutcome,
+    LoginPrompter, LoginRequest, OpenUrl, ProcessSpawner,
 };
 use coqui_acp_harness::LocalSpawner;
 
 use super::Accounts;
+use super::commands::Signing;
 use crate::config::Settings;
 use crate::provider::map_of;
 
@@ -90,13 +91,13 @@ impl core::error::Error for SignInError {}
 /// directory made for this sign-in, which is removed however it ended.
 pub(crate) fn sign_in(
     accounts: &Accounts,
-    makers: &crate::makers::Makers,
-    provider: &dyn AccountProvider,
+    signing: &Signing<'_>,
     method: &str,
     inputs: &serde_json::Map<String, serde_json::Value>,
     interaction: Arc<dyn Interaction>,
     timeout_ms: Option<u64>,
 ) -> Result<LoginOutcome, SignInError> {
+    let provider = signing.provider;
     // A kind a gateway serves is made by the account provider of the library that offers the gateway, not by the harness's own.
     let own = provider
         .offers()
@@ -104,21 +105,59 @@ pub(crate) fn sign_in(
     let included = if own {
         None
     } else {
-        makers.login_provider(method)
+        signing.makers.login_provider(method)
     };
     let provider: &dyn AccountProvider = included.as_deref().unwrap_or(provider);
     // The directory goes when this returns, however the sign-in ended.
     let dir = accounts
         .login_dir()
         .map_err(|error| SignInError(error.to_string()))?;
-    run(
-        provider,
-        method,
-        inputs,
-        dir.path(),
-        interaction,
-        timeout_ms,
-    )
+    let call = || {
+        run(
+            provider,
+            method,
+            inputs,
+            dir.path(),
+            interaction,
+            timeout_ms,
+        )
+    };
+    let Some((config, account)) = signing.account else {
+        return call();
+    };
+    let route = account.route.as_deref();
+    let resolved = route
+        .map(|id| crate::network::routes::sign_in_route(config, id, &account.id))
+        .transpose()
+        .map_err(SignInError)?;
+    let mut grant = AccountGrant::new(&account.id, &account.kind);
+    if let Some(settings) = &account.settings {
+        grant.settings = Value::from(map_of(settings).map_err(SignInError)?);
+    }
+    let previous = ACCOUNT.replace(Some((grant, account.route.clone())));
+    let _restore = Restore(previous);
+    if let Some(resolved) = resolved {
+        canoa::network::Network::within(Arc::clone(&resolved.network), call)
+    } else {
+        call()
+    }
+}
+
+thread_local! {
+    /// The stored account for a repeat sign-in. The provider's login request carries only the method and its inputs.
+    static ACCOUNT: RefCell<Option<(AccountGrant, Option<String>)>> = const { RefCell::new(None) };
+}
+
+struct Restore(Option<(AccountGrant, Option<String>)>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        ACCOUNT.replace(self.0.take());
+    }
+}
+
+pub(super) fn account() -> Option<(AccountGrant, Option<String>)> {
+    ACCOUNT.with_borrow(Clone::clone)
 }
 
 fn run(

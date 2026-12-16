@@ -139,6 +139,7 @@ pub(super) fn begin(
     network: Arc<Network>,
     mut request: HttpRequest,
     slot: Slot,
+    origins: Option<Arc<http::AccountOrigins>>,
 ) -> Result<Object<dyn ReachExchange>, ProviderError> {
     let cancelled = Arc::new(AtomicBool::new(false));
     let method = request.method.to_ascii_uppercase();
@@ -179,6 +180,7 @@ pub(super) fn begin(
                 &head_send,
                 &piece_send,
                 &stopped,
+                origins.as_deref(),
             )
         })
         .map_err(|_| files::failure(file_word::IO, "a thread for the request cannot be made"))?;
@@ -213,8 +215,9 @@ fn run(
     head: &mpsc::Sender<Result<HttpHead, ProviderError>>,
     pieces: &SyncSender<Piece>,
     cancelled: &AtomicBool,
+    origins: Option<&http::AccountOrigins>,
 ) {
-    let mut reply = match http::send(network, request, outgoing) {
+    let mut reply = match http::send(network, request, outgoing, origins) {
         Ok(reply) => reply,
         Err(error) => {
             let _ = head.send(Err(error));

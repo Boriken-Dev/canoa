@@ -269,8 +269,8 @@ class AccountWatch(kinds.AccountWatch):
 
 class AccountProvider(WithForm, provide.Provider, kinds.CanoaAccountProvider, abstract=True):
     """The `canoa_account_provider` kind: coqui-acp's account provider, with the host's reach lent to each slot that works, so `fetch`,
-    `http` and `host()` in `login`, `renew`, `watch`, `usage`, `models` and `signed_in` leave by the route of the account the call is
-    for (the host's own in `login` and `signed_in`, which name no account). `watch`'s reach ends when `watch` returns.
+    `http` and `host()` are available to the call. `scope().account_http_version == 1` identifies HTTP scoped to the declared origins
+    and the account's selected route and trust. A first `login` and the automatic login check use the host's route. The reach ends with the slot.
 
     Subclass it with `title`, `kinds_offered`, `logins` (or override `offer()`) and implement `login`, `usage` and `models` as
     the kinds need. Slots handed host objects (`spawner`, `prompter`, `keeper`) own and must destroy them (`release(...)`)."""

@@ -127,15 +127,7 @@ pub(super) fn sign_in(
                 }
             }
         });
-        let outcome = login::sign_in(
-            accounts,
-            provider.makers,
-            provider.provider,
-            method,
-            inputs,
-            relay.clone(),
-            None,
-        );
+        let outcome = login::sign_in(accounts, provider, method, inputs, relay.clone(), None);
         // The pump ends when the relay, which holds the only sender, is dropped.
         drop(relay);
         let _ = pump.join();

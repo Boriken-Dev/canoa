@@ -500,6 +500,11 @@ pub(crate) fn account_route_id(id: &str) -> String {
         .unwrap_or_else(host_route_name)
 }
 
+/// Whether the account identified by `id` names a route of its own.
+pub(crate) fn account_has_route(id: &str) -> bool {
+    state().is_some_and(|state| state.accounts.contains_key(id))
+}
+
 /// Whether the person lets calls made for `scope` (`host`, `account:NAME`, `session:ID`) ask for the route `name` as an egress: it is a
 /// table of `[network.routes]` whose `share_with` names the scope. `system` and `direct` have no table, so they are never shared.
 pub(crate) fn shared_with(name: &str, scope: &str) -> bool {
@@ -536,6 +541,21 @@ pub(crate) fn account_network(id: &str) -> Result<Option<Arc<Network>>, RouteFai
     account_network_in(&state, id)
 }
 
+/// Opens the named account route for one sign-in, using the sign-in's configuration when no host is serving.
+pub(crate) fn sign_in_route(
+    config: &Config,
+    route: &str,
+    account: &str,
+) -> Result<super::session::Resolved, String> {
+    super::reader::install();
+    let scope = format!("account:{account}");
+    if let Some(state) = state() {
+        resolve_in(&state, route, &scope)
+    } else {
+        resolve_in(&State::of(config), route, &scope)
+    }
+}
+
 fn account_network_in(state: &State, id: &str) -> Result<Option<Arc<Network>>, RouteFailure> {
     let Some(route) = state.accounts.get(id) else {
         return Ok(None);
@@ -543,6 +563,14 @@ fn account_network_in(state: &State, id: &str) -> Result<Option<Arc<Network>>, R
     Ok(Some(Arc::clone(
         &held(state, route, &format!("account:{id}"))?.network,
     )))
+}
+
+#[cfg(test)]
+pub(crate) fn account_resolver(
+    config: &Config,
+) -> impl Fn(&str) -> Result<Option<Arc<Network>>, RouteFailure> + use<> {
+    let state = State::of(config);
+    move |id| account_network_in(&state, id)
 }
 
 /// What the page says of a route: whether it opens, and what its lease is doing.

@@ -4,18 +4,19 @@
 //! does work takes the call's [`HostReach`] as its last argument, as every kind of this crate that reaches the host does. coqui-acp
 //! stays as it is: its kind knows nothing of a route, an environment or a scope, and Canoa extends it here instead of copying it.
 //!
-//! A provider written in Python or JavaScript implements this kind, so its `fetch`, `http` and `host()` leave by the route the
-//! account's calls leave by. A provider written in Rust for coqui-acp is offered as this kind through [`adapt`]: the reach is
-//! accepted and not used, since its requests are made by coqui-acp's own client.
+//! Linked and loaded providers can use the HTTP capability of their reach. Version 1 uses the account's selected route and
+//! trust and permits HTTP and HTTPS requests only to the account's declared origins, including each followed redirect.
+//! A provider written for coqui-acp can use [`adapt`] and continue to make its requests through coqui-acp's own client.
 //!
 //! The reach is lent for one call and ends with it:
 //!
 //! | Slot | Reach | Scope the host lends |
 //! | --- | --- | --- |
 //! | `describe`, `offers`, `provides` | none: cheap, the same on every call, and they start nothing | |
-//! | `login` | yes | `host`: there is no account yet, so no route of its own to name |
-//! | `renew`, `usage`, `models`, `signed_in` | yes | `account:ID`: the route the account names, else the host's |
+//! | `login` | yes | `account:ID` for a repeat sign-in, `host` for a new account |
+//! | `renew`, `usage`, `models` | yes | `account:ID`: the route the account names, else the host's |
 //! | `watch` | yes, for the call that starts the watch | `account:ID`; what it handed out ends when `watch` returns |
+//! | `signed_in` | yes | `host`: the query names no account |
 //!
 //! A watch's work outlives the call, so the reach does not: a provider may use it to look at the account when it starts, and the
 //! thread of its own the watch runs reads the files through the spawner it was handed, as it does for any account provider.
@@ -37,10 +38,15 @@ use crate::reach::HostReach;
 /// The name of the kind.
 pub const KIND: &str = "canoa_account_provider";
 
+/// Origin-scoped HTTP through the account's selected route, announced by `ReachScope::account_http_version`.
+pub const ACCOUNT_HTTP_VERSION: u32 = 1;
+
 /// Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.
 ///
 /// Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
 /// it uses an object it was handed still destroys the object, as the kind it extends says.
+/// Check `reach.scope().account_http_version` for the versioned HTTP capability. Version 1 applies the selected route and trust,
+/// and checks the origin of each request against the account's declared endpoints.
 #[coqui_acp_api::guatiao::kind(name = "canoa_account_provider", crate = ::coqui_acp_api::guatiao)]
 pub trait CanoaAccountProvider: Send + Sync {
     /// Who the provider is, for a host listing its providers. Cheap, and the same on every call.
@@ -53,7 +59,7 @@ pub trait CanoaAccountProvider: Send + Sync {
     /// The standards the account `account` provides, as [`AccountProvider::provides`].
     fn provides(&self, account: AccountRef) -> Result<Vec<String>, ProviderError>;
 
-    /// Signs in to make an account, as [`AccountProvider::login`]. `reach` is the host's own: the account does not exist yet.
+    /// Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's.
     fn login(
         &self,
         request: LoginRequest,

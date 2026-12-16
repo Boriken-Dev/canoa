@@ -97,14 +97,16 @@ pub(crate) fn offers(registry: &Registry) -> Vec<Offered> {
 
 /// The account provider `id` of `registry`, of whichever kind.
 pub(crate) fn offer(registry: &Registry, id: &str) -> Option<Result<Offered, KindMismatch>> {
-    registry
+    let acp = registry
         .offer::<dyn AccountProvider>(id)
-        .map(|found| found.map(Offered::Acp))
-        .or_else(|| {
-            registry
-                .offer::<dyn CanoaAccountProvider>(id)
-                .map(|found| found.map(Offered::Canoa))
-        })
+        .map(|found| found.map(Offered::Acp));
+    if matches!(&acp, None | Some(Err(KindMismatch::NoTable))) {
+        return registry
+            .offer::<dyn CanoaAccountProvider>(id)
+            .map(|found| found.map(Offered::Canoa))
+            .or(acp);
+    }
+    acp
 }
 
 /// Whether `[host.disabled]` leaves the account provider `id` off, by either kind's name.

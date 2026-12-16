@@ -8,11 +8,13 @@ use alloc::sync::Arc;
 use canoa::acp::{CanoaAccountProvider, adapt};
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
+use coqui_acp_api::guatiao::{Map, TryAsRef, Value};
 use coqui_acp_api::{
-    AccountGrant, AccountKeeper, AccountModelsQuery, AccountOffer, AccountProvider,
-    AccountProviderInfo, AccountRef, AccountUsage, AccountUsageQuery, AccountWatch, LoginAnswer,
-    LoginForm, LoginOutcome, LoginPrompter, LoginRequest, ModelListing, OpenUrl, ProcessSpawner,
-    RenewReport, RenewRequest, SignedInCheck, SignedInQuery, WatchRequest,
+    AccountGrant, AccountKeeper, AccountKindInfo, AccountModelsQuery, AccountOffer,
+    AccountProvider, AccountProviderInfo, AccountRef, AccountUsage, AccountUsageQuery,
+    AccountWatch, EndpointSlot, LoginAnswer, LoginForm, LoginOutcome, LoginPrompter, LoginRequest,
+    ModelListing, OpenUrl, ProcessSpawner, RenewReport, RenewRequest, SignedInCheck, SignedInQuery,
+    WatchRequest,
 };
 use coqui_acp_harness::LocalSpawner;
 
@@ -23,8 +25,10 @@ use super::lent::Lent;
 type Scope = (String, Option<String>);
 
 /// A provider that records the scope of the reach each slot was lent, and refuses everything else.
+#[derive(Default)]
 struct Recording {
     seen: Mutex<Vec<(&'static str, Scope)>>,
+    http: bool,
 }
 
 impl Recording {
@@ -46,7 +50,13 @@ impl CanoaAccountProvider for Recording {
         Ok(AccountProviderInfo::new("Recording"))
     }
     fn offers(&self) -> Result<AccountOffer, ProviderError> {
-        Ok(AccountOffer::new())
+        let mut offer = AccountOffer::new();
+        if self.http {
+            let mut kind = AccountKindInfo::new("loopback-gateway", "Linked test");
+            kind.endpoints = vec![EndpointSlot::new(coqui_acp_api::MODEL_API).key("base_url")];
+            offer.kinds.push(kind);
+        }
+        Ok(offer)
     }
     fn provides(&self, _: AccountRef) -> Result<Vec<String>, ProviderError> {
         Ok(Vec::new())
@@ -82,12 +92,25 @@ impl CanoaAccountProvider for Recording {
     }
     fn usage(
         &self,
-        _: AccountUsageQuery,
+        query: AccountUsageQuery,
         _: Object<dyn ProcessSpawner>,
         _: Object<dyn AccountKeeper>,
         reach: &dyn HostReach,
     ) -> Result<AccountUsage, ProviderError> {
         self.note("usage", reach);
+        if self.http {
+            let settings = TryAsRef::<Map>::try_as_ref(&query.account.settings).expect("settings");
+            let target = settings
+                .get("usage_url")
+                .and_then(TryAsRef::<str>::try_as_ref)
+                .expect("request URL");
+            let reply = canoa::reach::ReachClient::new(reach).get(target)?;
+            assert_eq!(reach.scope()?.account_http_version, Some(1));
+            return Ok(AccountUsage::unsupported(format!(
+                "the gateway said {}",
+                reply.text()
+            )));
+        }
         Ok(AccountUsage::unsupported("a stand-in"))
     }
     fn models(
@@ -138,9 +161,7 @@ fn keeper() -> Object<dyn AccountKeeper> {
 
 #[test]
 fn each_slot_is_lent_the_reach_of_the_account_it_is_for_and_the_hosts_own_where_there_is_none() {
-    let inner = Arc::new(Recording {
-        seen: Mutex::new(Vec::new()),
-    });
+    let inner = Arc::new(Recording::default());
     let lent = Lent::over(Arc::clone(&inner) as Arc<dyn CanoaAccountProvider>);
     let grant = || AccountGrant::new("acct-1", "k");
     let _ = lent.login(LoginRequest::new("m", "d"), spawner(), Quiet.into_object());
@@ -166,11 +187,98 @@ fn each_slot_is_lent_the_reach_of_the_account_it_is_for_and_the_hosts_own_where_
 
 #[test]
 fn the_slots_that_start_nothing_take_no_reach_and_are_passed_on() {
-    let lent = Lent::over(Arc::new(Recording {
-        seen: Mutex::new(Vec::new()),
-    }));
+    let lent = Lent::over(Arc::new(Recording::default()));
     assert_eq!(lent.describe().expect("answers").title, "Recording");
     assert!(lent.offers().expect("answers").kinds.is_empty());
+}
+
+#[test]
+fn linked_and_loaded_account_http_use_the_declared_origins_selected_route_and_trust() {
+    use std::net::TcpListener;
+    use std::path::Path;
+
+    use crate::config::Config;
+    use crate::network::routes::account_resolver;
+    use crate::network::standins::{Ca, ClientAuth, StandInProxy, TlsServer};
+    use crate::network::tests::Dir;
+
+    const USER: &str = "route-user";
+    const PASS: &str = env!("CARGO_PKG_NAME");
+    let ca = Ca::new("Account route CA");
+    let dir = Dir::new("account-http");
+    let ca_file = dir.0.join("ca.pem");
+    std::fs::write(&ca_file, ca.pem()).expect("route CA file");
+    let server = TlsServer::start(
+        &ca.issue_server(&["127.0.0.1"]),
+        &[],
+        ClientAuth::Off,
+        Arc::new(|_, _| b"marked".to_vec()),
+    );
+    let allowed_origin = format!("https://{}", server.addr);
+    let other = TcpListener::bind("127.0.0.1:0").expect("another loopback port");
+    let other_origin = format!("https://{}", other.local_addr().expect("another origin"));
+    let proxy = StandInProxy::start(USER, PASS, Some(server.addr));
+    let examples =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/providers/js/account");
+    let config = Config::from_str_in(
+        &format!(
+            "[network.routes.marked]\nprovider = \"manual\"\n\
+             settings = {{ all_proxy = \"http://{}\", no_proxy = [\"<-loopback>\"], user = \"{USER}\", password_env = \"CARGO_PKG_NAME\", ca_file = {} }}\n\
+             [host.accounts.scoped]\nkind = \"loopback-gateway\"\nid = \"http-scoped-test\"\nroute = \"marked\"\n\
+             [host.accounts.missing]\nkind = \"loopback-gateway\"\nid = \"http-missing-test\"\nroute = \"absent-route\"\n\
+             [host.extensions.fixture]\nsource = \"bundled:js\"\nprovider = \"loopback_gateway_accounts\"\n\
+             source_settings = {{ dirs = [{}] }}\n",
+            proxy.addr,
+            serde_json::to_string(&ca_file).expect("escaped CA file"),
+            serde_json::to_string(&examples).expect("escaped directory"),
+        ),
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+    ).expect("account configuration");
+    let registry = crate::kind::registry(Some(&config.extensions[0].origin))
+        .expect("loaded JavaScript source");
+    let loaded = super::offered::offer(&registry, "loopback_gateway_accounts")
+        .expect("script provider")
+        .expect("account provider kind")
+        .shared()
+        .expect("shared provider");
+    let linked = Lent::over(Arc::new(Recording {
+        http: true,
+        ..Recording::default()
+    }));
+    let usage = |provider: &dyn AccountProvider, id, target: &str| {
+        let mut settings = Map::new();
+        settings.set("base_url", Value::from(allowed_origin.as_str()));
+        settings.set("usage_url", Value::from(target));
+        let grant = AccountGrant::new(id, "loopback-gateway").settings(Value::from(settings));
+        provider.usage(AccountUsageQuery::new(grant), spawner(), keeper())
+    };
+    let resolve = Arc::new(account_resolver(&config));
+    for (idx, inner) in [linked, loaded].into_iter().enumerate() {
+        let provider = super::routed::wrap_with(inner, resolve.clone());
+        let allowed = usage(
+            &*provider,
+            "http-scoped-test",
+            &format!("{allowed_origin}/usage"),
+        )
+        .expect("the route and its CA reached the gateway");
+        assert_eq!(
+            allowed.unsupported_because.as_deref(),
+            Some("the gateway said marked")
+        );
+
+        let denied =
+            usage(&*provider, "http-scoped-test", &other_origin).expect_err("origin refused");
+        assert!(
+            denied.message().contains(&other_origin)
+                && denied.message().contains("http-scoped-test"),
+            "{denied}"
+        );
+
+        let missing =
+            usage(&*provider, "http-missing-test", &allowed_origin).expect_err("route refused");
+        assert!(missing.message().contains("absent-route"), "{missing}");
+        assert_eq!(proxy.allowed(USER, PASS).len(), idx + 1);
+    }
 }
 
 /// A coqui-acp provider that answers its own description and nothing else.

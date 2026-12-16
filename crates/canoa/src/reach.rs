@@ -101,6 +101,8 @@ pub struct ReachScope {
     pub place: String,
     /// The route its requests leave by, in a sentence for a log or a page: never an address with a secret.
     pub route: String,
+    /// Present for account-provider calls that use origin-scoped HTTP. The current contract is version 1.
+    pub account_http_version: Option<u32>,
 }
 
 impl ReachScope {
@@ -117,6 +119,7 @@ impl ReachScope {
             name,
             place: place.into(),
             route: route.into(),
+            account_http_version: None,
         }
     }
 }
