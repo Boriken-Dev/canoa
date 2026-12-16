@@ -94,7 +94,7 @@ fn source(files: &BTreeMap<&str, &[u8]>) -> Option<Source> {
     let mut kinds = BTreeSet::new();
     for (&path, &bytes) in files.iter().filter(|(path, _)| manifest_name(path)) {
         let doc = crate::format::formats()
-            .from_slice(bytes, anycfg::Options::new())
+            .from_slice(bytes, anycfg::Options::new().name("manifest.cfg"))
             .ok()?;
         let runtime = doc.get("type")?.as_str()?;
         if !matches!(runtime, "js" | "python") {
@@ -200,12 +200,14 @@ pub(crate) fn open(config: &Config) -> Vec<(String, Arc<Registry>)> {
                 let registry = open_package(config, &root, package)?;
                 if let Ok(read) = coqui_aos::read_overlay(&tree, &coqui_aos::Settings::default()) {
                     let declared = commands::declared(&read.manifest, overlay_os());
-                    if !declared.is_empty() {
-                        let dir = prepare::Home::new(&store).commands(overlay);
-                        let finder = needs::Finder::new(
-                            &|key| std::env::var(key).ok(),
-                            &crate::sources::program_dirs(),
-                        );
+                    let dir = prepare::Home::new(&store).commands(overlay);
+                    if !declared.is_empty() || dir.is_dir() {
+                        let runtimes = if declared.is_empty() {
+                            Vec::new()
+                        } else {
+                            crate::sources::program_dirs()
+                        };
+                        let finder = needs::Finder::new(&|key| std::env::var(key).ok(), &runtimes);
                         for (command, result) in
                             commands::expose(&dir, &root, &declared, &finder, cfg!(windows))
                         {

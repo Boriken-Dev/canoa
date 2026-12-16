@@ -426,7 +426,9 @@ mod views_tests {
             ),
         ]);
         let listed = contents_of(&files, "team", "linux", "overlay digest").expect("contents");
-        let package = &listed.extensions[0];
+        let [package] = listed.extensions.as_slice() else {
+            panic!("one extension is listed: {:?}", listed.extensions);
+        };
         assert_eq!(package.name, "files");
         assert_eq!(package.runtime, "js");
         assert_eq!(package.kinds, ["panel_tab"]);
