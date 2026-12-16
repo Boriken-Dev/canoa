@@ -50,7 +50,7 @@ fn an_overlay_surface_tab_is_off_until_allowed_and_a_changed_package_needs_a_new
             fs::create_dir_all(&package).expect("the package directory");
             fs::write(
                 package.join("files.guatiao"),
-                "type = \"js\"\nname = \"files\"\nmain = \"files.js\"\nkinds = [\"panel_tab\"]\n",
+                "type = \"js\"\nname = \"files\"\nversion = \"1.0.0\"\nmain = \"files.js\"\nkinds = [\"panel_tab\"]\n",
             )
             .expect("the manifest");
             fs::write(package.join("files.js"), include_str!("overlay_files.js")).expect("the tab");
