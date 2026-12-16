@@ -742,8 +742,8 @@ const ENTRY_TABLES: [&[&str]; 4] = [
 /// The keys of an entry that name where its code comes from.
 const ENTRY_KEYS: [&str; 4] = ["library", "source", "source_settings", "import_search"];
 
-/// Takes out of `document` what a contribution may not say (`host.extensions`, `host.providers`, `host.disabled`, and the
-/// `library`, `source`, `source_settings` and `import_search` keys of an entry), returning the dotted paths it took out.
+/// Takes provider selection, overlay extension allowances and sources, and provider entry code origins out of `document`.
+/// Returns the dotted paths it took out.
 pub fn strip_protected(document: &mut Json) -> Vec<String> {
     let mut dropped = Vec::new();
     for path in PROTECTED_TABLES {
@@ -1078,6 +1078,8 @@ mod tests {
         let mut document = json!({
             "host": {
                 "extensions": {"x": {"library": "x.dll"}},
+                "allow_extensions": {"team": "sha256:abcd"},
+                "overlay_python": {"source": "python.dll"},
                 "providers": {"p": {}},
                 "disabled": {"notifier": ["a"]},
                 "agents": {"a": {"program": "p", "library": "l.dll", "source": "s", "model": "m"}},
@@ -1098,6 +1100,8 @@ mod tests {
         );
         for path in [
             "host.extensions",
+            "host.allow_extensions",
+            "host.overlay_python",
             "host.providers",
             "host.disabled",
             "host.agents.a.library",
