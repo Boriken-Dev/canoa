@@ -498,12 +498,24 @@ fn a_file_account_read_while_it_is_written_over_is_always_there() {
                 }
             });
         }
+        // The readers stop whatever way the writer ends, so a failed write is reported and never leaves them spinning.
+        struct Done<'a>(&'a std::sync::atomic::AtomicBool);
+        impl Drop for Done<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Relaxed);
+            }
+        }
+        let _done = Done(&writing);
+        let deadline = std::time::Instant::now() + core::time::Duration::from_secs(300);
         for round in 0..WRITES {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "only {round} of {WRITES} writes finished in 300 s"
+            );
             store
                 .put("one", format!("round {round}").as_bytes())
-                .expect("written");
+                .unwrap_or_else(|error| panic!("write {round} failed: {error:?}"));
         }
-        writing.store(false, Ordering::Relaxed);
     });
     let failures = failures
         .into_inner()

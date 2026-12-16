@@ -6,7 +6,9 @@ use std::time::Instant;
 use super::*;
 use crate::control::{Caller, Control, Grant, MAX_REQUEST, serve};
 
-const WAIT: Duration = Duration::from_secs(20);
+/// A shell echoes what is typed to it one character at a time, and Windows PowerShell 5.1 redraws its line on each: under load a
+/// line takes minutes to come back.
+const WAIT: Duration = Duration::from_secs(240);
 
 /// The shell the tests start: one every machine has.
 fn shell() -> String {
