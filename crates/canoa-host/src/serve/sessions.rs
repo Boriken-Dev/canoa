@@ -361,6 +361,27 @@ struct State {
     watch_count: u64,
 }
 
+/// What names the session a `session/prompt` is for.
+#[derive(serde::Deserialize)]
+struct PromptTo {
+    method: String,
+    params: PromptSession,
+}
+
+#[derive(serde::Deserialize)]
+struct PromptSession {
+    #[serde(rename = "sessionId")]
+    session: String,
+}
+
+/// A text block of a prompt.
+#[derive(serde::Serialize)]
+struct TextBlock {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    text: String,
+}
+
 /// A watch and the identity its prompts are sent as.
 struct Watching {
     watch: Watch,
@@ -400,6 +421,10 @@ pub(super) struct Session {
     ephemeral: AtomicBool,
     /// What the agent's processes use now; it reads the process table, so it is never called with `state` held.
     read_processes: fn(u32) -> TreeUse,
+    /// The session services, whose starting context the assistant's first prompt carries.
+    services: Arc<crate::services::Services>,
+    /// Set once the first prompt of the assistant's session has been given its starting context (or found none to give).
+    started: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -973,7 +998,8 @@ impl Session {
                         Pushed::Gone => work.extend(self.evict(state, &client)),
                     }
                 }
-                Output::ToAgent(message) => {
+                Output::ToAgent(mut message) => {
+                    self.give_start_context(&mut message);
                     if self.agent.send(message.to_string().as_bytes()).is_err() {
                         self.agent.close();
                     }
@@ -987,6 +1013,33 @@ impl Session {
         }
         if let (Phase::Live(hub), Some(keeper)) = (&state.phase, &mut state.keeper) {
             keeper.sync(hub);
+        }
+    }
+
+    /// Puts the starting context before the person's message in the first `session/prompt` the assistant's session sends its
+    /// agent: the host's own text block, as the agent alone sees it (the hub's log and the clients' replay keep what the person
+    /// sent). Nothing is added to any other prompt or session.
+    fn give_start_context(&self, message: &mut Value) {
+        let Ok(request) = <PromptTo as serde::Deserialize>::deserialize(&*message) else {
+            return;
+        };
+        if request.method != "session/prompt"
+            || !self.lasting.has(&self.entry, &request.params.session)
+            || self.started.swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
+        let Some(text) = self.services.assistant_start() else {
+            return;
+        };
+        let Ok(block) = serde_json::to_value(TextBlock { kind: "text", text }) else {
+            return;
+        };
+        if let Some(prompt) = message
+            .pointer_mut("/params/prompt")
+            .and_then(Value::as_array_mut)
+        {
+            prompt.insert(0, block);
         }
     }
 
@@ -1520,6 +1573,8 @@ fn open<C: Channel>(
         agent_pid: Arc::new(AtomicU32::new(0)),
         ephemeral: AtomicBool::new(false),
         read_processes: crate::usage_splice::tree_use,
+        services: Arc::clone(&shared.services),
+        started: AtomicBool::new(false),
         state: Mutex::new(State {
             phase: Phase::Boot(Box::new(Boot {
                 creator: id.clone(),
@@ -1750,6 +1805,10 @@ mod tests {
             agent_pid: Arc::new(AtomicU32::new(4242)),
             ephemeral: AtomicBool::new(false),
             read_processes,
+            services: Arc::new(crate::services::Services::new(
+                crate::services::standin::TestHost::without_libraries(),
+            )),
+            started: AtomicBool::new(false),
             state: Mutex::new(State {
                 phase: Phase::Boot(Box::new(Boot {
                     creator: who.id.clone(),

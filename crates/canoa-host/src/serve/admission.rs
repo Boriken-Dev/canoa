@@ -436,6 +436,14 @@ impl delegate::Host for DelegationHost {
             .and_then(|used| serde_json::to_value(used).ok())
     }
 
+    fn returned(&self, session: &str, task: &str) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared
+                .services
+                .expose(session, &[alloc::format!("delegate:{task}")]);
+        }
+    }
+
     fn max_message(&self) -> usize {
         self.shared
             .upgrade()

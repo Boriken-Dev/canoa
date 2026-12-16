@@ -197,7 +197,7 @@ fn first_line(text: &str) -> String {
 struct Pending {
     /// The tool's arguments as the agent sent them.
     arguments: Value,
-    session: Option<String>,
+    session: String,
     exposed: Vec<String>,
 }
 
@@ -225,12 +225,13 @@ impl MemoryService {
             Reply::Refused(text) => Outcome::answered(&ToolResult::refused(text)).exposing(exposes),
             Reply::Waiting(asking) => {
                 let (title, text, digest) = card(&asking);
-                let (session, exposed) = match caller {
-                    Caller::Agent {
-                        session, exposed, ..
-                    } => (session.clone(), exposed.clone()),
-                    Caller::Person => (None, Vec::new()),
+                let Caller::Agent {
+                    session, exposed, ..
+                } = caller
+                else {
+                    return Err("a person's own change asks no one".to_owned());
                 };
+                let (session, exposed) = (session.clone(), exposed.clone());
                 let state = serde_json::to_string(&Pending {
                     arguments: arguments.clone(),
                     session,
@@ -286,13 +287,20 @@ impl SessionService for MemoryService {
         call: ToolCall,
         _reach: &dyn HostReach,
     ) -> Result<Outcome, ProviderError> {
+        // What a call writes is marked with what its session was exposed to, so a call from no known session has nothing to be
+        // marked by and is refused instead of written unmarked.
+        let Some(session) = call.session else {
+            return Ok(failed_call(
+                "the host does not know which session this call is from, so it was not run",
+            ));
+        };
         let arguments = if call.arguments.trim().is_empty() {
             Value::Object(serde_json::Map::new())
         } else {
             serde_json::from_str::<Value>(&call.arguments).unwrap_or(Value::Null)
         };
         let caller = Caller::Agent {
-            session: call.session,
+            session,
             exposed: call.exposed,
             answer: None,
         };

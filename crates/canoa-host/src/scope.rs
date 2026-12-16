@@ -63,6 +63,61 @@ pub(crate) struct Scope {
     entry: Option<String>,
     /// The policy the entry's clients' requests are judged by; the process's own when none is set.
     policy: Option<Arc<canoa::policy::Policy>>,
+    /// The session services, which a web page sent with a prompt is told to as something its session was exposed to.
+    services: Option<Arc<crate::services::Services>>,
+}
+
+/// A request that has the parameters of a prompt.
+#[derive(serde::Deserialize)]
+struct PromptRequest {
+    method: String,
+    params: PromptSent,
+}
+
+/// What a `session/prompt` carries that tells where its content came from: the session and each block's address.
+#[derive(serde::Deserialize)]
+struct PromptSent {
+    #[serde(rename = "sessionId")]
+    session: String,
+    #[serde(default)]
+    prompt: Vec<PromptBlock>,
+}
+
+/// One block of a prompt: a link names its address, an embedded resource its own.
+#[derive(serde::Deserialize)]
+struct PromptBlock {
+    #[serde(rename = "type", default)]
+    kind: String,
+    uri: Option<String>,
+    resource: Option<EmbeddedResource>,
+}
+
+#[derive(serde::Deserialize)]
+struct EmbeddedResource {
+    uri: Option<String>,
+}
+
+/// The origins of the web pages `prompt` links or embeds, each as the mark `page:ORIGIN`, once each.
+fn page_marks(prompt: &[PromptBlock]) -> Vec<String> {
+    let mut marks: Vec<String> = Vec::new();
+    for block in prompt {
+        let uri = match block.kind.as_str() {
+            "resource_link" => block.uri.as_deref(),
+            "resource" => block.resource.as_ref().and_then(|each| each.uri.as_deref()),
+            _ => None,
+        };
+        let Some(url) = uri
+            .and_then(|uri| url::Url::parse(uri).ok())
+            .filter(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some())
+        else {
+            continue;
+        };
+        let mark = alloc::format!("page:{}", url.origin().ascii_serialization());
+        if !marks.contains(&mark) {
+            marks.push(mark);
+        }
+    }
+    marks
 }
 
 /// What becomes of one message from the client.
@@ -93,6 +148,27 @@ impl Scope {
             parent: None,
             ends: None,
             entry: None,
+            services: None,
+        }
+    }
+
+    /// This scope's connections telling `services` which sessions had a web page sent with a prompt.
+    #[must_use]
+    pub(crate) fn exposing(mut self, services: Arc<crate::services::Services>) -> Self {
+        self.services = Some(services);
+        self
+    }
+
+    /// Tells the services that the session of a `session/prompt` was sent a web page, when it was.
+    fn note_pages(&self, message: &Value) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let Ok(request) = <PromptRequest as serde::Deserialize>::deserialize(message) else {
+            return;
+        };
+        if request.method == "session/prompt" {
+            services.expose(&request.params.session, &page_marks(&request.params.prompt));
         }
     }
 
@@ -239,6 +315,7 @@ impl Scope {
                     .then(|| error(id.as_ref().unwrap_or(&Value::Null), INVALID_PARAMS, &why)),
             );
         }
+        self.note_pages(&value);
         match serde_json::to_vec(&value) {
             Ok(bytes) => Verdict::Forward(bytes),
             Err(_) => Verdict::Refuse(None),

@@ -366,6 +366,8 @@ struct BindState<'a> {
     missing_of: BTreeMap<&'a str, &'a Vec<String>>,
     /// The sessions roles serve, which each entry's connections tell when a turn ends.
     roles: Arc<crate::roles::Hub>,
+    /// The session services, which each entry's connections tell when a web page is sent with a prompt.
+    services: Arc<crate::services::Services>,
 }
 
 /// What tells the person of events: it follows canoa.cfg through the host's configuration store, or what the host started with when
@@ -659,7 +661,8 @@ fn bind_harness_entry(
                 .policy(Arc::clone(&state.config.policy))
                 .telemetry(Arc::clone(&state.telemetry))
                 .usage_log(state.usage_log.clone(), harness)
-                .watching(state.roles.clone()),
+                .watching(state.roles.clone())
+                .exposing(Arc::clone(&state.services)),
             offer: hosted::offer(
                 profiles,
                 &state.config.profiles,
@@ -717,7 +720,8 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                 .policy(Arc::clone(&state.config.policy))
                 .telemetry(Arc::clone(&state.telemetry))
                 .usage_log(state.usage_log.clone(), &harness)
-                .watching(state.roles.clone());
+                .watching(state.roles.clone())
+                .exposing(Arc::clone(&state.services));
             let scope = match usage.as_deref() {
                 Some(id) => {
                     let config = state.config;
@@ -1456,6 +1460,7 @@ impl Serving {
             movers: BTreeMap::new(),
             missing_of,
             roles: crate::roles::Hub::new(),
+            services: Arc::clone(&services),
         };
         for entry in config
             .entries

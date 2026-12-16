@@ -305,7 +305,17 @@ fn status(engine: &Arc<Engine>, session: &Arc<Session>, args: &Status) -> Result
         wait_for_change(engine, &who, id, &task.status.state, limit);
         task = get(engine, &who, id)?;
     }
-    Ok(described(engine, session, &task))
+    Ok(told_to_agent(engine, session, &task))
+}
+
+/// A task as the agent that handed it out is answered: what the other agent wrote in it (its result or its message) marks the
+/// session as exposed, since the agent reads text it did not write.
+fn told_to_agent(engine: &Engine, session: &Session, task: &Task) -> Value {
+    let out = described(engine, session, task);
+    if out.get("result").is_some() || out.get("message").is_some() {
+        engine.returned(session, &task.id);
+    }
+    out
 }
 
 fn get(engine: &Engine, who: &Who, id: &str) -> Result<Task, String> {
@@ -353,7 +363,7 @@ fn cancel(engine: &Arc<Engine>, session: &Arc<Session>, args: &Cancel) -> Result
     let id = args.task_id.as_str();
     let who = who(session)?;
     match a2a(engine, &who, Method::CancelTask, json!({"id": id}))? {
-        Reply::Task(task) => Ok(described(engine, session, &task)),
+        Reply::Task(task) => Ok(told_to_agent(engine, session, &task)),
         _ => Err("the host answered no task".to_owned()),
     }
 }
@@ -459,6 +469,77 @@ mod tests {
         assert_eq!(long["resultBytes"], 10);
         // A cut never lands inside a character.
         assert_eq!(describe(&done("ab\u{e9}\u{e9}"), 3)["result"], "ab");
+    }
+
+    /// A host that keeps what it was told came back to a session.
+    struct Told(std::sync::Mutex<Vec<(String, String)>>);
+
+    impl super::super::Host for Told {
+        fn sources(&self) -> Vec<super::super::Source> {
+            Vec::new()
+        }
+
+        fn may_use(&self, _who: &super::super::Principal, _source: &str) -> bool {
+            true
+        }
+
+        fn kind(&self, _source: &str) -> Option<String> {
+            None
+        }
+
+        fn returned(&self, session: &str, task: &str) {
+            self.0
+                .lock()
+                .expect("told")
+                .push((session.to_owned(), task.to_owned()));
+        }
+
+        fn open(
+            &self,
+            _source: &str,
+            _context: super::super::ChildContext,
+        ) -> Result<crate::local::Link, crate::serve::LocalError> {
+            Err(crate::serve::LocalError::NoEntry)
+        }
+
+        fn prover(
+            &self,
+            _peer: &coqui_peer_webcrypto::PeerId,
+        ) -> Result<cabuya::auth::Proof, String> {
+            Err("a test host dials no one".to_owned())
+        }
+    }
+
+    #[test]
+    fn what_another_agent_wrote_in_a_task_marks_the_session_that_is_answered_it() {
+        let host = Arc::new(Told(std::sync::Mutex::new(Vec::new())));
+        let engine = Engine::new(crate::config::DelegateConfig::default());
+        let _ = engine
+            .host
+            .set(Arc::clone(&host) as Arc<dyn super::super::Host>);
+        let conn = engine.connect(super::super::ConnInfo {
+            principal: super::super::Principal::Owner,
+            entry: "e".to_owned(),
+            roots: Vec::new(),
+            depth: 0,
+            child: false,
+        });
+        let session = engine.new_session(&conn, std::path::PathBuf::new(), [4; 32]);
+        // A session the agent has not named is marked by nothing.
+        told_to_agent(&engine, &session, &done("the result"));
+        assert!(host.0.lock().expect("told").is_empty());
+        *super::super::lock(&session.id) = Some("s1".to_owned());
+        // A task that has said nothing yet gives the agent nothing to be exposed to.
+        let mut working = done("");
+        working.artifacts = None;
+        told_to_agent(&engine, &session, &working);
+        assert!(host.0.lock().expect("told").is_empty());
+        let answered = told_to_agent(&engine, &session, &done("the result"));
+        assert_eq!(answered["result"], "the result");
+        assert_eq!(
+            *host.0.lock().expect("told"),
+            [("s1".to_owned(), "task-1".to_owned())]
+        );
     }
 
     #[test]

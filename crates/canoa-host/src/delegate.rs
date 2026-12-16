@@ -175,6 +175,10 @@ pub(crate) trait Host: Send + Sync {
     /// meanwhile.
     fn note_limit(&self, _member: &str, _until: Option<i64>) {}
 
+    /// What another agent wrote came back to the session `session` as the output of the task `task`: the host marks the session as
+    /// exposed to it, so what it writes to memory afterwards carries the mark. A host that keeps no such mark does nothing.
+    fn returned(&self, _session: &str, _task: &str) {}
+
     /// A connection to `source` for a task.
     fn open(&self, source: &str, context: ChildContext) -> Result<Link, LocalError>;
     /// This host's own identity, set to prove itself to `peer` and to accept no other key from it.
@@ -309,6 +313,13 @@ impl Engine {
 
     pub(crate) fn stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Tells the host that the output of the task `task` was answered to `session`, once the session has a name.
+    fn returned(&self, session: &Session, task: &str) {
+        if let (Some(host), Some(id)) = (self.host(), session.session_id()) {
+            host.returned(&id, task);
+        }
     }
 
     /// The session a bearer opens. The table is keyed by the bearer's digest, so no comparison of the secret itself is timed.

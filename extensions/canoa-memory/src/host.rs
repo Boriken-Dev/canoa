@@ -17,9 +17,6 @@ use crate::model::{Asked, Asking, Diff, Limits, Memory, MemoryHost, Right};
 /// The one scope the host is: the person's, in this host's home. One host serves one person.
 pub const SCOPE: &str = "person";
 
-/// The source a call whose session the host does not know carries, so what such a call writes is marked.
-pub const UNKNOWN_SESSION: &str = "session:unknown";
-
 /// What `[host.services.memory]` holds.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,11 +85,11 @@ struct AuditLine<'a> {
 /// Who calls.
 #[derive(Debug, Clone)]
 pub enum Caller {
-    /// An agent, in the session the host named (none while it does not know it), already exposed to `exposed`; `answer` is the
-    /// person's answer to the question this call put, once it has one.
+    /// An agent, in the session the host named, already exposed to `exposed`; `answer` is the person's answer to the question
+    /// this call put, once it has one.
     Agent {
         /// The session.
-        session: Option<String>,
+        session: String,
         /// What the session has been exposed to.
         exposed: Vec<String>,
         /// The person's answer, when the call is run again after the question.
@@ -183,15 +180,7 @@ impl MemoryHost for ServiceHost {
 
     fn exposed(&self, caller: &Caller) -> Vec<String> {
         let mut sources = match caller {
-            Caller::Agent {
-                session, exposed, ..
-            } => {
-                let mut all = exposed.clone();
-                if session.is_none() {
-                    all.push(UNKNOWN_SESSION.to_owned());
-                }
-                all
-            }
+            Caller::Agent { exposed, .. } => exposed.clone(),
             Caller::Person => Vec::new(),
         };
         sources.extend(self.new_sources());
@@ -209,11 +198,7 @@ impl MemoryHost for ServiceHost {
 
     fn by(&self, caller: &Caller) -> String {
         match caller {
-            Caller::Agent {
-                session: Some(session),
-                ..
-            } => format!("agent:{session}"),
-            Caller::Agent { session: None, .. } => "agent".to_owned(),
+            Caller::Agent { session, .. } => format!("agent:{session}"),
             Caller::Person => "person".to_owned(),
         }
     }
