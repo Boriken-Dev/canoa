@@ -10,6 +10,7 @@ use super::typed_wire::Typed;
 
 /// What `accounts/catalog` takes.
 #[derive(FromValue, Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Serialize))]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct CatalogParams {
     /// The account provider whose kinds and ways to sign in are asked for.

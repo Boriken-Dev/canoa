@@ -13,7 +13,7 @@ use cabuya::auth::{Identity, Method};
 use serde_json::{Value, json};
 
 use super::accounts::Accounts;
-use super::accounts_rows::{AddParams, Details, LoginParams, UsageRow};
+use super::accounts_rows::{AddParams, CatalogParams, Details, LoginParams, UsageRow};
 use super::params::read;
 use super::{BAD_PARAMS, NOT_FOUND, TrustStore};
 use crate::config::Layers;
@@ -126,6 +126,40 @@ fn the_catalog_of_a_provider_carries_the_kinds_and_logins_its_kind_describes() {
         .call("accounts/catalog", &json!({"provider": "nowhere"}))
         .expect_err("no such provider");
     assert_eq!(code, NOT_FOUND);
+}
+
+#[test]
+fn the_catalog_reports_the_key_flag_from_gateway_and_openai_discovery() {
+    use coqui_acp_api::AccountProvider as _;
+
+    let rig = rig("catalog-key", "");
+    let gateway = coqui_acp_gateway::ApiGatewayAccounts
+        .offers()
+        .expect("gateway discovery");
+    let gateway_key = gateway
+        .kind(coqui_acp_gateway::KIND)
+        .expect("gateway kind")
+        .key;
+    for (provider, id, key) in [
+        ("api_gateway_accounts", coqui_acp_gateway::KIND, gateway_key),
+        ("openai_accounts", "openai-api-key", true),
+    ] {
+        let params = serde_json::to_value(CatalogParams {
+            provider: provider.to_owned(),
+        })
+        .expect("catalog params");
+        let answer = rig
+            .accounts
+            .call("accounts/catalog", &params)
+            .expect("catalog");
+        let kind = answer["kinds"]
+            .as_array()
+            .expect("kinds")
+            .iter()
+            .find(|kind| kind["id"] == id)
+            .expect("account kind");
+        assert_eq!(kind["key"].as_bool(), Some(key), "{id}");
+    }
 }
 
 #[test]
