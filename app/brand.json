@@ -10,5 +10,9 @@
   "program": "canoa",
   "config_file": "canoa.cfg",
   "folder": "Canoa",
-  "home_dir": ".canoa"
+  "home_dir": ".canoa",
+  "repo": {
+    "url": "https://github.com/Boriken-Dev/canoa",
+    "name": "Boriken-Dev/canoa"
+  }
 }

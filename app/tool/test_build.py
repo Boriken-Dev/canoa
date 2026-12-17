@@ -1,3 +1,4 @@
+import dataclasses
 import tempfile
 import unittest
 from pathlib import Path
@@ -171,6 +172,11 @@ class DesktopTests(unittest.TestCase):
             build.main()
         with patch("sys.argv", ["build.py", "pwa", "--run"]), self.assertRaises(SystemExit):
             build.main()
+        # The base href is for the pwa alone, and a path that starts and ends with a slash.
+        for bad in (["chromium", "--base-href", "/x/"], ["desktop", "--base-href", "/x/"], ["office", "--base-href", "/x/"],
+                    ["pwa", "--base-href", "x"], ["pwa", "--base-href", "/x"], ["pwa", "--base-href", "/../"]):
+            with patch("sys.argv", ["build.py", *bad]), self.assertRaises(SystemExit):
+                build.main()
 
     @patch("build.restore_lock", return_value=True)
     @patch("build.built_executable", return_value=Path("CanoaUI.exe"))
@@ -383,6 +389,23 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("--no-pub", flutter_args("pwa", False, build.Offline(Path("/d"), Path("/c"), None, {})))
         self.assertNotIn("--wasm", flutter_args("pwa", False))
         self.assertIn("--base-href", flutter_args("chromium", False))
+
+    @patch("build.shutil.which", return_value="/bin/flutter")
+    def test_a_pwa_is_served_under_the_path_an_option_or_the_brand_names(self, _):
+        def base(args):
+            return args[args.index("--base-href") + 1] if "--base-href" in args else None
+
+        self.assertIsNone(base(flutter_args("pwa", False)))
+        self.assertEqual(base(flutter_args("pwa", False, base_href="/canoa/")), "/canoa/")
+        saved = build.BRAND
+        try:
+            build.BRAND = dataclasses.replace(saved, base_href="/portal/")
+            self.assertEqual(base(flutter_args("pwa", False)), "/portal/")
+            self.assertEqual(base(flutter_args("pwa", False, base_href="/other/")), "/other/")
+            # The extension's page is at /ui/ whatever a deployment serves the web app under.
+            self.assertEqual(base(flutter_args("chromium", False, base_href="/other/")), "/ui/")
+        finally:
+            build.BRAND = saved
 
     def test_extension_assets_are_local(self):
         with tempfile.TemporaryDirectory() as tmp:

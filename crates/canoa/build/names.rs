@@ -27,6 +27,8 @@ const KEYS: &[&str] = &[
     "config_file",
     "folder",
     "home_dir",
+    "repo",
+    "base_href",
 ];
 
 /// A brand's names, each as the build carries it.
@@ -113,6 +115,30 @@ impl Names {
                     .to_owned(),
             );
         }
+        if let Some(repo) = object.get("repo") {
+            let shaped = repo.as_object().is_some_and(|repo| {
+                repo.len() == 2
+                    && ["url", "name"].iter().all(|key| {
+                        repo.get(*key)
+                            .and_then(Value::as_str)
+                            .is_some_and(|value| !value.trim().is_empty())
+                    })
+                    && repo["url"].as_str().is_some_and(|url| {
+                        (url.starts_with("https://") || url.starts_with("http://"))
+                            && !url.contains(char::is_whitespace)
+                    })
+            });
+            if !shaped {
+                return Err(r#"repo is {"url": "https://...", "name": "owner/name"}"#.to_owned());
+            }
+        }
+        if let Some(base) = text("base_href")?
+            && !is_base_href(base)
+        {
+            return Err(
+                "base_href is a path that starts and ends with /, such as /app/".to_owned(),
+            );
+        }
         let program = match text("program")? {
             Some(program) => program.to_owned(),
             None => name
@@ -162,6 +188,27 @@ impl Names {
             .unwrap_or_else(|| Path::new("."))
             .join(&self.icon)
     }
+}
+
+/// The path a page is served under: slashes around segments of URL characters, none of them a dot segment.
+fn is_base_href(text: &str) -> bool {
+    if text == "/" {
+        return true;
+    }
+    let Some(inner) = text
+        .strip_prefix('/')
+        .and_then(|rest| rest.strip_suffix('/'))
+    else {
+        return false;
+    };
+    inner.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '%' | '-'))
+    })
 }
 
 fn is_color(text: &str) -> bool {

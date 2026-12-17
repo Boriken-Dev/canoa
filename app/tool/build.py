@@ -488,12 +488,19 @@ def build_office(online: bool = False) -> Path:
     return package_office(dist, ROOT / "target" / "canoa-office", mirror)
 
 
-def flutter_args(kind: str, wasm: bool, offline: Offline | None = None) -> list[str]:
+def flutter_args(kind: str, wasm: bool, offline: Offline | None = None, base_href: str | None = None) -> list[str]:
+    """The `flutter build web` command of a pwa or chromium build.
+
+    The extension's page is always at `/ui/`. A pwa is served at the root unless `base_href` (the option) or the brand file's
+    `base_href` names the path a deployment serves it under, such as `/canoa/`.
+    """
     args = [flutter_program(), "build", "web", "--release", "--no-web-resources-cdn", *BRAND.defines(), *no_pub(offline)]
     if wasm:
         args.append("--wasm")
     if kind == "chromium":
         args += ["--base-href", "/ui/", "--csp"]
+    elif base_href or BRAND.base_href:
+        args += ["--base-href", base_href or BRAND.base_href]
     return args
 
 
@@ -538,6 +545,8 @@ def main() -> None:
     parser.add_argument("kind", choices=("pwa", "chromium", "desktop", "office"))
     parser.add_argument("--brand", type=Path, help="the brand file: name, identifiers, environment-variable prefix, mark "
         "(default: app/brand.json, or the file BRAND_FILE names)")
+    parser.add_argument("--base-href", metavar="PATH", help="pwa: the path the app is served under, starting and ending with /, such as "
+        "/canoa/ (default: the brand file's base_href, else the root)")
     parser.add_argument(
         "--wasm", action="store_true",
         help="Build Flutter web with --wasm (extension compatibility must be checked)",
@@ -565,6 +574,11 @@ def main() -> None:
     configure_environment()
     if opts.debug and opts.kind not in ("chromium", "desktop"):
         parser.error("--debug is only valid for chromium and desktop")
+    if opts.base_href is not None:
+        if opts.kind != "pwa":
+            parser.error("--base-href is only valid for pwa: the extension's page is at /ui/ and the Office pane's at /office/app/")
+        if not brand_file.valid_base_href(opts.base_href):
+            parser.error("--base-href is a path that starts and ends with /, such as /canoa/")
     desktop_only = opts.run or opts.platform or opts.portable or opts.office_js != "bundled"
     if desktop_only and opts.kind != "desktop":
         parser.error("--run, --platform, --portable and --office-js are only valid for desktop")
@@ -593,7 +607,7 @@ def main() -> None:
         with build_environment(opts.online, "web") as offline:
             build_wasm(offline)
             prepare_packages(offline)
-            subprocess.run(flutter_args(opts.kind, opts.wasm, offline), check=True, cwd=APP)
+            subprocess.run(flutter_args(opts.kind, opts.wasm, offline, opts.base_href), check=True, cwd=APP)
             finish_web(APP / "build" / "web", serve=opts.kind != "chromium")
     except (RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(f"build.py: {error}")

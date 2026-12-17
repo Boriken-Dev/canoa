@@ -20,8 +20,9 @@ from pathlib import Path
 APP = Path(os.path.abspath(__file__)).parents[1]
 DEFAULT_FILE = APP / "brand.json"
 FIELDS = ("name", "short_name", "executable", "id", "env_prefix", "icon", "accent")
-# Optional: the accent where the mark sits on the web app's dark background (the accent itself when absent).
-OPTIONAL = ("accent_on_dark",)
+# Optional: the accent where the mark sits on the web app's dark background (the accent itself when absent), the repository the
+# documentation's header links to (`{"url", "name"}`; none when absent) and the path the web app is served under (`/` when absent).
+OPTIONAL = ("accent_on_dark", "repo", "base_href")
 # The names on disk and on the command line: a field the file leaves out takes the default the `Brand` fields describe.
 NAMES = ("program", "config_file", "folder", "home_dir")
 WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))}
@@ -42,6 +43,8 @@ class Brand:
     icon: Path
     accent: str
     accent_on_dark: str | None = None
+    repo: dict[str, str] | None = None
+    base_href: str | None = None
     source: Path = DEFAULT_FILE
     # The command line's name, and the names derived from it on Linux: the brand's name in lower case, letters and digits, when the
     # file gives none.
@@ -56,6 +59,11 @@ class Brand:
     @property
     def accent_rgb(self) -> tuple[int, int, int]:
         return tuple(int(self.accent[i:i + 2], 16) for i in (1, 3, 5))  # type: ignore[return-value]
+
+    @property
+    def dark_accent(self) -> str:
+        """The accent on a dark background: `accent_on_dark`, else the accent."""
+        return self.accent_on_dark or self.accent
 
     @property
     def org(self) -> str:
@@ -90,6 +98,7 @@ class Brand:
             f"--dart-define=BRAND_FOLDER={self.folder}",
             f"--dart-define=BRAND_HOME_DIR={self.home_dir}",
             f"--dart-define=BRAND_ACCENT={self.accent}",
+            f"--dart-define=BRAND_ACCENT_ON_DARK={self.dark_accent}",
             f"--dart-define=BRAND_MARK={json.dumps(self.mark(), separators=(',', ':'))}",
         ]
 
@@ -104,6 +113,11 @@ class Brand:
             "ENV_PREFIX": self.env_prefix, "PROGRAM": self.program, "CONFIG_FILE": self.config_file,
             "FOLDER": self.folder, "HOME_DIR": self.home_dir,
         }
+
+
+def valid_base_href(value: str) -> bool:
+    """Whether `value` is the path a page is served under: it starts and ends with a slash and holds no query, fragment or dot segment."""
+    return bool(re.fullmatch(r"/([A-Za-z0-9._~%-]+/)*", value)) and not re.search(r"(^|/)\.\.?(/|$)", value)
 
 
 def _not_a_component(value: object) -> str | None:
@@ -153,15 +167,26 @@ def load(file: Path | str | None = None) -> Brand:
         reason = _not_a_component(names[key])
         if reason:
             raise BrandError(f"{path}: {key} {reason}")
-    for key in ("accent",) + tuple(k for k in OPTIONAL if k in data):
+    for key in ("accent",) + tuple(k for k in ("accent_on_dark",) if k in data):
         if not isinstance(data[key], str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", data[key]):
             raise BrandError(f"{path}: {key} is #RRGGBB")
     if re.search(r'["\\\'<>&|^%]', data["name"] + data["short_name"]):
         raise BrandError(f"{path}: name and short_name cannot hold quotes, backslashes or shell and resource markers")
+    repo = data.get("repo")
+    if repo is not None and not (
+        isinstance(repo, dict) and set(repo) == {"url", "name"}
+        and all(isinstance(repo[key], str) and repo[key].strip() for key in repo)
+        and re.fullmatch(r"https?://[^\s]+", repo["url"])
+    ):
+        raise BrandError(f'{path}: repo is {{"url": "https://...", "name": "owner/name"}}')
+    base_href = data.get("base_href")
+    if base_href is not None and not (isinstance(base_href, str) and valid_base_href(base_href)):
+        raise BrandError(f"{path}: base_href is a path that starts and ends with /, such as /app/")
     icon = (path.parent / data["icon"]).resolve()
     if not icon.is_file():
         raise BrandError(f"{path}: icon {data['icon']} is not a file")
-    return Brand(**{key: data[key] for key in FIELDS if key != "icon"}, icon=icon, accent_on_dark=data.get("accent_on_dark"), source=path, **names)
+    return Brand(**{key: data[key] for key in FIELDS if key != "icon"}, icon=icon, accent_on_dark=data.get("accent_on_dark"), repo=repo,
+                 base_href=base_href, source=path, **names)
 
 
 def main() -> None:

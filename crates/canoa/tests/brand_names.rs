@@ -95,6 +95,51 @@ fn a_name_that_is_one_path_component_is_taken() {
     }
 }
 
+#[test]
+fn the_repository_and_the_path_the_app_is_served_under_are_checked() {
+    for (key, bad) in [
+        ("repo", serde_json::json!("https://example.org/x")),
+        ("repo", serde_json::json!({"url": "https://example.org/x"})),
+        (
+            "repo",
+            serde_json::json!({"url": "ftp://example.org/x", "name": "x"}),
+        ),
+        (
+            "repo",
+            serde_json::json!({"url": "https://example.org/a b", "name": "x"}),
+        ),
+        (
+            "repo",
+            serde_json::json!({"url": "https://example.org/x", "name": " "}),
+        ),
+        (
+            "repo",
+            serde_json::json!({"url": "https://example.org/x", "name": "x", "more": "y"}),
+        ),
+        ("base_href", serde_json::json!("canoa/")),
+        ("base_href", serde_json::json!("/canoa")),
+        ("base_href", serde_json::json!("//")),
+        ("base_href", serde_json::json!("/a/../b/")),
+        ("base_href", serde_json::json!("/a?b=c/")),
+        ("base_href", serde_json::json!(7)),
+    ] {
+        let error = Names::read(&fixture(key, bad.clone())).expect_err(&bad.to_string());
+        assert!(error.contains(key), "{key} {bad}: {error}");
+    }
+    for (key, good) in [
+        (
+            "repo",
+            serde_json::json!({"url": "https://example.org/x", "name": "example/x"}),
+        ),
+        ("base_href", serde_json::json!("/")),
+        ("base_href", serde_json::json!("/canoa/")),
+        ("base_href", serde_json::json!("/a/b-c/d.e/")),
+    ] {
+        Names::read(&fixture(key, good.clone()))
+            .unwrap_or_else(|error| panic!("{key} {good}: {error}"));
+    }
+}
+
 /// With `BRAND_FILE` in the environment a build carries that file's names, and the crate's copy of the app's brand without it.
 #[test]
 fn a_build_carries_the_names_of_the_brand_file_it_was_made_from() {

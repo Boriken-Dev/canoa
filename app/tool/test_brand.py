@@ -28,6 +28,8 @@ class BrandFileTests(unittest.TestCase):
         self.assertIn("--dart-define=BRAND_NAME=Pirogue", defines)
         self.assertIn("--dart-define=BRAND_ENV_PREFIX=PIROGUE", defines)
         self.assertIn("--dart-define=BRAND_ACCENT=#C0392B", defines)
+        # The fixture names no dark accent: the dark look draws the accent itself.
+        self.assertIn("--dart-define=BRAND_ACCENT_ON_DARK=#C0392B", defines)
         mark = json.loads(next(d for d in defines if d.startswith("--dart-define=BRAND_MARK=")).split("=", 2)[2])
         self.assertEqual(set(mark), {"hull", "smallWeight", "cut", "paddle", "spiral", "spiralWidth"})
         self.assertEqual(other.environment(), {"BRAND_FILE": str(TEST_BRAND.resolve())})
@@ -53,6 +55,42 @@ class BrandFileTests(unittest.TestCase):
         self.assertEqual(dict(line.split("=", 1) for line in subprocess.run(
             [__import__("sys").executable, "-I", str(APP / "tool" / "brand.py"), "--brand", str(AGENTUI), "vars"],
             check=True, capture_output=True, text=True).stdout.splitlines())["CONFIG_FILE"], "agents.cfg")
+
+    def test_a_brand_with_a_dark_accent_gives_the_app_both(self):
+        defines = brand.load().defines()
+        self.assertIn("--dart-define=BRAND_ACCENT=#9A5B1E", defines)
+        self.assertIn("--dart-define=BRAND_ACCENT_ON_DARK=#D9A066", defines)
+        other = brand.load(AGENTUI).defines()
+        self.assertIn("--dart-define=BRAND_ACCENT=#3D6DAF", other)
+        self.assertIn("--dart-define=BRAND_ACCENT_ON_DARK=#8DB4EB", other)
+
+    def test_a_brand_names_its_repository_and_the_path_its_web_app_is_served_under(self):
+        default = brand.load()
+        self.assertEqual(default.repo, {"url": "https://github.com/Boriken-Dev/canoa", "name": "Boriken-Dev/canoa"})
+        self.assertIsNone(default.base_href)
+        self.assertIsNone(brand.load(TEST_BRAND).repo)
+        good = json.loads(TEST_BRAND.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "mark.svg").write_bytes((TEST_BRAND.parent / "mark.svg").read_bytes())
+            (folder / "brand.json").write_text(json.dumps({**good, "repo": {"url": "https://example.org/p", "name": "example/p"}, "base_href": "/p/"}), encoding="utf-8")
+            named = brand.load(folder / "brand.json")
+        self.assertEqual((named.repo, named.base_href), ({"url": "https://example.org/p", "name": "example/p"}, "/p/"))
+
+    def test_a_repository_or_base_href_that_is_wrong_says_which_key(self):
+        good = json.loads(TEST_BRAND.read_text(encoding="utf-8"))
+        for key, value in (("repo", "https://example.org/x"), ("repo", {"url": "https://example.org/x"}), ("repo", {"url": "ftp://example.org/x", "name": "x"}),
+                           ("repo", {"url": "https://example.org/a b", "name": "x"}), ("repo", {"url": "https://example.org/x", "name": " "}),
+                           ("repo", {"url": "https://example.org/x", "name": "x", "more": "y"}), ("base_href", "p/"), ("base_href", "/p"),
+                           ("base_href", "//"), ("base_href", "/a/../b/"), ("base_href", "/a?b=c/"), ("base_href", 7)):
+            with self.subTest(f"{key} {value}"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    folder = Path(tmp)
+                    (folder / "mark.svg").write_bytes((TEST_BRAND.parent / "mark.svg").read_bytes())
+                    (folder / "brand.json").write_text(json.dumps({**good, key: value}), encoding="utf-8")
+                    with self.assertRaises(brand.BrandError) as caught:
+                        brand.load(folder / "brand.json")
+                    self.assertIn(key, str(caught.exception))
 
     def test_a_brand_file_that_is_wrong_says_which_key(self):
         good = json.loads(TEST_BRAND.read_text(encoding="utf-8"))
