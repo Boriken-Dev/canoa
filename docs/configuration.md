@@ -930,6 +930,16 @@ mine = "D:/models/whisper.json"               # a canoa.models/1 file of your ow
 other = false                                 # a default turned off
 ```
 
+#### Catalogs from every layer of {{ config_file }}
+
+A Store type lists the catalogs of **every** layer of {{ config_file }} together: the installed copy beside the program, the system's file and your own,
+lowest first. A label a higher layer names replaces the lower layer's entry whole (whatever the case of the label), `label = false` in a
+higher layer turns a lower layer's entry off, and a label only a lower layer names stays as it is. So an installed copy that ships a
+source for a type shows it in Settings, Catalog sources, marked with the layer it comes from (`layer`) whether or not your own file
+holds a `[store]` table. What you change there is written to **your own** file alone: turning an inherited entry off writes `label = false`
+there, turning it on takes that line out again, and replacing one writes your entry under the same label (taking it out restores the
+lower layer's); the other layers are never written.
+
 Six keys of an entry are the host's, whatever the generator: `source`, `generator`, `pin` (a pinned catalog is read once and never goes
 stale by time; a `sha256:` pin must match the text the source answers with), `ttl` (seconds before it is read again;
 `[host.content] ttl`, 3600, otherwise), `keys` (the publisher key fingerprints the entry demands a signature from) and `endpoints`
@@ -1036,6 +1046,7 @@ you or code an extension supplied, so it is the same trust as naming a library.
 ### Secrets
 
 When an agent needs a password or a key it asks for it by name, and {{ name }} answers from what it already holds before it asks you. Where a secret comes from is a provider: **the form** (you type it in the app), **the system store** (Windows' Credential Manager, the Secret Service on Linux, the Keychain on a Mac: besides what {{ name }} keeps there, the Secrets section lists the other entries your account can read, such as the credentials of other programs, marks them as not {{ name }}'s and shows one only when you press Show; Forget on one of those asks first and deletes it from the store) and any a library adds, such as a Bitwarden one written as a script. The form that asks you also asks how long to keep what you type: this once, for this session, until {{ name }} closes, for 15 minutes, an hour, 8 hours or a day, or **Remember** in the system store. An agent never sees the value, only a handle, and using it still asks you as any command does.
+
 
 ```toml
 [secrets]
