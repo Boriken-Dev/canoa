@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-proxy`: a local proxy for Canoa, an extension whose `host_daemon` has the host run a loopback CONNECT proxy for as long as it runs, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `contribution`), `coqui-acp-api`, `data-encoding`, `rustls` (the `ring` provider), `rustls-native-certs`, `rcgen`, `p12-keystore` (PKCS#12, pure Rust), `pkcs8` (an encrypted PEM key), `sha2` and `time`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `contribution` and `local-authority`, whose `canoa::local_authority::LocalAuthority` is the authority below), `coqui-acp-api`, `data-encoding`, `rustls` (the `ring` provider), `rustls-native-certs`, `p12-keystore` (PKCS#12, pure Rust) and `pkcs8` (an encrypted PEM key).
 
 What a host loads is `library` (below). The host runs the daemon once its libraries are loaded and what it needs is in place; the person turns it off with `[host.disabled] extension_contribution = ["proxy"]`.
 

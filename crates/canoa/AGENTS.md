@@ -31,6 +31,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways, and the JSON-RPC envelope of an MCP server of tools (`rpc`, `initialize_with`, `error`) (`httparse`, `coqui-acp-api`, `serde`, `serde_json`, `sha2`, `rustix`) |
 | `environment` | `canoa::environment` | the `environment` kind (`agentic-host`'s, re-exported): a place an agent works, which hands out the spawner programs start through, starts programs, opens folders and terminals |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
+| `local-authority` | `canoa::local_authority` | a name-constrained certificate authority for TLS this computer ends itself, its key random or derived from a secret, and the certificates it signs for hosts (`rcgen`, `rustls`, `time`, `sha2`, `p256`, `rustls-native-certs`, `data-encoding`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
 | `policy` | `canoa::policy` | the policy: coqui-builder rules over the facts about settings Canoa compares, shipped as data (implies `network`; `coqui-builder`, `toml`, `serde`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
@@ -634,6 +635,34 @@ impl Network {
 ```
 
 `Network::install` stores the process's installed network in `network::CURRENT` (`static CURRENT: RwLock<Option<Arc<Network>>>`), read by `Network::current()` (falling back to `Network::system()` until installed). `agent` takes the timeouts, redirects and limits of the `Config` and none of its proxy or TLS settings: every request asks the resolver for its proxy, connects through it with its login (Negotiate or NTLM through SSPI on Windows when `negotiate` is not `Some(false)`; Basic from `proxy_user`), verifies with the system's verifier (or exactly `ca_file`) and answers a certificate request from the keystores (or `client_certificate`). `login_agent` also answers a server's own `401` for the hosts its `OriginAuth` names (`OriginAuth::builder().basic(hosts, Credentials)`, `.negotiate(hosts)` for the logon session, Windows only here, `.negotiate_as(hosts, Credentials)`): only requests sent through `LoginAgent::run` are answered, with the body held in memory and sent once per leg; the person's `negotiate` setting is about a proxy and does not gate it. Loopback is never sent through a proxy unless `no_proxy` holds `<-loopback>`. `child_variables` and `variables_for` are `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (lower case too off Windows) for a program: a proxy chosen per URL is resolved for the endpoints named, and nothing is given when everything goes direct. The credentials are in the proxy URL, so the variables belong to the child only. The `speech_endpoint` and `speech_say_endpoint` providers build their client from `Network::current()`.
+
+## `canoa::local_authority` (feature `local-authority`)
+
+A certificate authority for TLS this computer ends itself (the host's proxy for a client certificate, `canoa-proxy`). Its certificate carries a critical name constraint that permits exactly the hosts it was made for, so a program that trusts it cannot be shown a certificate for any other host; its key is held in memory only. ECDSA P-256 throughout (Windows' Schannel does not read Ed25519).
+
+```rust
+pub struct LocalAuthority;   // Debug shows nothing; Send + Sync
+impl LocalAuthority {
+    pub fn random(hosts: Option<&[String]>) -> Result<Self, String>;                // a key made now; limited to `hosts`, or to none with `None`; valid from a day ago for five years; Some(&[]) is an error
+    pub fn derived(secret: &[u8], hosts: &[String]) -> Result<Self, String>;        // the key a hash of `secret` makes, limited to `hosts` (any order and case, each once), valid 2024-01-01 to 2124-01-01; empty `hosts` is an error
+    pub fn certificate_pem(&self) -> &str;                                          // the certificate, as PEM; never a key
+    pub fn with_system_roots(&self) -> String;                                      // that certificate, then every root the operating system trusts, as PEM
+    pub fn answer(&self, host: &str) -> Result<Arc<rustls::ServerConfig>, String>;  // the TLS answer for `host`: made the first time asked, made again a day before it ends, ALPN `http/1.1`
+    pub fn answer_at(&self, host: &str, at: i64) -> Result<Arc<rustls::ServerConfig>, String>;   // `answer` as at `at` (Unix seconds)
+    pub fn leaf(&self, host: &str) -> Result<Leaf, String>;                         // a certificate and key made now, whatever is kept; a host the limit excludes is signed all the same and refused by whoever checks the constraint
+    pub fn leaf_at(&self, host: &str, at: i64) -> Result<Leaf, String>;
+    pub fn made(&self) -> usize;                                                    // how many certificates it has made
+    pub fn not_after(&self) -> i64;                                                 // when its own certificate ends (Unix seconds)
+}
+#[non_exhaustive] pub struct Leaf { pub chain: Vec<CertificateDer<'static>>, pub key: PrivateKeyDer<'static> /* PKCS#8 */, pub expires: i64 }
+pub const LEAF_VALID: Duration;     // 30 days: a certificate for a host, valid from a day before it was asked for, and never past the authority's end
+pub const LEAF_REFRESH: Duration;   // 1 day: a kept certificate is made again when it has less than this left
+pub fn now() -> i64;  pub fn seconds(Duration) -> i64;  pub fn pem(label: &str, der: &[u8]) -> String;   // Unix seconds now; whole seconds, saturating; a PEM block
+```
+
+- A host is a name (permitted with everything under it, since a DNS constraint cannot stop short of that), `*.name` (the same) or an address (itself alone). A kind of name none is given of is excluded outright (no address at all, or no name at all). The host given to `answer` and `leaf` is a name made of letters, digits, `-`, `.` and `_`, or an address: anything else is `… is not a name a certificate can carry`.
+- `derived` is the same key for the same secret on every start (the certificate is signed afresh each start, with that key, so its bytes differ and a program that trusts one trusts the next); another secret makes another key. `random` is new at every call.
+- `answer` keeps the configuration for each host (spelled in lower case, without a trailing dot) until a day before its certificate ends. A failed host keeps nothing.
 
 ## `Registry`
 
