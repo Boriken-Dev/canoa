@@ -134,7 +134,7 @@ final class ControlClient {
   final _pushes = StreamController<ControlPush>.broadcast(sync: true);
 
   /// What the host pushes under `terminal/`, `notify/` and `roles/`: a shell's output, a notice, or a move a role made; `setup/changed`, when
-  /// what the host needs set up moved; and the
+  /// what the host needs set up moved; `extensions/changed`, when the libraries it serves changed; and the
   /// `store/job` of a link that watches the Store's jobs. It names no request (a terminal's `id` is a shell's), so it is not routed
   /// to a request's listener. A broadcast stream: whoever listens hears what comes after.
   Stream<ControlPush> get pushes => _pushes.stream;
@@ -201,6 +201,7 @@ final class ControlClient {
           method.startsWith('notify/') ||
           method.startsWith('roles/') ||
           method == 'setup/changed' ||
+          method == 'extensions/changed' ||
           (method == 'store/job' && params['id'] is! int)) {
         if (!_pushes.isClosed) _pushes.add(ControlPush(method, params));
         return;

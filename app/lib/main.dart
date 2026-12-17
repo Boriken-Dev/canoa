@@ -1290,6 +1290,7 @@ class _CanoaAppState extends State<CanoaApp> {
       control: control,
       notifier: notifier,
       onSetupChanged: _services.setupHeld?.heard,
+      onExtensionsChanged: () => unawaited(_services.reloadOffers()),
       onAttached: _services.setupHeld?.pushing,
       language: _language,
       localSession: (remote) {

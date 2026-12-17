@@ -15,10 +15,14 @@ typedef LocalSession = ({String id, String title});
 /// The host decides which events happen, who is told and what the words are; nothing here chooses. A host that does not let this
 /// link have notices (a key without the grant) is left alone.
 final class HostNotices {
-  HostNotices({required this.control, required this.notifier, required this.language, required this.localSession, this.onSetupChanged, this.onAttached});
+  HostNotices({required this.control, required this.notifier, required this.language, required this.localSession, this.onSetupChanged, this.onExtensionsChanged, this.onAttached});
 
   /// Told when the host pushes `setup/changed`: what it needs set up moved.
   final void Function()? onSetupChanged;
+
+  /// Told when the host pushes `extensions/changed`: an extension was installed, enabled or removed without the host starting
+  /// again, so the lists the app keeps of what the host offers are read again.
+  final void Function()? onExtensionsChanged;
 
   /// Told each time the link to the host has been made and subscribed, the first time and after a reconnect: whatever the app keeps
   /// of the host is read again, since pushes were missed while the link was down.
@@ -91,6 +95,10 @@ final class HostNotices {
   void _heard(ControlPush push) {
     if (push.method == 'setup/changed') {
       onSetupChanged?.call();
+      return;
+    }
+    if (push.method == 'extensions/changed') {
+      onExtensionsChanged?.call();
       return;
     }
     if (push.method != 'notify/notice') return;

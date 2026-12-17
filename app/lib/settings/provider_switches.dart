@@ -130,8 +130,9 @@ class ProviderSwitches extends ChangeNotifier {
     if (!_turning.add(key)) return null;
     notifyListeners();
     try {
-      await _call('providers/switch', {'kind': kind, 'id': id, 'off': off});
-      _restartPending = true;
+      final answer = await _call('providers/switch', {'kind': kind, 'id': id, 'off': off});
+      // A provider turned on is in force at once; the host says when it needs to start again.
+      if (answer is! Map<Object?, Object?> || answer['restart'] != false) _restartPending = true;
       _providers = [
         for (final each in _providers)
           if (each.kind == kind && each.id == id)

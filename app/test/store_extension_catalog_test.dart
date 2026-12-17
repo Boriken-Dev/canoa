@@ -138,6 +138,35 @@ void main() {
     extensions.dispose();
   });
 
+  testWidgets('a host that serves the extension at once is not asked to restart, for an install or a removal', (tester) async {
+    final host = FakeStoreHost([])
+      ..catalogIndex = _index()
+      ..extensionRestart = false;
+    var saved = 0, restarted = 0;
+    final extensions = _store(host, saved: () async => saved++, restart: () async => ++restarted > 0);
+    final type = extensions.types.firstWhere((each) => each.id == extensionsTypeId);
+    await tester.binding.setSurfaceSize(const Size(900, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ExtensionBody(type: type, view: StoreView(extensionsTypeId)))));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('store-entry-install-team-speech')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('plan-confirm')));
+    await _settle(tester);
+    expect(host.params['extension/apply'], hasLength(1));
+    expect(saved, 1);
+    expect(find.byKey(const Key('extension-store-restart-dialog')), findsNothing, reason: 'the host already serves it');
+    expect(find.byKey(const Key('store-entry-remove-team-speech')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('store-entry-remove-team-speech')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('extension-store-remove-confirm')));
+    await _settle(tester);
+    expect(host.params['extension/remove'], hasLength(1));
+    expect(find.byKey(const Key('extension-store-restart-dialog')), findsNothing);
+    expect(restarted, 0);
+    extensions.dispose();
+  });
+
   testWidgets('install shows the host\'s plan, installs once it is confirmed, says the host restarts, and then offers Remove', (tester) async {
     final host = FakeStoreHost([])..catalogIndex = _index();
     var saved = 0, restarted = 0;

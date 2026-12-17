@@ -232,6 +232,12 @@ final class HostServices {
     }
   }
 
+  /// Reads again what the host offers from its libraries (agents, looks, settings sections, panel tabs, file viewers, profile items)
+  /// after it added or removed an extension without starting again.
+  Future<void> reloadOffers() async {
+    await Future.wait([loadProviders(), loadLooks(), loadProfileItems()]);
+  }
+
   /// Asks the host which agents it has loaded.
   Future<void> loadProviders() async {
     final c = control;

@@ -218,6 +218,10 @@ final class FakeStoreHost {
   /// What `extension/apply` refuses with; null installs, which writes `[host.extensions.NAME]` as the host does.
   String? extensionApplyRefusal;
 
+  /// What `extension/apply` and `extension/remove` answer for `restart`: true as a host that reads its extensions when it starts, false as
+  /// one that serves a new extension at once.
+  bool extensionRestart = true;
+
   /// What `shell/list` answers: the shells found, the host's choice and what each agent entry is told.
   Map<String, Object?> shellReport = {'shells': <Object?>[], 'agents': <Object?>[]};
 
@@ -440,13 +444,13 @@ final class FakeStoreHost {
           name: {'library': '/home/extensions/$name/$name.lib', 'provider': 'p', 'sha256': 'ab' * 32},
         },
       };
-      return {'installed': true, 'name': name, 'path': '/home/extensions/$name/$name.lib', 'restart': true};
+      return {'installed': true, 'name': name, 'path': '/home/extensions/$name/$name.lib', 'restart': extensionRestart, if (!extensionRestart) 'generation': 2};
     }
     if (method == 'extension/remove') {
       final extensions = {...?(hostTable?['extensions'] as Map?)?.cast<String, Object?>()};
       if (extensions.remove(given['name']) == null) throw ControlFailed(-32002, 'there is no extension ${given['name']} in canoa.cfg');
       hostTable = extensions.isEmpty ? null : {...?hostTable, 'extensions': extensions};
-      return {'removed': true, 'files_removed': true, 'restart': true};
+      return {'removed': true, 'files_removed': true, 'restart': extensionRestart};
     }
 
     if (method == 'shell/list') return shellReport;

@@ -60,7 +60,7 @@ void main() {
   test('what the host pushes about its setup, and each time the link is made, reach the app without a notice shown', () async {
     final link = _Link();
     final notifier = _Notifier();
-    var attached = 0, moved = 0;
+    var attached = 0, moved = 0, extensions = 0;
     final notices = HostNotices(
       control: HostControl.dialing(() async => link),
       notifier: notifier,
@@ -68,6 +68,7 @@ void main() {
       localSession: (_) => null,
       onAttached: () => attached++,
       onSetupChanged: () => moved++,
+      onExtensionsChanged: () => extensions++,
     );
     notices.start();
     await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -75,6 +76,10 @@ void main() {
     expect(attached, 1, reason: 'the link is made and subscribed');
     link.push('setup/changed', {'phase': 'needed', 'revision': 'r1', 'unmet': 1});
     await _settle();
+    expect(moved, 1);
+    link.push('extensions/changed', {'generation': 2, 'added': ['sample'], 'removed': <String>[]});
+    await _settle();
+    expect(extensions, 1, reason: 'the lists the app keeps of the host are read again');
     expect(moved, 1);
     expect(notifier.shown, isEmpty, reason: 'a window\'s own business is not a notice');
     await notices.stop();

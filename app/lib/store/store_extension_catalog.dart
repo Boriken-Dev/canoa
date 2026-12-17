@@ -309,8 +309,9 @@ class ExtensionCatalogs extends ChangeNotifier {
         builder: (_) => _Working(title: 'Installing ${extension.name}'),
       ),
     );
+    Object? applied;
     try {
-      await client.call('extension/apply', {'plan': plan.raw}, null, applyWait);
+      applied = await client.call('extension/apply', {'plan': plan.raw}, null, applyWait);
     } on Object catch (error) {
       navigator.pop();
       if (context.mounted) {
@@ -326,7 +327,8 @@ class ExtensionCatalogs extends ChangeNotifier {
     navigator.pop();
     await load();
     await saved?.call();
-    if (context.mounted) {
+    // The host serves what it added at once and says so; only what it could not add waits for it to start again.
+    if (context.mounted && _needsRestart(applied)) {
       await _offerRestart(context, 'Installed ${extension.name}');
     }
   }
@@ -335,8 +337,8 @@ class ExtensionCatalogs extends ChangeNotifier {
     if (!await confirmRemoval(
       context,
       title: 'Remove $name',
-      body: 'The extension goes out of the host\'s ${Brand.configFile}, and its files out of the folder the host kept them in. Its types leave the '
-          'Store when the host restarts.',
+      body: 'The extension goes out of the host\'s ${Brand.configFile}, and its files out of the folder the host kept them in. Its types leave the Store at once, or '
+          'when the host restarts, for a native library.',
       cancelLabel: 'Cancel',
       dialogKey: const Key('extension-store-remove-dialog'),
       cancelKey: null,
@@ -345,8 +347,9 @@ class ExtensionCatalogs extends ChangeNotifier {
     ) || !context.mounted) {
       return;
     }
+    Object? removed;
     try {
-      await (await _control()).call('extension/remove', {'name': name});
+      removed = await (await _control()).call('extension/remove', {'name': name});
     } on Object catch (error) {
       if (context.mounted) {
         await _showProblem(context, 'Remove $name', hostWords(error));
@@ -355,10 +358,13 @@ class ExtensionCatalogs extends ChangeNotifier {
     }
     await load();
     await saved?.call();
-    if (context.mounted) await _offerRestart(context, 'Removed $name');
+    if (context.mounted && _needsRestart(removed)) await _offerRestart(context, 'Removed $name');
   }
 
-  /// Says the host reads extensions only when it starts, and offers to start it again.
+  /// Whether the host's answer to `extension/apply` or `extension/remove` says it must start again: an answer that says nothing does.
+  bool _needsRestart(Object? answer) => answer is! Map<Object?, Object?> || answer['restart'] != false;
+
+  /// Says the host must start again to load the change, and offers to start it again.
   Future<void> _offerRestart(BuildContext context, String title) async {
     final restart = this.restart;
     final now = await showSelectableDialog<bool>(

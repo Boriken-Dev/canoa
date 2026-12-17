@@ -64,7 +64,8 @@ final class ScriptedProviders {
         } else {
           off.remove(key);
         }
-        return {'ok': true, 'restart': true};
+        // A provider turned on is in force at once; one turned off waits for the host to start again.
+        return {'ok': true, 'restart': params['off'] == true, if (params['off'] != true) 'generation': 2};
     }
     throw ControlFailed(-32601, 'no method $method');
   }
@@ -133,6 +134,15 @@ void main() {
       expect(find.byKey(const Key('providers-restart-note')), findsNothing);
       // The accounts it put out of reach are counted on the row once the page reads again.
       expect(find.descendant(of: row, matching: find.textContaining('2 accounts of this provider stay in canoa.cfg')), findsOneWidget);
+    });
+
+    testWidgets('a provider turned on is in force at once and no restart is asked for', (tester) async {
+      final (host, _) = await open(tester, host: ScriptedProviders(off: {'store_extension/whisper_extension'}));
+      final key = find.byKey(const Key('provider-switch-store_extension-whisper_extension'));
+      await tester.tap(find.descendant(of: key, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(host.calls.where((call) => call.$1 == 'providers/switch').single.$2['off'], false);
+      expect(find.byKey(const Key('providers-restart-note')), findsNothing, reason: 'the host answered restart: false');
     });
 
     testWidgets('a provider that is off is turned on with the same switch', (tester) async {
