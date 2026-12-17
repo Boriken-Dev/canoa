@@ -96,17 +96,77 @@ pub(crate) fn offers(registry: &Registry) -> Vec<Offered> {
 }
 
 /// The account provider `id` of `registry`, of whichever kind.
+///
+/// `None` when nothing answers to the id. An id whose provider has no table of coqui-acp's kind, or one that does not validate, is
+/// looked for as Canoa's kind; the answer is the table that validates, and otherwise the old kind's own refusal, so that an absent
+/// table and an invalid one stay two answers.
 pub(crate) fn offer(registry: &Registry, id: &str) -> Option<Result<Offered, KindMismatch>> {
     let acp = registry
         .offer::<dyn AccountProvider>(id)
         .map(|found| found.map(Offered::Acp));
-    if matches!(&acp, None | Some(Err(KindMismatch::NoTable))) {
-        return registry
+    pick(acp, || {
+        registry
             .offer::<dyn CanoaAccountProvider>(id)
             .map(|found| found.map(Offered::Canoa))
-            .or(acp);
+    })
+}
+
+/// Chooses between the lookup of coqui-acp's kind and the lookup of Canoa's, which is asked only when the first gave no offer: a
+/// table of Canoa's kind that validates is taken whatever the old kind's table was.
+fn pick<T>(
+    old: Option<Result<T, KindMismatch>>,
+    reached: impl FnOnce() -> Option<Result<T, KindMismatch>>,
+) -> Option<Result<T, KindMismatch>> {
+    if matches!(&old, Some(Ok(_))) {
+        return old;
     }
-    acp
+    match reached() {
+        Some(Ok(found)) => Some(Ok(found)),
+        // Neither validates: the old kind's own refusal stands unless it was only that the table is absent.
+        Some(Err(why)) => match old {
+            Some(Err(refusal)) if refusal != KindMismatch::NoTable => Some(Err(refusal)),
+            _ => Some(Err(why)),
+        },
+        None => old,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Lookup = Option<Result<u8, KindMismatch>>;
+
+    fn invalid() -> KindMismatch {
+        KindMismatch::HashMismatch {
+            expected: 1,
+            found: 2,
+        }
+    }
+
+    #[test]
+    fn an_old_kind_table_that_does_not_validate_leaves_canoas_kind_to_be_tried() {
+        let found = pick(Some(Err(invalid())), || Some(Ok(7)));
+        assert_eq!(found.and_then(Result::ok), Some(7));
+    }
+
+    #[test]
+    fn an_absent_id_an_absent_table_and_an_invalid_table_stay_three_answers() {
+        let absent: Lookup = pick(None, || None);
+        assert!(absent.is_none());
+        let no_table: Lookup = pick(Some(Err(KindMismatch::NoTable)), || None);
+        assert_eq!(no_table.expect("the id is known"), Err(KindMismatch::NoTable));
+        let broken: Lookup = pick(Some(Err(invalid())), || Some(Err(KindMismatch::NoTable)));
+        assert_eq!(broken.expect("the id is known"), Err(invalid()));
+    }
+
+    #[test]
+    fn a_table_that_validates_is_taken_without_asking_the_other_kind() {
+        let found = pick(Some(Ok(1)), || panic!("asked"));
+        assert_eq!(found.and_then(Result::ok), Some(1));
+        let reached = pick(Some(Err(KindMismatch::NoTable)), || Some(Ok(2)));
+        assert_eq!(reached.and_then(Result::ok), Some(2));
+    }
 }
 
 /// Whether `[host.disabled]` leaves the account provider `id` off, by either kind's name.

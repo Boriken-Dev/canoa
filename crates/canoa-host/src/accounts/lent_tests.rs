@@ -8,7 +8,8 @@ use alloc::sync::Arc;
 use canoa::acp::{CanoaAccountProvider, adapt};
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{Map, TryAsRef, Value};
+use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::{Map, Provider, TryAsRef, Value};
 use coqui_acp_api::{
     AccountGrant, AccountKeeper, AccountKindInfo, AccountModelsQuery, AccountOffer,
     AccountProvider, AccountProviderInfo, AccountRef, AccountUsage, AccountUsageQuery,
@@ -25,7 +26,8 @@ use super::lent::Lent;
 type Scope = (String, Option<String>);
 
 /// A provider that records the scope of the reach each slot was lent, and refuses everything else.
-#[derive(Default)]
+#[derive(Default, Debug, Provider)]
+#[provider(CanoaAccountProvider, id = "reached_only_accounts", crate = ::coqui_acp_api::guatiao)]
 struct Recording {
     seen: Mutex<Vec<(&'static str, Scope)>>,
     http: bool,
@@ -282,6 +284,8 @@ fn linked_and_loaded_account_http_use_the_declared_origins_selected_route_and_tr
 }
 
 /// A coqui-acp provider that answers its own description and nothing else.
+#[derive(Default, Debug, Provider)]
+#[provider(AccountProvider, id = "legacy_only_accounts", crate = ::coqui_acp_api::guatiao)]
 struct Plain;
 
 impl AccountProvider for Plain {
@@ -363,4 +367,65 @@ fn a_coqui_acp_provider_is_offered_as_canoas_kind_and_back_to_the_one_interface_
         )
         .expect("answers");
     assert_eq!(listed.unknown_because.as_deref(), Some("plain"));
+}
+
+mod named {
+    use super::*;
+
+    coqui_acp_api::guatiao::local_providers!(
+        id = "named_lookup",
+        version = "0.0.0",
+        providers = [Recording, Plain]
+    );
+
+    fn registry_of_both() -> Registry {
+        let mut registry = Registry::new(canoa::brand::PROGRAM, "0.0.0");
+        registry
+            .register_local("named_lookup", library)
+            .expect("registered");
+        registry
+    }
+
+    #[test]
+    fn a_provider_offering_only_canoas_kind_is_found_by_its_id_with_its_kinds() {
+        let registry = registry_of_both();
+        let found = crate::accounts::offered::offer(&registry, "reached_only_accounts")
+            .expect("the id is known")
+            .expect("canoa's kind is offered");
+        assert!(matches!(found, crate::accounts::offered::Offered::Canoa(_)));
+        let made = crate::kind::account_instance(
+            &registry,
+            "reached_only_accounts",
+            &[],
+            &crate::config::Settings::default(),
+            &crate::config::Settings::default(),
+        )
+        .expect("builds")
+        .expect("a provider");
+        assert_eq!(made.describe().expect("answers").title, "Recording");
+    }
+
+    #[test]
+    fn a_provider_offering_only_coqui_acps_kind_is_found_by_its_id() {
+        let registry = registry_of_both();
+        let found = crate::accounts::offered::offer(&registry, "legacy_only_accounts")
+            .expect("the id is known")
+            .expect("coqui-acp's kind is offered");
+        assert!(matches!(found, crate::accounts::offered::Offered::Acp(_)));
+    }
+
+    #[test]
+    fn an_unknown_id_is_absent_and_a_known_id_without_either_table_is_not_an_offer() {
+        let registry = registry_of_both();
+        assert!(crate::accounts::offered::offer(&registry, "nobody_accounts").is_none());
+        let made = crate::kind::account_instance(
+            &registry,
+            "nobody_accounts",
+            &[],
+            &crate::config::Settings::default(),
+            &crate::config::Settings::default(),
+        )
+        .expect("no error for an id nothing answers to");
+        assert!(made.is_none());
+    }
 }
