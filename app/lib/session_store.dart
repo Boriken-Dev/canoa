@@ -213,12 +213,50 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   /// What each source's provider listed, by [sourceKey], as last asked.
   final Map<String, SourceChoices> _choices = {};
   final Map<String, String?> _askedAs = {};
+
+  /// The account each held answer in [_choices] was given for, by [sourceKey]; null for the machine's own login.
+  final Map<String, String?> _answeredAs = {};
   final Map<String, int> _asks = {};
   final Set<String> _asking = {};
   bool _disposed = false;
 
   /// What [source]'s provider listed before a session starts; null while it has not said.
   SourceChoices? choicesOf(AgentSource source) => _choices[sourceKey(source)];
+
+  /// The account [session] would start on: the one it chose, else its source's first usable one. Null when it runs on the
+  /// machine's own login.
+  String? effectiveAccountOf(ChatSession session) {
+    final source = session.source;
+    final account = session.account ?? (source == null ? null : defaultAccountOf?.call(source));
+    return account == machineLogin ? null : account;
+  }
+
+  /// What the host listed for [session]'s own account, before its agent starts; null while it has not said, and while what is
+  /// held was asked for another account or for the machine's own login, which an account's list is never read from.
+  SourceChoices? choicesFor(ChatSession session) {
+    final source = session.source;
+    if (source == null) return null;
+    final key = sourceKey(source);
+    final held = _choices[key];
+    if (held == null) return null;
+    final account = effectiveAccountOf(session);
+    return _answeredAs[key] == account ? held : null;
+  }
+
+  /// Asks again for every draft whose account is not the one its source's held answer was given for: the accounts the host lists
+  /// were read after the draft was made, or one was added, signed in or removed since. A draft that is already asked as its
+  /// account is left alone.
+  void accountsChanged() {
+    if (_disposed) return;
+    final seen = <(String, String?)>{};
+    for (final session in _sessions) {
+      final source = session.source;
+      if (!session.isDraft || source == null) continue;
+      final account = effectiveAccountOf(session);
+      if (!seen.add((sourceKey(source), account))) continue;
+      _askChoices(source, account: account ?? machineLogin);
+    }
+  }
 
   /// Whether the host is being asked for [source]'s choices now: the composer says it is listing them.
   bool isAskingChoices(AgentSource source) =>
@@ -241,9 +279,10 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   void _askChoices(AgentSource? source, {String? account}) {
     if (choicesLoader == null || source == null) return;
     final key = sourceKey(source);
-    final as = account ?? defaultAccountOf?.call(source);
+    final asked = account ?? defaultAccountOf?.call(source);
+    final as = asked == machineLogin ? null : asked;
     final held = _choices[key];
-    final same = _askedAs.containsKey(key) && _askedAs[key] == as;
+    final same = _askedAs.containsKey(key) && _askedAs[key] == as && _answeredAs[key] == as;
     if (same && _asking.contains(key)) return;
     if (same &&
         held != null &&
@@ -258,6 +297,7 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
         final got = await _loadChoices(source, as);
         if (got != null && !_disposed && _asks[key] == mine) {
           _choices[key] = got.at(DateTime.now());
+          _answeredAs[key] = as;
           _dropUnlistedModels(key, as, got);
           _settlePresets();
         }
@@ -299,6 +339,7 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
       final got = await _loadChoices(source, as);
       if (got != null && !_disposed) {
         _choices[key] = got.at(DateTime.now());
+        _answeredAs[key] = as;
         notifyListeners();
       }
     } catch (error) {

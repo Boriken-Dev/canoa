@@ -2293,16 +2293,20 @@ class _CanoaAppState extends State<CanoaApp> {
   /// [_askChoices] as the entry's account [account], which lists what that account may use; null for a source the host does not
   /// run from canoa.cfg.
   Future<SourceChoices?> _askChoicesAs(AgentSource source, String account) async {
+    // An asker the embedding app supplies answers for every source and account itself.
+    if (widget.askChoices != null) return null;
     if (source.host != null) return _askChoicesOn(source, account: account);
     final control = _control;
-    return control == null ? null : choicesOverControl(control, source, account: account);
+    return control == null ? null : accountChoicesOverControl(control, source, account);
   }
 
   /// What the host [source] belongs to says of it, over that host's own control channel; null for a host that has none.
   Future<SourceChoices?> _askChoicesOn(AgentSource source, {String? account}) async {
     final remote = _remoteReady[source.host];
     if (remote == null || !remote.hasControl) return null;
-    return choicesOverControl(remote.control, source, account: account);
+    return account == null || account == machineLogin
+        ? choicesOverControl(remote.control, source)
+        : accountChoicesOverControl(remote.control, source, account);
   }
 
   /// What the host says of [source]: the models and efforts its provider lists with no session, which the host asks (a preset by
@@ -2496,12 +2500,14 @@ class _CanoaAppState extends State<CanoaApp> {
   void _askAccountsOf(RemoteHost remote) {
     if (!remote.hasControl) return;
     final name = remote.connection.name;
+    final fresh = !_remoteAccounts.containsKey(name);
     final held = _remoteAccounts[name] ??= AccountsController(
       host: ControlAccountsHost(remote.control),
       config: () => const CanoaConfig(),
       change: (_) async => throw StateError('$name keeps which accounts its agents offer in its own ${Brand.configFile}'),
       hostIsHere: false,
     );
+    if (fresh) held.addListener(store.accountsChanged);
     unawaited(held.refresh());
   }
 
@@ -3540,6 +3546,7 @@ class _CanoaAppState extends State<CanoaApp> {
     store.poolTurn = _askTurn;
     store.moveAccount = _switchAccount;
     store.defaultAccountOf = _defaultAccountOf;
+    _accountsHeld?.addListener(store.accountsChanged);
     store.roles = _rolesHeld;
     _roleMoves = _rolesHeld?.moves.listen((moved) => unawaited(_followRole(moved)));
     _roleAsks = _rolesHeld?.asks.listen(store.askRole);
@@ -3676,6 +3683,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (identical(store.recordedText, _recordedText)) store.recordedText = null;
     if (identical(store.choicesLoader, _askChoices)) store.choicesLoader = null;
     if (identical(store.accountChoicesLoader, _askChoicesAs)) store.accountChoicesLoader = null;
+    _accountsHeld?.removeListener(store.accountsChanged);
     if (identical(store.runsOnPool, _runsOnPool)) store.runsOnPool = null;
     if (identical(store.poolTurn, _askTurn)) store.poolTurn = null;
     if (identical(store.moveAccount, _switchAccount)) store.moveAccount = null;

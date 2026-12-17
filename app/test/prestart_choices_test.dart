@@ -4,7 +4,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:canoa/chat/session_options.dart' show OptionRole, PendingChoice;
+import 'package:canoa/chat/agent_events.dart' show Choice, ConfigOption;
+import 'package:canoa/chat/session_options.dart' show OptionRole, PendingChoice, optionIn;
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/sources/source_choices.dart';
@@ -104,5 +105,94 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(asked, [null]);
     expect(store.choicesOf(claude)!.known, isTrue);
+  });
+
+  test('a host that answers for an account with no list says why, and its draft shows no model from another login', () async {
+    final store = SessionStore()
+      ..choicesLoader = ((source) async => fixtureChoices(source.label))
+      ..accountChoicesLoader = ((source, account) async => SourceChoices(known: false, unknownBecause: '$account is signed out'))
+      ..defaultAccountOf = (source) => 'first';
+    final draft = store.createDraft(source: claude);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(store.choicesFor(draft)!.unknownBecause, 'first is signed out');
+    expect(optionIn(store.optionsOf(draft), OptionRole.model), isNull);
+  });
+
+  test('a draft on an account shows that account\'s chat models and no model an earlier session offered', () async {
+    final listing = SourceChoices.parse(jsonEncode({
+      'known': true,
+      'models': [
+        {'id': 'acme/chat-large', 'name': 'Chat Large', 'efforts': <String>[], 'capabilities': ['chat']},
+        {'id': 'acme/embed', 'name': 'Embed', 'efforts': <String>[], 'capabilities': ['embed']},
+        {'id': 'acme/unreported', 'name': 'Unreported', 'efforts': <String>[]},
+      ],
+    }));
+    final ledger = SessionLedger(MemoryLedgerBackend());
+    ledger.rememberSource(
+      claude.label,
+      options: [
+        ConfigOption(id: 'model', label: 'Model', current: '', category: 'model', choices: [const Choice('opus', 'Opus')]),
+        ConfigOption(id: 'effort', label: 'Effort', current: '', category: 'thought_level', choices: [const Choice('high', 'High')]),
+      ],
+      images: true,
+      files: true,
+    );
+    final store = SessionStore(ledger: ledger)
+      ..choicesLoader = ((source) async => fixtureChoices(source.label))
+      ..accountChoicesLoader = ((source, account) async => listing)
+      ..defaultAccountOf = (source) => 'gateway';
+    final draft = store.createDraft(source: claude);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final model = optionIn(store.optionsOf(draft), OptionRole.model)!;
+    expect([for (final choice in model.choices) choice.value], ['acme/chat-large', 'acme/unreported']);
+    expect([for (final choice in model.choices) choice.label], ['Chat Large', 'Unreported'], reason: 'the wire id is not the label');
+    expect(optionIn(store.optionsOf(draft), OptionRole.effort), isNull, reason: 'the efforts an earlier session offered are not this account\'s');
+  });
+
+  test('what was asked for another account is not shown for the draft\'s own while its list is on the way', () async {
+    final slow = Completer<SourceChoices?>();
+    final store = SessionStore()
+      ..choicesLoader = ((source) async => fixtureChoices(source.label))
+      ..accountChoicesLoader = ((source, account) => account == 'second' ? slow.future : Future.value(fixtureChoices(source.label)))
+      ..defaultAccountOf = (source) => 'first';
+    final draft = store.createDraft(source: claude);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(store.choicesFor(draft), isNotNull);
+    store.setAccount(draft, 'second');
+    expect(store.choicesFor(draft), isNull, reason: 'the first account\'s list is not the second\'s');
+    expect(store.isAskingChoices(claude), isTrue);
+    slow.complete(SourceChoices(known: false, unknownBecause: 'second is signed out'));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(store.choicesFor(draft)!.unknownBecause, 'second is signed out');
+  });
+
+  test('a draft is asked again when the accounts the host lists are discovered or change', () async {
+    final asked = <String?>[];
+    String? discovered;
+    final store = SessionStore()
+      ..choicesLoader = ((source) async {
+        asked.add(null);
+        return fixtureChoices(source.label);
+      })
+      ..accountChoicesLoader = ((source, account) async {
+        asked.add(account);
+        return fixtureChoices(source.label);
+      })
+      ..defaultAccountOf = ((source) => discovered);
+    final draft = store.createDraft(source: claude);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, [null], reason: 'no account is known yet: the machine\'s own login is asked');
+    discovered = 'found';
+    store.accountsChanged();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, [null, 'found']);
+    expect(store.effectiveAccountOf(draft), 'found');
+    store.accountsChanged();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, [null, 'found'], reason: 'nothing changed, nothing is asked');
+    discovered = null;
+    store.accountsChanged();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, [null, 'found', null], reason: 'the account is gone: the machine\'s own login lists again');
   });
 }

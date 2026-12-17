@@ -130,7 +130,7 @@ extension SessionDrafts on SessionStore {
     if (preset == null && presetWants.isEmpty && pending.isEmpty) _wantDefaultPreset(session);
     session.attachments.addAll(attachments.take(maxAttachments));
     _keepDraft(session);
-    _askChoices(source);
+    _askChoices(source, account: account);
     return session;
   }
 
@@ -613,10 +613,15 @@ extension SessionDrafts on SessionStore {
         .where((choice) => choice.role == OptionRole.model)
         .firstOrNull
         ?.value;
+    // What a draft shows is what the host listed for the account it will run on. What the machine's own login listed, or what an
+    // earlier session of the source offered, is not that account's list: a draft on an account shows its list or why there is none.
+    final bound = effectiveAccountOf(session) != null;
     final listed =
-        choicesOf(source)?.options(model: model) ?? const <ConfigOption>[];
-    final remembered =
-        ledger?.source(sourceKey(source))?.options ?? const <ConfigOption>[];
+        choicesFor(session)?.options(model: model) ?? const <ConfigOption>[];
+    final remembered = [
+      for (final option in ledger?.source(sourceKey(source))?.options ?? const <ConfigOption>[])
+        if (!bound || (roleOf(option) != OptionRole.model && roleOf(option) != OptionRole.effort)) option,
+    ];
     return overlaid(overlaid(listed, remembered), knownModes(source));
   }
 

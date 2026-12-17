@@ -152,6 +152,8 @@ void main() {
     await newSession(tester);
     await chooseSource(tester, 'Claude');
     await openFolder(tester);
+    // The draft lists the models of the account it runs on, which it asks for once the host has said which that is.
+    await settle(tester);
     await pick(tester, 'option-model', 'Opus 5.5');
     await pick(tester, 'option-effort', 'High');
     await send(tester, 'Say hello');

@@ -7,6 +7,12 @@ import '../desktop/host_control.dart';
 import 'source_choices.dart';
 import 'sources.dart';
 
+/// What the host lists of [source] as its account [account], never as the machine's own login: when the host cannot say, the answer
+/// is a listing that is not known, with the reason, so a draft on an account shows why it has no models and not another login's.
+Future<SourceChoices> accountChoicesOverControl(HostControl control, AgentSource source, String account) async =>
+    await choicesOverControl(control, source, account: account) ??
+    SourceChoices(known: false, unknownBecause: 'the host could not list the models of the account $account');
+
 /// What the host lists of [source] before a session starts, asked over its control channel as [account] when one is named
 /// (the machine's own login when null or [machineLogin]). The host runs the lookup, so a page that only reaches a host asks it
 /// as the desktop's own app does. Null when the host cannot answer: one without the method, a link that is down, or a source it

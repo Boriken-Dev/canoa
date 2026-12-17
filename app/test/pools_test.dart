@@ -351,6 +351,8 @@ void main() {
         ],
       }));
       await open(tester, OptionsAgent(), newStore(), ask: (source) async => listing);
+      // The draft lists the models of the account it runs on, which it asks for once the host has said which that is.
+      await settle(tester);
       await tester.tap(find.byKey(const Key('option-model')));
       await frames(tester);
       await tester.scrollUntilVisible(find.byKey(const ValueKey('model-choice=solo')), 40, scrollable: find.byType(Scrollable).last);

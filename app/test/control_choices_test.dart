@@ -68,6 +68,15 @@ void main() {
     await control.close();
   });
 
+  test('a host that cannot list as an account is a reason for that account, never the machine\'s own login', () async {
+    final control = HostControl.dialing(() async => _Control(code: -32601));
+    expect(await choicesOverControl(control, _claude, account: 'work'), isNull);
+    final said = await accountChoicesOverControl(control, _claude, 'work');
+    expect(said.known, isFalse);
+    expect(said.unknownBecause, contains('work'));
+    await control.close();
+  });
+
   test('the machine\'s own login and no account are asked with none', () async {
     final link = _Control(answer: claudeAnswer);
     final control = HostControl.dialing(() async => link);

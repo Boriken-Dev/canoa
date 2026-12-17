@@ -185,7 +185,7 @@ class ModelEffortChooser extends StatelessWidget {
     if (!known && !draft) return const SizedBox.shrink();
     // A source that could not be started says why in its own chip, and has no list to wait for.
     final source = session.source;
-    final asked = source == null ? null : store.choicesOf(source);
+    final asked = store.choicesFor(session);
     if (!known && draft && asked != null && (asked.unknownKind != null || asked.signedOut)) return const SizedBox.shrink();
     // The host is asking the agent for its list now.
     if (!known && draft && source != null && store.isAskingChoices(source)) {
