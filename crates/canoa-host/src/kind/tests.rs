@@ -158,6 +158,7 @@ fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm
                 None,
                 cache,
                 environment.map(super::Placed::named),
+                None,
             )
             .harness
     };
@@ -193,6 +194,7 @@ fn an_environment_that_is_another_computer_has_an_instance_for_the_program_found
                     name: "far",
                     program,
                 }),
+                None,
             )
             .harness
     };

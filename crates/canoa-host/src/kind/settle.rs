@@ -46,6 +46,8 @@ pub(crate) struct Settled {
     pub(crate) first: Vec<u8>,
     /// The pool the account was taken from, when the client named a pool.
     pub(crate) pool: Option<String>,
+    /// The model the client named and the account lists: what the connection's provider is started on.
+    pub(crate) model: Option<String>,
 }
 
 /// `first` with the account it names replaced by `account`.
@@ -86,12 +88,14 @@ impl Harness {
             return Ok(Settled {
                 first: naming(first, &account),
                 pool: Some(pool.name.clone()),
+                model,
             });
         }
         let Some(model) = model else {
             return Ok(Settled {
                 first: first.to_vec(),
                 pool: None,
+                model: None,
             });
         };
         let picked = self.pick(first, any)?;
@@ -110,6 +114,7 @@ impl Harness {
             None => Ok(Settled {
                 first: first.to_vec(),
                 pool: None,
+                model: Some(model),
             }),
         }
     }

@@ -725,15 +725,19 @@ pub(super) fn give_agent_flow<C: Channel>(
         }
     }
     let settled;
-    let (first, pool) = match agent {
+    let (first, pool, model) = match agent {
         Agent::Harness(harness) => match harness.settle(first, any_account) {
             Ok(done) => {
                 settled = done;
-                (settled.first.as_slice(), settled.pool.as_deref())
+                (
+                    settled.first.as_slice(),
+                    settled.pool.as_deref(),
+                    settled.model.as_deref(),
+                )
             }
             Err(why) => return turn_away(channel, first, (&served.name, peer), why),
         },
-        Agent::Program { .. } => (first, None),
+        Agent::Program { .. } => (first, None, None),
     };
     let child_scope;
     let scope = match context.and_then(|context| context.parent_session.clone()) {
@@ -948,7 +952,7 @@ pub(super) fn give_agent_flow<C: Channel>(
             shared,
             served,
             channel,
-            (peer, first, any_account, pool, requirements),
+            (peer, first, any_account, (pool, model), requirements),
             options,
             scope,
             (
@@ -1106,12 +1110,12 @@ fn turn_away<C: Channel>(channel: &C, first: &[u8], (entry, peer): (&str, &PeerI
 }
 
 /// What a harness connection is given besides the entry: who asked, its first message, whether it may choose any account, the
-/// pool it runs on, and the requirements it is held to.
+/// pool it runs on and the model it starts on, and the requirements it is held to.
 type GivenTo<'a> = (
     &'a PeerId,
     &'a [u8],
     bool,
-    Option<&'a str>,
+    (Option<&'a str>, Option<&'a str>),
     Vec<coqui_acp_api::Requirement>,
 );
 
@@ -1120,7 +1124,7 @@ fn give_harness<C: Channel>(
     shared: &Shared,
     served: &Served,
     channel: &C,
-    (peer, first, any_account, pool, requirements): GivenTo<'_>,
+    (peer, first, any_account, (pool, model), requirements): GivenTo<'_>,
     harness: &kind::Harness,
     scope: &Scope,
     (connection, conn, link, store, tools, identity, (run, envs)): Joined<'_>,
@@ -1184,6 +1188,7 @@ fn give_harness<C: Channel>(
             name: env.name(),
             program: environments::lookup::of_harness(env, harness.id()),
         }),
+        model,
     );
     if let Some(spawner) = env_spawner {
         started.spawner = spawner;

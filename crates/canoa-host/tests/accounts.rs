@@ -361,6 +361,75 @@ fn a_start_names_the_account_and_a_model_it_lists_and_any_other_is_refused_namin
     .expect("served");
 }
 
+/// What a start on the account `work` launches: the arguments of every process the stand-in recorded while a connection that named
+/// `model` (or none) opened a session. Tried again until the account is free, since the host lets go of it a moment after the
+/// previous connection's link closes.
+fn launched_args(
+    host: &Host,
+    client: &cabuya::auth::Identity,
+    record: &Path,
+    dir: &str,
+    model: Option<&str>,
+) -> Vec<Vec<String>> {
+    let seen = std::cell::Cell::new(0);
+    waits_for("the account is free for the next start", || {
+        seen.set(records(record).len());
+        with_link(host.url("Claude"), client, host.peer, |rpc| {
+            let meta = match model {
+                Some(model) => json!({ACCOUNT_META: "work", MODEL_META: model}),
+                None => json!({ACCOUNT_META: "work"}),
+            };
+            let started = rpc.request(
+                "initialize",
+                json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+            );
+            started.is_ok()
+                && rpc
+                    .request("session/new", json!({"cwd": dir, "mcpServers": []}))
+                    .is_ok()
+        })
+        .unwrap_or(false)
+    });
+    records(record)
+        .iter()
+        .skip(seen.get())
+        .filter(|line| line["harness"] == "claude")
+        .map(|line| {
+            line["args"]
+                .as_array()
+                .expect("its arguments")
+                .iter()
+                .map(|arg| arg.as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn the_model_a_start_names_is_the_one_its_harness_is_launched_on_and_another_connection_keeps_its_default()
+ {
+    let fixture = Fixture::signed_in();
+    let (host, _log, record, _cfg) = fixture.serve();
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    let named = launched_args(&host, &client, &record, &dir, Some("standin-small"));
+    assert!(
+        named
+            .iter()
+            .any(|args| args.iter().any(|arg| arg == "--model=standin-small")),
+        "the connection that named a model launched the harness on it: {named:?}"
+    );
+    let default = launched_args(&host, &client, &record, &dir, None);
+    assert!(
+        !default.is_empty()
+            && default
+                .iter()
+                .all(|args| !args.iter().any(|arg| arg.starts_with("--model"))),
+        "a connection that named none launched the harness on its own default: {default:?}"
+    );
+}
+
 /// A loopback stand-in for Anthropic's `GET /v1/models`, answering every request with the one model the stand-in Claude Code
 /// resolves its `standin-small` to. It lives as long as the test process.
 fn model_api() -> &'static str {
