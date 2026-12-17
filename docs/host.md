@@ -365,6 +365,30 @@ memory_check = 15    # seconds between two reads of the available memory
 - **An entry's own `settings`** may name `warm_ahead`, `warm_idle_ms` and `warm_scope`, the provider's own keys, which win over
   `[host.warm]` for that entry. Only `claude` and `codex` (and a provider that declares those keys) keep warm processes.
 
+## Sessions across a restart
+
+The sessions you start in the app on the host's own sources (the built-in agents and the `[agents.NAME]` commands) are served as
+an entry with `shared = true` is: the host keeps each conversation's log in its home (`shared_sessions/`), so when the host
+restarts (the app restarts it after a change that needs it, its supervisor starts it again, or `host/restart` ends it) the app
+attaches again, the host starts a new agent for each conversation and replays what it kept, and the conversation goes on. Only the turn that was running
+is lost: the agent's process is not kept across a restart, and a question the agent was waiting on goes with it. The conversation
+says so, and you send the request again.
+
+```toml
+[host.sessions]
+keep = true          # false serves a source's sessions as before: the agent ends with the connection and nothing is kept
+idle_seconds = 86400 # how long a conversation nobody is attached to is kept; 0 never ends it
+log_entries = 100000 # updates a log keeps for replay, the oldest going first; unset takes the hub's default
+log_bytes = 67108864 # serialized bytes a log keeps for replay; unset takes the hub's default
+```
+
+- **Closing a conversation in the app ends it on the host**, and its log is removed; a conversation you close can still be opened
+  again from Earlier conversations through the agent's own record. A conversation you did not close is kept for `idle_seconds`
+  with nobody attached, then ended by the host.
+- **A source that runs in an environment** is served as before: a shared session's agent runs on this computer.
+- **What is replayed** is the log, so a log trimmed by `log_entries` or `log_bytes` shows only what it still holds.
+- Each source keeps at most `max_peers` conversations at once, as a shared entry does.
+
 ## Accounts
 
 A harness entry (`harness = "claude"`, `"codex"`, or an outside provider's id) can offer several logins of the same

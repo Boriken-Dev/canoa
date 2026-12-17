@@ -378,6 +378,14 @@ idle = 300                          # seconds a process waits before it is stopp
 ```
 
 ```toml
+[host.sessions]                     # the sessions of the host's own sources keep their log, so a host restart resumes them
+keep = true                         # false: each is served as before and nothing is kept
+idle_seconds = 86400                # how long a session nobody is attached to is kept; 0 never ends it
+log_entries = 100000                # updates a log keeps for replay; unset takes the hub's default
+log_bytes = 67108864                # serialized bytes a log keeps for replay; unset takes the hub's default
+```
+
+```toml
 [host.history]
 record = true                       # false records nothing
 max_session_bytes = 16777216        # one session's history; no ceiling (a history is read whole to be moved, so a large one costs memory then)
