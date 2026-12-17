@@ -96,7 +96,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 [[package]]
 name = "coqui-builder"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=c1875f8276bd6366c38e9133fdb1181a0ffbaaad#c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=8b640c314b7a08abaf7e58c66c04c818b4f32ad9#8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 dependencies = [
  "coqui-builder-derive",
 ]
@@ -104,7 +104,7 @@ dependencies = [
 [[package]]
 name = "coqui-builder-derive"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=c1875f8276bd6366c38e9133fdb1181a0ffbaaad#c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=8b640c314b7a08abaf7e58c66c04c818b4f32ad9#8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -114,12 +114,13 @@ dependencies = [
 [[package]]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=be72492c89a5a657deb8027aee3c6db27ac14b2f#be72492c89a5a657deb8027aee3c6db27ac14b2f"
+source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=77490317988a2e90b72f3a877e321f16a7f6271b#77490317988a2e90b72f3a877e321f16a7f6271b"
 dependencies = [
  "coqui-builder",
  "data-encoding",
  "hkdf 0.13.0",
  "hmac 0.13.0",
+ "md-5",
  "rand_core",
  "sha1",
  "sha2 0.11.1",
@@ -131,7 +132,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-noise"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=2a732df66be5f23f6559fd56daed25a31fc0603c#2a732df66be5f23f6559fd56daed25a31fc0603c"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=4e11bf82a001f3ee35748adac03d608be1c765fb#4e11bf82a001f3ee35748adac03d608be1c765fb"
 dependencies = [
  "aes-gcm",
  "coqui-builder",
@@ -147,7 +148,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-noise-wasm"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=2a732df66be5f23f6559fd56daed25a31fc0603c#2a732df66be5f23f6559fd56daed25a31fc0603c"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=4e11bf82a001f3ee35748adac03d608be1c765fb#4e11bf82a001f3ee35748adac03d608be1c765fb"
 dependencies = [
  "coqui-peer",
  "coqui-peer-noise",
@@ -419,6 +420,16 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest 0.11.3",
+]
 
 [[package]]
 name = "pin-project-lite"
