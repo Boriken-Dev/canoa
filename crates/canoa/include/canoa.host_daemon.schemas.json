@@ -524,13 +524,15 @@
                           "setting",
                           "secret",
                           "unlock",
-                          "sign_in"
+                          "sign_in",
+                          "route"
                         ],
                         "x-enum-labels": {
                           "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
                           "secret": "A secret of the host's store, by its id.",
                           "unlock": "A secret store that is locked, by its name in `[secrets]`: it is opened with its password.",
-                          "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow."
+                          "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow.",
+                          "route": "A network route, by its name in `[network.routes]` (or `system`, `direct`, or one a provider finds): met when its provider judges its settings with nothing wrong. It is judged, never opened, and no account is involved: the person fixes it in the route's own settings."
                         },
                         "description": "What it asks for."
                       },
@@ -610,13 +612,15 @@
                     "setting",
                     "secret",
                     "unlock",
-                    "sign_in"
+                    "sign_in",
+                    "route"
                   ],
                   "x-enum-labels": {
                     "setting": "A key of canoa.cfg (dotted, as `[ext.proxy]`'s `upstream` is `ext.proxy.upstream`) that holds a value.",
                     "secret": "A secret of the host's store, by its id.",
                     "unlock": "A secret store that is locked, by its name in `[secrets]`: it is opened with its password.",
-                    "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow."
+                    "sign_in": "An account that is signed out, by its id: the person signs in with the account's own flow.",
+                    "route": "A network route, by its name in `[network.routes]` (or `system`, `direct`, or one a provider finds): met when its provider judges its settings with nothing wrong. It is judged, never opened, and no account is involved: the person fixes it in the route's own settings."
                   },
                   "description": "What it asks for."
                 },

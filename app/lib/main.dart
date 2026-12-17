@@ -628,7 +628,7 @@ class _CanoaAppState extends State<CanoaApp> {
   void _openSetup() {
     final above = _navigator.currentContext, setup = _setup;
     if (above == null || setup == null) return;
-    unawaited(showSetupPage(above, setup, onUnlock: _setupUnlock, onSignIn: _setupSignIn));
+    unawaited(showSetupPage(above, setup, onUnlock: _setupUnlock, onSignIn: _setupSignIn, onRoute: _setupRoute));
   }
 
   /// An unlock need is answered in the unlock dialog of the secrets layer.
@@ -639,6 +639,14 @@ class _CanoaAppState extends State<CanoaApp> {
     final entry = secrets.entries.where((each) => each.name == need.target).firstOrNull;
     if (entry == null || !above.mounted) return;
     await showDialog<void>(context: above, builder: (_) => UnlockDialog(controller: secrets, entry: entry));
+  }
+
+  /// A route need is answered in the network settings, where the route is made or fixed; no account is signed in.
+  Future<void> _setupRoute(SetupNeed need) async {
+    final above = _navigator.currentContext;
+    if (above == null) return;
+    Navigator.of(above).popUntil((route) => route.isFirst);
+    await _showSettings(section: 'network');
   }
 
   /// A sign-in need is answered in the accounts' sign-in dialog.
@@ -3995,6 +4003,7 @@ class _CanoaAppState extends State<CanoaApp> {
         controller: _setup,
         onUnlock: _setupUnlock,
         onSignIn: _setupSignIn,
+        onRoute: _setupRoute,
         child: AnimatedBuilder(
         animation: Listenable.merge([store, _popout]),
         builder: (context, _) => CanoaHome(

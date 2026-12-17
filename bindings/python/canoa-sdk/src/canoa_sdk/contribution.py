@@ -116,6 +116,8 @@ class NeedKind:
     UNLOCK = "unlock"
     #: An account that is signed out, by its id.
     SIGN_IN = "sign_in"
+    #: A network route, by its name, whose provider judges its settings with nothing wrong.
+    ROUTE = "route"
 
 
 @dataclass
@@ -243,6 +245,11 @@ class Need(Model):
     def sign_in(cls, id: str, title: str, account: str, **more: Any) -> "Need":
         """The account `account` signed in."""
         return cls._make(id, title, NeedKind.SIGN_IN, account, **more)
+
+    @classmethod
+    def route(cls, id: str, title: str, route: str, **more: Any) -> "Need":
+        """The network route `route` usable: its provider judges its settings and finds nothing wrong."""
+        return cls._make(id, title, NeedKind.ROUTE, route, **more)
 
     @classmethod
     def from_data(cls, data: Mapping[str, Any]) -> "Need":

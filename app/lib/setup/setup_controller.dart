@@ -65,10 +65,10 @@ final class SetupNeed {
   final String id, owner, ownerTitle, title;
   final String? detail;
 
-  /// `setting`, `secret`, `unlock` or `sign_in`; a key without the grant is told none of it and reads as a setting.
+  /// `setting`, `secret`, `unlock`, `sign_in` or `route`; a key without the grant is told none of it and reads as a setting.
   final String kind;
 
-  /// The key, secret id, store name or account the host holds.
+  /// The key, secret id, store name, account or network route the host holds.
   final String target;
 
   /// What stays stopped while it is unmet.

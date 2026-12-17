@@ -23,6 +23,7 @@ struct Held {
     settings: BTreeSet<String>,
     unlocked: BTreeSet<String>,
     signed_in: BTreeSet<String>,
+    routes: BTreeSet<String>,
     marks: Marks,
     written: Vec<(String, Json)>,
 }
@@ -84,6 +85,9 @@ impl Ground for Fake {
     }
     fn signed_in(&self, id: &str) -> bool {
         self.held().signed_in.contains(id)
+    }
+    fn route_ready(&self, name: &str) -> bool {
+        self.held().routes.contains(name)
     }
     fn daemons(&self) -> Vec<(String, String)> {
         self.daemons
@@ -301,6 +305,55 @@ fn a_sign_in_need_names_the_account_for_the_client_to_sign_in() {
     );
     ground.held().signed_in.insert("work".to_owned());
     assert_eq!(setup.state().phase, Phase::Ready);
+}
+
+#[test]
+fn a_route_need_is_met_when_the_route_is_usable_and_its_action_names_the_route_not_an_account() {
+    let ground = Fake::new(
+        true,
+        vec![Need::route("tunnel", "The office tunnel", "office").blocking("daemon:proxy/proxy")],
+    );
+    let setup = Setup::new(ground.clone());
+    let state = setup.state();
+    assert_eq!(state.phase, Phase::Needed);
+    assert_eq!(state.needs[0].kind, "route");
+    assert_eq!(state.needs[0].target, "office");
+    assert_eq!(state.blocked[0].what, "daemon:proxy/proxy");
+    let answer = setup
+        .submit("proxy.tunnel", &json!({}))
+        .expect("pointed to the route's settings");
+    assert_eq!(
+        (
+            answer.result,
+            answer.route.as_deref(),
+            answer.account.as_deref()
+        ),
+        ("route", Some("office"), None)
+    );
+    ground.held().routes.insert("office".to_owned());
+    assert_eq!(setup.state().phase, Phase::Ready);
+    assert!(setup.state().blocked.is_empty());
+}
+
+#[test]
+fn the_host_ground_judges_a_route_from_the_configuration_as_it_is_now() {
+    use crate::config::Config;
+    use crate::network::tests::Dir;
+    let dir = Dir::new("ground-route");
+    let config = Config::from_str_in(
+        "[network.routes.empty]\nprovider = \"manual\"\n\
+         [network.routes.fine]\nprovider = \"manual\"\nsettings = { all_proxy = \"p:1\" }\n",
+        &dir.0,
+    )
+    .expect("parses");
+    let services = Arc::new(crate::services::HostServices::new(&config, None, None));
+    let ground = HostGround::new(services, None, None);
+    assert!(ground.route_ready("fine"));
+    assert!(ground.route_ready("direct"));
+    assert!(!ground.route_ready("empty"));
+    assert!(!ground.route_ready("ghost"));
+    let need = Need::route("tunnel", "The tunnel", "empty");
+    assert!(!ground.held(&need));
 }
 
 #[test]

@@ -861,6 +861,9 @@ impl crate::setup::Ground for BookGround {
     fn signed_in(&self, _: &str) -> bool {
         false
     }
+    fn route_ready(&self, _: &str) -> bool {
+        false
+    }
     fn daemons(&self) -> Vec<(String, String)> {
         Vec::new()
     }

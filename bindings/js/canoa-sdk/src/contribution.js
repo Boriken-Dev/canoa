@@ -48,13 +48,13 @@ import { dataOf } from './model.js';
  * @property {string[]} [places] where: `here`, an environment's name, `*`; none is `here`
  */
 /** @typedef {{scope?: string[], places?: string[]}} EnvWhere */
-/** @typedef {'setting' | 'secret' | 'unlock' | 'sign_in'} NeedKind */
+/** @typedef {'setting' | 'secret' | 'unlock' | 'sign_in' | 'route'} NeedKind */
 /**
  * @typedef {object} NeedData what must be in place before something starts
  * @property {string} id 1 to 64 of `a-z`, `0-9`, `_`, `.`, `-`; the host composes it with the extension's
  * @property {string} title
  * @property {NeedKind} kind
- * @property {string} target a canoa.cfg key, a secret id, the name of a locked secret store, or an account id
+ * @property {string} target a canoa.cfg key, a secret id, the name of a locked secret store, an account id, or a network route's name
  * @property {string} [detail]
  * @property {string[]} [blocks] what stays stopped: `daemon:EXT/NAME`, `service:mail`
  * @property {boolean} [required] whether what it blocks cannot run without it
@@ -177,6 +177,8 @@ export const Need = {
   unlock: (id, title, store, more) => need(id, title, 'unlock', store, more),
   /** The account `account` signed in. @param {string} id @param {string} title @param {string} account @param {NeedMore} [more] */
   signIn: (id, title, account, more) => need(id, title, 'sign_in', account, more),
+  /** The network route `route` usable: its provider judges its settings and finds nothing wrong. @param {string} id @param {string} title @param {string} route @param {NeedMore} [more] */
+  route: (id, title, route, more) => need(id, title, 'route', route, more),
 };
 
 /** A host service the extension offers. */

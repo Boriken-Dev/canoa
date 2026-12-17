@@ -228,9 +228,9 @@ test('the readiness signals are the four the host knows', () => {
   assert.deepEqual(Restart.never(), { on_failure: false, backoff_ms: [] });
 });
 
-test('the needs are the four kinds', () => {
-  const kinds = [Need.setting('a', 'A', 'ext.x.a'), Need.secret('b', 'B', 'b_secret', { detail: 'why' }), Need.unlock('c', 'C', 'vault'), Need.signIn('d', 'D', 'acct')];
-  assert.deepEqual(kinds.map((each) => each.kind), ['setting', 'secret', 'unlock', 'sign_in']);
+test('the needs are the five kinds', () => {
+  const kinds = [Need.setting('a', 'A', 'ext.x.a'), Need.secret('b', 'B', 'b_secret', { detail: 'why' }), Need.unlock('c', 'C', 'vault'), Need.signIn('d', 'D', 'acct'), Need.route('e', 'E', 'office')];
+  assert.deepEqual(kinds.map((each) => each.kind), ['setting', 'secret', 'unlock', 'sign_in', 'route']);
   assert.equal(kinds[1].detail, 'why');
 });
 

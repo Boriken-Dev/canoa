@@ -72,7 +72,7 @@ impl HostServices {
     }
 
     /// canoa.cfg as it is now.
-    fn config_now(&self) -> Result<Config, String> {
+    pub(crate) fn config_now(&self) -> Result<Config, String> {
         match &*self.source.lock().unwrap_or_else(PoisonError::into_inner) {
             Source::Memory(config) => Ok((**config).clone()),
             Source::Files(layers) => match Config::load_layers(layers) {

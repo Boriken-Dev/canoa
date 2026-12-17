@@ -159,3 +159,24 @@ fn a_host_with_no_setup_has_nothing_to_set_up_and_answers_nothing() {
     );
     assert_eq!(answer["error"]["code"], REFUSED, "{answer}");
 }
+
+#[test]
+fn a_route_need_is_answered_with_the_route_to_open_and_no_account() {
+    use canoa::setup::Need;
+    let control = control(Some(Setup::new(Fake::new(
+        true,
+        vec![Need::route("tunnel", "The office tunnel", "office")],
+    ))));
+    let state = ask(&control, &Caller::Owner, "setup/state", json!({}));
+    assert_eq!(state["result"]["needs"][0]["kind"], "route", "{state}");
+    assert_eq!(state["result"]["needs"][0]["target"], "office");
+    let answered = ask(
+        &control,
+        &key(&[Grant::ServicesSetup]),
+        "setup/submit",
+        json!({"need": "proxy.tunnel", "values": {}}),
+    );
+    assert_eq!(answered["result"]["result"], "route", "{answered}");
+    assert_eq!(answered["result"]["route"], "office");
+    assert!(answered["result"].get("account").is_none(), "{answered}");
+}

@@ -254,14 +254,15 @@ def test_a_daemon_class_that_leaves_out_its_program_is_refused() -> None:
             pass
 
 
-def test_the_needs_are_the_four_kinds() -> None:
+def test_the_needs_are_the_five_kinds() -> None:
     kinds = [
         Need.setting("a", "A", "ext.x.a"),
         Need.secret("b", "B", "b_secret", detail="why"),
         Need.unlock("c", "C", "vault"),
         Need.sign_in("d", "D", "acct"),
+        Need.route("e", "E", "office"),
     ]
-    assert [each.kind for each in kinds] == ["setting", "secret", "unlock", "sign_in"]
+    assert [each.kind for each in kinds] == ["setting", "secret", "unlock", "sign_in", "route"]
     assert kinds[1].to_data()["detail"] == "why"
 
 

@@ -25,6 +25,9 @@ fn answered(answer: &Answered) -> Value {
     if let (Some(account), Some(object)) = (&answer.account, out.as_object_mut()) {
         object.insert("account".to_owned(), json!(account));
     }
+    if let (Some(route), Some(object)) = (&answer.route, out.as_object_mut()) {
+        object.insert("route".to_owned(), Value::String(route.clone()));
+    }
     out
 }
 

@@ -109,6 +109,14 @@ impl Ground for HostGround {
         )
     }
 
+    fn route_ready(&self, name: &str) -> bool {
+        let Ok(config) = self.services.config_now() else {
+            return false;
+        };
+        let catalog = crate::network::routes::RouteCatalog::of(&config);
+        crate::network::routes::problems_of_named(&catalog, &config, name, "host").is_empty()
+    }
+
     fn daemons(&self) -> Vec<(String, String)> {
         let Some(daemons) = self.daemons.get().and_then(Weak::upgrade) else {
             return Vec::new();

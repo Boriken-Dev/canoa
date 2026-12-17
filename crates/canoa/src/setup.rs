@@ -1,5 +1,5 @@
 //! What must be in place before something starts: a setting of canoa.cfg, a secret in the host's store, a secret store to unlock,
-//! an account to sign in.
+//! an account to sign in, a network route that is usable.
 //!
 //! A [`Need`] is data. The host asks whether it is met (a check never starts a program or reaches the network) and keeps what
 //! depends on it stopped, with the need as the reason, until it is. A daemon an extension declares lists its needs
@@ -30,6 +30,10 @@ pub enum NeedKind {
     Unlock,
     /// An account that is signed out, by its id: the person signs in with the account's own flow.
     SignIn,
+    /// A network route, by its name in `[network.routes]` (or `system`, `direct`, or one a provider finds): met when its provider
+    /// judges its settings with nothing wrong. It is judged, never opened, and no account is involved: the person fixes it in the
+    /// route's own settings.
+    Route,
 }
 
 /// Something that must be in place.
@@ -125,6 +129,19 @@ impl Need {
         Self {
             kind: NeedKind::SignIn,
             ..Self::secret(id, title, account)
+        }
+    }
+
+    /// A need for the network route `route` to be usable: its provider judges its settings and finds nothing wrong.
+    #[must_use]
+    pub fn route(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        route: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: NeedKind::Route,
+            ..Self::secret(id, title, route)
         }
     }
 
@@ -225,6 +242,17 @@ mod tests {
         let sign_in = Need::sign_in("a", "Sign in", "me");
         assert_eq!(sign_in.kind, NeedKind::SignIn);
         assert!(!sign_in.required);
+    }
+
+    #[test]
+    fn a_need_can_name_a_network_route() {
+        let route = Need::route("tunnel", "The tunnel", "office").blocking("daemon:proxy/proxy");
+        assert_eq!(
+            (route.kind, route.target.as_str()),
+            (NeedKind::Route, "office")
+        );
+        assert_eq!(route.problem(), None);
+        assert!(Need::route("tunnel", "The tunnel", " ").problem().is_some());
     }
 
     #[test]

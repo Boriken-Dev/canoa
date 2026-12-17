@@ -612,6 +612,18 @@ pub(crate) fn problems_of(
     provider: &str,
     settings: &Value,
 ) -> Vec<String> {
+    problems_in(catalog, config, "host", provider, settings)
+}
+
+/// [`problems_of`] for the lease of `scope` (`host`, `account:NAME`, `session:ID`): the provider judges the same settings for the
+/// user that would hold the lease.
+fn problems_in(
+    catalog: &RouteCatalog,
+    config: &Config,
+    scope: &str,
+    provider: &str,
+    settings: &Value,
+) -> Vec<String> {
     let route = match catalog.instance(provider, settings) {
         Ok(route) => route,
         Err(why) => return vec![why],
@@ -620,13 +632,38 @@ pub(crate) fn problems_of(
         Ok(info) => info,
         Err(error) => return vec![error.to_string()],
     };
-    let mut request = OpenRequest::new("host");
+    let mut request = OpenRequest::new(scope);
     request.variables = variables_of(&info, settings);
     request.base_dir = config.network.base_dir.clone();
     match route.check(request) {
         Ok(checked) => checked.problems,
         Err(error) => vec![error.to_string()],
     }
+}
+
+/// What is wrong with the route called `name` for the user of `scope`, judged by its provider with nothing started: the route
+/// is a table of `[network.routes]`, `system`, `direct` or one a provider finds. Empty means it can be opened. A name that none of
+/// them answers is one problem, which says so.
+pub(crate) fn problems_of_named(
+    catalog: &RouteCatalog,
+    config: &Config,
+    name: &str,
+    scope: &str,
+) -> Vec<String> {
+    let (provider, settings) = if let Some(route) = config.network.routes.get(name) {
+        (route.provider.clone(), route.settings.clone())
+    } else if name == SYSTEM_ROUTE || name == DIRECT_ROUTE {
+        (name.to_owned(), Value::Object(serde_json::Map::new()))
+    } else if let Some(found) = catalog
+        .discovered()
+        .into_iter()
+        .find(|found| found.id == name)
+    {
+        (found.provider, found.settings)
+    } else {
+        return vec![format!("no route called {name}")];
+    };
+    problems_in(catalog, config, scope, &provider, &settings)
 }
 
 /// The routes of `config`'s host as the page lists them, in order: `system` and `direct`, then the person's.
@@ -665,6 +702,9 @@ pub(crate) fn shown_texts() -> std::collections::BTreeSet<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod named_tests;
 
 #[cfg(test)]
 pub(crate) mod discovery_tests;

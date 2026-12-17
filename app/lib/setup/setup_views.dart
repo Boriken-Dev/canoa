@@ -13,11 +13,13 @@ typedef SetupOpen = Future<void> Function(SetupNeed need);
 /// secret as a password field, a setting by its schema and form, an unlock and a sign-in by the dialogs the app has). Nothing here
 /// knows the extension that stated it.
 class SetupNeedCard extends StatefulWidget {
-  const SetupNeedCard({super.key, required this.need, required this.controller, this.onUnlock, this.onSignIn});
+  const SetupNeedCard({super.key, required this.need, required this.controller, this.onUnlock, this.onSignIn, this.onRoute});
 
   final SetupNeed need;
   final SetupController controller;
-  final SetupOpen? onUnlock, onSignIn;
+
+  /// [onRoute] opens the settings of the route a need names, which is not an account's sign-in.
+  final SetupOpen? onUnlock, onSignIn, onRoute;
 
   @override
   State<SetupNeedCard> createState() => _SetupNeedCardState();
@@ -99,6 +101,14 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
             : Align(
                 alignment: Alignment.centerLeft,
                 child: FilledButton(key: Key('setup-sign-in-${need.id}'), onPressed: () => unawaited(_open(open)), child: Text(context.t('setup.sign_in'))),
+              );
+      case 'route':
+        final open = widget.onRoute;
+        return open == null
+            ? Text(context.t('setup.route_elsewhere', {'route': need.target}), key: Key('setup-route-note-${need.id}'))
+            : Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton(key: Key('setup-route-${need.id}'), onPressed: () => unawaited(_open(open)), child: Text(context.t('setup.route'))),
               );
       case 'unlock' when widget.onUnlock != null:
         return Align(
@@ -186,11 +196,11 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
 /// The first start: one page for each owner of a need (Canoa itself, then each extension), each need drawn by [SetupNeedCard]. A
 /// person who would rather do it later leaves it, and what waits stays stopped with the reason.
 class FirstStartScreen extends StatefulWidget {
-  const FirstStartScreen({super.key, required this.controller, required this.onLater, this.onUnlock, this.onSignIn});
+  const FirstStartScreen({super.key, required this.controller, required this.onLater, this.onUnlock, this.onSignIn, this.onRoute});
 
   final SetupController controller;
   final VoidCallback onLater;
-  final SetupOpen? onUnlock, onSignIn;
+  final SetupOpen? onUnlock, onSignIn, onRoute;
 
   @override
   State<FirstStartScreen> createState() => _FirstStartScreenState();
@@ -248,6 +258,7 @@ class _FirstStartScreenState extends State<FirstStartScreen> {
                             controller: widget.controller,
                             onUnlock: widget.onUnlock,
                             onSignIn: widget.onSignIn,
+                            onRoute: widget.onRoute,
                           ),
                       ]),
                     ),
@@ -275,10 +286,10 @@ class _FirstStartScreenState extends State<FirstStartScreen> {
 
 /// The page of what is not set up yet: every need still waiting, what each keeps stopped, and what the host has stopped and why.
 class SetupNeededPage extends StatelessWidget {
-  const SetupNeededPage({super.key, required this.controller, this.onUnlock, this.onSignIn});
+  const SetupNeededPage({super.key, required this.controller, this.onUnlock, this.onSignIn, this.onRoute});
 
   final SetupController controller;
-  final SetupOpen? onUnlock, onSignIn;
+  final SetupOpen? onUnlock, onSignIn, onRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -298,7 +309,7 @@ class SetupNeededPage extends StatelessWidget {
               child: ListView(padding: const EdgeInsets.all(16), children: [
                 if (waiting.isEmpty) Text(context.t('setup.page.none'), key: const Key('setup-none')),
                 for (final need in waiting)
-                  SetupNeedCard(key: ValueKey('page-${need.id}'), need: need, controller: controller, onUnlock: onUnlock, onSignIn: onSignIn),
+                  SetupNeedCard(key: ValueKey('page-${need.id}'), need: need, controller: controller, onUnlock: onUnlock, onSignIn: onSignIn, onRoute: onRoute),
                 if (state.blocked.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text(context.t('setup.page.stopped'), style: text.titleSmall),
@@ -318,8 +329,8 @@ class SetupNeededPage extends StatelessWidget {
 }
 
 /// Opens the Setup needed page over [context]'s navigator.
-Future<void> showSetupPage(BuildContext context, SetupController controller, {SetupOpen? onUnlock, SetupOpen? onSignIn}) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SetupNeededPage(controller: controller, onUnlock: onUnlock, onSignIn: onSignIn)));
+Future<void> showSetupPage(BuildContext context, SetupController controller, {SetupOpen? onUnlock, SetupOpen? onSignIn, SetupOpen? onRoute}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SetupNeededPage(controller: controller, onUnlock: onUnlock, onSignIn: onSignIn, onRoute: onRoute)));
 }
 
 /// What the home page says when something needs setting up after the first start, with the way to the Setup needed page.
@@ -356,11 +367,11 @@ class SetupBanner extends StatelessWidget {
 /// Puts the first-start screen in front of [child] while the host says it is a first start and the person has not put it off, and a
 /// banner above it while something needs setting up.
 class SetupGate extends StatefulWidget {
-  const SetupGate({super.key, required this.controller, required this.child, this.onUnlock, this.onSignIn});
+  const SetupGate({super.key, required this.controller, required this.child, this.onUnlock, this.onSignIn, this.onRoute});
 
   final SetupController? controller;
   final Widget child;
-  final SetupOpen? onUnlock, onSignIn;
+  final SetupOpen? onUnlock, onSignIn, onRoute;
 
   @override
   State<SetupGate> createState() => _SetupGateState();
@@ -406,14 +417,14 @@ class _SetupGateState extends State<SetupGate> {
       builder: (context, _) {
         final state = controller.state;
         if (state.phase == SetupPhase.firstStart && !_later) {
-          return FirstStartScreen(controller: controller, onLater: () => setState(() => _later = true), onUnlock: widget.onUnlock, onSignIn: widget.onSignIn);
+          return FirstStartScreen(controller: controller, onLater: () => setState(() => _later = true), onUnlock: widget.onUnlock, onSignIn: widget.onSignIn, onRoute: widget.onRoute);
         }
         final waiting = state.unmet.length;
         if (state.phase == SetupPhase.ready || waiting == 0) return widget.child;
         return Column(children: [
           SetupBanner(
             count: waiting,
-            onReview: () => unawaited(showSetupPage(context, controller, onUnlock: widget.onUnlock, onSignIn: widget.onSignIn)),
+            onReview: () => unawaited(showSetupPage(context, controller, onUnlock: widget.onUnlock, onSignIn: widget.onSignIn, onRoute: widget.onRoute)),
           ),
           Expanded(child: widget.child),
         ]);

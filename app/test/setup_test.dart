@@ -257,6 +257,39 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('a route need opens the route settings, never an account sign-in', (tester) async {
+    final host = _Host('needed', [
+      _need('proxy.tunnel', kind: 'route', title: 'The office tunnel', blocks: const []),
+    ]);
+    final controller = await _controller(host);
+    final opened = <String>[];
+    await tester.pumpWidget(
+      _app(
+        SetupNeededPage(
+          controller: controller,
+          onSignIn: (need) async => opened.add('sign-in ${need.id}'),
+          onRoute: (need) async => opened.add('route ${need.id}'),
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('setup-sign-in-proxy.tunnel')), findsNothing);
+    await tester.tap(find.byKey(const Key('setup-route-proxy.tunnel')));
+    await tester.pump();
+    expect(opened, ['route proxy.tunnel']);
+    controller.dispose();
+  });
+
+  testWidgets('a route need with no settings to open says where to set it up', (tester) async {
+    final host = _Host('needed', [
+      _need('proxy.tunnel', kind: 'route', title: 'The office tunnel', blocks: const []),
+    ]);
+    final controller = await _controller(host);
+    await tester.pumpWidget(_app(SetupNeededPage(controller: controller)));
+    expect(find.byKey(const Key('setup-route-note-proxy.tunnel')), findsOneWidget);
+    expect(find.byKey(const Key('setup-route-proxy.tunnel')), findsNothing);
+    controller.dispose();
+  });
+
   testWidgets('a host with no setup method has nothing to set up', (tester) async {
     final controller = SetupController((method, params) async => throw ControlFailed(-32601, 'no such method'));
     await controller.refresh();

@@ -64,6 +64,8 @@ pub(crate) trait Ground: Send + Sync {
     fn unlocked(&self, name: &str) -> bool;
     /// Whether the account `id` is signed in.
     fn signed_in(&self, id: &str) -> bool;
+    /// Whether the network route `name` is usable: its provider finds nothing wrong with its settings. Judged, never opened.
+    fn route_ready(&self, name: &str) -> bool;
     /// The daemons that are not running, as (`daemon:EXTENSION/NAME`, why).
     fn daemons(&self) -> Vec<(String, String)>;
     /// Whether the person has a canoa.cfg of their own.
@@ -85,6 +87,7 @@ pub(crate) trait Ground: Send + Sync {
             NeedKind::Secret => self.secret_held(&need.target),
             NeedKind::Unlock => self.unlocked(&need.target),
             NeedKind::SignIn => self.signed_in(&need.target),
+            NeedKind::Route => self.route_ready(&need.target),
             _ => self.setting_held(&need.target),
         }
     }
@@ -137,9 +140,9 @@ pub(crate) struct Row {
     pub(crate) title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) detail: Option<String>,
-    /// `setting`, `secret`, `unlock` or `sign_in`.
+    /// `setting`, `secret`, `unlock`, `sign_in` or `route`.
     pub(crate) kind: &'static str,
-    /// The key, secret id, store name or account id.
+    /// The key, secret id, store name, account id or route name.
     pub(crate) target: String,
     pub(crate) blocks: Vec<String>,
     pub(crate) required: bool,
@@ -240,10 +243,13 @@ pub(crate) enum Failure {
 /// What an answer did.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Answered {
-    /// `stored`, `written`, `unlocked`, `sign_in` (the client starts the account's own sign-in), `skipped` or `met`.
+    /// `stored`, `written`, `unlocked`, `sign_in` (the client starts the account's own sign-in), `route` (the client opens the
+    /// route's own settings), `skipped` or `met`.
     pub(crate) result: &'static str,
     /// For `sign_in`: the account.
     pub(crate) account: Option<String>,
+    /// For `route`: the route.
+    pub(crate) route: Option<String>,
     pub(crate) state: State,
 }
 
@@ -271,6 +277,7 @@ fn kind_word(kind: NeedKind) -> &'static str {
         NeedKind::Secret => "secret",
         NeedKind::Unlock => "unlock",
         NeedKind::SignIn => "sign_in",
+        NeedKind::Route => "route",
         _ => "setting",
     }
 }
@@ -461,10 +468,19 @@ impl Setup {
                     .map_err(Failure::Refused)?;
                 "unlocked"
             }
+            "route" => {
+                return Ok(Answered {
+                    result: "route",
+                    account: None,
+                    route: Some(row.target),
+                    state: self.state(),
+                });
+            }
             _ => {
                 return Ok(Answered {
                     result: "sign_in",
                     account: Some(row.target),
+                    route: None,
                     state: self.state(),
                 });
             }
@@ -473,6 +489,7 @@ impl Setup {
         Ok(Answered {
             result,
             account: None,
+            route: None,
             state: self.state(),
         })
     }
@@ -501,6 +518,7 @@ impl Setup {
         Ok(Answered {
             result: "skipped",
             account: None,
+            route: None,
             state: self.state(),
         })
     }
