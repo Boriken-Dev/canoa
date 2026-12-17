@@ -14,7 +14,6 @@ const _wire = [
   '_canoa/', // the control methods the host and the app share
   'canoaBridge', // the browser extension's page bridge
   'canoa_noise', // the Noise module's file
-  'canoa.json', // the discovery file a host serves
   'canoa.popout', // the channel between a window and its popouts
   'canoa.read', // the messages of reading aloud between windows
   'x-canoa-office-key', // the header the Office pane's key travels in

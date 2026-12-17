@@ -1,6 +1,5 @@
 // A git worktree per session: the branch a session gets, the host's answers, the ledger's note of it, the list showing the
 // branch, and what closing a session asks. A widget test cannot wait on a host, so the widgets are given its state.
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:canoa/auth/peer_proof.dart' show PeerMethod;
@@ -18,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'fixtures/host_list.dart';
 
 void main() {
   group('a branch', () {
@@ -191,7 +191,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final client = MockClient((_) async => http.Response(jsonEncode({
+    final client = MockClient((_) async => http.Response(hostList({
       'peer': peer, 'method': 'webcrypto', 'entries': [
         {'name': 'Codex', 'kind': 'agent', 'url': 'wss://desk:7801/codex', 'missing': ['codex']},
         {'name': 'Claude', 'kind': 'agent', 'url': 'wss://desk:7801/claude'},

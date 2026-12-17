@@ -124,7 +124,7 @@ try {
     await sleep(4000);
     const refused = await first.run("window.__refused");
     if (refused.length) throw new Error(`refused: ${refused.join("; ")}`);
-    if (!first.requests.includes("GET /canoa.json")) throw new Error(first.requests.join(", "));
+    if (!first.requests.includes("GET /canoa.cfg")) throw new Error(first.requests.join(", "));
   });
   await check("the app's own start pairs: one refused connect, one POST /portal/pair, then the control channel", async () => {
     const pairs = first.requests.filter((each) => each === "POST /portal/pair").length;
@@ -198,9 +198,9 @@ try {
     });
     if (!app.requests.includes("POST /portal/logout")) throw new Error(app.requests.join(", "));
     // The sign-in page's own policy allows no fetch, so the index is asked for as a navigation.
-    const index = await open(`${portal}/canoa.json`);
-    await waitFor("the answer", () => index.statuses.some((each) => each.startsWith("/canoa.json")));
-    if (!index.statuses.includes("/canoa.json 401")) throw new Error(`/canoa.json answered ${index.statuses.join(", ")}`);
+    const index = await open(`${portal}/canoa.cfg`);
+    await waitFor("the answer", () => index.statuses.some((each) => each.startsWith("/canoa.cfg")));
+    if (!index.statuses.includes("/canoa.cfg 401")) throw new Error(`/canoa.cfg answered ${index.statuses.join(", ")}`);
     index.close();
     const cookies = (await app.call("Network.getCookies", { urls: [portal] })).cookies.filter((each) => each.name === "__Host-canoa");
     if (cookies.length) throw new Error("the cookie is still there");

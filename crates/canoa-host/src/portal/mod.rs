@@ -1554,7 +1554,8 @@ fn confirm_password(
     }
 }
 
-/// `/canoa.json` for this user: their host's id, method and entries, each with the address of a channel through the portal.
+/// The list of this host's entries for this user (`HOST_INDEX`, in the configuration file's format): their host's id, method and
+/// entries, each with the address of a channel through the portal.
 fn index(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Response {
     let lease = match host_for(inner, request, conn, session) {
         Ok(lease) => lease,
@@ -1564,7 +1565,10 @@ fn index(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Re
         .instances
         .ask(&session.user, session.uid, r#"{"op":"index"}"#);
     drop(lease);
-    let Ok(mut index) = asked else {
+    let Ok(asked) = asked else {
+        return Response::refusal(503);
+    };
+    let Ok(mut index) = serde_json::from_value::<web::HostIndex>(asked) else {
         return Response::refusal(503);
     };
     let origin = format!(
@@ -1576,34 +1580,23 @@ fn index(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Re
         },
         request.header("host").unwrap_or("localhost")
     );
-    if let Some(entries) = index
-        .get_mut("entries")
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        for entry in entries {
-            let kind = entry
-                .get("kind")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            let name = entry
-                .get("name")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            let url = if kind == "control" {
-                format!("{origin}{}", inner.mount.path("/portal/ws/control"))
-            } else if entry.get("local").is_some() {
-                continue;
-            } else {
-                format!(
-                    "{origin}{}",
-                    inner.mount.path(&format!("/portal/ws/entry/{name}"))
-                )
-            };
-            entry["url"] = url.into();
-        }
+    for entry in &mut index.entries {
+        let url = if entry.kind == "control" {
+            format!("{origin}{}", inner.mount.path("/portal/ws/control"))
+        } else if entry.local.is_some() {
+            continue;
+        } else {
+            format!(
+                "{origin}{}",
+                inner
+                    .mount
+                    .path(&format!("/portal/ws/entry/{}", entry.name))
+            )
+        };
+        entry.url = Some(url);
     }
-    index["user"] = session.user.clone().into();
-    Response::json(200, &index).with("Cache-Control", "no-store".to_owned())
+    index.user = Some(session.user.clone());
+    Response::text(200, "text/plain; charset=utf-8", index.to_cfg())
 }
 
 /// Accepts the key the browser says is its own, once it has connected through a channel and waits in the host.

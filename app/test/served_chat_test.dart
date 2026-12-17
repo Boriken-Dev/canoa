@@ -22,6 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'fixtures/app_fixture.dart';
+import 'fixtures/host_list.dart';
 
 /// A control channel that grants the ledger and nothing else.
 final class _Control implements HostLink {
@@ -50,7 +51,7 @@ final class _Control implements HostLink {
 void main() {
   testWidgets('the served host index keeps missing agents out of session choices', (tester) async {
     var missing = 'Codex';
-    final client = MockClient((_) async => http.Response(jsonEncode({
+    final client = MockClient((_) async => http.Response(hostList({
       'peer': 'sha256:${'a' * 64}',
       'method': 'noise',
       'entries': [

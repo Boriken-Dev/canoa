@@ -323,8 +323,8 @@ if (outside) {
     await until("location.pathname === '/'", "the site by certificate from outside");
     const answer = await signedInAs();
     if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
-    const index = await page.run(`fetch('/canoa.json').then((r) => r.status)`);
-    if (index !== 200) throw new Error(`/canoa.json ${index}`);
+    const index = await page.run(`fetch('/canoa.cfg').then((r) => r.status)`);
+    if (index !== 200) throw new Error(`/canoa.cfg ${index}`);
     await signOut();
   });
 
@@ -334,15 +334,15 @@ if (outside) {
     await go("/portal/login");
     await passwordSignIn(user, password);
     await until("location.pathname === '/'", "the site");
-    const inside = await page.run(`fetch('/canoa.json').then((r) => r.status)`);
+    const inside = await page.run(`fetch('/canoa.cfg').then((r) => r.status)`);
     if (inside !== 200) throw new Error(`inside: ${inside}`);
     at = outside;
     await header(undefined);
-    const moved = await page.run(`fetch('/canoa.json').then((r) => r.status)`);
+    const moved = await page.run(`fetch('/canoa.cfg').then((r) => r.status)`);
     if (moved !== 401) throw new Error(`outside: ${moved}`);
     at = undefined;
     await header(undefined);
-    const back = await page.run(`fetch('/canoa.json').then((r) => r.status)`);
+    const back = await page.run(`fetch('/canoa.cfg').then((r) => r.status)`);
     if (back !== 401) throw new Error(`back inside: ${back}`);
     await signOut();
   });

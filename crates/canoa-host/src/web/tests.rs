@@ -286,14 +286,13 @@ fn a_pipe_or_transport_entry_is_not_listed_and_a_dialable_transport_is_allowed()
         "{policy}"
     );
     let index = get(address, crate::web::HOST_INDEX);
-    let listed: serde_json::Value = serde_json::from_slice(&index.body).expect("JSON");
-    let names: Vec<&str> = listed["entries"]
-        .as_array()
-        .expect("a list")
+    let listed = listed(&index.body);
+    let names: Vec<&str> = listed
+        .entries
         .iter()
-        .map(|entry| entry["name"].as_str().expect("a name"))
+        .map(|entry| entry.name.as_str())
         .collect();
-    assert_eq!(names, ["socket"], "{listed}");
+    assert_eq!(names, ["socket"], "{listed:?}");
 }
 /// A server on `config`'s site, on a loopback port of its own, taking connections on a thread.
 fn running(config: &WebConfig, entries: &[Listening]) -> SocketAddr {
@@ -536,35 +535,68 @@ fn the_host_index_lists_the_entries_it_was_given() {
         },
     ];
     let address = running(&loopback(&site()), &entries);
-    let reply = get(address, "/canoa.json?x=1");
+    let reply = get(address, &format!("{HOST_INDEX}?x=1"));
     assert_eq!(reply.status, 200);
-    assert_eq!(reply.headers["content-type"], "application/json");
+    assert_eq!(reply.headers["content-type"], "text/plain; charset=utf-8");
     assert_eq!(reply.headers["cache-control"], "no-store");
-    let listed: serde_json::Value = serde_json::from_slice(&reply.body).expect("JSON");
+    let text = std::str::from_utf8(&reply.body).expect("UTF-8");
+    // The values come before the tables, as a configuration file writes them.
+    assert!(text.find("os = ").expect("os") < text.find("[[entries]]").expect("entries"));
+    let listed: toml::Value = toml::from_str(text).expect("TOML");
+    let expected: toml::Value = toml::from_str(&format!(
+        r#"
+peer = "{PEER}"
+method = "noise"
+os = "{os}"
+web = "local"
+
+[[entries]]
+name = "echo"
+kind = "agent"
+url = "ws://127.0.0.1:7801"
+harness = "claude"
+title = "Claude for review"
+missing = ["claude"]
+
+[[entries]]
+name = "py"
+kind = "provider"
+url = "ws://127.0.0.1:7802"
+"#,
+        os = std::env::consts::OS
+    ))
+    .expect("TOML");
+    assert_eq!(listed, expected);
+}
+
+#[test]
+fn the_host_index_is_named_for_the_brands_configuration_file_and_no_json_name_answers() {
+    assert_eq!(HOST_INDEX, format!("/{}", canoa::brand::CONFIG_FILE));
     assert_eq!(
-        listed,
-        serde_json::json!({
-            "peer": PEER,
-            "method": "noise",
-            "os": std::env::consts::OS,
-            "web": "local",
-            "entries": [
-                {"name": "echo", "kind": "agent", "url": "ws://127.0.0.1:7801", "harness": "claude", "title": "Claude for review", "missing": ["claude"]},
-                {"name": "py", "kind": "provider", "url": "ws://127.0.0.1:7802"},
-            ],
-        })
+        office::APP_INDEX,
+        format!("/office/app/{}", canoa::brand::CONFIG_FILE)
     );
+    let address = running(&loopback(&site()), &[]);
+    assert_eq!(get(address, HOST_INDEX).status, 200);
+    let stem = canoa::brand::CONFIG_FILE
+        .rsplit_once('.')
+        .map_or(canoa::brand::CONFIG_FILE, |(stem, _)| stem);
+    assert_eq!(get(address, &format!("/{stem}.json")).status, 404);
+}
+
+/// The list a host served, read as the configuration file it is.
+fn listed(body: &[u8]) -> HostIndex {
+    toml::from_str(std::str::from_utf8(body).expect("UTF-8")).expect("TOML")
 }
 
 fn web_of(address: SocketAddr, host: &str) -> String {
-    let request = format!("GET /canoa.json HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let request = format!("GET {HOST_INDEX} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
     let reply = replies(address, request.as_bytes())
         .into_iter()
         .next()
         .expect("an answer");
     assert_eq!(reply.status, 200, "{host}");
-    let listed: serde_json::Value = serde_json::from_slice(&reply.body).expect("JSON");
-    listed["web"].as_str().expect("web").to_owned()
+    listed(&reply.body).web.expect("web")
 }
 
 #[test]
@@ -1586,7 +1618,7 @@ fn every_other_route_keeps_todays_headers_with_the_add_in_on() {
     for path in [
         "/",
         "/app.js",
-        "/canoa.json",
+        HOST_INDEX,
         "/sessions/abc",
         "/office",
         "/office/",
@@ -1802,7 +1834,7 @@ fn nothing_but_the_pages_own_request_for_a_key_that_connected_here_is_accepted()
 fn a_host_not_run_for_its_own_computer_has_no_such_route() {
     let host = admitting("admit-off", false, &[]);
     assert_eq!(post(host.address, "/office/admit?peer=x", OWN).status, 405);
-    let index = get(host.address, "/canoa.json");
+    let index = get(host.address, HOST_INDEX);
     assert!(!String::from_utf8_lossy(&index.body).contains("admit"));
 }
 
@@ -1811,15 +1843,15 @@ fn only_a_page_reached_at_a_loopback_name_is_told_it_may_ask() {
     let host = admitting("admit-index", true, &["canoa.example"]);
     let asked = |name: &str| {
         let request =
-            format!("GET /canoa.json HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n");
+            format!("GET {HOST_INDEX} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n");
         let reply = replies(host.address, request.as_bytes())
             .into_iter()
             .next()
             .expect("an answer");
-        serde_json::from_slice::<serde_json::Value>(&reply.body).expect("json")
+        listed(&reply.body)
     };
-    assert_eq!(asked("127.0.0.1")["admit"], "/office/admit");
-    assert!(asked("canoa.example").get("admit").is_none());
+    assert_eq!(asked("127.0.0.1").admit.as_deref(), Some("/office/admit"));
+    assert!(asked("canoa.example").admit.is_none());
 }
 
 #[test]
@@ -1886,13 +1918,13 @@ fn the_task_pane_is_served_over_tls_with_the_certificate_the_person_names() {
 #[test]
 fn the_app_page_the_task_pane_frames_finds_the_hosts_list_beside_itself() {
     let host = admitting("admit-beside", true, &[]);
-    let beside = get(host.address, "/office/app/canoa.json");
+    let beside = get(host.address, office::APP_INDEX);
     assert_eq!(beside.status, 200);
-    assert_eq!(beside.body, get(host.address, "/canoa.json").body);
+    assert_eq!(beside.body, get(host.address, HOST_INDEX).body);
     assert_eq!(beside.headers["cache-control"], "no-store");
     // Only with the add-in on: otherwise that path is no more than the site's, which has no such file.
     let (_site, off) = office_site("beside-off", false, &[]);
-    assert_eq!(get(off, "/office/app/canoa.json").status, 404);
+    assert_eq!(get(off, office::APP_INDEX).status, 404);
 }
 
 /// `GET path` with the extra headers, `Connection: close`.

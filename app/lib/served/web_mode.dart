@@ -1,4 +1,4 @@
-/// Where the person sits in front of a served page, as the host that serves it says (`canoa.json`'s `web`): at the host's own
+/// Where the person sits in front of a served page, as the host that serves it says (the list's `web`): at the host's own
 /// computer, or somewhere else with the browser as the interface. Features branch on this, not on desktop or web.
 enum WebMode {
   /// The browser is at the host's computer: the host starts an editor or file manager there.

@@ -7,7 +7,7 @@ Both run on the build's output folder after Flutter and write nothing but there;
   app loads on first use) becomes `main.dart.js_N.<digest>.part.js` and the script is told the new names, `canvaskit/` and
   `assets/` move under folders named by a digest, and the bootstrap, the splash and the manifest carry theirs; `index.html`
   names them all. The host sends a file whose name or folder holds such a digest with `Cache-Control: ... immutable`, so a
-  returning browser reads them from its cache with no request, and a new build is a new name. Only `index.html` (and `canoa.json`) is asked about at each start.
+  returning browser reads them from its cache with no request, and a new build is a new name. Only `index.html` (and the host's list, the brand's configuration file) is asked about at each start.
 - `precompress` writes `NAME.gz` (and `NAME.br` when the `brotli` module is installed) beside each large file the page loads;
   the host sends it, by `Accept-Encoding`, instead of the original.
 """

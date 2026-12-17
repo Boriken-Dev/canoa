@@ -327,29 +327,26 @@ impl Listening {
         self.transport.is_none() && !self.url.starts_with("pipe:") && !self.url.starts_with("unix:")
     }
 
-    /// The entry as `serve` prints it and `/canoa.json` lists it, including the programs the host did not find.
+    /// The entry as the served list carries it, including the programs the host did not find.
+    pub(crate) fn index_entry(&self) -> crate::web::IndexEntry {
+        crate::web::IndexEntry {
+            name: self.name.clone(),
+            kind: self.kind.to_owned(),
+            url: (!self.local).then(|| self.url.clone()),
+            local: self.local.then_some(true),
+            missing: (self.local || !self.missing.is_empty()).then(|| self.missing.clone()),
+            harness: self.harness.clone(),
+            transport: self.transport.clone(),
+            title: self.title.clone(),
+        }
+    }
+
+    /// The entry as `serve` prints it with `--format json`.
     pub(crate) fn to_json(&self) -> serde_json::Map<String, serde_json::Value> {
-        let mut map = serde_json::Map::new();
-        map.insert("name".into(), self.name.clone().into());
-        map.insert("kind".into(), self.kind.into());
-        if self.local {
-            map.insert("local".into(), true.into());
-        } else {
-            map.insert("url".into(), self.url.clone().into());
+        match serde_json::to_value(self.index_entry()) {
+            Ok(serde_json::Value::Object(map)) => map,
+            _ => serde_json::Map::new(),
         }
-        if self.local || !self.missing.is_empty() {
-            map.insert("missing".into(), self.missing.clone().into());
-        }
-        if let Some(harness) = &self.harness {
-            map.insert("harness".into(), harness.clone().into());
-        }
-        if let Some(transport) = &self.transport {
-            map.insert("transport".into(), transport.clone().into());
-        }
-        if let Some(title) = &self.title {
-            map.insert("title".into(), title.clone().into());
-        }
-        map
     }
 }
 

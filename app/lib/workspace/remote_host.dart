@@ -109,7 +109,7 @@ final class RemoteHost {
 Future<ServedHost> fetchServedHost(Connection connection, {http.Client? client, Duration timeout = const Duration(seconds: 8)}) async {
   final ask = client ?? systemHttpClient();
   try {
-    final reply = await ask.get(Uri.parse(connection.address).resolve('canoa.json')).timeout(timeout);
+    final reply = await ask.get(Uri.parse(connection.address).resolve(Brand.configFile)).timeout(timeout);
     if (reply.statusCode != 200) throw StateError('${connection.name} answered ${reply.statusCode} for its list.');
     final host = ServedHost.parse(reply.body);
     if (host == null) throw StateError('${connection.address} does not serve a ${Brand.name} host\'s list.');

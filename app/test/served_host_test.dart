@@ -1,15 +1,17 @@
-// canoa.json, which `canoa serve --web` serves beside the page: what the app and the Hosts section read of a host.
+// The list (canoa.cfg), which `canoa serve --web` serves beside the page: what the app and the Hosts section read of a host.
 import 'dart:convert';
 
 import 'package:canoa/acp/served_host.dart';
 import 'package:canoa/auth/peer_proof.dart';
+import 'package:canoa/served/web_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'fixtures/host_list.dart';
 
 const _peer = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
-String _listed({String peer = _peer, String method = 'noise', String url = 'ws://127.0.0.1:7801'}) => jsonEncode({
+String _listed({String peer = _peer, String method = 'noise', String url = 'ws://127.0.0.1:7801'}) => hostList({
   'peer': peer,
   'method': method,
   'entries': [
@@ -31,7 +33,7 @@ void main() {
   });
 
   test('the control channel is told apart from the agents', () {
-    final text = jsonEncode({
+    final text = hostList({
       'peer': _peer,
       'method': 'noise',
       'entries': [
@@ -45,6 +47,24 @@ void main() {
     expect(ServedHost.parse(_listed())!.control, isNull, reason: 'a host that listens for none lists none');
   });
 
+  test('the list is a document in the configuration file format, and a JSON one is no list', () {
+    final host = ServedHost.parse('''
+peer = "$_peer"
+method = "noise"
+os = "linux"
+web = "remote"
+
+[[entries]]
+name = "claude"
+kind = "agent"
+url = "ws://127.0.0.1:7801"
+missing = ["claude"]
+''')!;
+    expect((host.os, host.web), ('linux', WebMode.remote));
+    expect(host.entries.single.missing, ['claude']);
+    expect(ServedHost.parse(jsonEncode({'peer': _peer, 'method': 'noise', 'entries': <Object?>[]})), isNull, reason: 'there is no JSON list');
+  });
+
   test('anything else is no list', () {
     for (final text in [
       '<!doctype html><title>Canoa</title>',
@@ -56,7 +76,7 @@ void main() {
       _listed(url: 'https://127.0.0.1:7801'),
       _listed(url: 'javascript:alert(1)'),
       _listed(url: 'ws:'),
-      jsonEncode({'peer': _peer, 'method': 'noise', 'entries': [{'name': 1, 'kind': 'agent', 'url': 'ws://a:1'}]}),
+      hostList({'peer': _peer, 'method': 'noise', 'entries': [{'name': 1, 'kind': 'agent', 'url': 'ws://a:1'}]}),
     ]) {
       expect(ServedHost.parse(text), isNull, reason: text);
     }
@@ -69,7 +89,7 @@ void main() {
       return http.Response(_listed(), 200);
     });
     final host = await loadServedHost(client: served, base: Uri.parse('http://127.0.0.1:7800/'));
-    expect(asked, [Uri.parse('http://127.0.0.1:7800/canoa.json')]);
+    expect(asked, [Uri.parse('http://127.0.0.1:7800/canoa.cfg')]);
     expect(host?.entries.first.name, 'claude');
 
     final elsewhere = MockClient((request) async => http.Response('not found', 404));

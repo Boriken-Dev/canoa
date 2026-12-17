@@ -15,12 +15,13 @@ import 'package:canoa/served/served_app.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'fixtures/host_list.dart';
 
 final _host = 'sha256:${'b' * 64}';
 const _own = 'sha256:own-noise';
 final _base = Uri.parse('http://localhost:7890/');
 
-String _index({String? user = 'canoatesta'}) => jsonEncode({
+String _index({String? user = 'canoatesta'}) => hostList({
   'peer': _host,
   'method': 'noise',
   'user': ?user,
@@ -48,7 +49,7 @@ final class _Portal {
       '/portal/session' => http.Response('{}', session),
       '/portal/pair' => http.Response('{}', pairing),
       '/portal/logout' => http.Response('', 204),
-      '/canoa.json' => http.Response(_index(), session == 200 ? 200 : 401),
+      '/canoa.cfg' => http.Response(_index(), session == 200 ? 200 : 401),
       _ => http.Response('', 404),
     };
   });
@@ -248,7 +249,7 @@ void main() {
       final client = MockClient((request) async {
         asked.add('${request.method} ${request.url.path}');
         return switch (request.url.path) {
-          '/canoa/canoa.json' => http.Response(_index(), 200),
+          '/canoa/canoa.cfg' => http.Response(_index(), 200),
           '/canoa/portal/session' => http.Response('{}', 401),
           '/canoa/portal/account' => http.Response('{}', 401),
           _ => http.Response('', 204),
@@ -262,7 +263,7 @@ void main() {
       await session.account();
       await session.signOut();
       expect(asked, [
-        'GET /canoa/canoa.json',
+        'GET /canoa/canoa.cfg',
         'GET /canoa/portal/session',
         'GET /canoa/portal/account',
         'POST /canoa/portal/logout',

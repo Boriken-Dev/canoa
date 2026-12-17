@@ -276,7 +276,7 @@ try {
     { id: 'office-pane-iso', matches: ['${paneOrigin}/*'], js: ['acp-content.js'], runAt: 'document_start', world: 'ISOLATED', allFrames: true, matchOriginAsFallback: true },
   ]).then(() => true)`);
 
-  // Case 1: ungranted origin with zero /canoa.json falls back cleanly and says so.
+  // Case 1: ungranted origin with no host list (/canoa.cfg) falls back cleanly and says so.
   await check('without extension on ungranted static origin, pane falls back and says so', async () => {
     const tab = await openTab(`${outerOrigin}/?pane=${encodeURIComponent(`${ungrantedOrigin}/office/taskpane.html`)}`);
     const ungrantedPaneCtx = await waitFor('ungranted pane context', async () => {

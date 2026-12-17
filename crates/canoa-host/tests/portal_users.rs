@@ -283,12 +283,13 @@ impl Browser {
         let index = call(
             addr,
             "GET",
-            "/canoa.json",
+            canoa::brand::INDEX_PATH,
             &[("Cookie", cookie.clone())],
             "",
         );
         assert_eq!(index.status, 200, "{}", index.body);
-        let index: Value = serde_json::from_str(&index.body).expect("JSON");
+        let index = serde_json::to_value(toml::from_str::<toml::Value>(&index.body).expect("TOML"))
+            .expect("a value");
         assert_eq!(index["user"], person);
         let host = index["peer"]
             .as_str()
@@ -690,7 +691,7 @@ fn two_people_each_get_their_own_host_as_themselves_and_reach_nothing_of_the_oth
     let through = call(
         addr,
         "GET",
-        "/canoa.json",
+        canoa::brand::INDEX_PATH,
         &[("Cookie", a.cookie.clone())],
         "",
     );
@@ -721,7 +722,7 @@ fn two_people_each_get_their_own_host_as_themselves_and_reach_nothing_of_the_oth
     let again = call(
         addr,
         "GET",
-        "/canoa.json",
+        canoa::brand::INDEX_PATH,
         &[("Cookie", a.cookie.clone())],
         "",
     );
@@ -749,7 +750,7 @@ fn two_people_each_get_their_own_host_as_themselves_and_reach_nothing_of_the_oth
         call(
             addr,
             "GET",
-            "/canoa.json",
+            canoa::brand::INDEX_PATH,
             &[("Cookie", a.cookie.clone())],
             ""
         )
@@ -799,7 +800,7 @@ fn methods_for(from: &str) -> Value {
 fn index_via_proxy(cookie: &str, from: &str) -> Answer {
     call_unix(
         "GET",
-        "/canoa.json",
+        canoa::brand::INDEX_PATH,
         &[
             ("Cookie", cookie.to_owned()),
             ("X-Forwarded-For", from.to_owned()),

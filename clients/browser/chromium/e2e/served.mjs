@@ -1,6 +1,6 @@
 // The web app as canoa serves it, in a real browser: `serve` with [host.web] serves a `flutter build web` output, which
 // starts under the host's Content-Security-Policy with nothing refused; then Canoa's own connection code, compiled from
-// app/tool/peer_page.dart and served from the same site, reads canoa.json, is turned away by the host's agent entry
+// app/tool/peer_page.dart and served from the same site, reads canoa.cfg, is turned away by the host's agent entry
 // until its key is accepted, and after `canoa accept` runs a turn with that entry's scripted agent.
 //
 //   dart compile js -O1 -o <dir>/page.js tool/peer_page.dart        (in app/)
@@ -126,7 +126,7 @@ try {
   const call = (name, ...args) => page.run(`${name}(${args.map((arg) => JSON.stringify(arg)).join(", ")})`);
   const turn = async (text) => JSON.parse(await call("canoaTurn", entry.url, entry.peer, METHOD, text));
 
-  await check("the app reads the host's entries, its id and its method from canoa.json", async () => {
+  await check("the app reads the host's entries, its id and its method from canoa.cfg", async () => {
     const served = JSON.parse(await call("canoaServedHost"));
     const expected = { peer: entry.peer, method: METHOD, entries: [{ name: entry.name, kind: entry.kind, url: entry.url }] };
     if (JSON.stringify(served) !== JSON.stringify(expected)) throw new Error(JSON.stringify(served));

@@ -23,6 +23,7 @@ import 'package:canoa/session_store.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show PickedFile;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fixtures/host_list.dart';
 
 final _peer = 'sha256:${'a' * 64}';
 
@@ -246,10 +247,10 @@ void main() {
     });
 
     test('the host\'s operating system comes from what it lists, and an overlay is read for it', () {
-      final served = ServedHost.parse(jsonEncode({'peer': _peer, 'method': 'noise', 'entries': <Object?>[], 'os': 'windows'}))!;
+      final served = ServedHost.parse(hostList({'peer': _peer, 'method': 'noise', 'entries': <Object?>[], 'os': 'windows'}))!;
       expect(served.os, 'windows');
       expect(ServedApp.over(served, HostControl.dialing(() async => throw StateError('x'))).home.os, 'windows');
-      expect(ServedHost.parse(jsonEncode({'peer': _peer, 'method': 'noise', 'entries': <Object?>[]}))!.os, isNull);
+      expect(ServedHost.parse(hostList({'peer': _peer, 'method': 'noise', 'entries': <Object?>[]}))!.os, isNull);
     });
   });
 

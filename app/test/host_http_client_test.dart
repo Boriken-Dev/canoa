@@ -18,6 +18,7 @@ import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/workspace/remote_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'fixtures/host_list.dart';
 
 final class _Host implements HostLink {
   _Host(this.answer);
@@ -114,7 +115,7 @@ void main() {
   });
 
   group('the app\'s own fetches', () {
-    final listing = jsonEncode({'peer': _peer, 'method': 'noise', 'entries': <Object?>[]});
+    final listing = hostList({'peer': _peer, 'method': 'noise', 'entries': <Object?>[]});
 
     test('with no host installed they use the platform client, which a test replaces by passing its own', () {
       final client = systemHttpClient();
@@ -137,7 +138,7 @@ void main() {
       expect(host.asked.map((a) => a.$1), ['network/fetch', 'network/fetch', 'network/fetch']);
       expect(
         host.asked.map((a) => a.$2['url']),
-        everyElement('https://build.corp.example:8443/canoa.json'),
+        everyElement('https://build.corp.example:8443/canoa.cfg'),
         reason: 'each of them asked the host for the list at the connection\'s address',
       );
     });

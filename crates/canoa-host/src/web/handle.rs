@@ -19,8 +19,12 @@ use super::assets::{
 };
 use super::wire::{count_headers, header, tools_send};
 use super::{
-    ADMIT_PATH, HOST_INDEX, ICON_FILE, LAUNCH_PATH, Launcher, Office, Route, Shared, local, office,
+    ADMIT_PATH, HOST_INDEX, ICON_FILE, LAUNCH_PATH, Launcher, LauncherIndex, Office, Route, Shared,
+    local, office,
 };
+
+/// The type of the list at [`HOST_INDEX`]: text in the configuration file's format, which a client reads as UTF-8.
+const CFG_TYPE: &str = "text/plain; charset=utf-8";
 
 /// One answer: its status, headers of its own, body, and whether the connection may be kept after it.
 pub(super) struct Answer {
@@ -119,13 +123,13 @@ pub(super) fn answer(
     if shared.launcher.is_some() {
         return launcher_page(shared, target, head);
     }
-    // The add-in's app page is at `/office/app/`, and the app asks for `canoa.json` beside the page it was loaded from.
+    // The add-in's app page is at `/office/app/`, and the app asks for the list beside the page it was loaded from.
     let asked = target.split(['?', '#']).next();
     if asked == Some(HOST_INDEX) || (shared.office.is_some() && asked == Some(office::APP_INDEX)) {
         let found = Answer {
             status: 200,
             headers: vec![
-                ("Content-Type", "application/json".to_owned()),
+                ("Content-Type", CFG_TYPE.to_owned()),
                 ("Cache-Control", "no-store".to_owned()),
             ],
             body: Body::Owned(
@@ -401,12 +405,24 @@ fn tools(
 }
 
 /// What a server that only offers to start a host answers a `GET`: the add-in's page as the offer, its script and the icon, and
-/// `/canoa.json` saying where to ask. Anything else is not here.
+/// the list's path, which says where to ask. Anything else is not here.
 fn launcher_page(shared: &Shared, target: &str, head: bool) -> (Answer, bool) {
     let asked = target.split(['?', '#']).next();
     if asked == Some(HOST_INDEX) || asked == Some(office::APP_INDEX) {
-        let body = serde_json::json!({ "launcher": LAUNCH_PATH });
-        return (json_answer(200, &body, true), head);
+        let body = LauncherIndex {
+            launcher: LAUNCH_PATH.to_owned(),
+        }
+        .to_cfg();
+        let answer = Answer {
+            status: 200,
+            headers: vec![
+                ("Content-Type", CFG_TYPE.to_owned()),
+                ("Cache-Control", "no-store".to_owned()),
+            ],
+            body: Body::Owned(body),
+            keep: true,
+        };
+        return (answer, head);
     }
     let Some(office) = &shared.office else {
         return (Answer::refusal(404), head);

@@ -9,15 +9,22 @@
     }, function () {});
   }
   // A host that proves itself with Noise has the page load the Noise module and its WebAssembly once the engine runs and has read
-  // `canoa.json`: ask for both now, so that they are here when it does. Where there is no `canoa.json` (a dev server) or the host
-  // proves itself another way, nothing is asked for.
-  if (window.fetch) {
-    fetch("canoa.json", { cache: "no-store" })
+  // the host's list, a document in the configuration file's format that the page names in `<meta name="host-index">` (the
+  // brand's configuration file): ask for both now, so that they are here when it does. Where there is no list (a dev server) or
+  // the host proves itself another way, nothing is asked for.
+  var named = document.querySelector('meta[name="host-index"]');
+  var listName = named && named.getAttribute("content");
+  if (window.fetch && listName) {
+    fetch(listName, { cache: "no-store" })
       .then(function (answer) {
-        return answer.ok ? answer.json() : null;
+        return answer.ok ? answer.text() : "";
       })
-      .then(function (index) {
-        if (!index || index.method !== "noise") return;
+      .then(function (text) {
+        // The values come before the first table: `method` is one of them.
+        var start = text.search(/^\s*\[/m);
+        var values = start < 0 ? text : text.slice(0, start);
+        var method = /^\s*method\s*=\s*"([^"]*)"/m.exec(values);
+        if (!method || method[1] !== "noise") return;
         [
           ["modulepreload", "noise/canoa_noise.js", null],
           ["preload", "noise/canoa_noise_bg.wasm", "fetch"],

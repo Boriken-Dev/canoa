@@ -31,7 +31,7 @@ fn a_request_goes_through_the_proxy_with_its_login_and_the_answer_comes_back() {
         &control,
         &Caller::Owner,
         "network/fetch",
-        json!({"url": "https://host.example.test/canoa.json", "headers": [["accept", "application/json"]]}),
+        json!({"url": "https://host.example.test/canoa.cfg", "headers": [["accept", "application/json"]]}),
     );
     assert_eq!(answer["result"]["status"], 200, "{answer}");
     let body = answer["result"]["body"].as_str().expect("a body");

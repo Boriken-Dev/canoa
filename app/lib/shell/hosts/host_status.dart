@@ -69,7 +69,7 @@ final class HostStatus {
 /// Looks at one saved connection. A host that cannot be reached is a [HostStatus], not an error.
 typedef ConnectionProbe = Future<HostStatus> Function(Connection connection);
 
-/// The probe the app uses. A Canoa host is read from the list it serves at its address (`canoa.json`, which names its agents and
+/// The probe the app uses. A Canoa host is read from the list it serves at its address (`Brand.configFile`, which names its agents and
 /// whether it has a control channel); a direct agent is connected to under the pinned id and the connection closed, which is a
 /// check the person asks for since it reaches an agent that may start for it.
 Future<HostStatus> probeConnection(Connection connection, {http.Client? client, Duration timeout = const Duration(seconds: 6)}) async {
@@ -87,7 +87,7 @@ Future<HostStatus> probeConnection(Connection connection, {http.Client? client, 
 
 Future<HostStatus> _probeHost(Connection connection, http.Client? client, Duration timeout) async {
   final base = Uri.parse(connection.address);
-  final list = base.resolve('canoa.json');
+  final list = base.resolve(Brand.configFile);
   final ask = client ?? systemHttpClient();
   try {
     return await _readHostList(connection, ask, list, timeout);

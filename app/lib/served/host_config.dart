@@ -124,7 +124,7 @@ final class HostConfigStore {
       _hostDigest = host.digest;
       _withHost = true;
     }
-    final config = CanoaConfig.parse(jsonEncode(tables), name: 'canoa.json');
+    final config = CanoaConfig.parse(jsonEncode(tables), name: 'tables.json');
     final data = _tablesOf(config);
     _held
       ..clear()

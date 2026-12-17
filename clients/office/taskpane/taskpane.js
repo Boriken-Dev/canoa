@@ -5,7 +5,7 @@
 // Behind a portal the frame needs a session of its own: the site's cookie is not sent from inside Office's page, and the dialog
 // that signs in shares no cookies with this frame. The dialog sends a string, this page hands it to the host, and the answer sets
 // the frame's cookie. A host with no sign-in answers `GET /office/session` with its own page, and the chat is shown as it is.
-import { keyOf, offerStart, whatAnswers } from './launch.js';
+import { HOST_INDEX, keyOf, offerStart, parseIndex, whatAnswers } from './launch.js';
 import {
   appAddress,
   createExtensionToolsBridge,
@@ -142,11 +142,11 @@ let refresh = async () => {};
 /** How often a pane on the host's own computer asks whether the host still answers. */
 const WATCH_MS = 5000;
 
-/** What this host says about itself at `/canoa.json`, or null when it does not answer. */
+/** What this host says about itself in its list (`HOST_INDEX`), or null when it does not answer. */
 async function hostIndex() {
   try {
-    const response = await fetch('/canoa.json', { cache: 'no-store' });
-    return response.ok ? await response.json() : null;
+    const response = await fetch(HOST_INDEX, { cache: 'no-store' });
+    return response.ok ? parseIndex(await response.text()) : null;
   } catch {
     return null;
   }

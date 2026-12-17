@@ -66,12 +66,12 @@ void main() {
       expect(WebMode.of(null, Uri.parse('http://192.0.2.17:7800/')), WebMode.remote);
     });
 
-    test('canoa.json carries it, and an older host or a word it does not know says none', () {
-      String index(String extra) => '{"peer":"$_peer","method":"noise","entries":[]$extra}';
-      expect(ServedHost.parse(index(',"web":"remote"'))!.web, WebMode.remote);
-      expect(ServedHost.parse(index(',"web":"local"'))!.web, WebMode.local);
+    test('the list the host serves carries it, and an older host or a word it does not know says none', () {
+      String index(String extra) => 'peer = "$_peer"\nmethod = "noise"\n$extra\nentries = []\n';
+      expect(ServedHost.parse(index('web = "remote"'))!.web, WebMode.remote);
+      expect(ServedHost.parse(index('web = "local"'))!.web, WebMode.local);
       expect(ServedHost.parse(index(''))!.web, isNull);
-      expect(ServedHost.parse(index(',"web":"elsewhere"'))!.web, isNull);
+      expect(ServedHost.parse(index('web = "elsewhere"'))!.web, isNull);
     });
   });
 

@@ -25,6 +25,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/host_list.dart';
 
 final class _Shell implements RemoteTerminal {
   _Shell(this.folder);
@@ -338,8 +339,8 @@ void main() {
     Connection connection({String? id}) => Connection(name: 'Build box', kind: ConnectionKind.canoa, address: 'http://build.example:8080/', peer: id ?? peer, method: 'noise');
 
     http.Client list(Object entries, {String? id}) => MockClient((request) async {
-      expect(request.url.path, '/canoa.json');
-      return http.Response(jsonEncode({'peer': id ?? peer, 'method': 'noise', 'entries': entries}), 200);
+      expect(request.url.path, '/canoa.cfg');
+      return http.Response(hostList({'peer': id ?? peer, 'method': 'noise', 'entries': entries}), 200);
     });
 
     const control = [{'name': 'control', 'kind': 'control', 'url': 'ws://build.example:8081/control'}];

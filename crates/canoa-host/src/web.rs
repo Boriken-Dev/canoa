@@ -26,6 +26,7 @@ use crate::serve::{Admission, Gate, Listening, Serving};
 
 mod assets;
 mod handle;
+mod index;
 mod limits;
 mod local;
 mod office;
@@ -50,6 +51,7 @@ pub(crate) use assets::{
 };
 #[cfg(test)]
 use assets::{is_hashed, parse_http_date};
+pub(crate) use index::{HostIndex, IndexEntry, LauncherIndex};
 pub use limits::{Limits, WebError};
 pub(crate) use local::{LAUNCH_PATH, Launcher, Secret, Tools};
 pub(crate) use office::{ICON_FILE, Office, Route, frame_source};
@@ -60,8 +62,10 @@ use wire::MAX_HEADERS;
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 7800);
 /// Where a page served under `[host.web] office_local` asks for its own key to be accepted: `POST` with `?peer=<id>`.
 pub const ADMIT_PATH: &str = "/office/admit";
-/// The path of the list of this host's entries: `{"peer", "method", "os", "web", "entries": [{"name", "kind", "url", "harness"?, "title"?, "missing"?}]}`.
-pub const HOST_INDEX: &str = "/canoa.json";
+/// The path of the list of this host's entries, named for the brand's configuration file and written in its format: `peer`,
+/// `method`, `os`, `web` and the tables `[[entries]]` with `name`, `kind`, `url` and, when an entry has them, `harness`, `title`
+/// and `missing`.
+pub const HOST_INDEX: &str = canoa::brand::INDEX_PATH;
 /// Whether this build holds a site of its own (feature `web`), served when no directory is given.
 pub const BUILT_IN: bool = cfg!(feature = "web");
 /// How long an accept loop rests after the system refuses a connection, so a full descriptor table is not a busy loop.
@@ -180,7 +184,7 @@ impl WebServer {
     }
 
     /// A server that only offers to start a host: `/office/taskpane.html` is the page that says none runs and asks `launcher` to
-    /// start one, and `/canoa.json` says so. It serves no site and lists no entry.
+    /// start one, and the host's list (`HOST_INDEX`) says so. It serves no site and lists no entry.
     ///
     /// # Errors
     ///
@@ -600,15 +604,16 @@ fn host_index(
     mode: WebMode,
     admit: bool,
 ) -> Vec<u8> {
-    let entries: Vec<_> = entries
-        .iter()
-        .map(|entry| serde_json::Value::Object(entry.to_json()))
-        .collect();
-    let mut index = serde_json::json!({"peer": peer, "method": method, "os": std::env::consts::OS, "web": mode.as_str(), "entries": entries});
-    if admit && let Some(map) = index.as_object_mut() {
-        map.insert("admit".to_owned(), ADMIT_PATH.into());
+    HostIndex {
+        peer: peer.to_owned(),
+        method: method.to_owned(),
+        os: std::env::consts::OS.to_owned(),
+        web: Some(mode.as_str().to_owned()),
+        admit: admit.then(|| ADMIT_PATH.to_owned()),
+        user: None,
+        entries: entries.iter().map(Listening::index_entry).collect(),
     }
-    serde_json::to_vec(&index).unwrap_or_default()
+    .to_cfg()
 }
 
 /// The origin of `endpoint` (`ws`, `wss`, `http` or `https`, host and port) as a Content-Security-Policy source: no path, query

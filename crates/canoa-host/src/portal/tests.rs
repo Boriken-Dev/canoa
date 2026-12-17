@@ -1083,7 +1083,8 @@ fn the_index_lists_the_users_own_host_with_channels_through_the_portal_and_start
             "",
         );
         assert_eq!(index.status, 200);
-        let json: serde_json::Value = serde_json::from_str(&index.body).unwrap();
+        let json =
+            serde_json::to_value(toml::from_str::<toml::Value>(&index.body).unwrap()).unwrap();
         assert_eq!(json["peer"], STAND_IN_PEER);
         assert_eq!(json["user"], "canoatesta");
         let urls: Vec<&str> = json["entries"]

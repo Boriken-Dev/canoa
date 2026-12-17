@@ -18,6 +18,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 import { lastCall, Session } from '../../browser/chromium/e2e/cdp.mjs';
+import { HOST_INDEX, parseIndex } from '../taskpane/launch.js';
 
 const { CANOA_E2E_BROWSER: browser, CANOA_E2E_HOST: hostProgram, CANOA_E2E_AGENT: agent, CANOA_E2E_WEB: web, CANOA_E2E_SHOT: shot } = process.env;
 if (!browser || !hostProgram || !agent || !web) {
@@ -127,8 +128,8 @@ try {
   await check('the host says it admits the page at a loopback name, and answers beside the app page too', async () => {
     const page = await open(`${origin}/office/app/`);
     await waitFor('the page', () => page.run('document.readyState === "complete"').catch(() => false), 30_000);
-    const answered = await page.run(`Promise.all(["/canoa.json", "/office/app/canoa.json"].map((p) => fetch(p).then((r) => r.json())))`);
-    for (const index of answered) if (index.admit !== '/office/admit') throw new Error(JSON.stringify(index));
+    const answered = await page.run(`Promise.all(["${HOST_INDEX}", "/office/app${HOST_INDEX}"].map((p) => fetch(p).then((r) => r.text())))`);
+    for (const text of answered) if (parseIndex(text).admit !== '/office/admit') throw new Error(text);
     page.close();
   });
 

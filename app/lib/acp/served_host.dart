@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import '../auth/peer_proof.dart';
+import '../brand.dart';
+import '../config/config_layers.dart' show decodeConfig;
 import '../net/system_http.dart';
 import '../served/app_base.dart';
 import '../served/navigate.dart';
@@ -35,7 +36,8 @@ final class ServedEntry {
   final List<String> missing;
 }
 
-/// What the `canoa` that served this page says it serves, from `canoa.json` beside the page. It only fills the
+/// What the host that served this page says it serves, from the list beside the page, a document in the configuration file's
+/// format (the file's own name, `Brand.configFile`). It only fills the
 /// connect dialog: connecting still proves the host holds [peer]'s key, and the host still turns this browser away until
 /// its key is accepted there.
 final class ServedHost {
@@ -67,12 +69,11 @@ final class ServedHost {
 
   static final _peerId = RegExp(r'^sha256:[0-9a-f]{64}$');
 
-  /// The list `canoa serve` writes, or null for anything else: another server's page, or a list with an entry whose
-  /// address is not a WebSocket's.
+  /// The list `canoa serve` writes, read as the configuration file it is, or null for anything else: another server's page, or
+  /// a list with an entry whose address is not a WebSocket's.
   static ServedHost? parse(String text) {
     try {
-      final value = jsonDecode(text);
-      if (value is! Map) return null;
+      final value = decodeConfig(text, name: Brand.configFile).data;
       final [peer, method, entries] = [value['peer'], value['method'], value['entries']];
       if (peer is! String || !_peerId.hasMatch(peer) || method is! String || entries is! List) return null;
       final served = <ServedEntry>[];
@@ -113,7 +114,7 @@ final class ServedHost {
   }
 }
 
-/// Reads `canoa.json` beside this page, as `canoa serve --web` serves it: null where the app is no web page or
+/// Reads the host's list (`Brand.configFile`) beside this page, as `canoa serve --web` serves it: null where the app is no web page or
 /// the page came from anything else. A `401` is a portal saying nobody is signed in: [signedOut] is told the sign-in address
 /// (in a page, by default, the browser goes there and this never answers, since the page is leaving), and the answer is null.
 Future<ServedHost?> loadServedHost({http.Client? client, Uri? base, void Function(Uri login)? signedOut}) async {
@@ -121,7 +122,7 @@ Future<ServedHost?> loadServedHost({http.Client? client, Uri? base, void Functio
   final ask = client ?? systemHttpClient();
   try {
     final page = base ?? appBase();
-    final response = await ask.get(page.resolve('canoa.json'));
+    final response = await ask.get(page.resolve(Brand.configFile));
     if (response.statusCode == 401) {
       final login = page.resolve('portal/login');
       if (signedOut != null) {

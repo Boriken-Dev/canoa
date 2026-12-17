@@ -49,7 +49,7 @@ void main() {
   });
 
   test('every agent offers every mode it has before it starts, Bypass included, local or reached by address', () {
-    // What a served page gets from canoa.json: an entry that is not local, whose `harness` names the provider.
+    // What a served page gets from the list: an entry that is not local, whose `harness` names the provider.
     final entry = _line('{"name":"Claude","kind":"agent","url":"ws://127.0.0.1:1","harness":"claude","peer":"$_peer"}');
     final source = hostedSources([entry]).single;
     expect(source.local, isFalse);

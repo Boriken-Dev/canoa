@@ -466,19 +466,23 @@ fn make_folder(folder: &Path) -> std::io::Result<()> {
     builder.create(folder)
 }
 
-/// What the introduction socket answers `index` with: the host's id and method and its entries, each as `/canoa.json` lists
+/// What the introduction socket answers `index` with: the host's id and method and its entries, each as the served list gives
 /// it but with no address, which the portal gives.
 pub(crate) fn index_of(peer: &str, method: &str, entries: &[crate::serve::Listening]) -> String {
-    let entries: Vec<_> = entries
-        .iter()
-        .map(|entry| {
-            let mut line = entry.to_json();
-            line.remove("url");
-            serde_json::Value::Object(line)
-        })
-        .collect();
-    serde_json::json!({"peer": peer, "method": method, "os": std::env::consts::OS, "entries": entries})
-        .to_string()
+    let index = crate::web::HostIndex {
+        peer: peer.to_owned(),
+        method: method.to_owned(),
+        os: std::env::consts::OS.to_owned(),
+        entries: entries
+            .iter()
+            .map(|entry| crate::web::IndexEntry {
+                url: None,
+                ..entry.index_entry()
+            })
+            .collect(),
+        ..crate::web::HostIndex::default()
+    };
+    serde_json::to_string(&index).unwrap_or_default()
 }
 
 /// Listens on the introduction socket until `stopped`: `{"op":"index"}` answers the host's entries,

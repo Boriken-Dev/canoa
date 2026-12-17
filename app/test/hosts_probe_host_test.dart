@@ -1,4 +1,4 @@
-// The Hosts section's probe against a real `canoa serve --web`: the list it serves at /canoa.json, read as a saved connection reads
+// The Hosts section's probe against a real `canoa serve --web`: the list it serves at /canoa.cfg, read as a saved connection reads
 // it. A saved connection that names the host's id is online; one that names another is not shown as the host the person saved.
 //
 // CANOA_TEST_HOST names a built canoa, with the stdio_agent example in examples/ beside it, as

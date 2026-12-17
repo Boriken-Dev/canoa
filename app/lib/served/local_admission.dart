@@ -32,7 +32,7 @@ final class LocalAdmission {
   /// The page's own address; the request goes to its origin.
   final Uri base;
 
-  /// The path `canoa.json` names for it.
+  /// The path the host's list names for it.
   final String path;
 
   final http.Client _client;

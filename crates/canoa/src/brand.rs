@@ -26,6 +26,11 @@ pub const USER_CONFIG: &str = concat!(
     "/",
     env!("CANOA_BRAND_CONFIG_FILE")
 );
+/// The path a served web app asks for the list of its host's entries at, in the configuration file's format: a slash and the
+/// configuration file's name.
+pub const INDEX_PATH: &str = concat!("/", env!("CANOA_BRAND_CONFIG_FILE"));
+/// The same list beside the Office add-in's app page.
+pub const OFFICE_INDEX_PATH: &str = concat!("/office/app/", env!("CANOA_BRAND_CONFIG_FILE"));
 /// The first argument that makes an application run as the host's own command when it starts itself.
 pub const CHILD_FLAG: &str = concat!("--", env!("CANOA_BRAND_PROGRAM"), "-child");
 /// The start of the name of every branch the host makes for a session: the program's name and a slash.
@@ -228,6 +233,8 @@ mod tests {
             }
         }
         assert_eq!(USER_CONFIG, format!("{FOLDER}/{CONFIG_FILE}"));
+        assert_eq!(INDEX_PATH, format!("/{CONFIG_FILE}"));
+        assert_eq!(OFFICE_INDEX_PATH, format!("/office/app/{CONFIG_FILE}"));
         assert!(HOME_DIR.starts_with('.'));
         assert!(ICON_SVG.contains("<svg"));
     }

@@ -1,5 +1,5 @@
 //! `canoa serve` serving the web app beside its entries: from a directory or the site built in, over HTTP on loopback
-//! or HTTPS, with `/canoa.json` naming the entries it serves.
+//! or HTTPS, with the list at `/` and the brand's configuration file's name naming the entries it serves.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -20,6 +20,12 @@ fn site() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("site")
+}
+
+/// The list a host serves, a document in the configuration file's format, as a value to look into.
+fn index_of(body: &[u8]) -> Value {
+    let text = std::str::from_utf8(body).expect("UTF-8");
+    serde_json::to_value(toml::from_str::<toml::Value>(text).expect("TOML")).expect("a value")
 }
 
 fn agents(count: usize) -> String {
@@ -107,9 +113,9 @@ fn serve_web_serves_a_directory_and_lists_its_entries() {
     assert_eq!(get(&url, "/sessions/1").1, index, "an app route is the app");
     assert_eq!(get(&url, "/../canoa.cfg").0, 404);
 
-    let (status, listed) = get(&url, "/canoa.json");
+    let (status, listed) = get(&url, canoa::brand::INDEX_PATH);
     assert_eq!(status, 200);
-    let listed: Value = serde_json::from_slice(&listed).expect("JSON");
+    let listed = index_of(&listed);
     assert_eq!(listed["peer"], host.peer.to_string());
     assert_eq!(listed["method"], method().name());
     let entries: Vec<(String, String, String)> = listed["entries"]
@@ -403,7 +409,7 @@ fn the_control_channel_is_listed_for_the_page_only_when_it_listens() {
         &[],
     );
     let url = web_url(&host);
-    let listed: Value = serde_json::from_slice(&get(&url, "/canoa.json").1).expect("JSON");
+    let listed = index_of(&get(&url, canoa::brand::INDEX_PATH).1);
     let control = listed["entries"]
         .as_array()
         .expect("entries")
@@ -426,7 +432,7 @@ fn the_control_channel_is_listed_for_the_page_only_when_it_listens() {
         &[],
     );
     let url = web_url(&bare);
-    let listed: Value = serde_json::from_slice(&get(&url, "/canoa.json").1).expect("JSON");
+    let listed = index_of(&get(&url, canoa::brand::INDEX_PATH).1);
     let control = listed["entries"]
         .as_array()
         .expect("entries")
@@ -512,7 +518,7 @@ fn the_add_ins_page_is_admitted_by_asking_and_nothing_else_the_host_holds_is_ope
     let authority = url.strip_prefix("http://").expect("an http URL");
 
     // The page is told it may ask; a page of any other kind of host is not.
-    let listed: Value = serde_json::from_slice(&get(&url, "/canoa.json").1).expect("JSON");
+    let listed = index_of(&get(&url, canoa::brand::INDEX_PATH).1);
     assert_eq!(listed["admit"], "/office/admit");
 
     let ledger = |who: &_| {
@@ -567,7 +573,7 @@ fn the_host_index_names_the_programs_an_agent_entry_lacks() {
         &[],
     );
     let url = web_url(&host);
-    let listed: Value = serde_json::from_slice(&get(&url, "/canoa.json").1).expect("JSON");
+    let listed = index_of(&get(&url, canoa::brand::INDEX_PATH).1);
     let entry = |name: &str| {
         listed["entries"]
             .as_array()

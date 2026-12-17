@@ -235,7 +235,7 @@ pub struct WebConfig {
     /// Directories the site may not hold, such as canoa.cfg's and the identity's: a site whose directory is one of them,
     /// or above one, is refused. Not read from the file.
     pub keep_out: Vec<PathBuf>,
-    /// Where the person sits in front of the page, told to it in `/canoa.json`; `None` says local to a page reached over
+    /// Where the person sits in front of the page, told to it in the host's list (`web`); `None` says local to a page reached over
     /// loopback and remote to one reached by any other name.
     pub mode: Option<WebMode>,
     /// Serves the Office add-in's pages under `/office/` with a policy of their own, which lets Office on the web frame them and
@@ -265,7 +265,7 @@ pub enum WebMode {
 }
 
 impl WebMode {
-    /// Its name in canoa.cfg and in `/canoa.json`.
+    /// Its name in canoa.cfg and in the host's list.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {

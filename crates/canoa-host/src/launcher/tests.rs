@@ -128,7 +128,8 @@ impl Standing {
     /// The launcher's answer once it holds the address.
     fn offers(&self) -> String {
         until("the launcher takes the address", || {
-            ask(self.address, "GET", "/canoa.json", &[]).filter(|(status, ..)| *status == 200)
+            ask(self.address, "GET", crate::web::HOST_INDEX, &[])
+                .filter(|(status, ..)| *status == 200)
         })
         .2
     }
@@ -148,8 +149,12 @@ impl Drop for Standing {
 fn a_pane_opened_with_no_host_finds_the_offer_and_asking_starts_a_host_and_lets_go_of_the_address()
 {
     let launcher = Standing::new("offer", false);
-    let index: serde_json::Value = serde_json::from_str(&launcher.offers()).expect("JSON");
-    assert_eq!(index["launcher"], crate::web::LAUNCH_PATH);
+    let index: toml::Value = toml::from_str(&launcher.offers()).expect("TOML");
+    assert_eq!(
+        index["launcher"].as_str(),
+        Some(crate::web::LAUNCH_PATH),
+        "the launcher says where to ask in the configuration file's format"
+    );
 
     // The task pane's own address answers with the page that offers, under the add-in's policy.
     let (status, head, body) =

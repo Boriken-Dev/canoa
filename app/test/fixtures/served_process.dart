@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa/auth/peer_proof.dart';
+import 'host_list.dart';
 
 /// A host started as a supervisor starts one (`--supervised`, which offers `host/restart`), which a test ends and starts again
 /// ([stop], [start], or [supervise] after the host asked to restart) on the same configuration and home.
@@ -100,7 +101,7 @@ final class ServedProcess {
   }
 
   /// What a page is given to find this host: its key and what it serves, in the form the app reads.
-  String listing(PeerMethod method) => jsonEncode({
+  String listing(PeerMethod method) => hostList({
     'peer': peer,
     'method': method.id,
     'entries': [

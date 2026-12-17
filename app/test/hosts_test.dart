@@ -23,6 +23,7 @@ import 'package:http/testing.dart';
 import 'fixtures/sample_render.dart' show sampleBrightness;
 import 'fixtures/app_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/host_list.dart';
 
 final _deskId = 'sha256:${'a' * 64}';
 final _agentId = 'sha256:${'b' * 64}';
@@ -37,7 +38,7 @@ HostStatus _online(Connection connection) => HostStatus(
   capabilities: const ['Management (sessions, folders, files)'],
 );
 
-String _listed({String? peer}) => jsonEncode({
+String _listed({String? peer}) => hostList({
   'peer': peer ?? _deskId,
   'method': 'noise',
   'entries': [
@@ -155,7 +156,7 @@ void main() {
 
   group('a look at a connection', () {
     http.Client listing(String body, {int status = 200}) => MockClient((request) async {
-      expect(request.url, Uri.parse('https://desk.example:7800/canoa.json'));
+      expect(request.url, Uri.parse('https://desk.example:7800/canoa.cfg'));
       return http.Response(body, status);
     });
 
@@ -167,7 +168,7 @@ void main() {
     });
 
     test('a list with no control channel claims no capability', () async {
-      final bare = jsonEncode({'peer': _deskId, 'method': 'noise', 'entries': [{'name': 'a', 'kind': 'agent', 'url': 'wss://desk.example:1/a'}]});
+      final bare = hostList({'peer': _deskId, 'method': 'noise', 'entries': [{'name': 'a', 'kind': 'agent', 'url': 'wss://desk.example:1/a'}]});
       final found = await probeConnection(_desk, client: listing(bare));
       expect(found.capabilities, isEmpty);
     });

@@ -43,6 +43,7 @@ import 'fixtures/catalog_standin.dart' show loadCatalog;
 import 'fixtures/examples.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/web_peer_bridge.dart';
+import 'fixtures/host_list.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
   final String path when path.isNotEmpty => File(path).absolute.path,
@@ -104,7 +105,7 @@ final class _Host {
   }
 }
 
-String _listing(_Host host, PeerMethod method) => jsonEncode({
+String _listing(_Host host, PeerMethod method) => hostList({
   'peer': host.peer,
   'method': method.id,
   'entries': [

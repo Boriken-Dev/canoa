@@ -208,12 +208,12 @@ final class ServedApp {
         overlays = ControlOverlayManager(control),
         ledger = HostLedgerBackend.over(control);
 
-  /// The page's host as `canoa.json` lists it, with a control channel of the page's own when the host listens for one; [portal]
+  /// The page's host as its list (`Brand.configFile`) gives it, with a control channel of the page's own when the host listens for one; [portal]
   /// when `canoa portal` served the page.
   ServedApp.over(ServedHost host, HostControl control, {PortalSession? portal, LocalAdmission? admission, Uri? page})
       : this._(host, control, portal, admission, page);
 
-  /// Reads `canoa.json` beside this page (or beside [base]): null where the page was not served by a `canoa`, and, behind a
+  /// Reads the host's list (`Brand.configFile`) beside this page (or beside [base]): null where the page was not served by a `canoa`, and, behind a
   /// portal, where nobody is signed in (the browser is sent to sign in).
   static Future<ServedApp?> discover({
     HostControl Function(ServedHost host)? control,

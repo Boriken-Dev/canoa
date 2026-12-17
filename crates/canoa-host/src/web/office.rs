@@ -9,7 +9,7 @@
 //! | `/office/taskpane.html` | Office on the web may frame it (no `X-Frame-Options`); it may frame `/office/app/` |
 //! | `/office/dialog.html` | no `Cross-Origin-Opener-Policy`, so the dialog keeps its link to the window that opened it |
 //! | `/office/app/` | the site's `index.html`, under today's policy, but its `frame-ancestors` names this page and Office on the web |
-//! | `/office/app/canoa.json` | the host's list of entries, as `/canoa.json` answers it, for the app page that asks for it beside itself |
+//! | `/office/app/` and the config file's name | the host's list of entries, as `/` and that name answer it, for the app page that asks for it beside itself |
 //! | `/office/icon-N.png` | `Cross-Origin-Resource-Policy: cross-origin`, since Office draws it from its own origin |
 //!
 //! `taskpane.js`, `relation.js`, `dialog.js`, `launch.js`, `launch-page.js` and the `tools*.js` files are scripts of this origin and
@@ -64,7 +64,7 @@ pub(crate) const FRAMERS: &[&str] = &[
 ];
 
 /// Where the list of the host's entries is for the app page the task pane frames, which asks for it beside itself.
-pub(crate) const APP_INDEX: &str = "/office/app/canoa.json";
+pub(crate) const APP_INDEX: &str = canoa::brand::OFFICE_INDEX_PATH;
 
 /// The pages of the add-in this host carries, by name under `/office/`.
 pub(crate) struct Page {

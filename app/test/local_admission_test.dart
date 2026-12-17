@@ -15,11 +15,12 @@ import 'package:canoa/served/served_app.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'fixtures/host_list.dart';
 
 final _host = 'sha256:${'b' * 64}';
 final _base = Uri.parse('https://localhost:7800/office/app/');
 
-String _index({Object? admit}) => jsonEncode({
+String _index({Object? admit}) => hostList({
   'peer': _host,
   'method': 'noise',
   'admit': ?admit,

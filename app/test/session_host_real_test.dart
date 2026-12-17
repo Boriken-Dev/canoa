@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
 import 'fixtures/web_peer_bridge.dart';
+import 'fixtures/host_list.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
   final String path when path.isNotEmpty => File(path).absolute.path,
@@ -80,7 +81,7 @@ args = ["--scripted"]
     await ready.future.timeout(const Duration(seconds: 60));
     agentUrl = urls['scripted']!;
     final served = ServedHost.parse(
-      jsonEncode({
+      hostList({
         'peer': peer,
         'method': method.id,
         'os': Platform.isWindows ? 'windows' : 'linux',

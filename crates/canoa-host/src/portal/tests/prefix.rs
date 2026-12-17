@@ -60,7 +60,7 @@ fn a_request_outside_the_prefix_is_a_404_and_its_bare_address_goes_to_it() {
         "/",
         "/portal/login",
         "/canoa2/",
-        "/canoa.json",
+        canoa::brand::INDEX_PATH,
         "/other/canoa/",
     ] {
         let answer = call(rig.addr, "GET", path, &[], "");
@@ -220,12 +220,12 @@ fn the_index_the_session_the_pair_and_the_channels_are_under_the_prefix() {
     let index = call(
         rig.addr,
         "GET",
-        "/canoa/canoa.json",
+        &format!("/canoa{}", canoa::brand::INDEX_PATH),
         &[("Cookie", cookie.clone())],
         "",
     );
     assert_eq!(index.status, 200, "{}", index.body);
-    let json: serde_json::Value = serde_json::from_str(&index.body).unwrap();
+    let json = serde_json::to_value(toml::from_str::<toml::Value>(&index.body).unwrap()).unwrap();
     let host = rig.addr.to_string();
     let urls: Vec<&str> = json["entries"]
         .as_array()

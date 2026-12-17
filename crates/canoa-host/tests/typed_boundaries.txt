@@ -267,7 +267,7 @@ crates/canoa-host/src/portal/office.rs json_macro 5
 crates/canoa-host/src/portal/office.rs json_parse 1
 crates/canoa-host/src/portal/passkeys.rs json_macro 2
 crates/canoa-host/src/portal/passkeys.rs json_parse 2
-crates/canoa-host/src/portal_link.rs json_macro 8
+crates/canoa-host/src/portal_link.rs json_macro 7
 crates/canoa-host/src/portal_link.rs json_parse 1
 crates/canoa-host/src/portal_link.rs key_read 2
 crates/canoa-host/src/profile.rs json_macro 26
@@ -426,8 +426,7 @@ crates/canoa-host/src/usage_splice/reader.rs json_parse 1
 crates/canoa-host/src/usage_splice/reader.rs value_sig 5
 crates/canoa-host/src/usage_splice/tap.rs json_parse 2
 crates/canoa-host/src/usage_splice/tap.rs key_read 13
-crates/canoa-host/src/web.rs json_macro 1
-crates/canoa-host/src/web/handle.rs json_macro 9
+crates/canoa-host/src/web/handle.rs json_macro 8
 crates/canoa-host/src/web/local.rs json_macro 14
 crates/canoa-host/src/web/local.rs json_parse 3
 crates/canoa-host/src/web/local.rs key_read 1
