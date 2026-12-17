@@ -224,7 +224,7 @@ crates/canoa-host/src/launcher/login.rs json_macro 1
 crates/canoa-host/src/layers.rs json_macro 3
 crates/canoa-host/src/layers.rs json_parse 4
 crates/canoa-host/src/layers.rs key_read 4
-crates/canoa-host/src/layers.rs value_sig 6
+crates/canoa-host/src/layers.rs value_sig 5
 crates/canoa-host/src/limits.rs json_macro 2
 crates/canoa-host/src/limits/evaluate.rs json_macro 10
 crates/canoa-host/src/loopback.rs json_macro 5
