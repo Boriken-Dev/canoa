@@ -208,7 +208,12 @@ Model and effort are one pill beside Send ("Opus · High"): its menu lists the m
 Before an agent has started, the menu lists what its source's agent offered when it last ran, kept with the session list,
 else only Default, and the pill says what Default is where the source knows it ("Opus 5.5", or "GPT-6 Luna · Medium" where
 the source also names the model's default effort) rather than Default twice; a source that cannot list its models says
-"Model: after start". A source that cannot start on its host says why beside the model instead, with the one thing to do:
+"Model: after start". A new session that runs on an account lists that account's chat models before the first message
+(an id is what is sent, its name what is shown) or says why the host could not list them; it never shows what the machine's own
+login lists or what an earlier session of the source offered in their place. The list is asked again when the accounts the
+host lists are found or change. Once the session runs on an account of another provider at an address of its own (a gateway or proxy) whose models the host can list, the model choices the agent
+offers, in its answer and in its updates, are the ones the account lists, and a model it does not list is refused with `-32602`
+before any prompt is sent. A source that cannot start on its host says why beside the model instead, with the one thing to do:
 "Claude Code isn't installed on this host" with **Install** (the Store's programs, where the host allows installing),
 "Claude needs a sign-in" with **Sign in** (the Accounts flow; an account the entry offers carries its own login, so the
 machine's is not asked for; a harness with no login and no key in the environment on this computer lists no `local` account, so it asks for the sign-in here and not a row with no figures), or "Couldn't start Claude" with **Try again**. Sending to a source of the first two asks the host
