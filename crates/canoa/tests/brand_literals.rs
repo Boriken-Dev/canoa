@@ -9,10 +9,16 @@ use std::path::{Path, PathBuf};
 const DEFAULT_FILE: &str = "canoa.cfg";
 
 /// Source files that keep it on purpose, with why.
-const KEPT: &[(&str, &str)] = &[(
-    "crates/canoa-host/src/words/es.rs",
-    "its keys are the English descriptions the providers write, which are doc comments, and its values their Spanish",
-)];
+const KEPT: &[(&str, &str)] = &[
+    (
+        "crates/canoa-host/src/words/es.rs",
+        "its keys are the English descriptions the providers write, which are doc comments, and its values their Spanish",
+    ),
+    (
+        "crates/canoa-host/src/words.rs",
+        "it names the words of the default brand that the texts are written with, which `localize` says as the build's own",
+    ),
+];
 
 fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {

@@ -296,3 +296,121 @@ fn the_offers_of_the_knowledge_work_are_worded_in_the_language_a_call_names() {
     );
     assert_eq!(said("something no table has"), "something no table has");
 }
+
+/// What another brand's build calls itself: the texts, written for the default brand, say these instead.
+const AGENTS: crate::words::Names<'static> = crate::words::Names {
+    name: "Agents",
+    program: "agents",
+    config_file: "agents.cfg",
+};
+
+#[test]
+fn a_text_names_the_builds_product_program_and_configuration_file_and_no_longer_name() {
+    use crate::words::{WRITTEN, branded};
+    for (written, said) in [
+        ("Add it to canoa.cfg.", "Add it to agents.cfg."),
+        ("Until Canoa closes", "Until Agents closes"),
+        ("Canoa's host", "Agents's host"),
+        (
+            "run `canoa serve` or canoa serve.",
+            "run `agents serve` or agents serve.",
+        ),
+        ("Run canoa", "Run agents"),
+        ("(canoa)", "(agents)"),
+        (
+            "canoa.cfg and Canoa and canoa",
+            "agents.cfg and Agents and agents",
+        ),
+        (
+            "Hasta que Canoa se cierre; canoa.cfg",
+            "Hasta que Agents se cierre; agents.cfg",
+        ),
+        // A longer name that holds the words is not the product, the program or the file.
+        (
+            "canoa-kb and dev.boriken.canoa and ~/.canoa and /canoa/x",
+            "canoa-kb and dev.boriken.canoa and ~/.canoa and /canoa/x",
+        ),
+        (
+            "canoa_x, canoaX, Canoa-forge, MyCanoa, canoa.json",
+            "canoa_x, canoaX, Canoa-forge, MyCanoa, canoa.json",
+        ),
+        ("the cañoa and Canoá", "the cañoa and Canoá"),
+        ("", ""),
+    ] {
+        assert_eq!(branded(written, AGENTS), said, "{written}");
+        assert_eq!(
+            branded(written, WRITTEN),
+            written,
+            "the default brand's own names stay"
+        );
+    }
+}
+
+#[test]
+fn a_translated_text_and_one_with_no_word_say_the_builds_names() {
+    use crate::words::{WRITTEN, localize_as, localize_message_as};
+    let proxy = "The id of the secret of the host's store that holds that login's password: the password itself is never in canoa.cfg, and an extension that runs the proxy names the secret it made.";
+    let asks = "Asks you in the app, and keeps the value as long as you choose: once, for the session, until Canoa closes or for a time.";
+    let answer = || json!({"title": asks, "description": proxy, "id": "canoa.cfg"});
+
+    let mut said = answer();
+    localize_as("providers/list", &mut said, "es", AGENTS);
+    assert!(
+        said["description"]
+            .as_str()
+            .expect("text")
+            .contains("nunca está en agents.cfg,"),
+        "{said}"
+    );
+    assert!(
+        said["title"]
+            .as_str()
+            .expect("text")
+            .contains("hasta que Agents se cierre"),
+        "{said}"
+    );
+    assert_eq!(said["id"], "canoa.cfg", "an id is never a word");
+
+    let mut own = answer();
+    localize_as("providers/list", &mut own, "es", WRITTEN);
+    assert!(
+        own["description"]
+            .as_str()
+            .expect("text")
+            .contains("nunca está en canoa.cfg,"),
+        "{own}"
+    );
+
+    // A language with no table stays English, in the build's names.
+    let mut english = answer();
+    localize_as("providers/list", &mut english, "fr", AGENTS);
+    assert_eq!(
+        english["description"],
+        proxy.replace("canoa.cfg", "agents.cfg")
+    );
+    assert_eq!(english["title"], asks.replace("Canoa", "Agents"));
+
+    assert_eq!(
+        localize_message_as("see canoa.cfg", "es", AGENTS),
+        "see agents.cfg"
+    );
+    assert_eq!(
+        localize_message_as("this host has no such method", "es", AGENTS),
+        "este host no tiene ese método"
+    );
+}
+
+#[test]
+fn the_build_that_is_run_names_what_it_is_called() {
+    use crate::words::{Names, localize, localize_as};
+    let mut a = json!({"description": "Add it to canoa.cfg, Canoa."});
+    let mut b = a.clone();
+    localize("providers/list", &mut a, "fr");
+    localize_as("providers/list", &mut b, "fr", Names::of_build());
+    assert_eq!(a, b);
+    let built = Names::of_build();
+    assert_eq!(
+        a["description"],
+        format!("Add it to {}, {}.", built.config_file, built.name)
+    );
+}

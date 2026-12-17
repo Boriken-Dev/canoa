@@ -1,7 +1,8 @@
 //! What the host answers in the person's language. A description the host answers (a provider's form, a Store type's page, an account
 //! kind's sign-in) is written in English by the provider; the application adds `language` to the methods that carry one, and the host
 //! swaps each text a person reads for the word the loaded tables have (`canoa::texts`). A text with no word, or a language with no
-//! table, stays English, and ids, member names and values are never touched.
+//! table, stays English, and ids, member names and values are never touched. The texts are written for the default brand, so a build
+//! of another brand has the names they carry (its name, its program and its configuration file) said in its own words.
 
 use std::sync::OnceLock;
 
@@ -209,8 +210,100 @@ pub(crate) fn more_shown(method: &str, answer: &Value) -> alloc::collections::BT
     found
 }
 
-/// Says the texts of the answer to `method` in `language`, as far as the tables have words for them.
+/// The names the texts of this host's sources and tables are written with, and the ones a build says in their place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Names<'a> {
+    /// What the product is called: `Canoa`.
+    pub name: &'a str,
+    /// The command line's name: `canoa`.
+    pub program: &'a str,
+    /// The configuration file's name: `canoa.cfg`.
+    pub config_file: &'a str,
+}
+
+/// The names the texts are written with: the default brand's.
+pub(crate) const WRITTEN: Names<'static> = Names {
+    name: "Canoa",
+    program: "canoa",
+    config_file: "canoa.cfg",
+};
+
+impl Names<'static> {
+    /// The names of this build.
+    pub(crate) const fn of_build() -> Self {
+        Names {
+            name: canoa::brand::NAME,
+            program: canoa::brand::PROGRAM,
+            config_file: canoa::brand::CONFIG_FILE,
+        }
+    }
+}
+
+/// Whether `before` and `after` are characters that end a word `canoa`, so the name is the program's and not a part of a longer one
+/// (`canoa-kb`, `dev.boriken.canoa`, `~/.canoa`, `/canoa/`, `canoa.cfg`).
+fn program_stands_alone(before: Option<char>, after: &str) -> bool {
+    let opens =
+        before.is_none_or(|c| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | '(' | '['));
+    let mut next = after.chars();
+    let closes = match next.next() {
+        None => true,
+        Some(c)
+            if c.is_whitespace() || matches!(c, '`' | '"' | '\'' | ')' | ']' | ',' | ';' | ':') =>
+        {
+            true
+        }
+        Some('.') => next.next().is_none_or(char::is_whitespace),
+        Some(_) => false,
+    };
+    opens && closes
+}
+
+/// `text` with the names it is written with said as `to` says them, so that a text of the default brand's words names the build's
+/// own name, program and configuration file. The configuration file is replaced where it is spelled; the name where it is a word
+/// of its own (not `Canoa-` or `Canoa_`); the program where it is the command line (`canoa serve`), not where it is part of another
+/// name.
+pub(crate) fn branded(text: &str, to: Names<'_>) -> String {
+    if to == WRITTEN {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut before: Option<char> = None;
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let (replacement, length) = if rest.starts_with(WRITTEN.config_file) {
+            (Some(to.config_file), WRITTEN.config_file.len())
+        } else if rest.starts_with(WRITTEN.name)
+            && !before.is_some_and(|b| b.is_alphanumeric() || matches!(b, '_' | '-' | '.' | '/'))
+            && !rest[WRITTEN.name.len()..]
+                .chars()
+                .next()
+                .is_some_and(|a| a.is_alphanumeric() || matches!(a, '_' | '-'))
+        {
+            (Some(to.name), WRITTEN.name.len())
+        } else if rest.starts_with(WRITTEN.program)
+            && program_stands_alone(before, &rest[WRITTEN.program.len()..])
+        {
+            (Some(to.program), WRITTEN.program.len())
+        } else {
+            (None, c.len_utf8())
+        };
+        match replacement {
+            Some(word) => out.push_str(word),
+            None => out.push_str(&rest[..length]),
+        }
+        before = rest[..length].chars().next_back();
+        rest = &rest[length..];
+    }
+    out
+}
+
+/// Says the texts of the answer to `method` in `language`, as far as the tables have words for them, in the names of this build.
 pub(crate) fn localize(method: &str, answer: &mut Value, language: &str) {
+    localize_as(method, answer, language, Names::of_build());
+}
+
+/// [`localize`] for a build that calls itself `to`.
+pub(crate) fn localize_as(method: &str, answer: &mut Value, language: &str, to: Names<'_>) {
     if let Some(table) = texts::table(all(), language) {
         texts::translate(answer, table);
         if let Some(shape) = shape_of(method) {
@@ -221,13 +314,26 @@ pub(crate) fn localize(method: &str, answer: &mut Value, language: &str) {
             });
         }
     }
+    if to != WRITTEN {
+        let mut brand = |text: &mut String| *text = branded(text, to);
+        texts::for_each_shown(answer, &mut brand);
+        if let Some(shape) = shape_of(method) {
+            visit(answer, shape, &mut brand);
+        }
+    }
 }
 
-/// Says a refusal's words in `language`, when the tables have them.
+/// Says a refusal's words in `language`, when the tables have them, in the names of this build.
 pub(crate) fn localize_message(message: &str, language: &str) -> String {
-    texts::table(all(), language)
+    localize_message_as(message, language, Names::of_build())
+}
+
+/// [`localize_message`] for a build that calls itself `to`.
+pub(crate) fn localize_message_as(message: &str, language: &str, to: Names<'_>) -> String {
+    let said = texts::table(all(), language)
         .and_then(|table| texts::said(table, message))
-        .unwrap_or_else(|| message.to_owned())
+        .unwrap_or_else(|| message.to_owned());
+    branded(&said, to)
 }
 
 #[cfg(test)]

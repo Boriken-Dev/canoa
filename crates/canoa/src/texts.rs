@@ -306,27 +306,34 @@ fn collect(value: &Value, shown: bool, found: &mut alloc::collections::BTreeSet<
 /// Replaces, in a description as JSON, each shown text the `table` has a word for.
 // typed-boundary: free-form a description's schema and form are Guatiao documents of any shape, walked for the texts a person reads
 pub fn translate(description: &mut Value, table: &BTreeMap<String, String>) {
-    walk(description, table, false);
+    for_each_shown(description, &mut |text| {
+        if let Some(said) = said(table, text) {
+            *text = said;
+        }
+    });
+}
+
+/// Calls `each` with every text a person reads in a description as JSON, the ones [`translate`] would replace, and keeps what it
+/// leaves in the text.
+// typed-boundary: free-form a description's schema and form are Guatiao documents of any shape, walked for the texts a person reads
+pub fn for_each_shown(description: &mut Value, each: &mut dyn FnMut(&mut String)) {
+    walk(description, each, false);
 }
 
 // typed-boundary: free-form a description's schema and form are Guatiao documents of any shape, walked for the texts a person reads
-fn walk(value: &mut Value, table: &BTreeMap<String, String>, shown: bool) {
+fn walk(value: &mut Value, each: &mut dyn FnMut(&mut String), shown: bool) {
     match value {
-        Value::String(text) if shown => {
-            if let Some(said) = said(table, text) {
-                *text = said;
-            }
-        }
+        Value::String(text) if shown => each(text),
         Value::Object(members) => {
             for (key, member) in members.iter_mut() {
                 let here = shown || SHOWN_UNDER.contains(&key.as_str());
                 let leaf = SHOWN.contains(&key.as_str()) && member.is_string();
-                walk(member, table, here || leaf);
+                walk(member, each, here || leaf);
             }
         }
         Value::Array(items) => {
             for item in items {
-                walk(item, table, shown);
+                walk(item, each, shown);
             }
         }
         _ => {}
@@ -356,6 +363,28 @@ mod tests {
         for tag in ["en", "en-US", "fr", ""] {
             assert!(table(&texts, tag).is_none(), "{tag}");
         }
+    }
+
+    #[test]
+    fn every_shown_text_is_handed_over_to_be_kept_or_changed_and_nothing_else_is() {
+        let mut description = json!({
+            "title": "Mail",
+            "properties": {"Server": {"title": "Server", "default": "Server"}},
+            "x-enum-labels": {"basic": "basic"},
+            "id": "Mail",
+        });
+        let mut seen = Vec::new();
+        for_each_shown(&mut description, &mut |text| {
+            seen.push(text.clone());
+            text.push('!');
+        });
+        seen.sort();
+        assert_eq!(seen, ["Mail", "Server", "basic"]);
+        assert_eq!(description["title"], "Mail!");
+        assert_eq!(description["properties"]["Server"]["title"], "Server!");
+        assert_eq!(description["properties"]["Server"]["default"], "Server");
+        assert_eq!(description["x-enum-labels"]["basic"], "basic!");
+        assert_eq!(description["id"], "Mail");
     }
 
     #[test]
