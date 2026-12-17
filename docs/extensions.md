@@ -148,7 +148,7 @@ daemon's also its `name`) and answers one part:
 | --- | --- |
 | `env` | `EnvOp`s: `set`, `set_default`, `prepend`, `append` (the value is a path list), `remove`, `from_secret`, `from_template` (`fromSecret`, `fromTemplate` in JavaScript), each with an optional `scope` and `places` |
 | `defaults`, `enforced`, `shared` | tables merged like a {{ config_file }} layer below and above the person's own, and values other providers read under `[ext.ID]`; `nested("a.b", value)` writes one at a dotted path |
-| `services`, `daemons`, `needs` | `ServiceDecl`s, `DaemonDecl`s and `Need`s (`Need.setting`, `secret`, `unlock`, `sign_in`) |
+| `services`, `daemons`, `needs` | `ServiceDecl`s, `DaemonDecl`s and `Need`s (`Need.setting`, `secret`, `unlock`, `sign_in`, `route`) |
 
 | `HostDaemon` (named by `id=` in Python, `static id` in JavaScript, the string a `DaemonDecl` gives as its `provider`) | answers |
 | --- | --- |
