@@ -21,6 +21,7 @@ void main() {
     expect(Brand.folder, file['folder']);
     expect(Brand.homeDir, file['home_dir']);
     expect(Brand.accentHex.toUpperCase(), (file['accent'] as String).toUpperCase());
+    expect(Brand.accentOnDarkHex.toUpperCase(), (file['accent_on_dark'] as String).toUpperCase());
     expect(Brand.markJson, isEmpty);
   });
 

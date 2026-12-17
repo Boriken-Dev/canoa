@@ -2,7 +2,7 @@ import 'dart:convert';
 
 /// What this build is called and how it names things, set by the build from the brand file (`app/brand.json`) as
 /// `--dart-define`s: the display name, the identifiers, the command line's name, the configuration file and the folders, the prefix of
-/// the environment variables the app reads, the accent and the mark. Without a definition a value is the brand file's own; `test/brand_test.dart` checks they agree.
+/// the environment variables the app reads, the accents and the mark. Without a definition a value is the brand file's own; `test/brand_test.dart` checks they agree.
 abstract final class Brand {
   /// What a person reads for the application: the window title, the tray's tooltip and menu.
   static const String name = String.fromEnvironment('BRAND_NAME', defaultValue: 'Canoa');
@@ -33,6 +33,10 @@ abstract final class Brand {
 
   /// The accent the build's icons are drawn in, `#RRGGBB`.
   static const String accentHex = String.fromEnvironment('BRAND_ACCENT', defaultValue: '#9A5B1E');
+
+  /// The accent on a dark background, `#RRGGBB`: the built-in look's accent in its dark brightness. The brand's accent when its file
+  /// names no other.
+  static const String accentOnDarkHex = String.fromEnvironment('BRAND_ACCENT_ON_DARK', defaultValue: '#D9A066');
 
   /// The mark's paths as the build read them from its SVG (a JSON object), or empty for Canoa's own.
   static const String markJson = String.fromEnvironment('BRAND_MARK');

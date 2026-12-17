@@ -143,22 +143,45 @@ final class CanoaLook extends ThemeExtension<CanoaLook> {
 
 Color _hairline(Color muted, Color page) => Color.alphaBlend(muted.withValues(alpha: 0.3), page);
 
-final _canoaDark = CanoaLook(
-  id: LookId.canoa, page: const Color(0xFF262523), rail: const Color(0xFF1C1B19), bar: const Color(0xFF232220),
-  selected: const Color(0xFF3A3733), surface: const Color(0xFF2E2C29), raised: const Color(0xFF302E2B),
-  border: _hairline(const Color(0xFFB3AEA5), const Color(0xFF262523)), text: const Color(0xFFEDE8DE), muted: const Color(0xFFB3AEA5),
-  accent: const Color(0xFFD9A066), onAccent: const Color(0xFF241707),
-  success: const Color(0xFF7FC48A), warning: const Color(0xFFE2B455), danger: const Color(0xFFEA8F85),
-  radius: 12, controlRadius: 8, railWidth: 260,
-);
-final _canoaLight = CanoaLook(
-  id: LookId.canoa, page: const Color(0xFFFFFDF8), rail: const Color(0xFFF1EDE4), bar: const Color(0xFFFAF7F1),
-  selected: const Color(0xFFE4DDCE), surface: const Color(0xFFF6F2E9), raised: const Color(0xFFFFFFFF),
-  border: _hairline(const Color(0xFF6A6358), const Color(0xFFFFFDF8)), text: const Color(0xFF2B2822), muted: const Color(0xFF6A6358),
-  accent: const Color(0xFF9A5B1E), onAccent: const Color(0xFFFFFFFF),
-  success: const Color(0xFF276B37), warning: const Color(0xFF8A5A00), danger: const Color(0xFFB3261E),
-  radius: 12, controlRadius: 8, railWidth: 260,
-);
+/// The colour a brand file spells `#RRGGBB`.
+Color brandColor(String hex) => Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+
+const _darkOnAccent = Color(0xFF241707);
+
+/// The text on [accent]: white or the look's dark brown, whichever has the greater contrast against it.
+Color onAccentFor(Color accent) {
+  double contrast(Color other) {
+    final a = accent.computeLuminance() + 0.05, b = other.computeLuminance() + 0.05;
+    return a > b ? a / b : b / a;
+  }
+
+  const white = Color(0xFFFFFFFF);
+  return contrast(white) >= contrast(_darkOnAccent) ? white : _darkOnAccent;
+}
+
+/// The built-in look in [brightness], drawn with [accent]: the warm page and bars are the look's own, and the accent (buttons, links,
+/// focus, the current tab) and the text on it are the build's.
+CanoaLook canoaLookWith(Brightness brightness, Color accent) => brightness == Brightness.dark
+    ? CanoaLook(
+        id: LookId.canoa, page: const Color(0xFF262523), rail: const Color(0xFF1C1B19), bar: const Color(0xFF232220),
+        selected: const Color(0xFF3A3733), surface: const Color(0xFF2E2C29), raised: const Color(0xFF302E2B),
+        border: _hairline(const Color(0xFFB3AEA5), const Color(0xFF262523)), text: const Color(0xFFEDE8DE), muted: const Color(0xFFB3AEA5),
+        accent: accent, onAccent: onAccentFor(accent),
+        success: const Color(0xFF7FC48A), warning: const Color(0xFFE2B455), danger: const Color(0xFFEA8F85),
+        radius: 12, controlRadius: 8, railWidth: 260,
+      )
+    : CanoaLook(
+        id: LookId.canoa, page: const Color(0xFFFFFDF8), rail: const Color(0xFFF1EDE4), bar: const Color(0xFFFAF7F1),
+        selected: const Color(0xFFE4DDCE), surface: const Color(0xFFF6F2E9), raised: const Color(0xFFFFFFFF),
+        border: _hairline(const Color(0xFF6A6358), const Color(0xFFFFFDF8)), text: const Color(0xFF2B2822), muted: const Color(0xFF6A6358),
+        accent: accent, onAccent: onAccentFor(accent),
+        success: const Color(0xFF276B37), warning: const Color(0xFF8A5A00), danger: const Color(0xFFB3261E),
+        radius: 12, controlRadius: 8, railWidth: 260,
+      );
+
+// The accents are the build's (`Brand`), which are the shipped amber ones when the brand file names none.
+final _canoaDark = canoaLookWith(Brightness.dark, brandColor(Brand.accentOnDarkHex));
+final _canoaLight = canoaLookWith(Brightness.light, brandColor(Brand.accentHex));
 final _terminalDark = CanoaLook(
   id: LookId.terminal, page: const Color(0xFF0A0B0A), rail: const Color(0xFF0E0F0E), bar: const Color(0xFF121412),
   selected: const Color(0xFF243024), surface: const Color(0xFF111311), raised: const Color(0xFF131613),
