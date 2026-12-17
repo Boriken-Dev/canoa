@@ -1,9 +1,12 @@
 import gzip
+import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
+import brand as brand_file
 import web_files
 
 BOOTSTRAP = (
@@ -227,6 +230,83 @@ class PrecompressTests(unittest.TestCase):
             dist = site(Path(tmp))
             web_files.precompress(dist)
             self.assertGreaterEqual((dist / "main.dart.js.gz").stat().st_mtime_ns, (dist / "main.dart.js").stat().st_mtime_ns)
+
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+DEFAULT = brand_file.load(brand_file.DEFAULT_FILE)
+ANOTHER = {
+    "name": "Agents",
+    "short_name": "Ag",
+    "accent": "#112233",
+    "accent_on_dark": "#AABBCC",
+    "config_file": "agents.cfg",
+}
+
+
+def sources(root: Path) -> Path:
+    for name in ("index.html", "manifest.json", "splash.css"):
+        shutil.copyfile(WEB / name, root / name)
+    return root
+
+
+class BrandPagesTests(unittest.TestCase):
+    def test_a_build_of_the_default_brand_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = sources(Path(tmp))
+            self.assertEqual(web_files.brand_pages(dist, DEFAULT.page_names(), DEFAULT.page_names()), [])
+            for name in ("index.html", "manifest.json", "splash.css"):
+                self.assertEqual((dist / name).read_bytes(), (WEB / name).read_bytes(), name)
+
+    def test_the_mark_is_filled_by_the_style_and_not_by_the_page(self):
+        page = (WEB / "index.html").read_text(encoding="utf-8")
+        style = (WEB / "splash.css").read_text(encoding="utf-8")
+        self.assertNotIn(DEFAULT.accent, page)
+        self.assertEqual(style.count(DEFAULT.accent), 1)
+        self.assertEqual(style.count(DEFAULT.dark_accent), 1)
+
+    def test_another_brand_has_its_name_accents_and_configuration_file_in_the_page_the_manifest_and_the_style(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = sources(Path(tmp))
+            changed = web_files.brand_pages(dist, DEFAULT.page_names(), ANOTHER)
+            self.assertEqual(sorted(changed), ["index.html", "manifest.json", "splash.css"])
+            page = (dist / "index.html").read_text(encoding="utf-8")
+            self.assertIn("<title>Agents</title>", page)
+            self.assertIn('content="Agents multi-session agent chat."', page)
+            self.assertIn('aria-label="Agents"', page)
+            self.assertIn("<p>Loading Agents…</p>", page)
+            self.assertIn('<meta name="host-index" content="agents.cfg">', page)
+            self.assertNotIn("Canoa", page)
+            self.assertNotIn("canoa.cfg", page)
+            manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual((manifest["name"], manifest["short_name"]), ("Agents", "Ag"))
+            style = (dist / "splash.css").read_text(encoding="utf-8")
+            self.assertIn("--splash-mark: #112233;", style)
+            self.assertIn("--splash-mark-dark: #AABBCC;", style)
+            self.assertNotIn(DEFAULT.accent, style)
+            self.assertNotIn(DEFAULT.dark_accent, style)
+
+    def test_a_name_with_markup_or_quotes_is_written_so_the_page_and_the_manifest_still_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = sources(Path(tmp))
+            name = 'A & "B" <C>'
+            web_files.brand_pages(dist, DEFAULT.page_names(), {**ANOTHER, "name": name, "short_name": name})
+            page = (dist / "index.html").read_text(encoding="utf-8")
+            self.assertIn("<title>A &amp; &quot;B&quot; &lt;C&gt;</title>", page)
+            self.assertNotIn("<C>", page)
+            self.assertEqual(json.loads((dist / "manifest.json").read_text(encoding="utf-8"))["name"], name)
+
+    def test_a_page_that_does_not_hold_what_the_brand_replaces_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = sources(Path(tmp))
+            (dist / "index.html").write_text("<html><title>Something else</title></html>", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "index.html does not hold"):
+                web_files.brand_pages(dist, DEFAULT.page_names(), ANOTHER)
+
+    def test_a_build_names_the_brands_page_values_and_the_default_file_is_the_one_the_sources_are_written_with(self):
+        names = DEFAULT.page_names()
+        self.assertEqual(names["config_file"], "canoa.cfg")
+        self.assertEqual(set(names), set(ANOTHER))
+        self.assertEqual(names["accent_on_dark"], DEFAULT.dark_accent)
 
 
 if __name__ == "__main__":

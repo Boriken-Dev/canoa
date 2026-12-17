@@ -85,6 +85,16 @@ class Brand:
             "spiralWidth": float(paths["spiral"].get("stroke-width")),
         }
 
+    def page_names(self) -> dict[str, str]:
+        """What the web page's files say of the brand: its names, its two accents and its configuration file (`web_files.brand_pages`)."""
+        return {
+            "name": self.name,
+            "short_name": self.short_name,
+            "accent": self.accent,
+            "accent_on_dark": self.dark_accent,
+            "config_file": self.config_file,
+        }
+
     def defines(self) -> list[str]:
         """The `--dart-define` arguments that give the app this brand."""
         return [

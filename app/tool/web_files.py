@@ -8,6 +8,8 @@ Both run on the build's output folder after Flutter and write nothing but there;
   `assets/` move under folders named by a digest, and the bootstrap, the splash and the manifest carry theirs; `index.html`
   names them all. The host sends a file whose name or folder holds such a digest with `Cache-Control: ... immutable`, so a
   returning browser reads them from its cache with no request, and a new build is a new name. Only `index.html` (and the host's list, the brand's configuration file) is asked about at each start.
+- `brand_pages` says the brand's name, short name, accents and configuration file in the page, the manifest and the splash style,
+  which the sources write with the default brand's.
 - `precompress` writes `NAME.gz` (and `NAME.br` when the `brotli` module is installed) beside each large file the page loads;
   the host sends it, by `Accept-Encoding`, instead of the original.
 """
@@ -15,8 +17,11 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import html
+import json
 import re
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 
 # What the bootstrap names today, and the line of app/web/flutter_bootstrap.js that says where the engine's files are.
@@ -36,6 +41,69 @@ MIN_BYTES = 1024
 SKIPPED_FOLDER = "assets/fonts/fallback/"
 # `index.html` is read whole by a server that moves the page below a prefix.
 SKIPPED_NAMES = {"index.html"}
+
+
+def _escaped(kind: str, text: str) -> str:
+    """`text` as it is written inside the markup (`html`) or the string (`json`) of a page file."""
+    if kind == "html":
+        return html.escape(text, quote=True)
+    if kind == "json":
+        return json.dumps(text, ensure_ascii=False)[1:-1]
+    return text
+
+
+# What a file of the page says of the brand, as the sources of `app/web` write it: the text with `{}` where the value goes, and
+# which value of the brand it is.
+BRANDED = {
+    "index.html": [
+        ("html", "<title>{}</title>", "name"),
+        ("html", 'content="{} multi-session agent chat."', "name"),
+        ("html", 'aria-label="{}"', "name"),
+        ("html", "<p>Loading {}\u2026</p>", "name"),
+        ("html", '<meta name="host-index" content="{}">', "config_file"),
+    ],
+    "manifest.json": [
+        ("json", '"name": "{}"', "name"),
+        ("json", '"short_name": "{}"', "short_name"),
+    ],
+    "splash.css": [
+        ("css", "--splash-mark: {};", "accent"),
+        ("css", "--splash-mark-dark: {};", "accent_on_dark"),
+    ],
+}
+
+
+def brand_pages(dist: Path, written: Mapping[str, str], brand: Mapping[str, str]) -> list[str]:
+    """Says the brand's names in the files of the page that carry the default brand's.
+
+    `written` and `brand` hold `name`, `short_name`, `accent`, `accent_on_dark` and `config_file`: the values the sources of `app/web`
+    are written with (the default brand's) and the ones this build carries. The page (`index.html`: its title, description, the
+    mark's label, the loading line and the `host-index` the loading script asks for), the manifest (`name` and `short_name`) and the
+    splash style (the mark's fill, light and dark) are rewritten; a build of the default brand changes nothing. Returns the files it
+    changed.
+
+    Raises when a file does not hold what a differing value replaces, so that a page written another way is looked at and not served
+    under the default brand's names.
+    """
+    changed: list[str] = []
+    for name, rules in BRANDED.items():
+        path = dist / name
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        before = text
+        for kind, pattern, key in rules:
+            old, new = written[key], brand[key]
+            if old == new:
+                continue
+            was = pattern.replace("{}", _escaped(kind, old))
+            if was not in text:
+                raise RuntimeError(f"{name} does not hold {was!r}, which the brand's {key} replaces")
+            text = text.replace(was, pattern.replace("{}", _escaped(kind, new)))
+        if text != before:
+            path.write_text(text, encoding="utf-8", newline="")
+            changed.append(name)
+    return changed
 
 
 def digest(path: Path) -> str:
