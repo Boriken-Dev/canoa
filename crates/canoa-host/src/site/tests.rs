@@ -270,10 +270,54 @@ fn a_message_with_no_site_goes_through_the_scope_alone() {
 }
 
 #[test]
-fn a_folder_outside_the_working_roots_is_refused() {
+fn a_site_folder_goes_under_a_working_root_when_documents_is_outside_them() {
     let documents = temp("roots");
-    let roots = temp("roots-elsewhere");
-    let scope = Scope::new(vec![roots]).documents(documents.clone());
+    let root = temp("roots-elsewhere");
+    let scope = Scope::new(vec![root.clone()]).documents(documents.clone());
+    let sites = scope.sites();
+    let sent = forwarded(&sites, &scope, &session_new(&json!("example.com")));
+    let cwd = PathBuf::from(sent["params"]["cwd"].as_str().expect("a cwd"));
+    assert!(cwd.is_dir(), "{cwd:?} exists");
+    assert_eq!(
+        cwd.parent().expect("a parent"),
+        scratch_of(&root).join("example.com"),
+        "under the root, laid out as under Documents"
+    );
+    assert!(
+        !scratch_of(&documents).exists(),
+        "nothing made outside the roots"
+    );
+    // The same session opens again where it was made.
+    std::fs::remove_dir_all(&cwd).expect("gone");
+    let message = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": 9, "method": "session/load",
+        "params": {"sessionId": "s1", "cwd": cwd, "_meta": {SITE_META: {"site": "example.com"}}}}))
+    .expect("JSON");
+    let reopened = forwarded(&sites, &scope, &message);
+    assert_eq!(reopened["params"]["cwd"], json!(cwd));
+    assert!(cwd.is_dir());
+}
+
+#[test]
+fn documents_holds_the_folder_when_a_working_root_contains_it() {
+    let documents = temp("roots-holding");
+    let scope = Scope::new(vec![documents.clone()]).documents(documents.clone());
+    let sites = scope.sites();
+    let sent = forwarded(&sites, &scope, &session_new(&json!("example.com")));
+    let cwd = PathBuf::from(sent["params"]["cwd"].as_str().expect("a cwd"));
+    assert_eq!(
+        cwd.parent().expect("a parent"),
+        scratch_of(&documents).join("example.com")
+    );
+}
+
+#[test]
+fn a_working_root_that_cannot_hold_a_folder_refuses_the_session_and_makes_nothing() {
+    let documents = temp("roots-file");
+    let held = temp("roots-file-held");
+    // A root that is a file: nothing can be made under it.
+    let root = held.join("a-file");
+    std::fs::write(&root, b"x").expect("a file");
+    let scope = Scope::new(vec![root]).documents(documents.clone());
     let sites = scope.sites();
     let answer = refused(&sites, &scope, &session_new(&json!("example.com")));
     assert_eq!(answer["error"]["code"], -32602);

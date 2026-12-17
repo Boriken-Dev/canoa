@@ -1,6 +1,6 @@
 //! A webpage's session works in a scratch folder the host makes for it. The page has no file system and names no path: its
-//! `session/new` carries the site in `_meta`, and the host resolves `<Documents>/Canoa/scratch/<site>/<session>` itself,
-//! makes it and starts the agent there. Nothing a page or an agent sends becomes a path except through [`site_name`]: a host
+//! `session/new` carries the site in `_meta`, and the host resolves `<Documents>/Canoa/scratch/<site>/<session>` itself (under
+//! the entry's first working root when its roots leave Documents out), makes it and starts the agent there. Nothing a page or an agent sends becomes a path except through [`site_name`]: a host
 //! name that is already one safe folder name, or nothing. The host makes no other folder.
 
 use alloc::borrow::Cow;
@@ -227,7 +227,7 @@ impl Sites {
                 serde_json::to_vec(&reply).unwrap_or_default()
             }))
         };
-        let placed = match self.place(&request) {
+        let placed = match self.place(&request, scope.roots()) {
             Ok(placed) => placed,
             Err(why) => return refuse(why),
         };
@@ -278,19 +278,19 @@ impl Sites {
         Verdict::Forward(bytes)
     }
 
-    fn place(&self, request: &Request) -> Result<Placed, &'static str> {
+    /// The folder for the session `request` names. `roots` are the working roots the entry confines its clients to; none leaves
+    /// them anywhere.
+    fn place(&self, request: &Request, roots: &[PathBuf]) -> Result<Placed, &'static str> {
         let site = request
             .site
             .as_deref()
             .and_then(site_name)
             .ok_or("the site is not a host name that is safe as a folder name")?;
-        let documents = self
-            .documents
-            .clone()
-            .or_else(system_documents)
-            .ok_or("this host has no Documents folder")?;
-        let beside = documents.join("Canoa").join("scratch").join(site);
+        let bases = self.bases(site, roots);
         if request.method == NEW {
+            let beside = bases
+                .first()
+                .ok_or("this host has no Documents folder, and its working roots name no place for a session's folder")?;
             let id = new_id().ok_or("this host could not make a session id")?;
             return Ok(Placed {
                 folder: beside.join(&id),
@@ -298,27 +298,54 @@ impl Sites {
                 site: site.to_owned(),
             });
         }
-        // Reopening: the folder the host recorded, which must be one session's own under this site's.
+        // Reopening: the folder the host recorded, which must be one session's own under one of this site's bases.
         let named = request
             .value
             .pointer("/params/cwd")
             .and_then(Value::as_str)
             .ok_or("a session of a site is reopened in the folder it was made in")?;
         let folder = share::plain(Path::new(named)).into_owned();
-        let mut rest = folder
-            .strip_prefix(&beside)
-            .map_err(|_| "that folder is not one this host made for this site")?
-            .components();
-        let id = match (rest.next(), rest.next()) {
-            (Some(Component::Normal(name)), None) => name.to_str().filter(|name| session_id(name)),
-            _ => None,
-        }
-        .ok_or("that folder is not one this host made for this site")?;
+        let not_ours = "that folder is not one this host made for this site";
+        let id = bases
+            .iter()
+            .find_map(|beside| {
+                let mut rest = folder.strip_prefix(beside).ok()?.components();
+                match (rest.next(), rest.next()) {
+                    (Some(Component::Normal(name)), None) => {
+                        name.to_str().filter(|name| session_id(name))
+                    }
+                    _ => None,
+                }
+            })
+            .ok_or(not_ours)?;
         Ok(Placed {
             id: id.to_owned(),
             folder,
             site: site.to_owned(),
         })
+    }
+
+    /// Where `site`'s session folders go, best first: `<Documents>/Canoa/scratch/<site>` when the entry's working `roots` hold it
+    /// (or name none), and `<root>/Canoa/scratch/<site>` under each root otherwise, so a session of an entry confined to roots
+    /// that leave Documents out still starts, in a place the entry already allows and no wider.
+    fn bases(&self, site: &str, roots: &[PathBuf]) -> Vec<PathBuf> {
+        let under = |parent: &Path| parent.join("Canoa").join("scratch").join(site);
+        let documents = self
+            .documents
+            .clone()
+            .or_else(system_documents)
+            .map(|folder| under(&folder));
+        let held = |folder: &Path| {
+            roots.is_empty()
+                || roots
+                    .iter()
+                    .any(|root| folder.starts_with(share::plain(root)))
+        };
+        let mut bases: Vec<PathBuf> = documents.into_iter().filter(|each| held(each)).collect();
+        if !roots.is_empty() {
+            bases.extend(roots.iter().map(|root| under(&share::plain(root))));
+        }
+        bases
     }
 
     /// The agent's message to the client, with the folder the host made added to its answer to a site's `session/new`. An
