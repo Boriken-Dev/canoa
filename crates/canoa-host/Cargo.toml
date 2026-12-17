@@ -45,7 +45,7 @@ coqui-peer-tls = { workspace = true, optional = true }
 # The WebSocket handshake of the portal's relay, which checks the session before it upgrades; already in the graph through
 # coqui-transport-web.
 tungstenite = { workspace = true, optional = true, features = ["handshake"] }
-canoa = { workspace = true, features = ["content", "store", "speech-builtin", "network", "network-route", "profile-item", "secret", "settings-section", "panel-tab", "usage", "gateway", "loopback", "session-service", "environment", "config-store", "history-store", "notifier", "file-viewer", "kb-provider", "approver", "telemetry", "instance-controller", "connection-layer", "reach", "contribution", "acp", "policy"] }
+canoa = { workspace = true, features = ["content", "store", "speech-builtin", "network", "network-route", "profile-item", "secret", "settings-section", "panel-tab", "usage", "gateway", "loopback", "session-service", "environment", "config-store", "history-store", "notifier", "file-viewer", "kb-provider", "approver", "telemetry", "instance-controller", "connection-layer", "reach", "contribution", "acp", "policy", "local-authority"] }
 canoa-agentic-host = { workspace = true, features = ["node", "ssh"] }
 canoa-antigravity.workspace = true
 canoa-bitwarden.workspace = true
@@ -120,10 +120,8 @@ indexmap.workspace = true
 percent-encoding.workspace = true
 # The include and exclude filters of a knowledge index.
 rustls.workspace = true
-# The authority a session's proxy signs with when a profile has it carry a client certificate, and the roots the operating system
-# trusts that a program is given with it.
+# Certificates the host's own services and examples make for themselves.
 rcgen.workspace = true
-rustls-native-certs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # An upload travels in base64; already in the graph (the web_peer example reads it too).

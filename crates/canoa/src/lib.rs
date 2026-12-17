@@ -53,6 +53,9 @@ pub mod instance_controller;
 #[cfg(feature = "kb-provider")]
 #[cfg_attr(docsrs, doc(cfg(feature = "kb-provider")))]
 pub mod kb_provider;
+#[cfg(feature = "local-authority")]
+#[cfg_attr(docsrs, doc(cfg(feature = "local-authority")))]
+pub mod local_authority;
 #[cfg(feature = "loopback")]
 #[cfg_attr(docsrs, doc(cfg(feature = "loopback")))]
 pub mod loopback;

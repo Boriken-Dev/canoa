@@ -82,6 +82,9 @@ network-route = ["network", "dep:coqui-acp-api", "dep:guatiao"]
 # The policy: coqui-builder rules over the facts about the settings Canoa compares (a plain http address, a download nothing checks), shipped as data.
 policy = ["network", "dep:coqui-builder", "dep:toml", "dep:serde"]
 
+# A name-constrained certificate authority for TLS this computer ends itself (its key made at random or derived from a secret), and the certificates it signs for hosts.
+local-authority = ["dep:rcgen", "dep:rustls", "dep:time", "dep:sha2", "dep:p256", "dep:rustls-native-certs", "dep:data-encoding"]
+
 # Text to and from the derived structs of a kind's slots (settings, parameters, arguments), and the refusal that names the member.
 typed = ["dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
 
@@ -113,6 +116,9 @@ guatiao-serde = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 coqui-builder = { workspace = true, optional = true, features = ["derive", "serde"] }
 toml = { workspace = true, optional = true }
+rcgen = { workspace = true, optional = true }
+p256 = { workspace = true, optional = true }
+rustls-native-certs = { workspace = true, optional = true }
 
 # Proxy login with the logon session (Negotiate and NTLM through SSPI) needs no library on Windows; elsewhere it needs the system's GSSAPI
 # library to build, so it is left out.
