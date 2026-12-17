@@ -678,7 +678,7 @@ pub(crate) mod standin {
         /// A host bound with `config_text`, whose secret kept under id `id` is `secret` for every key.
         pub(crate) fn over(config_text: &str, secrets: &[(&str, &str)]) -> Arc<dyn ServiceHost> {
             let config = Config::from_str_in(config_text, &std::env::temp_dir())
-                .expect("the test's canoa.cfg parses");
+                .expect("the test's configuration parses");
             Arc::new(Self {
                 inner: HostServices::new(&config, None, None),
                 bare: false,
@@ -763,7 +763,7 @@ pub(crate) mod standin {
             home: PathBuf,
         ) -> Arc<dyn ServiceHost> {
             let config = Config::from_str_in(config_text, &std::env::temp_dir())
-                .expect("the test's canoa.cfg parses");
+                .expect("the test's configuration parses");
             Arc::new(Self {
                 inner: HostServices::new(&config, None, Some(home)),
                 bare: false,

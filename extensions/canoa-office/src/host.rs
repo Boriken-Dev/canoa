@@ -319,7 +319,8 @@ impl Launch {
     }
 }
 
-/// The person's own canoa.cfg: the last file `CANOA_CONFIG` lists, else `Canoa\canoa.cfg` in the roaming application data folder.
+/// The person's own configuration file: the last file `CANOA_CONFIG` lists, else the brand's folder and file (`Canoa\canoa.cfg`) in the
+/// roaming application data folder.
 #[must_use]
 pub fn config_file() -> Option<PathBuf> {
     config_file_from(
@@ -344,7 +345,10 @@ pub fn config_file_from(
                 PathBuf::from(text.strip_prefix('+').unwrap_or(&text))
             })
         }
-        None => appdata.map(|dir| dir.join("Canoa").join("canoa.cfg")),
+        None => appdata.map(|dir| {
+            dir.join(crate::brand::FOLDER)
+                .join(crate::brand::CONFIG_FILE)
+        }),
     }
 }
 

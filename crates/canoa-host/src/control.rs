@@ -764,7 +764,7 @@ impl Control {
             .get_or_init(|| {
                 let config = self.loaded_config().unwrap_or_else(|_| {
                     crate::config::Config::from_str_in("", Path::new("."))
-                        .expect("an empty canoa.cfg parses")
+                        .expect("an empty configuration parses")
                 });
                 Stores::built_in(&config).map(|stores| stores.with_caches(Arc::clone(&self.caches)))
             })

@@ -257,7 +257,10 @@ impl Hub {
         let directory = match self.directory() {
             Ok(directory) => directory,
             Err(why) => {
-                tracing::warn!("notices go where the catalog says, canoa.cfg was not read: {why}");
+                tracing::warn!(
+                    "notices go where the catalog says, {} was not read: {why}",
+                    canoa::brand::CONFIG_FILE
+                );
                 return Vec::new();
             }
         };

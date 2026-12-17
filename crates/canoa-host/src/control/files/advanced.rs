@@ -654,12 +654,12 @@ pub(crate) const OWNED: &[(&str, &str, &str)] = &[
     (
         "(top level)",
         "policy",
-        "written in canoa.cfg: the name of the policy in force, which no page offers yet",
+        "written in the configuration file: the name of the policy in force, which no page offers yet",
     ),
     (
         "(top level)",
         "policies",
-        "written in canoa.cfg: each policy is rules by the key of a setting a policy can name, which no page offers yet",
+        "written in the configuration file: each policy is rules by the key of a setting a policy can name, which no page offers yet",
     ),
     (
         "(top level)",
@@ -669,12 +669,12 @@ pub(crate) const OWNED: &[(&str, &str, &str)] = &[
     (
         "host",
         "env",
-        "written in canoa.cfg: a variable's one of six forms (value, from_env, from_file, remove, prepend, append), which no page offers yet",
+        "written in the configuration file: a variable's one of six forms (value, from_env, from_file, remove, prepend, append), which no page offers yet",
     ),
     (
         "host",
         "service_providers",
-        "written in canoa.cfg: which provider answers a host service name two extensions declare, which no page offers yet",
+        "written in the configuration file: which provider answers a host service name two extensions declare, which no page offers yet",
     ),
     (
         "host",
@@ -689,7 +689,7 @@ pub(crate) const OWNED: &[(&str, &str, &str)] = &[
     (
         "host",
         "overlay_python",
-        "written in canoa.cfg: the Python source that runs an overlay's Python packages, which no page offers yet",
+        "written in the configuration file: the Python source that runs an overlay's Python packages, which no page offers yet",
     ),
     (
         "host.extensions.NAME",
@@ -1042,9 +1042,11 @@ impl Files {
         // The portal enforces what a person must not set, so it reads `[portal]` from the system's canoa.cfg alone, which this page
         // does not write: it shows what is there, and `canoa portal config set` changes it.
         if path.first().map(String::as_str) == Some("portal") {
-            return Err(refused(
-                "the portal reads [portal] from the system's canoa.cfg only: change it with `canoa portal config set KEY VALUE`, as an account that may write that file",
-            ));
+            return Err(refused(&format!(
+                "the portal reads [portal] from the system's {} only: change it with `{} portal config set KEY VALUE`, as an account that may write that file",
+                canoa::brand::CONFIG_FILE,
+                canoa::brand::PROGRAM
+            )));
         }
         let value = value.as_ref().and_then(json_of).unwrap_or(Value::Null);
         let value = &value;

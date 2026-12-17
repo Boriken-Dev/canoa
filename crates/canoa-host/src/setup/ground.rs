@@ -52,7 +52,7 @@ impl HostGround {
         let layers = self
             .services
             .layers()
-            .ok_or("this host has no canoa.cfg to write")?;
+            .ok_or_else(|| format!("this host has no {} to write", canoa::brand::CONFIG_FILE))?;
         crate::config_store::LayeredStore::of(&layers)
             .change(Changes::of(vec![op]), &crate::reach::host())
             .map(drop)

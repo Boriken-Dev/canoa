@@ -188,8 +188,10 @@ fn say_ignored(ignored: Option<PathBuf>, front: &dyn Front) -> Result<(), Failed
         && portal_table_of(&own).map_err(Failed::usage)?.is_some()
     {
         front.say(&format!(
-            "canoa portal: ignoring [portal] in {}: it is read from the system's canoa.cfg only, or from the files --config names",
-            own.display()
+            "{} portal: ignoring [portal] in {}: it is read from the system's {} only, or from the files --config names",
+            canoa::brand::PROGRAM,
+            own.display(),
+            canoa::brand::CONFIG_FILE
         ));
     }
     Ok(())

@@ -299,9 +299,9 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
                     match table.get("source") {
                         None | Some(Value::Null) => {}
                         Some(Value::String(source)) if canoa::content::holds_password(source) => {
-                            return Err(problem(
-                                "source holds a password: a secret does not go in canoa.cfg",
-                            ));
+                            return Err(problem(&format!(
+                                "source holds a password: a secret does not go in {CONFIG_FILE}"
+                            )));
                         }
                         Some(Value::String(_)) => {}
                         Some(_) => return Err(problem("source is an address or a path")),

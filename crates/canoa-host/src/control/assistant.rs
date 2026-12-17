@@ -29,8 +29,10 @@ impl Control {
             .map_err(|failure| match failure {
                 Failure::NotConfigured => (
                     REFUSED,
-                    "this host has no assistant: add [host.assistant] to canoa.cfg, naming a role or a shared entry"
-                        .to_owned(),
+                    format!(
+                        "this host has no assistant: add [host.assistant] to {}, naming a role or a shared entry",
+                        canoa::brand::CONFIG_FILE
+                    ),
                 ),
                 Failure::Refused(why) => (REFUSED, why),
             })

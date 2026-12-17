@@ -1047,8 +1047,9 @@ impl GeneratorInfo {
             && let Some(key) = HOST_KEYS.iter().find(|key| shown.find(key).is_some())
         {
             return Some(alloc::format!(
-                "the generator {:?} has a field called {key:?}, which canoa.cfg's entry keeps for the host",
-                self.id
+                "the generator {:?} has a field called {key:?}, which {}'s entry keeps for the host",
+                self.id,
+                crate::brand::CONFIG_FILE
             ));
         }
         crate::settings::problem(self.schema.as_ref(), self.form.as_ref())

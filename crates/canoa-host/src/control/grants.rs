@@ -456,8 +456,10 @@ pub(super) fn allow(caller: &Caller, grant: Grant) -> Result<(), (i32, String)> 
         Err((
             DENIED,
             format!(
-                "this key has no {} grant: add it to this key's grants under [host.control] in canoa.cfg, or mark the key as your own device (Settings, Hosting, Paired keys, or `canoa own`)",
-                grant.as_str()
+                "this key has no {} grant: add it to this key's grants under [host.control] in {}, or mark the key as your own device (Settings, Hosting, Paired keys, or `{} own`)",
+                grant.as_str(),
+                canoa::brand::CONFIG_FILE,
+                canoa::brand::PROGRAM
             ),
         ))
     }

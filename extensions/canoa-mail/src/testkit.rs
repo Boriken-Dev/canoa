@@ -127,7 +127,10 @@ impl ServiceHost for FakeHost {
                 }
                 None => {
                     if held.accounts.shift_remove(*name).is_none() {
-                        return Err(format!("canoa.cfg does not hold [{name}]"));
+                        return Err(format!(
+                            "{} does not hold [{name}]",
+                            canoa::brand::CONFIG_FILE
+                        ));
                     }
                 }
             },
