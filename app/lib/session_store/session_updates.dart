@@ -6,6 +6,8 @@ extension SessionUpdates on SessionStore {
     if (outcome == TurnOutcome.failed && session.id != _selectedId) {
       session.failed = true;
     }
+    // A turn that failed because the connection ended under it is lost; the person is told once the session is attached again.
+    if (outcome == TurnOutcome.failed && session.chat.connection == null) session.turnLostWithLink = true;
     session
       ..lastTurnEnded = clock()
       ..lastTurnFailed = outcome == TurnOutcome.failed;

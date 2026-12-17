@@ -131,7 +131,9 @@ extension SessionHistory on SessionStore {
   ///
   /// With [attach] the session is one the host keeps running for several clients: this takes part in it as it runs, replayed what
   /// was said (all of it, or only what followed this app's cursor when what it said until then is still here), instead of opening
-  /// the agent's own copy again. A session already open here whose connection ended is attached again in place.
+  /// the agent's own copy again. A session already open here whose connection ended is attached again in place, with [replayAll]
+  /// replayed the host's whole log instead of what followed the cursor: what this app showed of a turn that was cut short is
+  /// then not counted twice by a replay that starts at a cursor.
   Future<ChatSession> reopen(
     LedgerEntry entry,
     VerifiedAgent client, {
@@ -139,13 +141,14 @@ extension SessionHistory on SessionStore {
     String? host,
     bool attach = false,
     bool selecting = true,
+    bool replayAll = false,
   }) async {
     for (final session in _sessions) {
       if (session.peerId == entry.peerId &&
           session.remoteSessionId == entry.sessionId) {
         final live = _clients[session.id];
         if (attach && (live == null || live.isClosed)) {
-          return _reattach(session, entry, client, expected: expected, selecting: selecting);
+          return _reattach(session, entry, client, expected: expected, selecting: selecting, replayAll: replayAll);
         }
         if (selecting) select(session.id);
         return session;
@@ -252,6 +255,20 @@ extension SessionHistory on SessionStore {
     }
   }
 
+  /// The ledger entries of the conversations here that the host kept when their connection ended and that have no connection now:
+  /// what is attached again (`reopen` with `attach`) once the host is back, so that each goes on from what the host kept.
+  List<LedgerEntry> keptToAttach() {
+    final entries = <LedgerEntry>[];
+    for (final session in _sessions) {
+      final peer = session.peerId, remote = session.remoteSessionId;
+      if (!session.keptByHost || session.status != SessionStatus.disconnected || peer == null || remote == null) continue;
+      if (session.place != SessionPlace.local && session.place != SessionPlace.host) continue;
+      final entry = ledger?.find(peer, remote);
+      if (entry != null) entries.add(entry);
+    }
+    return entries;
+  }
+
   /// Shows what the host recorded of [entry] above the live conversation, marked as recorded, when the agent replayed nothing of it
   /// (it has no `loadSession`, or its replay came to no messages).
   /// The recorded text is read-only history: it is not sent to the agent again.
@@ -299,6 +316,12 @@ extension SessionHistory on SessionStore {
     session.cursor = client.hub.cursorOf(remote) ?? session.cursor;
     session.others = client.hub.others(remote);
     _keepCursor(session);
+    if (session.turnLostWithLink) {
+      session.turnLostWithLink = false;
+      session.chat.note(
+        'The connection to the host ended while the agent was working, so that turn was lost. Everything said before it is kept here; send the request again to carry on.',
+      );
+    }
     if (client.hub.truncated(remote)) {
       session.chat.note(
         'The host no longer keeps all of what was said while this app was away, so some of it is missing here.',
@@ -314,6 +337,7 @@ extension SessionHistory on SessionStore {
     VerifiedAgent client, {
     bool expected = false,
     bool selecting = true,
+    bool replayAll = false,
   }) async {
     final cwd = session.cwd ?? entry.cwd;
     if (cwd == null) {
@@ -328,14 +352,16 @@ extension SessionHistory on SessionStore {
     }
     final held = [
       for (final message in session.messages)
-        if (message.role == MessageRole.user ||
-            message.role == MessageRole.agent)
+        if (!replayAll &&
+            (message.role == MessageRole.user ||
+                message.role == MessageRole.agent))
           (message.role, message.text, message.at),
     ];
     attachVerifiedClient(session.id, client, record: false);
     final opened = await session.chat.reopen(
       () => _attachOpen(session, entry, client, cwd, held),
     );
+    session.keptByHost = false;
     _takeHostReport(session, opened);
     _attached(session, client);
     _record(session, client);
@@ -391,8 +417,10 @@ extension SessionHistory on SessionStore {
     final remote = session.remoteSessionId;
     session.chat.close();
     forget(session);
-    // A side chat ends with its window, also where the entry keeps a session running after its connection.
-    if (session.sideOf != null && client != null && remote != null) {
+    // A side chat ends with its window, and so does a conversation this app opened on the host's own source: the host holds a
+    // session after its connection ends, so closing it here is told to the host, which then keeps nothing of it.
+    final ends = session.sideOf != null || (session.endsWithClose && (client?.hub.shared ?? false));
+    if (ends && client != null && remote != null) {
       try {
         await client.closeSession(remote);
       } on Object {

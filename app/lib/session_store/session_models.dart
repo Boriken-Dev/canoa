@@ -312,6 +312,18 @@ class ChatSession {
   /// null for a session the host does not share.
   String? cursor;
 
+  /// Whether closing this conversation here ends it on the host: this app opened it on one of the host's own sources, as opposed
+  /// to joining a session the host keeps for other clients too, which closing here only leaves.
+  bool endsWithClose = false;
+
+  /// Whether the host kept this session's conversation when its connection ended (the host's hub had spoken on it), so that the
+  /// session can be attached again once the host is back, and the conversation goes on from what the host kept.
+  bool keptByHost = false;
+
+  /// Whether a turn was running when the connection to the host ended: that turn is lost, and the person is told when the session
+  /// is attached again.
+  bool turnLostWithLink = false;
+
   /// Whether the person pinned the session to the top of the list, or archived it out of the way. Archived hides it only
   /// while it needs nothing from the person.
   bool pinned = false, archived = false;

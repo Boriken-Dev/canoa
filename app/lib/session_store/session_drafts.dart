@@ -39,6 +39,12 @@ extension SessionDrafts on SessionStore {
       session.chat.agent,
     );
     if (_clients[session.id] != null && session.chat.connection == null) {
+      if (_clients[session.id]!.hub.shared) session.keptByHost = true;
+      // A host that stops fails the running turn a moment before its link ends.
+      final failedAt = session.lastTurnEnded;
+      if (session.lastTurnFailed && failedAt != null && clock().difference(failedAt) < SessionStore.lostTurnWindow) {
+        session.turnLostWithLink = true;
+      }
       _clients.remove(session.id);
       _strand(session);
     }

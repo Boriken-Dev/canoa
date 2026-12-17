@@ -1071,11 +1071,10 @@ class _CanoaAppState extends State<CanoaApp> {
         key: const Key('restart-host'),
         title: const Text('Restart the host?'),
         content: Text(widget.served == null
-            ? 'A source added or removed takes effect when ${Brand.name}\'s host restarts, and that ends the '
-                '${count == 1 ? 'session' : '$count sessions'} open on this computer now. Their conversations stay in the list '
-                'to open again.'
-            : 'Restarting the host ends the ${count == 1 ? 'session' : '$count sessions'} open on it now. Their conversations '
-                'stay in the list to open again.'),
+            ? 'A source added or removed takes effect when ${Brand.name}\'s host restarts. The ${count == 1 ? 'session' : '$count sessions'} '
+                'open on this computer now are attached again afterwards, with what was said kept; a turn that is running is lost.'
+            : 'The ${count == 1 ? 'session' : '$count sessions'} open on the host now are attached again once it restarts, with what was '
+                'said kept; a turn that is running is lost.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(widget.served == null ? 'Keep the sources as they were' : 'Not now')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restart')),
@@ -2010,9 +2009,35 @@ class _CanoaAppState extends State<CanoaApp> {
 
   StreamSubscription<void>? _reconnects;
 
+  /// Attaches again the conversations the host kept across its restart: each session of this app whose connection ended with the
+  /// host is loaded again on the host, which replays what it kept after the cursor this app holds and starts the agent anew
+  /// from it. The turn that was running is lost, and the conversation says so.
+  Future<void> _reattachKept() async {
+    for (final entry in store.keptToAttach()) {
+      // The host's own sources are served a moment after its control channel answers, so a first try may find none yet.
+      for (var attempt = 0; mounted; attempt++) {
+        try {
+          await _reopen(entry, attach: true, selecting: false, replayAll: true);
+          break;
+        } on Object catch (error) {
+          if (attempt >= 4) {
+            store.sessions
+                .where((session) => session.peerId == entry.peerId && session.remoteSessionId == entry.sessionId)
+                .firstOrNull
+                ?.chat
+                .note('This conversation could not be attached to the host again: $error');
+            break;
+          }
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      }
+    }
+  }
+
   /// The link to the host was made again after it ended (the host restarted, or the connection came back): what the page read of
   /// it before is read once more, since an account made or a grant changed meanwhile would otherwise stay unseen until a reload.
   Future<void> _hostCameBack() async {
+    unawaited(_reattachKept());
     unawaited(widget.served?.refreshEntries());
     unawaited(_loadLooks());
     unawaited(_loadProviders());
@@ -2235,9 +2260,9 @@ class _CanoaAppState extends State<CanoaApp> {
         key: const Key('restart-accounts'),
         title: const Text('Restart the host?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('What a source offers takes effect when the host restarts, and that ends '
-              '${ending.length == 1 ? 'this session' : 'these ${ending.length} sessions'}. '
-              'The conversations stay in the list to open again.'),
+          Text('What a source offers takes effect when the host restarts, which attaches '
+              '${ending.length == 1 ? 'this session' : 'these ${ending.length} sessions'} again afterwards with what was said kept. '
+              'A turn that is running is lost.'),
           const SizedBox(height: 8),
           for (final title in ending.take(8)) Text('• $title', key: const Key('restart-accounts-session')),
           if (ending.length > 8) Text('and ${ending.length - 8} more'),
@@ -3055,6 +3080,7 @@ class _CanoaAppState extends State<CanoaApp> {
       }
       store.bindDraft(draft, client, opened, cwd: placed?.folder ?? where, worktree: made, place: SessionPlace.host, endpoint: endpoint,
           method: method.id);
+      draft.endsWithClose = listening.local;
       _ownedClients.add(client);
     } catch (_) {
       await client?.close();
@@ -3166,6 +3192,7 @@ class _CanoaAppState extends State<CanoaApp> {
       final opened = await client.openSession(cwd: where, setup: ephemeralSetup(AcpSessionSetup.none, ephemeral: draft.sideOf != null));
       if (!mounted || _quitting) throw StateError('${Brand.name} UI closed');
       store.bindDraft(draft, client, opened, cwd: where, worktree: made);
+      draft.endsWithClose = true;
       _ownedClients.add(client);
     } catch (_) {
       await client?.close();
@@ -3232,9 +3259,11 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// Opens a session from the list again: its agent is started or reached again, then asked to open it. With [attach] it is a
   /// session the host keeps running, joined where this app left it.
-  Future<void> _reopen(LedgerEntry entry, {bool attach = false, bool selecting = true}) async {
+  Future<void> _reopen(LedgerEntry entry, {bool attach = false, bool selecting = true, bool replayAll = false}) async {
     for (final session in store.sessions) {
       if (session.peerId == entry.peerId && session.remoteSessionId == entry.sessionId) {
+        // A session whose connection ended is attached again in place, below.
+        if (attach && session.status == SessionStatus.disconnected) break;
         if (selecting) store.select(session.id);
         return;
       }
@@ -3256,8 +3285,10 @@ class _CanoaAppState extends State<CanoaApp> {
     );
     try {
       // A host this app saved shows under the name it was saved with, not its address.
-      await store.reopen(entry, client, expected: _hasProfiles, attach: attach, selecting: selecting,
+      final reopened = await store.reopen(entry, client, expected: _hasProfiles, attach: attach, selecting: selecting, replayAll: replayAll,
           host: entry.place == SessionPlace.peer ? savedNameOfPeer(config.connections, entry.peerId) : null);
+      // A conversation of this computer's own source that the person opens again is theirs, so closing it ends it on the host.
+      if (!attach && entry.place == SessionPlace.local) reopened.endsWithClose = true;
       _ownedClients.add(client);
     } catch (_) {
       await client.close();

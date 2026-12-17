@@ -112,6 +112,10 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   /// What the time is, for the lengths the conversation shows; a test gives its own.
   DateTime Function() clock = DateTime.now;
 
+  /// How long before its connection ended a failed turn is taken to have been ended by that: a host that stops fails the turn it
+  /// is running, then its link ends.
+  static const lostTurnWindow = Duration(seconds: 5);
+
   /// Where every session opened or resumed here is noted, to be listed and opened again after the app ends.
   final SessionLedger? ledger;
 
