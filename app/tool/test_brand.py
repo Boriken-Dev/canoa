@@ -88,6 +88,12 @@ class BrandFileTests(unittest.TestCase):
             original = (APP / name).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual((copy / name).read_bytes().replace(b"\r\n", b"\n"), original, f"copy app/{name} over crates/canoa/brand/{name}")
 
+class WebFolderTests(unittest.TestCase):
+    def test_the_web_app_ships_no_configuration_file_named_for_a_product(self):
+        shipped = sorted(path.name for path in (APP / "web").iterdir() if path.suffix in (".cfg", ".toml", ".yaml"))
+        self.assertEqual(shipped, [], "a web build copies this folder whole: the configuration file's name is the brand's, and the host keeps it")
+
+
 class RunnerTests(unittest.TestCase):
     def test_a_brand_names_the_runner(self):
         with tempfile.TemporaryDirectory() as tmp:
