@@ -921,7 +921,17 @@ pub(super) static ROUTES: &[Route] = &[
     rpc(
         "routes/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_accounts,
+        Control::r_route_unlock,
+    ),
+    rpc(
+        "routes/unlock",
+        Access::Require(Grant::ConfigRead),
+        Control::r_route_unlock,
+    ),
+    rpc(
+        "routes/lock",
+        Access::Require(Grant::ConfigRead),
+        Control::r_route_unlock,
     ),
     rpc(
         "routes/offers",
@@ -931,7 +941,7 @@ pub(super) static ROUTES: &[Route] = &[
     rpc(
         "routes/test",
         Access::Require(Grant::ConfigRead),
-        Control::r_accounts,
+        Control::r_route_unlock,
     ),
     rpc(
         "routes/set",

@@ -21,10 +21,12 @@ use canoa::network::{Network, NetworkSettings};
 use canoa::network_route::{
     HostVariable, LeaseStatus, OpenRequest, RouteInfo, RouteLease, Sharing,
 };
+use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::Object;
 use indexmap::IndexMap;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 pub(crate) mod catalog;
 mod command;
@@ -33,6 +35,7 @@ mod manual;
 mod pac;
 mod shared;
 mod system;
+pub(crate) mod unlocks;
 
 pub(crate) use catalog::RouteCatalog;
 use command::CommandRoute;
@@ -234,6 +237,17 @@ fn request_of(state: &State, scope: &str, info: &RouteInfo, settings: &Value) ->
 
 /// The lease of `name`, opened now or found.
 fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailure> {
+    held_with(state, name, scope, None)
+}
+
+/// [`held`] with the answer the person gave to the route's unlock, which a route that asks for one needs: without it the route is
+/// refused before anything starts, so the host's own use and an account's can never open it.
+fn held_with(
+    state: &State,
+    name: &str,
+    scope: &str,
+    unlock: Option<&Zeroizing<String>>,
+) -> Result<Arc<Held>, RouteFailure> {
     let (provider, settings) = definition(state, name, scope)?;
     let route = state
         .catalog
@@ -242,10 +256,19 @@ fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailur
     let info = route
         .describe()
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
-    let request = request_of(state, scope, &info, &settings);
+    let asks = info.unlock.is_some();
+    if asks && unlock.is_none() {
+        return Err(failure(
+            name,
+            FailureKind::Settings,
+            "it asks to be unlocked, and nobody has unlocked it on this connection",
+        ));
+    }
+    let mut request = request_of(state, scope, &info, &settings);
+    request.unlock = unlock.map(|answer| Secret::new(String::clone(answer)));
     let mut key = lease_key(&provider, &settings, &request.variables);
-    // A lease that is a session's own is found only by that session.
-    if info.sharing == Sharing::PerSession {
+    // A lease that is a session's own, or that one connection unlocked, is found only by its own scope.
+    if info.sharing == Sharing::PerSession || asks {
         key.push('\n');
         key.push_str(scope);
     }
@@ -308,7 +331,12 @@ fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailur
         settings,
         status,
         provider,
-        sharing: info.sharing,
+        // A lease one connection unlocked is its own, whatever the provider says: nobody else may hold it or keep it idle.
+        sharing: if asks {
+            Sharing::PerSession
+        } else {
+            info.sharing
+        },
         _lease: lease,
     });
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -403,11 +431,16 @@ pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
 
 impl State {
     fn of(config: &Config) -> Self {
+        Self::over(config, RouteCatalog::of(config))
+    }
+
+    /// The state of `config`'s routes over `catalog`'s providers.
+    fn over(config: &Config, catalog: RouteCatalog) -> Self {
         let network = &config.network;
         Self {
             routes: network.routes.clone(),
             default: network.default_route().to_owned(),
-            catalog: RouteCatalog::of(config),
+            catalog,
             base_dir: config.network.base_dir.clone(),
             idle: Duration::from_secs(network.idle_seconds.unwrap_or(0)),
             pinned: Mutex::new(Vec::new()),
@@ -472,7 +505,17 @@ pub(crate) fn resolve(
 
 /// [`resolve`] for the route `name` of `state`.
 fn resolve_in(state: &State, name: &str, scope: &str) -> Result<super::session::Resolved, String> {
-    let held = held(state, name, scope).map_err(|error| error.to_string())?;
+    resolve_with(state, name, scope, None)
+}
+
+/// [`resolve_in`] with the answer to the route's unlock.
+fn resolve_with(
+    state: &State,
+    name: &str,
+    scope: &str,
+    unlock: Option<&Zeroizing<String>>,
+) -> Result<super::session::Resolved, String> {
+    let held = held_with(state, name, scope, unlock).map_err(|error| error.to_string())?;
     let mut resolved =
         super::session::Resolved::of(Arc::clone(&held.network), held.settings.clone());
     resolved.per_session = held.sharing == Sharing::PerSession;
@@ -635,6 +678,8 @@ fn problems_in(
     let mut request = OpenRequest::new(scope);
     request.variables = variables_of(&info, settings);
     request.base_dir = config.network.base_dir.clone();
+    // A route that asks for an unlock is judged without the answer: whether it can be unlocked is the person's to try on a
+    // connection, and the settings are what is judged here.
     match route.check(request) {
         Ok(checked) => checked.problems,
         Err(error) => vec![error.to_string()],
@@ -650,20 +695,71 @@ pub(crate) fn problems_of_named(
     name: &str,
     scope: &str,
 ) -> Vec<String> {
-    let (provider, settings) = if let Some(route) = config.network.routes.get(name) {
-        (route.provider.clone(), route.settings.clone())
-    } else if name == SYSTEM_ROUTE || name == DIRECT_ROUTE {
-        (name.to_owned(), Value::Object(serde_json::Map::new()))
-    } else if let Some(found) = catalog
-        .discovered()
-        .into_iter()
-        .find(|found| found.id == name)
-    {
-        (found.provider, found.settings)
-    } else {
+    let Some((provider, settings)) = named_definition(catalog, config, name) else {
         return vec![format!("no route called {name}")];
     };
     problems_in(catalog, config, scope, &provider, &settings)
+}
+
+/// The provider and settings of the route `name` of `config`: a table of `[network.routes]`, `system` or `direct`, or a route a
+/// provider of `catalog` finds on this computer.
+fn named_definition(
+    catalog: &RouteCatalog,
+    config: &Config,
+    name: &str,
+) -> Option<(String, Value)> {
+    if let Some(route) = config.network.routes.get(name) {
+        return Some((route.provider.clone(), route.settings.clone()));
+    }
+    if name == SYSTEM_ROUTE || name == DIRECT_ROUTE {
+        return Some((name.to_owned(), Value::Object(serde_json::Map::new())));
+    }
+    catalog
+        .discovered()
+        .into_iter()
+        .find(|found| found.id == name)
+        .map(|found| (found.provider, found.settings))
+}
+
+/// Whether the route `name` of `config` asks the person to unlock it before it opens.
+pub(crate) fn asks_unlock(catalog: &RouteCatalog, config: &Config, name: &str) -> bool {
+    named_definition(catalog, config, name)
+        .and_then(|(provider, settings)| catalog.instance(&provider, &settings).ok())
+        .and_then(|route| route.describe().ok())
+        .is_some_and(|info| info.unlock.is_some())
+}
+
+/// The failure of using a route that asks to be unlocked where no connection could have unlocked it.
+pub(crate) fn locked_without_a_connection(name: &str) -> RouteFailure {
+    failure(
+        name,
+        FailureKind::Settings,
+        "it asks to be unlocked, and this request came on no connection that could have",
+    )
+}
+
+/// The network of the route `name`, for the connection `owner` names: the lease that connection unlocked when the route asks to be
+/// unlocked, else the route as the host opens it.
+///
+/// # Errors
+///
+/// The route asks to be unlocked and this connection has not unlocked it, or it does not open.
+pub(crate) fn network_for(
+    catalog: &RouteCatalog,
+    config: &Config,
+    name: &str,
+    owner: &unlocks::Owner,
+) -> Result<Arc<Network>, RouteFailure> {
+    if asks_unlock(catalog, config, name) {
+        return unlocks::network_of(owner, name).ok_or_else(|| {
+            failure(
+                name,
+                FailureKind::Settings,
+                "it asks to be unlocked, and nobody has unlocked it on this connection",
+            )
+        });
+    }
+    network(Some(name))
 }
 
 /// The routes of `config`'s host as the page lists them, in order: `system` and `direct`, then the person's.

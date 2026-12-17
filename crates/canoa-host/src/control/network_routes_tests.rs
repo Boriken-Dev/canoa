@@ -360,7 +360,7 @@ fn routes_a_provider_finds_are_listed_with_the_configured_ones_and_show_an_id_a_
     let text =
         format!("{START}route = \"phantom\"\n[network.routes.corp]\nprovider = \"direct\"\n");
     let config = Config::from_str_in(&text, &dir.0).expect("parses");
-    let listed = reply(&list_with(&config, &finder_catalog()));
+    let listed = reply(&list_with(&config, &finder_catalog(), &|_| false));
     let found = row(&listed, "lan-proxy");
     assert_eq!(found["origin"], "discovered", "{found}");
     assert_eq!(found["kind"], "network_route", "{found}");

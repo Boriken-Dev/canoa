@@ -114,6 +114,32 @@ struct Uses {
     profiles: Vec<String>,
 }
 
+/// What a route that asks to be unlocked says of it: what is asked, and whether the connection that listed it has answered.
+#[derive(Debug, Serialize)]
+struct UnlockRow {
+    /// What is asked, in words for the person.
+    title: String,
+    /// More on why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+    /// Whether the connection that asked for the list has unlocked it. The answer itself is never listed.
+    unlocked: bool,
+}
+
+impl UnlockRow {
+    fn of(
+        info: &canoa::network_route::RouteInfo,
+        unlocked: &dyn Fn(&str) -> bool,
+        name: &str,
+    ) -> Option<Self> {
+        info.unlock.as_ref().map(|asked| Self {
+            title: asked.title.clone(),
+            detail: asked.detail.clone(),
+            unlocked: unlocked(name),
+        })
+    }
+}
+
 /// One route of `routes/list`.
 #[derive(Debug, Serialize)]
 struct RouteRow {
@@ -130,6 +156,9 @@ struct RouteRow {
     default: bool,
     builtin: bool,
     sharing: Option<String>,
+    /// What it asks of the person before it opens, when it asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unlock: Option<UnlockRow>,
     settings: Option<Settings>,
     share_with: Vec<String>,
     uses: Uses,
@@ -241,11 +270,15 @@ fn uses_of(config: &Config, name: &str) -> Uses {
 /// `[network.routes]` of the same name wins), and the names that are referred to and defined nowhere. A discovered or unresolved row
 /// carries no settings.
 pub(super) fn list(config: &Config) -> Value {
-    reply(&list_with(config, &RouteCatalog::of(config)))
+    reply(&list_with(config, &RouteCatalog::of(config), &|_| false))
 }
 
-/// [`list`] over `catalog`.
-pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> RouteList {
+/// [`list`] over `catalog`; `unlocked` says whether the connection that asked holds the unlock of a route that asks for one.
+pub(super) fn list_with(
+    config: &Config,
+    catalog: &RouteCatalog,
+    unlocked: &dyn Fn(&str) -> bool,
+) -> RouteList {
     let providers = catalog.list();
     let mut rows: Vec<RouteRow> =
         routes::names(config)
@@ -267,6 +300,7 @@ pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> RouteList {
                     default: config.network.default_route() == name,
                     builtin: name == SYSTEM_ROUTE || name == DIRECT_ROUTE,
                     sharing: listed.map(|each| format!("{:?}", each.info.sharing)),
+                    unlock: listed.and_then(|each| UnlockRow::of(&each.info, unlocked, &name)),
                     settings: config.network.routes.get(&name).map(|route| {
                         Settings(route.settings.as_object().cloned().unwrap_or_default())
                     }),
@@ -300,6 +334,7 @@ pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> RouteList {
             default: config.network.default_route() == found.id,
             builtin: false,
             sharing: listed.map(|each| format!("{:?}", each.info.sharing)),
+            unlock: listed.and_then(|each| UnlockRow::of(&each.info, unlocked, &found.id)),
             settings: None,
             share_with: Vec::new(),
             uses: uses_of(config, &found.id),
@@ -322,6 +357,7 @@ pub(super) fn list_with(config: &Config, catalog: &RouteCatalog) -> RouteList {
             default: config.network.default_route() == name,
             builtin: false,
             sharing: None,
+            unlock: None,
             settings: None,
             share_with: Vec::new(),
             uses: uses_of(config, &name),
@@ -536,6 +572,17 @@ pub(super) fn set_account_route(
 /// `routes/test` `{"name", "url"?}`: opens the route and says how it would reach `url` (the first of `[network] endpoints` when
 /// absent): the proxy chosen, the time, and the failure in words.
 pub(super) fn test(config: &Config, params: &Value) -> Result<Value, Refusal> {
+    test_over(config, params, &|name| routes::network(Some(name)))
+}
+
+/// [`test`] with the network of the route `name` opened by `open`, which a connection that unlocked the route supplies its own lease
+/// to.
+// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
+pub(super) fn test_over(
+    config: &Config,
+    params: &Value,
+    open: &dyn Fn(&str) -> Result<std::sync::Arc<canoa::network::Network>, routes::RouteFailure>,
+) -> Result<Value, Refusal> {
     let TestParams { name, url } = read("routes/test", params)?;
     let name = name.as_str();
     if !has(config, name) {
@@ -549,7 +596,7 @@ pub(super) fn test(config: &Config, params: &Value) -> Result<Value, Refusal> {
         ))?,
     };
     let started = Instant::now();
-    let network = match routes::network(Some(name)) {
+    let network = match open(name) {
         Ok(network) => network,
         Err(failure) => {
             return Ok(reply(&Tried {

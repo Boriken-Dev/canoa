@@ -88,6 +88,12 @@ const ALLOWED: &[(&str, &str)] = &[
     ("network/routes.rs", "static STATE:"),
     ("network/routes.rs", "static HELD:"),
     ("network/routes.rs", "static KEPT:"),
+    // What each connection of each verified peer unlocked, with its lease: process-wide like the leases, ended with the connection
+    ("network/routes/unlocks.rs", "static UNLOCKED:"),
+    // The number each served link has, and the link the thread answering a request is answering for
+    ("control/link.rs", "static NEXT:"),
+    ("control/link.rs", "thread_local! {"),
+    ("control/link.rs", "static CURRENT:"),
     ("network/session.rs", "static SESSIONS:"),
     // Short-lived provider model probe / pool turn caches & cursors
     ("options.rs", "static PROBED:"),

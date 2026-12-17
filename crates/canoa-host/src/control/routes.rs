@@ -817,6 +817,39 @@ impl Control {
         self.accounts()?.call(method, params)
     }
 
+    /// `routes/list`, `routes/test`, `routes/unlock` and `routes/lock`: the methods that depend on the connection they came on.
+    // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
+    pub(super) fn r_route_unlock(
+        &self,
+        caller: &Caller,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        let accounts = self.accounts()?;
+        let config = accounts.config()?;
+        match method {
+            "routes/list" => Ok(super::route_unlock::list(
+                &config,
+                &crate::network::routes::RouteCatalog::of(&config),
+                caller,
+            )),
+            "routes/test" => super::route_unlock::test(
+                &config,
+                &crate::network::routes::RouteCatalog::of(&config),
+                caller,
+                params,
+            ),
+            "routes/unlock" => super::route_unlock::unlock(
+                &config,
+                &crate::network::routes::RouteCatalog::of(&config),
+                caller,
+                params,
+            ),
+            "routes/lock" => super::route_unlock::lock(caller, params),
+            _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
+        }
+    }
+
     // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
     pub(super) fn r_environments(
         &self,

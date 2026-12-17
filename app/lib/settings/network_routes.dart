@@ -36,6 +36,9 @@ final class RouteRow {
     required this.leases,
     required this.state,
     required this.problems,
+    this.unlockTitle,
+    this.unlockDetail,
+    this.unlocked = false,
   });
 
   static RouteRow? read(Object? raw) {
@@ -43,7 +46,11 @@ final class RouteRow {
     final name = map['name'];
     if (name is! String) return null;
     final uses = _map(map['uses']);
+    final unlock = _map(map['unlock']);
     return RouteRow(
+      unlockTitle: unlock['title'] is String ? unlock['title'] as String : null,
+      unlockDetail: unlock['detail'] is String ? unlock['detail'] as String : null,
+      unlocked: unlock['unlocked'] == true,
       name: name,
       provider: '${map['provider'] ?? name}',
       title: map['title'] is String ? map['title'] as String : '${map['provider'] ?? name}',
@@ -74,6 +81,14 @@ final class RouteRow {
   final int leases;
   final String? state;
   final List<String> problems;
+
+  /// What the route asks of the person before it opens (an identity's passphrase), when it asks; null for a route that asks nothing.
+  final String? unlockTitle, unlockDetail;
+
+  /// Whether this connection has answered: the answer and the route's lease belong to it alone and end with it.
+  final bool unlocked;
+
+  bool get asksUnlock => unlockTitle != null;
 }
 
 /// One provider a route can be made of, as `routes/offers` says it.
@@ -143,6 +158,22 @@ class NetworkRoutes extends ChangeNotifier {
 
   Future<void> makeDefault(String name) async {
     await _call('routes/default', {'name': name});
+    await refresh();
+  }
+
+  /// Answers what [name] asks with [answer]: the host judges it and opens the route for this connection alone. The host's refusal is
+  /// thrown as it words it, and nothing of [answer] is kept here.
+  Future<void> unlock(String name, String answer) async {
+    try {
+      await _call('routes/unlock', {'name': name, 'answer': answer});
+    } finally {
+      await refresh();
+    }
+  }
+
+  /// Takes the route [name] back from this connection.
+  Future<void> lock(String name) async {
+    await _call('routes/lock', {'name': name});
     await refresh();
   }
 
@@ -228,6 +259,18 @@ class _NetworkSectionState extends State<NetworkSection> {
     if (!confirmed) return;
     try {
       await _routes.remove(route.name);
+    } on Object catch (error) {
+      _say(hostWords(error));
+    }
+  }
+
+  Future<void> _unlock(RouteRow route) async {
+    await showDialog<void>(context: context, builder: (_) => RouteUnlockDialog(routes: _routes, route: route));
+  }
+
+  Future<void> _lock(RouteRow route) async {
+    try {
+      await _routes.lock(route.name);
     } on Object catch (error) {
       _say(hostWords(error));
     }
@@ -352,6 +395,7 @@ class _NetworkSectionState extends State<NetworkSection> {
       if (used.isEmpty) text('network.unused') else ...used,
       if (route.leases > 0) text('network.leases', {'count': '${route.leases}'}),
       if (route.state != null) route.state!,
+      if (route.asksUnlock) text(route.unlocked ? 'network.unlocked_here' : 'network.locked_here'),
     ].join(' · ');
     final tried = _tried[route.name];
     return SettingsRow(
@@ -370,6 +414,10 @@ class _NetworkSectionState extends State<NetworkSection> {
           Chip(key: Key('route-default ${route.name}'), label: Text(text('network.default_badge')))
         else
           TextButton(key: Key('route-make-default ${route.name}'), onPressed: () => unawaited(_default(route)), child: Text(text('network.make_default'))),
+        if (route.asksUnlock)
+          route.unlocked
+              ? TextButton(key: Key('route-lock ${route.name}'), onPressed: () => unawaited(_lock(route)), child: Text(text('network.lock')))
+              : FilledButton(key: Key('route-unlock ${route.name}'), onPressed: () => unawaited(_unlock(route)), child: Text(text('network.unlock'))),
         TextButton(key: Key('route-test-run ${route.name}'), onPressed: () => unawaited(_try(route)), child: Text(text('network.test'))),
         if (!route.builtin) ...[
           IconButton(key: Key('route-edit ${route.name}'), tooltip: text('common.edit'), icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => unawaited(_edit(route))),
@@ -381,6 +429,86 @@ class _NetworkSectionState extends State<NetworkSection> {
           ),
         ],
       ]),
+    );
+  }
+}
+
+/// Asks what a route asks of the person (an identity's passphrase) and hands it to the host, which keeps it for this connection alone.
+/// What was typed is cleared once the host has taken it; a refusal is shown in the host's words and the field keeps its place, so the
+/// person tries again without starting over.
+class RouteUnlockDialog extends StatefulWidget {
+  const RouteUnlockDialog({super.key, required this.routes, required this.route});
+
+  final NetworkRoutes routes;
+  final RouteRow route;
+
+  @override
+  State<RouteUnlockDialog> createState() => _RouteUnlockDialogState();
+}
+
+class _RouteUnlockDialogState extends State<RouteUnlockDialog> {
+  final _answer = TextEditingController();
+  bool _working = false;
+  String? _problem;
+
+  @override
+  void dispose() {
+    _answer.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_answer.text.isEmpty) return;
+    setState(() {
+      _working = true;
+      _problem = null;
+    });
+    try {
+      await widget.routes.unlock(widget.route.name, _answer.text);
+      _answer.clear();
+      if (mounted) Navigator.of(context).pop();
+    } on Object catch (error) {
+      if (mounted) setState(() => _problem = hostWords(error));
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = AppText.of(context);
+    final route = widget.route;
+    return AlertDialog(
+      key: Key('route-unlock-dialog ${route.name}'),
+      title: Text(route.unlockTitle ?? text('network.unlock')),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (route.unlockDetail case final detail?) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(detail)),
+          Text(text('network.unlock_scope'), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 8),
+          TextField(
+            key: Key('route-unlock-field ${route.name}'),
+            controller: _answer,
+            autofocus: true,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            enableIMEPersonalizedLearning: false,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+            onSubmitted: (_) => unawaited(_submit()),
+          ),
+          if (_problem != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_problem!, key: Key('route-unlock-problem ${route.name}'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _working ? null : () => Navigator.of(context).pop(), child: Text(text('common.cancel'))),
+        FilledButton(key: Key('route-unlock-submit ${route.name}'), onPressed: _working ? null : () => unawaited(_submit()), child: Text(text('network.unlock'))),
+      ],
     );
   }
 }

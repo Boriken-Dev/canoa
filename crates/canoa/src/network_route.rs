@@ -39,6 +39,31 @@ pub enum Sharing {
     PerSession,
 }
 
+/// What a route asks the person for before it opens: the passphrase of an identity it presents, say. The answer belongs to one
+/// connection of one verified peer: the host holds it for that connection alone, hands it to the provider as
+/// [`OpenRequest::unlock`], and ends the lease with the connection. It is not an account's sign-in and no account is made or
+/// changed by it.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Unlock {
+    /// What is asked, in words for the person ("Passphrase of the office identity").
+    pub title: String,
+    /// More on why it is asked.
+    pub detail: Option<String>,
+}
+
+impl Unlock {
+    /// An unlock that asks `title`.
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            detail: None,
+        }
+    }
+}
+
 /// What a route is, from [`NetworkRoute::describe`]. Cheap, and the same on every call.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
@@ -59,6 +84,9 @@ pub struct RouteInfo {
     /// hands it over in [`OpenRequest::variables`] under the id; a page asks for the id, and canoa.cfg never holds the password.
     #[map(default)]
     pub secret_refs: Vec<String>,
+    /// What it asks of the person before it opens, when it does. A route that asks is never shared between users and never opens
+    /// for the host's own use or an account's: only for the connection that answered, with [`OpenRequest::unlock`] set.
+    pub unlock: Option<Unlock>,
 }
 
 impl RouteInfo {
@@ -71,16 +99,20 @@ impl RouteInfo {
             sharing: Sharing::Shared,
             secrets: Vec::new(),
             secret_refs: Vec::new(),
+            unlock: None,
         }
     }
 
     /// Why this description cannot be used, or `None` when it can.
     #[must_use]
     pub fn problem(&self) -> Option<String> {
-        self.title
-            .trim()
-            .is_empty()
-            .then(|| String::from("a network route has no title"))
+        if self.title.trim().is_empty() {
+            return Some(String::from("a network route has no title"));
+        }
+        self.unlock
+            .as_ref()
+            .is_some_and(|unlock| unlock.title.trim().is_empty())
+            .then(|| String::from("a network route's unlock asks for nothing"))
     }
 }
 
@@ -124,6 +156,9 @@ pub struct OpenRequest {
     pub private_dir: Option<String>,
     /// The folder a relative path in the settings is made from (the folder of canoa.cfg), when the configuration has one.
     pub base_dir: Option<String>,
+    /// The person's answer to [`RouteInfo::unlock`], held for this connection's lease alone. In [`NetworkRoute::check`] it is what
+    /// the provider judges (a wrong passphrase is a problem that names no value); absent when the person has not answered.
+    pub unlock: Option<Secret<String>>,
 }
 
 impl OpenRequest {
@@ -136,7 +171,14 @@ impl OpenRequest {
             variables: Vec::new(),
             private_dir: None,
             base_dir: None,
+            unlock: None,
         }
+    }
+
+    /// The person's answer to the route's unlock, when it was given.
+    #[must_use]
+    pub fn unlock_answer(&self) -> Option<&str> {
+        self.unlock.as_ref().map(|answer| answer.expose().as_str())
     }
 
     /// The value of the host variable `name`, when it was handed over.
@@ -529,6 +571,21 @@ mod tests {
         let mut reach = Reach::proxy("proxy.example.test:8080");
         reach.password = Some(Secret::new(String::from("hunter2")));
         assert!(!alloc::format!("{reach:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn a_route_can_ask_for_an_unlock_and_the_answer_is_never_printed() {
+        let mut info = RouteInfo::new("Identity");
+        assert_eq!(info.problem(), None);
+        info.unlock = Some(Unlock::new("Passphrase of the office identity"));
+        assert_eq!(info.problem(), None);
+        info.unlock = Some(Unlock::new(" "));
+        assert!(info.problem().is_some());
+        let mut request = OpenRequest::new("connection:peer/1");
+        assert_eq!(request.unlock_answer(), None);
+        request.unlock = Some(Secret::new(String::from("hunter2")));
+        assert_eq!(request.unlock_answer(), Some("hunter2"));
+        assert!(!alloc::format!("{request:?}").contains("hunter2"));
     }
 
     #[test]

@@ -1162,6 +1162,8 @@ impl Control {
 /// Answers `channel`'s requests as `caller` until it closes or the host stops it.
 pub(crate) fn serve<C: Channel>(control: &Control, caller: &Caller, channel: &C) {
     let _connected = Connected::new(&control.clients);
+    // What this link's requests unlock ends with it.
+    let link = link::Link::open();
     // A link that may read roles is told as they move sessions.
     let roles = control
         .roles
@@ -1179,6 +1181,7 @@ pub(crate) fn serve<C: Channel>(control: &Control, caller: &Caller, channel: &C)
             caller,
             channel,
             (&terminals, &notices, roles.as_ref(), &jobs),
+            link.id(),
         );
         // A reader waiting to hand output to a link that nobody reads is let go by closing it.
         terminals.close_all();
@@ -1201,6 +1204,7 @@ fn serve_requests<'scope, 'env, C: Channel>(
         Option<&std::sync::mpsc::Receiver<Value>>,
         &store_jobs::Watch,
     ),
+    link: u64,
 ) {
     let mut last = std::time::Instant::now();
     let running = Arc::new(AtomicUsize::new(0));
@@ -1235,6 +1239,7 @@ fn serve_requests<'scope, 'env, C: Channel>(
                     running.fetch_add(1, Ordering::SeqCst);
                     let running = Arc::clone(&running);
                     scope.spawn(move || {
+                        let _answering = link::answering(link);
                         if let Some(answer) = control.handle(caller, &line) {
                             // A link that cannot be written ends the loop's next read.
                             let _ = channel.send(&answer);
@@ -1244,6 +1249,7 @@ fn serve_requests<'scope, 'env, C: Channel>(
                     });
                     continue;
                 } else {
+                    let _answering = link::answering(link);
                     control.handle(caller, &line)
                 };
                 let sent = answer.is_none_or(|answer| channel.send(&answer).is_ok());
@@ -1363,6 +1369,7 @@ mod kb_offers;
 mod kb_offers_tests;
 mod kb_rows;
 mod ledger;
+mod link;
 mod looks;
 #[cfg(test)]
 mod looks_tests;
@@ -1391,6 +1398,9 @@ pub(crate) mod providers;
 #[cfg(test)]
 mod providers_tests;
 mod roles;
+mod route_unlock;
+#[cfg(test)]
+mod route_unlock_tests;
 mod routes;
 mod say;
 

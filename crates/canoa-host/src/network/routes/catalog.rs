@@ -19,6 +19,7 @@ use crate::forms::{Doc, Form};
 pub(crate) const BUILT_IN: &str = "built-in";
 
 /// One provider the catalog offers.
+#[derive(Clone)]
 struct Offered {
     origin: String,
     registry: Arc<Registry>,
@@ -50,6 +51,7 @@ pub(crate) struct Discovered {
 }
 
 /// The providers of the `network_route` kind this host offers.
+#[derive(Clone)]
 pub(crate) struct RouteCatalog {
     offered: Vec<Offered>,
 }

@@ -32,6 +32,10 @@ final class ScriptedRoutes {
     'corp': {'https_proxy': 'proxy.corp:8080'},
   };
 
+  /// The routes that ask to be unlocked, and the ones this connection has unlocked.
+  final asking = <String>{};
+  final unlocked = <String>{};
+
   static final _manual = {
     'type': 'object',
     'properties': {
@@ -60,6 +64,7 @@ final class ScriptedRoutes {
                 'leases': name == defaultRoute ? 1 : 0,
                 'state': name == defaultRoute ? 'following the system' : null,
                 'problems': name == 'corp' ? ['password_env names PW, a variable that is not set'] : [],
+                if (asking.contains(name)) 'unlock': {'title': 'Passphrase of the office identity', 'unlocked': unlocked.contains(name)},
               },
           ],
         };
@@ -88,6 +93,13 @@ final class ScriptedRoutes {
           accountRoutes['${params['account']}'] = '$route';
         }
         return {'account': params['account'], 'route': route, 'restart': true};
+      case 'routes/unlock':
+        if (params['answer'] == 'wrong') throw ControlFailed(-32002, 'route corp: the passphrase does not open the identity');
+        unlocked.add('${params['name']}');
+        return {'name': params['name'], 'unlocked': true};
+      case 'routes/lock':
+        final was = unlocked.remove('${params['name']}');
+        return {'name': params['name'], 'was_unlocked': was};
       case 'routes/test':
         return {'ok': true, 'url': 'https://tools.example/', 'via': ['http://proxy.corp:8080'], 'direct': false, 'millis': 12};
     }
@@ -118,6 +130,47 @@ void main() {
     expect(find.byKey(const Key('route-edit system')), findsNothing);
     expect(find.byKey(const Key('route-remove direct')), findsNothing);
     expect(find.byKey(const Key('route-edit corp')), findsOneWidget);
+  });
+
+  testWidgets('a route that asks for an unlock is answered in place, the answer is cleared once the host has it, and it can be locked again', (tester) async {
+    final scripted = ScriptedRoutes()..asking.add('corp');
+    await open(tester, scripted: scripted);
+    // Only the route that asks has the button; the routes that ask nothing do not.
+    expect(find.byKey(const Key('route-unlock system')), findsNothing);
+    expect(find.byKey(const Key('route-unlock corp')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('route-unlock corp')));
+    await tester.pumpAndSettle();
+    expect(find.text('Passphrase of the office identity'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byKey(const Key('route-unlock-field corp')));
+    expect(field.obscureText, isTrue);
+    await tester.enterText(find.byKey(const Key('route-unlock-field corp')), 'open sesame');
+    await tester.tap(find.byKey(const Key('route-unlock-submit corp')));
+    await tester.pumpAndSettle();
+    expect(scripted.called('routes/unlock').single, {'name': 'corp', 'answer': 'open sesame'});
+    expect(find.byKey(const Key('route-unlock-dialog corp')), findsNothing);
+    expect(find.byKey(const Key('route-lock corp')), findsOneWidget);
+    expect(find.byKey(const Key('route-unlock corp')), findsNothing);
+    expect(find.textContaining('unlocked on this connection'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('route-lock corp')));
+    await tester.pumpAndSettle();
+    expect(scripted.called('routes/lock').single, {'name': 'corp'});
+    expect(find.byKey(const Key('route-unlock corp')), findsOneWidget);
+  });
+
+  testWidgets('a refused answer is shown in the host\'s words and the dialog keeps what was typed', (tester) async {
+    final scripted = ScriptedRoutes()..asking.add('corp');
+    await open(tester, scripted: scripted);
+    await tester.tap(find.byKey(const Key('route-unlock corp')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('route-unlock-field corp')), 'wrong');
+    await tester.tap(find.byKey(const Key('route-unlock-submit corp')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('route-unlock-problem corp')), findsOneWidget);
+    expect(find.textContaining('does not open the identity'), findsOneWidget);
+    expect(find.byKey(const Key('route-unlock-dialog corp')), findsOneWidget);
+    expect(tester.widget<TextField>(find.byKey(const Key('route-unlock-field corp'))).controller!.text, 'wrong');
+    expect(scripted.unlocked, isEmpty);
   });
 
   testWidgets('a route is made from its provider\'s form as one call, and made the default', (tester) async {

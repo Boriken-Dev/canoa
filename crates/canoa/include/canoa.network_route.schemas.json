@@ -42,6 +42,30 @@
         },
         "description": "The settings whose value is the id of a secret of the host's store (a password's), by key. The host reads each secret and hands it over in [`OpenRequest::variables`] under the id; a page asks for the id, and canoa.cfg never holds the password.",
         "default": []
+      },
+      "unlock": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What is asked, in words for the person (\"Passphrase of the office identity\")."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "More on why it is asked."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ],
+        "description": "What it asks of the person before it opens, when it does. A route that asks is never shared between users and never opens for the host's own use or an account's: only for the connection that answered, with [`OpenRequest::unlock`] set."
       }
     },
     "additionalProperties": false,
@@ -124,6 +148,15 @@
           "null"
         ],
         "description": "The folder a relative path in the settings is made from (the folder of canoa.cfg), when the configuration has one."
+      },
+      "unlock": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The person's answer to [`RouteInfo::unlock`], held for this connection's lease alone. In [`NetworkRoute::check`] it is what the provider judges (a wrong passphrase is a problem that names no value); absent when the person has not answered."
       }
     },
     "additionalProperties": false,
