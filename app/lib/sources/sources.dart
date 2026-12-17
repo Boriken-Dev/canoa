@@ -1,3 +1,4 @@
+import '../acp/agent_commands.dart' show AgentCommand;
 import '../brand.dart';
 import '../desktop/host_tool.dart';
 
@@ -50,6 +51,21 @@ bool sourceInstalled(AgentSource source, Map<AgentSource, SourceCheck> checks) {
   return source.missing.isEmpty && (check == null || check.problem != null || check.missing.isEmpty);
 }
 
+/// Where a source stands, in the four ways a person tells apart.
+enum SourceState {
+  /// Its lookup has not answered yet.
+  notChecked,
+
+  /// It runs: the host found what it needs, at a place the Store does not manage (a program on PATH, a file named in the entry).
+  runnable,
+
+  /// It runs from the host's own copy, which the Store installs and updates.
+  storeManaged,
+
+  /// Something it needs is not there, or it cannot be reached.
+  missing,
+}
+
 /// What a source needs and whether it is here: each program it runs or requires, found or not.
 final class SourceCheck {
   const SourceCheck({
@@ -62,6 +78,7 @@ final class SourceCheck {
     this.latest,
     this.updateAvailable = false,
     this.updateNote,
+    this.managed = false,
   });
 
   /// A source whose program the Store's extension reports: [store] is that extension's id, [title] its program's name for
@@ -77,6 +94,7 @@ final class SourceCheck {
     bool updateAvailable = false,
     String? updateNote,
     String? problem,
+    bool managed = false,
   }) => SourceCheck(
     found: {if (installed) title: ?path},
     missing: [if (!installed) title],
@@ -87,6 +105,7 @@ final class SourceCheck {
     latest: latest,
     updateAvailable: updateAvailable,
     updateNote: updateNote,
+    managed: managed,
   );
 
   /// The Store extension that reports this source's program; null where none does.
@@ -107,6 +126,9 @@ final class SourceCheck {
   /// Who updates the copy found, when the Store cannot (the program's own command, or why not).
   final String? updateNote;
 
+  /// Whether the copy it runs is the host's own, installed and updated by the Store.
+  final bool managed;
+
   /// Each program found, with the path it was found at.
   final Map<String, String> found;
 
@@ -117,6 +139,13 @@ final class SourceCheck {
   final String? problem;
 
   bool get ready => missing.isEmpty && problem == null;
+
+  /// Where the source stands, given whether its lookup has answered: [check] is null until it has.
+  static SourceState stateOf(SourceCheck? check) {
+    if (check == null) return SourceState.notChecked;
+    if (!check.ready) return SourceState.missing;
+    return check.managed ? SourceState.storeManaged : SourceState.runnable;
+  }
 
   /// What is missing and how to put it right, in a person's words; null when nothing is.
   String? describe(String label, {List<String> needs = const []}) {
@@ -136,3 +165,19 @@ final class SourceCheck {
 /// What the session list keeps a source's memory under: its label, which the host keeps unique among its entries, and for an entry of
 /// a saved connection's host that connection's name after an @.
 String sourceKey(AgentSource source) => source.host == null ? source.label : '${source.label}@${source.host}';
+
+/// The rows of the Sources list, each endpoint once. An endpoint is a host and an entry name, and the host keeps entry names unique,
+/// so one named by a preset, by the person's own `[agents.NAME]` commands and by the host's list of served entries is one row: the
+/// preset first (it knows the agent's mark and program), then the own command, then the host's entry.
+({List<AgentSource> presets, List<AgentCommand> agents, List<String> hosted}) reconcileRows({
+  required Iterable<AgentSource> presets,
+  required Iterable<AgentCommand> agents,
+  required Iterable<String> hosted,
+}) {
+  final seen = <String>{};
+  return (
+    presets: [for (final preset in presets) if (seen.add(preset.label)) preset],
+    agents: [for (final agent in agents) if (seen.add(agent.label)) agent],
+    hosted: [for (final name in hosted) if (seen.add(name)) name],
+  );
+}

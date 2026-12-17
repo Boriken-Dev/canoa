@@ -1994,7 +1994,7 @@ class _CanoaAppState extends State<CanoaApp> {
     // only a source no extension serves keeps the host's own list of what it is missing.
     if (_programs case final programs? when source.local) {
       final reported = await storeReadiness(programs, source);
-      if (reported != null) return reported;
+      if (reported != null) return reconcileCheck(reported, listening.missing);
     }
     return SourceCheck(missing: listening.missing);
   }

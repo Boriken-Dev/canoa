@@ -107,8 +107,9 @@ class _SourcesSectionState extends State<SourcesSection> {
   String _readiness(SourceCheck check) {
     if (check.problem case final problem?) return problem;
     if (check.missing.isNotEmpty) return 'Needs ${check.missing.join(' and ')}';
-    if (check.updateAvailable && check.latest != null) return 'Ready, ${check.latest} is available';
-    return 'Ready';
+    final unmanaged = check.store != null && !check.managed ? ', not managed by the Store' : '';
+    if (check.updateAvailable && check.latest != null) return 'Ready$unmanaged, ${check.latest} is available';
+    return 'Ready$unmanaged';
   }
 
   /// A source's detail: where its programs are, or what it needs and how to put that right, with the Store's buttons.
@@ -236,13 +237,14 @@ class _SourcesSectionState extends State<SourcesSection> {
     builder: (context, _) {
       final c = widget.controller;
       final config = c.config;
+      final shown = reconcileRows(presets: widget.presets, agents: config.agents, hosted: widget.hosted);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Padding(
           padding: EdgeInsets.only(bottom: 12),
           child: Text('Where a new session\'s agent comes from. Adding or removing one restarts ${Brand.name}\'s host, which ends the sessions open now.'),
         ),
         SettingsGroup(title: 'Sources', children: [
-          for (final preset in widget.presets)
+          for (final preset in shown.presets)
             _row(
               source: preset,
               key: preset.label,
@@ -257,7 +259,7 @@ class _SourcesSectionState extends State<SourcesSection> {
                 }),
               ),
             ),
-          for (final agent in config.agents)
+          for (final agent in shown.agents)
             _row(
               source: AgentSource.hosted(agent.label, local: true),
               key: agent.label,
@@ -265,9 +267,9 @@ class _SourcesSectionState extends State<SourcesSection> {
               command: [agent.program, ...agent.args].join(' '),
               detail: _removal(context, config, agent),
             ),
-          for (final name in widget.hosted)
+          for (final name in shown.hosted)
             SettingsRow(title: name, description: 'Served by ${Brand.program}: Hosting changes it'),
-          if (widget.presets.isEmpty && config.agents.isEmpty && widget.hosted.isEmpty)
+          if (shown.presets.isEmpty && shown.agents.isEmpty && shown.hosted.isEmpty)
             const SettingsRow(title: 'No sources yet', description: 'Add a command below'),
         ]),
         SettingsGroup(title: 'Add a source', children: [

@@ -24,5 +24,21 @@ Future<SourceCheck?> storeReadiness(ProgramStores programs, AgentSource source) 
     updateAvailable: status.updateAvailable,
     updateNote: note,
     problem: status.problem,
+    managed: copy?.managed ?? false,
+  );
+}
+
+/// What the Store's report [store] and the host's own list of what [source] is missing ([hostMissing], empty when the host found
+/// everything it runs) say together. The Store only knows the copies it can see: a program the host runs from somewhere else (a
+/// file named in the entry, a command already on PATH) is one it does not list, and offering to install a second copy of a program
+/// that is running would be wrong. So a source the host runs is ready, not managed, with the Store's buttons still there for a
+/// person who wants its own copy. A program the Store has not found and the host has not either stays missing.
+SourceCheck reconcileCheck(SourceCheck store, List<String> hostMissing) {
+  if (store.problem != null || store.missing.isEmpty || hostMissing.isNotEmpty) return store;
+  return SourceCheck(
+    store: store.store,
+    title: store.title,
+    found: store.found,
+    updateNote: store.updateNote,
   );
 }
