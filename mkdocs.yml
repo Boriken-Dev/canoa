@@ -1,8 +1,6 @@
 site_name: Canoa
 site_description: Interoperable agent connectivity, chat and browser MCP tools
 site_url: https://boriken-dev.github.io/canoa/
-repo_url: https://github.com/Boriken-Dev/canoa
-repo_name: Boriken-Dev/canoa
 edit_uri: edit/main/docs/
 docs_dir: docs
 

@@ -118,6 +118,54 @@ class DocsBrand(unittest.TestCase):
         self.assertIn("<title>AgentUI</title>", content["assets/logo.svg"])
         self.assertIn("--md-default-bg-color: #262523", content["assets/brand.css"])
 
+    def test_the_header_links_to_the_repository_the_brand_names(self):
+        cfg = config()
+        hook.on_config(cfg)
+        self.assertEqual((cfg.repo_url, cfg.repo_name), ("https://github.com/Boriken-Dev/canoa", "Boriken-Dev/canoa"))
+        os.environ["BRAND_FILE"] = str(self.brand(repo={"url": "https://example.org/agentui", "name": "example/agentui"}))
+        cfg = config()
+        hook.on_config(cfg)
+        self.assertEqual((cfg.repo_url, cfg.repo_name), ("https://example.org/agentui", "example/agentui"))
+
+    def test_a_brand_that_names_no_repository_has_no_link_and_no_edit_address(self):
+        os.environ["BRAND_FILE"] = str(self.brand())
+        cfg = config()
+        cfg.edit_uri = "edit/main/docs/"
+        hook.on_config(cfg)
+        self.assertIsNone(cfg.repo_url)
+        self.assertIsNone(cfg.repo_name)
+        self.assertIsNone(cfg.edit_uri)
+
+    def test_the_text_on_an_accent_is_the_one_that_reads_better(self):
+        # The default look's own pairs, which the app's `onAccentFor` must give too.
+        self.assertEqual(hook.text_on_accent("#9A5B1E"), "#FFFFFF")
+        self.assertEqual(hook.text_on_accent("#D9A066"), "#241707")
+        self.assertEqual(hook.text_on_accent("#000000"), "#FFFFFF")
+        self.assertEqual(hook.text_on_accent("#FFFFFF"), "#241707")
+
+    def css(self) -> str:
+        made = []
+        files = SimpleNamespace(append=made.append, get_file_from_path=lambda p: None, remove=lambda f: None)
+        hook.on_files(files, config())
+        return {f.src_uri: f.content_string for f in made}["assets/brand.css"]
+
+    def test_the_schemes_carry_the_brands_accents_and_the_default_looks_page(self):
+        hook.on_config(config())
+        css = self.css()
+        light, dark = css.split('[data-md-color-scheme="slate"]')[0], css.split('[data-md-color-scheme="slate"] {')[1]
+        self.assertIn("--md-accent-fg-color: #9A5B1E;", light)
+        self.assertIn("--md-accent-bg-color: #FFFFFF;", light)
+        self.assertIn("--md-accent-fg-color: #D9A066;", dark)
+        self.assertIn("--md-accent-bg-color: #241707;", dark)
+        os.environ["BRAND_FILE"] = str(self.brand(accent="#3D6DAF", accent_on_dark="#8DB4EB"))
+        hook.on_config(config())
+        css = self.css()
+        light, dark = css.split('[data-md-color-scheme="slate"]')[0], css.split('[data-md-color-scheme="slate"] {')[1]
+        self.assertIn("--md-accent-fg-color: #3D6DAF;", light)
+        self.assertIn("--md-typeset-a-color: #3D6DAF;", light)
+        self.assertIn("--md-accent-fg-color: #8DB4EB;", dark)
+        self.assertIn("--md-default-bg-color: #262523", css)
+
     def test_no_page_names_the_product_literally(self):
         allowed = {page for page, _ in ALLOWED}
         found = []

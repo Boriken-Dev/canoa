@@ -2,8 +2,9 @@
 
 Enabled by `hooks:` in mkdocs.yml. The brand is `BRAND_FILE`, else `app/brand.json`. The hook sets the site name, draws the
 header's logo from the brand's mark (in `accent`, and in `accent_on_dark` on the dark scheme), paints both schemes with the
-default look's colours (`docs/assets/look.json`, which `app/test/docs_look_test.dart` keeps current), and gives a brand other
-than the default a favicon of its mark.
+default look's colours (`docs/assets/look.json`, which `app/test/docs_look_test.dart` keeps current) and the brand's accents,
+links the header to the repository the brand's `repo` names (no link when it names none), and gives a brand other than the default
+a favicon of its mark.
 
 A page writes the product's names as placeholders, `{{ name }}`, `{{ short_name }}`, `{{ program }}`, `{{ executable }}`,
 `{{ config_file }}`, `{{ folder }}`, `{{ home_dir }}`, `{{ env_prefix }}` and `{{ id }}`, rendered from the brand for every brand.
@@ -28,7 +29,7 @@ PLACEHOLDERS = ("name", "short_name", "program", "executable", "config_file", "f
 _PLACEHOLDER = re.compile(r"(\{)?\{\{\s*(" + "|".join(PLACEHOLDERS) + r")\s*\}\}(\})?")
 _FRAGMENT = re.compile(r"(\]\([^)\s#]*#)((?:[^)\s{]|\{\{[^}]*\}\}|\{)*)(\))")
 
-_brand: dict[str, str] = {}
+_brand: dict = {}
 _names: dict[str, str] = {}
 _default = True
 
@@ -53,6 +54,35 @@ def _names_of(data: dict) -> dict[str, str]:
         "config_file": data.get("config_file") or f"{program}.cfg",
         "folder": data.get("folder") or name,
         "home_dir": data.get("home_dir") or f".{program}",
+    }
+
+
+def _channel(value: int) -> float:
+    c = value / 255
+    return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _luminance(color: str) -> float:
+    r, g, b = (_channel(int(color[i:i + 2], 16)) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def text_on_accent(accent: str) -> str:
+    """The text on `accent`: white or the look's dark brown, whichever has the greater contrast (the app's `onAccentFor`)."""
+    dark = "#241707"
+
+    def contrast(other: str) -> float:
+        a, b = sorted((_luminance(accent) + 0.05, _luminance(other) + 0.05), reverse=True)
+        return a / b
+
+    return "#FFFFFF" if contrast("#FFFFFF") >= contrast(dark) else dark
+
+
+def with_accents(look: dict, accent: str, on_dark: str) -> dict:
+    """The default look with the brand's accents in place of its own, and the text on each."""
+    return {
+        "light": {**look["light"], "accent": accent, "on_accent": text_on_accent(accent)},
+        "dark": {**look["dark"], "accent": on_dark, "on_accent": text_on_accent(on_dark)},
     }
 
 
@@ -115,6 +145,12 @@ def on_config(config):
     _names = _names_of(data)
     _default = data == default_data and (path.parent / data["icon"]).resolve() == (DEFAULT_FILE.parent / default_data["icon"]).resolve()
     config.site_name = data["name"]
+    repo = data.get("repo")
+    # The header's link is the brand's own repository: another brand that names none shows none, never Canoa's.
+    config.repo_url = repo["url"] if repo else None
+    config.repo_name = repo["name"] if repo else None
+    if not repo:
+        config.edit_uri = None
     config.theme["logo"] = "assets/logo.svg"
     if not _default:
         config.theme["favicon"] = "assets/favicon.svg"
@@ -129,7 +165,7 @@ def on_files(files, config):
     on_dark = _brand.get("accent_on_dark", accent)
     name = _brand["name"]
     generated = {
-        "assets/brand.css": _css(look),
+        "assets/brand.css": _css(with_accents(look, accent, on_dark)),
         "assets/logo.svg": _logo(icon, name, accent),
         "assets/logo-dark.svg": _logo(icon, name, on_dark),
     }
