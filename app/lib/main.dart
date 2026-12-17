@@ -68,6 +68,7 @@ import 'roles/roles_host.dart';
 import 'desktop/host_grants.dart';
 import 'chat/agent_events.dart' show Choice;
 import 'chat/cache_lifetime.dart';
+import 'chat/pick_files.dart' as browser_files;
 import 'chat/mentions.dart' show FolderServices;
 import 'chat/modes.dart' show modeEntries, modeOptionIn;
 import 'chat/session_options.dart' show OptionRole, optionIn;
@@ -3816,7 +3817,7 @@ class _CanoaAppState extends State<CanoaApp> {
     pathUnchecked: (session) => _connection(session.host)?.kind == ConnectionKind.acp,
     // The host makes a chat's folder when its session opens; what the composer holds is a stand-in for it.
     scratchFolder: widget.served != null || _viaHost ? (_) => siteStandInFolder : null,
-    pickFiles: widget.pickFiles ?? () => openFiles(),
+    pickFiles: widget.pickFiles ?? () => browser_files.pickFiles(),
     statFile: widget.statFile ?? (canRunLocalAgents ? localFileSize : null),
     uploadFile: widget.served == null ? null : _upload,
     hostFiles: widget.served == null ? null : _onServedHost,
