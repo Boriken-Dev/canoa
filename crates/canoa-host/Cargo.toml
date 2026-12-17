@@ -71,6 +71,7 @@ canoa-piper.workspace = true
 canoa-powershell.workspace = true
 canoa-secrets.workspace = true
 canoa-python.workspace = true
+canoa-rust.workspace = true
 canoa-sqlite.workspace = true
 canoa-whispercpp.workspace = true
 canoa-candle = { workspace = true, features = ["host"] }

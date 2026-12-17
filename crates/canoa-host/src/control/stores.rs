@@ -1574,7 +1574,7 @@ verify_copies = true
             assert_eq!(refused.expect_err("refused").0, BAD_PARAMS, "{old}");
         }
         let found = programs_of(&listed);
-        for program in ["node", "python"] {
+        for program in ["node", "python", "rust"] {
             assert!(found.iter().any(|(_, each)| each == program), "{program}");
         }
         assert_eq!(
@@ -1592,6 +1592,33 @@ verify_copies = true
         }
         let unknown = stores.read("store/report", &json!({"provider": "bun_store"}), None);
         assert_eq!(unknown.expect_err("unknown").0, NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_rust_program_is_a_runtime_with_its_releases_as_a_catalog_of_its_own_and_the_commands_it_puts_on_the_path()
+     {
+        let (stores, root) = stores("rust");
+        let listed = programs(&stores);
+        let rust = row(&listed, "rust_store");
+        assert_eq!(rust["library"], canoa_rust::LIBRARY);
+        assert!(rust["type"].is_null(), "a runtime belongs to no type");
+        assert_eq!(rust["commands"], json!(["rustc", "cargo", "rustdoc"]));
+        let scope = stores
+            .catalog_types()
+            .into_iter()
+            .find(|scope| scope.id == "rust")
+            .expect("the program's releases are a catalog scope");
+        assert_eq!(scope.format.as_deref(), Some("canoa.releases/1"));
+        let [default] = scope.defaults.as_slice() else {
+            panic!("one default catalog: {:?}", scope.defaults);
+        };
+        assert_eq!(default.label, "rustlang", "a label the host keeps");
+        assert_eq!(default.generator.as_deref(), Some("rust_releases"));
+        assert_eq!(
+            default.fields.get("source").and_then(Value::as_str),
+            Some("https://static.rust-lang.org/dist/")
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

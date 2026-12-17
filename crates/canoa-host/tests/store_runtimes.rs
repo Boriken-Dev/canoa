@@ -1,4 +1,4 @@
-//! The programs' stores (Node, Python, Foundry Local, Git Bash and PowerShell) against stand-in archives served from a world
+//! The programs' stores (Node, Python, Rust, Foundry Local, Git Bash and PowerShell) against stand-in archives served from a world
 //! of documents: the store contract suite, what each plan fetches and checks, and the folder a managed copy puts on a search path.
 //! No runtime is downloaded.
 #![allow(
@@ -32,6 +32,7 @@ use canoa_powershell::{
     DOWNLOADS as POWERSHELL_DOWNLOADS, PowerShellRecipe, RELEASES_API as POWERSHELL_RELEASES_API,
 };
 use canoa_python::{PYTHON_RELEASES, PythonRecipe};
+use canoa_rust::{RUST_ORIGIN, RustRecipe};
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use sha2::{Digest, Sha256};
@@ -191,6 +192,146 @@ impl Fixture for NodeFixture {
                 format!("{claimed}  {name}\n{}  other-file.txt\n", "0".repeat(64)).into_bytes(),
             );
             world.put(format!("{base}/{name}"), bytes);
+        }
+        if variant == Variant::DownloadFails {
+            world.fail_big(1024);
+        }
+        if variant == Variant::Slow {
+            world.slow();
+        }
+        world
+    }
+}
+
+struct RustFixture;
+
+const RUST_DATE: &str = "2025-01-01";
+
+impl RustFixture {
+    fn target() -> &'static str {
+        match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("windows", "x86_64") => "x86_64-pc-windows-msvc",
+            ("windows", _) => "aarch64-pc-windows-msvc",
+            ("macos", "x86_64") => "x86_64-apple-darwin",
+            ("macos", _) => "aarch64-apple-darwin",
+            (_, "x86_64") => "x86_64-unknown-linux-gnu",
+            _ => "aarch64-unknown-linux-gnu",
+        }
+    }
+
+    fn name(component: &str, version: &str) -> String {
+        format!("{component}-{version}-{}.tar.gz", Self::target())
+    }
+
+    /// One component's archive: its `components` file and the folder it names, as the project's archives are laid out. The compiler's
+    /// is the stand-in program that prints the version.
+    fn archive(component: &str, version: &str, exit: u32, extra: &[u8]) -> Vec<u8> {
+        let root = format!("{component}-{version}-{}", Self::target());
+        let (inner, file, bytes): (String, String, Vec<u8>) = match component {
+            "rustc" => {
+                let mut program =
+                    standin_bytes(&standin(), &format!("rustc {version}"), exit, None);
+                program.extend_from_slice(extra);
+                let exe = if cfg!(windows) { "rustc.exe" } else { "rustc" };
+                ("rustc".to_owned(), format!("bin/{exe}"), program)
+            }
+            "cargo" => {
+                let exe = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+                ("cargo".to_owned(), format!("bin/{exe}"), b"cargo".to_vec())
+            }
+            _ => (
+                format!("rust-std-{}", Self::target()),
+                format!("lib/rustlib/{}/lib/libstd.rlib", Self::target()),
+                b"std".to_vec(),
+            ),
+        };
+        tar_gz(&[
+            (
+                &format!("{root}/components"),
+                format!("{inner}\n").as_bytes(),
+            ),
+            (&format!("{root}/{inner}/{file}"), &bytes),
+        ])
+    }
+
+    /// The channel manifest naming `version`, with the digests of its archives as `claimed` says.
+    fn manifest(version: &str, exit: u32, extra: &[u8], claim_good: bool) -> String {
+        let mut text = format!("manifest-version = \"2\"\ndate = \"{RUST_DATE}\"\n");
+        for component in ["rustc", "cargo", "rust-std"] {
+            let served = Self::archive(component, version, exit, extra);
+            let digest = if claim_good {
+                sha256(&Self::archive(component, version, 0, b""))
+            } else {
+                sha256(&served)
+            };
+            text.push_str(&format!(
+                "\n[pkg.{component}]\nversion = \"{version} (abcdef012 {RUST_DATE})\"\n\n[pkg.{component}.target.{}]\navailable = true\nurl = \"{RUST_ORIGIN}{RUST_DATE}/{}\"\nhash = \"{digest}\"\n",
+                Self::target(),
+                Self::name(component, version),
+            ));
+        }
+        text
+    }
+}
+
+impl Fixture for RustFixture {
+    fn releases(&self, variant: Variant) -> Option<String> {
+        let world = self.world(variant);
+        let origin = RUST_ORIGIN.trim_end_matches('/');
+        let catalog = canoa_rust::read_catalog(origin, &[], |uri, _| {
+            world
+                .text_at(uri)
+                .ok_or_else(|| canoa::status::unsupported(format!("{uri} is not served")))
+        })
+        .ok()?;
+        Some(catalog.to_json())
+    }
+
+    fn older(&self) -> String {
+        "1.0.0".to_owned()
+    }
+
+    fn newer(&self) -> String {
+        "2.0.0".to_owned()
+    }
+
+    fn platform(&self) -> Platform {
+        here()
+    }
+
+    fn auto_update_var(&self) -> Option<String> {
+        None
+    }
+
+    fn world(&self, variant: Variant) -> World {
+        let mut world = World::new();
+        for (version, newer) in [("1.0.0", false), ("2.0.0", true)] {
+            let (exit, extra, claim_good) = bytes_for(variant, version, newer);
+            for component in ["rustc", "cargo", "rust-std"] {
+                world.put(
+                    format!(
+                        "{RUST_ORIGIN}{RUST_DATE}/{}",
+                        Self::name(component, version)
+                    ),
+                    Self::archive(component, version, exit, extra),
+                );
+            }
+            let manifest = Self::manifest(version, exit, extra, claim_good);
+            if newer {
+                // Both channels are at the newest; the older version is named by an entry.
+                world.put(
+                    format!("{RUST_ORIGIN}channel-rust-stable.toml"),
+                    manifest.clone(),
+                );
+                world.put(
+                    format!("{RUST_ORIGIN}channel-rust-beta.toml"),
+                    manifest.clone(),
+                );
+            }
+            world.put(
+                format!("{RUST_ORIGIN}channel-rust-{version}.toml"),
+                manifest,
+            );
         }
         if variant == Variant::DownloadFails {
             world.fail_big(1024);
@@ -756,6 +897,7 @@ macro_rules! forwarding {
 
 forwarding!(Node, NodeRecipe);
 forwarding!(Python, PythonRecipe);
+forwarding!(Rust, RustRecipe);
 forwarding!(Foundry, FoundryRecipe);
 forwarding!(GitBash, GitBashRecipe);
 forwarding!(PowerShell, PowerShellRecipe);
@@ -770,6 +912,101 @@ fn the_node_store_passes_every_check() {
         Arc::new(Node(Engine::new(NodeRecipe, StoreSettings::default())));
     let failures = run(store, &NodeFixture);
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn the_rust_store_passes_every_check() {
+    let _alone = ONE_SUITE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let store: Arc<dyn ProgramStore> =
+        Arc::new(Rust(Engine::new(RustRecipe, StoreSettings::default())));
+    let failures = run(store, &RustFixture);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn the_rust_plan_fetches_the_compiler_cargo_and_the_standard_library_each_checked_by_the_digest_the_manifest_lists()
+ {
+    let rust = Rust(Engine::new(RustRecipe, StoreSettings::default()));
+    let plan = plan_of(&rust, &RustFixture, None);
+    assert_eq!(plan.version.as_deref(), Some("2.0.0"));
+    let uris: Vec<&str> = plan
+        .downloads
+        .iter()
+        .map(|each| each.uri.as_str())
+        .collect();
+    let expected: Vec<String> = ["rustc", "cargo", "rust-std"]
+        .iter()
+        .map(|component| {
+            format!(
+                "{RUST_ORIGIN}{RUST_DATE}/{}",
+                RustFixture::name(component, "2.0.0")
+            )
+        })
+        .collect();
+    assert_eq!(uris, expected, "three archives, the compiler first");
+    for (download, component) in plan.downloads.iter().zip(["rustc", "cargo", "rust-std"]) {
+        assert_eq!(
+            download.check,
+            Check::Sha256 {
+                value: sha256(&RustFixture::archive(component, "2.0.0", 0, b""))
+            },
+            "{component}"
+        );
+    }
+    assert!(
+        plan.changes.is_empty(),
+        "nothing outside the Store's folder"
+    );
+    assert!(
+        plan.notices.iter().any(|note| note.contains("linker")),
+        "{:?}",
+        plan.notices
+    );
+    assert!(
+        plan.steps.iter().any(|step| step.contains("toolchain")),
+        "{:?}",
+        plan.steps
+    );
+    // A version an entry names is read from its own manifest; one no catalog lists is refused.
+    let world = RustFixture.world(Variant::Normal);
+    let origin = RUST_ORIGIN.trim_end_matches('/');
+    let named = canoa_rust::read_catalog(origin, &["1.0.0".to_owned()], |uri, _| {
+        world
+            .text_at(uri)
+            .ok_or_else(|| canoa::status::unsupported(format!("{uri} is not served")))
+    })
+    .expect("a catalog naming 1.0.0")
+    .to_json();
+    let tools = tools_with(&rust, RustFixture.world(Variant::Normal), Some(named));
+    let mut older = PlanRequest::new(Action::Install, here());
+    older.version = Some("1.0.0".to_owned());
+    assert_eq!(
+        rust.plan(older, tools, &canoa::reach::NoReach)
+            .expect("a plan")
+            .version
+            .as_deref(),
+        Some("1.0.0")
+    );
+    let tools = tools_of(&rust, &RustFixture);
+    let mut unlisted = PlanRequest::new(Action::Install, here());
+    unlisted.version = Some("1.0.0".to_owned());
+    assert!(
+        rust.plan(unlisted, tools, &canoa::reach::NoReach).is_err(),
+        "the channels' catalog lists only what they are at"
+    );
+    let mut refused = PlanRequest::new(Action::Install, Platform::new("linux", "riscv64"));
+    refused.version = None;
+    assert!(
+        rust.plan(
+            refused,
+            tools_of(&rust, &RustFixture),
+            &canoa::reach::NoReach
+        )
+        .is_err(),
+        "a platform the manifest lists nothing for"
+    );
 }
 
 #[test]

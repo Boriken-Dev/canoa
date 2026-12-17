@@ -211,6 +211,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: canoa_rust::LIBRARY,
+        library: canoa_rust::library,
+        helper: None,
+    },
+    Included {
         name: canoa_git_bash::LIBRARY,
         library: canoa_git_bash::library,
         helper: None,
@@ -369,6 +374,7 @@ pub(crate) fn tables() -> Vec<canoa::texts::Texts> {
         spanish(canoa_piper::SPANISH),
         spanish(canoa_powershell::SPANISH),
         spanish(canoa_python::SPANISH),
+        spanish(canoa_rust::SPANISH),
         spanish(canoa_secrets::SPANISH),
         spanish(canoa_sqlite::SPANISH),
         spanish(canoa_whisper::SPANISH),

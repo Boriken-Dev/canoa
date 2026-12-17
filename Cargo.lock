@@ -1413,6 +1413,7 @@ dependencies = [
  "canoa-powershell",
  "canoa-proxy",
  "canoa-python",
+ "canoa-rust",
  "canoa-secrets",
  "canoa-sqlite",
  "canoa-whisper",
@@ -1741,6 +1742,18 @@ dependencies = [
  "guatiao",
  "guatiao-intake",
  "serde_json",
+]
+
+[[package]]
+name = "canoa-rust"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "guatiao",
+ "guatiao-intake",
+ "serde",
+ "toml",
 ]
 
 [[package]]

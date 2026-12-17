@@ -1,0 +1,62 @@
+manifest-version = "2"
+date = "2025-02-20"
+
+[pkg.cargo]
+version = "0.86.0 (1d8b05cdd 2025-01-24)"
+
+[pkg.cargo.target.x86_64-pc-windows-msvc]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/cargo-1.85.0-x86_64-pc-windows-msvc.tar.gz"
+hash = "3b1c0d5e1e3c8a77d6a5f7a1f3d9ef0c44b1c2b9f4a5d6e7c8b9a0f1e2d3c4b5"
+xz_url = "https://static.rust-lang.org/dist/2025-02-20/cargo-1.85.0-x86_64-pc-windows-msvc.tar.xz"
+xz_hash = "00000000000000000000000000000000000000000000000000000000000000aa"
+
+[pkg.cargo.target.x86_64-unknown-linux-gnu]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/cargo-1.85.0-x86_64-unknown-linux-gnu.tar.gz"
+hash = "4c2d1e6f2f4d9b88e7b6a8b2a4e0fa1d55c2d3cae5b6e7f8d9cab1a2f3e4d5c6"
+
+[pkg.cargo.target.aarch64-unknown-linux-gnu]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/cargo-1.85.0-aarch64-unknown-linux-gnu.tar.gz"
+hash = "5d3e2f7a3a5eac99f8c7b9c3b5f10b2e66d3e4dbf6c7f8a9eadbc2b3a4f5e6d7"
+
+[pkg.rust]
+version = "1.85.0 (4d91de4e4 2025-02-17)"
+
+[pkg.rust.target."*"]
+available = true
+
+[pkg.rust-std]
+version = "1.85.0 (4d91de4e4 2025-02-17)"
+
+[pkg.rust-std.target.x86_64-pc-windows-msvc]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/rust-std-1.85.0-x86_64-pc-windows-msvc.tar.gz"
+hash = "6e4f3a8b4b6fbdaa09d8cab4c6a21c3f77e4f5ec07d8a9baf0ecd3c4b5a6f7e8"
+
+[pkg.rust-std.target.x86_64-unknown-linux-gnu]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/rust-std-1.85.0-x86_64-unknown-linux-gnu.tar.gz"
+hash = "7f5a4b9c5c7acebb1ae9dbc5d7b32d4a88f5a6fd18e9bacb01fde4d5c6b7a8f9"
+
+[pkg.rust-std.target.aarch64-unknown-linux-gnu]
+available = false
+
+[pkg.rustc]
+version = "1.85.0 (4d91de4e4 2025-02-17)"
+
+[pkg.rustc.target.x86_64-pc-windows-msvc]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/rustc-1.85.0-x86_64-pc-windows-msvc.tar.gz"
+hash = "8a6b5cad6d8bdfcc2bfaecd6e8c43e5b99a6b7ae29fabdc12aef5e6d7c8b9a0b"
+
+[pkg.rustc.target.x86_64-unknown-linux-gnu]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/rustc-1.85.0-x86_64-unknown-linux-gnu.tar.gz"
+hash = "9b7c6dbe7e9ceadd3cb0fdd7f9d54f6caab7c8bf3a0bcde23bf06f7e8d9cab1c"
+
+[pkg.rustc.target.aarch64-unknown-linux-gnu]
+available = true
+url = "https://static.rust-lang.org/dist/2025-02-20/rustc-1.85.0-aarch64-unknown-linux-gnu.tar.gz"
+hash = "ac8d7ecf8fadbfee4dc1ee8e0ae65a7dbbc8d9c04b1cdef34c017a8f9eadbc2d"
