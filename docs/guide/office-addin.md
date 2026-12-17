@@ -35,7 +35,7 @@ The add-in's folder in the repository, `clients/office/`, has the exact steps fo
 ## Use it
 
 !!! example "Worked example: draft a reply to the mail you are reading"
-    1. Open a mail in Outlook and choose **Canoa** in the ribbon. The pane opens and lists the sessions about this conversation, newest first.
+    1. Open a mail in Outlook and choose **{{ name }}** in the ribbon. The pane opens and lists the sessions about this conversation, newest first.
     2. Press **New conversation**, or **Resume** one.
     3. Attach the message to the chat. The agent sees the message because you attached it, not because it was open.
     4. Ask for a draft. While the pane is open, the agent can use the application's own tools (the open item, the document, the workbook), and a change is asked in the pane first, with the same card as in [Permissions](permissions.md).

@@ -31,7 +31,7 @@ The session picker calls a CLI's own login **This machine's login**. For Claude 
 
 ## Account routes
 
-Set `route` on an account to use that route's proxy and TLS settings. A linked or loaded Canoa account provider uses this route for host HTTP requests such as usage checks, model listings and repeat sign-ins. Requests and redirects must stay within the HTTP or HTTPS origins declared for the account. An origin includes the scheme, hostname and port. If Canoa cannot open the selected route, the request fails with its name.
+Set `route` on an account to use that route's proxy and TLS settings. A linked or loaded {{ name }} account provider uses this route for host HTTP requests such as usage checks, model listings and repeat sign-ins. Requests and redirects must stay within the HTTP or HTTPS origins declared for the account. An origin includes the scheme, hostname and port. If {{ name }} cannot open the selected route, the request fails with its name.
 
 ## Roles
 

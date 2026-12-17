@@ -121,13 +121,13 @@ class DocsBrand(unittest.TestCase):
     def test_no_page_names_the_product_literally(self):
         allowed = {page for page, _ in ALLOWED}
         found = []
-        for doc in sorted((ROOT / "docs").glob("*.md")):
-            if doc.name in allowed:
+        for doc in sorted((ROOT / "docs").rglob("*.md")):
+            if doc.relative_to(ROOT / "docs").as_posix() in allowed:
                 continue
             for number, line in enumerate(doc.read_text(encoding="utf-8").split("\n"), 1):
                 match = LITERAL_PRODUCT.search(line)
                 if match:
-                    found.append(f"{doc.name}:{number}: {match.group(0)!r}")
+                    found.append(f"{doc.relative_to(ROOT / 'docs').as_posix()}:{number}: {match.group(0)!r}")
         self.assertEqual(found, [], "write the product's names as placeholders (docs/themes_and_brands.md), or allow the page in ALLOWED")
 
 

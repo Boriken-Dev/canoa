@@ -7,7 +7,7 @@ instead of failing later with a message about something else.
 ## On a new home
 
 The first time {{ name }} runs with no {{ config_file }} of your own, and something is waiting for you, a screen opens before the
-window. It has a page for each thing that asks (Canoa itself, then each extension), a bar that says where you are, and each
+window. It has a page for each thing that asks ({{ name }} itself, then each extension), a bar that says where you are, and each
 question as its own field:
 
 - a **password or a key** is typed in a field that shows dots, goes to the host's secret store and nowhere else, and is gone from
