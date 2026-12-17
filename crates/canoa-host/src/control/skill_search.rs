@@ -151,12 +151,7 @@ impl Control {
                 .filter(|limit| (1..=MAX_LIMIT).contains(limit))
                 .ok_or_else(|| bad(&format!("limit is a whole number from 1 to {MAX_LIMIT}")))?,
         };
-        let store = self
-            .files
-            .section_value("store")
-            .ok()
-            .flatten()
-            .unwrap_or(Value::Null);
+        let store = self.files.effective_store();
         let base = search_base(&store)?;
         // The policy in force judges the address before it is read: a login in it, and plain http beyond this computer.
         let said = canoa::policy::current().judge_address("[store] skills_search", &base);

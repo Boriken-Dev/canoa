@@ -77,6 +77,39 @@ impl Files {
         }
     }
 
+    /// One section as every layer of the configuration holds it, lowest first, with each layer's label and whether it is the person's
+    /// own. A layer with no such section gives null. A host with no configuration store gives none.
+    pub(crate) fn layered_section(&self, section: &str) -> Vec<crate::store::layers::StoreLayer> {
+        let Ok(store) = self.store() else {
+            return Vec::new();
+        };
+        let (Ok(info), Ok(snapshot)) = (store.describe(), store.read(&crate::reach::host())) else {
+            return Vec::new();
+        };
+        snapshot
+            .layers
+            .iter()
+            .map(|layer| {
+                let about = info.layers.iter().find(|each| each.id == layer.id);
+                crate::store::layers::StoreLayer {
+                    label: about.map_or_else(|| layer.id.clone(), |each| each.label.clone()),
+                    own: about.is_some_and(|each| each.writable),
+                    table: json_of(&layer.document)
+                        .and_then(|document| document.get(section).cloned())
+                        .unwrap_or(Value::Null),
+                }
+            })
+            .collect()
+    }
+
+    /// One section as the layers of the configuration say it together: a table merged key by key, a higher layer's value winning.
+    /// Only `[store]` has a merge of its own (`layers::layered`), since a catalog is replaced whole by its label; nothing is
+    /// written from this, which is the person's own layer's alone.
+    pub(crate) fn effective_store(&self) -> crate::store::layers::Table {
+        let layers = self.layered_section("store");
+        crate::store::layers::layered(&layers.iter().map(|layer| &layer.table).collect::<Vec<_>>())
+    }
+
     /// `config/get`: one named section of the person's own canoa.cfg, as JSON, or null when it has none.
     pub(crate) fn config_get(&self, params: &Value) -> Outcome {
         let section = section_of(params)?;

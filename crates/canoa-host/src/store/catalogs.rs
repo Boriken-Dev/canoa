@@ -481,7 +481,8 @@ pub(crate) fn same_label(a: &str, b: &str) -> bool {
 
 /// The catalogs of `kind` in force: the fixed one, then the type's defaults and canoa.cfg's entries merged by label. A default whose
 /// label an entry names is replaced whole by it (or kept, off, when the entry is `false`); a new label is added after the defaults,
-/// in the file's order; an entry that is no catalog is listed with the reason, in the place of the default it names.
+/// in the file's order; an entry that is no catalog is listed with the reason, in the place of the default it names, and a `false` that
+/// names no default is listed, off (a lower layer of the configuration may be the one that gives it).
 pub(crate) fn merge(kind: &TypeCatalogs, table: &Value) -> Vec<Merged> {
     let mut merged: Vec<Merged> = Vec::new();
     if let Some((label, source)) = kind.fixed {
@@ -526,8 +527,6 @@ pub(crate) fn merge(kind: &TypeCatalogs, table: &Value) -> Vec<Merged> {
                 merged[at].parsed = Ok(entry);
             }
             (Some(at), Err(problem)) => merged[at].parsed = Err(problem),
-            // An entry that is `false` and names no default turns nothing off: there is no row for it.
-            (None, Ok(entry)) if !entry.enabled => {}
             (None, parsed) => merged.push(Merged {
                 parsed,
                 fixed: false,

@@ -16,7 +16,6 @@ use canoa::store::models::{
     Fact, ModelFile, ModelRow, RowAction, RowEngine, RowVariant, STEP_DELETE_FILES,
     STEP_FETCH_FILES,
 };
-use serde_json::Value;
 
 use super::Stores;
 use crate::control::files::Files;
@@ -261,11 +260,7 @@ impl Stores {
         else {
             return made;
         };
-        let store = files
-            .section_value("store")
-            .ok()
-            .flatten()
-            .unwrap_or(Value::Null);
+        let store = files.effective_store();
         let run = self.catalog_run();
         let folder = self.models_folder(type_id);
         let mut used: BTreeSet<String> = taken.clone();

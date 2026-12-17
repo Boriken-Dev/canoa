@@ -1317,6 +1317,8 @@ mod assist_voice;
 #[cfg(test)]
 mod assist_voice_tests;
 mod assistant;
+#[cfg(test)]
+mod catalog_layers_tests;
 mod catalog_read;
 #[cfg(test)]
 mod catalog_read_tests;

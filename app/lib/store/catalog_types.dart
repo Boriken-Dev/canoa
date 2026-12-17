@@ -103,6 +103,8 @@ final class CatalogRow {
     this.problem,
     this.origin = 'added',
     this.enabled = true,
+    this.layer,
+    this.inherited = false,
     this.pin,
     this.ttl,
     this.trust,
@@ -128,6 +130,14 @@ final class CatalogRow {
 
   /// False for a default canoa.cfg turned off with `label = false`; it stays listed so it can be turned on again.
   final bool enabled;
+
+  /// What another layer of canoa.cfg (the installed copy, the system's file) is called when it gives the entry, or when it gives the
+  /// one the person's own entry replaces.
+  final String? layer;
+
+  /// Whether the entry is another layer's and the person's own layer holds none or only turns it off: it can be turned off and on,
+  /// not taken out.
+  final bool inherited;
 
   /// What fixes its answer (a revision, or `sha256:` and a digest), when the entry or the default says one.
   final String? pin;
@@ -196,6 +206,8 @@ final class CatalogType {
               problem: row['problem'] as String?,
               origin: row['origin'] is String ? row['origin'] as String : (row['default'] == true ? 'default' : 'added'),
               enabled: row['enabled'] != false,
+              layer: row['layer'] as String?,
+              inherited: row['inherited'] == true,
               pin: row['pin'] as String?,
               ttl: (row['ttl'] as num?)?.toInt(),
               trust: row['trust'] as String?,

@@ -177,6 +177,29 @@ void main() {
       expect(find.descendant(of: _tile('whisper', 'acme'), matching: find.byType(OffBadge)), findsNothing);
     });
 
+    testWidgets('an entry another layer of canoa.cfg gives says where it is from and is turned off and on, not taken out', (tester) async {
+      final host = ScriptedCatalogs()..lower['overlays'] = {'corp': 'https://corp.example/o.git@main#catalog.toml'};
+      final sources = _sources(host);
+      await sources.load();
+      final row = sources.types.first.rows.firstWhere((each) => each.label == 'corp');
+      expect((row.inherited, row.layer, row.origin), (true, 'the installed canoa.cfg', 'added'));
+      sources.dispose();
+
+      await open(tester, scripted: host);
+      expect(find.descendant(of: _tile('overlays', 'corp'), matching: find.textContaining('From the installed canoa.cfg')), findsOneWidget);
+      final switchKey = find.byKey(const Key('catalog-switch-overlays-corp'));
+      expect(switchKey, findsOneWidget, reason: 'it can be turned off');
+      expect(find.byKey(const Key('catalog-remove-overlays-corp')), findsNothing, reason: "the person's layer cannot take out what another layer gives");
+      await tester.tap(find.descendant(of: switchKey, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2, {'type': 'overlays', 'label': 'corp', 'entry': false});
+      expect(find.descendant(of: _tile('overlays', 'corp'), matching: find.byType(OffBadge)), findsOneWidget);
+      await tester.tap(find.descendant(of: switchKey, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2, {'type': 'overlays', 'label': 'corp', 'entry': null});
+      expect(find.descendant(of: _tile('overlays', 'corp'), matching: find.byType(OffBadge)), findsNothing);
+    });
+
     testWidgets('a default is replaced by an entry of its label, drawn replaced, and restored', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('catalog-replace-whisper-acme')));

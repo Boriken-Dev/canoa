@@ -18,6 +18,7 @@ pub mod footprint;
 #[cfg(test)]
 pub(crate) mod http_tests;
 pub(crate) mod index;
+pub(crate) mod layers;
 pub(crate) mod listings;
 pub(crate) mod mcp;
 pub mod programs;

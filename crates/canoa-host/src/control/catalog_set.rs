@@ -120,11 +120,13 @@ impl Control {
             })?;
         self.forget_listings();
         let store = self.store_section();
+        let mut rows = catalogs::rows_of(scope, catalogs::table_of(&store, kind));
+        crate::store::layers::annotate(&mut rows, kind, &self.store_layers());
         Ok(json!({
             "ok": true,
             "type": kind,
             "label": label,
-            "catalogs": catalogs::rows_of(scope, catalogs::table_of(&store, kind)),
+            "catalogs": rows,
         }))
     }
 

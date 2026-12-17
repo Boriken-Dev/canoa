@@ -1210,13 +1210,14 @@ impl Control {
         ))
     }
 
-    /// canoa.cfg's `[store]` table as the person wrote it, or null.
+    /// The `[store]` table every layer of canoa.cfg says together (the installed copy, the system's file, the person's own), or null.
     pub(crate) fn store_section(&self) -> Value {
-        self.files
-            .section_value("store")
-            .ok()
-            .flatten()
-            .unwrap_or(Value::Null)
+        self.files.effective_store()
+    }
+
+    /// `[store]` as each layer of the configuration holds it, for the rows that say where an entry comes from.
+    pub(crate) fn store_layers(&self) -> Vec<crate::store::layers::StoreLayer> {
+        self.files.layered_section("store")
     }
 
     /// A key that does not hold `hosting` may not write a `[store]` that names a catalog generator it did not find

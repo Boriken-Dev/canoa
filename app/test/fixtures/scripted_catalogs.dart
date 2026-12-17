@@ -23,6 +23,11 @@ final class ScriptedCatalogs {
     'overlays': {'team': 'https://example.org/o.git@main#catalog.toml'},
   };
 
+  /// What another layer of canoa.cfg (the installed copy) gives, by type then label, which the person's own entries sit over.
+  final lower = <String, Map<String, Object?>>{};
+
+  static const _layer = 'the installed canoa.cfg';
+
   static const _acme = {'label': 'acme', 'generator': 'whisper_hf', 'fields': <String, Object?>{'repo': 'acme/models'}, 'pin': '5359861c'};
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
@@ -115,8 +120,19 @@ final class ScriptedCatalogs {
         rows.add(_row(entry['label']! as String, entry['value'], 'replaced', format: format));
       }
     }
+    bool isDefault(String label) => defaults.any((base) => (base['label']! as String).toLowerCase() == label.toLowerCase());
+    for (final MapEntry(:key, :value) in (lower[type] ?? const <String, Object?>{}).entries) {
+      final own = held(key);
+      if (own == null) {
+        rows.add({..._row(key, value, 'added', format: format), 'layer': _layer, 'inherited': true});
+      } else if (own['value'] == false) {
+        rows.add({..._row(key, value, 'added', format: format), 'enabled': false, 'layer': _layer, 'inherited': true});
+      } else {
+        rows.add({..._row(own['label']! as String, own['value'], 'replaced', format: format), 'layer': _layer});
+      }
+    }
     for (final MapEntry(:key, :value) in entries.entries) {
-      if (value == false || defaults.any((base) => (base['label']! as String).toLowerCase() == key.toLowerCase())) continue;
+      if (value == false || isDefault(key) || (lower[type] ?? const {}).keys.any((each) => each.toLowerCase() == key.toLowerCase())) continue;
       rows.add(_row(key, value, 'added', format: format));
     }
     return rows;

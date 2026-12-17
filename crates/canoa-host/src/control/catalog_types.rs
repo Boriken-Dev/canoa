@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::{Caller, Control, DENIED, Grant, bad};
 use crate::store::catalog_run::Run;
 use crate::store::catalogs::{TypeCatalogs, built_in_types, merge, row_of, table_of};
+use crate::store::layers::{StoreLayer, annotate};
 
 type Outcome = Result<Value, (i32, String)>;
 
@@ -29,6 +30,7 @@ impl Control {
             Some(_) => return Err(bad("type is the id of a Store type")),
         };
         let store = self.store_section();
+        let layers = self.store_layers();
         let mut kinds = built_in_types();
         let mut run = None;
         if let Ok(stores) = self.stores() {
@@ -41,7 +43,7 @@ impl Control {
             .iter()
             .filter(|kind| wanted.is_none_or(|id| id == kind.id))
         {
-            types.push(answer_for(kind, &store, &sources, run.as_ref()));
+            types.push(answer_for(kind, &store, &layers, &sources, run.as_ref()));
         }
         if let Some(id) = wanted
             && types.is_empty()
@@ -58,6 +60,7 @@ impl Control {
 fn answer_for(
     kind: &TypeCatalogs,
     store: &Value,
+    layers: &[StoreLayer],
     sources: &crate::store::sources::Sources,
     run: Option<&Run>,
 ) -> Value {
@@ -79,28 +82,30 @@ fn answer_for(
             })
         })
         .collect();
+    let mut catalogs: Vec<Value> = merge(kind, table_of(store, &kind.id))
+        .iter()
+        .map(|merged| {
+            let mut row = row_of(kind, merged);
+            if let (Some(run), Ok(entry)) = (run, &merged.parsed)
+                && kind.format.is_some()
+                && entry.enabled
+            {
+                // What was last read, with nothing asked: the page is opened without waiting on any source.
+                let seen = run.peek(kind, entry);
+                row["fetched"] = seen["fetched"].clone();
+                row["from"] = seen["from"].clone();
+            }
+            row
+        })
+        .collect();
+    annotate(&mut catalogs, &kind.id, layers);
     let mut row = json!({
         "type": kind.id,
         "title": kind.title,
         "words": {"noun": kind.noun, "plural": kind.plural, "lists": kind.lists},
         "default": kind.defaults.first().map(|default| json!({"label": default.label, "source": default.fields.get("source")})),
         "format": kind.format,
-        "catalogs": merge(kind, table_of(store, &kind.id))
-            .iter()
-            .map(|merged| {
-                let mut row = row_of(kind, merged);
-                if let (Some(run), Ok(entry)) = (run, &merged.parsed)
-                    && kind.format.is_some()
-                    && entry.enabled
-                {
-                    // What was last read, with nothing asked: the page is opened without waiting on any source.
-                    let seen = run.peek(kind, entry);
-                    row["fetched"] = seen["fetched"].clone();
-                    row["from"] = seen["from"].clone();
-                }
-                row
-            })
-            .collect::<Vec<_>>(),
+        "catalogs": catalogs,
         "generators": generators,
         "schemes": readable_schemes(kind, sources),
     });

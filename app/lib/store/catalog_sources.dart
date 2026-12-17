@@ -268,6 +268,7 @@ class _CatalogSourceTile extends StatelessWidget {
       if (row.problem == null) row.shown,
       if (row.pin != null) context.t('catalogs.pinned_at', {'pin': row.pin}),
       if (row.ttl != null) context.t('catalogs.ttl', {'seconds': row.ttl}),
+      if (row.layer != null) context.t(row.inherited ? 'catalogs.layer' : 'catalogs.layer_replaced', {'layer': row.layer}),
       _read(context),
     ].where((line) => line.isNotEmpty).map(oneLine).join('\n');
     return SettingsRow(
@@ -293,14 +294,14 @@ class _CatalogSourceTile extends StatelessWidget {
               icon: const Icon(Icons.push_pin_outlined),
               onPressed: busy ? null : () => unawaited(_pin(context, follow: false)),
             ),
-        if (!row.fixed && row.origin != 'added')
+        if (!row.fixed && (row.origin != 'added' || row.inherited))
           IconButton(
             key: Key('catalog-replace-${type.id}-${row.label}'),
             tooltip: context.t('catalogs.replace'),
             icon: const Icon(Icons.edit_outlined),
             onPressed: busy ? null : onEdit,
           ),
-        if (row.origin == 'default' && !row.fixed)
+        if ((row.origin == 'default' || row.inherited) && !row.fixed)
           OffSwitch(
             key: Key('catalog-switch-${type.id}-${row.label}'),
             on: row.enabled,
