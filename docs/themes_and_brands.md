@@ -66,22 +66,30 @@ of the base's symbols (`"like"`): the base symbols are `conversations`, `hosts`,
 | `folder` | the one folder under each operating system's configuration, system and data roots: `%APPDATA%`, `$XDG_CONFIG_HOME`, `%PROGRAMDATA%`, `/etc`, `%LOCALAPPDATA%`, `~/.local/share` (`name` when absent) |
 | `home_dir` | the home under the person's own folder, and the per-project folder beside a workspace, dot included (`.<program>` when absent) |
 | `icon` | an SVG with the paths `tools/canoa_mark.py` and the app's painter draw, relative to the brand file |
-| `accent`, `accent_on_dark` | the colour the build's icons are drawn in, and the one on the web app's dark background (the accent when absent) |
+| `accent`, `accent_on_dark` | the colour the build's icons are drawn in and the built-in look's accent in its light brightness, and the one on the web app's dark background and in the look's dark brightness (the accent when absent) |
+| `repo` | `{"url": "https://...", "name": "owner/name"}`: the repository the documentation's header links to; a brand that names none has no link |
+| `base_href` | the path the web app is served under, starting and ending with `/` (`/` when absent); `build.py pwa --base-href PATH` sets it for one build |
 
 The build gives the app these as `--dart-define`s, the host's build the file as `BRAND_FILE`, the runner its names
 (`name_runner.sh`) and the Windows program its icon (`canoa_mark.py --brand FILE --out DIR` renders the set; it needs Pillow). The
 tray icon is drawn at run time from the same mark in the accent of the look in force: an `.ico` of several sizes on Windows, a PNG
-elsewhere. `--portable` and the Office add-in's identifiers still name Canoa; the launcher's and the add-in's other names and messages, the tool servers an agent sees, the speech providers' variables, the flag a built application takes to run as the host's own command and the app's own words follow the brand.
+elsewhere. The built-in look is drawn in the same accents, light and dark, with the text on each (white or the look's dark brown,
+whichever reads better on it) derived from them; its page, bars and states stay the look's own, the terminal look keeps its green, and
+a build whose brand file names no accent keeps the shipped amber ones. The web app is served at the root unless `build.py pwa
+--base-href /path/` or the brand file's `base_href` says otherwise (the extension's page stays at `/ui/`, the Office pane's at
+`/office/app/`). `--portable` and the Office add-in's identifiers still name Canoa; the launcher's and the add-in's other names and messages, the tool servers an agent sees, the speech providers' variables, the flag a built application takes to run as the host's own command and the app's own words follow the brand.
 
 ## The documentation follows the brand
 
 `mkdocs build` reads the same brand file (`BRAND_FILE`, else `app/brand.json`) through the hook `tools/docs_brand.py`:
 
 - the site's name is `name`, and the header's logo is the brand's `icon` drawn in `accent` (in `accent_on_dark` on the dark scheme);
-- both colour schemes are painted with the default look's colours, the page, text, bar and accent of Canoa's look in light and dark,
-  whatever the brand: a rebranded build changes the mark's colour and keeps the look, as the app does. The colours are
-  `docs/assets/look.json`, which `app/test/docs_look_test.dart` keeps current
+- both colour schemes are painted with the default look's colours, the page, text and bar of Canoa's look in light and dark,
+  whatever the brand, and with the brand's accents (the text on an accent follows the app's rule), as the app's built-in look is. The
+  colours are `docs/assets/look.json`, which `app/test/docs_look_test.dart` keeps current
   (`cd app && CANOA_WRITE_LOOK=1 flutter test test/docs_look_test.dart` rewrites it);
+- the header's repository link is the brand's `repo`, and a brand that names none shows no link and no edit address, so a rebranded
+  site never advertises Canoa's repository;
 - a brand other than the default also gets a favicon of its mark; the default keeps the committed `docs/assets/favicon.ico`;
 - the pages name the product with placeholders, below.
 
