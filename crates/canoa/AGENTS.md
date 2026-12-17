@@ -534,8 +534,8 @@ How traffic leaves this computer. A route is one configuration of one provider (
 
 ```rust
 pub const KIND: &str = "network_route";
-#[non_exhaustive] pub struct RouteInfo { pub title: String, pub description: Option<String>, pub sharing: Sharing /* Shared (default) | PerSession */, pub secrets: Vec<String> /* settings whose value is a host variable's name */, pub secret_refs: Vec<String> /* settings whose value is the id of a secret of the host's store; handed over in `variables` under the id */ }
-#[non_exhaustive] pub struct OpenRequest { pub scope: String /* host | account:NAME | session:ID */, pub reaches: Vec<String>, pub variables: Vec<HostVariable> /* the values of the variables `secrets` name that are set */, pub private_dir: Option<String>, pub base_dir: Option<String> /* relative paths in the settings are made from it */ }
+#[non_exhaustive] pub struct RouteInfo { pub title: String, pub description: Option<String>, pub sharing: Sharing /* Shared (default) | PerSession */, pub secrets: Vec<String> /* settings whose value is a host variable's name */, pub secret_refs: Vec<String> /* settings whose value is the id of a secret of the host's store; handed over in `variables` under the id */, pub unlock: Option<Unlock> /* what the route asks of the person before it opens: `Unlock { title, detail? }`, `Unlock::new(title)` */ }
+#[non_exhaustive] pub struct OpenRequest { pub scope: String /* host | account:NAME | session:ID */, pub reaches: Vec<String>, pub variables: Vec<HostVariable> /* the values of the variables `secrets` name that are set */, pub private_dir: Option<String>, pub base_dir: Option<String> /* relative paths in the settings are made from it */, pub unlock: Option<Secret<String>> /* the person's answer to `RouteInfo::unlock`, for one connection's lease; `unlock_answer()` reads it; never printed */ }
 #[non_exhaustive] pub struct Checked { pub problems: Vec<String> }
 #[non_exhaustive] pub struct Reach { pub via: Via /* System | Direct | Proxy | Pac */, pub http_proxy: Option<String>, pub https_proxy: Option<String>, pub all_proxy: Option<String>, pub pac: Option<String>, pub user: Option<String>, pub password: Option<Secret<String>>, pub no_proxy: Option<Vec<String>>, pub negotiate: Option<bool>, pub client_certificate: Option<String> /* system | none | PEM path */, pub ca_file: Option<String>, pub git_tls: Option<String> /* system | git */ }
 impl Reach { pub fn settings(&self) -> Result<NetworkSettings, NetworkError>; }   // also `Network::from_reach(&Reach)`
@@ -558,6 +558,8 @@ pub trait RouteLease: Send + Sync {                                             
     fn status(&self) -> Result<LeaseStatus, ProviderError>;           // for a page; no secret
 }
 ```
+
+A route whose `describe` sets `RouteInfo::unlock` asks the person for something (an identity's passphrase) before it opens. The host asks once for each verified peer and connection (`routes/unlock`), judges the answer with `check` (`request.unlock` set; a wrong answer is a problem in words that hold no value; `check` without an answer judges the settings alone), opens the lease with `open` (`request.unlock` set, scope `connection:PEER/LINK`) and keeps the answer and the lease for that connection only: never shared, never opened for the host's own use or an account's (they are refused before `open`), revoked by `routes/lock` or when the connection ends. No account is made, read or changed.
 
 `Network::within(network, run)` makes `network` what `Network::current()` answers on this thread while `run` runs, so a library that reaches the network through `current()` (an account kind) leaves by the route of whoever asked. `ProxyChoice::Each { http, https, all }` is one proxy per scheme, as the proxy variables say it.
 
