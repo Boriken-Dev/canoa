@@ -981,6 +981,7 @@ A program the Store installs lists its releases from catalogs of its own, writte
 | `opencode`, `git-bash`, `powershell`, `bw` | `github`, `opencode_releases`, `git_bash_releases`, `powershell_releases`, `bitwarden_releases` | stable releases at `github-release://owner/name` | the SHA-256 GitHub lists for each file |
 | `node` | `nodejs`, `node_releases` | the index and each channel's checksums (`lts`, `current`) | SHA-256, read only from the text a signature by the Node.js release team verifies |
 | `python` | `astral`, `python_releases` | checksums at `github-release://astral-sh/python-build-standalone/latest`, a channel for each minor series | SHA-256 |
+| `rust` | `rustlang`, `rust_releases` | the channel manifests of `https://static.rust-lang.org/dist/` (`stable`, `beta`) and, for each version the entry's `versions` names, `channel-rust-<version>.toml`; the compiler, Cargo and the standard library of the platform | the SHA-256 each manifest lists for each archive (the manifest's own signature is not checked) |
 | `pi` | `npm`, `pi_releases` | `npm://@earendil-works/pi-coding-agent` and Node's long-term-support build | Node's archive by SHA-256 and the Pi package by npm registry integrity |
 
 A version you name must be one a catalog lists. A signature that does not verify refuses the whole catalog; there is no fallback to the
@@ -992,6 +993,17 @@ checksum is offered as not verified, and its plan says so:
 generator = "codex_releases"
 source = "https://mirror.example.com/openai-releases"
 endpoints = ["https://mirror.example.com/openai-releases/"]
+```
+
+A Rust toolchain is installed from the Rust project's own archives into a folder you own, with no `rustup`; `versions` pins more
+versions than the channels are at, and another `source` with the mirror's address in `endpoints` reads a mirror:
+
+```toml
+[store.rust.catalogs.rustlang]                   # the default's label: this replaces it
+generator = "rust_releases"
+source = "https://mirror.example.com/rust/dist/"
+versions = "1.85.0 1.84.1"                       # read from channel-rust-1.85.0.toml and channel-rust-1.84.1.toml
+endpoints = ["https://mirror.example.com/rust/dist/"]
 ```
 
 #### Turning off a provider
