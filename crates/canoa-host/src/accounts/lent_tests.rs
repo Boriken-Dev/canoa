@@ -7,8 +7,8 @@ use alloc::sync::Arc;
 
 use canoa::acp::{CanoaAccountProvider, adapt};
 use canoa::reach::HostReach;
-use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Map, Provider, TryAsRef, Value};
 use coqui_acp_api::{
     AccountGrant, AccountKeeper, AccountKindInfo, AccountModelsQuery, AccountOffer,

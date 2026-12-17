@@ -131,6 +131,12 @@ fn pick<T>(
     }
 }
 
+/// Whether `[host.disabled]` leaves the account provider `id` off, by either kind's name.
+pub(crate) fn off(id: &str) -> bool {
+    crate::disabled::off::<dyn AccountProvider>(id)
+        || crate::disabled::off::<dyn CanoaAccountProvider>(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,7 +161,10 @@ mod tests {
         let absent: Lookup = pick(None, || None);
         assert!(absent.is_none());
         let no_table: Lookup = pick(Some(Err(KindMismatch::NoTable)), || None);
-        assert_eq!(no_table.expect("the id is known"), Err(KindMismatch::NoTable));
+        assert_eq!(
+            no_table.expect("the id is known"),
+            Err(KindMismatch::NoTable)
+        );
         let broken: Lookup = pick(Some(Err(invalid())), || Some(Err(KindMismatch::NoTable)));
         assert_eq!(broken.expect("the id is known"), Err(invalid()));
     }
@@ -167,10 +176,4 @@ mod tests {
         let reached = pick(Some(Err(KindMismatch::NoTable)), || Some(Ok(2)));
         assert_eq!(reached.and_then(Result::ok), Some(2));
     }
-}
-
-/// Whether `[host.disabled]` leaves the account provider `id` off, by either kind's name.
-pub(crate) fn off(id: &str) -> bool {
-    crate::disabled::off::<dyn AccountProvider>(id)
-        || crate::disabled::off::<dyn CanoaAccountProvider>(id)
 }
