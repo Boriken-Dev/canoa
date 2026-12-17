@@ -1370,6 +1370,42 @@ fn a_message_over_the_limit_ends_the_channel() {
     assert!(ended, "a message over the limit was carried");
 }
 
+#[test]
+fn a_text_message_reaches_the_host_as_the_same_bytes() {
+    let rig = rig(|settings| settings.max_message = 1000, 0);
+    let cookie = signed_in(&rig, "canoatesta");
+    let mut socket = open_channel(&rig, "/portal/ws/entry/x", &cookie, &origin(&rig)).unwrap();
+    // The browser's WebCrypto proof hello is a text message holding JSON.
+    let hello = r#"{"type":"hello","key":"AQID"}"#;
+    socket
+        .send(tungstenite::Message::Text(hello.to_owned().into()))
+        .unwrap();
+    match socket.read().unwrap() {
+        tungstenite::Message::Binary(reply) => {
+            assert_eq!(
+                String::from_utf8_lossy(&reply),
+                format!("canoatesta/entry:{hello}")
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // The channel carries on after it.
+    assert_eq!(exchange(&mut socket, b"a"), "canoatesta/entry:a");
+}
+
+#[test]
+fn a_text_message_over_the_limit_ends_the_channel() {
+    let rig = rig(|settings| settings.max_message = 1000, 0);
+    let cookie = signed_in(&rig, "canoatesta");
+    let mut socket = open_channel(&rig, "/portal/ws/entry/x", &cookie, &origin(&rig)).unwrap();
+    let _ = socket.send(tungstenite::Message::Text("a".repeat(5000).into()));
+    let ended = (0..40).any(|_| {
+        thread::sleep(Duration::from_millis(100));
+        socket.read().is_err()
+    });
+    assert!(ended, "a text message over the limit was carried");
+}
+
 /// A proxy in front of `target` that cuts a connection which has carried no byte either way for `idle`, as one with a short
 /// client timeout does. Returns its address.
 fn idle_cutting_proxy(target: SocketAddr, idle: Duration) -> SocketAddr {

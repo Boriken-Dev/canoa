@@ -1,4 +1,5 @@
-//! A browser's WebSocket carried to one socket of the user's own host, message for message. The portal opens nothing of what
+//! A browser's WebSocket carried to one socket of the user's own host, message for message: a text message goes as its UTF-8
+//! bytes, since the browser's WebCrypto proof opens with one, and every message to the browser is binary. The portal opens nothing of what
 //! passes: the browser and the host prove their keys to each other through it, and what follows is sealed in their session.
 
 use alloc::sync::Arc;
@@ -151,8 +152,15 @@ pub fn run(
                     let _ = writer.send(Message::Pong(payload));
                 }
             }
-            // The host's protocol is binary alone, and a close is the browser's end.
-            Ok(Message::Text(_) | Message::Close(_)) => break,
+            // A browser's first message, the WebCrypto proof's hello, is text: the host reads its bytes as it reads any message,
+            // and answers in binary. `max_message` bounds a text message as it does a binary one.
+            Ok(Message::Text(message)) => {
+                if channel.send(message.as_bytes()).is_err() {
+                    break;
+                }
+            }
+            // A close is the browser's end.
+            Ok(Message::Close(_)) => break,
             Ok(_) => {}
             Err(Error::Io(error))
                 if matches!(
