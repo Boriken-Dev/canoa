@@ -50,6 +50,7 @@ mod local;
 mod loopback;
 mod makers;
 mod mcp_list;
+mod model_scope;
 pub mod native;
 mod network;
 mod notify;

@@ -457,18 +457,30 @@ pub(crate) fn as_account(
     account: &str,
     any: bool,
 ) -> Choices {
-    let Some(store) = built.accounts_host() else {
+    if built.accounts_host().is_none() {
         return Choices::failed(format!("{} offers no accounts", built.id()));
-    };
+    }
     let held = match built.hold_account(account, "choices", any) {
         Ok(taken) => taken,
         Err(refusal) => return Choices::failed(refusal.client_reason()),
+    };
+    held_choices(config, built, &held)
+}
+
+/// What the account `held` lists, asked as [`as_account`] asks it, of an account a connection already holds: it is not held again.
+pub(crate) fn held_choices(
+    config: &Config,
+    built: &kind::Harness,
+    held: &crate::accounts::Held,
+) -> Choices {
+    let Some(store) = built.accounts_host() else {
+        return Choices::failed(format!("{} offers no accounts", built.id()));
     };
     let mut owner = None;
     if let Some(maker) = built.makers().for_kind(&held.grant().kind) {
         // A maker lists what it made, whichever harness is asked.
         owner = Some((maker.provider(), store.source()));
-    } else if let Some(made_by) = other_harness(config, &held, built.id()) {
+    } else if let Some(made_by) = other_harness(config, held, built.id()) {
         match crate::accounts::commands::provider_for(config, &made_by).and_then(|other| {
             other
                 .account_provider()
@@ -479,7 +491,7 @@ pub(crate) fn as_account(
             Err(failed) => return Choices::failed(failed.to_string()),
         }
     }
-    let connection = built.connection(None, Some(&held), CacheLifetime::Default);
+    let connection = built.connection(None, Some(held), CacheLifetime::Default);
     let keeper = held.keeper(
         owner
             .as_ref()
@@ -489,7 +501,7 @@ pub(crate) fn as_account(
         built,
         connection.harness.as_ref(),
         (connection.spawner, keeper),
-        Who::Held(&held, owner.map(|(provider, _)| provider)),
+        Who::Held(held, owner.map(|(provider, _)| provider)),
     )
 }
 

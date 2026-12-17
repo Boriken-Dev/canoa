@@ -976,6 +976,11 @@ impl Held {
         serde_json::json!({"name": self.name, "kind": self.kind})
     }
 
+    /// The name the host lists the account under.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The id usage is recorded and reported under: the account's own, but for the automatic `local`, told apart by its harness.
     pub(crate) fn usage_id(&self) -> String {
         crate::config::usage_id(&self.owner, &self.grant.id, &self.grant.kind)

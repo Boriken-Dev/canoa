@@ -507,6 +507,12 @@ impl Harness {
         self.accounts.as_ref().map(|offer| &offer.host)
     }
 
+    /// canoa.cfg as the host read it when it started, when the entry offers accounts: what lists the models of the account a
+    /// connection runs on.
+    pub(crate) fn config(&self) -> Option<&Arc<Config>> {
+        self.accounts.as_ref()?.config.as_ref()
+    }
+
     /// The entry's working roots; none lets any directory.
     pub(crate) fn roots(&self) -> &[String] {
         &self.roots

@@ -35,6 +35,7 @@ use crate::inproc::{self, InProcess};
 use crate::kind;
 use crate::layers::{self, Layer, Raw};
 use crate::mcp_list::{Given, Layer as McpListLayer};
+use crate::model_scope::ModelScope;
 use crate::pipe;
 use crate::profile::hosted::{self, Connection, Hosted, Offer, Starting};
 use crate::profile::{Session, Who, account_words, plain_launch_line};
@@ -1225,43 +1226,66 @@ fn give_harness<C: Channel>(
     tracing::info!(entry = %served.name, harness = harness.id(), %peer, "starting the harness program: a client connected");
     let to_provider = (started.request, started.spawner);
     let given = Given::for_connection(connection);
+    // What the account the connection runs on lists, asked when a session first shows its models: an account another provider made
+    // (a gateway or a proxy) at an address of its own routes only the ids that provider lists, so the session offers no other model.
+    // An account at its vendor's address, and the harness's own accounts, take the harness's own names.
+    let catalog_of = || -> Option<crate::model_scope::Catalog> {
+        let held = account.as_ref()?;
+        let grant = held.grant();
+        let maker = harness.makers().for_kind(&grant.kind)?;
+        let kind = maker
+            .accounts
+            .kinds
+            .iter()
+            .find(|kind| kind.id == grant.kind)?;
+        if !crate::model_scope::names_an_address(kind, &grant.settings) {
+            return None;
+        }
+        let listing = crate::options::held_choices(harness.config()?, harness, held);
+        crate::model_scope::Catalog::of(format!("account {:?}", held.name()), &listing)
+    };
     let end = match connection {
         Some(connection) => inproc::serve_kind(
-            &McpListLayer::new(
-                &crate::awake::AwakeChannel::new(
-                    &coqui_acp_env::EnvLayer::new(
-                        &environments::folder::Folders::new(
-                            &Observing::new(
-                                &ToolsLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(
-                                            &Delegating::new(
-                                                &Recording::new(
-                                                    &Hosted::in_process(&gated, scope, connection)
+            &ModelScope::new(
+                &McpListLayer::new(
+                    &crate::awake::AwakeChannel::new(
+                        &coqui_acp_env::EnvLayer::new(
+                            &environments::folder::Folders::new(
+                                &Observing::new(
+                                    &ToolsLayer::new(
+                                        &StoreLayer::new(
+                                            &Layer::new(
+                                                &Delegating::new(
+                                                    &Recording::new(
+                                                        &Hosted::in_process(
+                                                            &gated, scope, connection,
+                                                        )
                                                         .given(given.clone())
                                                         .notices(Arc::clone(&shared.notices)),
-                                                    &shared.history,
-                                                    &served.name,
-                                                    harness.id(),
+                                                        &shared.history,
+                                                        &served.name,
+                                                        harness.id(),
+                                                    ),
+                                                    conn,
                                                 ),
-                                                conn,
+                                                link,
                                             ),
-                                            link,
+                                            store,
                                         ),
-                                        store,
+                                        tools,
                                     ),
-                                    tools,
+                                    envs,
                                 ),
-                                envs,
+                                run,
                             ),
-                            run,
+                            envs.map(|each| &each.link),
                         ),
-                        envs.map(|each| &each.link),
+                        Arc::clone(&shared.keep_awake),
                     ),
-                    Arc::clone(&shared.keep_awake),
+                    shared.mcp_list,
+                    given,
                 ),
-                shared.mcp_list,
-                given,
+                &catalog_of,
             ),
             &*started.harness,
             to_provider,
@@ -1270,39 +1294,42 @@ fn give_harness<C: Channel>(
             &control,
         ),
         None => inproc::serve_kind(
-            &McpListLayer::new(
-                &crate::awake::AwakeChannel::new(
-                    &coqui_acp_env::EnvLayer::new(
-                        &environments::folder::Folders::new(
-                            &Observing::new(
-                                &ToolsLayer::new(
-                                    &StoreLayer::new(
-                                        &Layer::new(
-                                            &Delegating::new(
-                                                &Recording::new(
-                                                    &Scoped::new(&gated, scope),
-                                                    &shared.history,
-                                                    &served.name,
-                                                    harness.id(),
+            &ModelScope::new(
+                &McpListLayer::new(
+                    &crate::awake::AwakeChannel::new(
+                        &coqui_acp_env::EnvLayer::new(
+                            &environments::folder::Folders::new(
+                                &Observing::new(
+                                    &ToolsLayer::new(
+                                        &StoreLayer::new(
+                                            &Layer::new(
+                                                &Delegating::new(
+                                                    &Recording::new(
+                                                        &Scoped::new(&gated, scope),
+                                                        &shared.history,
+                                                        &served.name,
+                                                        harness.id(),
+                                                    ),
+                                                    conn,
                                                 ),
-                                                conn,
+                                                link,
                                             ),
-                                            link,
+                                            store,
                                         ),
-                                        store,
+                                        tools,
                                     ),
-                                    tools,
+                                    envs,
                                 ),
-                                envs,
+                                run,
                             ),
-                            run,
+                            envs.map(|each| &each.link),
                         ),
-                        envs.map(|each| &each.link),
+                        Arc::clone(&shared.keep_awake),
                     ),
-                    Arc::clone(&shared.keep_awake),
+                    shared.mcp_list,
+                    given,
                 ),
-                shared.mcp_list,
-                given,
+                &catalog_of,
             ),
             &*started.harness,
             to_provider,

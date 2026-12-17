@@ -65,6 +65,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("delegate.rs", "host: OnceLock::new(),"),
     ("delegate.rs", "url: OnceLock::new(),"),
     ("delegate.rs", "bridge: OnceLock::new(),"),
+    // One connection's account catalog, read the first time a session's models are scoped
+    ("model_scope.rs", "asked: OnceLock::new(),"),
     // Generated canoa-kinds temp descriptor file & anycfg format registry
     ("descriptions.rs", "static FILE:"),
     ("format.rs", "static FORMATS:"),

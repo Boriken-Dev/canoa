@@ -180,6 +180,35 @@ fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm
 }
 
 #[test]
+fn a_connection_that_names_a_model_has_an_instance_of_its_own_and_one_that_names_none_keeps_the_entrys()
+ {
+    let cache = coqui_acp_api::CacheLifetime::Default;
+    let built = harness(
+        "claude",
+        &settings(json!({"warm_ahead": 1})),
+        &Settings::default(),
+    )
+    .expect("builds");
+    let on = |model: Option<&str>| {
+        built
+            .connection_as(None, (&[], false), None, cache, None, model)
+            .harness
+    };
+    assert!(Arc::ptr_eq(&on(None), &built.plain));
+    let sonnet = on(Some("sonnet"));
+    assert!(!Arc::ptr_eq(&sonnet, &built.plain));
+    assert!(
+        Arc::ptr_eq(&sonnet, &on(Some("sonnet"))),
+        "one for each model, built once"
+    );
+    assert!(!Arc::ptr_eq(&sonnet, &on(Some("opus"))));
+    assert!(
+        Arc::ptr_eq(&on(None), &built.plain),
+        "the entry's own is untouched"
+    );
+}
+
+#[test]
 fn an_environment_that_is_another_computer_has_an_instance_for_the_program_found_there() {
     use crate::environments::lookup::Program;
     let cache = coqui_acp_api::CacheLifetime::Default;
