@@ -10,6 +10,22 @@ use crate::store::catalogs;
 
 type Outcome = Result<Value, (i32, String)>;
 
+/// What `providers/switch` answers.
+#[derive(serde::Serialize)]
+struct Switched {
+    ok: bool,
+    kind: String,
+    id: String,
+    off: bool,
+    /// Whether the host must start again for the switch to be in force.
+    restart: bool,
+    /// The generation of the host's libraries that has it, when it was in force at once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation: Option<u64>,
+    /// `[host.disabled]` as it is now.
+    disabled: Value,
+}
+
 impl Control {
     /// What a type's catalogs list is what canoa.cfg says now: nothing kept from before it is answered after a write of it.
     pub(super) fn forget_listings(&self) {
@@ -130,10 +146,12 @@ impl Control {
         }))
     }
 
-    /// `providers/switch` `{"kind", "id", "off"}` -> `{"ok": true, "kind", "id", "off", "restart": true, "disabled": {...}}`: puts
-    /// the provider `id` of the kind `kind` in `[host.disabled]`, or takes it out. The host reads `[host]` when it starts, so the
-    /// switch is in force after the host next starts. A provider no loaded library offers cannot be turned off, since there is
-    /// nothing to turn off (an entry the file already holds for one can be turned on). Needs `hosting`.
+    /// `providers/switch` `{"kind", "id", "off"}` -> `{"ok": true, "kind", "id", "off", "restart", "generation"?, "disabled": {...}}`:
+    /// puts the provider `id` of the kind `kind` in `[host.disabled]`, or takes it out. Turning one on is in force at once when the
+    /// host keeps a generation of its libraries (`restart: false`, and the `generation` it published; every window is told with
+    /// `extensions/changed`). Turning one off is in force after the host next starts (`restart: true`). A provider no loaded
+    /// library offers cannot be turned off, since there is nothing to turn off (an entry the file already holds for one can be turned
+    /// on). Needs `hosting`.
     pub(super) fn providers_switch(&self, params: &Value) -> Outcome {
         let kind = text_param(params, "kind")?.ok_or_else(|| bad("kind is needed"))?;
         let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
@@ -197,8 +215,19 @@ impl Control {
             }
             Ok(Value::Object(host))
         })?;
-        Ok(
-            json!({"ok": true, "kind": kind, "id": id, "off": off, "restart": true, "disabled": now}),
-        )
+        let published = if off {
+            None
+        } else {
+            self.publish_extensions().and_then(Result::ok)
+        };
+        Ok(super::params::reply(&Switched {
+            ok: true,
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+            off,
+            restart: published.is_none(),
+            generation: published.map(|published| published.epoch),
+            disabled: now,
+        }))
     }
 }

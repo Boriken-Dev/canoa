@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use canoa::store::extension::{KIND, KIND_VERSIONS};
 use canoa::store::{Check, FetchRequest, InstallTools};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -35,6 +36,49 @@ use crate::store::index::{Answer, Row, parse_extension_sources};
 use crate::store::tools::{HttpTransport, LocalTools, Transport};
 
 type Outcome = Result<Value, (i32, String)>;
+
+/// What `extension/apply` answers.
+#[derive(Serialize)]
+struct Applied {
+    installed: bool,
+    name: String,
+    path: String,
+    /// Whether the host must start again before the extension works: false when it is already serving it.
+    restart: bool,
+    /// The generation of the host's libraries the extension is part of, when it was added to the running host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation: Option<u64>,
+    /// Why the host must start again, when it must.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
+}
+
+/// What `extension/remove` answers.
+#[derive(Serialize)]
+struct Removed {
+    removed: bool,
+    files_removed: bool,
+    restart: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
+}
+
+/// The line a window reads when the libraries the host serves changed (`extensions/changed`): it reads its lists again.
+#[derive(Serialize)]
+struct ChangedLine<'a> {
+    jsonrpc: &'static str,
+    method: &'static str,
+    params: Changed<'a>,
+}
+
+#[derive(Serialize)]
+struct Changed<'a> {
+    generation: u64,
+    added: &'a [String],
+    removed: &'a [String],
+}
 
 /// The largest file an extension's URL may serve, in bytes.
 const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
@@ -427,9 +471,44 @@ impl Control {
         }))
     }
 
+    /// Makes the extensions canoa.cfg names now the libraries the host serves, when this host keeps a generation of them, and tells
+    /// every window. `None` when it keeps none.
+    pub(super) fn publish_extensions(
+        &self,
+    ) -> Option<Result<crate::generation::Published, String>> {
+        let generations = self.generations()?;
+        let config = match self.loaded_config() {
+            Ok(config) => config,
+            Err((_, why)) => return Some(Err(why)),
+        };
+        let published = match generations.extend(&config) {
+            Ok(published) => published,
+            Err(refusal) => return Some(Err(refusal.to_string())),
+        };
+        if published.changed()
+            && let Some(hub) = &self.notices
+        {
+            let line = serde_json::to_vec(&ChangedLine {
+                jsonrpc: "2.0",
+                method: "extensions/changed",
+                params: Changed {
+                    generation: published.epoch,
+                    added: &published.added,
+                    removed: &published.removed,
+                },
+            })
+            .unwrap_or_default();
+            hub.push_to_windows(&line);
+        }
+        Some(Ok(published))
+    }
+
     /// `extension/apply` `{"plan"}`: fetches what the plan names, computes its digest, and only when that is the catalog's keeps
-    /// the files in `<home>/extensions/<name>/` and names the library in `[host.extensions.<name>]`. The host reads `[host]` only
-    /// when it starts, so the answer says `restart: true`.
+    /// the files in `<home>/extensions/<name>/` and names the library in `[host.extensions.<name>]`. A host that keeps a generation
+    /// of its libraries adds a new extension to it at once (`restart: false`, with the `generation`) and tells every window with
+    /// `extensions/changed`. The answer is `restart: true`, with `why`, for an extension of that name already loaded (its new files
+    /// load when the host starts), for one that does not load or offers what another library serves, and for a host that keeps no
+    /// generation.
     pub(super) fn extension_apply(&self, params: &Value) -> Outcome {
         let plan = params
             .get("plan")
@@ -474,6 +553,12 @@ impl Control {
                 return Err(error);
             }
         };
+        // An extension of this name that canoa.cfg already names is loaded, or was: its files are replaced, and the host has
+        // them mapped.
+        let replaces = self.files.host_get().ok().is_some_and(|host| {
+            host.pointer(&format!("/value/extensions/{}", wanted.name))
+                .is_some()
+        });
         let target = home.join(&wanted.name);
         if target.exists()
             && let Err(error) = fs::remove_dir_all(&target)
@@ -519,11 +604,46 @@ impl Control {
             let _ = fs::remove_dir_all(&target);
             return Err(error);
         }
-        Ok(json!({
-            "installed": true,
-            "name": wanted.name,
-            "path": library.display().to_string(),
-            "restart": true,
+        let (restart, generation, why) = if replaces {
+            (
+                true,
+                None,
+                Some(
+                    "an extension of this name is loaded: its new files are loaded when the host starts again"
+                        .to_owned(),
+                ),
+            )
+        } else {
+            match self.publish_extensions() {
+                None => (
+                    true,
+                    None,
+                    Some("this host reads its extensions when it starts".to_owned()),
+                ),
+                Some(Err(why)) => (true, None, Some(why)),
+                Some(Ok(published)) => {
+                    if self
+                        .generations()
+                        .is_some_and(|generations| generations.current().holds(&wanted.name))
+                    {
+                        (false, Some(published.epoch), None)
+                    } else {
+                        (
+                            true,
+                            None,
+                            Some("the host could not load it now: see its log".to_owned()),
+                        )
+                    }
+                }
+            }
+        };
+        Ok(reply(&Applied {
+            installed: true,
+            name: wanted.name,
+            path: library.display().to_string(),
+            restart,
+            generation,
+            why,
         }))
     }
 
@@ -664,7 +784,9 @@ impl Control {
     }
 
     /// `extension/remove` `{"name"}`: takes `[host.extensions.<name>]` out of canoa.cfg and, when its library is in the folder this
-    /// host made for it, that folder. Files the running host has loaded may stay until it restarts (`files_removed` false).
+    /// host made for it, that folder. Files the running host has loaded may stay until it restarts (`files_removed` false). A host
+    /// that keeps a generation of its libraries stops offering the extension at once, to lists and to new connections: a package of
+    /// scripts needs no restart (`restart: false`), a native library stays mapped until the host starts again (`restart: true`).
     pub(super) fn extension_remove(&self, params: &Value) -> Outcome {
         let name = params
             .get("name")
@@ -687,6 +809,8 @@ impl Control {
                     format!("there is no extension {name} in {CONFIG_FILE}"),
                 )
             })?;
+        // A native library cannot be unmapped from a running process; a package of scripts is code the host holds, not a mapping.
+        let native = table.get("library").is_some();
         // A library is a file in its folder, a package of scripts is its folder.
         let library = table
             .get("library")
@@ -705,6 +829,29 @@ impl Control {
                 removed = fs::remove_dir_all(&folder).is_ok();
             }
         }
-        Ok(json!({"removed": true, "files_removed": removed, "restart": true}))
+        let (restart, generation, why) = match self.publish_extensions() {
+            None => (
+                true,
+                None,
+                Some("this host reads its extensions when it starts".to_owned()),
+            ),
+            Some(Err(why)) => (true, None, Some(why)),
+            Some(Ok(published)) if native => (
+                true,
+                Some(published.epoch),
+                Some(
+                    "its code stays loaded until the host starts again; it is no longer offered"
+                        .to_owned(),
+                ),
+            ),
+            Some(Ok(published)) => (false, Some(published.epoch), None),
+        };
+        Ok(reply(&Removed {
+            removed: true,
+            files_removed: removed,
+            restart,
+            generation,
+            why,
+        }))
     }
 }

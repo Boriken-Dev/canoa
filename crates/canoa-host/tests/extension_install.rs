@@ -13,7 +13,7 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use linked::{Hosted, ask, entry};
+use linked::{Hosted, ask, entry, next, open_session, send};
 use serde_json::json;
 use support::{Scratch, example};
 
@@ -130,7 +130,11 @@ fn installed() -> (Scratch, PathBuf, PathBuf) {
     );
     let (applied, _) = ask(&link, 2, "extension/apply", json!({"plan": plan})).expect("applied");
     assert_eq!(applied["installed"], true, "{applied}");
-    assert_eq!(applied["restart"], true, "the host reads it when it starts");
+    assert_eq!(
+        applied["restart"], false,
+        "the host serves it at once: {applied}"
+    );
+    assert_eq!(applied["generation"], 2, "{applied}");
     let config = std::fs::read_to_string(hosted.scratch.0.join("canoa.cfg")).expect("canoa.cfg");
     assert!(config.contains("[host.extensions.sample]"), "{config}");
     assert!(config.contains("pin = \"sha256:"), "{config}");
@@ -180,12 +184,135 @@ fn an_extension_installed_from_a_catalog_is_loaded_when_the_host_starts_again() 
     hosted.stop();
 }
 
+/// Whether the host lists the sample extension's types now.
+fn lists_sample(link: &canoa_host::Link) -> bool {
+    let (types, _) = ask(link, 90, "store/extensions", json!({})).expect("the types");
+    types["types"].as_array().is_some_and(|types| {
+        types
+            .iter()
+            .any(|each| each["id"] == "echoes" && each["extension"] == "sample")
+    })
+}
+
+#[test]
+fn an_extension_installed_from_a_catalog_is_served_without_a_restart_and_a_session_in_the_middle_of_a_turn_goes_on()
+ {
+    let scratch = Scratch::new();
+    let (repo, _) = catalog(&scratch);
+    let hosted = host(scratch, &repo);
+    let agent = hosted.local.open("fixture").expect("an agent link");
+    let dir = hosted.scratch.0.to_string_lossy().into_owned();
+    let session = open_session(&agent, &dir);
+    // The turn stops at a question to the person, and stays there while the extension is installed.
+    send(
+        &agent,
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {
+            "sessionId": session,
+            "prompt": [{"type": "text", "text": "ask to write"}],
+        }}),
+    );
+    let question = loop {
+        let message = next(&agent).expect("the turn asks");
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+    };
+
+    let control = hosted.local.open("@control").expect("a link");
+    assert!(!lists_sample(&control), "nothing is installed yet");
+    let (plan, _) = ask(
+        &control,
+        1,
+        "extension/plan",
+        json!({"catalog": "team", "name": "sample"}),
+    )
+    .expect("a plan");
+    let (applied, _) = ask(&control, 2, "extension/apply", json!({"plan": plan})).expect("applied");
+    assert_eq!(applied["installed"], true, "{applied}");
+    assert_eq!(applied["restart"], false, "{applied}");
+    assert_eq!(applied["generation"], 2, "{applied}");
+    assert!(
+        lists_sample(&control),
+        "the host serves the Store type without starting again"
+    );
+
+    // The turn the session was in the middle of goes on to its end.
+    send(
+        &agent,
+        &json!({"jsonrpc": "2.0", "id": question["id"], "result": {"outcome": {"outcome": "selected", "optionId": "allow"}}}),
+    );
+    let ended = loop {
+        let message = next(&agent).expect("the turn ends");
+        if message["id"] == 3 {
+            break message;
+        }
+    };
+    assert_eq!(ended["result"]["stopReason"], "end_turn", "{ended}");
+    // The same session takes another turn on the host that grew.
+    let (again, _) = ask(
+        &agent,
+        4,
+        "session/prompt",
+        json!({"sessionId": session, "prompt": [{"type": "text", "text": "hello"}]}),
+    )
+    .expect("another turn");
+    assert_eq!(again["stopReason"], "end_turn", "{again}");
+    drop((control, agent));
+    hosted.stop();
+}
+
+#[test]
+fn an_extension_that_is_installed_again_asks_for_a_restart_and_a_removed_native_one_leaves_the_lists_at_once()
+ {
+    let scratch = Scratch::new();
+    let (repo, _) = catalog(&scratch);
+    let hosted = host(scratch, &repo);
+    let control = hosted.local.open("@control").expect("a link");
+    let install = |id: u64| {
+        let (plan, _) = ask(
+            &control,
+            id,
+            "extension/plan",
+            json!({"catalog": "team", "name": "sample"}),
+        )
+        .expect("a plan");
+        ask(&control, id + 1, "extension/apply", json!({"plan": plan})).map(|(applied, _)| applied)
+    };
+    let first = install(1).expect("installed");
+    assert_eq!(first["restart"], false, "{first}");
+    assert!(lists_sample(&control));
+    // Its files are mapped now: a second install of the name is what the loaded host cannot take in.
+    if let Ok(again) = install(10) {
+        assert_eq!(again["restart"], true, "{again}");
+        assert!(again["why"].is_string(), "{again}");
+    }
+    let (removed, _) =
+        ask(&control, 20, "extension/remove", json!({"name": "sample"})).expect("removed");
+    assert_eq!(removed["removed"], true, "{removed}");
+    assert_eq!(
+        removed["restart"], true,
+        "a native library stays mapped until the host starts again: {removed}"
+    );
+    assert!(
+        !lists_sample(&control),
+        "but it is no longer offered to the Store"
+    );
+    drop(control);
+    hosted.stop();
+}
+
 #[test]
 fn a_library_that_changed_after_it_was_installed_is_not_loaded() {
     let (scratch, repo, kept) = installed();
-    let mut bytes = std::fs::read(&kept).expect("the library");
-    bytes.push(0);
-    std::fs::write(&kept, bytes).expect("changed");
+    // The host that installed it serves it now, and a mapped library cannot be written on every platform: the folder the digest
+    // covers changes instead, by a file beside the library.
+    std::fs::write(
+        kept.parent()
+            .expect("the extension's folder")
+            .join("added.txt"),
+        b"changed",
+    )
+    .expect("changed");
     let hosted = host(scratch, &repo);
     let link = hosted.local.open("@control").expect("a link");
     let (types, _) = ask(&link, 1, "store/extensions", json!({})).expect("the types");
@@ -302,6 +429,46 @@ fn script_installed(repo: &Path, scratch: Scratch) -> (Scratch, String) {
     let linked::Hosted { scratch, ended, .. } = hosted;
     ended.join().expect("it returned").expect("it ended well");
     (scratch, pin)
+}
+
+#[test]
+fn a_package_of_scripts_installed_from_a_catalog_is_listed_at_once_and_a_removed_one_leaves_at_once()
+ {
+    let scratch = Scratch::new();
+    let repo = script_catalog(&scratch);
+    canoa_host::bundle_js!();
+    let hosted = host(scratch, &repo);
+    let control = hosted.local.open("@control").expect("a link");
+    let (plan, _) = ask(
+        &control,
+        1,
+        "extension/plan",
+        json!({"catalog": "team", "name": "team_notes"}),
+    )
+    .expect("a plan");
+    let (applied, _) = ask(&control, 2, "extension/apply", json!({"plan": plan})).expect("applied");
+    assert_eq!(applied["restart"], false, "{applied}");
+    script_listed(&hosted);
+    let (removed, _) = ask(
+        &control,
+        3,
+        "extension/remove",
+        json!({"name": "team_notes"}),
+    )
+    .expect("removed");
+    assert_eq!(
+        removed["restart"], false,
+        "a package of scripts needs no restart: {removed}"
+    );
+    let (types, _) = ask(&control, 4, "store/extensions", json!({})).expect("the types");
+    assert!(
+        types["types"]
+            .as_array()
+            .is_some_and(|types| types.iter().all(|each| each["id"] != "notes")),
+        "{types}"
+    );
+    drop(control);
+    hosted.stop();
 }
 
 /// What a host that loaded the package lists of it: the Store type it adds and the profile item it offers.

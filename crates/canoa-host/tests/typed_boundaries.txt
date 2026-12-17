@@ -62,7 +62,7 @@ crates/canoa-host/src/control/accounts.rs key_read 1
 crates/canoa-host/src/control/accounts.rs value_sig 11
 crates/canoa-host/src/control/catalog_read.rs json_macro 8
 crates/canoa-host/src/control/catalog_read.rs value_sig 4
-crates/canoa-host/src/control/catalog_set.rs json_macro 4
+crates/canoa-host/src/control/catalog_set.rs json_macro 3
 crates/canoa-host/src/control/catalog_set.rs value_sig 2
 crates/canoa-host/src/control/catalog_types.rs json_macro 6
 crates/canoa-host/src/control/catalog_types.rs value_sig 4
@@ -79,7 +79,7 @@ crates/canoa-host/src/control/discover.rs value_sig 7
 crates/canoa-host/src/control/dispatch.rs json_macro 1
 crates/canoa-host/src/control/dispatch.rs json_parse 1
 crates/canoa-host/src/control/dispatch.rs key_read 2
-crates/canoa-host/src/control/extension_install.rs json_macro 7
+crates/canoa-host/src/control/extension_install.rs json_macro 5
 crates/canoa-host/src/control/extension_install.rs value_sig 7
 crates/canoa-host/src/control/fetch.rs json_macro 2
 crates/canoa-host/src/control/fetch.rs value_sig 1
