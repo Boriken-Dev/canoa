@@ -1023,7 +1023,7 @@ connection_layer = ["kb"]                # no session is given the knowledge too
 A provider that is off is not listed or started (account makers, harnesses, program stores, Store types, content sources, catalog generators, session services,
 settings sections, panel tabs, profile items, secret providers, connection layers, the speech kinds the scripts offer, and the mail backends the mail service loads). The accounts of an account provider
 that is off stay in {{ config_file }}, are shown as off in Settings, Accounts and `accounts/list` (`disabled`), and are back when it is turned on.
-The host reads `[host]` when it starts; a kind or an id no library offers is a warning that lists the ones it knows, not a refusal.
+The host reads `[host]` when it starts, except that turning a provider on in Settings, Providers is in force at once; turning one off, and any other change of `[host]`, is in force when the host starts again. A kind or an id no library offers is a warning that lists the ones it knows, not a refusal.
 Settings, Providers lists every registered provider by kind with a switch that writes this table (`providers/switch`).
 
 Each generator describes itself to the Store: its name, the types it serves (or all of them) and the form it asks for (a schema, and how to show it), which is what
@@ -1274,7 +1274,10 @@ digest, the provider, where the files will be kept (`<home>/extensions/NAME`) an
 notice that an extension runs with your access. Only after you confirm does it fetch, and it keeps nothing unless what it fetched has the
 tree digest or the SHA-256 the entry gives. It then writes `library`, `provider` and `pin` and `root` (or `sha256`) into
 `[host.extensions.NAME]` (for a package of scripts, `source = "bundled:js"` and `source_settings = { dirs = [...] }` in place of
-`library`), and the host restarts to load it. The digest is checked again each time the host loads the extension, before
+`library`), and the host loads it at once, with no restart and no session ended: what it adds (providers in the lists, Store types, settings sections, connection layers, session services)
+is offered to the lists and to the connections opened after it. The host asks for a restart only when the extension has the name of one already loaded,
+does not load, or offers a layer, a service or a Store type another library serves. Removing a package of scripts takes it out at once; a native library
+leaves the lists at once but stays loaded until the host starts again. The digest is checked again each time the host loads the extension, before
 the file is opened, and an extension whose bytes changed is skipped and logged. Settings, Extensions lists what is installed (marking
 what the Store installed) and removes an extension with its files; one you name there by hand has no digest and is loaded as it is.
 
