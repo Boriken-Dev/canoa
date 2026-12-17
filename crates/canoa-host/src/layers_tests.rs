@@ -547,3 +547,51 @@ fn the_knowledge_library_gives_a_session_the_server_once_the_host_has_what_its_c
     );
     open.close();
 }
+
+#[test]
+fn a_layer_a_library_brings_later_stands_on_the_connections_opened_after_it_and_not_on_one_already_open()
+ {
+    let dir = Dir::new("follows");
+    let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+    let host = Identity::generate(Method::WebCrypto).expect("a key");
+    let hub = Hub::new(&host, &store);
+    let generations = crate::generation::Generations::over(vec![probe_registry(&[(
+        "probe-near",
+        near::library,
+    )])]);
+    let layers = Layers::new(HostLayers::following(
+        Arc::clone(&hub),
+        Seam::new(
+            Arc::clone(hub.vault()),
+            Arc::new(crate::control::Files::default()),
+        ),
+        BridgeCommand::new(std::path::Path::new("canoa"), &[]),
+        Arc::clone(&generations),
+    ));
+    let before = layers
+        .for_connection(&host.peer_id(), true, false)
+        .expect("the first layer stands on it");
+    assert!(before.stands("near") && !before.stands("far"));
+    assert!(!layers.has_namespace("far/x"));
+
+    assert_eq!(generations.replace(vec![near_far()]), 2);
+    let after = layers
+        .for_connection(&host.peer_id(), true, false)
+        .expect("layers stand on it");
+    assert!(
+        after.stands("near") && after.stands("far"),
+        "a connection opened after the install has the new layer"
+    );
+    assert!(layers.has_namespace("far/x"));
+    assert!(
+        !before.stands("far"),
+        "a connection open before it keeps the layers it started with"
+    );
+    let id = before.id_for_test();
+    before.client_said(br#"{"jsonrpc":"2.0","id":1,"method":"hello"}"#.to_vec());
+    assert!(heard("near", &id).iter().any(|line| line.contains("hello")));
+    assert!(
+        heard("far", &id).is_empty(),
+        "the new layer was told nothing of it"
+    );
+}

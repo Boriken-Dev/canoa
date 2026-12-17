@@ -127,3 +127,41 @@ fn a_service_answers_in_the_language_a_call_names_and_keeps_the_values_it_names(
     let unknown = ask(&control, &setup, "mail/nothing", json!({"language": "es"}));
     assert_eq!(unknown["error"]["code"], -32003, "{unknown}");
 }
+
+#[test]
+fn a_service_a_library_brings_later_answers_its_namespace_and_is_given_to_connections_opened_after_it()
+ {
+    let generations = crate::generation::Generations::over(Vec::new());
+    let services = Services::following(TestHost::over("", &[]), Arc::clone(&generations));
+    assert!(!services.has_namespace("mail/accounts"));
+    assert!(services.extras().is_empty());
+    let held = services.extras();
+
+    assert_eq!(
+        generations.replace(crate::control::providers::registries_of(None)),
+        2
+    );
+    assert!(
+        services.has_namespace("mail/accounts"),
+        "a namespace a library added is routable once it is published"
+    );
+    assert!(
+        !services.extras().is_empty(),
+        "a connection opened after it is offered the service's server"
+    );
+    assert!(
+        held.is_empty(),
+        "what a connection was given before it stays as it was"
+    );
+    let control = control(Some(services));
+    let answered = ask(
+        &control,
+        &key(&[Grant::ServicesSetup]),
+        "mail/accounts",
+        json!({}),
+    );
+    assert!(
+        answered["error"]["code"] != NO_METHOD,
+        "the control method is the service's: {answered}"
+    );
+}

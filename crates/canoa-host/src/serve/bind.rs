@@ -1116,6 +1116,7 @@ fn build_control_hub(
     telemetry: &Arc<crate::telemetry::Telemetry>,
     secrets: Arc<secrets::Hub>,
     (files, layers): (&Arc<control::Files>, &Arc<crate::layers::Layers>),
+    generations: &Arc<crate::generation::Generations>,
     recorded: Arc<history::Store>,
     movers: BTreeMap<String, Arc<kind::Harness>>,
     services: Arc<crate::services::Services>,
@@ -1293,25 +1294,15 @@ fn build_control_hub(
     let kept = kept.with_assistant(Arc::new(crate::assistant::Assistant::new(
         options.state_dir.as_deref(),
     )));
-    let kept = kept.with_services(services).with_layers(Arc::clone(layers));
+    // The stores are given or built without extensions: the ones of the generation in force are added to them as it changes.
+    let kept = kept
+        .with_services(services)
+        .with_layers(Arc::clone(layers))
+        .with_generations(Arc::clone(generations));
     Ok(match &options.programs {
         Some((programs, providers)) => kept.with_stores(
-            control::Stores::new(Arc::clone(programs), providers.clone())
-                .with_caches(caches)
-                .extended(&config.extensions)
-                .with_overlay_extensions(config),
+            control::Stores::new(Arc::clone(programs), providers.clone()).with_caches(caches),
         ),
-        None if !config.extensions.is_empty() || !config.allow_extensions.is_empty() => {
-            match control::Stores::built_in(config) {
-                Ok(stores) => kept.with_stores(
-                    stores
-                        .with_caches(caches)
-                        .extended(&config.extensions)
-                        .with_overlay_extensions(config),
-                ),
-                Err(_) => kept,
-            }
-        }
         None => kept,
     })
 }
@@ -1390,18 +1381,23 @@ impl Serving {
             secrets.vault().set_home(home);
         }
         let files = make_files(config, options);
-        let layers = Arc::new(crate::layers::Layers::new(crate::layers::HostLayers::new(
-            Arc::clone(&secrets),
-            secrets::seam::Seam::new(Arc::clone(secrets.vault()), Arc::clone(&files)),
-            delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
-            crate::control::providers::registries_of(Some(config)),
-        )));
+        // What the host serves of its libraries is one numbered generation, which an installed extension makes the next of.
+        let generations = crate::generation::Generations::new(config);
+        let layers = Arc::new(crate::layers::Layers::new(
+            crate::layers::HostLayers::following(
+                Arc::clone(&secrets),
+                secrets::seam::Seam::new(Arc::clone(secrets.vault()), Arc::clone(&files)),
+                delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
+                Arc::clone(&generations),
+            ),
+        ));
         let method = bind_proof(identity, &store, options)?;
         let accounts = bind_accounts_and_boxes(config, options)?;
-        let host_services = Arc::new(crate::services::HostServices::new(
+        let host_services = Arc::new(crate::services::HostServices::following(
             config,
             options.account_layers.clone(),
             options.state_dir.clone(),
+            Arc::clone(&generations),
         ));
         // The secrets extensions and settings name by id are the ones this host's store holds, and the daemons the loaded libraries
         // declare start now that they are loaded.
@@ -1414,7 +1410,10 @@ impl Serving {
         let daemons = crate::daemons::Supervisor::of_host(host_services.clone(), ground.clone());
         ground.watching(&daemons);
         let setup = crate::setup::Setup::new(ground);
-        let services = Arc::new(crate::services::Services::new(host_services));
+        let services = Arc::new(crate::services::Services::following(
+            host_services,
+            Arc::clone(&generations),
+        ));
         let usage_log = options.state_dir.as_ref().map(|home| {
             Arc::new(crate::usage_log::UsageLog::open(
                 crate::usage_log::dir_of(home),
@@ -1552,6 +1551,7 @@ impl Serving {
             &telemetry,
             Arc::clone(&secrets),
             (&files, &layers),
+            &generations,
             recorded.clone(),
             state.movers,
             Arc::clone(&services),
@@ -1652,9 +1652,12 @@ impl Serving {
             .serve_with(Arc::new(control::ToolsBackend(Arc::clone(
                 &serving.shared.control,
             ))));
-        for extra in services.extras() {
-            serving.shared.store_tools.serve_extra(extra);
-        }
+        // A service a library brings later is offered to the connections opened after it.
+        let followed = Arc::clone(&services);
+        serving
+            .shared
+            .store_tools
+            .serve_extras_from(Arc::new(move || followed.extras()));
         // It ends by itself when the host drops its control.
         let _ = serving.shared.control.keep_fresh();
         serving.shared.control.look_at_overlays();

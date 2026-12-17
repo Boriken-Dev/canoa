@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use canoa::connection_layer::{
@@ -30,6 +30,7 @@ mod knowledge;
 
 pub(crate) use self::knowledge::{AssistModels, HostKnowledge};
 use crate::delegate::BridgeCommand;
+use crate::generation::Generations;
 use crate::secrets::Hub;
 use crate::secrets::ask::{Asker, METHOD};
 use crate::secrets::seam::Seam;
@@ -48,7 +49,7 @@ pub(crate) struct HostLayers {
     vault: Arc<Seam>,
     /// What runs the stdio bridge, for an agent that takes no HTTP MCP server.
     bridge: BridgeCommand,
-    registries: Vec<Arc<Registry>>,
+    registries: Libraries,
     /// What binds each connection that has an identity of its own, until its layers have opened.
     sealings: Mutex<HashMap<String, Sealing>>,
     /// The people behind the control calls under way, by the token the call carries.
@@ -63,12 +64,63 @@ impl core::fmt::Debug for HostLayers {
     }
 }
 
+/// Where the layers' libraries come from.
+enum Libraries {
+    /// These, for as long as the host runs.
+    #[cfg(test)]
+    Fixed(Vec<Arc<Registry>>),
+    /// The libraries of the generation in force.
+    Following(Arc<Generations>),
+}
+
+impl Libraries {
+    /// The generation these libraries are of (0 for a fixed set) and the libraries.
+    fn now(&self) -> (u64, Vec<Arc<Registry>>) {
+        match self {
+            #[cfg(test)]
+            Self::Fixed(registries) => (0, registries.clone()),
+            Self::Following(generations) => {
+                let current = generations.current();
+                (current.epoch(), current.plain())
+            }
+        }
+    }
+
+    fn epoch(&self) -> u64 {
+        match self {
+            #[cfg(test)]
+            Self::Fixed(_) => 0,
+            Self::Following(generations) => generations.current().epoch(),
+        }
+    }
+}
+
 impl HostLayers {
+    #[cfg(test)]
     pub(crate) fn new(
         hub: Arc<Hub>,
         vault: Arc<Seam>,
         bridge: BridgeCommand,
         registries: Vec<Arc<Registry>>,
+    ) -> Arc<Self> {
+        Self::over(hub, vault, bridge, Libraries::Fixed(registries))
+    }
+
+    /// The reach of a host whose layers are the libraries of whatever generation is in force.
+    pub(crate) fn following(
+        hub: Arc<Hub>,
+        vault: Arc<Seam>,
+        bridge: BridgeCommand,
+        generations: Arc<Generations>,
+    ) -> Arc<Self> {
+        Self::over(hub, vault, bridge, Libraries::Following(generations))
+    }
+
+    fn over(
+        hub: Arc<Hub>,
+        vault: Arc<Seam>,
+        bridge: BridgeCommand,
+        registries: Libraries,
     ) -> Arc<Self> {
         Arc::new(Self {
             hub,
@@ -163,18 +215,26 @@ impl Entry {
     }
 }
 
-/// The layers of one host: what the loaded libraries offer, and what they reach.
-pub(crate) struct Layers {
+/// The layers one generation of the libraries offers.
+struct LayerSet {
+    /// The generation they are of.
+    epoch: u64,
     entries: Vec<Arc<Entry>>,
+}
+
+/// The layers of one host: what the loaded libraries offer, and what they reach. They follow the generation in force: a connection
+/// opened after an extension was installed is offered its layers, and one opened before keeps the layers it started with.
+pub(crate) struct Layers {
+    set: RwLock<Arc<LayerSet>>,
     /// Keeps the host known to the providers while its layers are held.
-    _registration: Arc<Registration>,
+    registration: Arc<Registration>,
     host: Arc<HostLayers>,
 }
 
 impl core::fmt::Debug for Layers {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_list()
-            .entries(self.entries.iter().map(|entry| &entry.info.id))
+            .entries(self.set().entries.iter().map(|entry| entry.info.id.clone()))
             .finish()
     }
 }
@@ -185,60 +245,35 @@ impl Layers {
         let registration = Arc::new(canoa::connection_layer::register(
             Arc::clone(&host) as Arc<dyn LayerHost>
         ));
-        let mut entries: Vec<Arc<Entry>> = Vec::new();
-        for registry in &host.registries {
-            let keys: Vec<String> = registry
-                .offers::<dyn ConnectionLayer>()
-                .filter(|offer| !crate::disabled::off::<dyn ConnectionLayer>(offer.id()))
-                .filter_map(|offer| offer.key().map(str::to_owned))
-                .collect();
-            for key in keys {
-                let Some(Ok(offer)) = registry.offer::<dyn ConnectionLayer>(&key) else {
-                    continue;
-                };
-                let Some(info) = offer
-                    .default_instance()
-                    .and_then(|layer| layer.describe().ok())
-                else {
-                    tracing::warn!(provider = key, "a connection_layer cannot be described");
-                    continue;
-                };
-                if let Some(problem) = info.problem() {
-                    tracing::warn!(
-                        provider = key,
-                        "a connection_layer is not offered: {problem}"
-                    );
-                    continue;
-                }
-                if entries.iter().any(|each| {
-                    each.info.id == info.id
-                        || each.info.request_prefix.starts_with(&info.request_prefix)
-                        || info.request_prefix.starts_with(&each.info.request_prefix)
-                }) {
-                    tracing::warn!(
-                        provider = key,
-                        "the connection_layer {} is already offered, or its request prefix is another's",
-                        info.id
-                    );
-                    continue;
-                }
-                entries.push(Arc::new(Entry {
-                    _registration: Arc::clone(&registration),
-                    registry: Arc::clone(registry),
-                    key,
-                    info,
-                    context: registration.context(),
-                }));
-            }
-        }
-        entries.sort_by(|a, b| {
-            (a.info.order, a.info.id.as_str()).cmp(&(b.info.order, b.info.id.as_str()))
-        });
+        let (epoch, registries) = host.registries.now();
         Self {
-            entries,
-            _registration: registration,
+            set: RwLock::new(Arc::new(LayerSet {
+                epoch,
+                entries: offered(&registration, &registries),
+            })),
+            registration,
             host,
         }
+    }
+
+    /// The layers of the generation in force, made again when it moved on since they were made.
+    fn set(&self) -> Arc<LayerSet> {
+        let epoch = self.host.registries.epoch();
+        {
+            let held = self.set.read().unwrap_or_else(PoisonError::into_inner);
+            if held.epoch == epoch {
+                return Arc::clone(&held);
+            }
+        }
+        let mut held = self.set.write().unwrap_or_else(PoisonError::into_inner);
+        let (epoch, registries) = self.host.registries.now();
+        if held.epoch != epoch {
+            *held = Arc::new(LayerSet {
+                epoch,
+                entries: offered(&self.registration, &registries),
+            });
+        }
+        Arc::clone(&held)
     }
 
     /// What the layers reach of this host.
@@ -249,7 +284,7 @@ impl Layers {
     /// Whether any layer is offered.
     #[cfg(test)]
     pub(crate) fn any(&self) -> bool {
-        !self.entries.is_empty()
+        !self.set().entries.is_empty()
     }
 
     /// The layers that stand on a connection of `peer`: the connection as its layers are handed it, or `None` when none does.
@@ -259,7 +294,8 @@ impl Layers {
         in_process: bool,
         task: bool,
     ) -> Option<Arc<Open>> {
-        if self.entries.is_empty() {
+        let set = self.set();
+        if set.entries.is_empty() {
             return None;
         }
         let mut random = [0_u8; 16];
@@ -269,7 +305,7 @@ impl Layers {
             lock(&self.host.sealings).insert(id.clone(), sealing);
         }
         let connection = Connection::new(id.clone(), peer.to_string(), in_process, task);
-        let standing: Vec<Arc<Entry>> = self
+        let standing: Vec<Arc<Entry>> = set
             .entries
             .iter()
             .filter(|entry| {
@@ -298,12 +334,13 @@ impl Layers {
         }))
     }
 
-    fn entry_of<'a>(&'a self, method: &'a str) -> Option<(&'a Arc<Entry>, &'a str)> {
+    fn entry_of<'a>(&self, method: &'a str) -> Option<(Arc<Entry>, &'a str)> {
         let (id, rest) = method.split_once('/')?;
-        self.entries
+        self.set()
+            .entries
             .iter()
             .find(|entry| entry.info.id == id)
-            .map(|entry| (entry, rest))
+            .map(|entry| (Arc::clone(entry), rest))
     }
 
     /// Whether a layer has the namespace of `method` (`a/b` is `a`'s).
@@ -436,6 +473,60 @@ impl Layers {
         let _ = getrandom::fill(&mut random);
         data_encoding::HEXLOWER.encode(&random)
     }
+}
+
+/// The layers `registries` offer, valid and unique by id and by request prefix, ordered by `order` and then id.
+fn offered(registration: &Arc<Registration>, registries: &[Arc<Registry>]) -> Vec<Arc<Entry>> {
+    let mut entries: Vec<Arc<Entry>> = Vec::new();
+    for registry in registries {
+        let keys: Vec<String> = registry
+            .offers::<dyn ConnectionLayer>()
+            .filter(|offer| !crate::disabled::off::<dyn ConnectionLayer>(offer.id()))
+            .filter_map(|offer| offer.key().map(str::to_owned))
+            .collect();
+        for key in keys {
+            let Some(Ok(offer)) = registry.offer::<dyn ConnectionLayer>(&key) else {
+                continue;
+            };
+            let Some(info) = offer
+                .default_instance()
+                .and_then(|layer| layer.describe().ok())
+            else {
+                tracing::warn!(provider = key, "a connection_layer cannot be described");
+                continue;
+            };
+            if let Some(problem) = info.problem() {
+                tracing::warn!(
+                    provider = key,
+                    "a connection_layer is not offered: {problem}"
+                );
+                continue;
+            }
+            if entries.iter().any(|each| {
+                each.info.id == info.id
+                    || each.info.request_prefix.starts_with(&info.request_prefix)
+                    || info.request_prefix.starts_with(&each.info.request_prefix)
+            }) {
+                tracing::warn!(
+                    provider = key,
+                    "the connection_layer {} is already offered, or its request prefix is another's",
+                    info.id
+                );
+                continue;
+            }
+            entries.push(Arc::new(Entry {
+                _registration: Arc::clone(registration),
+                registry: Arc::clone(registry),
+                key,
+                info,
+                context: registration.context(),
+            }));
+        }
+    }
+    entries.sort_by(|a, b| {
+        (a.info.order, a.info.id.as_str()).cmp(&(b.info.order, b.info.id.as_str()))
+    });
+    entries
 }
 
 /// One end of a channel that is shared between threads.

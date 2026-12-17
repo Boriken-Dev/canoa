@@ -187,11 +187,16 @@ impl Access {
 /// The bearers in force, by the digest of the token: the token itself is never kept.
 pub(crate) type Tokens = crate::loopback::Tokens<Access>;
 
+/// Lists servers, each time it is asked.
+pub(crate) type ExtrasFrom = Arc<dyn Fn() -> Vec<Arc<dyn Extra>> + Send + Sync>;
+
 /// What the host holds for every connection: whether the tools are on, what answers them, and the server.
 pub(crate) struct Hub {
     enabled: bool,
     backend: OnceLock<Arc<dyn Backend>>,
     extras: Mutex<Vec<Arc<dyn Extra>>>,
+    /// What lists the servers that follow the host's generation of libraries, asked at each connection.
+    extras_from: Mutex<Option<ExtrasFrom>>,
     /// What runs the stdio bridge, for an agent that takes no HTTP MCP server.
     bridge: BridgeCommand,
     tokens: Arc<Tokens>,
@@ -204,6 +209,7 @@ impl Hub {
             enabled,
             backend: OnceLock::new(),
             extras: Mutex::new(Vec::new()),
+            extras_from: Mutex::new(None),
             bridge,
             tokens: Arc::new(Tokens::default()),
             server: Mutex::new(None),
@@ -216,8 +222,15 @@ impl Hub {
     }
 
     /// Adds a server to give every connection it is offered to.
+    #[cfg(test)]
     pub(crate) fn serve_extra(&self, extra: Arc<dyn Extra>) {
         lock(&self.extras).push(extra);
+    }
+
+    /// Adds the servers `source` lists at each connection, so one a library brings after the host started is offered to the
+    /// connections opened after it.
+    pub(crate) fn serve_extras_from(&self, source: ExtrasFrom) {
+        *lock(&self.extras_from) = Some(source);
     }
 
     fn backend(&self) -> Option<Arc<dyn Backend>> {
@@ -253,10 +266,14 @@ impl Hub {
         assistant: bool,
     ) -> Option<Arc<Link>> {
         let grants = grants?;
-        let extras: Vec<Arc<dyn Extra>> = lock(&self.extras)
-            .iter()
+        let mut all: Vec<Arc<dyn Extra>> = lock(&self.extras).clone();
+        let source = lock(&self.extras_from).clone();
+        if let Some(source) = source {
+            all.extend(source());
+        }
+        let extras: Vec<Arc<dyn Extra>> = all
+            .into_iter()
             .filter(|extra| extra.offered(grants, assistant))
-            .cloned()
             .collect();
         let store = self.enabled && self.backend.get().is_some();
         if !store && extras.is_empty() {

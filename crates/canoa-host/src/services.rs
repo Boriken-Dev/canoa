@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use canoa::session_service::{
     Answer, Context, ControlCall, Outcome, Refusal, Registration, Resume, ServiceHost, ServiceInfo,
@@ -27,6 +27,7 @@ use crate::accounts::commands::set_table;
 use crate::accounts::{Accounts, Record};
 use crate::config::{Config, Layers};
 use crate::control::Grant;
+use crate::generation::Generations;
 use crate::store::mcp::{Access, Approval, Card, Extra};
 
 /// Where the host's services read and write their tables of canoa.cfg.
@@ -41,7 +42,15 @@ enum Source {
 pub(crate) struct HostServices {
     source: Mutex<Source>,
     home: Option<PathBuf>,
-    registries: Vec<Arc<Registry>>,
+    registries: Registries,
+}
+
+/// Where the libraries a service reaches come from.
+enum Registries {
+    /// These, for as long as the host runs.
+    Fixed(Vec<Arc<Registry>>),
+    /// The libraries of the generation in force.
+    Following(Arc<Generations>),
 }
 
 impl core::fmt::Debug for HostServices {
@@ -59,8 +68,20 @@ impl HostServices {
                 None => Source::Memory(Box::new(config.clone())),
             }),
             home,
-            registries: crate::control::providers::registries_of(Some(config)),
+            registries: Registries::Fixed(crate::control::providers::registries_of(Some(config))),
         }
+    }
+
+    /// The reach of a host whose services are the libraries of whatever generation is in force.
+    pub(crate) fn following(
+        config: &Config,
+        layers: Option<Layers>,
+        home: Option<PathBuf>,
+        generations: Arc<Generations>,
+    ) -> Self {
+        let mut made = Self::new(config, layers, home);
+        made.registries = Registries::Following(generations);
+        made
     }
 
     /// The files of canoa.cfg, for a host that has them.
@@ -170,7 +191,10 @@ impl ServiceHost for HostServices {
     }
 
     fn registries(&self) -> Vec<Arc<Registry>> {
-        self.registries.clone()
+        match &self.registries {
+            Registries::Fixed(registries) => registries.clone(),
+            Registries::Following(generations) => generations.current().plain(),
+        }
     }
 
     fn is_off(&self, kind: &str, id: &str) -> bool {
@@ -343,9 +367,18 @@ struct StartingContext {
     shown: Vec<String>,
 }
 
-/// The services of one host: what the loaded libraries offer, and what they reach.
-pub(crate) struct Services {
+/// The services one generation of the libraries offers.
+struct ServiceSet {
+    /// The generation they are of (0 when the host's libraries never change).
+    epoch: u64,
     entries: Vec<Arc<ServiceEntry>>,
+}
+
+/// The services of one host: what the loaded libraries offer, and what they reach. They follow the generation in force: a
+/// connection opened after an extension was installed is offered its services, and one opened before keeps what it was given.
+pub(crate) struct Services {
+    set: RwLock<Arc<ServiceSet>>,
+    generations: Option<Arc<Generations>>,
     registration: Arc<Registration>,
     exposures: Arc<Exposures>,
 }
@@ -353,7 +386,7 @@ pub(crate) struct Services {
 impl core::fmt::Debug for Services {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_list()
-            .entries(self.entries.iter().map(|entry| &entry.info.id))
+            .entries(self.set().entries.iter().map(|entry| entry.info.id.clone()))
             .finish()
     }
 }
@@ -361,57 +394,55 @@ impl core::fmt::Debug for Services {
 impl Services {
     /// The services `host`'s registries offer, valid and unique by id, in the order the registries are.
     pub(crate) fn new(host: Arc<dyn ServiceHost>) -> Self {
-        let registries = host.registries();
+        Self::made(host, None)
+    }
+
+    /// The services of whatever generation is in force; `host` answers `registries` from the same generations.
+    pub(crate) fn following(host: Arc<dyn ServiceHost>, generations: Arc<Generations>) -> Self {
+        Self::made(host, Some(generations))
+    }
+
+    fn made(host: Arc<dyn ServiceHost>, generations: Option<Arc<Generations>>) -> Self {
+        let (epoch, registries) = match &generations {
+            Some(generations) => {
+                let current = generations.current();
+                (current.epoch(), current.plain())
+            }
+            None => (0, host.registries()),
+        };
         let exposures = Arc::new(Exposures::open(&*host));
         let registration = Arc::new(canoa::session_service::register(host));
-        let mut entries: Vec<Arc<ServiceEntry>> = Vec::new();
-        for registry in registries {
-            let keys: Vec<String> = registry
-                .offers::<dyn SessionService>()
-                .filter(|offer| !crate::disabled::off::<dyn SessionService>(offer.id()))
-                .filter_map(|offer| offer.key().map(str::to_owned))
-                .collect();
-            for key in keys {
-                let Some(Ok(offer)) = registry.offer::<dyn SessionService>(&key) else {
-                    continue;
-                };
-                let Some(info) = offer
-                    .default_instance()
-                    .and_then(|service| service.describe().ok())
-                else {
-                    tracing::warn!(provider = key, "a session_service cannot be described");
-                    continue;
-                };
-                if let Some(problem) = info.problem() {
-                    tracing::warn!(
-                        provider = key,
-                        "a session_service is not offered: {problem}"
-                    );
-                    continue;
-                }
-                if entries.iter().any(|each| each.info.id == info.id) {
-                    tracing::warn!(
-                        provider = key,
-                        "the session_service {} is already offered",
-                        info.id
-                    );
-                    continue;
-                }
-                entries.push(Arc::new(ServiceEntry {
-                    exposures: Arc::clone(&exposures),
-                    _registration: Arc::clone(&registration),
-                    registry: Arc::clone(&registry),
-                    key,
-                    info,
-                    context: registration.context(),
-                }));
-            }
-        }
         Self {
-            entries,
+            set: RwLock::new(Arc::new(ServiceSet {
+                epoch,
+                entries: offered(&registration, &exposures, &registries),
+            })),
+            generations,
             registration,
             exposures,
         }
+    }
+
+    /// The services of the generation in force, made again when it moved on since they were made.
+    fn set(&self) -> Arc<ServiceSet> {
+        let Some(generations) = &self.generations else {
+            return Arc::clone(&self.set.read().unwrap_or_else(PoisonError::into_inner));
+        };
+        {
+            let held = self.set.read().unwrap_or_else(PoisonError::into_inner);
+            if held.epoch == generations.current().epoch() {
+                return Arc::clone(&held);
+            }
+        }
+        let mut held = self.set.write().unwrap_or_else(PoisonError::into_inner);
+        let current = generations.current();
+        if held.epoch != current.epoch() {
+            *held = Arc::new(ServiceSet {
+                epoch: current.epoch(),
+                entries: offered(&self.registration, &self.exposures, &current.plain()),
+            });
+        }
+        Arc::clone(&held)
     }
 
     /// Marks the session `session` as exposed to `sources` (a web page sent with its prompt, a delegated task's output), as an
@@ -427,7 +458,8 @@ impl Services {
 
     /// The services as MCP servers a connection may be given.
     pub(crate) fn extras(&self) -> Vec<Arc<dyn Extra>> {
-        self.entries
+        self.set()
+            .entries
             .iter()
             .filter(|entry| entry.info.server.is_some())
             .map(|entry| Arc::new(ServiceExtra(Arc::clone(entry))) as Arc<dyn Extra>)
@@ -436,12 +468,13 @@ impl Services {
 
     /// Whether any service gives its sessions something now.
     pub(crate) fn offered_any(&self) -> bool {
-        self.entries.iter().any(|entry| entry.offered(true))
+        self.set().entries.iter().any(|entry| entry.offered(true))
     }
 
     /// The skill delivered with the server `server`: its name and files by path.
     pub(crate) fn skill_of(&self, server: &str) -> Option<(String, BTreeMap<String, Vec<u8>>)> {
-        let entry = self
+        let set = self.set();
+        let entry = set
             .entries
             .iter()
             .find(|entry| entry.info.server.as_deref() == Some(server))?;
@@ -457,7 +490,8 @@ impl Services {
 
     /// The servers of the services, each with its skill, for the connection that is offered them.
     pub(crate) fn servers(&self) -> BTreeSet<String> {
-        self.entries
+        self.set()
+            .entries
             .iter()
             .filter_map(|entry| entry.info.server.clone())
             .collect()
@@ -467,14 +501,15 @@ impl Services {
     pub(crate) fn has_namespace(&self, method: &str) -> bool {
         method
             .split_once('/')
-            .is_some_and(|(id, _)| self.entries.iter().any(|entry| entry.info.id == id))
+            .is_some_and(|(id, _)| self.set().entries.iter().any(|entry| entry.info.id == id))
     }
 
     /// What the assistant's session is told before the person's first message: the memory service's starting summaries
     /// (`memory/context`), introduced as the person's saved memories and as data. `None` when the service is absent or off for the
     /// assistant, when no unmarked memory is there to show, or when the context could not be read (which is logged).
     pub(crate) fn assistant_start(&self) -> Option<String> {
-        let entry = self
+        let set = self.set();
+        let entry = set
             .entries
             .iter()
             .find(|entry| entry.info.id == MEMORY_SERVICE)?;
@@ -508,7 +543,8 @@ impl Services {
     pub(crate) fn control(&self, method: &str, params: &Value) -> Result<Value, (Failure, String)> {
         let no_method = || (Failure::NoMethod, "this host has no such method".to_owned());
         let (id, rest) = method.split_once('/').ok_or_else(no_method)?;
-        let entry = self
+        let set = self.set();
+        let entry = set
             .entries
             .iter()
             .find(|entry| entry.info.id == id)
@@ -538,6 +574,58 @@ impl Services {
             )),
         }
     }
+}
+
+/// The services `registries` offer, valid and unique by id, in the order the registries are.
+fn offered(
+    registration: &Arc<Registration>,
+    exposures: &Arc<Exposures>,
+    registries: &[Arc<Registry>],
+) -> Vec<Arc<ServiceEntry>> {
+    let mut entries: Vec<Arc<ServiceEntry>> = Vec::new();
+    for registry in registries {
+        let keys: Vec<String> = registry
+            .offers::<dyn SessionService>()
+            .filter(|offer| !crate::disabled::off::<dyn SessionService>(offer.id()))
+            .filter_map(|offer| offer.key().map(str::to_owned))
+            .collect();
+        for key in keys {
+            let Some(Ok(offer)) = registry.offer::<dyn SessionService>(&key) else {
+                continue;
+            };
+            let Some(info) = offer
+                .default_instance()
+                .and_then(|service| service.describe().ok())
+            else {
+                tracing::warn!(provider = key, "a session_service cannot be described");
+                continue;
+            };
+            if let Some(problem) = info.problem() {
+                tracing::warn!(
+                    provider = key,
+                    "a session_service is not offered: {problem}"
+                );
+                continue;
+            }
+            if entries.iter().any(|each| each.info.id == info.id) {
+                tracing::warn!(
+                    provider = key,
+                    "the session_service {} is already offered",
+                    info.id
+                );
+                continue;
+            }
+            entries.push(Arc::new(ServiceEntry {
+                exposures: Arc::clone(exposures),
+                _registration: Arc::clone(registration),
+                registry: Arc::clone(registry),
+                key,
+                info,
+                context: registration.context(),
+            }));
+        }
+    }
+    entries
 }
 
 /// Why a service's control method did not answer.

@@ -139,6 +139,10 @@ pub(crate) struct Control {
     sessions: Option<RunningSessions>,
     /// The program stores, built on the first request that needs them unless handed in.
     stores: OnceLock<Result<Stores, String>>,
+    /// The generation of the libraries this host serves, when it has one; the stores' extension types follow it.
+    generations: Option<Arc<crate::generation::Generations>>,
+    /// The stores as the generation they were made for adds its extensions to `stores`, with that generation's number.
+    stores_at: Mutex<Option<(u64, Arc<Stores>)>>,
     /// The recorded histories and the harnesses a session may be moved to.
     history: Option<Moves>,
     /// The owner's accounts, once the host knows where canoa.cfg is.
@@ -262,6 +266,8 @@ impl Control {
         Ok(Self {
             sessions: None,
             stores: OnceLock::new(),
+            generations: None,
+            stores_at: Mutex::new(None),
             history: None,
             accounts: None,
             schedules: None,
@@ -319,6 +325,21 @@ impl Control {
     pub(crate) fn with_stores(self, stores: Stores) -> Self {
         let _ = self.stores.set(Ok(stores));
         self
+    }
+
+    /// Follows `generations`: the extension types of the stores, the answers of `extension/*` and `providers/switch`.
+    #[must_use]
+    pub(crate) fn with_generations(
+        mut self,
+        generations: Arc<crate::generation::Generations>,
+    ) -> Self {
+        self.generations = Some(generations);
+        self
+    }
+
+    /// The generation of the libraries this host serves, when it keeps track of one.
+    pub(crate) fn generations(&self) -> Option<&Arc<crate::generation::Generations>> {
+        self.generations.as_ref()
     }
 
     /// Offers `fs/*`, `config/*` and `upload/*` over these files.
@@ -759,8 +780,11 @@ impl Control {
         allow(caller, grant)
     }
 
-    fn stores(&self) -> Result<&Stores, (i32, String)> {
-        self.stores
+    /// The stores of the generation of libraries now in force: the stores this host was given or built, with the Store types the
+    /// extensions of that generation add. Made again when a generation is published, never when it is not.
+    fn stores(&self) -> Result<Arc<Stores>, (i32, String)> {
+        let base = self
+            .stores
             .get_or_init(|| {
                 let config = self.loaded_config().unwrap_or_else(|_| {
                     crate::config::Config::from_str_in("", Path::new("."))
@@ -786,7 +810,27 @@ impl Control {
                         }
                     })
                 });
-            })
+            })?;
+        let current = self.generations.as_ref().map(|each| each.current());
+        let epoch = current.as_ref().map_or(0, |each| each.epoch());
+        let mut held = self
+            .stores_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, stores)) = held.as_ref()
+            && *at == epoch
+        {
+            return Ok(Arc::clone(stores));
+        }
+        let made = Arc::new(match &current {
+            Some(generation) => base
+                .clone()
+                .extended(&generation.config().extensions)
+                .with_overlay_extensions(generation.config()),
+            None => base.clone(),
+        });
+        *held = Some((epoch, Arc::clone(&made)));
+        Ok(made)
     }
 }
 
@@ -1139,7 +1183,9 @@ impl Control {
     pub(crate) fn renew_stale(&self) {
         let _ = self.overlays.look_at_all(self.caches.latest.ttl(), false);
         let section = self.store_section();
-        if let Some(Ok(stores)) = self.stores.get() {
+        if self.stores.get().is_some_and(Result::is_ok)
+            && let Ok(stores) = self.stores()
+        {
             stores.refresh_latest();
             stores.refresh_models();
             stores.refresh_sources(&section);

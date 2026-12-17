@@ -18,8 +18,8 @@ use super::overlays::rows::{
 use super::params::{read, reply};
 
 use super::{
-    BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, Stores, allow, assist_voice,
-    bad, choices, discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify,
+    BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, allow, assist_voice, bad,
+    choices, discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify,
     panel_tabs, profile_items, providers, registry, settings_sections, speech_offers, text_param,
     usage_read,
 };
@@ -1058,7 +1058,7 @@ impl Control {
         kb_offers::call(
             self.accounts.as_ref(),
             self.assist.as_ref(),
-            self.stores().ok(),
+            self.stores().ok().as_deref(),
             caller,
             method,
             params,
@@ -1075,7 +1075,7 @@ impl Control {
         assist_voice::call(
             self.accounts.as_ref(),
             self.assist.as_ref(),
-            self.stores().ok(),
+            self.stores().ok().as_deref(),
             &self.assist_streams,
             caller,
             method,
@@ -1101,7 +1101,7 @@ impl Control {
         speech_offers::call(
             caller,
             &self.files,
-            &speech_offers::Lend::new(self.accounts.as_ref(), self.stores().ok()),
+            &speech_offers::Lend::new(self.accounts.as_ref(), self.stores().ok().as_deref()),
             method,
             params,
         )
@@ -1116,8 +1116,8 @@ impl Control {
         self.say.call(
             caller,
             &self.files,
-            &speech_offers::Lend::new(self.accounts.as_ref(), self.stores().ok()),
-            self.stores().ok(),
+            &speech_offers::Lend::new(self.accounts.as_ref(), self.stores().ok().as_deref()),
+            self.stores().ok().as_deref(),
             method,
             params,
         )
@@ -1132,7 +1132,7 @@ impl Control {
         self.speech.call(
             caller,
             &self.files,
-            &speech_offers::Lend::new(self.accounts.as_ref(), self.stores().ok()),
+            &speech_offers::Lend::new(self.accounts.as_ref(), self.stores().ok().as_deref()),
             method,
             params,
         )
@@ -1244,7 +1244,7 @@ impl Control {
     pub(crate) fn content_sources(&self) -> crate::store::sources::Sources {
         self.stores().map_or_else(
             |_| crate::store::sources::Sources::built_in(),
-            Stores::sources,
+            |stores| stores.sources(),
         )
     }
 
