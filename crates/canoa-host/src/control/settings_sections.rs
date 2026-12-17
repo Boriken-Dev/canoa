@@ -8,12 +8,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 use canoa::settings_section::{MAX_VALUES, Stored};
+use coqui_acp_api::guatiao::{FromValue, Secret};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
 use super::files::Files;
+use super::params::read;
 use super::speech::text_list;
-use super::{NOT_FOUND, REFUSED, bad, text_param};
+use super::{Caller, NOT_FOUND, REFUSED, bad, text_param};
 use crate::config::Config;
 use crate::secrets::vault::Vault;
 use crate::settings_sections::{Section, SectionCatalog};
@@ -38,6 +41,90 @@ pub(crate) fn list(catalog: &SectionCatalog, all: bool, language: &str) -> Value
             .map(|section| section.json(language))
             .collect::<Vec<_>>()
     })
+}
+
+/// What `settings/section_input` takes. Nothing else is read: a `request` the caller makes up is refused, never trusted.
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+struct InputParams {
+    /// The section whose collection holds the row.
+    id: String,
+    /// The row.
+    name: String,
+    /// The row's kind.
+    kind: Option<String>,
+    /// Which of the kind's inputs this is.
+    input: String,
+    /// Its value: a file's bytes in base64, or the confidential text.
+    value: Secret<String>,
+}
+
+/// The request an input arrived on, as the host verified it and nothing the caller said.
+#[derive(Serialize)]
+struct Verified<'a> {
+    /// The key that sent it (its id), or `owner` for the application's own link.
+    peer: &'a str,
+    /// The link it came on, when it came on one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<u64>,
+}
+
+/// What a section's `input` method is asked with.
+#[derive(Serialize)]
+struct InputCall<'a> {
+    name: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'a str>,
+    input: &'a str,
+    value: &'a str,
+    request: Verified<'a>,
+}
+
+/// `settings/section_input` `{id, name, kind?, input, value}`: one input of a row of the collection of section `id` (a file of the
+/// person's own device, or something confidential), handed to the section's `input` method with the request the host verified (the
+/// key and the link) and nothing of the row's settings. It is not part of any settings write. The service's answer or refusal is
+/// passed on as it is; a refusal of the host's own holds no value.
+// typed-boundary: free-form the service's answer is passed on unread; the params are read through `read`
+pub(crate) fn input(
+    catalog: &SectionCatalog,
+    caller: &Caller,
+    link: Option<u64>,
+    params: &Value,
+    call: &dyn Fn(&str, &Value) -> Outcome,
+) -> Outcome {
+    let InputParams {
+        id,
+        name,
+        kind,
+        input,
+        value,
+    } = read("settings/section_input", params)?;
+    let found = catalog
+        .by_id(&id)
+        .ok_or_else(|| (NOT_FOUND, format!("this host has no settings section {id}")))?;
+    let method = found
+        .info()
+        .collection
+        .as_ref()
+        .and_then(|collection| collection.input.clone())
+        .ok_or_else(|| {
+            (
+                REFUSED,
+                format!("the section {id} takes no inputs apart from its form"),
+            )
+        })?;
+    let asked = serde_json::to_value(InputCall {
+        name: &name,
+        kind: kind.as_deref(),
+        input: &input,
+        value: value.expose(),
+        request: Verified {
+            peer: caller.key().unwrap_or("owner"),
+            link,
+        },
+    })
+    .map_err(|error| (REFUSED, error.to_string()))?;
+    call(&method, &asked)
 }
 
 fn section<'a>(catalog: &'a SectionCatalog, params: &Value) -> Result<Section<'a>, (i32, String)> {

@@ -96,6 +96,13 @@
             ],
             "description": "The control method that changes a row in place, when rows can be edited: asked with the row's `name`, its kind under `kind_member` and the values of the kind's form, and answers when it is done."
           },
+          "input": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The control method that takes one [`KindInput`] of a row, when its kinds have any. The application submits an input here, by way of the host's `settings/section_input`, after the row's values were written, and never as part of them."
+          },
           "items": {
             "type": "string",
             "description": "The member of `list`'s answer that holds the rows."

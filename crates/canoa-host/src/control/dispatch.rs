@@ -340,6 +340,11 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_section_set,
     ),
     rpc(
+        "settings/section_input",
+        Access::Require(Grant::ServicesSetup),
+        Control::r_section_input,
+    ),
+    rpc(
         "panel_tabs/list",
         Access::Require(Grant::ConfigRead),
         Control::r_config_view,

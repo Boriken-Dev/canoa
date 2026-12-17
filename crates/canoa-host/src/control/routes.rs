@@ -378,6 +378,40 @@ impl Control {
         )
     }
 
+    /// `settings/section_input`: one input of a collection's row, asked of the service or layer that owns the collection.
+    // typed-boundary: free-form the service's answer is passed on unread; the params are read through `read`
+    pub(super) fn r_section_input(
+        &self,
+        caller: &Caller,
+        _: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        let config = self.loaded_config()?;
+        settings_sections::input(
+            &crate::settings_sections::SectionCatalog::of(&config),
+            caller,
+            super::link::current(),
+            params,
+            &|method, asked| {
+                if self
+                    .services
+                    .as_ref()
+                    .is_some_and(|services| services.has_namespace(method))
+                {
+                    self.services_call(method, asked)
+                } else if self
+                    .layers
+                    .as_ref()
+                    .is_some_and(|layers| layers.has_namespace(method))
+                {
+                    self.layers_call(caller, method, asked)
+                } else {
+                    Err((super::NO_METHOD, "this host has no such method".to_owned()))
+                }
+            },
+        )
+    }
+
     pub(super) fn r_panel_tabs_tail(
         &self,
         _: &Caller,

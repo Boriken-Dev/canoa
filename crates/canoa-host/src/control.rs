@@ -1415,6 +1415,8 @@ mod secrets_tests;
 #[cfg(test)]
 mod services_tests;
 pub(crate) mod settings_sections;
+#[cfg(test)]
+mod settings_sections_input_tests;
 mod setup;
 #[cfg(test)]
 mod setup_tests;

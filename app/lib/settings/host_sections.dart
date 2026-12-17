@@ -34,6 +34,7 @@ final class SectionCollection {
     required this.kindMember,
     this.test,
     this.edit,
+    this.input,
     this.addLabel,
     this.empty,
     this.emptyHelp,
@@ -43,7 +44,7 @@ final class SectionCollection {
   });
 
   final String list, add, remove, items, kinds, kindMember;
-  final String? test, edit, addLabel, empty, emptyHelp, kindLabel, testLabel, removeNote;
+  final String? test, edit, input, addLabel, empty, emptyHelp, kindLabel, testLabel, removeNote;
 
   static SectionCollection? read(Object? raw) {
     if (raw is! Map) return null;
@@ -60,6 +61,7 @@ final class SectionCollection {
       kindMember: kindMember,
       test: text('test'),
       edit: text('edit'),
+      input: text('input'),
       addLabel: text('add_label'),
       empty: text('empty'),
       emptyHelp: text('empty_help'),
@@ -207,6 +209,12 @@ final class HostSections extends ChangeNotifier {
   /// take minutes.
   Future<Object?> service(String method, Map<String, Object?> params, {bool slow = false}) =>
       (slow ? _slow : _call)(method, {'language': ?language?.call(), ...params});
+
+  /// Hands the host one input of a row of the section [id]'s collection (a file of this device, or something confidential): apart
+  /// from the row's settings, so it is in no write of them. The host adds the request it verified and asks the section's own
+  /// `input` method; a refusal is thrown as the host words it.
+  Future<void> input(String id, String name, String kind, String input, String value) =>
+      _call('settings/section_input', {'id': id, 'name': name, if (kind.isNotEmpty) 'kind': kind, 'input': input, 'value': value});
 
   /// What the section [id] holds.
   Future<SectionValues> values(String id) async {

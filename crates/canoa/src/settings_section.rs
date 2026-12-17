@@ -37,6 +37,76 @@ pub enum Stored {
     Provider,
 }
 
+/// How an [`input`](KindInput) of a row's kind is drawn and what its value is.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum InputControl {
+    /// A file on the person's own device (the computer or phone the application runs on, not the host's). The application shows a
+    /// control that picks it and the name it picked, and the value is the file's bytes in base64.
+    File,
+    /// Confidential text, typed with no echo and forgotten by the application once the host has it. The value is the text.
+    Secret,
+}
+
+/// One input a kind of row takes beside its form: a file of the person's own device, or something confidential. The application draws
+/// it in place in the row's form, and submits it apart from the form's values, to [`Collection::input`], so it is never in the
+/// settings write: the host adds the verified request it came on, and the section can refuse it (a wrong passphrase) without losing
+/// what the person chose.
+///
+/// A kind lists its inputs under `inputs` in the entry of `list`'s answer that describes it.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct KindInput {
+    /// Its id, which `input` is asked with: a word of lower-case letters, digits and `_`, 1 to 32.
+    pub id: String,
+    /// What it is called.
+    pub title: String,
+    /// More on what it is for.
+    pub detail: Option<String>,
+    /// How it is drawn.
+    pub control: InputControl,
+    /// Whether the row cannot be finished without it.
+    #[map(default)]
+    pub required: bool,
+}
+
+impl KindInput {
+    /// An input called `title`, found by `id`, drawn as `control`.
+    #[must_use]
+    pub fn new(id: impl Into<String>, title: impl Into<String>, control: InputControl) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            detail: None,
+            control,
+            required: false,
+        }
+    }
+
+    /// Why this input cannot be offered, or `None` when it can.
+    #[must_use]
+    pub fn problem(&self) -> Option<String> {
+        let word = !self.id.is_empty()
+            && self.id.len() <= 32
+            && self
+                .id
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
+        if !word {
+            return Some(alloc::format!(
+                "the input id {:?} is not 1 to 32 lower-case letters, digits and _",
+                self.id
+            ));
+        }
+        self.title
+            .trim()
+            .is_empty()
+            .then(|| alloc::format!("the input {:?} has no title", self.id))
+    }
+}
+
 /// A list of things a section manages by calling the control methods of a session service (`canoa::session_service`): the rows,
 /// what can be added and how, a check of one row and taking one away. The application draws the list and the add form from what the
 /// methods answer, and a kind's form with the renderer every such form is drawn with; it knows the section by this and nothing more.
@@ -46,7 +116,9 @@ pub enum Stored {
 /// holds the kinds a row may be of (each with `id`, `title`, optionally `description`, `schema` and `form`). `add` is asked with
 /// `name`, the kind under `kind_member`, and the values of the kind's form, and answers when it is done. `test` and `remove` are
 /// asked with the row's `name`; `test` answers `ok` and `message`, or `problem`. `edit`, when the provider has one, is asked as `add`
-/// is, for a row that exists: it changes that row in place, so its name, and whatever refers to it, stays.
+/// is, for a row that exists: it changes that row in place, so its name, and whatever refers to it, stays. `input`, when the kinds take
+/// [`KindInput`]s, is asked with the row's `name`, its `kind`, the `input` id, its `value` and the `request` the host verified (the
+/// key that sent it and the link it came on); it answers when it is done, or refuses in words that hold no value.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
@@ -62,6 +134,9 @@ pub struct Collection {
     /// The control method that changes a row in place, when rows can be edited: asked with the row's `name`, its kind under
     /// `kind_member` and the values of the kind's form, and answers when it is done.
     pub edit: Option<String>,
+    /// The control method that takes one [`KindInput`] of a row, when its kinds have any. The application submits an input here, by
+    /// way of the host's `settings/section_input`, after the row's values were written, and never as part of them.
+    pub input: Option<String>,
     /// The member of `list`'s answer that holds the rows.
     pub items: String,
     /// The member of `list`'s answer that holds the kinds.
@@ -100,6 +175,7 @@ impl Collection {
             remove: remove.into(),
             test: None,
             edit: None,
+            input: None,
             items: items.into(),
             kinds: kinds.into(),
             kind_member: kind_member.into(),
@@ -132,6 +208,7 @@ impl Collection {
             ("remove", Some(&self.remove)),
             ("test", self.test.as_ref()),
             ("edit", self.edit.as_ref()),
+            ("input", self.input.as_ref()),
         ] {
             if let Some(text) = text
                 && !method(text)
@@ -333,6 +410,29 @@ mod tests {
     }
 
     #[test]
+    fn a_kinds_inputs_are_a_file_of_the_persons_device_or_something_confidential_and_have_ids_and_titles()
+     {
+        let file = KindInput::new("identity", "Identity file", InputControl::File);
+        assert_eq!(file.problem(), None);
+        assert!(!file.required);
+        let secret = KindInput::new("passphrase", "Passphrase", InputControl::Secret);
+        assert_eq!(secret.problem(), None);
+        for id in ["", "Identity", "a b", &"a".repeat(33)] {
+            assert!(
+                KindInput::new(id, "T", InputControl::File)
+                    .problem()
+                    .is_some(),
+                "{id:?}"
+            );
+        }
+        assert!(
+            KindInput::new("a", " ", InputControl::Secret)
+                .problem()
+                .is_some()
+        );
+    }
+
+    #[test]
     fn a_collection_names_service_methods_and_the_members_it_reads() {
         let mut info = SectionInfo::new("a", "A");
         info.collection = Some(Collection::new(
@@ -354,6 +454,14 @@ mod tests {
                 .is_some_and(|why| why.contains("kinds"))
         );
         collection = Collection::new("box/list", "box/add", "box/remove", "rows", "kinds", "kind");
+        collection.input = Some("box/Input".into());
+        assert!(
+            collection
+                .problem()
+                .is_some_and(|why| why.contains("input"))
+        );
+        collection.input = Some("box/input".into());
+        assert_eq!(collection.problem(), None);
         collection.test = Some("Box/Test".into());
         assert!(collection.problem().is_some_and(|why| why.contains("test")));
     }
