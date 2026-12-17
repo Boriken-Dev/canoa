@@ -29,7 +29,7 @@ browser ──HTTPS──> proxy ──HTTP over a Unix socket──> {{ program
 - **Keeps the browser signed in** with one cookie, `__Host-canoa`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no
   `Domain`. The token is never in a page's script or a response body, and only its digest is kept. An account keeps at most
   `max_sessions_per_user` sessions; the oldest goes. A sign-in, a sign-out, a pairing and a channel need the request's `Origin`
-  to be this site's own scheme and host, and `/canoa.json`, which starts a host, refuses a browser that says it is a
+  to be this site's own scheme and host, and `/{{ config_file }}`, which starts a host, refuses a browser that says it is a
   cross-site request. The sign-in page sends `Referrer-Policy: same-origin`, since a browser posts `Origin: null` from a page
   that sends no referrer.
 - **Starts the person's host** when they first use it, through an instance controller (by default the template unit
@@ -410,7 +410,7 @@ is enough alone, from anywhere.
   are those of a wrong password, so nothing tells the two apart. So is a policy that cannot decide at that point: it answers
   as a refusal and the log says why. A password retyped at `/portal/certificate` is a password
   sent: the policy decides whether this connection may send one before anything is asked.
-- **A session is decided again when it is used.** `/canoa.json`, `/portal/pair`, each new channel, `/portal/session` and
+- **A session is decided again when it is used.** `/{{ config_file }}`, `/portal/pair`, each new channel, `/portal/session` and
   `/portal/certificate` decide with the steps the session was opened with, the account's groups now and the address the
   browser is at now. When the directory cannot say which groups the account is in, that request answers `503` and the
   session stands. A session that is no longer enough ends (`401`; the app goes
@@ -1014,8 +1014,8 @@ base_path = "/{{ program }}/"   # default "/"; a leading and a trailing slash ar
 
 The proxy passes the request's path **as it came, prefix kept**; the portal answers `404` to a path outside the prefix (and
 sends `/{{ program }}` to `/{{ program }}/`). Everything the portal writes is the prefix and then its own path: the redirects, the forms' actions, the
-links, the tabs, the page's stylesheet, script and icon, the channels' addresses in `canoa.json`, and the `<base href>` of the web
-app, so that the app finds its files, `canoa.json`, `manifest.json` and the portal's calls below the prefix, and the browser's
+links, the tabs, the page's stylesheet, script and icon, the channels' addresses in `{{ config_file }}`, and the `<base href>` of the web
+app, so that the app finds its files, `{{ config_file }}`, `manifest.json` and the portal's calls below the prefix, and the browser's
 address bar stays there. The pages a portal at `/` gives are not changed by the setting.
 
 ```nginx
@@ -1068,7 +1068,7 @@ With `base_path` set, every path below is under it.
 | `GET /portal/certificate`, `POST /portal/certificate` (`action` = `enrol` or `remove`) | the certificate the browser offers and the one pinned to the account; pin or remove (signed in) |
 | `GET /portal/account` | which of the portal's own pages this session may open now, as JSON (a session; else `401`): see "The person's own pages" |
 | `POST /portal/logout` | ends the session and every channel it holds |
-| `GET /canoa.json` | the person's host: `peer`, `method`, `os`, `user` and each entry with a `url` through the portal (`/portal/ws/entry/NAME`, `/portal/ws/control`), starting the host if it is not running |
+| `GET /{{ config_file }}` | the person's host, in the configuration file's format: `peer`, `method`, `os`, `user` and each entry (a `[[entries]]` table) with a `url` through the portal (`/portal/ws/entry/NAME`, `/portal/ws/control`), starting the host if it is not running |
 | `GET /portal/ws/entry/NAME`, `GET /portal/ws/control` | a WebSocket to that entry or the control channel of the person's own host |
 | `POST /portal/pair` `{"peer": ID}` | accepts the browser's key once it has connected and waits in the host |
 | `GET /manifest.json`, `/manifest.<16 hex digits>.json`, `/favicon.ico`, `/icons/NAME` | given to anyone, signed in or not: a browser fetches the web manifest with no cookie, and they hold nothing of anyone's |
@@ -1079,7 +1079,7 @@ A page connects to an entry once, which the host turns away and remembers as wai
 and connects again. The key stays paired in the person's home: the next visit, and a restart after an idle stop, need no new
 pairing.
 
-The bundled web app makes these calls itself. It reads `/canoa.json`, sees `user` and knows it is behind a portal. A `401` from that
+The bundled web app makes these calls itself. It reads `/{{ config_file }}`, sees `user` and knows it is behind a portal. A `401` from that
 request, from `/portal/session` or from `/portal/pair` sends the browser to `/portal/login`. Its first connection to the control
 channel is turned away, so it checks `GET /portal/session` (still signed in), posts `{"peer": ID}` to `/portal/pair` with its own key
 and connects again. The foot of the rail has an account circle (the person's initials) whose menu names the account and the portal, and has **Switch user**, which opens the sign-in form, and **Sign out**, which posts `/portal/logout` and returns to the sign-in form; Settings has a
@@ -1186,7 +1186,7 @@ string, which Office carries from the dialog to the pane. So:
    `__Host-canoa` does; a request holding both is the site's.
 
 A state-changing request never relied on `SameSite`: each `POST` and WebSocket upgrade checks `Origin` and `Sec-Fetch-Site`, and
-`/canoa.json` refuses a request the browser says crossed sites, so the `SameSite=None` cookie opens nothing a cross-site page could use. Safari
+`/{{ config_file }}` refuses a request the browser says crossed sites, so the `SameSite=None` cookie opens nothing a cross-site page could use. Safari
 and WKWebView block third-party cookies, and a pane in them is expected to ask for the sign-in again at once.
 
 ## What to know

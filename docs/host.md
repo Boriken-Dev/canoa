@@ -772,7 +772,7 @@ mode = "local"               # "local" or "remote": where the person sits (see b
 ```
 
 `serve` prints `{"web": "http://127.0.0.1:7800"}` after its entries. Open that address: the Hosts section lists that host, named as the host that served the page and never as Local, with
-its peer id, its method and its entries, read from `/canoa.json`. That is only what the host says of itself. Connecting still proves the host holds that id's key, and the host turns the
+its peer id, its method and its entries, read from the list it serves at `/{{ config_file }}`, a document in the configuration file's format. That is only what the host says of itself. Connecting still proves the host holds that id's key, and the host turns the
 browser away until its key is paired, as in [Pairing](#pairing): connect once, then accept the browser's id in Hosting
 or with `{{ program }} accept`.
 
@@ -781,7 +781,7 @@ manager here (a key holding `workspace.open`; `workspace/openers` says what is i
 a computer elsewhere, so Open in VS Code is a `vscode://vscode-remote/ssh-remote+HOST/PATH` link the browser opens (it needs VS Code's Remote -
 SSH extension and an SSH route to this computer under the name the page was reached at) and the file manager is not offered: the Files panel
 shows the folder. Unset, a page reached as `localhost` or a loopback address is local and any other name is remote. The host puts the
-answer in `/canoa.json` as `web`, and the page reads it there.
+answer in that list as `web`, and the page reads it there.
 
 What it serves and refuses:
 
@@ -805,7 +805,7 @@ What it serves and refuses:
   a year and never asked about again; any other file is checked each time (answered 304 while it is unchanged). The app's
   build names `main.dart.js`, `flutter_bootstrap.js`, `splash.js`, `splash.css` and `manifest.json` after their contents and
   puts the engine's `canvaskit/` and the app's `assets/` (fonts, font list, asset list) in folders named for theirs, so a
-  returning browser asks about `index.html` and `canoa.json` and makes no request for the rest, and a new build is a new name.
+  returning browser asks about `index.html` and `{{ config_file }}` and makes no request for the rest, and a new build is a new name.
 - **Compression.** The app's build writes a gzip form beside each large file the page loads (`main.dart.js.gz`,
   `canvaskit.wasm.gz`, the fonts), and a brotli form (`.br`) too where the build machine has the `brotli` module. The host
   sends the form the request's `Accept-Encoding` takes (brotli before gzip) with `Content-Encoding` and
@@ -895,7 +895,7 @@ before the proof, from [`coqui-transport-pipe`](https://github.com/Boriken-Dev/c
 
 That decides who can reach the entry, not who is let in: only a paired key is. A pipe name is visible to every user on
 Windows, so a client that connects before any host listens would reach whoever listens first, and only the key proof tells
-it from your host; pin the host's id as for an address. The web app never lists a pipe entry in `/canoa.json` or lets the
+it from your host; pin the host's id as for an address. The web app never lists a pipe entry in `/{{ config_file }}` or lets the
 page connect to one, since a browser cannot reach it. `{{ program }} check` prints the entry and refuses a name the system cannot
 use, and a `unix:` path is refused on Windows.
 

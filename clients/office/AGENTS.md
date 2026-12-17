@@ -25,7 +25,7 @@ serves them under `/office/` when `[host.web] office = true`. [`README.md`](READ
 - `sideload.ps1` writes only the one value under `HKCU\Software\Microsoft\Office\16.0\WEF\Developer`; its tests pass `-Key` a
   scratch key under `HKCU:\Software\CanoaTest\` and remove it, and nothing in the repository runs the script against the real key.
 - The page on the person's own computer is accepted by `[host.web] office_local` (`POST /office/admit`, see
-  `crates/canoa-host/AGENTS.md`); `taskpane.js` watches a host whose `/canoa.json` names `admit` and says when it stops answering, and `app/lib/served/local_admission.dart`
+  `crates/canoa-host/AGENTS.md`); `taskpane.js` watches a host whose list (`/canoa.cfg`, a document in the configuration file's format that `launch.js` reads with `parseIndex`) names `admit` and says when it stops answering, and `app/lib/served/local_admission.dart`
   is the app's side of the request.
 
 ```sh

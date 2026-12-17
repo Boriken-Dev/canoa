@@ -26,7 +26,7 @@ store accepts, and every message after that is sealed in the session the proof e
 - A client cannot have the host start a program: a stdio MCP server in `session/new`, and `_meta`, never reach a stdio agent.
 - Per entry: working roots a session's `cwd` must be under, the paired keys that may use it, and how many at once.
 - Canoa's web app, served beside the entries from a directory or built in: only the site's files, under a
-  Content-Security-Policy that lets the page connect to this host's entries alone, with `/canoa.json` naming them
+  Content-Security-Policy that lets the page connect to this host's entries alone, with the list at `/` and the brand's configuration file's name (`/canoa.cfg`, in that file's format) naming them
   for the page to fill in; plain HTTP on loopback, HTTPS beyond it.
 
 ## Installation

@@ -62,7 +62,7 @@ of the base's symbols (`"like"`): the base symbols are `conversations`, `hosts`,
 | `id` | the reverse-DNS identifier; its last label is dropped to make the organisation `flutter create` is given |
 | `env_prefix` | the prefix of the environment variables the app and the host read: `CONFIG` is `<PREFIX>_CONFIG` |
 | `program` | the command line's name, lower-case letters, digits and hyphens (the lower-cased `name` when absent); the units and accounts derived from it on Linux |
-| `config_file` | the configuration file's name in every layer (`<program>.cfg` when absent) |
+| `config_file` | the configuration file's name in every layer (`<program>.cfg` when absent), and the name of the list a host serves to its web app: `/<config_file>`, in the configuration file's format |
 | `folder` | the one folder under each operating system's configuration, system and data roots: `%APPDATA%`, `$XDG_CONFIG_HOME`, `%PROGRAMDATA%`, `/etc`, `%LOCALAPPDATA%`, `~/.local/share` (`name` when absent) |
 | `home_dir` | the home under the person's own folder, and the per-project folder beside a workspace, dot included (`.<program>` when absent) |
 | `icon` | an SVG with the paths `tools/canoa_mark.py` and the app's painter draw, relative to the brand file |
@@ -118,7 +118,7 @@ in the table is left as written, and three braces keep a placeholder as written,
 shows them).
 
 Keep a name literal when it is not the product's but a fact of this repository or of a protocol: crate names (`canoa-host`,
-`canoa-whispercpp`), the repository and its URLs (`Boriken-Dev/canoa`), wire identifiers (`dev.boriken.canoa/...`, `/canoa.json`,
+`canoa-whispercpp`), the repository and its URLs (`Boriken-Dev/canoa`), wire identifiers (`dev.boriken.canoa/...`,
 `_canoa/...`), Cargo targets, build and test variables (`CANOA_DEPS`, `CANOA_WEB_DIST`), and a line that deliberately means Canoa
 itself. `tools/test_docs_brand.py` fails on a `docs/*.md` line that names the product literally (`Canoa` as a word,
 `canoa.cfg`, `CANOA_CONFIG`, `~/.canoa`, `canoa@`, `/etc/canoa`, `/opt/canoa`); a line that has to stay literal goes in its

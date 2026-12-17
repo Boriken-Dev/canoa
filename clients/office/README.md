@@ -45,7 +45,7 @@ until it leaves.
 
 ## On this computer, without a loopback web listener (Office on the web + Canoa extension)
 
-In Outlook, Word and Excel on the web in a Chromium browser with the Canoa extension, no `[host.web]` loopback server or `localhost` certificate is needed. Once the person grants the pane's origin to the extension (`allFrames: true`), `taskpane.js` sees `document.acp` offering `dev.boriken.canoa` when `/canoa.json` is absent, connects the Office tools over the extension's `@tools` bridge (`tool-provider.js`, still asking every write in the pane's `#ask` prompt), and loads `/office/app/?mode=chat` using `document.acp` to reach the local host. Without both `/canoa.json` and the extension, the pane falls back cleanly and says so.
+In Outlook, Word and Excel on the web in a Chromium browser with the Canoa extension, no `[host.web]` loopback server or `localhost` certificate is needed. Once the person grants the pane's origin to the extension (`allFrames: true`), `taskpane.js` sees `document.acp` offering `dev.boriken.canoa` when `/canoa.cfg` is absent, connects the Office tools over the extension's `@tools` bridge (`tool-provider.js`, still asking every write in the pane's `#ask` prompt), and loads `/office/app/?mode=chat` using `document.acp` to reach the local host. Without both `/canoa.cfg` and the extension, the pane falls back cleanly and says so.
 
 ## From any static origin
 
@@ -316,7 +316,7 @@ as the host (`[host.web]` with `office` and `office_local`, the same `listen`, `
   launcher lets go of the address at its next look, and a host that finds the address held waits for it a few seconds, so neither
   has to be started first.
 - With no host it takes the address after a few looks that found none (a host restarting is not met) and answers the pane's page
-  with one that says Canoa is not running and has a **Start Canoa** button, and `/canoa.json` with `{"launcher": "/office/launch"}`.
+  with one that says Canoa is not running and has a **Start Canoa** button, and `/canoa.cfg` with `launcher = "/office/launch"`.
   Nothing else of the host is served.
 - The button posts `/office/launch`; the launcher lets go of the address and starts the host the home recorded with `canoa native
   install` (the same program and arguments the browser extension's relay starts), else this program with `serve`, detached from the
