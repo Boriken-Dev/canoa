@@ -455,6 +455,23 @@ void main() {
     expect(host.forgotten, isEmpty);
   });
 
+  testWidgets('what a vault that only reads lists is shown by name, and offers no Forget where it is kept', (tester) async {
+    final (_, host) = await _page(tester, const [
+      SecretRow(provider: 'work', name: 'github', kept: 'stored', canForget: false),
+      SecretRow(provider: 'work', name: 'npm', kept: 'process', canForget: true),
+      SecretRow(provider: 'system', name: 'deploy', kept: 'stored'),
+    ]);
+    await tester.tap(find.byKey(const Key('secrets-index vault work')));
+    await tester.pump();
+    expect(find.byKey(const Key('secret-name work/github')), findsOneWidget);
+    expect(find.byKey(const Key('secret-forget work/github')), findsNothing, reason: 'the vault keeps it, and this app cannot forget it there');
+    expect(find.byKey(const Key('secret-forget work/npm')), findsOneWidget, reason: 'what the host cached of a read is its own to drop');
+    await tester.tap(find.byKey(const Key('secrets-index vault system')));
+    await tester.pump();
+    expect(find.byKey(const Key('secret-forget system/deploy')), findsOneWidget, reason: 'a vault that keeps has its ordinary actions');
+    expect(host.forgotten, isEmpty);
+  });
+
   testWidgets("a secret set under the name of another program's credential asks first, and goes on only after a yes", (tester) async {
     final (_, host) = await _page(tester, const [SecretRow(provider: 'system', name: 'Wifi', kept: 'stored', foreign: true)]);
     await tester.tap(find.byKey(const Key('secrets-index vault system')));
@@ -482,6 +499,8 @@ void main() {
     expect(row.foreign, isFalse);
     final other = SecretRow.parse({'provider': 'system', 'name': 'Wifi', 'kept': 'stored', 'foreign': true, 'summary': 'alice'})!;
     expect((other.foreign, other.summary), (true, 'alice'));
+    expect(other.canForget, isTrue, reason: 'a row says nothing of it unless the host does');
+    expect(SecretRow.parse({'provider': 'work', 'name': 'a', 'kept': 'stored', 'can_forget': false})!.canForget, isFalse);
   });
 
   group('a vault that can be locked', () {

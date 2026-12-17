@@ -199,6 +199,77 @@ impl SecretProvider for Keeper {
     }
 }
 
+/// Lists what its settings hold and reads it, and keeps nothing: a read-only view of a vault another program owns.
+#[derive(Provider)]
+#[provider(SecretProvider, id = "reader", config = ManagerSettings, crate = ::coqui_acp_api::guatiao)]
+struct Reader {
+    settings: ManagerSettings,
+}
+
+impl From<ManagerSettings> for Reader {
+    fn from(settings: ManagerSettings) -> Self {
+        Self { settings }
+    }
+}
+
+impl Reader {
+    fn held(&self) -> HashMap<String, String> {
+        self.settings
+            .values
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default()
+    }
+}
+
+impl SecretProvider for Reader {
+    fn describe(&self) -> Result<ProviderInfo, ProviderError> {
+        let mut info = ProviderInfo::new("Reader");
+        info.can_list = true;
+        Ok(info)
+    }
+
+    fn names(
+        &self,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Names, ProviderError> {
+        let mut names: Vec<String> = self.held().into_keys().collect();
+        names.sort();
+        Ok(Names::new(names))
+    }
+
+    fn get(
+        &self,
+        request: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<Held, ProviderError> {
+        Ok(self
+            .held()
+            .get(&request.name)
+            .map_or_else(Held::none, |value| Held::of(value.clone())))
+    }
+
+    fn put(
+        &self,
+        _: Keeping,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        Err(unsupported("it keeps nothing"))
+    }
+
+    fn forget(
+        &self,
+        _: Named,
+        _: Object<dyn ProcessSpawner>,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        Err(unsupported("it keeps nothing"))
+    }
+}
+
 /// A made-up value in the settings of what the stand-in finds, which no listing may show.
 const HIDDEN: &str = "zq9-not-a-real-setting-7f3a";
 
@@ -289,7 +360,7 @@ impl SecretProvider for Finder {
 coqui_acp_api::guatiao::local_providers!(
     id = "canoa-secret-standins",
     version = "0.0.0",
-    providers = [Manager, Keeper, Finder]
+    providers = [Manager, Keeper, Finder, Reader]
 );
 
 fn catalog() -> Catalog {
@@ -507,6 +578,62 @@ fn remember_keeps_a_secret_in_the_provider_that_keeps_and_it_is_read_from_there_
     assert!(rig.vault.forget("kept", "deploy").unwrap());
     assert_eq!(recalled(&rig.vault, "s9", "deploy"), None);
     assert!(rig.vault.rows().is_empty());
+}
+
+#[test]
+fn a_provider_that_lists_and_keeps_nothing_has_its_entries_listed_by_name_and_not_forgotten_where_they_live()
+ {
+    let rig = rig(json!({
+        "names": {"alpha": "ro"},
+        "providers": {
+            "ro": {"provider": "reader", "tag": "reader", "keep": "close",
+                "values": "{\"alpha\": \"zq9-not-a-real-secret-7f3a\", \"beta\": \"zq9-not-a-real-secret-7f3a\"}"},
+            "rw": {"provider": "keeper", "tag": "reader-rw"}
+        }
+    }));
+    rig.vault
+        .set("rw", "gamma", VALUE.as_bytes(), "close")
+        .unwrap();
+    let seen = |rig: &Rig| -> Vec<(String, String, bool)> {
+        rig.vault
+            .rows()
+            .into_iter()
+            .map(|row| (row.provider, row.name, row.can_forget))
+            .collect()
+    };
+    // Listed with no read: the names, from the provider, and a persistent forget only where it keeps.
+    assert_eq!(
+        seen(&rig),
+        [
+            ("ro".to_owned(), "alpha".to_owned(), false),
+            ("ro".to_owned(), "beta".to_owned(), false),
+            ("rw".to_owned(), "gamma".to_owned(), true),
+        ]
+    );
+    // A read the host cached is the same secret as the one the provider lists: one row, which can be forgotten from the cache.
+    assert_eq!(recalled(&rig.vault, "s1", "alpha").as_deref(), Some(VALUE));
+    let rows = rig.vault.rows();
+    let alpha: Vec<_> = rows.iter().filter(|row| row.name == "alpha").collect();
+    assert_eq!(alpha.len(), 1, "{rows:?}");
+    assert!(alpha[0].can_forget && alpha[0].kept != Kept::Stored);
+    // Nothing of any value is in what the person is shown.
+    let shown: String = rows
+        .iter()
+        .map(|row| format!("{row:?}{}", row.json()))
+        .collect();
+    assert!(!shown.contains(VALUE), "{shown}");
+    // Forgetting what the provider lists only drops the cache: the provider's own copy is not asked and still stands.
+    assert!(!rig.vault.forget("ro", "beta").unwrap());
+    assert!(rig.vault.forget("ro", "alpha").unwrap());
+    assert!(seen(&rig).contains(&("ro".to_owned(), "alpha".to_owned(), false)));
+    assert_eq!(
+        rig.vault
+            .reveal("ro", "beta")
+            .unwrap()
+            .as_deref()
+            .map(String::as_str),
+        Some(VALUE)
+    );
 }
 
 #[test]

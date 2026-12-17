@@ -274,12 +274,13 @@ class _SecretsPageState extends State<SecretsPage> {
             icon: const Icon(Icons.share_outlined, size: 18),
             onPressed: () => unawaited(_share(row, id)),
           ),
-        IconButton(
-          key: Key('secret-forget ${row.key}'),
-          tooltip: 'Forget it',
-          icon: Icon(Icons.delete_outline, size: 18, color: scheme.error),
-          onPressed: () => unawaited(_forget(row)),
-        ),
+        if (row.canForget)
+          IconButton(
+            key: Key('secret-forget ${row.key}'),
+            tooltip: 'Forget it',
+            icon: Icon(Icons.delete_outline, size: 18, color: scheme.error),
+            onPressed: () => unawaited(_forget(row)),
+          ),
       ])),
     ]);
   }

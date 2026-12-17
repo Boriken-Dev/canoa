@@ -78,6 +78,9 @@ pub(crate) struct Row {
     pub(crate) foreign: bool,
     /// What the store says of a foreign entry besides its name.
     pub(crate) summary: Option<String>,
+    /// Whether forgetting it reaches where it is kept. False for what a provider that lists and cannot store holds: forgetting it
+    /// only drops what the host cached of it, and the provider's own copy stays.
+    pub(crate) can_forget: bool,
 }
 
 impl Row {
@@ -90,7 +93,7 @@ impl Row {
         json!({
             "provider": self.provider, "name": self.name, "kept": scope,
             "session": session, "expires_in": self.expires_in,
-            "foreign": self.foreign, "summary": self.summary,
+            "foreign": self.foreign, "summary": self.summary, "can_forget": self.can_forget,
         })
     }
 }
@@ -732,6 +735,7 @@ impl Vault {
                     .map(|until| until.saturating_sub(now).div_ceil(1000)),
                 foreign: false,
                 summary: None,
+                can_forget: true,
             })
             .collect();
         let settings = self.settings();
@@ -740,9 +744,11 @@ impl Vault {
             let Some(info) = catalog.info(&entry.provider) else {
                 continue;
             };
-            if !(info.can_store && info.can_list) {
+            // What a provider lists is listed whether or not it also keeps: keeping governs `set` and a persistent forget.
+            if !info.can_list {
                 continue;
             }
+            let writable = info.can_store;
             let Some(provider) = self.instance(&catalog, &settings, entry, 0) else {
                 continue;
             };
@@ -750,6 +756,14 @@ impl Vault {
                 continue;
             };
             for name in names.names {
+                // A secret the host read from a provider that keeps nothing is one secret, in the cache and in the provider.
+                if !writable
+                    && rows
+                        .iter()
+                        .any(|row| row.provider == *entry_name && row.name == name)
+                {
+                    continue;
+                }
                 rows.push(Row {
                     provider: entry_name.clone(),
                     name,
@@ -757,6 +771,7 @@ impl Vault {
                     expires_in: None,
                     foreign: false,
                     summary: None,
+                    can_forget: writable,
                 });
             }
             for other in names.others {
@@ -770,6 +785,7 @@ impl Vault {
                     expires_in: None,
                     foreign: true,
                     summary: other.summary,
+                    can_forget: writable,
                 });
             }
         }
