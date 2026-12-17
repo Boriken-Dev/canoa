@@ -77,7 +77,7 @@ elsewhere. The built-in look is drawn in the same accents, light and dark, with 
 whichever reads better on it) derived from them; its page, bars and states stay the look's own, the terminal look keeps its green, and
 a build whose brand file names no accent keeps the shipped amber ones. The web app is served at the root unless `build.py pwa
 --base-href /path/` or the brand file's `base_href` says otherwise (the extension's page stays at `/ui/`, the Office pane's at
-`/office/app/`). `--portable` and the Office add-in's identifiers still name Canoa; the launcher's and the add-in's other names and messages, the tool servers an agent sees, the speech providers' variables, the flag a built application takes to run as the host's own command and the app's own words follow the brand.
+`/office/app/`). The web page's own files say the brand too: `build.py` writes the brand's name and short name into `index.html` (title, description, the mark's label, the loading line) and `manifest.json`, the accents into the mark's fill on the loading screen (`accent`, and `accent_on_dark` on the dark scheme) and the configuration file's name into the page's `host-index`, which the loading script asks the host for. The host's own words in other languages say the build's name, program and configuration file where they name the product. `--portable` and the Office add-in's identifiers still name Canoa; the launcher's and the add-in's other names and messages, the tool servers an agent sees, the speech providers' variables, the flag a built application takes to run as the host's own command and the app's own words follow the brand.
 
 ## The documentation follows the brand
 

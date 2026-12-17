@@ -249,6 +249,7 @@ pub fn language(pairs: &[(&str, &str)]) -> BTreeMap<String, String>;            
 pub fn table<'a>(texts: &'a Texts, wanted: &str) -> Option<&'a BTreeMap<String, String>>;   // `es-PR`, `es_PR`, then `es`; None for English and an unknown language
 pub fn say(texts: Option<&Texts>, wanted: &str, english: &str) -> String;                   // `english` in `wanted`, or itself
 pub fn translate(description: &mut serde_json::Value, table: &BTreeMap<String, String>);    // a description as JSON, its shown texts replaced
+pub fn for_each_shown(description: &mut serde_json::Value, each: &mut dyn FnMut(&mut String));   // every shown text `translate` would reach, handed over to be kept or changed
 pub fn said(table: &BTreeMap<String, String>, text: &str) -> Option<String>;                // `text` in the table's words: its own word, a key that names its values, or each sentence's; None when some part has none
 pub fn in_language(tag: &str, pairs: &[(&str, &str)]) -> Texts;                              // a `Texts` of one language
 pub fn merge<I: IntoIterator<Item = Texts>>(tables: I) -> Texts;                              // several providers' tables as one; a text two say differently keeps the first word
