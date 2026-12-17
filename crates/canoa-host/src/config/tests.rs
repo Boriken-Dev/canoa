@@ -2278,6 +2278,47 @@ fn host_usage_keeps_four_hundred_days_unless_told_and_refuses_zero_and_the_unkno
 }
 
 #[test]
+fn host_sessions_keep_the_log_of_the_hosts_own_sources_for_a_day_unless_told() {
+    assert_eq!(
+        parse("").expect("parses").sessions,
+        SessionsConfig::default()
+    );
+    let default = parse("[host]\n").expect("parses").sessions;
+    assert!(default.keep);
+    assert_eq!(
+        default.idle,
+        Some(core::time::Duration::from_secs(DEFAULT_SHARED_IDLE_SECONDS))
+    );
+    assert_eq!((default.log_entries, default.log_bytes), (None, None));
+    let set = parse(
+        "[host.sessions]
+idle_seconds = 60
+log_entries = 50
+log_bytes = 4096
+",
+    )
+    .expect("parses")
+    .sessions;
+    assert!(set.keep);
+    assert_eq!(set.idle, Some(core::time::Duration::from_secs(60)));
+    assert_eq!((set.log_entries, set.log_bytes), (Some(50), Some(4096)));
+    let forever = parse("[host.sessions]\nidle_seconds = 0\n")
+        .expect("parses")
+        .sessions;
+    assert_eq!(forever.idle, None, "0 never ends one");
+    assert!(
+        !parse("[host.sessions]\nkeep = false\n")
+            .expect("parses")
+            .sessions
+            .keep
+    );
+    assert!(
+        parse("[host.sessions]\nunknown = 1\n").is_err(),
+        "a key the host does not read is refused"
+    );
+}
+
+#[test]
 fn host_warm_keeps_one_process_for_five_minutes_unless_told_and_ahead_zero_keeps_none() {
     assert_eq!(parse("").expect("parses").warm, WarmConfig::default());
     let host_only = parse(

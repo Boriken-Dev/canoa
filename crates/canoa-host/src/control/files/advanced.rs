@@ -334,6 +334,16 @@ pub(crate) const TABLES: &[Table] = &[
         ],
     },
     Table {
+        path: &["host", "sessions"],
+        shape: Shape::Flat,
+        fields: &[
+            ("keep", Bool),
+            ("idle_seconds", Int),
+            ("log_entries", Int),
+            ("log_bytes", Int),
+        ],
+    },
+    Table {
         path: &["host", "reach"],
         shape: Shape::Flat,
         fields: &[

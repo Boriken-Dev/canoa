@@ -60,6 +60,7 @@ fn tables() -> Vec<(&'static str, Vec<String>)> {
         ("host.worktrees", keys_of("RawWorktrees")),
         ("host.assistant", keys_of("RawAssistant")),
         ("host.warm", keys_of("RawWarm")),
+        ("host.sessions", keys_of("RawSessions")),
         ("host.reach", keys_of("RawReach")),
         ("host.history", keys_of("RawHistory")),
         ("host.history.stores.NAME", keys_of("RawHistoryStore")),

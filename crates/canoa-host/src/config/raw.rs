@@ -295,6 +295,7 @@ pub(super) struct RawHost {
     pub(super) worktrees: Option<RawWorktrees>,
     pub(super) usage: Option<RawHostUsage>,
     pub(super) warm: Option<RawWarm>,
+    pub(super) sessions: Option<RawSessions>,
     pub(super) assistant: Option<RawAssistant>,
     pub(super) reach: Option<RawReach>,
     pub(super) store: Option<RawStore>,
@@ -1348,6 +1349,16 @@ pub(super) struct RawAssistant {
     pub(super) entry: Option<String>,
     pub(super) preset: Option<String>,
     pub(super) folder: Option<String>,
+}
+
+/// `[host.sessions]`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawSessions {
+    pub(super) keep: Option<bool>,
+    pub(super) idle_seconds: Option<u64>,
+    pub(super) log_entries: Option<usize>,
+    pub(super) log_bytes: Option<usize>,
 }
 
 /// `[host.warm]`.

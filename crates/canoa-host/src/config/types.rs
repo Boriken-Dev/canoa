@@ -116,6 +116,8 @@ pub struct Config {
     pub reach: ReachConfig,
     /// `[host.warm]`: the agent processes the host keeps started ahead of the sessions that will use them.
     pub warm: WarmConfig,
+    /// `[host.sessions]`: how the sessions of the host's own sources are kept across a restart of the host.
+    pub sessions: SessionsConfig,
     /// `[host.assistant]`: which entry or role runs the person's one lasting conversation; `None` when the file has no such
     /// table, and the host then has no assistant.
     pub assistant: Option<super::assistant::AssistantConfig>,
@@ -209,6 +211,7 @@ impl Default for Config {
             worktrees: Default::default(),
             usage: Default::default(),
             warm: Default::default(),
+            sessions: Default::default(),
             reach: Default::default(),
             assistant: None,
             local_agents: Default::default(),
@@ -794,6 +797,41 @@ impl Default for ReachConfig {
             max_handles: Self::DEFAULT_MAX_HANDLES,
             max_buffered_bytes: Self::DEFAULT_MAX_BUFFERED_BYTES,
             max_listing: Self::DEFAULT_MAX_LISTING,
+        }
+    }
+}
+
+/// `[host.sessions]`: how the host keeps the sessions of its own sources (the agents the host starts on this computer for the
+/// app: its built-in sources and the `[agents.NAME]` commands). Each session's conversation log is kept in the host's home, so
+/// that after the host restarts the app attaches again and the conversation goes on from the log; only the turn that was running
+/// is lost. The agent's process is not kept across a restart. Every limit is a setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SessionsConfig {
+    /// `keep`: whether the sessions of the host's own sources are kept in the host (on by default). Off, each is served as an
+    /// entry with `shared = false` is: its agent ends with the connection and nothing is kept for a restart.
+    pub keep: bool,
+    /// `idle_seconds`: how long a session nobody is attached to is kept before the host ends it; `None` (`0`) keeps it until it
+    /// is ended.
+    pub idle: Option<core::time::Duration>,
+    /// `log_entries`: the updates a session's log keeps, the oldest going first; `None` takes the hub's default.
+    pub log_entries: Option<usize>,
+    /// `log_bytes`: the serialized bytes of updates a session's log keeps; `None` takes the hub's default.
+    pub log_bytes: Option<usize>,
+}
+
+impl SessionsConfig {
+    /// The default of `idle_seconds`: a day, as for a shared entry.
+    pub const DEFAULT_IDLE_SECONDS: u64 = super::entries::DEFAULT_SHARED_IDLE_SECONDS;
+}
+
+impl Default for SessionsConfig {
+    fn default() -> Self {
+        Self {
+            keep: true,
+            idle: Some(core::time::Duration::from_secs(Self::DEFAULT_IDLE_SECONDS)),
+            log_entries: None,
+            log_bytes: None,
         }
     }
 }

@@ -523,7 +523,24 @@ fn sources_in(
         .filter(|source| own.iter().all(|mine| mine.entry.name != source.entry.name))
         .collect();
     sources.append(&mut own);
+    for source in &mut sources {
+        keep_session_log(&mut source.entry, &config.sessions);
+    }
     sources
+}
+
+/// Serves `entry`, a source of the host's own, as a shared entry whose log is kept (`[host.sessions]`), so that its sessions
+/// survive the host's restart: the app attaches again and the conversation goes on from the log. An entry that runs in an
+/// environment is left as it is, since a shared session's agent runs on this computer.
+fn keep_session_log(entry: &mut Entry, sessions: &crate::config::SessionsConfig) {
+    if !sessions.keep || entry.environment.is_some() {
+        return;
+    }
+    entry.shared = true;
+    entry.shared_idle = sessions.idle;
+    entry.shared_keep_log = true;
+    entry.shared_log_entries = sessions.log_entries;
+    entry.shared_log_bytes = sessions.log_bytes;
 }
 
 /// `preset` as the entry canoa.cfg would have said, run through the same reading so that it is checked the same.
@@ -730,6 +747,36 @@ mod tests {
             .iter()
             .find(|source| source.entry.name == name)
             .expect("a source")
+    }
+
+    #[test]
+    fn every_source_keeps_its_sessions_unless_the_person_turned_it_off() {
+        let on = Config::from_str_in(
+            "[agents.Mine]\nprogram = \"mine\"\n[host.sessions]\nidle_seconds = 90\nlog_entries = 7\n",
+            Path::new("."),
+        )
+        .expect("parses");
+        let found = |_: &str, _: &[&str]| None;
+        let sources = sources_in(&on, &found, &|_| None);
+        assert!(!sources.is_empty());
+        for source in &sources {
+            let entry = &source.entry;
+            assert!(entry.shared, "{} is kept", entry.name);
+            assert!(entry.shared_keep_log);
+            assert_eq!(entry.shared_idle, Some(core::time::Duration::from_secs(90)));
+            assert_eq!(entry.shared_log_entries, Some(7));
+        }
+        let off = Config::from_str_in(
+            "[agents.Mine]\nprogram = \"mine\"\n[host.sessions]\nkeep = false\n",
+            Path::new("."),
+        )
+        .expect("parses");
+        assert!(
+            sources_in(&off, &found, &|_| None)
+                .iter()
+                .all(|source| !source.entry.shared),
+            "nothing is kept when the setting says so"
+        );
     }
 
     #[test]

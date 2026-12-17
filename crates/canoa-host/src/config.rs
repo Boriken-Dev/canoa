@@ -78,8 +78,8 @@ pub use types::{
     Loadout, LocalProfiles, MAX_NAME, MAX_TITLE, McpChoice, McpListConfig, NativeConfig,
     NetworkRoutes, NotificationsConfig, NotifierConfig, OpenerConfig, Preset, ReachConfig,
     RemoteAgent, Repeat, ResolvedLoadout, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable,
-    SecretConfig, StoreConfig, UnknownLoadout, UnknownPreset, UsageConfig, WarmConfig,
-    WorktreeConfig,
+    SecretConfig, SessionsConfig, StoreConfig, UnknownLoadout, UnknownPreset, UsageConfig,
+    WarmConfig, WorktreeConfig,
 };
 pub use types::{
     DEFAULT_EXEC_SECONDS, DEFAULT_HOOK_HANDLERS, DEFAULT_HOOK_READ_MS, DEFAULT_HOOK_SECONDS,
@@ -118,6 +118,7 @@ struct Subsystems {
     worktrees: WorktreeConfig,
     usage: UsageConfig,
     warm: WarmConfig,
+    sessions: SessionsConfig,
     reach: ReachConfig,
     web: Option<WebConfig>,
 }
@@ -465,6 +466,7 @@ impl Config {
             worktrees: sub.worktrees,
             usage: sub.usage,
             warm: sub.warm,
+            sessions: sub.sessions,
             assistant,
             reach: sub.reach,
             store: sub.store,
@@ -1643,6 +1645,22 @@ fn build_subsystems(
             memory_check: raw.memory_check.unwrap_or(default.memory_check).max(1),
         }
     });
+    let sessions = host
+        .sessions
+        .take()
+        .map_or_else(SessionsConfig::default, |raw| {
+            let default = SessionsConfig::default();
+            SessionsConfig {
+                keep: raw.keep.unwrap_or(default.keep),
+                idle: match raw.idle_seconds {
+                    Some(0) => None,
+                    Some(seconds) => Some(core::time::Duration::from_secs(seconds)),
+                    None => default.idle,
+                },
+                log_entries: raw.log_entries,
+                log_bytes: raw.log_bytes,
+            }
+        });
     let reach = host.reach.take().map_or_else(ReachConfig::default, |raw| {
         let default = ReachConfig::default();
         ReachConfig {
@@ -1699,6 +1717,7 @@ fn build_subsystems(
         worktrees,
         usage,
         warm,
+        sessions,
         reach,
         web,
     })
