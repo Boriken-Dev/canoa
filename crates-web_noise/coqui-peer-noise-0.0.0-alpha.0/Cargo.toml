@@ -1,4 +1,4 @@
-# coqui-peer-noise/. at 2a732df66be5f23f6559fd56daed25a31fc0603c, with what it inherits written out.
+# coqui-peer-noise/. at 4e11bf82a001f3ee35748adac03d608be1c765fb, with what it inherits written out.
 test = [{ name = "pair", required-features = ["pin"] }, { name = "pair_vectors", required-features = ["pin"] }]
 example = [{ name = "pair", required-features = ["pin"] }]
 [package]
@@ -25,10 +25,10 @@ pin = ["coqui-peer/pin"]
 [dependencies]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "be72492c89a5a657deb8027aee3c6db27ac14b2f"
+rev = "77490317988a2e90b72f3a877e321f16a7f6271b"
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 features = ["derive"]
 [dependencies.x25519-dalek]
 version = "2.0.1"
@@ -64,7 +64,7 @@ version = "4.1"
 default-features = false
 [dev-dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
-rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad"
+rev = "8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 features = ["derive", "serde"]
 [dev-dependencies.snow]
 version = "0.10"

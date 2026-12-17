@@ -1,4 +1,4 @@
-# coqui-peer-noise/bindings/wasm at 2a732df66be5f23f6559fd56daed25a31fc0603c, with what it inherits written out.
+# coqui-peer-noise/bindings/wasm at 4e11bf82a001f3ee35748adac03d608be1c765fb, with what it inherits written out.
 [package]
 name = "coqui-peer-noise-wasm"
 version = "0.0.0-alpha.0"
@@ -21,7 +21,7 @@ path = "../.."
 features = ["pin"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
-rev = "be72492c89a5a657deb8027aee3c6db27ac14b2f"
+rev = "77490317988a2e90b72f3a877e321f16a7f6271b"
 features = ["pin"]
 [dependencies.getrandom02]
 package = "getrandom"

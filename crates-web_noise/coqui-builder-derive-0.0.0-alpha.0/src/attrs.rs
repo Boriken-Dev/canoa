@@ -19,8 +19,13 @@ pub(crate) const MAP_FIELD_KEYS: &[&str] = &[
     "rename", "skip", "default", "flatten", "with", "as_text", "none",
 ];
 /// Keys of `#[map(..)]` on a struct.
-pub(crate) const MAP_STRUCT_KEYS: &[&str] =
-    &["rename_all", "transparent", "deny_unknown_fields", "crate"];
+pub(crate) const MAP_STRUCT_KEYS: &[&str] = &[
+    "rename_all",
+    "transparent",
+    "deny_unknown_fields",
+    "default",
+    "crate",
+];
 /// Keys of `#[map(..)]` on an enum.
 pub(crate) const MAP_ENUM_KEYS: &[&str] = &["tag", "untagged", "rename_all", "crate"];
 /// Keys of `#[map(..)]` on a variant.
@@ -50,7 +55,7 @@ pub(crate) const SCHEMA_ARM_KEYS: &[&str] = &["title", "description"];
 /// Keys of `#[schema(..)]` on a variant of an enum of unit variants.
 pub(crate) const SCHEMA_CHOICE_KEYS: &[&str] = &["label"];
 /// Keys of `#[builder(..)]` on a field.
-pub(crate) const BUILDER_FIELD_KEYS: &[&str] = &["stricter", "setter"];
+pub(crate) const BUILDER_FIELD_KEYS: &[&str] = &["rank", "setter"];
 /// Keys of `#[builder(..)]` on a type.
 pub(crate) const BUILDER_TYPE_KEYS: &[&str] = &["crate", "setters_on"];
 
@@ -83,6 +88,8 @@ pub(crate) enum DefaultKind {
     Trait,
     /// `#[map(default = <expr>)]` or `#[schema(default = <expr>)]`.
     Expr(Expr),
+    /// `#[map(default)]` on the struct: this field of the struct's own `Default`.
+    Container,
 }
 
 /// What `#[schema(..)]` says about a field.
@@ -118,7 +125,7 @@ pub(crate) struct FieldAttrs {
     pub(crate) as_text: bool,
     pub(crate) none: Option<String>,
     pub(crate) schema: SchemaAttrs,
-    pub(crate) stricter: Option<bool>,
+    pub(crate) rank: Option<bool>,
     pub(crate) setter: Option<String>,
 }
 
@@ -136,6 +143,7 @@ pub(crate) struct ContainerAttrs {
     pub(crate) rename_all: Option<RenameRule>,
     pub(crate) transparent: bool,
     pub(crate) deny_unknown_fields: bool,
+    pub(crate) default: bool,
     pub(crate) tag: Option<String>,
     pub(crate) untagged: bool,
     pub(crate) krate: Option<syn::Path>,
@@ -305,15 +313,15 @@ impl FieldAttrs {
             }
             if attr.path().is_ident("builder") {
                 attr.parse_nested_meta(|meta| {
-                    if meta.path.is_ident("stricter") {
+                    if meta.path.is_ident("rank") {
                         let text = string(&meta)?;
-                        out.stricter = Some(match text.as_str() {
-                            "higher" => true,
-                            "lower" => false,
+                        out.rank = Some(match text.as_str() {
+                            "ascending" => true,
+                            "descending" => false,
                             _ => {
                                 return Err(meta.error(
-                                    "`stricter` takes \"higher\" or \"lower\": which way the \
-                                     setting gets stricter",
+                                    "`rank` takes \"ascending\" or \"descending\": which way \
+                                     the setting's values are ranked",
                                 ));
                             }
                         });
@@ -322,6 +330,10 @@ impl FieldAttrs {
                     } else if meta.path.is_ident("input") {
                         return Err(meta.error(
                             "`input` belongs to a parts struct (`#[derive(Builder)]`): a settings type has settings only, and a value that is no text is an input of the parts struct that builds it",
+                        ));
+                    } else if meta.path.is_ident("each") {
+                        return Err(meta.error(
+                            "`each` belongs to a parts struct (`#[derive(Builder)]`): it adds one item to a collection input, and a settings type has settings only",
                         ));
                     } else {
                         return Err(meta.error(format!(
@@ -574,6 +586,16 @@ impl ContainerAttrs {
                 } else if path.is_ident("deny_unknown_fields") && !is_enum {
                     out.deny_unknown_fields = true;
                     Ok(())
+                } else if path.is_ident("default") && !is_enum {
+                    if meta.input.peek(syn::Token![=]) {
+                        return Err(meta.error(
+                            "`#[map(default)]` on a struct takes no value: it reads each \
+                             field's default from the struct's `Default`. Give a field its own \
+                             with `#[map(default = <expr>)]`.",
+                        ));
+                    }
+                    out.default = true;
+                    Ok(())
                 } else if path.is_ident("untagged") && is_enum {
                     out.untagged = true;
                     Ok(())
@@ -596,8 +618,8 @@ impl ContainerAttrs {
                 } else {
                     Err(meta.error(format!(
                         "unrecognised `#[map(...)]` option on a struct. `#[derive(Describe)]` \
-                         takes {} here: `rename`, `skip` and `default` go on a field, and \
-                         `tag` is an enum's.",
+                         takes {} here: `rename`, `skip` and a field's own `default = <expr>` \
+                         go on a field, and `tag` is an enum's.",
                         named(MAP_STRUCT_KEYS)
                     )))
                 }

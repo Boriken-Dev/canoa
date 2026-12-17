@@ -21,8 +21,8 @@ environment once.
 The root re-exports the common task: `Describe` and `Leaf` (traits, and the derives with
 `derive`), `Description`, `Fields`, `Datum`, `Shown`, `KeyPath`, `Segment`, `PathError`,
 `Fill`, `FillError`, `Partial`, `Missing`, `Source`, `SourceError`, `Unknown`, `Entries`,
-`Env` (`std`), `Secret` (`zeroize`), `Inspect`, `Report`, `Finding`, `Reason`, `Check`, `Checks`, `Profile`,
-`Expect`, `BindError`, `NonDefault`, `non_defaults`, `differences`, `Configured` (and, with
+`Env` (`std`), `Secret` (`zeroize`), `Inspect`, `Report`, `Finding`, `Reason`, `Response`, `Check`, `Checks`, `Profile`,
+`Expect`, `Rule`, `BindError`, `NonDefault`, `non_defaults`, `differences`, `Configured` (and, with
 `derive`, `Builder`). The modules `describe`, `fill`, `path`, `datum`, `partial`, `source`,
 `env`, `inspect`, `report`, `check`, `profile`, `non_default`, `builder` and (`zeroize`) `secret` are public; the
 others' items are reached there (`builder::Holds`, `builder::BuildError`).
@@ -104,9 +104,9 @@ pub struct LeafInfo;   // ty(), choices(), labels(), label(&str), is_ordered(), 
 pub struct Field { key, required, optional, default: Option<String>,
                    default_items: Option<Vec<String>>, none: Option<String>, description }
 pub struct Notes { title, description, sensitive, read_only, deprecated, examples, section, order,
-                   advanced, stricter: Option<Stricter>, min_length, max_length, pattern, format,
+                   advanced, rank: Option<Rank>, min_length, max_length, pattern, format,
                    multiple_of, min_items, max_items }                       // non_exhaustive
-pub enum Stricter { Higher, Lower }
+pub enum Rank { Ascending, Descending }   // non_exhaustive: which way the setting's values are ranked
 ```
 
 A `Union` is an untagged enum with a text side (the unit names and the single-value arms, one
@@ -192,6 +192,7 @@ impl<T: Describe> Partial<T> {
 }
 impl<T: Describe> From<T> for Partial<T>;                       // every key set
 impl<T: Describe> Inspect for Partial<T>;                       // set keys, else the defaults
+impl<T: Describe> Clone for Partial<T> where T::Fill: Clone;    // copies set keys and defaults
 ```
 
 `set` is text for every leaf; the leaf's own parser reads it, so a duration key takes `30s`.
@@ -245,9 +246,10 @@ generic and `entry = "new"`):
 
 ```rust
 X::builder() / XBuilder::new()                          // nothing set
-fn <input>(self, impl Into<I>) -> Self                  // `Option<J>` inputs take impl Into<J> (J itself if primitive); an input
-                                                        // that is a type parameter C or a primitive scalar
-                                                        // takes its type itself
+fn <input>(self, impl Into<I>) -> Self                  // `Option<J>` inputs take impl Into<J> (J itself if primitive
+                                                        // or a type parameter C); an input that is a type parameter C
+                                                        // or a primitive scalar takes its type itself
+fn <each>(self, impl Into<Item>) -> Self                // an `each` input: appends one item
 fn fill(self, Partial<S>) -> Self                       // Partial::overlay: the last write wins
 fn fill_from(self, &mut impl Source) -> Result<Self, FillError>   // drops `Unknown`
 fn build(self) -> Result<X, Missing>                    // fallible: Result<X, BuildError<E>>
@@ -261,11 +263,31 @@ every unset required input at once, then calls `From<Parts>` (or `TryFrom`); it 
 followed by that conversion. A second terminal (an `async fn build_async`, a `configs()` giving
 two values) is written by hand over `parts()`, which gives the parts struct with the settings
 built, the required inputs present and the optional ones as given, or the same `Missing`. A
-builder is not `Clone`: its inputs need not be. Layers run in the
+builder implements `Clone` when each input type and the settings' `Describe::Fill` implement
+`Clone`. Each copy keeps the current inputs, settings and defaults. Layers run in the
 order called: a file, the environment, flags, then setters. The builder has the parts struct's
 visibility: a `pub` built type whose builder other crates must name needs a `pub` parts struct.
 `entry = "new"` also writes `Default`. `Check::verify` is not available on a
 builder (it is not `Describe`): make `Report::new(&S::description())` and call `check`.
+
+**Accumulating an input.** `#[builder(input, each = header)]` on an input whose type is a
+collection (`Default + Extend<Item>`: `Vec<T>`, `BTreeSet<T>`, a map) adds
+`pub fn header(self, item: impl Into<Item>) -> Self`, which appends one item beside the setter that
+sets the whole collection (which replaces what was added; `each` after it appends). `Item` is the
+type argument of `Vec`, `VecDeque`, `BTreeSet`, `HashSet`, `BinaryHeap` and `LinkedList` (matched by
+the last path segment), else the collection's `IntoIterator::Item` (`(K, V)` for a map; the `u8` of
+`SmallVec<[u8; 4]>`); a collection whose items are not its `IntoIterator::Item` (`String`) cannot take
+`each`. An item that is a type parameter of the parts struct or a primitive scalar is taken as itself.
+An input with `each` is never missing: unset, it is `Default` plus the items added (an `Option<Vec<T>>`
+is `None` until something is added), so the method and `build` both need the collection to be `Default`.
+`each` is refused on a field that is not an input, on a type that is visibly no collection (a scalar,
+`str`, a reference, a tuple, an array, a slice) and on a bare type parameter of the parts struct (the
+bound it needs is not one the derive can write: name a concrete collection such as `Vec<C>`); any other
+type that is not one fails the bound `Default + Extend<Item>`. A repeated `each` or `setter` key on one
+field is refused. The method name cannot be a reserved
+one or another input's setter, and a settings type refuses `each`. A method taking two arguments
+(`header(name, value)`) is written by hand over the generated one, which has another name
+(`each = header_pair`), and passes it a tuple: `self.header_pair((name.into(), value.into()))`.
 
 ## Configured (`coqui_builder::Configured`)
 
@@ -389,7 +411,7 @@ Custom checks read values through this trait.
 ```rust
 pub struct Report;    // new(&Description), push(Finding), findings(), unmet(), is_met(), len()
 pub struct Finding;   // new(key, met, value: Shown, expected: Expect, reason); accessors
-pub enum Reason { Differs, Missing, Present, Below, Above, NotOneOf, Looser, NotSubset,
+pub enum Reason { Differs, Missing, Present, Below, Above, NotOneOf, BelowRank, AboveRank, NotSubset,
                   ArmNotAllowed, UnknownKey, NoOrdering, NotApplied, Custom(String) } // non_exhaustive
 pub trait Check<T: ?Sized> {
     fn check(&self, subject: &T, report: &mut Report);
@@ -422,20 +444,35 @@ Findings come in the order of their path segments as text.
 
 ```rust
 pub enum Expect { Equal(String), Within{min: Option<String>, max: Option<String>}, OneOf(Vec<String>),
-                  AsStrictAs(String), NoStricterThan(String), SubsetOf(Vec<String>),
+                  AtLeast(String), AtMost(String), SubsetOf(Vec<String>),
                   ItemsEqual(Vec<String>), Required, Absent, Arms(Vec<String>), Any }  // non_exhaustive
-pub struct Profile;   // new(), expecting(key, Expect) -> Result<Profile, PathError>,
-                      // insert/remove/get/entries/len/is_empty, bind::<T>() -> Result<(), BindError>,
+pub struct Rule;      // new(Expect), responding(Response), refusing(), expect(), on_unmet(), into_expect();
+                      // From<Expect>: a rule that reports
+pub enum Response { Report, Refuse }   // Default = Report; non_exhaustive; a Leaf: "report", "refuse"
+pub struct Profile;   // new(), expecting(key, impl Into<Rule>) -> Result<Profile, PathError>,
+                      // insert(key, impl Into<Rule>) -> Option<Rule>, remove -> Option<Rule>,
+                      // get -> Option<&Expect>, rule -> Option<&Rule>, entries -> &[(KeyPath, Rule)],
+                      // len/is_empty, bind::<T>() -> Result<(), BindError>,
                       // defaults::<T>(), against(&T), merge(&Profile) -> Profile
 ```
+
+A rule is an `Expect` and what is asked to be done with a value outside it, `on_unmet`: `Report`
+(the default) or `Refuse`. It is data of the profile: read from a file or a form as the key
+`on_unmet` beside `expect` (`report` when left out). A check does not act on it: every `Finding`
+carries it (`Finding::response()`, `Finding::with_response`; `Finding::new` gives `Report`) and
+the application decides what to do with a refused one (`Report::refused()` lists the unmet
+findings whose rule asks to refuse; a met finding carries the response too). `merge` takes the
+later rule whole, response included. `defaults` and `against` write rules that report.
 
 An expectation holds texts, read by the field's own parser when the profile is checked, so
 `Equal("30s")` meets a duration of 30000 ms. A text the field refuses is a `Reason::Custom`
 finding, and `bind::<T>()` refuses it up front with a `BindError` (key and reason). `Equal`
 and `OneOf` are for a leaf, `ItemsEqual` and `SubsetOf` for a list of leaves, `Arms` for a
-variant. Keys are unique. `AsStrictAs` and `NoStricterThan` follow the setting's `stricter`
-order (`#[builder(stricter = "higher" | "lower")]`) and rank an unset optional (or its `none`
-text) loosest; a setting with no order is `NoOrdering`. `Required` and `Absent` judge a leaf
+variant. Keys are unique. `AtLeast` and `AtMost` compare along the setting's declared rank
+(`#[builder(rank = "ascending" | "descending")]`: ascending, a larger value ranks higher;
+descending, a smaller one does). `AtLeast(b)` holds when the value's rank is at or above `b`'s
+(else `BelowRank`), `AtMost(b)` when it is at or below (else `AboveRank`). An unset optional (or
+its `none` text) ranks below every value. A setting with no declared rank is `NoOrdering`. `Required` and `Absent` judge a leaf
 or an optional group. An expectation on an optional group or a variant gates the keys below
 it. A key the type lacks is `Reason::UnknownKey`. `merge` takes the later per key, keeps the
 rest, and `Any` clears. `defaults` and `against` write one expectation per leaf (`ItemsEqual`
@@ -445,7 +482,7 @@ secret. `against` writes an `Equal` per entry of an open map; `defaults` writes 
 one. The text that writes an optional's `None` (`none = ".."`) is a value `Equal`, `OneOf`
 and `against` understand. `Arms` names must be arms of the variant it is bound to.
 
-`Expect` and `Profile` are `Describe` and `Inspect` by hand, held equal to a derived twin by
+`Rule` and `Profile` (and `Expect`, the rule without `on_unmet`) are `Describe` and `Inspect` by hand, held equal to a derived twin by
 the tests, so a profile can be read from a file or a form like any other settings type.
 
 ## The derive (`#[derive(Describe)]`, `#[derive(Leaf)]`, feature `derive`)
@@ -472,7 +509,7 @@ names the type a datum shows, `#[leaf(ordered)]` takes the order from `PartialOr
 | `#[map(skip)]` | field | not a key; built from `Default` |
 | `#[map(default)]`, `#[map(default = expr)]`, `#[schema(default = expr)]` | field | the default; the key is not required |
 | `#[map(flatten)]` | field | the field's keys sit beside the others (`Fields` is required) |
-| `#[map(transparent)]`, `#[map(deny_unknown_fields)]` | struct | as named |
+| `#[map(transparent)]`, `#[map(deny_unknown_fields)]`, `#[map(default)]` | struct | as named; `default` takes each field without a default from the struct's `Default`; a struct that implements `Drop` gives each field its default with `#[map(default = ..)]` instead, since the fields cannot be moved out of it; a `Default` that builds the struct through its own `Partial` recurses forever |
 | `#[map(tag = "k")]`, `#[map(untagged)]`, `#[map(other)]` | enum, variant | arms; held values; the catch-all `Other(String)` |
 | `#[map(as_text)]` | field | `Display` out, `FromStr` in; per item for `Vec<T>` and `Option<Vec<T>>` |
 | `#[map(with = path)]` | field | a module with `TYPE`, `to_text(&T)`, `from_text(&str)`; the field is a leaf |
@@ -480,7 +517,7 @@ names the type a datum shows, `#[leaf(ordered)]` takes the order from `PartialOr
 | `#[schema(title, description, section, order, advanced, sensitive, read_only, deprecated, examples(..))]` | field | notes; a doc comment is the description |
 | `#[schema(min_length, max_length, pattern, format, multiple_of, min_items, max_items)]` | field | bounds |
 | `#[schema(title, description)]`, `#[schema(label)]` | arm, unit variant | as named; a unit variant's `label` (else its doc comment) is in `LeafInfo::labels`, also on an untagged enum's unit variants |
-| `#[builder(stricter = "higher" \| "lower")]`, `#[builder(setter = "name")]` | field | the order; the setter's method name |
+| `#[builder(rank = "ascending" \| "descending")]`, `#[builder(setter = "name")]` | field | the rank direction; the setter's method name |
 | `#[builder(crate = path)]` | type | where `coqui_builder` is re-exported |
 | `#[builder(setters_on = Type)]`, `#[builder(setters_on = <'a, C: Tr> Type<'a, C>)]` | struct with setters | repeatable; an inherent `impl` on that builder with every setter (same names, docs and argument types as the trait's, each delegating to it), so a caller needs no import. The impl must be in the builder's crate (a foreign builder is E0116); the trait stays for those. Refused on an enum, a newtype, a transparent struct and a generic settings type |
 
@@ -521,7 +558,7 @@ Only `Env::new(prefix)` reads any: the variables of this process that start with
   description records defaults as texts of leaves and lists of leaves, so `non_defaults`
   of such a default lists its entries.
 - A `with` module is a text converter only; it declares no order, so `Within`,
-  `AsStrictAs` and `NoStricterThan` cannot bind to its field.
+  `AtLeast` and `AtMost` cannot bind to its field.
 - A flattened field that repeats a key of the outer struct panics when the description is
   built, in a debug build (a debug assertion naming the key); a release build keeps both.
 - `Env` matches a variable to a key by reading its segments in lower case, with `_` as `-`,
