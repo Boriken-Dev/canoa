@@ -28,7 +28,8 @@ Future<List<XFile>> pickFiles() {
   // Some browsers only report a choice for an input that is in the page.
   web.document.body?.append(input);
   input.click();
-  return done.future.whenComplete(input.remove);
+  // A JS interop member cannot be torn off for dart2js, so it is called from a closure.
+  return done.future.whenComplete(() => input.remove());
 }
 
 XFile _wrap(web.File file) => PickedXFile(
