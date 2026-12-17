@@ -717,7 +717,7 @@ fn post_tool_context_goes_with_the_next_prompt() {
 }
 
 #[test]
-fn session_end_fires_when_a_session_is_closed_and_for_those_left_when_the_connection_ends() {
+fn session_end_fires_when_a_session_is_closed() {
     let setup = start("", &[], &Allow::Digest, &[]);
     setup.initialize(false);
     let first = session_id(&setup.new_session(2).expect("a session opens"));
@@ -726,14 +726,25 @@ fn session_end_fires_when_a_session_is_closed_and_for_those_left_when_the_connec
     let ends = setup.events("session-end", 1);
     assert_eq!(ends.len(), 1, "{ends:?}");
     assert_eq!(keys(&ends[0]), ["cwd", "event", "harness", "session"]);
-    setup.new_session(4).expect("a second session opens");
     setup.host.stop();
-    let ends = setup.events("session-end", 2);
-    assert_eq!(
-        ends.len(),
-        2,
-        "the second ended with the connection: {ends:?}"
+}
+
+/// The host keeps a session of its own source after its connection ends, so the session ends, and its hooks hear of it, when
+/// the host drops it: here, when the host stops.
+#[test]
+fn session_end_fires_for_a_session_kept_past_its_connection_when_the_host_drops_it() {
+    let setup = start("", &[], &Allow::Digest, &[]);
+    setup.initialize(false);
+    setup.new_session(2).expect("a session opens");
+    setup.link.close();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(
+        setup.events("session-end", 0).is_empty(),
+        "the session outlives its connection"
     );
+    setup.host.stop();
+    let ends = setup.events("session-end", 1);
+    assert_eq!(ends.len(), 1, "it ended when the host dropped it: {ends:?}");
 }
 
 #[test]

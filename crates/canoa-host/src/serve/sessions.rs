@@ -46,6 +46,8 @@ const MAX_BACKLOG: usize = 256 * 1024 * 1024;
 const ATTACH_ID: &str = "canoa-attach";
 /// What the ids of a watch's own requests start with.
 const WATCH_ID: &str = "canoa-watch-";
+/// What the ids of the agent's own copies of a client's `session/load` start with.
+const RELOAD_ID: &str = "canoa-reload-";
 /// How long an approver's answer waits for the hub to hold the request it answers.
 const HELD_ANSWER: Duration = Duration::from_secs(5);
 
@@ -306,6 +308,54 @@ impl Outbox {
     }
 }
 
+/// A client's `session/load` or `session/resume` of the session it is in, while the agent is asked it too.
+struct Reload {
+    client: ClientId,
+    /// The request as the client sent it, which the hub answers once the agent has.
+    original: Value,
+    /// The id the client sent it under.
+    request: Value,
+}
+
+/// A client's request, read for what a load of a session names.
+#[derive(serde::Deserialize)]
+struct Loading {
+    method: String,
+    id: Option<Value>,
+    params: Option<Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct LoadingSession {
+    #[serde(rename = "sessionId")]
+    session: Option<String>,
+}
+
+/// A load as the agent is asked it: the client's request under an id of the host's own.
+#[derive(serde::Serialize)]
+struct Asked<'a> {
+    jsonrpc: &'static str,
+    id: &'a str,
+    method: &'a str,
+    params: &'a Value,
+}
+
+/// What the agent sent, read for whether it answers one of those.
+#[derive(serde::Deserialize)]
+struct Answered {
+    method: Option<String>,
+    id: Option<Value>,
+    error: Option<Value>,
+}
+
+/// The agent's refusal of a load, under the id the client asked with.
+#[derive(serde::Serialize)]
+struct Refused<'a> {
+    jsonrpc: &'static str,
+    id: &'a Value,
+    error: &'a Value,
+}
+
 struct Slot {
     generation: u64,
     outbox: Outbox,
@@ -359,6 +409,12 @@ struct State {
     asked: BTreeMap<String, u64>,
     /// How many prompts watches have sent, for their ids.
     watch_count: u64,
+    /// The `session/load` and `session/resume` a client sent to a session it is attached to, which the agent is asked as well so
+    /// that its profile (the folder check, the `resume` hooks) applies as for a connection of its own, by the id the agent was
+    /// asked under. The client is answered when the agent has: the hub's replay, or the agent's refusal.
+    reloads: BTreeMap<String, Reload>,
+    /// How many of them have been sent, for their ids.
+    reload_count: u64,
 }
 
 /// What names the session a `session/prompt` is for.
@@ -608,6 +664,11 @@ impl Session {
 
     /// What the client `id` sent.
     fn client_said(&self, id: &ClientId, bytes: &[u8]) {
+        self.said_by(id, bytes, false);
+    }
+
+    /// What the client `id` sent, `joining` when it is the request that attaches it, which the hub alone answers.
+    fn said_by(&self, id: &ClientId, bytes: &[u8], joining: bool) {
         let Ok(message) = serde_json::from_slice::<Value>(bytes) else {
             return tracing::debug!(entry = self.entry, "a client sent what is not JSON");
         };
@@ -618,6 +679,8 @@ impl Session {
             clients,
             id: session_id,
             watch,
+            reloads,
+            reload_count,
             ..
         } = &mut *state;
         match phase {
@@ -696,6 +759,40 @@ impl Session {
                     self.agent.close();
                     return;
                 }
+                if !joining
+                    && let Ok(Loading {
+                        method,
+                        id: Some(request),
+                        params: Some(params),
+                    }) = serde_json::from_value::<Loading>(message.clone())
+                    && matches!(method.as_str(), "session/load" | "session/resume")
+                    && serde_json::from_value::<LoadingSession>(params.clone())
+                        .is_ok_and(|named| named.session.as_deref() == session_id.as_deref())
+                {
+                    // A client loading again the session it is in: the agent is asked too, so the folder is checked and the
+                    // session's hooks see it resumed; the hub answers the client once the agent has.
+                    *reload_count += 1;
+                    let asked = format!("{RELOAD_ID}{reload_count}");
+                    let forwarded = serde_json::to_vec(&Asked {
+                        jsonrpc: "2.0",
+                        id: &asked,
+                        method: &method,
+                        params: &params,
+                    });
+                    reloads.insert(
+                        asked,
+                        Reload {
+                            client: id.clone(),
+                            original: message,
+                            request,
+                        },
+                    );
+                    if forwarded.is_ok_and(|bytes| self.agent.send(&bytes).is_ok()) {
+                        return;
+                    }
+                    self.agent.close();
+                    return;
+                }
                 if message.get("method").and_then(Value::as_str) == Some("session/prompt")
                     && let Some(watching) = watch
                 {
@@ -722,6 +819,9 @@ impl Session {
         if let Some(title) = named_by(&message) {
             state.title = Some(title);
         }
+        if self.reload_step(&mut state, &message) {
+            return;
+        }
         match &mut state.phase {
             Phase::Boot(_) => self.boot_from_agent(&mut state, bytes, &message, now),
             Phase::Live(hub) => {
@@ -745,6 +845,59 @@ impl Session {
             }
             Phase::Over => {}
         }
+    }
+
+    /// What the agent sent while a client's load of the session it is in is waiting: the agent's answer to that load settles it (the
+    /// client is refused as the agent refused it, or replayed the hub's log), and what the agent replays meanwhile is in the log
+    /// already. Whether `message` was dealt with.
+    fn reload_step(&self, state: &mut State, message: &Value) -> bool {
+        let State {
+            phase,
+            clients,
+            reloads,
+            ..
+        } = state;
+        let Phase::Live(hub) = phase else {
+            return false;
+        };
+        if reloads.is_empty() {
+            return false;
+        }
+        let Ok(Answered { method, id, error }) =
+            serde_json::from_value::<Answered>(message.clone())
+        else {
+            return false;
+        };
+        let Some(Reload {
+            client,
+            original,
+            request,
+        }) = id
+            .as_ref()
+            .and_then(Value::as_str)
+            .filter(|_| method.is_none())
+            .and_then(|answered| reloads.remove(answered))
+        else {
+            return method.as_deref() == Some("session/update");
+        };
+        if let Some(error) = error {
+            let refusal = serde_json::to_vec(&Refused {
+                jsonrpc: "2.0",
+                id: &request,
+                error: &error,
+            });
+            if let (Some(slot), Ok(bytes)) = (clients.get(&client), refusal) {
+                let _ = slot.outbox.push(bytes);
+            }
+            return true;
+        }
+        match hub.from_client(&client, &original) {
+            Ok(outputs) => self.dispatch(state, outputs),
+            Err(error) => {
+                tracing::debug!(entry = self.entry, "a client was not attached: {error}");
+            }
+        }
+        true
     }
 
     /// What the approvers answered for requests the hub holds: the hub answers the agent with it, and every client's card closes.
@@ -1499,7 +1652,7 @@ fn attach<C: Channel>(
             return;
         }
     };
-    session.client_said(&id, message);
+    session.said_by(&id, message, true);
     pump(session, &id, generation, channel, queue);
 }
 
@@ -1598,6 +1751,8 @@ fn open<C: Channel>(
             watch_asks: BTreeSet::new(),
             asked: BTreeMap::new(),
             watch_count: 0,
+            reloads: BTreeMap::new(),
+            reload_count: 0,
         }),
     });
     let (outbox, queue) = mailbox();
@@ -1832,6 +1987,8 @@ mod tests {
                 watch_asks: BTreeSet::new(),
                 asked: BTreeMap::new(),
                 watch_count: 0,
+                reloads: BTreeMap::new(),
+                reload_count: 0,
             }),
         });
         (session, host)
