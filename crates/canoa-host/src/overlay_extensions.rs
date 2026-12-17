@@ -202,7 +202,13 @@ pub(crate) fn open(config: &Config) -> Vec<(String, Arc<Registry>)> {
                     );
                 }
                 let name = format!("overlay:{overlay}/{}", package.name);
-                let registry = open_package(config, &root, package)?;
+                // The package is opened once per process at its digest: another reader of canoa.cfg gets the same registry.
+                let digest = package.digest.digest.to_string();
+                let registry = crate::generation::open_package(
+                    &format!("{name}@{}", root.display()),
+                    &digest,
+                    || open_package(config, &root, package),
+                )?;
                 if let Ok(read) = coqui_aos::read_overlay(&tree, &coqui_aos::Settings::default()) {
                     let declared = commands::declared(&read.manifest, overlay_os());
                     let dir = prepare::Home::new(&store).commands(overlay);
@@ -226,7 +232,7 @@ pub(crate) fn open(config: &Config) -> Vec<(String, Arc<Registry>)> {
                         }
                     }
                 }
-                opened.push((name, Arc::new(registry)));
+                opened.push((name, registry));
             }
             Ok::<_, String>(())
         })();

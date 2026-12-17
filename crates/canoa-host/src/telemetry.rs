@@ -127,9 +127,8 @@ fn registries_for(
     }
     found.extend(crate::control::providers::loaded(config).iter().cloned());
     if let Some(origin) = exporter.and_then(|each| each.origin.as_ref()) {
-        let mut registry = Registry::new("canoa", env!("CARGO_PKG_VERSION"));
-        match crate::provider::open(&mut registry, origin) {
-            Ok(()) => found.push(("exporter".to_owned(), Arc::new(registry))),
+        match crate::generation::open(origin, "") {
+            Ok(registry) => found.push(("exporter".to_owned(), registry)),
             Err(why) => tracing::warn!("a telemetry exporter's provider is not loaded: {why}"),
         }
     }

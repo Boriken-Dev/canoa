@@ -1,0 +1,464 @@
+//! The libraries a host has opened, and the generations of what it offers from them.
+//!
+//! A library is opened once per process: a native library is mapped once whatever registries load it, with the host and allocator of
+//! the registry that loaded it first, which answers its lookups only while that registry lives. So the registries made here are kept
+//! for the life of the process, and every reader of canoa.cfg gets the same one for the same library.
+//!
+//! A [`Generation`] is one immutable, numbered snapshot of the libraries a host serves and the configuration they were read from.
+//! A control call reads one, a connection keeps the one it started with, and installing an extension publishes the next
+//! ([`Generations::extend`]). Nothing is unloaded: a removed extension leaves the next generation, and a native library it held
+//! stays mapped until the host starts again.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "locks, files and the clock are std's"
+)]
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
+
+use canoa::connection_layer::ConnectionLayer;
+use canoa::session_service::SessionService;
+use canoa::store::extension::StoreExtension;
+use coqui_acp_api::guatiao::library::Registry;
+
+use crate::config::{Config, Origin};
+use crate::control::providers::LoadedRegistries;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What names one opened library: where it comes from, and what its bytes were when it was opened.
+#[derive(Clone, PartialEq, Eq)]
+struct Key {
+    /// The origin of a library or source; none for a package an overlay carries, which `id` names.
+    origin: Option<Origin>,
+    id: String,
+    /// The digest the host recorded for it, and what its files look like on disk.
+    stamp: String,
+}
+
+/// One library's place in the cache: filled by the first caller to open it, awaited by the others.
+type Slot = Arc<OnceLock<Result<Arc<Registry>, String>>>;
+
+/// Every library this process opened, in the order they were. Append-only: a native image cannot be unmapped safely, and its
+/// first registry owns the host it keeps.
+static LIBRARIES: Mutex<Vec<(Key, Slot)>> = Mutex::new(Vec::new());
+
+/// The registry of the library or source `origin` names, opened the first time it is asked for and kept for the process.
+/// `digest` is what the host recorded for its bytes (empty when it recorded none); a library whose digest or files differ from
+/// what was opened is another library and gets a registry of its own.
+///
+/// # Errors
+///
+/// The loader's words. A failure is not kept: the next call tries again.
+pub(crate) fn open(origin: &Origin, digest: &str) -> Result<Arc<Registry>, String> {
+    let key = Key {
+        origin: Some(origin.clone()),
+        id: String::new(),
+        stamp: format!("{digest}|{}", fingerprint(origin)),
+    };
+    cached(key, || {
+        let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
+        crate::provider::open(&mut registry, origin).map_err(|error| error.to_string())?;
+        crate::vendors::note(&registry);
+        Ok(registry)
+    })
+}
+
+/// The registry of the package `id` (an overlay's script package) at `digest`, made by `make` the first time.
+///
+/// # Errors
+///
+/// What `make` answered. A failure is not kept.
+pub(crate) fn open_package(
+    id: &str,
+    digest: &str,
+    make: impl FnOnce() -> Result<Registry, String>,
+) -> Result<Arc<Registry>, String> {
+    cached(
+        Key {
+            origin: None,
+            id: id.to_owned(),
+            stamp: digest.to_owned(),
+        },
+        make,
+    )
+}
+
+fn cached(
+    key: Key,
+    make: impl FnOnce() -> Result<Registry, String>,
+) -> Result<Arc<Registry>, String> {
+    let slot = {
+        let mut held = lock(&LIBRARIES);
+        if let Some((_, slot)) = held.iter().find(|(each, _)| *each == key) {
+            Arc::clone(slot)
+        } else {
+            let slot = Slot::default();
+            held.push((key, Arc::clone(&slot)));
+            slot
+        }
+    };
+    // The lock is not held while the library loads: another library may be opened meanwhile, and a second caller of this one waits
+    // here for the first to finish.
+    let made = slot.get_or_init(|| make().map(Arc::new));
+    match made {
+        Ok(registry) => Ok(Arc::clone(registry)),
+        Err(why) => {
+            lock(&LIBRARIES).retain(|(_, each)| !Arc::ptr_eq(each, &slot));
+            Err(why.clone())
+        }
+    }
+}
+
+/// The most files of one script folder that are looked at to tell whether it changed.
+const FINGERPRINT_FILES: usize = 4096;
+
+/// What the files of `origin` look like: the library or source file, and the files of the folders a source is given to read
+/// (`dirs`, `manifests`, `paths`). Their sizes and times, never their bytes: a changed script is another library, a file that is
+/// read again each time would cost a hash at every control call.
+fn fingerprint(origin: &Origin) -> String {
+    let mut text = String::new();
+    match origin {
+        Origin::Library(file) => stat(file, &mut text),
+        Origin::Source { file, settings, .. } => {
+            if file != Path::new(crate::provider::BUNDLED_JS) {
+                stat(file, &mut text);
+            }
+            let mut seen = 0_usize;
+            for key in ["dirs", "manifests", "paths"] {
+                let Some(value) = settings.as_map().get(key) else {
+                    continue;
+                };
+                let names: Vec<&str> = match value {
+                    serde_json::Value::String(name) => vec![name.as_str()],
+                    serde_json::Value::Array(list) => {
+                        list.iter().filter_map(serde_json::Value::as_str).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                for name in names {
+                    walk(Path::new(name), 0, &mut seen, &mut text);
+                }
+            }
+        }
+    }
+    text
+}
+
+fn stat(path: &Path, into: &mut String) {
+    if let Ok(meta) = std::fs::metadata(path) {
+        let stamp = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_nanos());
+        let _ = write!(into, "{}:{}:{stamp};", path.display(), meta.len());
+    }
+}
+
+fn walk(path: &Path, depth: usize, seen: &mut usize, into: &mut String) {
+    if *seen >= FINGERPRINT_FILES {
+        return;
+    }
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    if meta.is_file() {
+        *seen += 1;
+        stat(path, into);
+        return;
+    }
+    if depth >= 6 {
+        return;
+    }
+    let Ok(read) = std::fs::read_dir(path) else {
+        return;
+    };
+    let mut children: Vec<_> = read
+        .filter_map(Result::ok)
+        .map(|each| each.path())
+        .collect();
+    children.sort();
+    for child in children {
+        walk(&child, depth + 1, seen, into);
+    }
+}
+
+/// One immutable, numbered view of what a host serves: the libraries and the configuration they were read from.
+#[derive(Debug)]
+pub(crate) struct Generation {
+    epoch: u64,
+    config: Arc<Config>,
+    registries: LoadedRegistries,
+}
+
+impl Generation {
+    /// Which generation this is: 1 at the start, one more for each change published.
+    pub(crate) const fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// The configuration this generation was read from.
+    pub(crate) fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// The libraries, each with the name of what loads it (`bundled`, an entry's or an extension's name), bundled first.
+    #[cfg(test)]
+    pub(crate) fn registries(&self) -> &LoadedRegistries {
+        &self.registries
+    }
+
+    /// The registries alone, in the same order.
+    pub(crate) fn plain(&self) -> Vec<Arc<Registry>> {
+        self.registries
+            .iter()
+            .map(|(_, registry)| Arc::clone(registry))
+            .collect()
+    }
+
+    /// Whether the library of the extension `name` is in this generation.
+    pub(crate) fn holds(&self, name: &str) -> bool {
+        self.registries.iter().any(|(each, _)| each == name)
+    }
+}
+
+/// What a change of generation did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Published {
+    /// The generation now current.
+    pub(crate) epoch: u64,
+    /// The libraries it holds that the one before did not.
+    pub(crate) added: Vec<String>,
+    /// The libraries the one before held that it does not.
+    pub(crate) removed: Vec<String>,
+}
+
+impl Published {
+    /// Whether a new generation was made.
+    pub(crate) fn changed(&self) -> bool {
+        !self.added.is_empty() || !self.removed.is_empty()
+    }
+}
+
+/// Why a library cannot be added to a host that is running: what it offers is taken by something it serves already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Refusal(pub(crate) String);
+
+impl core::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// The current generation of one host, and the one writer that publishes the next.
+#[derive(Debug)]
+pub(crate) struct Generations {
+    current: RwLock<Arc<Generation>>,
+    /// One change at a time, so two installs never publish from the same base.
+    writer: Mutex<()>,
+}
+
+impl Generations {
+    /// The first generation, over what `config` names.
+    pub(crate) fn new(config: &Config) -> Arc<Self> {
+        let registries = crate::control::providers::loaded(config);
+        Arc::new(Self {
+            current: RwLock::new(Arc::new(Generation {
+                epoch: 1,
+                config: Arc::new(config.clone()),
+                registries,
+            })),
+            writer: Mutex::new(()),
+        })
+    }
+
+    /// A first generation over these libraries, for a test that has no canoa.cfg to name them.
+    #[cfg(test)]
+    pub(crate) fn over(registries: Vec<Arc<Registry>>) -> Arc<Self> {
+        Arc::new(Self {
+            current: RwLock::new(Arc::new(Generation {
+                epoch: 1,
+                config: Arc::new(Config::default()),
+                registries: registries
+                    .into_iter()
+                    .map(|registry| ("test".to_owned(), registry))
+                    .collect(),
+            })),
+            writer: Mutex::new(()),
+        })
+    }
+
+    /// Publishes these libraries as the next generation, for a test; the number of it.
+    #[cfg(test)]
+    pub(crate) fn replace(&self, registries: Vec<Arc<Registry>>) -> u64 {
+        let _one = lock(&self.writer);
+        let before = self.current();
+        let epoch = before.epoch + 1;
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(Generation {
+            epoch,
+            config: Arc::clone(&before.config),
+            registries: registries
+                .into_iter()
+                .map(|registry| ("test".to_owned(), registry))
+                .collect(),
+        });
+        epoch
+    }
+
+    /// The generation now in force. A caller keeps the one it got for as long as it works from it.
+    pub(crate) fn current(&self) -> Arc<Generation> {
+        Arc::clone(&self.current.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Makes the libraries and `[host.disabled]` of `config` the next generation, when they differ from the current one's. The
+    /// libraries are opened and checked before anything is published: a refusal leaves the current generation as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal`] when a library `config` adds offers a layer, a service or a Store type whose id another library serves.
+    pub(crate) fn extend(&self, config: &Config) -> Result<Published, Refusal> {
+        let _one = lock(&self.writer);
+        let before = self.current();
+        let registries = crate::control::providers::loaded(config);
+        let same = |a: &(String, Arc<Registry>), b: &(String, Arc<Registry>)| {
+            a.0 == b.0 && Arc::ptr_eq(&a.1, &b.1)
+        };
+        let added: Vec<&(String, Arc<Registry>)> = registries
+            .iter()
+            .filter(|new| !before.registries.iter().any(|old| same(old, new)))
+            .collect();
+        let removed: Vec<String> = before
+            .registries
+            .iter()
+            .filter(|old| !registries.iter().any(|new| same(old, new)))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let turned = before.config.disabled != config.disabled;
+        if added.is_empty() && removed.is_empty() && !turned {
+            return Ok(Published {
+                epoch: before.epoch,
+                added: Vec::new(),
+                removed: Vec::new(),
+            });
+        }
+        let kept: Vec<&Arc<Registry>> = registries
+            .iter()
+            .filter(|new| !added.iter().any(|each| same(each, new)))
+            .map(|(_, registry)| registry)
+            .collect();
+        for (name, registry) in &added {
+            if let Some(why) = collision(registry, &kept) {
+                return Err(Refusal(format!("{name}: {why}")));
+            }
+        }
+        let epoch = before.epoch + 1;
+        let added_names: Vec<String> = added.iter().map(|(name, _)| name.clone()).collect();
+        let next = Arc::new(Generation {
+            epoch,
+            config: Arc::new(config.clone()),
+            registries,
+        });
+        // What is off follows the generation it is published with.
+        crate::disabled::install(config.disabled.clone());
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::clone(&next);
+        // What the extensions contribute and need follows the libraries.
+        let _ = crate::contributions::ensure(config);
+        tracing::debug!(
+            generation = epoch,
+            alive = Arc::strong_count(&before),
+            "a generation was published"
+        );
+        Ok(Published {
+            epoch,
+            added: added_names,
+            removed,
+        })
+    }
+}
+
+/// What a registry offers that a host requires to be unique.
+#[derive(Default)]
+struct Claims {
+    /// A connection layer's id and its request prefix.
+    layers: Vec<(String, String)>,
+    services: BTreeSet<String>,
+    types: BTreeSet<String>,
+}
+
+fn claims_of(registry: &Registry) -> Claims {
+    let mut claims = Claims::default();
+    for offer in registry.offers::<dyn ConnectionLayer>() {
+        if crate::disabled::off::<dyn ConnectionLayer>(offer.id()) {
+            continue;
+        }
+        if let Some(info) = offer
+            .default_instance()
+            .and_then(|layer| layer.describe().ok())
+        {
+            claims.layers.push((info.id, info.request_prefix));
+        }
+    }
+    for offer in registry.offers::<dyn SessionService>() {
+        if crate::disabled::off::<dyn SessionService>(offer.id()) {
+            continue;
+        }
+        if let Some(info) = offer
+            .default_instance()
+            .and_then(|service| service.describe().ok())
+        {
+            claims.services.insert(info.id);
+        }
+    }
+    for offer in registry.offers::<dyn StoreExtension>() {
+        if crate::disabled::off::<dyn StoreExtension>(offer.id()) {
+            continue;
+        }
+        if let Some(info) = offer
+            .default_instance()
+            .and_then(|extension| extension.describe().ok())
+        {
+            claims
+                .types
+                .extend(info.types.into_iter().map(|kind| kind.id));
+        }
+    }
+    claims
+}
+
+/// Why `added` cannot join a host that serves `others`, when it cannot.
+fn collision(added: &Registry, others: &[&Arc<Registry>]) -> Option<String> {
+    let new = claims_of(added);
+    if new.layers.is_empty() && new.services.is_empty() && new.types.is_empty() {
+        return None;
+    }
+    for other in others {
+        let held = claims_of(other);
+        for (id, prefix) in &new.layers {
+            if held.layers.iter().any(|(each, taken)| {
+                each == id
+                    || taken.starts_with(prefix.as_str())
+                    || prefix.starts_with(taken.as_str())
+            }) {
+                return Some(format!(
+                    "the connection layer {id} is already offered, or its request prefix is another's"
+                ));
+            }
+        }
+        if let Some(id) = new.services.iter().find(|id| held.services.contains(*id)) {
+            return Some(format!("the session service {id} is already offered"));
+        }
+        if let Some(id) = new.types.iter().find(|id| held.types.contains(*id)) {
+            return Some(format!("the Store type {id} is already offered"));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests;

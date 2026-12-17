@@ -32,6 +32,7 @@ mod format;
 mod forms;
 mod free_memory;
 mod gateways;
+mod generation;
 mod harness;
 mod history;
 pub mod home;

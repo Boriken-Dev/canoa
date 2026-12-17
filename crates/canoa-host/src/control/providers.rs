@@ -302,12 +302,9 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
                 continue;
             }
             seen.push(origin.clone());
-            let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
-            match crate::provider::open(&mut registry, origin) {
-                Ok(()) => {
-                    crate::vendors::note(&registry);
-                    registries.push((name.to_owned(), Arc::new(registry)));
-                }
+            // A library is opened once per process, so a later reader gets the registry the first one made.
+            match crate::generation::open(origin, &recorded_digest(config, name)) {
+                Ok(registry) => registries.push((name.to_owned(), registry)),
                 Err(why) => tracing::warn!(entry = name, "its providers are not listed: {why}"),
             }
         }
@@ -320,6 +317,27 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
         );
         registries.into()
     }))
+}
+
+/// The digest canoa.cfg records for the extension `name`, which a library is kept apart from another of the same file by; empty
+/// for an entry, which records none.
+fn recorded_digest(config: &Config, name: &str) -> String {
+    config
+        .extensions
+        .iter()
+        .find(|extension| extension.name == name)
+        .map(extension_digest)
+        .unwrap_or_default()
+}
+
+/// The digest canoa.cfg records for `extension`'s bytes; empty when it records none.
+pub(crate) fn extension_digest(extension: &crate::config::Extension) -> String {
+    use crate::config::ExtensionCheck;
+    match extension.check.as_ref() {
+        Some(ExtensionCheck::Tree { pin, .. }) => pin.clone(),
+        Some(ExtensionCheck::File { sha256 }) => sha256.clone(),
+        _ => String::new(),
+    }
 }
 
 /// Has each of `registries` answer, to the libraries it loaded, for the others too, its own providers first: a script provider's

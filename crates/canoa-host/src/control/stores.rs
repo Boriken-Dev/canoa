@@ -429,11 +429,11 @@ impl Stores {
         if crate::disabled::off::<dyn StoreExtension>(&extension.provider) {
             return Ok(None);
         }
-        let mut registry = coqui_acp_api::guatiao::library::Registry::new(
-            canoa::brand::PROGRAM,
-            env!("CARGO_PKG_VERSION"),
-        );
-        crate::provider::open(&mut registry, &extension.origin).map_err(|e| e.to_string())?;
+        // The library is the one every other reader of canoa.cfg has: it is opened once per process.
+        let registry = crate::generation::open(
+            &extension.origin,
+            &super::providers::extension_digest(extension),
+        )?;
         let Some(found) = registry.offer::<dyn StoreExtension>(&extension.provider) else {
             return Err(format!("no provider {}", extension.provider));
         };
@@ -491,7 +491,6 @@ impl Stores {
             });
         }
         drop(offer);
-        let registry = Arc::new(registry);
         let mut listing = self.models.clone();
         for each in &added {
             if let Some(provider) = &each.info.models {

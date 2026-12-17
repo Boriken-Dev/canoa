@@ -28,8 +28,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ("contributions.rs", "static CURRENT:"),
     // The files canoa.cfg was last read from, which a provider's `host_reach.config` read goes through
     ("contributions.rs", "static LAYERS:"),
-    // What `[host.disabled]` leaves off, set once when the host starts
+    // What `[host.disabled]` leaves off, set when the host starts and when a generation of its libraries is published
     ("disabled.rs", "static CURRENT:"),
+    // Every library this process opened: a native image is mapped once, with the host of the registry that loaded it first
+    ("generation.rs", "static LIBRARIES:"),
     // Config serialization lock across file reads/rewrites
     ("accounts/commands/cfg.rs", "static CONFIG_WRITES:"),
     // Process-wide OS keyring serialization lock & mock/platform store handles

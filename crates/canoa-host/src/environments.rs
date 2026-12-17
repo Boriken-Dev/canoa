@@ -150,10 +150,8 @@ impl Environments {
                     let Some(origin) = &environment.origin else {
                         continue;
                     };
-                    let mut registry =
-                        Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
-                    match crate::provider::open(&mut registry, origin) {
-                        Ok(()) => registries.push((name.clone(), Arc::new(registry))),
+                    match crate::generation::open(origin, "") {
+                        Ok(registry) => registries.push((name.clone(), registry)),
                         Err(why) => {
                             tracing::warn!(environment = name, "its provider is not loaded: {why}")
                         }
