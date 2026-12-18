@@ -12,6 +12,7 @@ use std::thread;
 
 use cabuya::auth::{Proof, Trust};
 use coqui_peer_webcrypto::{PeerId, TrustStore};
+use coqui_transport::Channel;
 
 use super::connection::{Reach, serve_proven};
 use super::{Agent, Run, Served, Shared};
@@ -293,19 +294,33 @@ impl Local {
             return Err(LocalError::Stopped);
         }
         let (client, host) = local::pair(self.shared.max_line, Arc::clone(&self.shared.stopped));
+        let client = if context.is_none()
+            && matches!(
+                served.run,
+                Run::Agent {
+                    agent: Agent::Harness(_),
+                    ..
+                }
+            ) {
+            client.waiting_for_host()
+        } else {
+            client
+        };
         let shared = Arc::clone(&self.shared);
         let served = Arc::clone(served);
         thread::Builder::new()
             .name("canoa-local".to_owned())
             .spawn(move || {
                 let peer = shared.method.peer_id();
+                let host = Arc::new(host);
+                let raw: Arc<dyn Channel> = host.clone();
                 serve_proven(
                     &shared,
                     &served,
-                    &host,
+                    &*host,
                     &peer,
                     context.as_ref(),
-                    Reach::InProcess,
+                    (Reach::InProcess, &raw),
                 );
                 host.close();
             })

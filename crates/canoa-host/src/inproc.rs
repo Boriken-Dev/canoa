@@ -10,7 +10,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -47,9 +47,11 @@ pub(crate) enum End {
 }
 
 /// One connection running in this process, which the host can stop from another thread.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct InProcess {
     stop: AtomicBool,
+    ending: AtomicBool,
+    link: Option<Weak<dyn Channel>>,
     done: Mutex<bool>,
     ended: Condvar,
 }
@@ -59,14 +61,37 @@ impl InProcess {
         Arc::new(Self::default())
     }
 
+    /// A connection whose carrier can tell when its peer has closed, even before the provider is stopped.
+    pub(crate) fn for_link(link: &Arc<dyn Channel>) -> Arc<Self> {
+        Arc::new(Self {
+            link: Some(Arc::downgrade(link)),
+            ..Self::default()
+        })
+    }
+
     /// Ends the connection, so the provider closes every session and what each started, without waiting for that.
     pub(crate) fn signal(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
 
-    /// As [`InProcess::signal`], then returns once the provider has closed them, or after [`STOP_WAIT`].
+    /// As [`InProcess::signal`], then returns once the provider and its account have been released, or after [`STOP_WAIT`].
     pub(crate) fn stop(&self) {
         self.signal();
+        self.wait();
+    }
+
+    /// Whether this connection is ending and its account can be taken once cleanup finishes.
+    pub(crate) fn is_ending(&self) -> bool {
+        self.stopping()
+            || self.ending.load(Ordering::SeqCst)
+            || self
+                .link
+                .as_ref()
+                .is_some_and(|link| link.upgrade().is_none_or(|link| link.is_closed()))
+    }
+
+    /// Waits for the connection's cleanup without asking a running connection to end.
+    pub(crate) fn wait(&self) {
         let done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = self
             .ended
@@ -78,7 +103,8 @@ impl InProcess {
         self.stop.load(Ordering::SeqCst)
     }
 
-    fn finish(&self) {
+    /// Reports completion after the provider, watcher and any account hold have been released.
+    pub(crate) fn finish(&self) {
         *self.done.lock().unwrap_or_else(PoisonError::into_inner) = true;
         self.ended.notify_all();
     }
@@ -175,7 +201,7 @@ impl ChannelSink for ToClientSink {
 /// each message the provider's sink gets goes to the client, until the client closes, the channel fails, the provider ends
 /// the connection or `control` is stopped. The provider starts its program through this machine's spawner, and kills what
 /// it started when the connection ends; this returns once it has said so, or after [`STOP_WAIT`]. `spawner` is the machine
-/// the provider's program runs on.
+/// the provider's program runs on. The caller reports completion with [`InProcess::finish`] after releasing its account.
 pub(crate) fn serve_kind<C: Channel + ?Sized>(
     channel: &C,
     harness: &dyn AcpHarness,
@@ -209,7 +235,7 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
                 "the harness provider did not start a connection: {}",
                 error.message()
             );
-            control.finish();
+            control.ending.store(true, Ordering::SeqCst);
             return End::AgentFailed;
         }
     };
@@ -271,6 +297,7 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
             core::mem::forget(panic);
             (End::Failed, Some(Status::GUATIAO_ERR_GONE))
         });
+        control.ending.store(true, Ordering::SeqCst);
         if let Some(status) = close_with {
             provider.close(u32::from(status), "");
         }
@@ -303,7 +330,6 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
     drop(provider);
     // Its last look sees what the program renewed as it ended.
     drop(watching);
-    control.finish();
     end
 }
 

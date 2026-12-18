@@ -28,6 +28,7 @@ const POLL: Duration = Duration::from_millis(50);
 struct State {
     messages: VecDeque<Vec<u8>>,
     closed: bool,
+    writer_finished: bool,
 }
 
 #[derive(Default)]
@@ -55,6 +56,8 @@ pub struct Link {
     max: usize,
     /// On the host's end: set when the host stops, which closes the link.
     stopped: Option<Arc<AtomicBool>>,
+    /// On a served client link, closing waits until the host's connection has finished.
+    wait_for_host: bool,
 }
 
 impl core::fmt::Debug for Link {
@@ -72,12 +75,14 @@ pub(crate) fn pair(max_message: usize, stopped: Arc<AtomicBool>) -> (Link, Link)
             outbox: Arc::clone(&up),
             max: max_message,
             stopped: None,
+            wait_for_host: false,
         },
         Link {
             inbox: up,
             outbox: down,
             max: max_message,
             stopped: Some(stopped),
+            wait_for_host: false,
         },
     )
 }
@@ -85,10 +90,18 @@ pub(crate) fn pair(max_message: usize, stopped: Arc<AtomicBool>) -> (Link, Link)
 impl Drop for Link {
     fn drop(&mut self) {
         self.shut();
+        self.outbox.lock().writer_finished = true;
+        self.outbox.changed.notify_all();
     }
 }
 
 impl Link {
+    /// The client end of a link served on a host thread, whose close waits for that thread to release its end.
+    pub(crate) fn waiting_for_host(mut self) -> Self {
+        self.wait_for_host = true;
+        self
+    }
+
     fn host_stopped(&self) -> bool {
         self.stopped
             .as_ref()
@@ -158,9 +171,17 @@ impl Link {
         self.take(timeout).map_err(|failure| self.error(failure))
     }
 
-    /// Ends both ends: the host's agent for this connection ends too. Safe to call more than once.
+    /// Ends both ends. For a served harness link, waits for the host to finish serving the connection. An unshared
+    /// agent's account is released with its connection. Safe to call more than once.
     pub fn close(&self) {
         self.shut();
+        if self.wait_for_host {
+            let _finished = self
+                .inbox
+                .changed
+                .wait_while(self.inbox.lock(), |state| !state.writer_finished)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 }
 
@@ -174,7 +195,17 @@ impl Channel for Link {
     }
 
     fn close(&self) {
-        self.shut();
+        Self::close(self);
+    }
+
+    fn is_closed(&self) -> bool {
+        let incoming = self.inbox.lock();
+        if self.wait_for_host {
+            return incoming.writer_finished;
+        }
+        let incoming_closed = incoming.closed;
+        drop(incoming);
+        self.host_stopped() || incoming_closed || self.outbox.lock().closed
     }
 }
 
@@ -218,7 +249,7 @@ impl Link {
                 self.inbox.changed.notify_all();
                 return Ok(Some(message));
             }
-            if state.closed {
+            if state.closed && (!self.wait_for_host || state.writer_finished) {
                 return Ok(None);
             }
             if self.host_stopped() {
@@ -291,6 +322,27 @@ mod tests {
         assert_eq!(host.receive(None), Ok(Some(b"last".to_vec())));
         assert_eq!(host.receive(None), Ok(None));
         assert_eq!(host.send(b"x"), Err(LinkError::Ended));
+    }
+
+    #[test]
+    fn a_served_clients_close_waits_for_the_host_to_finish() {
+        let (client, host, _) = ends();
+        let client = Arc::new(client.waiting_for_host());
+        let closing = {
+            let client = Arc::clone(&client);
+            std::thread::spawn(move || client.close())
+        };
+        assert_eq!(host.receive(None), Ok(None));
+        assert_eq!(
+            client.receive(Some(Duration::ZERO)),
+            Err(LinkError::Timeout)
+        );
+        assert!(!client.is_closed());
+        assert!(!closing.is_finished());
+        drop(host);
+        closing.join().expect("closed");
+        assert_eq!(client.receive(None), Ok(None));
+        assert!(client.is_closed());
     }
 
     #[test]

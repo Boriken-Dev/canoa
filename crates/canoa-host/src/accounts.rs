@@ -44,7 +44,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
@@ -58,6 +58,7 @@ use zeroize::Zeroize as _;
 
 use crate::config::{AccountConfig, Config, Settings};
 use crate::gateways::{self, Lease};
+use crate::inproc::InProcess;
 use crate::provider::map_of;
 use matching::Runs;
 
@@ -159,6 +160,8 @@ struct Hold {
     connections: usize,
     /// Who holds a rotating account.
     exclusive: Option<String>,
+    /// The connection whose cleanup releases the exclusive hold.
+    connection: Option<Weak<InProcess>>,
     /// The files providers placed for it, which go once the last connection ends.
     files: Arc<Mutex<BTreeSet<String>>>,
 }
@@ -504,20 +507,35 @@ impl Accounts {
         Ok(())
     }
 
-    /// Whether another process or connection holds `id` exclusively now. It looks, and lets go at once.
+    /// Whether another process or running connection holds `id` exclusively.
     pub(crate) fn held(&self, id: &str) -> bool {
-        if self
-            .state()
-            .holds
-            .get(id)
-            .is_some_and(|hold| hold.exclusive.is_some())
-        {
+        if self.exclusive_holder(id).is_some() {
             return true;
         }
         let Ok(file) = fs::File::open(self.account_dir(id).join("lease")) else {
             return false;
         };
         matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock))
+    }
+
+    /// Waits for an ending connection to put its account back before describing its hold. The state lock must stay
+    /// free for the connection's final credential save and release.
+    fn exclusive_holder(&self, id: &str) -> Option<String> {
+        let connection = self
+            .state()
+            .holds
+            .get(id)
+            .and_then(|hold| hold.connection.as_ref())
+            .and_then(Weak::upgrade);
+        if let Some(connection) = connection
+            && connection.is_ending()
+        {
+            connection.wait();
+        }
+        self.state()
+            .holds
+            .get(id)
+            .and_then(|hold| hold.exclusive.clone())
     }
 
     /// Replaces what is stored for `id` with credentials a sign-in produced: the copy is current, and the account is no
@@ -625,14 +643,14 @@ impl Accounts {
             return Ok(held);
         }
         let gateway = self.gateways.serves(&config.kind);
-        let record = self
-            .load(&id)
-            .map_err(|error| Refusal::Store(error.to_string()))?
-            .ok_or(Refusal::NoCredentials)?;
         let rotates = info.rotates;
         // Every connection on the account holds its lease: one that rotates alone, any other with the rest, so that a
         // command which signs in again or removes the account waits for them all.
         let lock = self.lease(&id, rotates)?;
+        let record = self
+            .load(&id)
+            .map_err(|error| Refusal::Store(error.to_string()))?
+            .ok_or(Refusal::NoCredentials)?;
         let files = {
             let mut state = self.state();
             let hold = state.holds.entry(id.clone()).or_default();
@@ -685,13 +703,7 @@ impl Accounts {
     /// The lock on an account's lease file, `exclusive` or shared. A look that `held` is taking can hold it for an
     /// instant, so a refusal is only believed after a few tries.
     fn lease(&self, id: &str, exclusive: bool) -> Result<fs::File, Refusal> {
-        if exclusive
-            && let Some(by) = self
-                .state()
-                .holds
-                .get(id)
-                .and_then(|hold| hold.exclusive.clone())
-        {
+        if exclusive && let Some(by) = self.exclusive_holder(id) {
             return Err(Refusal::InUse(by));
         }
         let dir = self.account_dir(id);
@@ -850,6 +862,7 @@ impl Accounts {
             hold.connections = hold.connections.saturating_sub(1);
             if rotates {
                 hold.exclusive = None;
+                hold.connection = None;
             }
             if hold.connections == 0 {
                 state.holds.remove(id);
@@ -988,6 +1001,15 @@ impl Held {
 
     pub(crate) const fn rotates(&self) -> bool {
         self.rotates
+    }
+
+    /// Associates the exclusive hold with the connection that will release it.
+    pub(crate) fn closing_with(&self, connection: &Arc<InProcess>) {
+        if self.rotates
+            && let Some(hold) = self.accounts.state().holds.get_mut(&self.grant.id)
+        {
+            hold.connection = Some(Arc::downgrade(connection));
+        }
     }
 
     /// The provider that made the account.

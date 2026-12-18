@@ -119,6 +119,7 @@ pub(crate) struct Link {
     max_receive: Arc<AtomicUsize>,
     max_send: AtomicUsize,
     closed: Arc<AtomicBool>,
+    peer_ended: Arc<AtomicBool>,
 }
 
 struct Heard {
@@ -137,6 +138,7 @@ struct Sink {
     events: SyncSender<Event>,
     max_receive: Arc<AtomicUsize>,
     closed: Arc<AtomicBool>,
+    peer_ended: Arc<AtomicBool>,
 }
 
 impl Sink {
@@ -181,6 +183,7 @@ impl ChannelSink for Sink {
     }
 
     fn closed(&mut self, status: u32, _reason: &str) {
+        self.peer_ended.store(true, Ordering::SeqCst);
         let _ = self.queue(Event::End(status));
     }
 }
@@ -192,6 +195,7 @@ impl Link {
         let (events, heard) = mpsc::sync_channel(QUEUED);
         let max_receive = Arc::new(AtomicUsize::new(auth::MAX_PROOF_MESSAGE));
         let closed = Arc::new(AtomicBool::new(false));
+        let peer_ended = Arc::new(AtomicBool::new(false));
         let link = Self {
             out,
             heard: Mutex::new(Heard {
@@ -201,6 +205,7 @@ impl Link {
             max_receive: Arc::clone(&max_receive),
             max_send: AtomicUsize::new(auth::MAX_PROOF_MESSAGE),
             closed: Arc::clone(&closed),
+            peer_ended: Arc::clone(&peer_ended),
         };
         (
             link,
@@ -208,6 +213,7 @@ impl Link {
                 events,
                 max_receive,
                 closed,
+                peer_ended,
             },
         )
     }
@@ -276,6 +282,10 @@ impl Channel for Link {
         if !self.closed.swap(true, Ordering::SeqCst) {
             self.out.close(u32::from(Status::GUATIAO_OK), "");
         }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst) || self.peer_ended.load(Ordering::SeqCst)
     }
 
     fn set_max_message(&self, bytes: usize) {

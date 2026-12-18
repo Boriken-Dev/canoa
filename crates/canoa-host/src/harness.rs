@@ -207,6 +207,7 @@ pub(crate) fn serve_stdio(run: &AgentRun) -> Result<(), Refused> {
         run.max_message_bytes,
         &control,
     );
+    control.finish();
     match end {
         End::PeerClosed | End::Stopped => Ok(()),
         End::Failed | End::Protocol | End::AgentFailed => Err(Refused {

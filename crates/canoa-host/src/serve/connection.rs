@@ -105,6 +105,7 @@ pub(super) fn accept_loop(
             .name("canoa-peer".to_owned())
             .spawn(move || match pending.handshake() {
                 Ok(channel) => {
+                    let channel = Arc::new(channel);
                     connection(&shared, &served, &channel, entered, None, None);
                     channel.close();
                 }
@@ -148,6 +149,7 @@ pub(super) fn accept_transport_loop(
         let spawned = thread::Builder::new()
             .name("canoa-peer".to_owned())
             .spawn(move || {
+                let link = Arc::new(link);
                 connection(&shared, &served, &link, entered, None, None);
                 link.close();
             });
@@ -194,7 +196,7 @@ pub(super) fn accept_pipe_loop(
             Ok(peer) => tracing::debug!(entry = served.name, ?peer, "a connection on a pipe"),
             Err(error) => tracing::debug!(entry = served.name, "no peer identity: {error}"),
         }
-        let channel = pipe::PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE);
+        let channel = Arc::new(pipe::PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE));
         let shared = Arc::clone(shared);
         let served = Arc::clone(served);
         let spawned = thread::Builder::new()
@@ -211,17 +213,17 @@ pub(super) fn accept_pipe_loop(
 
 /// A connection's proof and what follows it. `admit`, when given, is asked once the key is known and may turn it away: the native
 /// door uses it to bind a browser's key to the extension that paired it.
-pub(super) fn connection<C: Channel>(
+pub(super) fn connection<C: Channel + 'static>(
     shared: &Arc<Shared>,
     served: &Arc<Served>,
-    channel: &C,
+    channel: &Arc<C>,
     unproven: Entered,
     admit: Option<&dyn Fn(&PeerId) -> bool>,
     extension: Option<&dyn Fn(&PeerId) -> bool>,
 ) {
     let established = match auth::prove(
         &shared.method,
-        channel,
+        &**channel,
         PROOF_LIMIT,
         shared.method.method().record_length(shared.max_line),
     ) {
@@ -255,14 +257,15 @@ pub(super) fn connection<C: Channel>(
     let store = Arc::clone(&shared.store);
     let stopped = Arc::clone(&shared.stopped);
     let checked = peer;
-    let sealed = Sealed::new(channel, established.session)
+    let sealed = Sealed::new(&**channel, established.session)
         .with_check(move || !stopped.load(Ordering::SeqCst) && store.is_accepted(&checked));
     let reach = if extension.is_some_and(|bound| bound(&peer)) {
         Reach::Extension
     } else {
         Reach::Remote
     };
-    serve_proven(shared, served, &sealed, &peer, None, reach);
+    let carrier: Arc<dyn Channel> = channel.clone();
+    serve_proven(shared, served, &sealed, &peer, None, (reach, &carrier));
     sealed.close();
 }
 
@@ -291,7 +294,7 @@ pub(super) fn serve_proven<C: Channel>(
     sealed: &C,
     peer: &PeerId,
     context: Option<&delegate::ChildContext>,
-    reach: Reach,
+    (reach, carrier): (Reach, &Arc<dyn Channel>),
 ) {
     let Some(_running) = served.running.enter() else {
         tracing::info!(entry = served.name, %peer, "turned away: max_peers are running");
@@ -340,7 +343,7 @@ pub(super) fn serve_proven<C: Channel>(
                 served,
                 &Prefilled::new(&super::limit::Naming::new(&closing, shared.max_line), first),
                 (&copy, peer),
-                (context, reach),
+                (context, reach, carrier),
             );
         }
         Ok(None) | Err(_) => {}
@@ -383,7 +386,7 @@ fn give_agent<C: Channel>(
     served: &Arc<Served>,
     channel: &C,
     (first, peer): (&[u8], &PeerId),
-    (context, reach): (Option<&delegate::ChildContext>, Reach),
+    (context, reach, carrier): (Option<&delegate::ChildContext>, Reach, &Arc<dyn Channel>),
 ) {
     if let (Some(keep), Run::Agent { .. }, None) = (&served.keep, &served.run, context) {
         return super::sessions::serve(shared, served, keep, channel, (first, peer), reach);
@@ -393,7 +396,13 @@ fn give_agent<C: Channel>(
         served,
         channel,
         (first, peer),
-        (context, reach, None, None),
+        AgentFlow {
+            context,
+            reach,
+            pid: None,
+            hub: None,
+            carrier,
+        },
     );
 }
 
@@ -659,19 +668,29 @@ fn launch_agent_program<C: Channel>(
     let _ = agent.stop();
 }
 
-/// Serves one connection with an agent of its own, until either ends. `pid` is told the agent's process id once a program
-/// entry's agent has started (0 in an environment).
+/// What a connection's agent flow knows about its caller and the link that owns it.
+pub(super) struct AgentFlow<'a> {
+    pub(super) context: Option<&'a delegate::ChildContext>,
+    pub(super) reach: Reach,
+    /// Told the agent's process id once a program entry's agent has started (0 in an environment).
+    pub(super) pid: Option<&'a AtomicU32>,
+    pub(super) hub: Option<&'a Arc<crate::approve::shared::Answers>>,
+    pub(super) carrier: &'a Arc<dyn Channel>,
+}
+
+/// Serves one connection with an agent of its own, until either ends.
 pub(super) fn give_agent_flow<C: Channel>(
     shared: &Shared,
     served: &Served,
     channel: &C,
     (first, peer): (&[u8], &PeerId),
-    (context, reach, pid, hub): (
-        Option<&delegate::ChildContext>,
-        Reach,
-        Option<&AtomicU32>,
-        Option<&Arc<crate::approve::shared::Answers>>,
-    ),
+    AgentFlow {
+        context,
+        reach,
+        pid,
+        hub,
+        carrier,
+    }: AgentFlow<'_>,
 ) {
     if dispatch_non_agent(shared, served, channel, peer, reach.in_process()) {
         return;
@@ -953,7 +972,14 @@ pub(super) fn give_agent_flow<C: Channel>(
             shared,
             served,
             channel,
-            (peer, first, any_account, (pool, model), requirements),
+            (
+                peer,
+                first,
+                any_account,
+                (pool, model),
+                requirements,
+                carrier,
+            ),
             options,
             scope,
             (
@@ -1118,6 +1144,7 @@ type GivenTo<'a> = (
     bool,
     (Option<&'a str>, Option<&'a str>),
     Vec<coqui_acp_api::Requirement>,
+    &'a Arc<dyn Channel>,
 );
 
 /// Serves one connection with an `acp_harness` provider in this process, which [`super::Stopper::stop_agents`] ends like any agent.
@@ -1125,7 +1152,7 @@ fn give_harness<C: Channel>(
     shared: &Shared,
     served: &Served,
     channel: &C,
-    (peer, first, any_account, (pool, model), requirements): GivenTo<'_>,
+    (peer, first, any_account, (pool, model), requirements, carrier): GivenTo<'_>,
     harness: &kind::Harness,
     scope: &Scope,
     (connection, conn, link, store, tools, identity, (run, envs)): Joined<'_>,
@@ -1163,11 +1190,14 @@ fn give_harness<C: Channel>(
     {
         envs.link.plugins_are_hosts();
     }
-    let control = InProcess::new();
+    let control = InProcess::for_link(carrier);
     let key = match shared.record(|| Ok((Process::Translator(Arc::clone(&control)), ()))) {
         Ok(Some((key, ()))) => key,
         Ok(None) | Err(_) => return,
     };
+    if let Some(account) = &account {
+        account.closing_with(&control);
+    }
     // This connection starts a process of its own, as nothing ahead was started for its lifetime; the one kept ahead from now
     // on is started for it.
     if harness.note_lifetime(lifetime) {
@@ -1339,6 +1369,7 @@ fn give_harness<C: Channel>(
         ),
     };
     drop(account);
+    control.finish();
     if end == crate::inproc::End::AgentFailed {
         observed.agent_ended();
     }

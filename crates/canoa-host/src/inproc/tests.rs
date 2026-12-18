@@ -292,14 +292,16 @@ fn served(
     thread::spawn(move || {
         let request = StartRequest::builder().working_root("/root").build();
         let spawner = coqui_acp_harness::LocalSpawner::new().into_object();
-        serve_kind(
+        let end = serve_kind(
             &*channel,
             &*harness,
             (request, spawner),
             None,
             1024 * 1024,
             &control,
-        )
+        );
+        control.finish();
+        end
     })
 }
 

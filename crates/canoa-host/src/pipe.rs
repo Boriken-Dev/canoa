@@ -286,6 +286,10 @@ impl Channel for PipeChannel {
         }
     }
 
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
     fn set_max_message(&self, bytes: usize) {
         self.max_receive.store(bytes, Ordering::SeqCst);
         self.max_send.store(bytes, Ordering::SeqCst);

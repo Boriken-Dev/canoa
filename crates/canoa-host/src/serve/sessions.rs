@@ -1773,13 +1773,21 @@ fn open<C: Channel>(
         thread::Builder::new()
             .name("canoa-session-agent".to_owned())
             .spawn(move || {
-                let prefilled = cabuya::link::Prefilled::new(&host, first.clone());
+                let host = Arc::new(host);
+                let raw: Arc<dyn Channel> = host.clone();
+                let prefilled = cabuya::link::Prefilled::new(&*host, first.clone());
                 super::connection::give_agent_flow(
                     &shared,
                     &served,
                     &prefilled,
                     (&first, &peer),
-                    (None, reach, Some(&pid), Some(&approvers)),
+                    super::connection::AgentFlow {
+                        context: None,
+                        reach,
+                        pid: Some(&pid),
+                        hub: Some(&approvers),
+                        carrier: &raw,
+                    },
                 );
                 pid.store(0, Ordering::Relaxed);
                 host.close();

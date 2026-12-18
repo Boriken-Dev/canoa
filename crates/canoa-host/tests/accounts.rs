@@ -535,6 +535,40 @@ fn a_session_that_names_the_hosts_pool_of_one_account_still_starts() {
 }
 
 #[test]
+fn closing_a_pool_link_makes_its_account_available_to_the_next_link() {
+    let fixture = with_a_pool("\"both\"");
+    let (host, _log, _record, _cfg) = fixture.serve();
+    let client = support::key();
+    host.pair(&client);
+    let url = host.url("Claude");
+    with_link(url, &client, host.peer, |first| {
+        let one = initialize_on(first, "both", None).expect("the first account");
+        assert_eq!(one["_meta"][ACCOUNT_META]["name"], "work", "{one}");
+        // Prove the next peer first so the account is requested as soon as the second link closes.
+        let next = with_link(url, &client, host.peer, |next| {
+            with_link(url, &client, host.peer, |second| {
+                let two = initialize_on(second, "both", None).expect("the other account");
+                assert_eq!(two["_meta"][ACCOUNT_META]["name"], "work2", "{two}");
+            })
+            .expect("served");
+            initialize_on(next, "both", None).expect("the closed link's account")
+        })
+        .expect("served");
+        assert_eq!(next["_meta"][ACCOUNT_META]["name"], "work2", "{next}");
+        assert_eq!(next["_meta"][ACCOUNT_META]["pool"], "both", "{next}");
+        let reopened = with_link(url, &client, host.peer, |reopened| {
+            initialize_on(reopened, "both", None).expect("the account on a new link")
+        })
+        .expect("served");
+        assert_eq!(
+            reopened["_meta"][ACCOUNT_META]["name"], "work2",
+            "{reopened}"
+        );
+    })
+    .expect("served");
+}
+
+#[test]
 fn a_session_on_a_pool_runs_on_the_first_of_its_accounts_that_is_free_and_says_which() {
     let fixture = with_a_pool("\"both\"");
     let (host, _log, _record, _cfg) = fixture.serve();
@@ -585,31 +619,11 @@ fn a_session_on_a_pool_runs_on_the_first_of_its_accounts_that_is_free_and_says_w
     })
     .expect("served");
     // A start that names no account runs on the entry's first, which is the pool.
-    // The host lets go of an account some moments after its connection's link closes, so the start is asked again until the
-    // connections above have ended.
-    let until = std::time::Instant::now() + support::WAIT;
-    loop {
-        let answer = with_link(&url, &client, host.peer, |rpc| {
-            rpc.request(
-                "initialize",
-                json!({"protocolVersion": 1, "clientCapabilities": {}}),
-            )
-        })
-        .expect("served");
-        match answer {
-            Ok(answer) => {
-                assert_eq!(on(&answer).1.as_deref(), Some("both"), "{answer}");
-                break;
-            }
-            Err(refused) => {
-                assert!(
-                    std::time::Instant::now() < until,
-                    "the entry's first never started: {refused}"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-        }
-    }
+    let answer = with_link(&url, &client, host.peer, |rpc| {
+        rpc.initialize().expect("the entry's first account starts")
+    })
+    .expect("served");
+    assert_eq!(on(&answer).1.as_deref(), Some("both"), "{answer}");
 }
 
 #[test]

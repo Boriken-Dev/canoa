@@ -80,7 +80,7 @@ impl Door {
                 );
                 continue;
             };
-            let channel = pipe::PipeChannel::new(stream, MAX_PREAMBLE);
+            let channel = Arc::new(pipe::PipeChannel::new(stream, MAX_PREAMBLE));
             let shared = Arc::clone(shared);
             let hello = self
                 .hello
@@ -118,7 +118,7 @@ fn meet(
     shared: &Arc<Shared>,
     (hello, served, (control, tools), office_tools): (&Value, &[Arc<Served>], &Doors, bool),
     home: &Path,
-    channel: &pipe::PipeChannel,
+    channel: &Arc<pipe::PipeChannel>,
     entered: Entered,
 ) {
     let Ok(Some(first)) = channel.receive(Some(PREAMBLE_WAIT)) else {
