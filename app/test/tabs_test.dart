@@ -200,7 +200,7 @@ void main() {
 
     expect(windows.opened, hasLength(1));
     final window = windows.opened.single;
-    expect(window.title, 'Session B');
+    expect(window.title, windowTitled('Session B'));
     expect(hub.placeOf(sessions[1]), window.id);
     expect(hub.mainTabs.sessions, [sessions[0].id, sessions[2].id], reason: 'moving it closed it in the main window');
     expect(store.selectedId, sessions[2].id);

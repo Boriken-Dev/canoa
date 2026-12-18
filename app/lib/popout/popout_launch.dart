@@ -1,11 +1,30 @@
-import 'dart:convert';
+import 'package:caney/caney.dart' show WindowLaunch;
 
 import '../brand.dart';
-import 'popout_window.dart' show PopoutItem;
+import 'popout_window.dart';
 
-/// What a window opened for a conversation is told when it starts: which link to attach by and how to draw.
+/// What a window that is a second copy of the app is told when it starts, as this app reads caney's [WindowLaunch]: which link to
+/// attach by and how to draw.
 final class PopoutLaunch {
   const PopoutLaunch({required this.link, required this.title, this.look = 'canoa', this.density = 'normal', this.session, this.item});
+
+  /// The launch [window] holds: a window of [conversationKind] shows a conversation and any other kind is an item.
+  factory PopoutLaunch.of(WindowLaunch window) {
+    final item = window.kind == conversationKind || window.kind.isEmpty
+        ? null
+        : PopoutItem(window.kind, {
+            for (final MapEntry(:key, :value) in window.args.entries)
+              if (key.startsWith(itemPrefix)) key.substring(itemPrefix.length): value,
+          });
+    return PopoutLaunch(
+      link: window.link,
+      title: window.title.isEmpty ? Brand.name : window.title,
+      look: window.args['look'] ?? 'canoa',
+      density: window.args['density'] ?? 'normal',
+      session: window.session ?? window.args['session'],
+      item: item,
+    );
+  }
 
   /// The key the session is known by in the browser extension's worker, when this window runs there.
   final String? session;
@@ -20,42 +39,12 @@ final class PopoutLaunch {
   /// What the window draws in place of a conversation; null for a conversation.
   final PopoutItem? item;
 
-  /// What marks an argument string as a pop-out window's, among the windows an app opens.
-  static const String kind = 'canoa.popout';
-
-  String encode() => jsonEncode({
-    'kind': kind,
-    'link': link,
-    'title': title,
-    'look': look,
-    'density': density,
-    if (session != null) 'session': session,
-    if (item != null) 'item': {'kind': item!.kind, 'args': item!.args},
-  });
-
-  /// The launch [text] holds, or null when it is not one.
-  static PopoutLaunch? decode(String text) {
-    try {
-      final json = jsonDecode(text);
-      if (json is! Map || json['kind'] != kind || json['link'] is! String) return null;
-      final item = json['item'];
-      return PopoutLaunch(
-        link: json['link'] as String,
-        title: json['title'] is String ? json['title'] as String : Brand.name,
-        look: json['look'] is String ? json['look'] as String : 'canoa',
-        density: json['density'] is String ? json['density'] as String : 'normal',
-        session: json['session'] is String ? json['session'] as String : null,
-        item: item is Map && item['kind'] is String ? PopoutItem(item['kind'] as String, itemArgs(item['args'])) : null,
-      );
-    } on FormatException {
-      return null;
-    }
-  }
-
-  /// The text-valued entries of [raw], which is what an item's arguments are.
-  static Map<String, String> itemArgs(Object? raw) => {
-    if (raw is Map)
-      for (final MapEntry(:key, :value) in raw.entries)
-        if (key is String && value is String) key: value,
-  };
+  /// The launch as caney carries it, for the calls that take one.
+  WindowLaunch toWindow() => WindowLaunch(
+    link: link,
+    kind: item?.kind ?? conversationKind,
+    title: title,
+    session: session,
+    args: {'look': look, 'density': density},
+  );
 }

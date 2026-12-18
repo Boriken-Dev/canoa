@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/caney.dart' show AppWindowHandle, AppWindows;
 import 'package:coqui_acp_chat/experimental.dart' show ChatSessionShare;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
@@ -9,8 +10,9 @@ import '../extension/tab_shares.dart' show sessionKeyOf;
 import '../session_store.dart';
 import '../tabs/window_tabs.dart';
 import '../voice/reply_reader.dart';
-import 'item_windows.dart' show WindowFrame;
 import 'hub_tabs.dart';
+import 'item_windows.dart' show WindowFrame;
+import 'link_stream.dart';
 import 'popout_conversation.dart';
 import 'popout_window.dart';
 import 'read_aloud.dart';
@@ -21,7 +23,7 @@ export 'popout_window.dart';
 /// A conversation's window that is another page, and what serves it over its link.
 final class _Popped {
   _Popped(this.window, {required this.share, this.reading});
-  final PopoutWindow window;
+  final AppWindowHandle window;
 
   /// The share that serves the window's link.
   final ChatSessionShare share;
@@ -32,7 +34,7 @@ final class _Popped {
   Future<void> end() async {
     reading?.close();
     await share.close();
-    await window.close();
+    window.close();
   }
 }
 
@@ -41,7 +43,7 @@ final class _Popped {
 final class _Group {
   _Group(this.window);
 
-  final PopoutWindow window;
+  final AppWindowHandle window;
   final tabs = WindowTabs();
   final lives = <String, LiveConversation>{};
   final speakers = <String, SessionReplySpeaker>{};
@@ -83,7 +85,7 @@ class PopoutHub extends ChangeNotifier {
   final WindowFrame? frame;
 
   final SessionStore store;
-  final PopoutWindows windows;
+  final AppWindows windows;
 
   /// The least time between two states sent to a window that is another page.
   final Duration shareInterval;
@@ -180,19 +182,20 @@ class PopoutHub extends ChangeNotifier {
   Future<void> popOut(ChatSession session) async {
     if (movesTabs) return moveToNewWindow(session);
     final held = _popped[session.id];
-    if (held != null) return held.window.focus();
+    if (held != null) return held.window.activate();
     if (!available || session.isDraft) throw StateError('This conversation cannot be shown in a window of its own yet');
-    final window = await windows.open(title: session.title, look: look, density: density, session: sessionKeyOf(session));
+    final window = await openWindow(windows, popoutRequest(title: windowTitled(session.title), look: look, density: density, session: sessionKeyOf(session)));
     // Two requests for the same window can pass the check above; the second window goes.
     if (_popped.containsKey(session.id)) {
-      unawaited(window.close());
+      window.close();
       return;
     }
-    final link = window.link;
-    if (link == null) {
-      unawaited(window.close());
+    final windowLink = window.link;
+    if (windowLink == null) {
+      window.close();
       throw StateError('A window of this engine draws what it is given');
     }
+    final link = WindowViewLink(windowLink);
     final share = ChatSessionShare(CanoaSharedChat(store, session), minInterval: shareInterval);
     final reading = reader == null ? null : ReadAloudLink(link);
     final bridge = reader == null || reading == null
@@ -211,17 +214,20 @@ class PopoutHub extends ChangeNotifier {
   Future<void> moveToNewWindow(ChatSession session) async {
     _requireMovable(session);
     final here = _groupOf(session.id);
-    if (here != null && here.tabs.length == 1) return here.window.focus();
+    if (here != null && here.tabs.length == 1) return here.window.activate();
     _Group? group;
-    final window = await windows.open(
-      title: session.title,
-      look: look,
-      density: density,
-      builder: (_) => group == null ? const SizedBox.shrink() : TabbedWindow(hub: this, windowId: group.window.id),
+    final window = await openWindow(
+      windows,
+      popoutRequest(
+        title: windowTitled(session.title),
+        look: look,
+        density: density,
+        builder: (_) => group == null ? const SizedBox.shrink() : TabbedWindow(hub: this, windowId: group.window.id),
+      ),
     );
     // Another request can have placed the session while the window opened.
     if (here == null && _groupOf(session.id) != null || !store.sessions.contains(session)) {
-      unawaited(window.close());
+      window.close();
       return;
     }
     final made = group = _Group(window);
@@ -242,7 +248,7 @@ class PopoutHub extends ChangeNotifier {
       _join(session, group);
     }
     group.tabs.focus(session.id);
-    await group.window.focus();
+    group.window.activate();
   }
 
   /// Moves [session] back to the main window, where it is the tab shown.
@@ -297,7 +303,7 @@ class PopoutHub extends ChangeNotifier {
       group.tabs.remove(id);
       if (group.tabs.isEmpty) {
         _groups.remove(group.window.id);
-        unawaited(group.window.close());
+        group.window.close();
       } else {
         _retitle(group);
       }
@@ -333,7 +339,7 @@ class PopoutHub extends ChangeNotifier {
 
   void _retitle(_Group group) {
     final title = _titleOf(group);
-    if (title != group.window.title) group.window.setTitle(title);
+    if (windowTitled(title) != group.window.title) group.window.setTitle(windowTitled(title));
   }
 
   /// The window was closed by the person or the system: its conversations go on as tabs of the main window.
@@ -395,13 +401,13 @@ class PopoutHub extends ChangeNotifier {
         if (onNewSession case final show?) {
           group.tabs.focus(chosen);
           _retitle(group);
-          unawaited(group.window.focus());
+          group.window.activate();
           scheduleMicrotask(show);
         }
       } else {
         group.tabs.focus(chosen);
         _retitle(group);
-        unawaited(group.window.focus());
+        group.window.activate();
         final back = _lastMain != null && mainTabs.contains(_lastMain!) ? _lastMain! : mainTabs.sessions.first;
         scheduleMicrotask(() => store.select(back));
       }
@@ -418,8 +424,8 @@ class PopoutHub extends ChangeNotifier {
       final session = here[id];
       if (session == null) {
         unawaited(_end(id));
-      } else if (_popped[id]!.window.title != session.title) {
-        _popped[id]!.window.setTitle(session.title);
+      } else if (_popped[id]!.window.title != windowTitled(session.title)) {
+        _popped[id]!.window.setTitle(windowTitled(session.title));
       }
     }
     for (final group in _groups.values) {
@@ -450,7 +456,7 @@ class PopoutHub extends ChangeNotifier {
       for (final speaker in speakers) {
         speaker.dispose();
       }
-      unawaited(group.window.close());
+      group.window.close();
     }
     _groups.clear();
     mainTabs.dispose();

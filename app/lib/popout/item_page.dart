@@ -4,7 +4,6 @@ import 'package:coqui_acp_chat/experimental.dart' show ChatViewLink;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 
-import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../surfaces/files_surface.dart';
 import '../shell/deferred_page.dart';
@@ -39,7 +38,7 @@ class ItemPopoutApp extends StatelessWidget {
     final item = launch.item!;
     final language = item.args['lang'];
     return MaterialApp(
-      title: '${launch.title} - ${Brand.name}',
+      title: launch.title,
       debugShowCheckedModeBanner: false,
       theme: themeFor(look, Brightness.light, density: density),
       darkTheme: themeFor(look, Brightness.dark, density: density),

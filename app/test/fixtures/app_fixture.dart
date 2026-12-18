@@ -20,7 +20,7 @@ import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/history/agent_switch.dart' show AgentMoves;
 import 'package:canoa/client/client_mode.dart' show ClientMode;
 import 'package:canoa/main.dart';
-import 'package:canoa/popout/popout_hub.dart' show PopoutWindows;
+import 'package:caney/caney.dart' show AppWindows;
 import 'package:canoa/served/served_app.dart' show ServedApp;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/voice/host_speech.dart' show AudioCapture;
@@ -112,7 +112,7 @@ Future<List<CanoaConfig>> pumpApp(
   ChoicesLoader? askChoices,
   // The app asks the host for choices as it does where nothing stands in for it.
   bool hostChoices = false,
-  PopoutWindows? popoutWindows,
+  AppWindows? popoutWindows,
   // What the app's root goes through, as the platform's windows are drawn beside it.
   Widget Function(Widget app)? around,
   AccountsHost? accountsHost,

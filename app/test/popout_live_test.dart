@@ -56,7 +56,7 @@ void main() {
     await tester.runAsync(() => hub.popOut(session));
     final window = windows.opened.single;
     expect(window.link, isNull, reason: 'nothing links it to the main window');
-    expect(window.title, 'Fix calc');
+    expect(window.title, windowTitled('Fix calc'));
     expect(hub.isPoppedOut(session), isTrue);
     await showLiveWindow(tester, window);
 
@@ -190,7 +190,7 @@ void main() {
     final (_, session, store, hub, windows) = await _running(tester);
     await tester.runAsync(() => hub.popOut(session));
     store.rename(session, 'Another name');
-    expect(windows.opened.single.title, 'Another name');
+    expect(windows.opened.single.title, windowTitled('Another name'));
   });
 
   testWidgets('the conversation\'s own header opens and brings back the window', (tester) async {
@@ -207,7 +207,7 @@ void main() {
     expect(find.byTooltip('Open in new window'), findsNothing, reason: 'the main window shows the start screen of a new session, which has no header');
     expect(find.byTooltip('Bring back from its own window'), findsNothing);
 
-    await tester.runAsync(() => windows.opened.single.close());
+    windows.opened.single.close();
     await _settle(tester);
     expect(windows.opened.single.isClosed, isTrue);
     expect(find.byTooltip('Open in new window'), findsOneWidget, reason: 'its tab is back in the main window');
@@ -240,7 +240,7 @@ void main() {
 
     await openFromList(first.title);
     await openFromList('Second');
-    expect(windows.opened.map((w) => w.title), [first.title, 'Second']);
+    expect(windows.opened.map((w) => w.title), [windowTitled(first.title), windowTitled('Second')]);
     expect(find.byType(PopoutChat), findsNWidgets(2), reason: 'both are on screen at once, each with its composer');
     final words = AppText.of(tester.element(find.byType(PopoutChat).first));
     expect(words.language, 'es', reason: 'a window reads in the language the main window does');
@@ -261,7 +261,7 @@ void main() {
     second.title = 'Second';
     await tester.runAsync(() => hub.popOut(first));
     await tester.runAsync(() => hub.popOut(second));
-    expect(windows.windows.map((w) => w.title), ['Fix calc', 'Second']);
+    expect(windows.windows.map((w) => w.title), [windowTitled('Fix calc'), windowTitled('Second')]);
     expect(hub.viewsOf(first), ['window-0']);
     expect(hub.viewsOf(second), ['window-1']);
 

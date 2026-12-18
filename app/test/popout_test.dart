@@ -2,6 +2,8 @@
 // a waiting request survive popping out and docking back, and an answer given in either place settles it in both.
 import 'dart:async';
 
+import 'package:caney/caney.dart' show InlineWindows;
+
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show Settlement;
@@ -51,7 +53,7 @@ void main() {
     final (_, session, _, hub, windows) = await _running(tester);
     await tester.runAsync(() => hub.popOut(session));
     expect(hub.isPoppedOut(session), isTrue);
-    expect(windows.opened.single.title, 'Fix calc');
+    expect(windows.opened.single.title, windowTitled('Fix calc'));
     await showWindow(tester, windows.opened.single);
 
     expect(find.text('Fix calc'), findsOneWidget);
@@ -201,7 +203,7 @@ void main() {
     final hub = PopoutHub(store, FakeWindows());
     addTearDown(hub.dispose);
     await expectLater(hub.popOut(draft), throwsStateError);
-    expect(PopoutHub(store, NoPopoutWindows()).available, isFalse);
+    expect(PopoutHub(store, InlineWindows()).available, isFalse);
   });
 
   testWidgets('the conversation\'s own header opens and brings back the window', (tester) async {
@@ -228,7 +230,7 @@ void main() {
     final store = SessionStore();
     final agent = ScriptedAgent();
     await tester.runAsync(() => agent.start(store));
-    await pumpApp(tester, store, popoutWindows: NoPopoutWindows());
+    await pumpApp(tester, store, popoutWindows: InlineWindows());
     expect(find.byTooltip('Open in new window'), findsNothing);
   });
 }

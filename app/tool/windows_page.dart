@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope;
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/popout/item_windows.dart' show ItemWindows;
 import 'package:canoa/popout/platform.dart' as platform;
@@ -160,7 +161,7 @@ int _frames = 0;
 final _keys = <String>[];
 
 Future<void> main(List<String> args) async {
-  final popped = platform.popoutLaunch(args);
+  final popped = platform.popoutLaunch();
   if (popped != null) return runPopout(popped);
   WidgetsFlutterBinding.ensureInitialized();
   // What the checks of the keyboard and of the frames read: the keys the framework heard, and how many frames it drew.
@@ -175,9 +176,11 @@ Future<void> main(List<String> args) async {
   final first = await _Echo('s1').start(store, 'Fix calc');
   await _Echo('s2').start(store, 'Plan docs');
   store.select(first.id);
-  final windows = platform.createPopoutWindows();
-  final hub = PopoutHub(store, windows);
-  final items = ItemWindows(windows, store: store);
+  // The windows are the app root's: they are known once the page is built, and the driver reads them after that.
+  late final AppWindows windows;
+  late final PopoutHub hub;
+  late final ItemWindows items;
+  var bound = false;
   final shells = <_Shell>[];
   final files = _Files();
   final controller = SurfaceController(TerminalSurface.surfaceId);
@@ -197,7 +200,7 @@ Future<void> main(List<String> args) async {
     'sessions': [
       for (final session in store.sessions) {'title': session.title, 'poppedOut': hub.isPoppedOut(session), 'messages': [for (final message in session.messages) message.text]},
     ],
-    'windows': [for (final window in windows.windows) window.title],
+    'windows': [for (final window in windows.windows) window.title.replaceFirst(RegExp(r' - [^-]+$'), '')],
     'items': items.keys,
     'filesRead': files.reads,
     'openInNewWindows': items.openInNewWindows,
@@ -222,7 +225,14 @@ Future<void> main(List<String> args) async {
 
   final filesSurface = FilesSurface((session) => files);
   final filesController = SurfaceController(FilesSurface.surfaceId);
-  platform.startApp(windows, MaterialApp(
+  platform.startApp(Builder(builder: (root) {
+    if (!bound) {
+      windows = root.getInheritedWidgetOfExactType<AppWindowsScope>()!.windows;
+      hub = PopoutHub(store, windows);
+      items = ItemWindows(windows, store: store);
+      bound = true;
+    }
+    return MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(),
     home: ListenableBuilder(
@@ -259,5 +269,6 @@ Future<void> main(List<String> args) async {
         ),
       ),
     ),
-  ));
+    );
+  }));
 }

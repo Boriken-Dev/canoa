@@ -2,63 +2,33 @@
 // binding held by one client at a time, and a window that asks for nothing the panel could not.
 import 'dart:async';
 
+import 'package:caney/caney.dart';
 import 'package:canoa/extension/tab_bridge.dart';
 import 'package:canoa/extension/tab_owner_banner.dart';
 import 'package:canoa/extension/tab_shares.dart';
-import 'package:canoa/popout/extension_windows.dart';
+import 'package:canoa/popout/link_stream.dart';
 import 'package:canoa/popout/popout_app.dart';
 import 'package:canoa/popout/popout_conversation.dart';
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/popout/popout_launch.dart';
 import 'package:canoa/session_store.dart';
-import 'package:coqui_acp_chat/experimental.dart' show ChatSessionView, MemoryViewLink;
+import 'package:coqui_acp_chat/experimental.dart' show ChatSessionView;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show PermissionCard;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/fake_tab_bridge.dart';
+import 'fixtures/popout_windows.dart' show FakeWindowBackend;
 import 'fixtures/sample_render.dart' show samplesDir;
 import 'fixtures/scripted_agent.dart';
 
-/// The worker's windows, in memory: what the panel asks for and the window ids the browser reports gone.
-final class FakeWindowBridge implements PopoutBridge {
-  FakeWindowBridge({this.client = 'panel'});
-
-  @override
-  final String client;
-  final opened = <({String session, String link, String title, String look, String density, int windowId})>[];
-  final calls = <String>[];
-  final _gone = StreamController<int>.broadcast();
-  String? refuse;
-  var _next = 40;
-
-  @override
-  Future<int> open({required String session, required String link, required String title, required String look, required String density}) async {
-    if (refuse != null) throw StateError(refuse!);
-    final windowId = _next++;
-    opened.add((session: session, link: link, title: title, look: look, density: density, windowId: windowId));
-    return windowId;
-  }
-
-  @override
-  Future<void> focus(String session) async => calls.add('focus $session');
-
-  @override
-  Future<void> close(String session) async => calls.add('close $session');
-
-  @override
-  Stream<int> get closed => _gone.stream;
-
-  void goneByUser(int windowId) => _gone.add(windowId);
-}
-
 final class _Links {
-  final made = <String, MemoryViewLink>{};
-  final far = <String, MemoryViewLink>{};
+  final made = <String, WindowLink>{};
+  final far = <String, WindowViewLink>{};
 
-  MemoryViewLink call(String id) {
-    final (owner, other) = MemoryViewLink.pair();
-    far[id] = other;
+  WindowLink call(String id) {
+    final (owner, other) = MemoryWindowLink.pair();
+    far[id] = WindowViewLink(other);
     return made[id] = owner;
   }
 }
@@ -75,66 +45,81 @@ Future<void> _settle(WidgetTester tester) async {
 
 void main() {
   group('windows opened through the extension\'s worker', () {
+    WindowRequest request({String? session, String title = 'Fix the build', String density = 'verbose'}) =>
+        popoutRequest(title: title, look: 'canoa', density: density, session: session);
+
     test('open names the session, the channel and the look, and the window is a link', () async {
-      final bridge = FakeWindowBridge();
+      final backend = FakeWindowBackend();
       final links = _Links();
       var count = 0;
-      final windows = ExtensionPopoutWindows(bridge, linkFor: links.call, newLinkId: () => 'id${count++}');
+      final windows = BackendWindows(backend, linkFor: links.call, newLinkId: () => 'id${count++}');
       expect(windows.available, isTrue);
-      final window = await windows.open(title: 'Fix the build', look: 'canoa', density: 'verbose', session: 'ws-1');
-      final asked = bridge.opened.single;
-      expect((asked.session, asked.link, asked.title, asked.look, asked.density), ('ws-1', 'id0', 'Fix the build', 'canoa', 'verbose'));
+      final window = await openWindow(windows, request(session: 'ws-1'));
+      final asked = backend.opened.single.launch;
+      expect((asked.args['session'], asked.link, asked.title, asked.args['look'], asked.args['density']), ('ws-1', 'id0', 'Fix the build', 'canoa', 'verbose'));
       expect(window.link, same(links.made['id0']));
     });
 
-    test('only the panel opens windows: a popped-out window is not offered the way to open another', () {
-      final windows = ExtensionPopoutWindows(FakeWindowBridge(client: 'window:${'ab' * 16}'), linkFor: _Links().call, newLinkId: () => 'x');
+    test('only the panel opens windows: a popped-out window is not offered the way to open another', () async {
+      final windows = BackendWindows(FakeWindowBackend(client: 'window:${'ab' * 16}'), linkFor: _Links().call, newLinkId: () => 'x');
       expect(windows.available, isFalse);
+      await expectLater(openWindow(windows, request(session: 's')), throwsStateError);
     });
 
-    test('a refusal throws what the worker said, and leaves no link behind', () async {
-      final bridge = FakeWindowBridge()..refuse = 'Invalid link';
+    test('a refusal throws what the worker said, and leaves no window behind', () async {
+      final backend = FakeWindowBackend()..refuse = 'Invalid link';
       final links = _Links();
-      final windows = ExtensionPopoutWindows(bridge, linkFor: links.call, newLinkId: () => 'id');
+      final windows = BackendWindows(backend, linkFor: links.call, newLinkId: () => 'id');
       await expectLater(
-        windows.open(title: 't', look: 'canoa', density: 'normal', session: 's'),
+        openWindow(windows, request(session: 's')),
         throwsA(isA<StateError>().having((e) => e.message, 'message', contains('Invalid link'))),
       );
-      expect(links.made['id']!.isClosed, isTrue);
-      await expectLater(windows.open(title: 't', look: 'canoa', density: 'normal'), throwsStateError);
+      await Future<void>.delayed(Duration.zero);
+      expect(windows.windows, isEmpty, reason: 'the window the worker did not make is not listed');
     });
 
     test('the browser reporting the window gone completes it, and another window going does not', () async {
-      final bridge = FakeWindowBridge();
-      final windows = ExtensionPopoutWindows(bridge, linkFor: _Links().call, newLinkId: () => 'id');
-      final window = await windows.open(title: 't', look: 'canoa', density: 'normal', session: 's');
+      final backend = FakeWindowBackend();
+      final windows = BackendWindows(backend, linkFor: _Links().call, newLinkId: () => 'id');
+      final window = await openWindow(windows, request(session: 's'));
       var closed = false;
       unawaited(window.closed.then((_) => closed = true));
-      bridge.goneByUser(7);
+      backend.goneByUser(7);
       await Future<void>.delayed(Duration.zero);
       expect(closed, isFalse);
-      bridge.goneByUser(bridge.opened.single.windowId);
+      backend.goneByUser(backend.opened.single.windowId);
       await Future<void>.delayed(Duration.zero);
       expect(closed, isTrue);
     });
 
-    test('focus and close are the worker\'s, by session, and closing ends the link', () async {
-      final bridge = FakeWindowBridge();
+    test('focus and close are the worker\'s, by link, and closing runs what the request asked for', () async {
+      final backend = FakeWindowBackend();
       final links = _Links();
-      final windows = ExtensionPopoutWindows(bridge, linkFor: links.call, newLinkId: () => 'id');
-      final window = await windows.open(title: 't', look: 'canoa', density: 'normal', session: 'ws-9');
-      await window.focus();
-      await window.close();
-      expect(bridge.calls, ['focus ws-9', 'close ws-9']);
-      expect(links.made['id']!.isClosed, isTrue);
+      final windows = BackendWindows(backend, linkFor: links.call, newLinkId: () => 'id');
+      var told = 0;
+      final window = await openWindow(
+        windows,
+        popoutRequest(title: 't', look: 'canoa', density: 'normal', session: 'ws-9', onClosed: () => told++),
+      );
+      window.activate();
+      window.close();
       await window.closed;
+      expect(backend.calls, ['focus id', 'close id']);
+      expect(told, 1);
+    });
+
+    test('a window that shows an item is not one of the worker\'s: the worker opens conversations only', () {
+      final windows = BackendWindows(FakeWindowBackend(), linkFor: _Links().call, newLinkId: () => 'id');
+      expect(windowsLinkItems(windows), isFalse);
     });
   });
 
   test('a launch carries the session\'s key through its address or its arguments, and without one carries none', () {
-    final launch = PopoutLaunch(link: 'ab' * 16, title: 'T', session: 'ws-1');
-    expect(PopoutLaunch.decode(launch.encode())?.session, 'ws-1');
-    expect(PopoutLaunch.decode(PopoutLaunch(link: 'x', title: 'T').encode())?.session, isNull);
+    final launch = WindowLaunch(link: 'ab' * 16, kind: conversationKind, title: 'T', session: 'ws-1');
+    final through = WindowLaunch.fromUri(launch.applyTo(Uri.parse('https://example.test/ui/index.html')));
+    expect(PopoutLaunch.of(through!).session, 'ws-1');
+    expect(PopoutLaunch.of(WindowLaunch(link: 'x', kind: conversationKind, title: 'T', args: const {'session': 'ws-2'})).session, 'ws-2');
+    expect(PopoutLaunch.of(WindowLaunch(link: 'x', kind: conversationKind, title: 'T')).session, isNull);
   });
 
   testWidgets('a session popped out of the panel keeps its turn and its request, answers once from the window, and docks back', (tester) async {
@@ -144,9 +129,9 @@ void main() {
     addTearDown(store.dispose);
     final agent = ScriptedAgent();
     final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
-    final bridge = FakeWindowBridge();
+    final bridge = FakeWindowBackend();
     final links = _Links();
-    final hub = PopoutHub(store, ExtensionPopoutWindows(bridge, linkFor: links.call, newLinkId: () => 'link'), shareInterval: const Duration(milliseconds: 10));
+    final hub = PopoutHub(store, BackendWindows(bridge, linkFor: links.call, newLinkId: () => 'link'), shareInterval: const Duration(milliseconds: 10));
     addTearDown(hub.dispose);
     unawaited(store.sendText('Fix addNumbers'));
     agent.update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'Reading calc.js.'}});
@@ -155,7 +140,7 @@ void main() {
     expect(session.status, SessionStatus.working);
 
     await tester.runAsync(() => hub.popOut(session));
-    expect(bridge.opened.single.session, sessionKeyOf(session), reason: 'the worker keeps the tab binding by this key');
+    expect(bridge.opened.single.launch.args['session'], sessionKeyOf(session), reason: 'the worker keeps the tab binding by this key');
     final view = await tester.runAsync(() => ChatSessionView.attach(links.far['link']!, clientId: 'window-1', name: 'the pop-out window')) as ChatSessionView;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: _Probe(view))));
     await _settle(tester);
@@ -169,7 +154,7 @@ void main() {
     expect(session.status, SessionStatus.working);
 
     await tester.runAsync(() => hub.dockBack(session));
-    expect(bridge.calls, ['close ${sessionKeyOf(session)}']);
+    expect(bridge.calls, ['close link']);
     expect(hub.isPoppedOut(session), isFalse);
     expect(session.status, SessionStatus.working, reason: 'the turn goes on in the panel after docking back');
   });
@@ -182,7 +167,7 @@ void main() {
     final agent = ScriptedAgent();
     final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
     final links = _Links();
-    final hub = PopoutHub(store, ExtensionPopoutWindows(FakeWindowBridge(), linkFor: links.call, newLinkId: () => 'link'), shareInterval: const Duration(milliseconds: 10));
+    final hub = PopoutHub(store, BackendWindows(FakeWindowBackend(), linkFor: links.call, newLinkId: () => 'link'), shareInterval: const Duration(milliseconds: 10));
     addTearDown(hub.dispose);
     unawaited(store.sendText('Fix addNumbers'));
     agent.update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'Reading calc.js.'}});

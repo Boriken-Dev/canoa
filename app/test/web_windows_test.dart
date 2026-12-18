@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:caney/caney.dart' show BackendWindows;
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/popout/item_files.dart';
 import 'package:canoa/popout/item_page.dart';
@@ -115,10 +116,10 @@ Future<void> _settle(WidgetTester tester) async {
 
 ChatSession _session(SessionStore store) => store.addProviderSession(title: 'Fix calc', agent: 'Claude Code', peerId: 'local:claude', remoteSessionId: 'r-1', cwd: '/ws');
 
-({SessionStore store, ChatSession session, FakeWindows windows, ItemWindows items}) _scene({bool links = true}) {
+({SessionStore store, ChatSession session, FakeWindows windows, ItemWindows items}) _scene() {
   final store = SessionStore();
   addTearDown(store.dispose);
-  final windows = FakeWindows(linksItems: links);
+  final windows = FakeWindows();
   final items = ItemWindows(windows, store: store);
   addTearDown(items.dispose);
   return (store: store, session: _session(store), windows: windows, items: items);
@@ -159,7 +160,9 @@ void main() {
   group('the seam of a platform whose windows are other pages', () {
     test('a file or a terminal is shown only where a window can link one', () {
       expect(_scene().items.available, isTrue);
-      expect(_scene(links: false).items.available, isFalse, reason: 'a window that is another page and links nothing shows only a conversation');
+      final worker = ItemWindows(BackendWindows(FakeWindowBackend(), linkFor: (_) => throw StateError('no window'), newLinkId: () => 'id'), store: SessionStore());
+      addTearDown(worker.dispose);
+      expect(worker.available, isFalse, reason: 'the extension\'s worker opens windows that show a conversation only');
       final engine = ItemWindows(FakeWindows(sameEngine: true), store: SessionStore());
       addTearDown(engine.dispose);
       expect(engine.available, isTrue, reason: 'a window of this engine draws what it is given');
@@ -200,14 +203,6 @@ void main() {
       final s = _scene();
       await expectLater(s.items.show(key: 'a', session: s.session.id, title: 'x', builder: (_) => const Text('x')), throwsStateError);
       expect(s.windows.opened, isEmpty);
-    });
-
-    test('the launch a page starts with keeps the item and its arguments', () {
-      const launch = PopoutLaunch(link: 'abc', title: 'notes.txt', item: PopoutItem(PopoutItem.file, {'root': '/ws', 'path': r'/ws/a #1.txt', 'lang': 'es'}));
-      final back = PopoutLaunch.decode(launch.encode())!;
-      expect(back.item?.kind, PopoutItem.file);
-      expect(back.item?.args, {'root': '/ws', 'path': r'/ws/a #1.txt', 'lang': 'es'});
-      expect(PopoutLaunch.decode(const PopoutLaunch(link: 'abc', title: 'T').encode())?.item, isNull);
     });
   });
 

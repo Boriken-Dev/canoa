@@ -37,6 +37,12 @@ dependencies:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
       path: bindings/dart/coqui_transport_web
       ref: 229434c420a9a55282c6b2e413cff905eb8721d8
+  # The app's windows: native ones on the desktop, browser windows that are views of the running app on the web, and the
+  # fallback of a second copy of the app over a link.
+  caney:
+    git:
+      url: https://github.com/Boriken-Dev/caney.git
+      ref: d67ecc8ebad16408a2cf9b521f555b7cd64dc95e
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native
@@ -57,7 +63,7 @@ dependencies:
   window_manager: ^0.7.2
   web_socket_channel: ^3.0.3
   # The browser's WebCrypto and IndexedDB, for the web peer bridge.
-  web: ^1.1.1
+  web: ^1.1.2
   # The terminal surface's emulator and view (pure Dart, no dart:io or dart:html, so the web build has it too).
   # A commit that opens the terminal's text input on the view it is drawn in (a window of the web app is a view): take the release
   # that contains it once one is published.

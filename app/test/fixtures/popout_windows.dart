@@ -1,8 +1,13 @@
 // Windows for a conversation that are only a list: what a pop-out needs of the platform, with a window that is another page (a link
 // whose far end the test puts on screen) or a window of the engine itself (a builder the test puts on screen), as the platform
 // would have made it.
+// Windows for a conversation that are only a list: what a pop-out needs of the platform, with a window that is a second copy of the
+// app (a link whose far end the test puts on screen) or a window of the engine itself (a builder the test puts on screen), as the
+// platform would have made it.
 import 'dart:async';
 
+import 'package:caney/caney.dart';
+import 'package:canoa/popout/link_stream.dart';
 import 'package:canoa/popout/popout_app.dart';
 import 'package:canoa/popout/popout_conversation.dart';
 import 'package:canoa/popout/popout_hub.dart';
@@ -11,24 +16,27 @@ import 'package:coqui_acp_chat/experimental.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// A window opened in a test: the main window's end of its link when it is another page, and the end the window's own app attaches
-/// by; or, for a window of the engine, what it draws.
-final class FakeWindow implements PopoutWindow {
-  FakeWindow(this.id, this.link, this.far, this.title, this.size, this.builder, [this.item]);
+/// A window opened in a test: the main window's end of its link when it is a second copy of the app, and the end the window's own app
+/// attaches by; or, for a window of the engine, what it draws.
+final class FakeWindow implements AppWindowHandle {
+  FakeWindow(this.id, this.request, this.link, this.far, this.builder) : title = request.title, size = request.size;
 
-  /// What the window was asked to show in place of a conversation, when it is another page.
-  final PopoutItem? item;
+  /// What the window was asked to show in place of a conversation, when it is a second copy of the app.
+  PopoutItem? get item => PopoutLaunch.of(WindowLaunch.of(request, id)).item;
 
   @override
   final String id;
 
   @override
-  final ChatViewLink? link;
+  final WindowRequest request;
 
-  /// The window's end of the link; null for a window of the engine.
+  @override
+  final WindowLink? link;
+
+  /// The window's end of the link, as the chat reads it; null for a window of the engine.
   final ChatViewLink? far;
 
-  /// What a window of the engine draws; null for a window that is another page.
+  /// What a window of the engine draws; null for a window that is a second copy of the app.
   final WidgetBuilder? builder;
 
   @override
@@ -40,7 +48,13 @@ final class FakeWindow implements PopoutWindow {
   int focused = 0;
 
   @override
+  WindowPlacement get placement => WindowPlacement.window;
+
+  @override
   Future<void> get closed => _closed.future;
+
+  @override
+  bool get isClosed => _closed.isCompleted;
 
   @override
   void setTitle(String title) => this.title = title;
@@ -49,30 +63,28 @@ final class FakeWindow implements PopoutWindow {
   void setSize(Size size) => this.size = size;
 
   @override
-  Future<void> focus() async => focused++;
+  void activate() => focused++;
 
   @override
-  Future<void> close() async {
-    if (!_closed.isCompleted) _closed.complete();
-    await link?.close();
+  void close() {
+    if (_closed.isCompleted) return;
+    _closed.complete();
+    request.onClosed?.call();
+    unawaited(link?.close());
   }
-
-  bool get isClosed => _closed.isCompleted;
 
   /// The user closing the window with its own button, which the main window learns only afterwards.
   void closeByUser() {
-    if (!_closed.isCompleted) _closed.complete();
+    if (_closed.isCompleted) return;
+    _closed.complete();
+    request.onClosed?.call();
   }
 }
 
 /// The platform's windows as a test has them. With [sameEngine] a window draws what the app gives it, as the platform's own windows
-/// do; without, it is another page, linked in memory.
-final class FakeWindows extends WindowList {
-  FakeWindows({this.available = true, this.sameEngine = false, this.draw = false, this.linksItems = false});
-
-  /// Whether a window that is another page can be given a file or a terminal to show, as a browser's can.
-  @override
-  final bool linksItems;
+/// do; without, it is a second copy of the app, linked in memory.
+final class FakeWindows extends AppWindowList {
+  FakeWindows({this.available = true, this.sameEngine = false, this.draw = false});
 
   @override
   final bool available;
@@ -106,26 +118,52 @@ final class FakeWindows extends WindowList {
   }
 
   @override
-  Future<PopoutWindow> open({
-    required String title,
-    required String look,
-    required String density,
-    String? session,
-    Size size = popoutSize,
-    WidgetBuilder? builder,
-    PopoutItem? item,
-  }) async {
+  AppWindowHandle? open(WindowRequest request) {
+    if (request.placement == WindowPlacement.inline) return refuse(WindowRefusal.inline);
+    if (!available) return refuse(WindowRefusal.unavailable);
     final id = 'window-${opened.length}';
     final FakeWindow window;
     if (sameEngine) {
-      window = FakeWindow(id, null, null, title, size, builder);
+      window = FakeWindow(id, request, null, null, request.builder);
     } else {
-      final (owner, far) = MemoryViewLink.pair();
-      window = FakeWindow(id, owner, far, title, size, null, item);
+      final (owner, far) = MemoryWindowLink.pair();
+      window = FakeWindow(id, request, owner, WindowViewLink(far), null);
     }
     opened.add(window);
     return track(window);
   }
+}
+
+/// The worker's windows, in memory: what the panel asks for and the window ids the browser reports gone.
+final class FakeWindowBackend implements WindowBackend {
+  FakeWindowBackend({this.client = 'panel'});
+
+  @override
+  final String client;
+  final opened = <({WindowLaunch launch, Size size, int windowId})>[];
+  final calls = <String>[];
+  final _gone = StreamController<int>.broadcast();
+  String? refuse;
+  var _next = 40;
+
+  @override
+  Future<int> open(WindowLaunch launch, Size size) async {
+    if (refuse != null) throw StateError(refuse!);
+    final windowId = _next++;
+    opened.add((launch: launch, size: size, windowId: windowId));
+    return windowId;
+  }
+
+  @override
+  Future<void> focus(String link) async => calls.add('focus $link');
+
+  @override
+  Future<void> close(String link) async => calls.add('close $link');
+
+  @override
+  Stream<int> get closed => _gone.stream;
+
+  void goneByUser(int windowId) => _gone.add(windowId);
 }
 
 /// The app of [window] on screen as its own program would show it: attached to the conversation by [clientId].

@@ -20,13 +20,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:caney/caney.dart' show AppWindows, WindowsHost;
+import 'package:canoa/brand.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/popout/hub_tabs.dart' show TabbedWindow;
-import 'package:canoa/popout/platform.dart' as platform;
 import 'package:canoa/popout/popout_view.dart';
-import 'package:canoa/popout/popout_window.dart';
 import 'package:canoa/chat/inspector_surfaces.dart' show builtInSurfaces;
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/session_store.dart';
@@ -259,7 +259,7 @@ final class _Scene {
   final SessionStore store;
   final ScriptedAgent agent;
   final ChatSession session;
-  final PopoutWindows windows;
+  final AppWindows windows;
   final TrayShell shell;
   final ShellLayout layout;
   final Directory folder;
@@ -275,7 +275,8 @@ final class _Scene {
 
   static Future<_Scene> start() async {
     final store = SessionStore();
-    final windows = platform.createPopoutWindows();
+    // The windows are the root's own, known once the app has built.
+    late AppWindows windows;
     final shell = TrayShell();
     const config = CanoaConfig(agents: [scripted], density: ChatDensity.verbose);
     await shell.initialize(config, onSettings: () {}, onHosting: () {});
@@ -288,8 +289,10 @@ final class _Scene {
     final files = FilesSurface((_) => _Disk(dir));
     final terminals = TerminalSurface((_) => TerminalOnHost(_shells));
     runApp(
-      windows.host(
-        CanoaApp(
+      WindowsHost.wrap(
+        Builder(builder: (context) {
+          windows = AppWindows.of(context);
+          return CanoaApp(
           hostFolders: ScratchHost(dir.path, template: config.sessions.workspace),
           store: store,
           config: config,
@@ -305,10 +308,10 @@ final class _Scene {
           shell: shell,
           host: linkedHost((name) => throw StateError('nothing starts in this test: $name'), sources: () => [...defaultLocalSources, ('Scripted', null)]),
           askChoices: FakeHost().call,
-          popoutWindows: windows,
           layout: layout,
           surfaces: [...builtInSurfaces(), files, terminals],
-        ),
+          );
+        }),
       ),
     );
     await Future<void>.delayed(const Duration(seconds: 1));
@@ -340,7 +343,7 @@ final class _Scene {
 
   Future<Map<String, Object?>> state() async => {
     'windows': [
-      for (final window in windows.windows) {'id': window.id, 'title': window.title, 'link': window.link != null, 'width': window.size.width, 'height': window.size.height},
+      for (final window in windows.windows) {'id': window.id, 'title': _plain(window.title), 'link': window.link != null, 'width': window.size.width, 'height': window.size.height},
     ],
     'chats': _elements((e) => e.widget is PopoutChat).length,
     'pending': [for (final q in session.pendingPermissions) q.title],
@@ -392,7 +395,7 @@ final class _Scene {
         if (Platform.isWindows) {
           if (!closeWindowTitled('Fix calc - Canoa')) throw StateError('no window to close among ${windowTitles()}');
         } else {
-          await windows.windows.single.close();
+          windows.windows.single.close();
         }
         await until(() => windows.windows.isEmpty && _chat == null, 'the window to close');
       case 'close_main':
@@ -445,7 +448,7 @@ final class _Scene {
         (_first((e) => e.widget is ListTile && e.widget.key == const ValueKey('files entry notes.txt'))!.widget as ListTile).onTap!();
         await until(() => _first((e) => e.widget is IconButton && e.widget.key == const ValueKey('files window')) != null, 'the file to be previewed');
         (_first((e) => e.widget is IconButton && e.widget.key == const ValueKey('files window'))!.widget as IconButton).onPressed!();
-        await until(() => windows.windows.any((w) => w.title == 'notes.txt'), 'the file\'s window');
+        await until(() => windows.windows.any((w) => _plain(w.title) == 'notes.txt'), 'the file\'s window');
         // The window's panel is the one with no button for a window of its own.
         Element? windowPanel() => _first((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow == null);
         await until(() => windowPanel() != null && _textBelow(windowPanel()!, 'the text of the notes file'), 'the file\'s text in its window');
@@ -456,7 +459,7 @@ final class _Scene {
         layout.showBottom();
         await until(() => _first((e) => e.widget is TerminalPanel) != null, 'the terminal panel');
         await terminals.openInWindow(_first((e) => e.widget is TerminalPanel)!, second, open.controller);
-        await until(() => windows.windows.any((w) => w.title == 'Shell 1: Second'), 'the terminal\'s window');
+        await until(() => windows.windows.any((w) => _plain(w.title) == 'Shell 1: Second'), 'the terminal\'s window');
         final workspace = terminalShellsOf(open.controller)!;
         await until(() => workspace.focused?.state == PaneState.running, 'the shell to start');
         await until(() => _elements((e) => e.widget is TerminalView).length == 1, 'one screen, the window\'s');
@@ -470,9 +473,9 @@ final class _Scene {
         if (Platform.isWindows) {
           if (!closeWindowTitled('Shell 1: Second - Canoa')) throw StateError('no terminal window to close among ${windowTitles()}');
         } else {
-          await windows.windows.firstWhere((w) => w.title == 'Shell 1: Second').close();
+          windows.windows.firstWhere((w) => _plain(w.title) == 'Shell 1: Second').close();
         }
-        await until(() => !windows.windows.any((w) => w.title == 'Shell 1: Second') && !workspace.inWindow, 'the terminal\'s window to close');
+        await until(() => !windows.windows.any((w) => _plain(w.title) == 'Shell 1: Second') && !workspace.inWindow, 'the terminal\'s window to close');
         await until(() => _elements((e) => e.widget is TerminalView).length == 1 && _first((e) => e.widget.key == const ValueKey('terminal in window')) == null, 'the panel to draw the shell again');
         extra['shell state'] = workspace.focused!.state.name;
         extra['shells after'] = _shells.opened.length;
@@ -505,7 +508,7 @@ final class _Scene {
       case 'finish':
         final frame = _first((e) => e.widget is PanelFrame)!.widget as PanelFrame;
         for (final window in [...windows.windows]) {
-          await window.close();
+          window.close();
         }
         frame.surfaces.close('terminal');
         extra['shell ended with its terminal'] = await Future.any([_shells.opened.single.exited.then((_) => true), Future.delayed(const Duration(seconds: 10), () => false)]);
@@ -516,6 +519,9 @@ final class _Scene {
     return state();
   }
 }
+
+/// A window's title without the app's name, which follows it.
+String _plain(String title) => title.endsWith(' - ${Brand.name}') ? title.substring(0, title.length - ' - ${Brand.name}'.length) : title;
 
 /// The button that opens the conversation shown in a window of its own.
 IconButton _header() => _elements((e) => e.widget is IconButton && (e.widget as IconButton).tooltip == 'Open in new window').single.widget as IconButton;

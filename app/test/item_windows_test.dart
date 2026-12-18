@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io' show Directory;
 import 'dart:typed_data';
 
+import 'package:caney/caney.dart' show BackendWindows;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/popout/item_windows.dart';
 import 'package:canoa/served/host_files.dart';
@@ -21,6 +22,7 @@ import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
+import 'package:canoa/popout/popout_window.dart' show windowTitled;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -154,7 +156,7 @@ void main() {
       await s.items.show(key: 'a', session: s.session.id, title: 'Notes', builder: (_) => const Text('one'));
       await s.items.show(key: 'a', session: s.session.id, title: 'Notes', builder: (_) => const Text('two'));
       expect(s.windows.opened, hasLength(1));
-      expect(s.windows.opened.single.title, 'Notes');
+      expect(s.windows.opened.single.title, windowTitled('Notes'));
       expect(s.windows.opened.single.focused, 1);
       expect(s.items.isOpen('a'), isTrue);
 
@@ -213,11 +215,11 @@ void main() {
         builder: (_) => const Text('x'),
       );
       changes.value = 'two';
-      expect(s.windows.opened.single.title, 'two');
+      expect(s.windows.opened.single.title, windowTitled('two'));
       s.windows.opened.single.closeByUser();
       await tester.pump();
       changes.value = 'three';
-      expect(s.windows.opened.single.title, 'two', reason: 'a window that is gone is not retitled');
+      expect(s.windows.opened.single.title, windowTitled('two'), reason: 'a window that is gone is not retitled');
     });
 
     testWidgets('the frame gives the content the app\'s words and look, and a window without one still has a theme', (tester) async {
@@ -250,10 +252,16 @@ void main() {
     });
 
     testWidgets('a platform whose windows are other pages cannot show one, and the person is told why', (tester) async {
-      final s = _scene(tester, sameEngine: false);
+      final store = SessionStore();
+      addTearDown(store.dispose);
+      final session = _session(store);
+      final worker = FakeWindowBackend();
+      final items = ItemWindows(BackendWindows(worker, linkFor: (_) => throw StateError('no window'), newLinkId: () => 'id'), store: store);
+      addTearDown(items.dispose);
+      final s = (store: store, session: session, items: items);
       expect(s.items.available, isFalse);
       await expectLater(s.items.show(key: 'a', session: s.session.id, title: 'x', builder: (_) => const Text('x')), throwsStateError);
-      expect(s.windows.opened, isEmpty);
+      expect(worker.opened, isEmpty);
 
       await tester.pumpWidget(
         _app(
@@ -305,7 +313,7 @@ void main() {
       await tester.tap(_key('files window'));
       await _settle(tester);
       expect(s.windows.opened, hasLength(1));
-      expect(s.windows.opened.single.title, 'notes.txt');
+      expect(s.windows.opened.single.title, windowTitled('notes.txt'));
       expect(s.items.isOpen(FilesSurface.windowKey(s.session, '/ws/notes.txt')), isTrue);
       await _settle(tester);
       await _settle(tester);
@@ -351,7 +359,7 @@ void main() {
       await _settle(tester);
       await _settle(tester);
       expect(s.windows.opened, hasLength(1), reason: 'new windows: the click opens the file window');
-      expect(s.windows.opened.single.title, 'notes.txt');
+      expect(s.windows.opened.single.title, windowTitled('notes.txt'));
       expect(_key('files entry notes.txt'), findsOneWidget, reason: 'and the panel stays on its listing');
       expect(find.text('hello from notes'), findsOneWidget, reason: 'the file is drawn in the window');
     });
@@ -419,7 +427,7 @@ void main() {
       await openWindow(tester);
 
       expect(p.scene.windows.opened, hasLength(1));
-      expect(p.scene.windows.opened.single.title, 'Shell 1: Fix calc');
+      expect(p.scene.windows.opened.single.title, windowTitled('Shell 1: Fix calc'));
       expect(workspace.inWindow, isTrue);
       expect(_key('terminal in window'), findsOneWidget);
       expect(p.host.opened, hasLength(1), reason: 'the window shows the shell the panel had: it opened no second one');

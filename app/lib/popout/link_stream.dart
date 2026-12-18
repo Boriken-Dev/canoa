@@ -1,13 +1,18 @@
 import 'dart:async';
-import 'dart:convert';
 
+import 'package:caney/caney.dart' show WindowLink;
 import 'package:coqui_acp_chat/experimental.dart' show ChatViewLink;
 
-/// A [ChatViewLink] over a channel that carries strings, the way a platform's window messages and a page's `BroadcastChannel` do:
-/// each message goes as a line of JSON, and what arrives is read back the same way. A subclass supplies how a string goes out and
-/// calls [receive] for what arrives.
-abstract class StringViewLink implements ChatViewLink {
+/// A [ChatViewLink] over caney's [WindowLink], which is what the page that opened a window and the window reach each other by. What
+/// the other end sent before anyone listened is kept for the first listener.
+final class WindowViewLink implements ChatViewLink {
+  WindowViewLink(this._link) {
+    _heard = _link.messages.listen(_incoming.add, onDone: () => unawaited(_incoming.close()));
+  }
+
+  final WindowLink _link;
   final _incoming = StreamController<Map<String, Object?>>();
+  late final StreamSubscription<Map<String, Object?>> _heard;
   var _closed = false;
 
   @override
@@ -16,37 +21,17 @@ abstract class StringViewLink implements ChatViewLink {
   @override
   bool get isClosed => _closed;
 
-  /// Puts [text] on the channel.
-  void write(String text);
-
-  /// Takes a string the other end sent. Anything else on the channel is ignored.
-  void receive(Object? text) {
-    if (_closed || text is! String) return;
-    try {
-      final decoded = jsonDecode(text);
-      if (decoded is Map) _incoming.add(decoded.cast<String, Object?>());
-    } on FormatException {
-      return;
-    }
-  }
-
   @override
   void send(Map<String, Object?> message) {
-    if (_closed) return;
-    write(jsonEncode(message));
+    if (!_closed) _link.send(message);
   }
-
-  /// The other end cannot be reached any more: the link ends as if it were closed.
-  void fail() => unawaited(close());
-
-  /// Stops listening to the channel; called by [close].
-  Future<void> release();
 
   @override
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    await release();
+    await _heard.cancel();
+    await _link.close();
     // Nobody may be listening, and the end of a stream nobody listens to is never delivered: closing is not waited for.
     unawaited(_incoming.close());
   }

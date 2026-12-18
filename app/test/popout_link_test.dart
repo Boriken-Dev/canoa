@@ -3,9 +3,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/caney.dart';
+import 'package:canoa/brand.dart';
 import 'package:canoa/popout/link_stream.dart';
 import 'package:canoa/popout/platform.dart' as platform;
 import 'package:canoa/popout/popout_launch.dart';
+import 'package:canoa/popout/popout_window.dart';
 import 'package:canoa/popout/shared_chat.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp/coqui_acp.dart' as acp;
@@ -16,7 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/scripted_agent.dart';
 
 /// Two ends of a channel that carries strings, as a platform's window messages do: each arrives after the sender's current work.
-final class _Loop extends StringViewLink {
+final class _Loop extends StringWindowLink {
   late _Loop other;
   final seen = <String>[];
 
@@ -51,8 +54,8 @@ void main() {
       }));
       final share = ChatSessionShare.of(session, minInterval: Duration.zero);
       final (owner, far) = _Loop.pair();
-      share.serve(owner);
-      final view = await ChatSessionView.attach(far, clientId: 'win');
+      share.serve(WindowViewLink(owner));
+      final view = await ChatSessionView.attach(WindowViewLink(far), clientId: 'win');
       expect(view.session.messages.single.text, 'Hello');
       expect(far.seen.first, startsWith('{'), reason: 'the view sent a JSON line');
       expect(jsonDecode(owner.seen.first), containsPair('t', 'state'));
@@ -60,7 +63,7 @@ void main() {
       // Anything else on the channel is not for the link.
       owner.write('not json');
       owner.receive('not json');
-      owner.receive(5);
+      owner.receive(null);
       owner.receive('[1, 2]');
       await _later();
       expect(view.isOpen, isTrue);
@@ -70,33 +73,48 @@ void main() {
     });
 
     test('a closed link sends nothing and its messages end', () async {
-      final (a, b) = _Loop.pair();
+      final (loop, other) = _Loop.pair();
+      final a = WindowViewLink(loop);
       final ended = a.messages.isEmpty;
       await a.close();
       a.send({'t': 'x'});
-      expect(a.seen, isEmpty);
+      expect(loop.seen, isEmpty);
       expect(a.isClosed, isTrue);
       expect(await ended, isTrue);
-      await b.close();
+      await other.close();
     });
   });
 
   group('the launch a window starts from', () {
-    test('goes through a string and back, and a string that is not one is not read as one', () {
-      const launch = PopoutLaunch(link: 'abc', title: 'Fix calc', look: 'terminal', density: 'verbose');
-      final back = PopoutLaunch.decode(launch.encode())!;
-      expect((back.link, back.title, back.look, back.density), ('abc', 'Fix calc', 'terminal', 'verbose'));
-      expect(PopoutLaunch.decode('{"kind":"other","link":"x"}'), isNull);
-      expect(PopoutLaunch.decode('{"kind":"canoa.popout"}'), isNull);
-      expect(PopoutLaunch.decode('nonsense'), isNull);
-      expect(PopoutLaunch.decode('{"kind":"canoa.popout","link":"x"}')!.look, 'canoa', reason: 'what is missing takes its default');
+    test('goes through an address and back, with what the window is to show', () {
+      final request = popoutRequest(title: windowTitled('Fix calc'), look: 'terminal', density: 'verbose', session: 'ws-1');
+      final address = WindowLaunch.of(request, 'abc').applyTo(Uri.parse('https://host.test/app/'));
+      final back = PopoutLaunch.of(WindowLaunch.fromUri(address)!);
+      expect((back.link, back.title, back.look, back.density, back.session), ('abc', 'Fix calc - ${Brand.name}', 'terminal', 'verbose', 'ws-1'));
+      expect(back.item, isNull, reason: 'a conversation is no item');
     });
 
-    test('a desktop starts as the app whatever its arguments say: its windows are of its own engine and carry no launch', () {
-      const launch = PopoutLaunch(link: 'abc', title: 'T');
-      expect(platform.popoutLaunch(['multi_window', 'window-id', launch.encode()]), isNull);
-      expect(platform.popoutLaunch(const []), isNull);
-      expect(platform.popoutLaunch(['--no-local-host']), isNull);
+    test('keeps the item and its arguments', () {
+      final request = popoutRequest(
+        title: 'notes.txt',
+        look: 'canoa',
+        density: 'normal',
+        item: const PopoutItem(PopoutItem.file, {'root': '/ws', 'path': r'/ws/a #1.txt', 'lang': 'es'}),
+      );
+      final back = PopoutLaunch.of(WindowLaunch.fromUri(WindowLaunch.of(request, 'abc').applyTo(Uri.parse('https://host.test/app/')))!);
+      expect(back.item?.kind, PopoutItem.file);
+      expect(back.item?.args, {'root': '/ws', 'path': r'/ws/a #1.txt', 'lang': 'es'});
+    });
+
+    test('what is missing takes its default, and an address that is not a launch is not read as one', () {
+      final bare = PopoutLaunch.of(const WindowLaunch(link: 'x', kind: '', title: ''));
+      expect((bare.look, bare.density, bare.title), ('canoa', 'normal', Brand.name));
+      expect(bare.item, isNull);
+      expect(WindowLaunch.fromUri(Uri.parse('https://host.test/app/?title=T')), isNull);
+    });
+
+    test('a desktop starts as the app: its windows are of its own engine and carry no launch', () {
+      expect(platform.popoutLaunch(), isNull);
     });
   });
 

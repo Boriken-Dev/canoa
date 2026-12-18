@@ -110,6 +110,7 @@ import 'permissions/config_rules_backend.dart' show ConfigRulesBackend;
 import 'permissions/permission_rules.dart';
 import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows;
 import 'popout/platform.dart' as popout_platform;
 import 'popout/popout_app.dart';
 import 'popout/popout_hub.dart';
@@ -257,7 +258,7 @@ Future<void> main(List<String> args) async {
   // not answer a host's own command by opening another window.
   if (args.firstOrNull == canoaChildFlag) throw StateError('this build has no entry for $canoaChildFlag');
   // A page the app opened for one conversation runs this same program, and only shows that conversation.
-  final popped = popout_platform.popoutLaunch(args);
+  final popped = popout_platform.popoutLaunch();
   if (popped != null) return runPopout(popped);
   WidgetsFlutterBinding.ensureInitialized();
   // A page a `canoa` served uses that host for what a desktop does on its own computer; the probe says at once whether this
@@ -344,12 +345,11 @@ Future<void> main(List<String> args) async {
     onHosting: host == null || served != null ? null : () => hostingSignal.value++,
     background: args.contains(backgroundFlag),
   );
-  // The windows of a desktop are drawn beside the app, in the same engine: its root says where.
-  final windows = popout_platform.createPopoutWindows();
-  popout_platform.startApp(windows, CanoaApp(
+  // The windows are drawn beside the app, in the same engine: the root of the app says where.
+  popout_platform.startApp(CanoaApp(
     config: config, shell: shell, settingsSignal: settingsSignal,
     host: host, hostingSignal: hostingSignal, ledger: ledger, rules: rules, notifier: platformNotifier(), drafts: drafts, served: served, layout: layout,
-    localHost: localHost, popoutWindows: windows,
+    localHost: localHost,
   ));
   await hosting;
 }
@@ -423,8 +423,8 @@ class CanoaApp extends StatefulWidget {
   @visibleForTesting
   final PcmPlayer? pcmPlayer;
 
-  /// How a conversation is shown in a window of its own: the platform's by default, and a test's own.
-  final PopoutWindows? popoutWindows;
+  /// How a conversation is shown in a window of its own: the windows the app's root gave by default, and a test's own.
+  final AppWindows? popoutWindows;
 
   /// What the app asks of the host about accounts; by default the host this app runs, over its control channel.
   @visibleForTesting
@@ -1230,7 +1230,7 @@ class _CanoaAppState extends State<CanoaApp> {
   final ValueNotifier<SessionGrouping> _grouping = ValueNotifier(SessionGrouping.status);
 
   /// The conversations shown in a window of their own.
-  late final PopoutWindows _windows = widget.popoutWindows ?? popout_platform.createPopoutWindows();
+  late final AppWindows _windows = widget.popoutWindows ?? context.getInheritedWidgetOfExactType<AppWindowsScope>()?.windows ?? InlineWindows();
   late final PopoutHub _popout = PopoutHub(store, _windows, reader: _reader, onVoiceMode: _voiceModeChanged, frame: _windowFrame);
 
   /// The files and terminals shown in a window of their own.

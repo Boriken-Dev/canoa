@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/caney.dart' show AppWindowHandle, AppWindows;
 import 'package:coqui_acp_chat/experimental.dart' show ChatViewLink;
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,7 @@ import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../theme/look.dart';
+import 'link_stream.dart';
 import 'popout_window.dart';
 
 /// What gives a window of this engine the app's own text and look: [home] drawn under the main window's theme and language.
@@ -25,7 +27,7 @@ class ItemWindows extends ChangeNotifier {
     store?.addListener(_storeChanged);
   }
 
-  final PopoutWindows windows;
+  final AppWindows windows;
 
   /// The sessions the items belong to: an item whose session is closed has no window.
   final SessionStore? store;
@@ -41,7 +43,7 @@ class ItemWindows extends ChangeNotifier {
 
   /// Whether this platform can show an item in a window: a window of this engine draws it, and a window that is another page shows
   /// it from what its link serves.
-  bool get available => windows.available && (windows.drawsWidgets || windows.linksItems);
+  bool get available => windows.available && (windows.drawsWidgets || windowsLinkItems(windows));
 
   /// Whether a plain click on a file or a shell opens it in a window of its own (Settings, Appearance, Open in).
   bool openInNewWindows = false;
@@ -53,7 +55,7 @@ class ItemWindows extends ChangeNotifier {
   List<String> get keys => List.unmodifiable(_open.keys);
 
   /// The window of [key], when it is open.
-  PopoutWindow? windowOf(String key) => _open[key]?.window;
+  AppWindowHandle? windowOf(String key) => _open[key]?.window;
 
   /// Opens a window titled [title] drawing [builder] for the item [key] of [session], or brings its window forward when it has one.
   ///
@@ -72,27 +74,30 @@ class ItemWindows extends ChangeNotifier {
     ItemServe? serve,
   }) async {
     final held = _open[key];
-    if (held != null) return held.window.focus();
+    if (held != null) return held.window.activate();
     if (!available) throw StateError('This platform has no windows of its own for this');
     // Two requests for the same item can both pass the check above; the second finds the first at work.
     final linked = !windows.drawsWidgets;
     if (linked && (item == null || serve == null)) throw StateError('This item has no window of its own on this platform');
     if (!_opening.add(key)) return;
     try {
-      final window = await windows.open(
-        title: title,
-        look: look,
-        density: density,
-        size: size,
-        builder: linked ? null : (context) => _framed(context, builder),
-        item: linked ? item : null,
+      final window = await openWindow(
+        windows,
+        popoutRequest(
+          title: windowTitled(title),
+          look: look,
+          density: density,
+          size: size,
+          builder: linked ? null : (context) => _framed(context, builder),
+          item: item,
+        ),
       );
       final link = window.link;
       if (linked && link == null) {
-        unawaited(window.close());
+        window.close();
         throw StateError('A window of this engine draws what it is given');
       }
-      final held = _Item(window, session, changes, titleOf, onClosed, linked ? serve!(link!) : null);
+      final held = _Item(window, session, changes, titleOf, onClosed, linked ? serve!(WindowViewLink(link!)) : null);
       _open[key] = held;
       changes?.addListener(held.retitle);
       unawaited(
@@ -143,7 +148,7 @@ class ItemWindows extends ChangeNotifier {
     store?.removeListener(_storeChanged);
     for (final item in _open.values.toList()) {
       item.release();
-      unawaited(item.window.close());
+      item.window.close();
     }
     _open.clear();
     super.dispose();
@@ -153,7 +158,7 @@ class ItemWindows extends ChangeNotifier {
 final class _Item {
   _Item(this.window, this.session, this.changes, this.titleOf, this.onClosed, this.stopServing);
 
-  final PopoutWindow window;
+  final AppWindowHandle window;
   final String session;
   final Listenable? changes;
   final String Function()? titleOf;
@@ -163,7 +168,7 @@ final class _Item {
 
   void retitle() {
     final title = titleOf?.call();
-    if (title != null && title != window.title) window.setTitle(title);
+    if (title != null && windowTitled(title) != window.title) window.setTitle(windowTitled(title));
   }
 
   void release() {
