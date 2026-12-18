@@ -11,6 +11,7 @@ import 'package:canoa/accounts/accounts_section.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/profile/profile_items.dart';
+import 'package:canoa/profile/report.dart' show linkMeta;
 import 'package:canoa/settings/network_routes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,6 +51,7 @@ final class ScriptedRoutes {
       case 'routes/list':
         return {
           'default': defaultRoute,
+          'link': 7,
           'routes': [
             for (final name in ['system', 'direct', ...made.keys])
               {
@@ -110,6 +112,18 @@ final class ScriptedRoutes {
 }
 
 void main() {
+  test('a session names the link its connection answered on only once a route is unlocked here', () async {
+    final scripted = ScriptedRoutes()..asking.add('corp');
+    final routes = NetworkRoutes(scripted.call);
+    await routes.refresh();
+    expect(routes.link, 7);
+    expect(routes.sessionMeta, isEmpty, reason: 'nothing unlocked, nothing to reach');
+    await routes.unlock('corp', 'open sesame');
+    expect(routes.sessionMeta, {linkMeta: 7});
+    await routes.lock('corp');
+    expect(routes.sessionMeta, isEmpty);
+  });
+
   Future<ScriptedRoutes> open(WidgetTester tester, {ScriptedRoutes? scripted}) async {
     final host = scripted ?? ScriptedRoutes();
     await openSettings(tester, section: 'network', size: const Size(1100, 2000), networkRoutes: NetworkRoutes(host.call));

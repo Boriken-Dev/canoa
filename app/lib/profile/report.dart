@@ -25,6 +25,10 @@ const presetMeta = 'dev.boriken.canoa/preset';
 /// canoa.cfg's `[defaults.clients]` gives that kind, else `[defaults] loadout`.
 const clientMeta = 'dev.boriken.canoa/client';
 
+/// Where `initialize` names the control link whose unlocked routes this session reaches the network by: the number `routes/unlock`
+/// and `routes/list` answer with. The host holds a route's unlock for the verified key and that link alone.
+const linkMeta = 'dev.boriken.canoa/link';
+
 /// A harness's name by its AOS harness id: the loaded agent's program, else the id as written.
 String harnessLabel(String harness) => providerCatalog.byAos(harness)?.program ?? harness;
 

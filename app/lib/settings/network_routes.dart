@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../forms/schema_fields.dart';
 import '../l10n/app_text.dart';
+import '../profile/report.dart' show linkMeta;
 import '../shell/confirm_remove.dart';
 import 'endpoints_row.dart';
 import 'settings_controller.dart';
@@ -128,6 +129,16 @@ class NetworkRoutes extends ChangeNotifier {
   List<RouteOffer> offers = const [];
   bool loaded = false;
 
+  /// The control link these requests travel on, as the host numbers it; null before the host has said.
+  int? link;
+
+  /// What `initialize` carries for a session started now, so that it reaches the routes this connection has unlocked: the link,
+  /// once a route is unlocked here, else nothing.
+  Map<String, Object?> get sessionMeta => switch (link) {
+    final link? when routes.any((route) => route.unlocked) => {linkMeta: link},
+    _ => const {},
+  };
+
   /// Why the last read failed, in the host's words.
   String? problem;
 
@@ -135,6 +146,7 @@ class NetworkRoutes extends ChangeNotifier {
     try {
       final list = _map(await _call('routes/list', const {}));
       final offered = _map(await _call('routes/offers', const {}));
+      link = list['link'] is int ? list['link'] as int : null;
       routes = [for (final each in list['routes'] as List<Object?>? ?? const []) ?RouteRow.read(each)];
       offers = [for (final each in offered['offers'] as List<Object?>? ?? const []) ?RouteOffer.read(each)];
       problem = null;

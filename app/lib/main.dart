@@ -2121,6 +2121,9 @@ class _CanoaAppState extends State<CanoaApp> {
     );
   }
 
+  /// `initialize`'s `_meta` that has a session reach the routes this connection unlocked: the control link, once one is unlocked.
+  Map<String, Object?> _routeMeta() => _services.networkRoutesHeld?.sessionMeta ?? const {};
+
   /// `initialize`'s `_meta` for the account a session runs on: its name, never a credential. Absent runs the entry's first.
   Map<String, Object?> _accountMeta(String? account) =>
       account == null ? const {} : {accountMeta: account == machineLogin ? null : account};
@@ -3147,7 +3150,7 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     final client = VerifiedAgent.fromChild(
       label: name, messages: link.messages, send: link.send, close: link.close,
-      decider: store.askPermission, elicitor: store.askQuestion, initializeMeta: initializeMeta,
+      decider: store.askPermission, elicitor: store.askQuestion, initializeMeta: {...initializeMeta, ..._routeMeta()},
       approver: _approver(name), secrets: store, linkSecrets: linkSecrets,
     );
     try {
@@ -3363,7 +3366,7 @@ class _CanoaAppState extends State<CanoaApp> {
                 endpoint.toString(), pinnedPeerId: peerId!, method: method,
                 timeout: config.connectTimeoutDuration,
                 decider: store.askPermission, elicitor: store.askQuestion, secrets: store,
-                initializeMeta: {...cacheMeta, ..._accountMeta(account)},
+                initializeMeta: {...cacheMeta, ..._accountMeta(account), ..._routeMeta()},
               )
             : await (widget.connectEndpoint ?? connectBrowserAcp)(
                 chatEndpoints(
@@ -3374,7 +3377,7 @@ class _CanoaAppState extends State<CanoaApp> {
                 pinnedPeerId: peerId!, method: method,
                 timeout: config.connectTimeoutDuration,
                 decider: store.askPermission, elicitor: store.askQuestion, secrets: store,
-                initializeMeta: {...cacheMeta, ..._accountMeta(account)},
+                initializeMeta: {...cacheMeta, ..._accountMeta(account), ..._routeMeta()},
               );
       case SessionPlace.browser:
         throw StateError('Reopen it from Earlier conversations');
