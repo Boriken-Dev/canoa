@@ -81,6 +81,12 @@ identities = [
 trust_dir = "C:/Users/me/proxy"   # optional: where the files programs are told to trust are written
 ```
 
+- **Settings lists them.** The Local proxy page of Settings, in the app and in the browser, lists each identity with its hosts, the
+  secret its file is kept as and, once it opens, the certificate's subject and end date (never the key or the password). Add one
+  there with its hosts and pick the file from your own device, give the password if it has one, check it and remove it; each is a row
+  of `identities` in `{{ config_file }}` with a `name`, and its file and password are the secrets `proxy_identity_NAME` and
+  `proxy_identity_NAME_password`. An entry you wrote by hand is listed too and changed in the file. The page works on the host
+  the app is connected to, so nothing is uploaded anywhere else, and the proxy itself must be on (`enabled = true`).
 - **The proxy reads the traffic of those hosts, and only those.** For a listed host it answers with TLS of its own, from a certificate
   signed by an authority made for this host once (the secret `proxy_authority`, kept in the store, from which its ECDSA P-256 key is made), and makes the service's TLS
   itself with your identity, checking the service against the system's roots. It holds that traffic in the clear while it carries it,
