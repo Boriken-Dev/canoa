@@ -12,6 +12,8 @@ pub const OVERLAYS_META: &str = "dev.boriken.canoa/overlays";
 pub const LOADOUT_META: &str = "dev.boriken.canoa/loadout";
 /// `initialize`'s `_meta` key naming, as text, the kind of client (`browser`, `outlook`, `word`, `excel`, `powerpoint`): a connection that names no loadout, and whose preset names none, starts with `[defaults.clients]`'s loadout for that kind, else `[defaults] loadout`. A kind the file gives nothing is only a label; anything but text is refused. The profile report carries the `loadout` the connection got.
 pub const CLIENT_META: &str = "dev.boriken.canoa/client";
+/// `initialize`'s `_meta` key naming, as a number, the control link whose unlocked routes this connection's sessions reach the network by (`routes/unlock` and `routes/list` answer with it). The unlock belongs to the verified key and that link, so the name claims nothing of another key's: a connection that names none, or a link the key has unlocked nothing on, finds a route that asks to be unlocked locked and its session refused; anything but a whole number is refused.
+pub const LINK_META: &str = "dev.boriken.canoa/link";
 pub fn launch(program: &OsStr, args: &[OsString], max: usize) -> io::Error
 ```
 
