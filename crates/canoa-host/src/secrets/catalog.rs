@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 use super::builtin;
 use crate::config::Config;
 use crate::forms::{Doc, Form};
+use crate::generation::{Following, Generations};
 
 /// The origin of the providers the host carries.
 pub(crate) const BUILT_IN: &str = "built-in";
@@ -213,6 +214,20 @@ impl Catalog {
         let mut found = Self::bundled_scripts(home);
         found.extend(crate::control::providers::loaded(config).iter().cloned());
         Self::from_arcs(&found)
+    }
+
+    /// The providers of the libraries of whichever generation is in force when they are asked for, and the built-in ones and the
+    /// script providers that ship in the host (kept in `home`, when the host has one).
+    pub(crate) fn following(
+        generations: Arc<Generations>,
+        home: Option<&std::path::Path>,
+    ) -> Following<Self> {
+        let bundled = Self::bundled_scripts(home);
+        Following::new(generations, move |generation| {
+            let mut found = bundled.clone();
+            found.extend(generation.libraries().iter().cloned());
+            Arc::new(Self::from_arcs(&found))
+        })
     }
 
     /// The script providers that ship in the host, as built-in ones.

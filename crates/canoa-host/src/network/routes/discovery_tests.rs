@@ -80,19 +80,24 @@ coqui_acp_api::guatiao::local_providers!(
     providers = [Finder]
 );
 
-/// The built-in routes and the stand-in that finds some.
-pub(crate) fn finder_catalog() -> RouteCatalog {
+/// The library of the stand-in that finds routes.
+fn finder_registry() -> Arc<Registry> {
     let mut registry = Registry::new("canoa", "0");
     let loading = registry
         .register_local("finder", library)
         .expect("registers");
     assert!(loading.loaded().is_some());
-    RouteCatalog::from_arcs(&[("test".to_owned(), Arc::new(registry))])
+    Arc::new(registry)
+}
+
+/// The built-in routes and the stand-in that finds some.
+pub(crate) fn finder_catalog() -> RouteCatalog {
+    RouteCatalog::from_arcs(&[("test".to_owned(), finder_registry())])
 }
 
 fn state_with_finder(dir: &Dir, text: &str) -> State {
     let mut state = State::of(&Config::from_str_in(text, &dir.0).expect("parses"));
-    state.catalog = finder_catalog();
+    state.providers = Providers::Fixed(Arc::new(finder_catalog()));
     state
 }
 
@@ -157,5 +162,42 @@ fn a_route_nothing_defines_fails_where_it_is_used_naming_the_route_and_who_named
         state.pinned.lock().expect("lock").len(),
         1,
         "only the system route was opened"
+    );
+}
+
+#[test]
+fn a_route_a_provider_an_extension_brings_finds_is_resolved_once_it_is_installed_into_the_running_host()
+ {
+    let dir = Dir::new("follow-routes");
+    let config = Config::from_str_in(
+        &format!("[host.accounts.work]\nkind = \"k\"\nid = \"id-1\"\nroute = \"{FOUND}\"\n"),
+        &dir.0,
+    )
+    .expect("parses");
+    let generations =
+        crate::generation::Generations::over(vec![Arc::new(Registry::new("canoa", "0"))]);
+    let following = State::following(&config, Arc::clone(&generations));
+    // What a host that listed its providers when it started would hold.
+    let fixed = State::over(
+        &config,
+        RouteCatalog::from_arcs(&[("test".to_owned(), Arc::new(Registry::new("canoa", "0")))]),
+    );
+    let before = definition(&following, FOUND, "host").expect_err("no provider finds it yet");
+    assert!(
+        before.to_string().contains("no configuration layer"),
+        "{before}"
+    );
+
+    assert_eq!(generations.replace(vec![finder_registry()]), 2);
+    let (provider, _) =
+        definition(&following, FOUND, "host").expect("the route the new provider finds");
+    assert_eq!(provider, "finder");
+    assert!(
+        account_network_in(&following, "id-1").is_ok_and(|network| network.is_some()),
+        "an account that names it opens it"
+    );
+    assert!(
+        definition(&fixed, FOUND, "host").is_err(),
+        "a state made at start does not find it"
     );
 }

@@ -533,3 +533,60 @@ fn a_turn_noted_before_the_session_has_any_lines_goes_to_its_latest_turn_when_th
     assert_eq!(store.served("Claude", ID).expect("read").len(), 1);
     let _ = fs::remove_dir_all(dir);
 }
+
+fn registry_of(libraries: &[(&str, crate::bundled::Library)]) -> Arc<Registry> {
+    let mut registry = Registry::new("canoa", env!("CARGO_PKG_VERSION"));
+    for (name, library) in libraries {
+        registry.register_local(name, *library).expect("registers");
+    }
+    Arc::new(registry)
+}
+
+fn offered_ids(store: &Store) -> Vec<String> {
+    store.stores_answer()["providers"]
+        .as_array()
+        .expect("providers")
+        .iter()
+        .filter_map(|provider| provider["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_history_store_an_extension_brings_is_offered_once_it_is_installed_into_the_running_host() {
+    let dir = dir("follow");
+    let sqlite = registry_of(&[(canoa_sqlite::LIBRARY, canoa_sqlite::library)]);
+    let files = registry_of(&[(
+        canoa::history_store::files::LIBRARY,
+        canoa::history_store::files::library,
+    )]);
+    let generations = Generations::over(vec![Arc::clone(&sqlite)]);
+    let following = Store::following(Some(dir.clone()), limits(), Arc::clone(&generations));
+    // What a host that listed its libraries once, as it started, would hold.
+    let fixed = Store::open_in(
+        Some(dir.join("fixed")),
+        limits(),
+        &generations.current().plain(),
+    );
+    assert!(
+        following.recording(),
+        "the store of the first generation opened"
+    );
+    assert_eq!(offered_ids(&following), ["sqlite"]);
+
+    assert_eq!(generations.replace(vec![sqlite, files]), 2);
+    let after = offered_ids(&following);
+    assert!(
+        after.iter().any(|id| id == "history_files"),
+        "the provider the extension added is listed: {after:?}"
+    );
+    assert_eq!(
+        offered_ids(&fixed),
+        ["sqlite"],
+        "a holder that read the libraries once does not see it"
+    );
+    assert!(
+        following.recording(),
+        "the store the host started with stays open"
+    );
+    let _ = fs::remove_dir_all(dir);
+}

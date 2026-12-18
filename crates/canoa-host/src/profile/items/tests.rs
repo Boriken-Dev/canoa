@@ -322,3 +322,42 @@ fn the_bundled_network_item_names_the_routes_its_sessions_leave_by() {
         assert!(!not(&applied, "network").is_empty(), "{held}");
     }
 }
+
+#[test]
+fn an_item_an_extension_brings_is_applied_by_the_next_profile_once_it_is_installed_into_the_running_host()
+ {
+    use std::sync::Arc;
+
+    use super::super::ItemSet;
+    use crate::generation::Generations;
+
+    let generations = Generations::over(vec![Arc::new(
+        coqui_acp_api::guatiao::library::Registry::new("canoa", env!("CARGO_PKG_VERSION")),
+    )]);
+    let items = ItemSet::following(Arc::clone(&generations));
+    let held = json!({"name": "north"});
+    // What a connection resolved before the install was given.
+    let earlier = items.catalog();
+    let before = earlier.apply_all(&one("region", &held), Some("claude-code"));
+    assert!(
+        not(&before, "region").contains("no provider offers this item"),
+        "no library offers the item yet"
+    );
+
+    assert_eq!(generations.replace(vec![Arc::new(registry())]), 2);
+    let after = items
+        .catalog()
+        .apply_all(&one("region", &held), Some("claude-code"));
+    assert_eq!(
+        done(&after, "region").env.first(),
+        Some(&Variable::new("REGION", "north"))
+    );
+    assert!(
+        not(
+            &earlier.apply_all(&one("region", &held), Some("claude-code")),
+            "region"
+        )
+        .contains("no provider offers this item"),
+        "the catalog a connection already took does not change under it"
+    );
+}

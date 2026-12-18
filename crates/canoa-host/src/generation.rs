@@ -213,8 +213,7 @@ impl Generation {
     }
 
     /// The libraries, each with the name of what loads it (`bundled`, an entry's or an extension's name), bundled first.
-    #[cfg(test)]
-    pub(crate) fn registries(&self) -> &LoadedRegistries {
+    pub(crate) fn libraries(&self) -> &LoadedRegistries {
         &self.registries
     }
 
@@ -394,6 +393,69 @@ impl Generations {
             added: added_names,
             removed,
         })
+    }
+}
+
+/// Where a holder of providers reads its libraries from: a fixed set, or whatever generation is in force when it is asked.
+pub(crate) enum Libraries {
+    /// These, for as long as the holder lives.
+    Fixed(Vec<Arc<Registry>>),
+    /// The libraries of the generation in force.
+    Following(Arc<Generations>),
+}
+
+impl Libraries {
+    /// The libraries now.
+    pub(crate) fn now(&self) -> Vec<Arc<Registry>> {
+        match self {
+            Self::Fixed(registries) => registries.clone(),
+            Self::Following(generations) => generations.current().plain(),
+        }
+    }
+}
+
+/// How a [`Following`] value is made from a generation.
+type Make<T> = Box<dyn Fn(&Generation) -> Arc<T> + Send + Sync>;
+
+/// A value made from the libraries of a generation, made again at the first read after the generation moved on. A reader keeps the
+/// value it got: what it started with does not change under it.
+pub(crate) struct Following<T> {
+    generations: Arc<Generations>,
+    make: Make<T>,
+    made: Mutex<Option<(u64, Arc<T>)>>,
+}
+
+impl<T> core::fmt::Debug for Following<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Following").finish_non_exhaustive()
+    }
+}
+
+impl<T> Following<T> {
+    /// A value made by `make` from each generation `generations` publishes, from the one in force now.
+    pub(crate) fn new(
+        generations: Arc<Generations>,
+        make: impl Fn(&Generation) -> Arc<T> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            generations,
+            make: Box::new(make),
+            made: Mutex::new(None),
+        }
+    }
+
+    /// The value of the generation in force.
+    pub(crate) fn get(&self) -> Arc<T> {
+        let current = self.generations.current();
+        let mut made = lock(&self.made);
+        match made.as_ref() {
+            Some((epoch, value)) if *epoch >= current.epoch() => Arc::clone(value),
+            _ => {
+                let value = (self.make)(&current);
+                *made = Some((current.epoch(), Arc::clone(&value)));
+                value
+            }
+        }
     }
 }
 

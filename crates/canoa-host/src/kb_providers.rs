@@ -14,7 +14,7 @@ use canoa::kb_provider::{
 };
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 
-use crate::config::Config;
+use crate::generation::{Following, Generations};
 
 #[cfg(test)]
 pub(crate) mod standin;
@@ -120,7 +120,7 @@ impl ProviderCatalog {
     }
 
     /// The providers the libraries of `config`'s entries and extensions add.
-    pub(crate) fn of(config: &Config) -> Arc<Self> {
+    pub(crate) fn of(config: &crate::config::Config) -> Arc<Self> {
         Self::from_arcs(&crate::control::providers::loaded(config))
     }
 
@@ -129,6 +129,33 @@ impl ProviderCatalog {
             .iter()
             .find(|entry| entry.info.id == id)
             .ok_or_else(|| format!("this host has no knowledge provider {id}"))
+    }
+}
+
+/// The knowledge providers of whatever generation is in force when a search or a read asks, so a provider an extension installed
+/// into the running host is searched by the next one.
+pub(crate) struct FollowingProviders(Following<ProviderCatalog>);
+
+impl FollowingProviders {
+    /// The providers of each generation `generations` publishes.
+    pub(crate) fn new(generations: Arc<Generations>) -> Arc<Self> {
+        Arc::new(Self(Following::new(generations, |generation| {
+            ProviderCatalog::from_arcs(generation.libraries())
+        })))
+    }
+}
+
+impl KnowledgeProviders for FollowingProviders {
+    fn list(&self) -> Vec<LoadedProvider> {
+        self.0.get().list()
+    }
+
+    fn search(&self, provider: &str, request: KbSearchRequest) -> Result<KbHits, String> {
+        self.0.get().search(provider, request)
+    }
+
+    fn read(&self, provider: &str, request: KbReadRequest) -> Result<KbDocument, String> {
+        self.0.get().read(provider, request)
     }
 }
 

@@ -148,7 +148,7 @@ fn unlock_in(
     let (provider, settings) =
         super::definition(state, name, &scope).map_err(|error| error.to_string())?;
     let route = state
-        .catalog
+        .catalog()
         .instance(&provider, &settings)
         .map_err(|why| format!("route {name}: {why}"))?;
     let info = route

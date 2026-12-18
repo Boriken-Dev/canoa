@@ -16,7 +16,7 @@ use coqui_acp_api::guatiao::library::Registry;
 use serde_json::{Map, Value};
 
 use super::events;
-use crate::config::{Config, NotificationsConfig, NotifierConfig};
+use crate::config::{NotificationsConfig, NotifierConfig};
 
 /// The origin of the providers the host itself carries.
 pub(crate) const BUILT_IN: &str = "built-in";
@@ -153,15 +153,6 @@ fn built_in() -> Result<Registry, String> {
 }
 
 impl Directory {
-    /// What `config` says, with the providers of the carried libraries and the libraries its entries and extensions load.
-    pub(crate) fn of(config: &Config, keeping: Option<Keeping>) -> Self {
-        Self::from_arcs(
-            config.notifications.clone(),
-            &crate::control::providers::loaded(config),
-            keeping,
-        )
-    }
-
     /// As [`Self::of`] over registries already loaded.
     #[cfg(test)]
     pub(crate) fn from_registries(
@@ -176,7 +167,8 @@ impl Directory {
         Self::from_arcs(config, &wrapped, keeping)
     }
 
-    fn from_arcs(
+    /// What `config` says, with the built-in notifiers and those the libraries `registries` offer, each as its origin names it.
+    pub(crate) fn from_arcs(
         config: NotificationsConfig,
         registries: &[(String, Arc<Registry>)],
         keeping: Option<Keeping>,

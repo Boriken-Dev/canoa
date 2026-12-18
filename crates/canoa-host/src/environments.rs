@@ -25,6 +25,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
 use crate::config::{Config, EnvironmentConfig};
+use crate::generation::Generations;
 
 pub(crate) mod agent;
 pub(crate) mod contribute;
@@ -85,9 +86,13 @@ fn to_guatiao(settings: &Map<String, Value>) -> Result<coqui_acp_api::guatiao::V
 /// is wanted and kept, so that what an instance holds (a link, a proof) is held once.
 pub(crate) struct Environments {
     configured: IndexMap<String, EnvironmentConfig>,
-    /// What the providers come from, until the first environment that needs one is made: loading a library costs, so a host
-    /// that names no environment never does.
-    pending: Mutex<Option<Pending>>,
+    /// Where the providers come from. Libraries are loaded when the first environment that needs one is made: loading a library
+    /// costs, so a host that names no environment never does.
+    base: Base,
+    /// The generation `offered` was found in (none for a fixed set), once it was found.
+    found_in: Mutex<Option<Option<u64>>>,
+    /// The registry of the provider the host carries, made once.
+    built_in: Mutex<Option<Arc<Registry>>>,
     offered: Mutex<Vec<Offered>>,
     live: Mutex<BTreeMap<String, Arc<Env>>>,
     /// `[host] max_message_bytes`: a file read is answered in one message, so it is the longest file the host reads.
@@ -95,12 +100,14 @@ pub(crate) struct Environments {
 }
 
 /// Where the providers are found.
-enum Pending {
+enum Base {
     /// The libraries of this configuration's entries and extensions, and the bundled ones.
     Config(Box<Config>),
+    /// The libraries of the generation in force when the providers are asked for.
+    Following(Arc<Generations>),
     /// Registries already loaded.
     #[cfg(test)]
-    Registries(Vec<(String, Registry)>),
+    Registries(Vec<(String, Arc<Registry>)>),
 }
 
 impl core::fmt::Debug for Environments {
@@ -112,9 +119,21 @@ impl core::fmt::Debug for Environments {
 impl Environments {
     /// The environments of `config`, from the providers of the bundled libraries and of the libraries its entries and extensions load.
     pub(crate) fn of(config: &Config) -> Arc<Self> {
+        Self::over(config, Base::Config(Box::new(config.clone())))
+    }
+
+    /// The environments of `config`, from the providers of the libraries of the generation in force: a kind an extension installed
+    /// into the running host adds is offered from the next lookup, and an environment already made keeps the provider it was made by.
+    pub(crate) fn following(config: &Config, generations: Arc<Generations>) -> Arc<Self> {
+        Self::over(config, Base::Following(generations))
+    }
+
+    fn over(config: &Config, base: Base) -> Arc<Self> {
         Arc::new(Self {
             configured: config.environments.clone(),
-            pending: Mutex::new(Some(Pending::Config(Box::new(config.clone())))),
+            base,
+            found_in: Mutex::new(None),
+            built_in: Mutex::new(None),
             offered: Mutex::new(Vec::new()),
             live: Mutex::new(BTreeMap::new()),
             message_bytes: config.max_message_bytes,
@@ -131,52 +150,83 @@ impl Environments {
     ) -> Arc<Self> {
         Arc::new(Self {
             configured,
-            pending: Mutex::new(Some(Pending::Registries(registries))),
+            base: Base::Registries(
+                registries
+                    .into_iter()
+                    .map(|(name, registry)| (name, Arc::new(registry)))
+                    .collect(),
+            ),
+            found_in: Mutex::new(None),
+            built_in: Mutex::new(None),
             offered: Mutex::new(Vec::new()),
             live: Mutex::new(BTreeMap::new()),
             message_bytes,
         })
     }
 
-    /// Finds the providers, once.
-    fn load(&self) {
-        let Some(pending) = lock(&self.pending).take() else {
-            return;
-        };
-        let registries = match pending {
-            Pending::Config(config) => {
-                let mut registries = crate::control::providers::loaded(&config).to_vec();
-                for (name, environment) in &config.environments {
-                    let Some(origin) = &environment.origin else {
-                        continue;
-                    };
-                    match crate::generation::open(origin, "") {
-                        Ok(registry) => registries.push((name.clone(), registry)),
-                        Err(why) => {
-                            tracing::warn!(environment = name, "its provider is not loaded: {why}")
-                        }
-                    }
+    /// The registry of the provider the host carries, made the first time.
+    fn built_in(&self) -> Option<Arc<Registry>> {
+        let mut held = lock(&self.built_in);
+        if held.is_none() {
+            let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
+            let accepted = registry
+                .register_local(
+                    "agentic-host-bohio-local",
+                    agentic_host_bohio::local::library,
+                )
+                .is_ok_and(|loading| loading.loaded().is_some());
+            if accepted {
+                *held = Some(Arc::new(registry));
+            } else {
+                tracing::warn!("the built-in environments are not offered");
+            }
+        }
+        held.clone()
+    }
+
+    /// The libraries the tables of canoa.cfg name for themselves, after the host's.
+    fn add_own(&self, registries: &mut Vec<(String, Arc<Registry>)>) {
+        for (name, environment) in &self.configured {
+            let Some(origin) = &environment.origin else {
+                continue;
+            };
+            match crate::generation::open(origin, "") {
+                Ok(registry) => registries.push((name.clone(), registry)),
+                Err(why) => {
+                    tracing::warn!(environment = name, "its provider is not loaded: {why}");
                 }
+            }
+        }
+    }
+
+    /// Finds the providers: once for a fixed set of libraries, and again the first time after the generation in force changed for
+    /// a host that follows them.
+    fn load(&self) {
+        let epoch = match &self.base {
+            Base::Following(generations) => Some(generations.current().epoch()),
+            _ => None,
+        };
+        let mut found_in = lock(&self.found_in);
+        if found_in.is_some_and(|seen| seen >= epoch) {
+            return;
+        }
+        let registries = match &self.base {
+            Base::Config(config) => {
+                let mut registries = crate::control::providers::loaded(config).to_vec();
+                self.add_own(&mut registries);
+                registries
+            }
+            Base::Following(generations) => {
+                let mut registries = generations.current().libraries().to_vec();
+                self.add_own(&mut registries);
                 registries
             }
             #[cfg(test)]
-            Pending::Registries(registries) => registries
-                .into_iter()
-                .map(|(name, registry)| (name, Arc::new(registry)))
-                .collect(),
+            Base::Registries(registries) => registries.clone(),
         };
         let mut found: Vec<(String, Arc<Registry>)> = Vec::new();
-        let mut built_in = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
-        let accepted = built_in
-            .register_local(
-                "agentic-host-bohio-local",
-                agentic_host_bohio::local::library,
-            )
-            .is_ok_and(|loading| loading.loaded().is_some());
-        if accepted {
-            found.push((BUILT_IN.to_owned(), Arc::new(built_in)));
-        } else {
-            tracing::warn!("the built-in environments are not offered");
+        if let Some(built_in) = self.built_in() {
+            found.push((BUILT_IN.to_owned(), built_in));
         }
         found.extend(registries);
         let mut offered: Vec<Offered> = Vec::new();
@@ -207,6 +257,7 @@ impl Environments {
             }
         }
         *lock(&self.offered) = offered;
+        *found_in = Some(epoch);
     }
 
     /// The longest message, `[host] max_message_bytes`.
@@ -532,5 +583,45 @@ mod tests {
                 .get("box")
                 .unwrap_or_else(|why| panic!("{client}: {why}"));
         }
+    }
+
+    #[test]
+    fn an_environment_kind_an_extension_brings_is_offered_once_it_is_installed_into_the_running_host()
+     {
+        let config = Config::from_str_in(
+            &ssh_table("host.invalid", "someone", "russh"),
+            std::path::Path::new(""),
+        )
+        .expect("the table parses");
+        let generations = Generations::over(vec![Arc::new(Registry::new(
+            "canoa",
+            env!("CARGO_PKG_VERSION"),
+        ))]);
+        let environments = Environments::following(&config, Arc::clone(&generations));
+        // What a host that found its providers when it started would hold.
+        let fixed = Environments::from_registries(
+            config.environments.clone(),
+            Vec::new(),
+            crate::config::DEFAULT_MAX_MESSAGE_BYTES,
+        );
+        assert!(!environments.offers_kind("ssh"));
+        let refused = environments
+            .get("box")
+            .expect_err("no library offers the kind yet");
+        assert!(refused.contains("no environment kind ssh"), "{refused}");
+        assert!(
+            environments.get(HERE).is_ok(),
+            "this computer is the host's own"
+        );
+
+        let mut carried = Registry::new("canoa", env!("CARGO_PKG_VERSION"));
+        crate::bundled::register_included(&mut carried).expect("the carried libraries register");
+        assert_eq!(generations.replace(vec![Arc::new(carried)]), 2);
+        assert!(environments.offers_kind("ssh"));
+        assert!(environments.kinds().iter().any(|kind| kind.id == "ssh"));
+        environments
+            .get("box")
+            .expect("the kind the extension brought makes the environment");
+        assert!(!fixed.offers_kind("ssh"));
     }
 }

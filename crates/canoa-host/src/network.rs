@@ -5,6 +5,7 @@
 //! its keystores, with the route the person chose overriding any of it. The programs the host starts (agents, runtimes, git)
 //! get the proxy as `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` when their environment names none.
 
+use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
@@ -51,13 +52,17 @@ pub(crate) fn program_endpoints() -> Vec<String> {
         .clone()
 }
 
-/// Makes `config`'s default route the process's network; see [`routes::install`].
+/// Makes `config`'s default route the process's network, over the route providers of the generation in force; see
+/// [`routes::install_following`].
 ///
 /// # Errors
 ///
 /// The default route does not open: its settings are wrong, a variable it names is not set, or what it runs does not start.
-pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
-    routes::install(config)
+pub(crate) fn install(
+    config: &Config,
+    generations: &Arc<crate::generation::Generations>,
+) -> Result<(), ConfigError> {
+    routes::install_following(config, generations)
 }
 
 /// Records what the process's network was made from, and that it was made again.

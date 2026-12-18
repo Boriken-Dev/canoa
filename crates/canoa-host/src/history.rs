@@ -35,6 +35,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use crate::config::HistoryConfig;
+use crate::generation::{Generations, Libraries};
 
 pub(crate) use choose::Db;
 pub(crate) use old::{mark_moved, moved};
@@ -120,9 +121,9 @@ pub(crate) struct Store {
     db: Option<Db>,
     /// The name the store goes by in `history/stores`.
     name: String,
-    /// The host's state folder, and the providers the loaded libraries offer: what opening another store needs.
+    /// The host's state folder, and the libraries whose history stores are offered: what opening another store needs.
     home: Option<PathBuf>,
-    registries: Vec<Arc<Registry>>,
+    registries: Libraries,
     config: HistoryConfig,
     /// What a block may embed before its bytes are kept once by digest; none: the store keeps no bytes, and a line holds them.
     attach: Option<u64>,
@@ -217,12 +218,26 @@ impl Store {
         config: HistoryConfig,
         registries: &[Arc<Registry>],
     ) -> Self {
-        let given = home.clone();
-        let none = |config: HistoryConfig| Self {
+        Self::opened(home, config, Libraries::Fixed(registries.to_vec()))
+    }
+
+    /// As [`Store::open_in`] over the libraries of `generations`. The store opened is the one the generation in force offered when
+    /// the host started and stays the host's until it stops; the providers `history/stores` lists and opens are those of the
+    /// generation in force when it is asked.
+    pub(crate) fn following(
+        home: Option<PathBuf>,
+        config: HistoryConfig,
+        generations: Arc<Generations>,
+    ) -> Self {
+        Self::opened(home, config, Libraries::Following(generations))
+    }
+
+    fn opened(home: Option<PathBuf>, config: HistoryConfig, registries: Libraries) -> Self {
+        let none = |config: HistoryConfig, home: Option<PathBuf>, registries: Libraries| Self {
             db: None,
             name: String::new(),
-            home: given.clone(),
-            registries: registries.to_vec(),
+            home,
+            registries,
             attach: None,
             config,
             counts: Mutex::new(Counts::default()),
@@ -232,13 +247,13 @@ impl Store {
         };
         // The store is opened whether or not sessions are recorded: the session list lives in it too.
         let Some(home) = home else {
-            return none(config);
+            return none(config, None, registries);
         };
-        let chosen = match choose::open(&home, &config, registries) {
+        let chosen = match choose::open(&home, &config, &registries.now()) {
             Ok(chosen) => chosen,
             Err(why) => {
                 tracing::error!("sessions are not recorded: {why}");
-                let mut store = none(config);
+                let mut store = none(config, Some(home), registries);
                 store.notice = Some(why);
                 return store;
             }
@@ -252,7 +267,7 @@ impl Store {
             db: Some(chosen.db),
             name: chosen.name,
             home: Some(home),
-            registries: registries.to_vec(),
+            registries,
             attach: chosen.blobs.then_some(config.attachment_bytes),
             config,
             counts: Mutex::new(counts),

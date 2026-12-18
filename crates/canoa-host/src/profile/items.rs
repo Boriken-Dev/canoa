@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 
 use super::{AccessSetting, Context, LayerKind, Profile};
 use crate::config::Config;
+use crate::generation::{Following, Generations};
 
 type Library = fn(
     coqui_acp_api::guatiao::library::Host,
@@ -663,7 +664,28 @@ pub(crate) fn variables_of(applied: &[Applied]) -> Vec<(&str, &Variable)> {
 /// What a host offers its profiles from the libraries it opened: the items, and the registries the approvers of a session are found
 /// in. The built-in and bundled items alone until the host has opened its extensions' libraries.
 #[derive(Clone, Default)]
-pub struct ItemSet(Option<Arc<ItemCatalog>>, Vec<Arc<Registry>>);
+pub struct ItemSet(Held);
+
+/// Where an [`ItemSet`] reads what it offers.
+#[derive(Clone)]
+enum Held {
+    /// These, for as long as the set lives.
+    Fixed(Option<Arc<ItemCatalog>>, Vec<Arc<Registry>>),
+    /// What the libraries of the generation in force offer, made again the first time it is asked after the generation moved on.
+    Following(Arc<Following<Made>>),
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self::Fixed(None, Vec::new())
+    }
+}
+
+/// The items and the registries of one generation.
+struct Made {
+    catalog: Arc<ItemCatalog>,
+    registries: Vec<Arc<Registry>>,
+}
 
 impl core::fmt::Debug for ItemSet {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -673,14 +695,20 @@ impl core::fmt::Debug for ItemSet {
 
 impl PartialEq for ItemSet {
     fn eq(&self, other: &Self) -> bool {
-        let same = self.1.len() == other.1.len()
-            && self.1.iter().zip(&other.1).all(|(a, b)| Arc::ptr_eq(a, b));
-        if !same {
-            return false;
-        }
         match (&self.0, &other.0) {
-            (None, None) => true,
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (Held::Fixed(a, a_registries), Held::Fixed(b, b_registries)) => {
+                let same = a_registries.len() == b_registries.len()
+                    && a_registries
+                        .iter()
+                        .zip(b_registries)
+                        .all(|(a, b)| Arc::ptr_eq(a, b));
+                same && match (a, b) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                    _ => false,
+                }
+            }
+            (Held::Following(a), Held::Following(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -689,35 +717,49 @@ impl PartialEq for ItemSet {
 impl Eq for ItemSet {}
 
 impl ItemSet {
-    /// The items `config`'s libraries offer, with the built-in and bundled ones.
-    pub(crate) fn of(config: &Config) -> Self {
-        let registries = crate::control::providers::loaded(config)
-            .iter()
-            .map(|(_, registry)| Arc::clone(registry))
-            .collect();
-        Self(Some(Arc::new(ItemCatalog::of(config))), registries)
+    /// The items the libraries of the generation in force offer, as of the moment they are asked for: a profile resolved after an
+    /// extension was installed into the running host is applied through the items it brought, and one resolved before keeps what it
+    /// was given.
+    pub(crate) fn following(generations: Arc<Generations>) -> Self {
+        Self(Held::Following(Arc::new(Following::new(
+            generations,
+            |generation| {
+                Arc::new(Made {
+                    catalog: Arc::new(ItemCatalog::from_arcs(generation.libraries())),
+                    registries: generation.plain(),
+                })
+            },
+        ))))
     }
 
     /// The items of `catalog`.
     #[cfg(test)]
     pub(crate) fn with(catalog: ItemCatalog) -> Self {
-        Self(Some(Arc::new(catalog)), Vec::new())
+        Self(Held::Fixed(Some(Arc::new(catalog)), Vec::new()))
     }
 
     /// The catalog these are.
     pub(crate) fn catalog(&self) -> Arc<ItemCatalog> {
-        self.0.clone().unwrap_or_else(ItemCatalog::built_in)
+        match &self.0 {
+            Held::Fixed(catalog, _) => catalog.clone().unwrap_or_else(ItemCatalog::built_in),
+            Held::Following(following) => Arc::clone(&following.get().catalog),
+        }
     }
 
     /// The registries of the libraries the host opened, which the approvers of a session are found in besides the host's own.
-    pub(crate) fn registries(&self) -> &[Arc<Registry>] {
-        &self.1
+    pub(crate) fn registries(&self) -> Vec<Arc<Registry>> {
+        match &self.0 {
+            Held::Fixed(_, registries) => registries.clone(),
+            Held::Following(following) => following.get().registries.clone(),
+        }
     }
 
     /// These items with `registries` as the libraries the host opened.
     #[cfg(test)]
     pub(crate) fn with_registries(mut self, registries: Vec<Arc<Registry>>) -> Self {
-        self.1 = registries;
+        if let Held::Fixed(_, held) = &mut self.0 {
+            *held = registries;
+        }
         self
     }
 }

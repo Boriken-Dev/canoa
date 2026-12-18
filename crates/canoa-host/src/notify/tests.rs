@@ -700,3 +700,44 @@ fn a_push_to_the_windows_reaches_each_window_whatever_the_routes_say_and_no_othe
     assert!(first.take().is_empty());
     assert_eq!(second.take().len(), 1);
 }
+
+#[test]
+fn a_notifier_an_extension_brings_is_told_once_it_is_installed_into_the_running_host() {
+    use crate::generation::Generations;
+
+    let mut config = crate::config::Config::default();
+    config
+        .notifications
+        .notifiers
+        .insert("rec".to_owned(), entry("recorder", "installed"));
+    config
+        .notifications
+        .routes
+        .insert("permission".to_owned(), vec!["rec".to_owned()]);
+    let generations = Generations::over(vec![Arc::new(Registry::new(
+        "canoa",
+        env!("CARGO_PKG_VERSION"),
+    ))]);
+    let hub = Hub::new(super::fixed(&config, None, Arc::clone(&generations)), None);
+    let before = told(&hub, "permission", about("s1", None));
+    assert_eq!(before.len(), 1, "{before:?}");
+    assert!(
+        before[0]
+            .outcome
+            .as_ref()
+            .is_err_and(|why| why.contains("recorder")),
+        "no library offers the provider yet: {before:?}"
+    );
+    assert!(recorded("installed").is_empty());
+
+    assert_eq!(generations.replace(vec![Arc::new(registry())]), 2);
+    let after = told(&hub, "permission", about("s1", None));
+    assert_eq!(
+        after,
+        [Delivered {
+            notifier: "rec".to_owned(),
+            outcome: Ok(())
+        }]
+    );
+    assert_eq!(recorded("installed").len(), 1);
+}

@@ -45,6 +45,7 @@ use pac::PacRoute;
 use system::SystemRoute;
 
 use crate::config::{Config, ConfigError, DIRECT_ROUTE, RouteConfig, SYSTEM_ROUTE};
+use crate::generation::{Following, Generations};
 
 coqui_acp_api::guatiao::local_providers!(
     id = "canoa-network-routes",
@@ -95,7 +96,8 @@ impl core::error::Error for RouteFailure {}
 struct State {
     routes: IndexMap<String, RouteConfig>,
     default: String,
-    catalog: RouteCatalog,
+    /// The route providers: those of the libraries of the generation in force, or a fixed set.
+    providers: Providers,
     base_dir: Option<String>,
     open_seconds: u64,
     max_leases: Option<usize>,
@@ -114,6 +116,24 @@ struct State {
     idle: Duration,
     /// The leases of the host's own use and of its accounts: held as long as these routes are the host's.
     pinned: Mutex<Vec<Arc<Held>>>,
+}
+
+/// Where a [`State`] finds the providers of its routes.
+enum Providers {
+    /// These, for as long as the routes are installed.
+    Fixed(Arc<RouteCatalog>),
+    /// Those of the libraries of the generation in force: a provider an installed extension brings is found by the next lookup.
+    Following(Following<RouteCatalog>),
+}
+
+impl State {
+    /// The route providers now.
+    fn catalog(&self) -> Arc<RouteCatalog> {
+        match &self.providers {
+            Providers::Fixed(catalog) => Arc::clone(catalog),
+            Providers::Following(following) => following.get(),
+        }
+    }
 }
 
 /// An open lease and what is made from it.
@@ -210,7 +230,7 @@ fn definition(state: &State, name: &str, scope: &str) -> Result<(String, Value),
         return Ok((name.to_owned(), Value::Object(serde_json::Map::new())));
     }
     if let Some(found) = state
-        .catalog
+        .catalog()
         .discovered()
         .into_iter()
         .find(|found| found.id == name)
@@ -250,7 +270,7 @@ fn held_with(
 ) -> Result<Arc<Held>, RouteFailure> {
     let (provider, settings) = definition(state, name, scope)?;
     let route = state
-        .catalog
+        .catalog()
         .instance(&provider, &settings)
         .map_err(|why| failure(name, FailureKind::Settings, why))?;
     let info = route
@@ -421,9 +441,26 @@ impl Drop for Hold {
 /// # Errors
 ///
 /// The default route does not open: its settings are wrong, a variable it names is not set, or what it runs does not start.
+#[cfg(test)]
 pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
+    install_state(config, State::of(config))
+}
+
+/// As [`install`], with the route providers of the libraries of the generation in force whenever a route is looked up.
+///
+/// # Errors
+///
+/// As [`install`].
+pub(crate) fn install_following(
+    config: &Config,
+    generations: &Arc<Generations>,
+) -> Result<(), ConfigError> {
+    install_state(config, State::following(config, Arc::clone(generations)))
+}
+
+fn install_state(config: &Config, state: State) -> Result<(), ConfigError> {
     let network = &config.network;
-    let state = Arc::new(State::of(config));
+    let state = Arc::new(state);
     *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;
     *STATE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&state));
     let host = held(&state, &state.default, "host").map_err(|error| ConfigError::Invalid {
@@ -448,13 +485,27 @@ impl State {
         Self::over(config, RouteCatalog::of(config))
     }
 
+    /// The state of `config`'s routes over the route providers of the generation in force.
+    fn following(config: &Config, generations: Arc<Generations>) -> Self {
+        Self::with(
+            config,
+            Providers::Following(Following::new(generations, |generation| {
+                Arc::new(RouteCatalog::from_arcs(generation.libraries()))
+            })),
+        )
+    }
+
     /// The state of `config`'s routes over `catalog`'s providers.
     fn over(config: &Config, catalog: RouteCatalog) -> Self {
+        Self::with(config, Providers::Fixed(Arc::new(catalog)))
+    }
+
+    fn with(config: &Config, providers: Providers) -> Self {
         let network = &config.network;
         Self {
             routes: network.routes.clone(),
             default: network.default_route().to_owned(),
-            catalog,
+            providers,
             base_dir: config.network.base_dir.clone(),
             idle: Duration::from_secs(network.idle_seconds.unwrap_or(0)),
             pinned: Mutex::new(Vec::new()),
@@ -575,7 +626,7 @@ fn resolve_owned_in(
 fn asks_unlock_in(state: &State, name: &str) -> bool {
     definition(state, name, "host")
         .ok()
-        .and_then(|(provider, settings)| state.catalog.instance(&provider, &settings).ok())
+        .and_then(|(provider, settings)| state.catalog().instance(&provider, &settings).ok())
         .and_then(|route| route.describe().ok())
         .is_some_and(|info| info.unlock.is_some())
 }

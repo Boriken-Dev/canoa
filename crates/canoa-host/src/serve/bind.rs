@@ -378,6 +378,7 @@ fn bind_notices(
     options: &ServeOptions,
     services: String,
     telemetry: &Arc<crate::telemetry::Telemetry>,
+    generations: &Arc<crate::generation::Generations>,
 ) -> (Arc<crate::notify::Hub>, Option<crate::notify::run::Record>) {
     let store: Option<Arc<dyn canoa::config_store::ConfigStore>> =
         match (&options.account_layers, &options.config_file) {
@@ -386,8 +387,10 @@ fn bind_notices(
             (None, None) => None,
         };
     let source = match store {
-        Some(store) => crate::notify::watching(store, options.state_dir.clone()),
-        None => crate::notify::fixed(config, options.state_dir.clone()),
+        Some(store) => {
+            crate::notify::watching(store, options.state_dir.clone(), Arc::clone(generations))
+        }
+        None => crate::notify::fixed(config, options.state_dir.clone(), Arc::clone(generations)),
     };
     let hub = crate::notify::Hub::new(source, Some(services));
     hub.telling(Arc::clone(telemetry));
@@ -1322,7 +1325,9 @@ impl Serving {
         options: &ServeOptions,
     ) -> Result<Self, ServeError> {
         canoa::policy::install(Arc::clone(&config.policy));
-        crate::network::install(config).map_err(|error| ServeError::Network {
+        // What the host serves of its libraries is one numbered generation, which an installed extension makes the next of.
+        let generations = crate::generation::Generations::new(config);
+        crate::network::install(config, &generations).map_err(|error| ServeError::Network {
             what: error.to_string(),
         })?;
         crate::reach::install_secret_access(config);
@@ -1346,7 +1351,7 @@ impl Serving {
         if let Some(home) = &options.state_dir {
             crate::scripts::use_home(home);
         }
-        let items = crate::profile::ItemSet::of(config);
+        let items = crate::profile::ItemSet::following(Arc::clone(&generations));
         let mut sources = if options.local_sources {
             sources::entries(config)
         } else {
@@ -1373,16 +1378,17 @@ impl Serving {
         let dialer = identity.clone();
         let pairing_identity = Arc::new(identity.clone());
         let secrets = secrets::Hub::new(&identity, &store);
-        secrets.vault().configure(
-            secrets::catalog::Catalog::of(config, options.state_dir.as_deref()),
+        secrets.vault().configure_following(
+            secrets::catalog::Catalog::following(
+                Arc::clone(&generations),
+                options.state_dir.as_deref(),
+            ),
             secrets::settings::source_of(options.config_file.clone()),
         );
         if let Some(home) = &options.state_dir {
             secrets.vault().set_home(home);
         }
         let files = make_files(config, options);
-        // What the host serves of its libraries is one numbered generation, which an installed extension makes the next of.
-        let generations = crate::generation::Generations::new(config);
         let layers = Arc::new(crate::layers::Layers::new(
             crate::layers::HostLayers::following(
                 Arc::clone(&secrets),
@@ -1473,10 +1479,10 @@ impl Serving {
             &config.delegate,
             delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
         );
-        let recorded = Arc::new(history::Store::open_in(
+        let recorded = Arc::new(history::Store::following(
             options.state_dir.clone(),
             config.history.clone(),
-            &crate::control::providers::registries_of(Some(config)),
+            Arc::clone(&generations),
         ));
         if config.keep_awake {
             tracing::info!("non-default: settings.power.keep_awake is true");
@@ -1530,12 +1536,14 @@ impl Serving {
             options.state_dir.clone(),
             delegate::BridgeCommand::new(&options.provider_program, &options.program_args),
             Arc::clone(&assist),
-            crate::kb_providers::ProviderCatalog::of(config),
+            crate::kb_providers::FollowingProviders::new(Arc::clone(&generations)),
         );
         layers.host().serve_knowledge(Arc::clone(&knowledge));
-        let environments = crate::environments::Environments::of(config);
+        let environments =
+            crate::environments::Environments::following(config, Arc::clone(&generations));
         crate::reach::install(Arc::clone(&environments), config.reach);
-        let (notices, run_record) = bind_notices(config, options, services.handle(), &telemetry);
+        let (notices, run_record) =
+            bind_notices(config, options, services.handle(), &telemetry, &generations);
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }

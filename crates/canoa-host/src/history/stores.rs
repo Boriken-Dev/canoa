@@ -262,7 +262,7 @@ impl Store {
             Place::Named(name) => name,
             Place::Draft { provider, settings } => {
                 let (db, info) =
-                    choose::open_named(&self.registries, provider, settings, home, create)?;
+                    choose::open_named(&self.registries.now(), provider, settings, home, create)?;
                 return Ok((db, info, false));
             }
         };
@@ -270,14 +270,15 @@ impl Store {
         if name == self.name
             && let Some(db) = &self.db
         {
-            let info = choose::offered(&self.registries)
+            let info = choose::offered(&self.registries.now())
                 .into_iter()
                 .map(|(_, _, info)| info)
                 .find(|info| info.id == provider)
                 .ok_or_else(|| format!("the history store {provider} is not offered"))?;
             return Ok((db.clone(), info, true));
         }
-        let (db, info) = choose::open_named(&self.registries, &provider, &settings, home, create)?;
+        let (db, info) =
+            choose::open_named(&self.registries.now(), &provider, &settings, home, create)?;
         Ok((db, info, false))
     }
 
@@ -345,7 +346,7 @@ impl Store {
 
     /// The `history/stores` answer: every place sessions are kept (the primary first), and every provider that could be one.
     pub(crate) fn stores_answer(&self) -> Value {
-        let offered: Vec<StoreInfo> = choose::offered(&self.registries)
+        let offered: Vec<StoreInfo> = choose::offered(&self.registries.now())
             .into_iter()
             .map(|(_, _, info)| info)
             .collect();
@@ -471,11 +472,11 @@ impl Store {
         let Some(home) = self.home.as_deref() else {
             return failed("the host has no state folder to keep sessions in".to_owned());
         };
-        let (db, info) = match choose::open_named(&self.registries, provider, settings, home, true)
-        {
-            Ok(opened) => opened,
-            Err(problem) => return failed(problem),
-        };
+        let (db, info) =
+            match choose::open_named(&self.registries.now(), provider, settings, home, true) {
+                Ok(opened) => opened,
+                Err(problem) => return failed(problem),
+            };
         let outcome = (|| -> Result<(bool, usize), String> {
             let version = db.schema().map_err(why)?.version;
             let mut created = false;

@@ -423,7 +423,7 @@ fn a_native_library_stays_in_the_registry_that_first_loaded_it_through_every_gen
     generations.extend(&with).expect("added");
     let first = generations.current();
     let loaded_first = first
-        .registries()
+        .libraries()
         .iter()
         .find(|(name, _)| name == "sample")
         .map(|(_, registry)| Arc::downgrade(registry))
@@ -435,7 +435,7 @@ fn a_native_library_stays_in_the_registry_that_first_loaded_it_through_every_gen
     generations.extend(&again).expect("added again");
     let now = generations.current();
     let reused = now
-        .registries()
+        .libraries()
         .iter()
         .find(|(name, _)| name == "sample")
         .map(|(_, registry)| Arc::clone(registry))

@@ -156,4 +156,45 @@ mod tests {
                 .is_err_and(|why| why.contains("no knowledge provider"))
         );
     }
+
+    #[test]
+    fn a_provider_an_extension_brings_is_searched_once_it_is_installed_into_the_running_host() {
+        use std::sync::Arc;
+
+        use crate::generation::Generations;
+        use crate::kb_providers::FollowingProviders;
+
+        let generations = Generations::over(vec![Arc::new(Registry::new(
+            "canoa",
+            env!("CARGO_PKG_VERSION"),
+        ))]);
+        let providers = FollowingProviders::new(Arc::clone(&generations));
+        // What a host that listed its providers when it started would hold.
+        let fixed = ProviderCatalog::from_arcs(&[(
+            "bundled".to_owned(),
+            Arc::new(Registry::new("canoa", env!("CARGO_PKG_VERSION"))),
+        )]);
+        assert!(providers.list().is_empty());
+        assert!(
+            providers
+                .search("wiki", KbSearchRequest::new("canoa", 5))
+                .is_err_and(|why| why.contains("no knowledge provider"))
+        );
+
+        assert_eq!(generations.replace(vec![Arc::new(registry())]), 2);
+        let ids: Vec<String> = providers
+            .list()
+            .into_iter()
+            .map(|each| each.info.id)
+            .collect();
+        assert_eq!(ids, ["tickets", "wiki"]);
+        let found = providers
+            .search("wiki", KbSearchRequest::new("canoa", 5))
+            .expect("the installed provider answers");
+        assert_eq!(found.hits[0].reference, "wiki/deploys");
+        assert!(
+            fixed.list().is_empty(),
+            "a catalog made at start stays as it was"
+        );
+    }
 }

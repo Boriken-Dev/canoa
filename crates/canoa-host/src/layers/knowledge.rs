@@ -21,7 +21,6 @@ use serde_json::Value;
 
 use crate::assist::{Assist, Operation};
 use crate::delegate::BridgeCommand;
-use crate::kb_providers::ProviderCatalog;
 
 fn operation(operation: ModelOperation) -> Operation {
     match operation {
@@ -88,7 +87,7 @@ pub(crate) struct HostKnowledge {
     bridge: BridgeCommand,
     models: Arc<AssistModels>,
     /// The knowledge providers the host loaded.
-    providers: Arc<ProviderCatalog>,
+    providers: Arc<dyn KnowledgeProviders>,
     /// What each connection's profile applied, by the id its layers were opened with, until it ends.
     connections: Mutex<HashMap<String, Arc<Knowledge>>>,
 }
@@ -99,7 +98,7 @@ impl HostKnowledge {
         state: Option<PathBuf>,
         bridge: BridgeCommand,
         assist: Arc<Assist>,
-        providers: Arc<ProviderCatalog>,
+        providers: Arc<dyn KnowledgeProviders>,
     ) -> Arc<Self> {
         Arc::new(Self {
             config: config.clone(),
@@ -142,7 +141,7 @@ impl KnowledgeHost for HostKnowledge {
     }
 
     fn providers(&self) -> Arc<dyn KnowledgeProviders> {
-        Arc::clone(&self.providers) as Arc<dyn KnowledgeProviders>
+        Arc::clone(&self.providers)
     }
 
     fn connection(&self, connection: &str) -> Option<Arc<Knowledge>> {
@@ -171,6 +170,7 @@ mod tests {
 
     use super::*;
     use crate::assist::testing::StandIn;
+    use crate::kb_providers::ProviderCatalog;
 
     fn bridge() -> BridgeCommand {
         BridgeCommand {

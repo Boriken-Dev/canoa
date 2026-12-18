@@ -887,7 +887,7 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
         let chain = {
             let mut hold = self.hold();
             Arc::clone(hold.book.chain.get_or_insert_with(|| {
-                let mut catalog = Catalog::of(host.items.registries());
+                let mut catalog = Catalog::of(&host.items.registries());
                 if let Some(notices) = &self.notices {
                     catalog = catalog.with_notices(Arc::clone(notices));
                 }

@@ -1078,3 +1078,45 @@ fn an_instance_a_provider_finds_is_listed_with_the_configured_entries_and_made_b
         "no listing shows what a found instance is made from"
     );
 }
+
+#[test]
+fn a_secret_provider_an_extension_brings_is_offered_once_it_is_installed_into_the_running_host() {
+    use crate::generation::Generations;
+
+    let generations = Generations::over(vec![Arc::new(Registry::new(
+        canoa::brand::PROGRAM,
+        "0.0.0",
+    ))]);
+    let vault = Vault::new();
+    vault.configure_following(
+        Catalog::following(Arc::clone(&generations), None),
+        Arc::new(|| Ok(None)),
+    );
+    // What a vault configured with the providers of the libraries when the host started would hold.
+    let fixed = Vault::new();
+    let ids = |vault: &Vault| -> Vec<String> {
+        vault
+            .providers()
+            .into_iter()
+            .map(|listed| listed.id)
+            .collect()
+    };
+    let before = ids(&vault);
+    assert!(before.iter().any(|id| id == "form"), "{before:?}");
+    assert!(!before.iter().any(|id| id == "manager"), "{before:?}");
+
+    let mut installed = Registry::new(canoa::brand::PROGRAM, "0.0.0");
+    installed
+        .register_local("canoa-secret-standins", library)
+        .expect("registered");
+    assert_eq!(generations.replace(vec![Arc::new(installed)]), 2);
+    let after = ids(&vault);
+    assert!(
+        after.iter().any(|id| id == "manager"),
+        "the provider the extension brought is offered: {after:?}"
+    );
+    assert!(
+        !ids(&fixed).iter().any(|id| id == "manager"),
+        "a vault made at start does not see it"
+    );
+}

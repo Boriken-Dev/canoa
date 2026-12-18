@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 use super::builtin::{FILE, FORM, SYSTEM};
 use super::catalog::{Catalog, Discovered, Listed};
 use super::settings::{Entry, Keep, Settings};
+use crate::generation::Following;
 
 pub(crate) use unlock::Opened;
 
@@ -102,7 +103,7 @@ impl Row {
 type Spawners = Arc<dyn Fn() -> Object<dyn ProcessSpawner> + Send + Sync>;
 
 pub(crate) struct Vault {
-    catalog: Mutex<Arc<Catalog>>,
+    catalog: Mutex<Providers>,
     source: Mutex<Source>,
     cache: Mutex<HashMap<String, Cached>>,
     /// What the person typed to unlock an entry, by the entry's name, apart from `cache` so no request for a secret can reach it.
@@ -111,6 +112,14 @@ pub(crate) struct Vault {
     spawners: Mutex<Spawners>,
     /// The host's home, where an entry of sealed files with no folder of its own keeps them.
     home: Mutex<Option<PathBuf>>,
+}
+
+/// Where the vault finds the providers its entries name.
+enum Providers {
+    /// These, until the vault is configured again.
+    Fixed(Arc<Catalog>),
+    /// Those of the libraries of the generation in force.
+    Following(Arc<Following<Catalog>>),
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -141,7 +150,7 @@ impl Vault {
 
     pub(crate) fn with_clock(catalog: Catalog, source: Source, clock: Clock) -> Arc<Self> {
         Arc::new(Self {
-            catalog: Mutex::new(Arc::new(catalog)),
+            catalog: Mutex::new(Providers::Fixed(Arc::new(catalog))),
             source: Mutex::new(source),
             cache: Mutex::new(HashMap::new()),
             unlocks: Mutex::new(HashMap::new()),
@@ -181,9 +190,17 @@ impl Vault {
         make()
     }
 
-    /// Gives the vault the providers this host offers and where `[secrets]` is.
+    /// Gives the vault these providers and where `[secrets]` is.
+    #[cfg(test)]
     pub(crate) fn configure(&self, catalog: Catalog, source: Source) {
-        *lock(&self.catalog) = Arc::new(catalog);
+        *lock(&self.catalog) = Providers::Fixed(Arc::new(catalog));
+        *lock(&self.source) = source;
+    }
+
+    /// As [`Vault::configure`], with the providers of the libraries of the generation in force when an entry is read, so a provider
+    /// an extension installed into the running host can be named by the next one. What an entry already opened keeps its provider.
+    pub(crate) fn configure_following(&self, catalog: Following<Catalog>, source: Source) {
+        *lock(&self.catalog) = Providers::Following(Arc::new(catalog));
         *lock(&self.source) = source;
     }
 
@@ -203,7 +220,11 @@ impl Vault {
     }
 
     fn catalog(&self) -> Arc<Catalog> {
-        Arc::clone(&lock(&self.catalog))
+        let following = match &*lock(&self.catalog) {
+            Providers::Fixed(catalog) => return Arc::clone(catalog),
+            Providers::Following(following) => Arc::clone(following),
+        };
+        following.get()
     }
 
     /// What the cache holds, with what ran out dropped.
