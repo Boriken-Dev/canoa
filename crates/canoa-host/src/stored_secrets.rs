@@ -43,7 +43,7 @@ impl Book for crate::services::HostServices {
 }
 
 /// The record of the store a secret is kept in: apart from every account's.
-fn record(id: &str) -> String {
+pub(crate) fn record(id: &str) -> String {
     format!("secret:{id}")
 }
 
@@ -149,6 +149,16 @@ pub(crate) fn get(id: &str) -> Option<Zeroizing<String>> {
             tracing::warn!(secret = id, "the secret cannot be read: {why}");
             None
         }
+    }
+}
+
+/// Has the next read of `id` ask the store, for a secret that was just written or forgotten.
+pub(crate) fn refresh(id: &str) {
+    if let Some(held) = current() {
+        held.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 }
 

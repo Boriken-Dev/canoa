@@ -596,6 +596,56 @@ pub trait ServiceHost: Send + Sync {
     /// Why canoa.cfg cannot be changed; nothing is then.
     fn set_config(&self, service: &str, path: &[&str], table: Option<&str>) -> Result<(), String>;
 
+    /// The table `[ext.EXTENSION]` of the person's own canoa.cfg, the settings an extension reads, as the text of a JSON object whose
+    /// members keep the file's order; `{}` when the file has none. A service that manages what an extension's settings hold (the rows
+    /// of its Settings section) reads it here and writes it with [`ServiceHost::set_ext_config`].
+    ///
+    /// # Errors
+    ///
+    /// Why canoa.cfg cannot be read, or that this host keeps no such tables for a service.
+    fn ext_config(&self, _extension: &str) -> Result<String, String> {
+        Err("this host keeps no extension tables for a service".to_owned())
+    }
+
+    /// Replaces the table `[ext.EXTENSION]` of the person's own canoa.cfg with `table`, the text of a JSON object, or takes it out for
+    /// `None`, after checking that the file would still be read; a table an extension enforces is refused naming the extension. The
+    /// rest of the file, its comments included, is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// Why canoa.cfg cannot be changed (nothing is then), or that this host keeps no such tables for a service.
+    fn set_ext_config(&self, _extension: &str, _table: Option<&str>) -> Result<(), String> {
+        Err("this host keeps no extension tables for a service".to_owned())
+    }
+
+    /// The secret `id` of the host's store that an extension's settings name (`identity_secret`, `password_secret`): the value
+    /// `{secret:ID}` and a daemon's secret variables read, or `None` when none is kept.
+    ///
+    /// # Errors
+    ///
+    /// Why the host's store cannot be read, or that this host keeps no such secrets for a service.
+    fn ext_secret(&self, _id: &str) -> Result<Option<String>, String> {
+        Err("this host keeps no extension secrets for a service".to_owned())
+    }
+
+    /// Keeps `value` as the secret `id` of the host's store that an extension's settings name, and has what waits for it read again.
+    ///
+    /// # Errors
+    ///
+    /// Why the host cannot keep it, or that this host keeps no such secrets for a service.
+    fn put_ext_secret(&self, _id: &str, _value: &str) -> Result<(), String> {
+        Err("this host keeps no extension secrets for a service".to_owned())
+    }
+
+    /// Forgets the secret `id` of the host's store that an extension's settings name.
+    ///
+    /// # Errors
+    ///
+    /// Why the host cannot forget it, or that this host keeps no such secrets for a service.
+    fn forget_ext_secret(&self, _id: &str) -> Result<(), String> {
+        Err("this host keeps no extension secrets for a service".to_owned())
+    }
+
     /// The secret `key` the host keeps under `id`, or `None` when none is kept.
     ///
     /// # Errors
@@ -853,6 +903,13 @@ mod tests {
         }
         let registration = register(Arc::new(None_));
         let context = registration.context();
+        let held = host(&context).expect("registered");
+        // What a host that keeps no extension tables or secrets for a service says, not an empty answer.
+        assert!(held.ext_config("proxy").is_err());
+        assert!(held.set_ext_config("proxy", None).is_err());
+        assert!(held.ext_secret("id").is_err());
+        assert!(held.put_ext_secret("id", "x").is_err());
+        assert!(held.forget_ext_secret("id").is_err());
         assert!(host(&context).is_some());
         let other = register(Arc::new(None_));
         assert_ne!(other.context(), context);

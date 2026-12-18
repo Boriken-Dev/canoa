@@ -40,6 +40,15 @@ pub enum NeedKind {
     Route,
 }
 
+/// The schema of a need that takes a file: a string whose `format` says its text stands for bytes.
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct FileSchema {
+    #[map(rename = "type")]
+    kind: String,
+    format: String,
+}
+
 /// Something that must be in place.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
@@ -176,10 +185,11 @@ impl Need {
     /// in base64, in place of `value`; the host keeps a text file as its text and any other file as base64.
     #[must_use]
     pub fn asking_file(mut self) -> Self {
-        self.schema = guatiao_serde::from_serde(serde_json::json!({
-            "type": "string",
-            "format": FILE_FORMAT,
-        }))
+        self.schema = FileSchema {
+            kind: "string".to_owned(),
+            format: FILE_FORMAT.to_owned(),
+        }
+        .to_value()
         .ok();
         self
     }

@@ -159,6 +159,61 @@ impl ServiceHost for HostServices {
         }
     }
 
+    fn ext_config(&self, extension: &str) -> Result<String, String> {
+        let config = self.config_now()?;
+        Ok(config
+            .ext
+            .get(extension)
+            .map_or_else(|| "{}".to_owned(), Value::to_string))
+    }
+
+    // typed-boundary: free-form the extension's table is open data the file keeps, as the service's own is in `set_config`
+    fn set_ext_config(&self, extension: &str, table: Option<&str>) -> Result<(), String> {
+        let table: Option<toml::Table> = table
+            .map(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+            .transpose()?;
+        let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+        match &mut *source {
+            Source::Files(layers) => set_table(
+                &crate::config_store::LayeredStore::of(layers),
+                &["ext", extension],
+                table.as_ref(),
+            )
+            .map_err(|failed| failed.why),
+            Source::Memory(config) => {
+                match table {
+                    Some(table) => {
+                        let value =
+                            serde_json::to_value(table).map_err(|error| error.to_string())?;
+                        config.ext.insert(extension.to_owned(), value);
+                    }
+                    None => {
+                        config.ext.shift_remove(extension);
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn ext_secret(&self, id: &str) -> Result<Option<String>, String> {
+        Ok(crate::stored_secrets::Book::read(self, id)?.map(|value| (*value).clone()))
+    }
+
+    fn put_ext_secret(&self, id: &str, value: &str) -> Result<(), String> {
+        crate::stored_secrets::Book::write(self, id, value)?;
+        crate::stored_secrets::refresh(id);
+        crate::setup::changed();
+        Ok(())
+    }
+
+    fn forget_ext_secret(&self, id: &str) -> Result<(), String> {
+        self.forget_secrets(&crate::stored_secrets::record(id))?;
+        crate::stored_secrets::refresh(id);
+        crate::setup::changed();
+        Ok(())
+    }
+
     fn secret(&self, id: &str, key: &str) -> Result<Option<String>, String> {
         let record = self.store()?.load(id).map_err(|error| error.to_string())?;
         Ok(record.and_then(|record| record.credentials.get(key).cloned()))
@@ -920,5 +975,92 @@ mod switch_tests {
             !host.is_off("speech_provider", "ews"),
             "another kind's is not it"
         );
+    }
+}
+
+#[cfg(test)]
+mod ext_tests {
+    use super::*;
+
+    /// A canoa.cfg with the person's comment, an `[ext.proxy]` table and another extension's.
+    const TEXT: &str = "# kept\n[ext.proxy]\nenabled = true\n\n[ext.other]\nkey = \"v\"\n";
+
+    #[test]
+    fn an_extension_table_is_read_and_replaced_in_the_file_leaving_the_rest_of_it_alone() {
+        let dir = std::env::temp_dir().join(format!("canoa-ext-table-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let file = dir.join("canoa.cfg");
+        std::fs::write(&file, TEXT).expect("a file");
+        let layers = Layers::only(&file);
+        let config = Config::load_layers(&layers).expect("loads");
+        let host = HostServices::new(&config, Some(layers), None);
+
+        let table: Value = serde_json::from_str(&host.ext_config("proxy").expect("read")).unwrap();
+        assert_eq!(table["enabled"], true);
+        assert_eq!(host.ext_config("none").expect("read"), "{}");
+
+        host.set_ext_config(
+            "proxy",
+            Some(r#"{"enabled": true, "identities": [{"hosts": ["a.example"], "identity_secret": "x"}]}"#),
+        )
+        .expect("written");
+        let after = std::fs::read_to_string(&file).expect("read");
+        assert!(after.contains("# kept"), "{after}");
+        assert!(after.contains("[ext.other]"), "{after}");
+        assert!(after.contains("a.example"), "{after}");
+        let table: Value = serde_json::from_str(&host.ext_config("proxy").expect("read")).unwrap();
+        assert_eq!(table["identities"][0]["identity_secret"], "x");
+        let other: Value = serde_json::from_str(&host.ext_config("other").expect("read")).unwrap();
+        assert_eq!(other["key"], "v");
+
+        host.set_ext_config("proxy", None).expect("taken out");
+        assert_eq!(host.ext_config("proxy").expect("read"), "{}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_proxys_section_and_its_service_are_the_hosts_own_and_its_rows_are_kept_in_ext_proxy() {
+        let config = Config::from_str_in("[ext.proxy]\nenabled = true\n", &std::env::temp_dir())
+            .expect("parses");
+        let section = crate::settings_sections::SectionCatalog::of(&config)
+            .by_id("proxy")
+            .map(|section| section.info().clone())
+            .expect("the host carries the proxy's section");
+        let collection = section.collection.expect("a collection");
+        assert_eq!(collection.input.as_deref(), Some("proxy/input"));
+
+        let services = Services::new(Arc::new(HostServices::new(&config, None, None)));
+        let added = services
+            .control(
+                &collection.add,
+                &serde_json::json!({"name": "corp", "kind": "identity", "hosts": ["api.corp.example"]}),
+            )
+            .expect("the host answers the section's own methods");
+        assert_eq!(added["done"], true);
+        let listed = services
+            .control(&collection.list, &serde_json::json!({}))
+            .expect("lists");
+        assert_eq!(listed["identities"][0]["name"], "corp");
+        // This host has no home to keep a secret in, which the row says in place of "waiting for its file".
+        assert!(
+            listed["identities"][0]["state"]
+                .as_str()
+                .is_some_and(|state| state.contains("its file")),
+            "{listed}"
+        );
+        assert_eq!(listed["kinds"][0]["inputs"][0]["control"], "file");
+    }
+
+    #[test]
+    fn a_host_with_no_files_keeps_an_extension_table_in_memory() {
+        let config = Config::from_str_in("", &std::env::temp_dir()).expect("parses");
+        let host = HostServices::new(&config, None, None);
+        assert_eq!(host.ext_config("proxy").expect("read"), "{}");
+        host.set_ext_config("proxy", Some(r#"{"enabled": true}"#))
+            .expect("written");
+        let table: Value = serde_json::from_str(&host.ext_config("proxy").expect("read")).unwrap();
+        assert_eq!(table["enabled"], true);
+        host.set_ext_config("proxy", None).expect("taken out");
+        assert_eq!(host.ext_config("proxy").expect("read"), "{}");
     }
 }
