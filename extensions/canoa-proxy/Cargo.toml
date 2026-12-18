@@ -14,20 +14,24 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["contribution", "local-authority"] }
+canoa = { workspace = true, features = ["contribution", "local-authority", "session-service", "settings-section"] }
 coqui-acp-api.workspace = true
 data-encoding.workspace = true
+guatiao.workspace = true
+guatiao-intake.workspace = true
+guatiao-serde.workspace = true
 p12-keystore.workspace = true
 pkcs8.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
+serde_json.workspace = true
+x509-parser.workspace = true
 
 [dev-dependencies]
 # The tests make the certificates of the services they stand in for.
 rcgen.workspace = true
 # The tests encrypt a PEM key to read it back.
 pkcs8 = { workspace = true, features = ["getrandom"] }
-serde_json.workspace = true
 
 [[example]]
 name = "standin"

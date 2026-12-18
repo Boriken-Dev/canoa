@@ -53,6 +53,41 @@ fn a_large_pkcs12_file_with_a_long_chain_opens() {
 }
 
 #[test]
+fn an_identity_says_whose_certificate_it_is_and_until_when_and_nothing_of_its_key() {
+    let made = client("alice", 0);
+    let file = pkcs12(&made.chain, &made.key, "s3cret", AES);
+    let identity = Identity::from_pkcs12(&file, "s3cret").expect("opens");
+    let summary = identity.summary().expect("readable");
+    assert_eq!(summary.subject, "CN=alice");
+    assert_eq!(summary.issuer, "CN=client intermediate");
+    assert_eq!(summary.not_after, "4096-01-01");
+    assert_eq!(summary.not_before, "1975-01-01");
+    assert!(!summary.expired);
+    let shown = format!("{summary:?} {identity:?}");
+    assert!(!shown.contains("s3cret"), "{shown}");
+}
+
+#[test]
+fn a_certificate_past_its_end_date_is_said_to_be_expired() {
+    let key = rcgen::KeyPair::generate().expect("a key");
+    let mut params = rcgen::CertificateParams::default();
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "old");
+    params.not_before = rcgen::date_time_ymd(2000, 1, 1);
+    params.not_after = rcgen::date_time_ymd(2001, 2, 3);
+    let certificate = params.self_signed(&key).expect("signs");
+    let mut text = pem("CERTIFICATE", certificate.der());
+    text.push_str(&pem("PRIVATE KEY", &key.serialize_der()));
+    let summary = Identity::from_pem(&text, "")
+        .expect("opens")
+        .summary()
+        .expect("readable");
+    assert_eq!(summary.not_after, "2001-02-03");
+    assert!(summary.expired);
+}
+
+#[test]
 fn a_wrong_password_is_refused_by_name() {
     let made = client("alice", 0);
     let file = pkcs12(&made.chain, &made.key, "right", AES);

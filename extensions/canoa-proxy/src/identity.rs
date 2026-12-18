@@ -56,6 +56,21 @@ impl core::fmt::Display for IdentityError {
 
 impl core::error::Error for IdentityError {}
 
+/// What a person is shown of an identity: whose certificate it is and until when. Never the key or the password.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    /// The leaf certificate's subject, as `CN=alice, O=Example`.
+    pub subject: String,
+    /// Who issued it, in the same form.
+    pub issuer: String,
+    /// The first day it is valid, `YYYY-MM-DD` (UTC).
+    pub not_before: String,
+    /// The last day it is valid, `YYYY-MM-DD` (UTC).
+    pub not_after: String,
+    /// Whether it is outside its validity now.
+    pub expired: bool,
+}
+
 /// A certificate chain, leaf first, and the private key of its leaf.
 pub struct Identity {
     chain: Vec<CertificateDer<'static>>,
@@ -193,6 +208,34 @@ impl Identity {
     #[must_use]
     pub fn chain(&self) -> &[CertificateDer<'static>] {
         &self.chain
+    }
+
+    /// The subject and the validity of the leaf certificate.
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityError::Unreadable`] when the certificate cannot be read.
+    pub fn summary(&self) -> Result<Summary, IdentityError> {
+        let leaf = self.chain.first().ok_or(IdentityError::NoCertificate)?;
+        let (_, certificate) = x509_parser::parse_x509_certificate(leaf.as_ref())
+            .map_err(|error| IdentityError::Unreadable(error.to_string()))?;
+        let validity = certificate.validity();
+        let day = |time: &x509_parser::time::ASN1Time| {
+            let date = time.to_datetime();
+            format!(
+                "{:04}-{:02}-{:02}",
+                date.year(),
+                u8::from(date.month()),
+                date.day()
+            )
+        };
+        Ok(Summary {
+            subject: certificate.subject().to_string(),
+            issuer: certificate.issuer().to_string(),
+            not_before: day(&validity.not_before),
+            not_after: day(&validity.not_after),
+            expired: !validity.is_valid(),
+        })
     }
 
     /// What a TLS connection to a service presents this identity with, trusting `roots` for the service.

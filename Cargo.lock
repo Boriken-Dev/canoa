@@ -1725,12 +1725,16 @@ dependencies = [
  "canoa",
  "coqui-acp-api",
  "data-encoding",
+ "guatiao",
+ "guatiao-intake",
+ "guatiao-serde",
  "p12-keystore",
  "pkcs8",
  "rcgen",
  "rustls",
  "rustls-native-certs",
  "serde_json",
+ "x509-parser",
 ]
 
 [[package]]

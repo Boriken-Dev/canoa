@@ -192,6 +192,8 @@ rustls-native-certs = "0.8"
 # PKCS#12 files a person gives the local proxy as its client identity: pure Rust, reads and writes, PBES2 and the older 3DES and RC2 forms
 # (`pbes1`, on by default) that Windows and OpenSSL 1 still export. No other maintained pure-Rust crate reads them.
 p12-keystore = "0.4"
+# The subject and the end date of an identity's certificate; already beneath p12-keystore.
+x509-parser = "0.18"
 # The local proxy's authority key, made from a secret: the scalar to its public point, as the PKCS#8 form ring reads. Already in the graph.
 p256 = { version = "0.14", default-features = false, features = ["alloc", "arithmetic", "pkcs8"] }
 # What opens a PEM private key that is encrypted (`ENCRYPTED PRIVATE KEY`, PBES2); already beneath p12-keystore.
