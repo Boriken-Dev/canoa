@@ -12,6 +12,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::fmt;
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -256,6 +257,8 @@ pub struct Network {
     git_tls: GitTls,
     endpoints: Vec<String>,
     children: Mutex<Option<ChildCache>>,
+    /// Set by [`Network::revoke`]: a request made after it is refused.
+    revoked: AtomicBool,
 }
 
 struct ChildCache {
@@ -475,6 +478,7 @@ impl Network {
             git_tls,
             endpoints,
             children: Mutex::new(None),
+            revoked: AtomicBool::new(false),
         }
     }
 
@@ -527,6 +531,27 @@ impl Network {
         network
     }
 
+    /// Takes this network away: every request made with it from now on (`agent`, `login_agent`, `tunnel`, `secure_tunnel`,
+    /// `secure_tunnel_as`) is refused, wherever the `Arc` was passed on to. A connection already carrying bytes is not cut.
+    pub fn revoke(&self) {
+        self.revoked.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether [`revoke`](Self::revoke) was called.
+    pub fn is_revoked(&self) -> bool {
+        self.revoked.load(Ordering::SeqCst)
+    }
+
+    fn ensure_open(&self) -> Result<(), NetworkError> {
+        if self.is_revoked() {
+            Err(NetworkError::new(
+                "this route was taken back: nothing is sent through it any more",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
     /// The resolver, for a caller that asks which proxy a URL goes through.
     pub fn resolver(&self) -> &Resolver {
         &self.resolver
@@ -554,6 +579,7 @@ impl Network {
     ///
     /// The operating system's certificate verifier cannot start, or a proxy login cannot.
     pub fn agent(&self, config: ureq::config::Config) -> Result<ureq::Agent, NetworkError> {
+        self.ensure_open()?;
         let tls = self.tls.clone().build()?;
         let connector = self.connector(&tls)?;
         Ok(AgentBuilder::new()
@@ -576,6 +602,7 @@ impl Network {
     /// The proxy cannot be asked or reached, or refuses the login. A SOCKS proxy is spoken to directly and carries the connection as
     /// an HTTP proxy's CONNECT does.
     pub fn tunnel(&self, url: &str) -> Result<Option<Connection>, NetworkError> {
+        self.ensure_open()?;
         if matches!(
             self.resolver.lookup(url)?.first(),
             None | Some(Route::Direct)
@@ -696,6 +723,7 @@ impl Network {
         url: &str,
         tls: TlsBuilder,
     ) -> Result<SecureConnection, NetworkError> {
+        self.ensure_open()?;
         let uri: ureq::http::Uri = url
             .parse()
             .map_err(|_| NetworkError::new("the address cannot be read"))?;
@@ -852,6 +880,32 @@ fn read_identity(path: &Path) -> Result<Identity, NetworkError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_revoked_network_refuses_each_request_made_with_it_afterwards() {
+        let network = Arc::new(Network::system());
+        let shared = Arc::clone(&network);
+        assert!(shared.agent(ureq::config::Config::default()).is_ok());
+        assert!(!shared.is_revoked());
+        network.revoke();
+        assert!(shared.is_revoked(), "every holder of the Arc sees it");
+        let words = |error: NetworkError| error.to_string();
+        assert!(
+            shared
+                .agent(ureq::config::Config::default())
+                .map(|_| ())
+                .map_err(words)
+                .unwrap_err()
+                .contains("taken back")
+        );
+        assert!(shared.tunnel("http://127.0.0.1:9").is_err());
+        assert!(shared.secure_tunnel("https://127.0.0.1:9").is_err());
+        assert!(
+            shared
+                .secure_tunnel_as("https://127.0.0.1:9", None)
+                .is_err()
+        );
+    }
 
     fn sole_sent(settings: &NetworkSettings) -> bool {
         let network = Network::new(settings).expect("a network");
