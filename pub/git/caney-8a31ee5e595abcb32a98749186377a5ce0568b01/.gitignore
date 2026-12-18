@@ -1,0 +1,32 @@
+# Category rule: nothing dot-prefixed at the repo root gets tracked except the
+# git config files and CI re-included below. Root-anchored on purpose; nested
+# dotfiles are governed by the specific rules below.
+/.*
+!/.gitignore
+!/.gitattributes
+!/.github/
+
+# Private agent config. No trailing slash on purpose: a linked .agents can be a
+# symlink, which git treats as a file, so a directory-only rule would miss it.
+.agents
+*.local.*
+CLAUDE*
+.claude
+
+# Build output and generated docs
+build/
+dist/
+site/
+
+# Dart and Flutter
+.dart_tool/
+.packages
+pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

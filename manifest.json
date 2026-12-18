@@ -4369,9 +4369,10 @@
   "pub": {
     "dropped": {
       "counts": {
-        ".github": 2,
+        ".github": 3,
+        "docs": 2,
         "example": 144,
-        "test": 129
+        "test": 133
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4387,6 +4388,13 @@
       ]
     },
     "gitDependencies": [
+      {
+        "mode": "checkout",
+        "package": "caney",
+        "path": ".",
+        "ref": "8a31ee5e595abcb32a98749186377a5ce0568b01",
+        "url": "https://github.com/Boriken-Dev/caney.git"
+      },
       {
         "mode": "checkout",
         "package": "coqui_acp",
@@ -4580,7 +4588,6 @@
       "vm_service_interface-2.0.1",
       "vm_snapshot_analysis-0.7.6",
       "watcher-1.2.1",
-      "web-1.1.1",
       "web-1.1.2",
       "web_socket-1.0.1",
       "web_socket_channel-3.0.3",
@@ -4608,7 +4615,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "ffc5e94f0fa5d9a77e9a7b0d4de03ac826de3aa7",
+  "sourceCommit": "495ed1401f1194fafde153099dddf769e377089e",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
