@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../forms/schema_fields.dart';
 import '../l10n/app_text.dart';
+import '../settings/local_file.dart';
 import 'setup_controller.dart';
 
 /// What the app does for a need that has a flow of its own: the unlock dialog of the secrets layer, the accounts' sign-in dialog.
@@ -31,6 +32,9 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
   String? _problem;
   bool _working = false;
 
+  /// The file the person picked for a need that takes one, held until the host has it.
+  PickedFile? _file;
+
   SetupNeed get _need => widget.need;
   Map<String, Object?>? get _table => _need.kind == 'setting' && _need.schema?['type'] == 'object' ? _need.schema : null;
 
@@ -51,10 +55,12 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
         return;
       }
       values = collectSchemaValues(table, form, _values);
+    } else if (_file case final file? when _text.text.trim().isEmpty) {
+      values = {'file': fileValue(file)};
     } else {
       final text = _text.text;
       if (text.trim().isEmpty) {
-        setState(() => _problem = context.t('setup.empty'));
+        setState(() => _problem = context.t(_need.takesFile ? 'setup.file_or_value' : 'setup.empty'));
         return;
       }
       values = {'value': text};
@@ -65,12 +71,20 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
     });
     final ok = await widget.controller.submit(_need, values);
     // What was typed does not stay in the field once the host has it.
-    if (ok) _text.clear();
+    if (ok) {
+      _text.clear();
+      _file = null;
+    }
     if (!mounted) return;
     setState(() {
       _working = false;
       _problem = ok ? null : widget.controller.problem;
     });
+  }
+
+  Future<void> _pick() async {
+    final file = await localFilePicker();
+    if (file != null && mounted) setState(() => _file = file);
   }
 
   Future<void> _open(SetupOpen open) async {
@@ -128,7 +142,26 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
           idPrefix: 'setup-${need.id}',
           onSubmitted: () => unawaited(_save()),
         )
-      else
+      else ...[
+        if (need.takesFile)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(children: [
+              OutlinedButton(
+                key: Key('setup-pick-${need.id}'),
+                onPressed: _working || widget.controller.busy ? null : () => unawaited(_pick()),
+                child: Text(context.t('setup.pick_file')),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  _file == null ? context.t('setup.no_file') : context.t('setup.file_chosen', {'name': _file!.name, 'size': fileSize(_file!.bytes.length)}),
+                  key: Key('setup-file-${need.id}'),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ]),
+          ),
         TextField(
           key: Key('setup-field-${need.id}'),
           controller: _text,
@@ -140,6 +173,7 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
           decoration: InputDecoration(hintText: context.t(secret ? 'setup.field.secret' : 'setup.field.value'), border: const OutlineInputBorder()),
           onSubmitted: (_) => unawaited(_save()),
         ),
+      ],
       const SizedBox(height: 8),
       Align(
         alignment: Alignment.centerLeft,

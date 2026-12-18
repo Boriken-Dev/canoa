@@ -2,6 +2,7 @@
 // has it), the banner and the Setup needed page. The scenes are goldens drawn with the test font; with CANOA_SAMPLES_DIR set they
 // are written with real fonts for the UI reference.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/l10n/base_text.dart' show baseStrings;
+import 'package:canoa/settings/local_file.dart';
 import 'package:canoa/setup/setup_controller.dart';
 import 'package:canoa/setup/setup_views.dart';
 
@@ -24,6 +26,7 @@ Map<String, Object?> _need(
   bool required = false,
   List<String> blocks = const ['daemon:proxy/proxy'],
   String? detail = 'The local proxy logs in to the upstream proxy with it.',
+  Map<String, Object?>? schema,
 }) => {
   'id': id,
   'owner': owner,
@@ -35,7 +38,11 @@ Map<String, Object?> _need(
   'required': required,
   'state': state,
   'detail': ?detail,
+  'schema': ?schema,
 };
+
+/// What a need that takes a file of the person's own device carries.
+const _fileSchema = {'type': 'string', 'format': 'binary'};
 
 /// A host that answers `setup/*` from the needs it holds: a secret answered is met, and the phase follows.
 final class _Host {
@@ -307,6 +314,70 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(controller.state.phase, SetupPhase.ready);
     controller.dispose();
+  });
+
+  group('a secret that takes a file', () {
+    late PickedFile Function() chosen;
+    late Future<PickedFile?> Function() before;
+
+    setUp(() {
+      before = localFilePicker;
+      final bytes = Uint8List.fromList([0x30, 0x82, 0x01, 0xFF, 0x00, 0x80, 0xFE, ...List.filled(2048, 7)]);
+      chosen = () => (name: 'office.p12', bytes: bytes);
+      localFilePicker = () async => chosen();
+    });
+    tearDown(() => localFilePicker = before);
+
+    for (final (where, needed) in [('the first-start screen', 'first_start'), ('the Setup needed page', 'needed')]) {
+      testWidgets('is answered with the file on $where, and the bytes are in no text of the screen', (tester) async {
+        final host = _Host(needed, [_need('proxy.identity_1', title: 'The client identity', schema: _fileSchema, required: true)]);
+        final controller = await _controller(host);
+        final home = needed == 'needed' ? SetupNeededPage(controller: controller) : SetupGate(controller: controller, child: const Text('home'));
+        await tester.pumpWidget(_app(home));
+        expect(find.byKey(const Key('setup-file-proxy.identity_1')), findsOneWidget);
+        expect(find.text('No file chosen'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('setup-pick-proxy.identity_1')));
+        await tester.pumpAndSettle();
+        expect(find.text('office.p12 (2.0 KiB)'), findsOneWidget, reason: 'the name and the size are shown');
+
+        await tester.tap(find.byKey(const Key('setup-save-proxy.identity_1')));
+        await tester.pumpAndSettle();
+        final submit = host.calls.singleWhere((call) => call.$1 == 'setup/submit');
+        expect(submit.$2['need'], 'proxy.identity_1');
+        expect(submit.$2['values'], {'file': base64Encode(chosen().bytes)}, reason: 'the bytes go as base64, in place of a value');
+        expect(find.textContaining(base64Encode(chosen().bytes).substring(0, 16)), findsNothing);
+        controller.dispose();
+      });
+    }
+
+    testWidgets('is asked for a file or a value when neither is given, and a typed value still goes as a value', (tester) async {
+      final host = _Host('needed', [_need('proxy.identity_1', schema: _fileSchema, required: true)]);
+      final controller = await _controller(host);
+      await tester.pumpWidget(_app(SetupNeededPage(controller: controller)));
+      await tester.tap(find.byKey(const Key('setup-save-proxy.identity_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a file or type a value first.'), findsOneWidget);
+      expect(host.calls.where((call) => call.$1 == 'setup/submit'), isEmpty);
+
+      await tester.enterText(find.byKey(const Key('setup-field-proxy.identity_1')), 'MIIB-pasted');
+      await tester.tap(find.byKey(const Key('setup-save-proxy.identity_1')));
+      await tester.pumpAndSettle();
+      expect(host.calls.singleWhere((call) => call.$1 == 'setup/submit').$2['values'], {'value': 'MIIB-pasted'});
+      controller.dispose();
+    });
+
+    testWidgets('is offered only by a need that asks for one', (tester) async {
+      final host = _Host('needed', [
+        _need('proxy.upstream_password', required: true),
+        _need('proxy.identity_1', schema: _fileSchema, required: true),
+      ]);
+      final controller = await _controller(host);
+      await tester.pumpWidget(_app(SetupNeededPage(controller: controller)));
+      expect(find.byKey(const Key('setup-pick-proxy.identity_1')), findsOneWidget);
+      expect(find.byKey(const Key('setup-pick-proxy.upstream_password')), findsNothing);
+      controller.dispose();
+    });
   });
 
   for (final (label, size) in [('desktop', const Size(1100, 800)), ('phone', const Size(390, 800))]) {

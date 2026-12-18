@@ -83,6 +83,10 @@ final class SetupNeed {
   final Map<String, Object?>? form;
 
   bool get unmet => state == NeedState.unmet;
+
+  /// Whether the need asks for a file of the person's own device: a secret whose schema is a string of `format` `binary`. The card
+  /// then offers a control that picks the file beside the field that takes text.
+  bool get takesFile => kind == 'secret' && schema?['type'] == 'string' && schema?['format'] == 'binary';
 }
 
 /// Something the host keeps stopped, and why.

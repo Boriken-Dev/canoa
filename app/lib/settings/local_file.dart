@@ -5,15 +5,17 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:file_selector/file_selector.dart';
+import '../chat/pick_files.dart';
 
 /// A file the person picked.
 typedef PickedFile = ({String name, Uint8List bytes});
 
-/// Asks the person for one file of their own device; null when they chose none.
+/// Asks the person for one file of their own device; null when they chose none. It is the chat's picker, which in a browser reads the
+/// chosen `File` itself: the stock one reads through a `blob:` address that the served page's policy refuses.
 Future<PickedFile?> pickLocalFile() async {
-  final file = await openFile();
-  if (file == null) return null;
+  final files = await pickFiles();
+  if (files.isEmpty) return null;
+  final file = files.first;
   return (name: file.name, bytes: await file.readAsBytes());
 }
 
@@ -22,3 +24,10 @@ Future<PickedFile?> Function() localFilePicker = pickLocalFile;
 
 /// [file]'s bytes as the text a control method carries.
 String fileValue(PickedFile file) => base64Encode(file.bytes);
+
+/// [bytes] long, in words: `812 B`, `3.4 KiB`, `1.2 MiB`.
+String fileSize(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+}
