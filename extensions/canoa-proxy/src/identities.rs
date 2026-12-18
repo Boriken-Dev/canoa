@@ -318,7 +318,8 @@ fn managed<'a>(
         .find(|(_, identity)| identity.name.as_deref() == Some(name))
         .ok_or_else(|| {
             refused(format!(
-                "there is no identity {name} here: one written in canoa.cfg is changed there"
+                "there is no identity {name} here: one written in {} is changed there",
+                canoa::brand::CONFIG_FILE
             ))
         })
 }
@@ -567,8 +568,10 @@ fn rows(host: &dyn ServiceHost, settings: &ProxySettings) -> Vec<RowInfo> {
                 .clone()
                 .unwrap_or_else(|| format!("canoa_cfg_{}", at + 1));
             if identity.name.is_none() {
-                seen.details
-                    .push("Written in canoa.cfg: changed there".to_owned());
+                seen.details.push(format!(
+                    "Written in {}: changed there",
+                    canoa::brand::CONFIG_FILE
+                ));
             }
             RowInfo {
                 name,
