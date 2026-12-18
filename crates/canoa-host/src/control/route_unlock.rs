@@ -43,6 +43,8 @@ struct LockParams {
 struct Unlocked {
     name: String,
     unlocked: bool,
+    /// The link this connection is, which a session names in `initialize` (`dev.boriken.canoa/link`) to reach the route through it.
+    link: u64,
 }
 
 /// `routes/lock`.
@@ -86,6 +88,7 @@ pub(super) fn unlock(
     Ok(reply(&Unlocked {
         name,
         unlocked: true,
+        link: owner.link(),
     }))
 }
 
@@ -102,15 +105,13 @@ pub(super) fn lock(caller: &Caller, params: &Value) -> Result<Value, Refusal> {
 // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`
 pub(super) fn list(config: &Config, catalog: &RouteCatalog, caller: &Caller) -> Value {
     let owner = owner_of(caller).ok();
-    reply(&super::network_routes::list_with(
-        config,
-        catalog,
-        &|name| {
-            owner
-                .as_ref()
-                .is_some_and(|owner| unlocks::is_unlocked(owner, name))
-        },
-    ))
+    let mut listed = super::network_routes::list_with(config, catalog, &|name| {
+        owner
+            .as_ref()
+            .is_some_and(|owner| unlocks::is_unlocked(owner, name))
+    });
+    listed.link = owner.as_ref().map(Owner::link);
+    reply(&listed)
 }
 
 /// `routes/test`: a route that asks to be unlocked is tried over the lease this connection unlocked, never over one it did not.

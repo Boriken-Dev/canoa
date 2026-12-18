@@ -21,12 +21,12 @@ use crate::network::routes::shared::Lease;
 use crate::network::tests::Dir;
 
 /// The passphrase the stand-in identity opens with.
-const RIGHT: &str = "correct horse";
+pub(super) const RIGHT: &str = "correct horse";
 /// A wrong one, which no report may repeat.
 const WRONG: &str = "not-the-passphrase-7c1e";
 
 /// How many leases of the stand-in are open, and the one test that reads it at a time.
-static LIVE: AtomicUsize = AtomicUsize::new(0);
+pub(super) static LIVE: AtomicUsize = AtomicUsize::new(0);
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// What the lease holds: it counts itself while it lasts.
@@ -97,7 +97,7 @@ pub(crate) fn catalog() -> RouteCatalog {
     RouteCatalog::from_arcs(&[("test".to_owned(), Arc::new(registry))])
 }
 
-fn state(dir: &Dir) -> State {
+pub(super) fn state(dir: &Dir) -> State {
     let config = Config::from_str_in(
         "[network.routes.office]\nprovider = \"sealed-test\"\n",
         &dir.0,
@@ -106,11 +106,11 @@ fn state(dir: &Dir) -> State {
     State::over(&config, catalog())
 }
 
-fn answer(text: &str) -> Zeroizing<String> {
+pub(super) fn answer(text: &str) -> Zeroizing<String> {
     Zeroizing::new(text.to_owned())
 }
 
-fn serial() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn serial() -> std::sync::MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

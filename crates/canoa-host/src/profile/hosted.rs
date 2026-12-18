@@ -45,7 +45,8 @@ pub(crate) use channel::Hosted;
 pub use channel::{APPROVE_META, APPROVE_METHOD};
 pub(crate) use hooks::forward as forward_hook;
 pub(crate) use offer::{
-    Choices, Offer, choose, choose_client, choose_loadout, choose_overlays, choose_preset, offer,
+    Choices, Offer, choose, choose_client, choose_link, choose_loadout, choose_overlays,
+    choose_preset, offer,
 };
 #[cfg_attr(
     not(test),
@@ -112,6 +113,12 @@ pub const PRESET_META: &str = "dev.boriken.canoa/preset";
 /// connection that names no loadout and no preset that has one starts with the loadout `[defaults.clients]` gives that kind, else
 /// `[defaults] loadout`. A kind the file gives no loadout is no more than a label; anything but text is refused.
 pub const CLIENT_META: &str = "dev.boriken.canoa/client";
+
+/// The `_meta` key a client names, in `initialize`, the control link whose unlocked routes this connection's sessions reach the
+/// network by: the number `routes/unlock` and `routes/list` answer with. The route's lease belongs to the verified key and that
+/// link, so the name is no more than a claim to the key's own link: a link of another key holds nothing for this connection, and a
+/// session that names none finds a route that asks to be unlocked locked.
+pub const LINK_META: &str = "dev.boriken.canoa/link";
 
 /// The name of the one profile a source of the host's own is offered, built from canoa.cfg's top level.
 pub(crate) const LOCAL_PROFILE: &str = "default";
@@ -458,6 +465,7 @@ impl Connection {
         applied: &[items::Applied],
         account: (Option<&str>, &[(String, String)]),
         skills: &private::Private,
+        owner: Option<&crate::network::routes::unlocks::Owner>,
         env: &mut Vec<(String, Secret)>,
         notes: &mut Vec<Item>,
     ) -> Result<Option<crate::network::session::SessionNetwork>, String> {
@@ -490,7 +498,7 @@ impl Connection {
             private: None,
             ensure_private: Some(&ensure),
         };
-        let made = crate::network::session::start(asked, &extra, &services);
+        let made = crate::network::session::start(asked, &extra, &services, owner);
         let note_key = if id.is_empty() {
             "account.network".to_owned()
         } else {
@@ -706,6 +714,7 @@ impl Connection {
                 &applied,
                 (starting_with.who.account, &starting_with.account),
                 &skills,
+                choices.route_owner,
                 &mut env,
                 &mut notes,
             )?;

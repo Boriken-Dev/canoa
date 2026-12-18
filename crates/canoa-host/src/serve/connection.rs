@@ -36,6 +36,7 @@ use crate::kind;
 use crate::layers::{self, Layer, Raw};
 use crate::mcp_list::{Given, Layer as McpListLayer};
 use crate::model_scope::ModelScope;
+use crate::network::routes::unlocks::Owner;
 use crate::pipe;
 use crate::profile::hosted::{self, Connection, Hosted, Offer, Starting};
 use crate::profile::{Session, Who, account_words, plain_launch_line};
@@ -861,6 +862,27 @@ pub(super) fn give_agent_flow<C: Channel>(
     } else {
         Vec::new()
     };
+    // The control link the client says it unlocked routes on, as that key's: its sessions reach a route that asks to be unlocked
+    // through the lease that link holds, and through no other.
+    let route_owner = match hosted::choose_link(first) {
+        Ok(link) => link.map(|link| {
+            Owner::new(
+                if reach.in_process() {
+                    "owner".to_owned()
+                } else {
+                    peer.to_string()
+                },
+                link,
+            )
+        }),
+        Err(refusal) => {
+            if let Some(answer) = refusal.answer {
+                let _ = channel.send(&answer);
+            }
+            tracing::info!(entry = served.name, %peer, "{}", refusal.log);
+            return;
+        }
+    };
     let connection = match offer {
         Some(offer) => match prepare(
             served,
@@ -869,14 +891,17 @@ pub(super) fn give_agent_flow<C: Channel>(
             peer,
             offer,
             *peer == shared.method.peer_id(),
-            Starting {
-                who,
-                host: hosted::host_variables(provider),
-                account: match &agent {
-                    Agent::Harness(harness) => harness.account_environment(first, any_account),
-                    Agent::Program { .. } => Vec::new(),
+            (
+                Starting {
+                    who,
+                    host: hosted::host_variables(provider),
+                    account: match &agent {
+                        Agent::Harness(harness) => harness.account_environment(first, any_account),
+                        Agent::Program { .. } => Vec::new(),
+                    },
                 },
-            },
+                route_owner.as_ref(),
+            ),
         ) {
             Some(connection) => Some(connection.sharing(hub.cloned())),
             None => return,
@@ -904,6 +929,7 @@ pub(super) fn give_agent_flow<C: Channel>(
                 &canoa::profile_item::RouteEffect::new(),
                 &extra,
                 &services,
+                route_owner.as_ref(),
             ) {
                 Ok(started) => {
                     for (name, value) in &started.variables {
@@ -1003,7 +1029,7 @@ fn prepare<C: Channel>(
     peer: &PeerId,
     offer: &Offer,
     in_process: bool,
-    starting: Starting<'_>,
+    (starting, route_owner): (Starting<'_>, Option<&Owner>),
 ) -> Option<Connection> {
     let refuse = |answer: Option<Vec<u8>>, log: &str| {
         if let Some(answer) = answer {
@@ -1057,6 +1083,7 @@ fn prepare<C: Channel>(
             loadout: loadout.as_deref(),
             preset: preset.as_deref(),
             client: client.as_deref(),
+            route_owner,
         },
         starting,
     ) {

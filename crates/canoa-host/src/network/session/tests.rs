@@ -297,7 +297,7 @@ fn rule(route: &str) -> RouteRule {
 fn the_host_route_gives_the_programs_a_loopback_proxy_with_the_secret_and_keeps_loopback_off_it() {
     let mut asked = RouteEffect::new();
     asked.bypass = vec!["internal.example".to_owned()];
-    let session = start(&asked, &[], &Services::default()).expect("starts");
+    let session = start(&asked, &[], &Services::default(), None).expect("starts");
     let value = |name: &str| {
         session
             .variables
@@ -557,7 +557,7 @@ fn a_socks_upstream_carries_what_a_program_asks_the_session_proxy_for() {
 fn the_host_route_is_the_network_the_host_installed_for_its_own_requests() {
     // The session's requests are the process's network's: nothing here installs one, so it is the system's.
     let network: Arc<Network> = Network::current();
-    let session = start(&RouteEffect::new(), &[], &Services::default()).expect("starts");
+    let session = start(&RouteEffect::new(), &[], &Services::default(), None).expect("starts");
     assert!(Arc::ptr_eq(&session.network, &network));
 }
 

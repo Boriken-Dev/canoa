@@ -124,6 +124,8 @@ pub(crate) struct Resolved {
     pub(crate) per_session: bool,
     /// What keeps the route's lease open: the session holds it until it ends.
     pub(crate) hold: Option<super::routes::Hold>,
+    /// Set when the lease is one a connection unlocked: what takes it away from the session.
+    pub(crate) revocation: Option<Arc<super::routes::unlocks::Revocation>>,
 }
 
 impl Resolved {
@@ -134,6 +136,7 @@ impl Resolved {
             settings,
             per_session: false,
             hold: None,
+            revocation: None,
         }
     }
 }
@@ -194,7 +197,8 @@ struct Chosen {
     network: Arc<Network>,
 }
 
-/// Makes the network `effect` asks for, over the host's routes: the profile's routes with hosts first, in order, then the account's own
+/// Makes the network `effect` asks for, over the host's routes, for a session started on the connection `owner` names (none when
+/// the client named none, so a route that asks to be unlocked refuses the session): the profile's routes with hosts first, in order, then the account's own
 /// route for its own addresses (`extra`), then the profile's route with no hosts, then the host's. `lookup` is unused by the routes
 /// themselves, which read the host's variables as they open.
 ///
@@ -206,10 +210,11 @@ pub(crate) fn start(
     effect: &RouteEffect,
     extra: &[Extra],
     services: &Services<'_>,
+    owner: Option<&super::routes::unlocks::Owner>,
 ) -> Result<SessionNetwork, String> {
     let scope = format!("session:{}", SESSIONS.fetch_add(1, Ordering::Relaxed));
     start_with(effect, extra, services, &|route| {
-        super::routes::resolve(route, &scope)
+        super::routes::resolve_owned(route, &scope, owner)
     })
 }
 
@@ -223,13 +228,22 @@ pub(crate) fn start_with(
     let own = SESSIONS.fetch_add(1, Ordering::Relaxed);
     let holds = core::cell::RefCell::new(Vec::new());
     let per_session = core::cell::Cell::new(false);
+    let revocable = core::cell::Cell::new(false);
     let recorded = |route: Option<&str>| {
         let mut resolved = resolve(route)?;
         per_session.set(per_session.get() || resolved.per_session);
+        revocable.set(revocable.get() || resolved.revocation.is_some());
         holds.borrow_mut().extend(resolved.hold.take());
         Ok(resolved)
     };
-    let mut made = start_over(effect, extra, services, &recorded, &per_session, own)?;
+    let mut made = start_over(
+        effect,
+        extra,
+        services,
+        &recorded,
+        (&per_session, &revocable),
+        own,
+    )?;
     made._routes = holds.into_inner();
     Ok(made)
 }
@@ -245,7 +259,7 @@ fn start_over(
     extra: &[Extra],
     services: &Services<'_>,
     resolve: Resolver<'_>,
-    per_session: &core::cell::Cell<bool>,
+    (per_session, revocable): (&core::cell::Cell<bool>, &core::cell::Cell<bool>),
     own: u64,
 ) -> Result<SessionNetwork, String> {
     let mut table: Vec<Chosen> = Vec::new();
@@ -307,7 +321,11 @@ fn start_over(
     } else {
         let mut settings = resolved.settings.clone();
         settings.no_proxy = Some(effect.bypass.clone());
-        Arc::new(Network::new(&settings).map_err(|error| error.to_string())?)
+        let copy = Arc::new(Network::new(&settings).map_err(|error| error.to_string())?);
+        if let Some(revocation) = &resolved.revocation {
+            revocation.watch(&copy);
+        }
+        copy
     };
     let named = general.map_or_else(
         || "the host's route".to_owned(),
@@ -319,7 +337,9 @@ fn start_over(
         .cloned()
         .chain(extra_intercept)
         .collect();
-    if table.is_empty() && effective_intercept.is_empty() {
+    // What a connection unlocked is always carried by the session's proxy: its programs are never handed the lease's own proxy, so
+    // taking the lease away reaches their next connection.
+    if table.is_empty() && effective_intercept.is_empty() && !revocable.get() {
         match &resolved.settings.proxy {
             ProxyChoice::None => {
                 return Ok(SessionNetwork {

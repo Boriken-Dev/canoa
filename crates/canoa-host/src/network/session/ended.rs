@@ -470,7 +470,7 @@ fn what_a_session_is_given_to_trust_holds_the_authoritys_certificate_and_never_i
         private: Some(&private.0),
         ..Services::default()
     };
-    let session = start(&asked, &[], &services).expect("starts");
+    let session = start(&asked, &[], &services, None).expect("starts");
     let value = |name: &str| {
         session
             .variables
@@ -556,7 +556,7 @@ fn sessions_that_name_the_same_hosts_are_given_the_same_authority_and_the_limit_
             private: Some(&dir.0),
             ..Services::default()
         };
-        let session = start(&asked, &[], &services).expect("starts");
+        let session = start(&asked, &[], &services, None).expect("starts");
         let roots = session
             .variables
             .iter()
@@ -590,7 +590,7 @@ fn sessions_that_name_the_same_hosts_are_given_the_same_authority_and_the_limit_
 fn ending_tls_needs_a_directory_to_keep_what_programs_trust_in() {
     let mut asked = RouteEffect::new();
     asked.intercept = entries(&["api.example.test"]);
-    let why = start(&asked, &[], &Services::default()).expect_err("refused");
+    let why = start(&asked, &[], &Services::default(), None).expect_err("refused");
     assert!(why.contains("private directory"), "{why}");
 }
 
@@ -815,7 +815,7 @@ fn sessions_whose_proxy_settings_are_equal_share_one_proxy_and_its_secret_and_di
             private: Some(&dir.0),
             ..Services::default()
         };
-        start(&asked, &[], &services).expect("starts")
+        start(&asked, &[], &services, None).expect("starts")
     };
     let first = session("shared.example.test", None, &dirs[0]);
     let second = session("shared.example.test", None, &dirs[1]);

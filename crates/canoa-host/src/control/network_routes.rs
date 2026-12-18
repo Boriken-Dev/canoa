@@ -172,6 +172,9 @@ struct RouteRow {
 pub(super) struct RouteList {
     routes: Vec<RouteRow>,
     default: String,
+    /// The link this request came on, which a session names in `initialize` to reach the routes it unlocked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) link: Option<u64>,
 }
 
 /// One provider of `routes/offers`: what a route is made from.
@@ -373,6 +376,7 @@ pub(super) fn list_with(
     RouteList {
         routes: rows,
         default: config.network.default_route().to_owned(),
+        link: None,
     }
 }
 

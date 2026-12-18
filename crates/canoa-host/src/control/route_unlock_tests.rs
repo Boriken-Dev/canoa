@@ -78,8 +78,14 @@ fn what_a_key_unlocks_is_its_own_on_its_link_and_listed_so_to_it_alone() {
         let _on = link::answering(first.id());
         let said = unlock(&config, &catalog, &mine, &office(RIGHT)).expect("unlocks");
         assert_eq!(said["unlocked"], true, "{said}");
+        assert_eq!(
+            said["link"],
+            first.id(),
+            "the answer names the link a session names to reach the route"
+        );
         assert!(!said.to_string().contains(RIGHT), "{said}");
         let listed = list(&config, &catalog, &mine);
+        assert_eq!(listed["link"], first.id(), "{listed}");
         assert_eq!(row(&listed)["unlock"]["unlocked"], true, "{listed}");
         assert_eq!(
             row(&listed)["unlock"]["title"],

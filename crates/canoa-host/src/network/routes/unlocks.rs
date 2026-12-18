@@ -4,6 +4,11 @@
 //! Both belong to one route, one verified peer and the one connection it answered on. Nothing else reads them: not the host's own
 //! use of a route, not an account's, not another connection of the same peer. They end when the connection does, when the person
 //! locks the route again, or when the same connection answers anew. No account is made, read or changed.
+//!
+//! A session a connection starts (it names the connection in `initialize`) reaches the route through that connection's lease: the
+//! programs it starts get their proxy settings from it and the host's own requests for the session leave by it. The session's
+//! use is taken away when the connection locks the route, answers anew or ends: each network made from the lease is revoked, so
+//! the session's next request is refused.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -11,7 +16,8 @@
 )]
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use canoa::network::Network;
 use zeroize::Zeroizing;
@@ -36,6 +42,11 @@ impl Owner {
         }
     }
 
+    /// The link the connection is, as a session names it.
+    pub(crate) const fn link(&self) -> u64 {
+        self.link
+    }
+
     /// The scope a lease of this connection is opened under, which no other use of a route has.
     fn scope(&self) -> String {
         format!("connection:{}/{}", self.peer, self.link)
@@ -46,10 +57,61 @@ impl Owner {
     }
 }
 
+/// What takes an unlocked lease away from the sessions that use it: every network made from the lease is registered here, and
+/// revoking it refuses their next request.
+#[derive(Default)]
+pub(crate) struct Revocation {
+    revoked: AtomicBool,
+    networks: Mutex<Vec<Weak<Network>>>,
+}
+
+impl Revocation {
+    /// Has `network` follow the lease: revoked with it, at once when it already is.
+    pub(crate) fn watch(&self, network: &Arc<Network>) {
+        self.networks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::downgrade(network));
+        if self.revoked.load(Ordering::SeqCst) {
+            network.revoke();
+        }
+    }
+
+    fn revoke(&self) {
+        self.revoked.store(true, Ordering::SeqCst);
+        let networks =
+            core::mem::take(&mut *self.networks.lock().unwrap_or_else(PoisonError::into_inner));
+        for network in networks.iter().filter_map(Weak::upgrade) {
+            network.revoke();
+        }
+    }
+}
+
 /// What a connection holds for one route: the answer, kept sealed until it is revoked, and the lease it opened.
 struct Entry {
     _answer: Zeroizing<String>,
     resolved: Resolved,
+    revocation: Arc<Revocation>,
+}
+
+impl Entry {
+    /// The lease for one more user, a session of the connection: it shares the lease and is taken away with it.
+    fn again(&self) -> Resolved {
+        let mut again = Resolved::of(
+            Arc::clone(&self.resolved.network),
+            self.resolved.settings.clone(),
+        );
+        again.per_session = true;
+        again.hold = self.resolved.hold.as_ref().map(super::Hold::again);
+        again.revocation = Some(Arc::clone(&self.revocation));
+        again
+    }
+}
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        self.revocation.revoke();
+    }
 }
 
 /// What every connection of this process has unlocked, by peer, link and route: process-wide because the leases it holds are.
@@ -104,15 +166,29 @@ fn unlock_in(
         return Err(format!("route {name}: {}", checked.problems.join("; ")));
     }
     let resolved = resolve_with(state, name, &scope, Some(&answer))?;
-    // The previous answer of this connection for this route ends with its lease.
+    let revocation = Arc::new(Revocation::default());
+    revocation.watch(&resolved.network);
+    // The previous answer of this connection for this route ends with its lease, and so does the use sessions made of it.
     entries().insert(
         owner.key(name),
         Entry {
             _answer: answer,
             resolved,
+            revocation,
         },
     );
     Ok(())
+}
+
+/// The route `name` for a session `owner`'s connection started: the lease that connection unlocked, never one another did.
+///
+/// # Errors
+///
+/// The connection has not unlocked the route.
+pub(crate) fn resolve_for(owner: &Owner, name: &str) -> Result<Resolved, String> {
+    entries().get(&owner.key(name)).map(Entry::again).ok_or_else(|| {
+        format!("route {name}: it asks to be unlocked, and nobody has unlocked it on this connection")
+    })
 }
 
 /// Takes the route `name` back from `owner`: its answer is forgotten and its lease ends. Whether it was unlocked.
@@ -149,3 +225,6 @@ pub(crate) fn network_of(owner: &Owner, name: &str) -> Option<Arc<Network>> {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod session_tests;

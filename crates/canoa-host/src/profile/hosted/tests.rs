@@ -1737,6 +1737,7 @@ fn client_start(
             loadout,
             preset,
             client,
+            route_owner: None,
         },
         Starting::default(),
     )
@@ -1864,6 +1865,27 @@ fn a_client_that_names_its_kind_in_text_is_heard_and_anything_else_is_refused() 
     );
     for bad in [json!(3), json!(["outlook"]), json!(null)] {
         let refusal = choose_client(&first(bad)).expect_err("refused");
+        let answer: Value =
+            serde_json::from_slice(&refusal.answer.expect("an answer")).expect("json");
+        assert_eq!(answer["error"]["code"], INVALID_PARAMS, "{answer}");
+    }
+}
+
+#[test]
+fn a_client_that_names_the_link_it_unlocked_routes_on_is_heard_by_its_number_and_anything_else_is_refused()
+ {
+    let first = |value: Value| {
+        serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"_meta": {LINK_META: value}}}))
+        .expect("json")
+    };
+    assert_eq!(choose_link(&first(json!(7))).expect("a number"), Some(7));
+    assert_eq!(
+        choose_link(b"{\"method\":\"initialize\"}").expect("none"),
+        None
+    );
+    for bad in [json!("7"), json!(-1), json!(1.5), json!(null), json!([7])] {
+        let refusal = choose_link(&first(bad)).expect_err("refused");
         let answer: Value =
             serde_json::from_slice(&refusal.answer.expect("an answer")).expect("json");
         assert_eq!(answer["error"]["code"], INVALID_PARAMS, "{answer}");

@@ -276,7 +276,8 @@ fn held_with(
         let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
         let held = held.get_or_insert_with(HashMap::new);
         held.retain(|_, each| each.strong_count() > 0);
-        if let Some(found) = held.get(&key).and_then(Weak::upgrade) {
+        // What one connection unlocked is opened again with each answer: the lease of an earlier answer may be revoked.
+        if !asks && let Some(found) = held.get(&key).and_then(Weak::upgrade) {
             return Ok(pinned(state, scope, found));
         }
         if state.max_leases.is_some_and(|max| held.len() >= max) {
@@ -340,6 +341,9 @@ fn held_with(
         _lease: lease,
     });
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if asks {
+        key = format!("{key}\n{:p}", Arc::as_ptr(&made));
+    }
     let found = match held
         .get_or_insert_with(HashMap::new)
         .get(&key)
@@ -373,6 +377,16 @@ fn pinned(state: &State, scope: &str, found: Arc<Held>) -> Arc<Held> {
 pub(crate) struct Hold {
     held: Option<Arc<Held>>,
     idle: Duration,
+}
+
+impl Hold {
+    /// Another hold on the same lease.
+    fn again(&self) -> Self {
+        Self {
+            held: self.held.clone(),
+            idle: self.idle,
+        }
+    }
 }
 
 impl Drop for Hold {
@@ -524,6 +538,46 @@ fn resolve_with(
         idle: state.idle,
     });
     Ok(resolved)
+}
+
+/// [`resolve`] for a session started on the connection `owner` names (none when the client named none): a route that asks to be
+/// unlocked opens only through the lease that connection unlocked, and the host's own and an account's use of it stays refused.
+///
+/// # Errors
+///
+/// The host has no such route, it does not open, or it asks to be unlocked and this connection has not unlocked it.
+pub(crate) fn resolve_owned(
+    route: Option<&str>,
+    scope: &str,
+    owner: Option<&unlocks::Owner>,
+) -> Result<super::session::Resolved, String> {
+    let Some(name) = route else {
+        return resolve(None, scope);
+    };
+    let state = state().ok_or_else(|| format!("route {name}: the host has no routes"))?;
+    resolve_owned_in(&state, name, scope, owner)
+}
+
+/// [`resolve_owned`] for the route `name` of `state`.
+fn resolve_owned_in(
+    state: &State,
+    name: &str,
+    scope: &str,
+    owner: Option<&unlocks::Owner>,
+) -> Result<super::session::Resolved, String> {
+    match owner {
+        Some(owner) if asks_unlock_in(state, name) => unlocks::resolve_for(owner, name),
+        _ => resolve_in(state, name, scope),
+    }
+}
+
+/// Whether the route `name` of `state` asks the person to unlock it.
+fn asks_unlock_in(state: &State, name: &str) -> bool {
+    definition(state, name, "host")
+        .ok()
+        .and_then(|(provider, settings)| state.catalog.instance(&provider, &settings).ok())
+        .and_then(|route| route.describe().ok())
+        .is_some_and(|info| info.unlock.is_some())
 }
 
 /// The route the account called `name` names, when it names one.

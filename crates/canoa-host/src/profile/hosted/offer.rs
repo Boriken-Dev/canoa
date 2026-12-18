@@ -27,6 +27,8 @@ pub(crate) struct Choices<'a> {
     pub preset: Option<&'a str>,
     /// The kind of client it is.
     pub client: Option<&'a str>,
+    /// The connection whose unlocked routes its sessions use: the verified key and the control link it named.
+    pub route_owner: Option<&'a crate::network::routes::unlocks::Owner>,
 }
 
 /// What an entry offers its clients: its profiles, the first by default, and the program that launches its agent.
@@ -194,6 +196,32 @@ pub(crate) fn choose_client(first: &[u8]) -> Result<Option<String>, Refusal> {
                 .get("id")
                 .map(|id| error(id, INVALID_PARAMS, "a client names its kind as text")),
             log: "a client sent something other than text as its kind, which was refused",
+        }),
+    }
+}
+
+/// The control link `first` names in `initialize`'s `_meta`, whose unlocked routes the connection's sessions reach the network by;
+/// `None` when it names none. Anything but a whole number is refused.
+pub(crate) fn choose_link(first: &[u8]) -> Result<Option<u64>, Refusal> {
+    let message: Value = serde_json::from_slice(first).unwrap_or(Value::Null);
+    let Some(chosen) = message
+        .get("params")
+        .and_then(|params| params.get("_meta"))
+        .and_then(|meta| meta.get(super::LINK_META))
+    else {
+        return Ok(None);
+    };
+    match chosen.as_u64() {
+        Some(link) => Ok(Some(link)),
+        None => Err(Refusal {
+            answer: message.get("id").map(|id| {
+                error(
+                    id,
+                    INVALID_PARAMS,
+                    "a control link is named by the number routes/unlock answered with",
+                )
+            }),
+            log: "a client sent something other than a link number as the link it unlocked routes on, which was refused",
         }),
     }
 }
