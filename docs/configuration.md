@@ -1275,8 +1275,10 @@ notice that an extension runs with your access. Only after you confirm does it f
 tree digest or the SHA-256 the entry gives. It then writes `library`, `provider` and `pin` and `root` (or `sha256`) into
 `[host.extensions.NAME]` (for a package of scripts, `source = "bundled:js"` and `source_settings = { dirs = [...] }` in place of
 `library`), and the host loads it at once, with no restart and no session ended: what it adds (providers in the lists, Store types, settings sections, connection layers, session services)
-is offered to the lists and to the connections opened after it. The host asks for a restart only when the extension has the name of one already loaded,
-does not load, or offers a layer, a service or a Store type another library serves. Removing a package of scripts takes it out at once; a native library
+is offered to the lists and to the connections opened after it. The host asks for a restart only when the extension replaces a native library of the same name already loaded,
+does not load, or offers a layer, a service or a Store type another library serves. A package of scripts installed again with other files is loaded again at once:
+what asks after that finds the new files, and a call that was running on the old ones finishes on them. A Python package is loaded again with the modules under its own folder; a module it imports from elsewhere is not read again until the host starts.
+Removing a package of scripts takes it out at once; a native library
 leaves the lists at once but stays loaded until the host starts again. The digest is checked again each time the host loads the extension, before
 the file is opened, and an extension whose bytes changed is skipped and logged. Settings, Extensions lists what is installed (marking
 what the Store installed) and removes an extension with its files; one you name there by hand has no digest and is loaded as it is.
