@@ -1,4 +1,4 @@
-# coqui-access/providers/access/mtls at c5be5057b3844e17d01e46029502c2f98cfe328d, with what it inherits written out.
+# coqui-access/providers/access/mtls at 2c4fffacc98eee164c35a29bb5f125ce595223d8, with what it inherits written out.
 [package]
 name = "coqui-access-mtls"
 description = "Map verified peer certificate fingerprints to directory identities, with account management"
