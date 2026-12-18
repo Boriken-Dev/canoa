@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/app_fixture.dart' show pumpApp;
+import 'fixtures/popout_windows.dart' show FakeWindows;
 import 'fixtures/scripted_agent.dart';
 
 Future<void> _settle(WidgetTester tester) async {
@@ -31,7 +32,8 @@ Future<_Scene> _scene(WidgetTester tester, Size size) async {
     sessions.add(session);
     agents.add(agent);
   }
-  await pumpApp(tester, store, size: size);
+  // A desktop's windows are of its own engine, so a session shown has its button to open it in a window.
+  await pumpApp(tester, store, size: size, popoutWindows: FakeWindows(sameEngine: true));
   await _settle(tester);
   // Only the session shown when the app opened is a tab; choosing the others opens theirs.
   for (final session in sessions) {
