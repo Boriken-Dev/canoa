@@ -714,6 +714,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+
+- **A quick reconnect to an account pool waits for an ending connection to return its account.** The provider and its credential watcher finish before the host releases the account and reports the connection's completion.
 - **A named account provider is looked up as Canoa's account kind whenever coqui-acp's table is absent or does not validate.** An account provider that offers Canoa's kind, with or without a table of the other kind that validates, is found by its id; an absent id, an absent table and an invalid table stay three answers.
 - **A start that names a model launches its agent on it.** The model `initialize` names under `dev.boriken.canoa/model`, once the account lists it, is the model the connection's harness is started on (the provider's `model` setting); another connection to the entry keeps the entry's default.
 - **A new session on an account lists that account's models, and the session keeps to them.** Before the first message the draft shows the chat models the host lists for the account it will run on, or why it could not, and asks again when the accounts are found or change; it no longer shows what the machine's own login lists or what an earlier session offered. A running session on an account another provider made at an address of its own offers only the models the account lists (by id, with the agent's label), and a model it does not list is refused before any prompt.
