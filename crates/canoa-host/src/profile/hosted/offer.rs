@@ -203,18 +203,44 @@ pub(crate) fn choose_client(first: &[u8]) -> Result<Option<String>, Refusal> {
 /// The control link `first` names in `initialize`'s `_meta`, whose unlocked routes the connection's sessions reach the network by;
 /// `None` when it names none. Anything but a whole number is refused.
 pub(crate) fn choose_link(first: &[u8]) -> Result<Option<u64>, Refusal> {
-    let message: Value = serde_json::from_slice(first).unwrap_or(Value::Null);
-    let Some(chosen) = message
-        .get("params")
-        .and_then(|params| params.get("_meta"))
-        .and_then(|meta| meta.get(super::LINK_META))
-    else {
+    /// `initialize`, as far as the link a client names goes.
+    #[derive(serde::Deserialize, Default)]
+    struct Initialize {
+        #[serde(default, deserialize_with = "present")]
+        id: Option<Value>,
+        #[serde(default)]
+        params: Params,
+    }
+    #[derive(serde::Deserialize, Default)]
+    struct Params {
+        #[serde(default, rename = "_meta")]
+        meta: Meta,
+    }
+    #[derive(serde::Deserialize, Default)]
+    struct Meta {
+        /// Present even when it is `null`, which is not a number.
+        #[serde(
+            default,
+            rename = "dev.boriken.canoa/link",
+            deserialize_with = "present"
+        )]
+        link: Option<Value>,
+    }
+    fn present<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Value>, D::Error> {
+        serde::Deserialize::deserialize(deserializer).map(Some)
+    }
+    let Ok(message) = serde_json::from_slice::<Initialize>(first) else {
+        return Ok(None);
+    };
+    let Some(chosen) = message.params.meta.link else {
         return Ok(None);
     };
     match chosen.as_u64() {
         Some(link) => Ok(Some(link)),
         None => Err(Refusal {
-            answer: message.get("id").map(|id| {
+            answer: message.id.as_ref().map(|id| {
                 error(
                     id,
                     INVALID_PARAMS,

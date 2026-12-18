@@ -1558,7 +1558,9 @@ pub(crate) mod prepare;
 mod session;
 
 pub(crate) use hosted::forward_hook;
-pub use hosted::{APPROVE_META, APPROVE_METHOD, OVERLAYS_META, PRESET_META, PROFILE_META};
+pub use hosted::{
+    APPROVE_META, APPROVE_METHOD, LINK_META, OVERLAYS_META, PRESET_META, PROFILE_META,
+};
 pub use items::ItemSet;
 pub use launch::launch;
 pub(crate) use launch::plain_launch_line;
