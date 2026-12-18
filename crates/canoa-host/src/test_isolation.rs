@@ -102,6 +102,10 @@ fn state() -> &'static Isolated {
         }
         // SAFETY: as above.
         unsafe { std::env::set_var("NO_PROXY", "localhost,127.0.0.1,::1,[::1]") };
+        // Python's install manager answers its `python` alias, in a process whose `LOCALAPPDATA` is empty, by fetching a runtime from
+        // python.org; with this set it says none is installed instead, and a test reaches no network.
+        // SAFETY: as above.
+        unsafe { std::env::set_var("PYTHON_MANAGER_AUTOMATIC_INSTALL", "0") };
         Isolated { root, real_home }
     })
 }
