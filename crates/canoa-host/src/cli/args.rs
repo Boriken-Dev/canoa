@@ -670,6 +670,10 @@ pub(super) struct SetupArgs {
     /// for several.
     #[arg(long = "input", value_name = "KEY=VALUE")]
     pub(super) inputs: Vec<String>,
+    /// Answer a secret with a file of this computer (a PKCS#12 or PEM identity): a text file is kept as its text, any other as
+    /// base64.
+    #[arg(long, value_name = "PATH", conflicts_with = "skip")]
+    pub(super) file: Option<std::path::PathBuf>,
     /// Leave this need alone: what it blocks stays stopped.
     #[arg(long, value_name = "NEED", conflicts_with_all = ["need", "inputs"])]
     pub(super) skip: Option<String>,

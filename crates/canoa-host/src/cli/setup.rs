@@ -115,6 +115,16 @@ fn failed(failure: Failure) -> Failed {
 /// The values an answer is made of: each `--input KEY=VALUE`, and `value` asked for when the need takes one and none was given.
 fn values_of(row: &Row, args: &SetupArgs, front: &dyn Front) -> Result<Map<String, Value>, Failed> {
     let mut values = commands_inputs(&args.inputs)?;
+    if let Some(path) = &args.file {
+        let bytes = Zeroizing::new(std::fs::read(path).map_err(|error| {
+            Failed::usage(format!("{} cannot be read: {error}", path.display()))
+        })?);
+        values.insert(
+            "file".to_owned(),
+            Value::String(data_encoding::BASE64.encode(&bytes)),
+        );
+        return Ok(values);
+    }
     let one_value = matches!(row.kind, "secret" | "unlock") || row.schema.is_none();
     if row.kind == "sign_in" || !one_value || values.contains_key("value") {
         return Ok(values);

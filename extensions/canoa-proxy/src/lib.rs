@@ -260,8 +260,9 @@ impl ExtensionContribution for ProxyExtension {
                     &identity.identity_secret,
                 )
                 .detailed(
-                    "The local proxy presents it to those hosts when they ask for a client certificate: PEM with the chain and the key, or a PKCS#12 file as base64.",
+                    "The local proxy presents it to those hosts when they ask for a client certificate: a PEM file with the chain and the key, or a PKCS#12 file.",
                 )
+                .asking_file()
                 .required(),
             );
             if let Some(secret) = &identity.password_secret {

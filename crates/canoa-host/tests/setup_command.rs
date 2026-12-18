@@ -149,3 +149,23 @@ fn a_need_that_is_not_there_is_a_usage_error_and_a_required_one_cannot_be_left()
     );
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn a_file_that_cannot_be_read_is_a_usage_error_naming_it() {
+    let (home, config) = home("file", &waiting());
+    let missing = home.join("no-such-identity.p12");
+    let missing = missing.to_string_lossy().into_owned();
+    let (outcome, _) = run(
+        &home,
+        &config,
+        &["proxy.upstream_password", "--file", &missing],
+    );
+    let failed = outcome.expect_err("no such file");
+    assert_eq!(failed.status, 2);
+    assert!(
+        failed.why.contains("no-such-identity.p12") && failed.why.contains("cannot be read"),
+        "{}",
+        failed.why
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}

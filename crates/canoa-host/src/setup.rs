@@ -439,7 +439,7 @@ impl Setup {
         let given = values.as_object().cloned().unwrap_or_default();
         let result = match kind {
             "secret" => {
-                let value = text_value(&given)?;
+                let value = secret_text(&given)?;
                 self.ground
                     .put_secret(&row.target, &value)
                     .map_err(Failure::Refused)?;
@@ -610,6 +610,37 @@ fn text_value(given: &Map<String, Json>) -> Result<Zeroizing<String>, Failure> {
         Some(text) if !text.is_empty() => Ok(Zeroizing::new(text.to_owned())),
         _ => Err(Failure::Values("value is missing or empty".to_owned())),
     }
+}
+
+/// What a secret answer holds: the one `value`, or `file`, the bytes of a file of the person's own device in base64. A file that is
+/// text is kept as that text (a PEM file), and any other as base64 of its bytes (a PKCS#12 file), so the reader of a secret takes
+/// the same text whether it was typed, pasted or picked.
+fn secret_text(given: &Map<String, Json>) -> Result<Zeroizing<String>, Failure> {
+    let Some(file) = given.get("file") else {
+        return text_value(given);
+    };
+    if given.contains_key("value") {
+        return Err(Failure::Values(
+            "give a value or a file, not both".to_owned(),
+        ));
+    }
+    let Some(encoded) = file.as_str() else {
+        return Err(Failure::Values("file is not base64 text".to_owned()));
+    };
+    let compact: Zeroizing<String> =
+        Zeroizing::new(encoded.chars().filter(|c| !c.is_whitespace()).collect());
+    let bytes = Zeroizing::new(
+        data_encoding::BASE64_NOPAD
+            .decode(compact.trim_end_matches('=').as_bytes())
+            .map_err(|_| Failure::Values("file is not base64 text".to_owned()))?,
+    );
+    if bytes.is_empty() {
+        return Err(Failure::Values("the file is empty".to_owned()));
+    }
+    Ok(match core::str::from_utf8(&bytes) {
+        Ok(text) if !text.contains('\0') => Zeroizing::new(text.to_owned()),
+        _ => Zeroizing::new(data_encoding::BASE64.encode(&bytes)),
+    })
 }
 
 /// The one value a setting without a schema takes: text, a number or a boolean.

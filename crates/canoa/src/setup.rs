@@ -17,6 +17,10 @@ use coqui_acp_api::guatiao::{FromValue, Schema, ToValue, Value};
 /// The longest need id.
 pub const MAX_ID: usize = 64;
 
+/// The `format` of the string schema of a need that takes a file ([`Need::asking_file`]): JSON Schema's own word for text that
+/// stands for bytes.
+pub const FILE_FORMAT: &str = "binary";
+
 /// What a need asks for.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
@@ -167,6 +171,19 @@ impl Need {
         self
     }
 
+    /// This need, asking for a file of the person's own device: its schema is a string whose `format` is [`FILE_FORMAT`]. The
+    /// application draws a control that picks the file beside the field that takes text, and answers with `file`, the file's bytes
+    /// in base64, in place of `value`; the host keeps a text file as its text and any other file as base64.
+    #[must_use]
+    pub fn asking_file(mut self) -> Self {
+        self.schema = guatiao_serde::from_serde(serde_json::json!({
+            "type": "string",
+            "format": FILE_FORMAT,
+        }))
+        .ok();
+        self
+    }
+
     /// This need, with `detail` said of it.
     #[must_use]
     pub fn detailed(mut self, detail: impl Into<String>) -> Self {
@@ -242,6 +259,16 @@ mod tests {
         let sign_in = Need::sign_in("a", "Sign in", "me");
         assert_eq!(sign_in.kind, NeedKind::SignIn);
         assert!(!sign_in.required);
+    }
+
+    #[test]
+    fn a_need_that_takes_a_file_says_so_in_its_schema() {
+        let need = Need::secret("id", "Identity", "identity").asking_file();
+        let schema = need.schema.as_ref().expect("a schema");
+        let json = serde_json::to_value(guatiao_serde::Serializable::from(schema)).unwrap();
+        assert_eq!(json["type"], "string");
+        assert_eq!(json["format"], FILE_FORMAT);
+        assert!(Need::secret("id", "Identity", "identity").schema.is_none());
     }
 
     #[test]

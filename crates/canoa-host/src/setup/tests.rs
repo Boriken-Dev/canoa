@@ -26,6 +26,8 @@ struct Held {
     routes: BTreeSet<String>,
     marks: Marks,
     written: Vec<(String, Json)>,
+    /// What each secret was given as, by id.
+    texts: std::collections::BTreeMap<String, String>,
 }
 
 pub(crate) struct Fake {
@@ -105,8 +107,10 @@ impl Ground for Fake {
         self.held().marks = marks.clone();
         Ok(())
     }
-    fn put_secret(&self, id: &str, _: &str) -> Result<(), String> {
-        self.held().secrets.insert(id.to_owned());
+    fn put_secret(&self, id: &str, value: &str) -> Result<(), String> {
+        let mut held = self.held();
+        held.secrets.insert(id.to_owned());
+        held.texts.insert(id.to_owned(), value.to_owned());
         Ok(())
     }
     fn put_setting(&self, path: &str, value: &Json) -> Result<(), String> {
@@ -177,6 +181,65 @@ fn a_home_with_no_canoa_cfg_and_a_missing_secret_is_a_first_start_that_ends_when
 
 fn answered_json(answer: &Answered) -> Json {
     json!({"result": answer.result, "state": serde_json::to_value(&answer.state).unwrap_or(Json::Null)})
+}
+
+fn identity() -> Need {
+    Need::secret("identity_1", "The client identity", "corp_identity")
+        .asking_file()
+        .required()
+}
+
+#[test]
+fn a_secret_takes_a_file_a_text_file_as_its_text_and_any_other_as_base64() {
+    use data_encoding::BASE64;
+    let ground = Fake::new(true, vec![identity()]);
+    let setup = Setup::new(ground.clone());
+    let pem = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    let answer = setup
+        .submit(
+            "proxy.identity_1",
+            &json!({"file": BASE64.encode(pem.as_bytes())}),
+        )
+        .expect("a text file is stored");
+    assert_eq!(answer.result, "stored");
+    assert_eq!(ground.held().texts["corp_identity"], pem);
+    assert_eq!(answer.state.phase, Phase::Ready);
+
+    // A PKCS#12 file is binary: it is kept as base64, the text its reader takes.
+    let binary = [0x30_u8, 0x82, 0x01, 0xFF, 0x00, 0x80, 0xFE];
+    setup
+        .submit("proxy.identity_1", &json!({"file": BASE64.encode(&binary)}))
+        .expect("a binary file is stored");
+    assert_eq!(ground.held().texts["corp_identity"], BASE64.encode(&binary));
+}
+
+#[test]
+fn a_file_that_is_empty_not_base64_or_given_with_a_value_is_refused_without_quoting_it() {
+    let ground = Fake::new(true, vec![identity()]);
+    let setup = Setup::new(ground.clone());
+    for given in [
+        json!({"file": ""}),
+        json!({"file": CANARY}),
+        json!({"file": "QUJD", "value": CANARY}),
+        json!({"file": 7}),
+    ] {
+        let refused = setup
+            .submit("proxy.identity_1", &given)
+            .expect_err("refused");
+        let Failure::Values(why) = refused else {
+            panic!("{refused:?}")
+        };
+        assert!(!why.contains(CANARY), "{why}");
+    }
+    assert!(ground.held().texts.is_empty(), "nothing was stored");
+}
+
+#[test]
+fn a_need_that_takes_a_file_says_so_in_the_state_the_application_reads() {
+    let setup = Setup::new(Fake::new(true, vec![identity(), upstream()]));
+    let state = serde_json::to_value(setup.state()).unwrap();
+    assert_eq!(state["needs"][0]["schema"]["format"], "binary");
+    assert!(state["needs"][1].get("schema").is_none());
 }
 
 #[test]

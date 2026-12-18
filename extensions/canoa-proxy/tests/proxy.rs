@@ -330,6 +330,14 @@ fn each_identity_is_a_required_need_so_the_first_start_screen_and_canoa_setup_as
             .all(|need| need.kind == NeedKind::Secret)
     );
     assert_eq!(held.daemons[0].problem(), None);
+    // Only the file asks for a file: the screens offer to pick one for it, and for no password.
+    let takes_file: Vec<&str> = held.daemons[0]
+        .needs
+        .iter()
+        .filter(|need| need.schema.is_some())
+        .map(|need| need.id.as_str())
+        .collect();
+    assert_eq!(takes_file, ["identity_1", "identity_2"]);
     let off = contributed(json!({"identities": [{"hosts": ["a"], "identity_secret": "x"}]}));
     assert!(
         off.daemons.is_empty(),
