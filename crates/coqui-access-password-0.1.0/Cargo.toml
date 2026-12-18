@@ -1,4 +1,4 @@
-# coqui-access/providers/access/password at f509a0b6b09d7677cfb7bb07e1d00595608b59b4, with what it inherits written out.
+# coqui-access/providers/access/password at c5be5057b3844e17d01e46029502c2f98cfe328d, with what it inherits written out.
 [package]
 name = "coqui-access-password"
 description = "Password accounts with Argon2id passwords in any table: authenticator, directory and account management"
