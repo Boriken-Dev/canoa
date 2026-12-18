@@ -32,6 +32,7 @@ use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue, Value};
 
 pub mod authority;
+pub mod identities;
 pub mod identity;
 pub mod server;
 
@@ -122,6 +123,9 @@ pub struct ProxySettings {
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct IdentitySettings {
+    /// The name the Settings section knows the identity by; its file and password are the secrets `proxy_identity_NAME` and
+    /// `proxy_identity_NAME_password`. An entry written by hand has none and is changed in canoa.cfg.
+    pub name: Option<String>,
     /// The hosts that ask for the certificate: a name, `*.name` for the name and what is under it, or an address, on any port.
     pub hosts: Vec<String>,
     /// The id of the secret of the host's store that holds the identity: PEM with the chain and the key (the key encrypted or not),
@@ -145,6 +149,16 @@ impl ProxySettings {
     fn problem(&self) -> Option<String> {
         for (at, identity) in self.identities.iter().enumerate() {
             let which = format!("[ext.proxy] identities[{at}]");
+            if let Some(name) = &identity.name
+                && (!canoa::setup::word(name, 32)
+                    || self.identities[..at]
+                        .iter()
+                        .any(|earlier| earlier.name.as_ref() == Some(name)))
+            {
+                return Some(format!(
+                    "{which} has the name {name:?}, which is not 1 to 32 of a-z, 0-9, _, . and -, or is used twice"
+                ));
+            }
             if identity.hosts.is_empty()
                 || identity.hosts.iter().any(|host| {
                     host.is_empty() || host.contains(|c: char| c.is_whitespace() || c == ',')
@@ -457,5 +471,10 @@ fn published(
 coqui_acp_api::guatiao::local_providers!(
     id = "canoa-proxy",
     version = env!("CARGO_PKG_VERSION"),
-    providers = [ProxyExtension, ProxyDaemon]
+    providers = [
+        ProxyExtension,
+        ProxyDaemon,
+        identities::ProxyService,
+        identities::ProxySection
+    ]
 );
