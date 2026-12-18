@@ -92,8 +92,10 @@ trust_dir = "C:/Users/me/proxy"   # optional: where the files programs are told 
   the hosts you listed, so what trusts it cannot be shown a certificate for any other host. It is never added to the operating
   system's store.
 - **The identity is a need.** Each one is asked for on the first-start screen, in Setup needed and by `canoa setup` (the daemon stays
-  stopped until the store holds it): give a PKCS#12 file as its base64, or the PEM text with the chain and the key (the key may be
-  encrypted, with its password as the other secret). A file of any size is read, with any password or none.
+  stopped until the store holds it): pick the file (a PKCS#12 file, or a PEM file with the chain and the key; the key may be
+  encrypted, with its password as the other secret) with the button the screen shows, in the app and in the browser alike, or give it
+  to `{{ program }} setup NEED --file PATH`. Pasting a PKCS#12 file as its base64 or the PEM text still works. A file of any size is
+  read, with any password or none.
 - **A refusal says why.** An identity the proxy cannot use (a wrong password, no private key, a key that is not the certificate's, an
   algorithm it does not read) is said on its standard error, and a program that asks for one of its hosts is answered `502` with the
   cause, while every other host works as before.
@@ -133,7 +135,8 @@ need exists and what it is called.
   struct, and build what you publish from typed structs too; the host fills `{port}` in every text of it.
 - State what the extension as a whole needs with `Contribution::needs` and what a daemon needs on its declaration. Give a need its
   `schema` and `form` (`Need::asking`) when one line of text is not what it asks for: the first-start screen, the page and
-  `{{ program }} setup` all draw from them, so the extension draws nothing.
+  `{{ program }} setup` all draw from them, so the extension draws nothing. A secret that is a file (an identity, a key) says so with
+  `Need::asking_file()`, and the screens then offer to pick one beside the field that takes text.
 - Nothing in a plan is a UI: a command line or a terminal setup can answer a need the same way a window does.
 - The kind is data, so a library written in Python or JavaScript can serve it, with the SDKs' `ExtensionContribution` and `HostDaemon`
   (below).
