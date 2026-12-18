@@ -207,7 +207,14 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         guard_telemetry_switch(caller, params)?;
-        self.files.config_change(params)
+        let changed = self.files.config_change(params)?;
+        if serde_json::from_value::<ChangeOps>(params.clone())
+            .is_ok_and(|change| change.touches_host())
+            && let Some(Err(why)) = self.publish_extensions()
+        {
+            tracing::warn!("the libraries the change names are not served yet: {why}");
+        }
+        Ok(changed)
     }
 
     /// `config/advanced`: the tables of canoa.cfg no dedicated page edits, with their schemas and values.
@@ -1309,6 +1316,28 @@ pub(super) fn whole_machine() -> Vec<PathBuf> {
             .collect()
     } else {
         vec![PathBuf::from("/")]
+    }
+}
+
+/// The ops of a `config/change`, of which only the first key of each path is read.
+#[derive(serde::Deserialize)]
+struct ChangeOps {
+    #[serde(default)]
+    ops: Vec<ChangeOp>,
+}
+
+#[derive(serde::Deserialize)]
+struct ChangeOp {
+    #[serde(default)]
+    path: Vec<String>,
+}
+
+impl ChangeOps {
+    /// Whether an op's path starts at `[host]`, which is where the libraries the host serves are named.
+    fn touches_host(&self) -> bool {
+        self.ops
+            .iter()
+            .any(|op| op.path.first().is_some_and(|key| key == "host"))
     }
 }
 

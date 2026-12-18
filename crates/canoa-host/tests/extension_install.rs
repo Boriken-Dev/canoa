@@ -565,3 +565,135 @@ fn a_script_that_changed_after_it_was_installed_is_not_loaded() {
     drop(link);
     hosted.stop();
 }
+
+/// The catalog's package again, its module offering the Store type `notestwo` where it offered `notes`: other files, so another
+/// digest, which the catalog now lists.
+fn script_catalog_changed(repo: &Path) {
+    let folder = repo.join("pkg").join("team_notes");
+    let module = folder.join("team_notes.js");
+    let text = std::fs::read_to_string(&module).expect("the module");
+    assert!(text.contains("id: 'notes'"));
+    std::fs::write(
+        &module,
+        text.replace("id: 'notes'", "id: 'notestwo'")
+            .replace("Team notes", "Team notes, second edition"),
+    )
+    .expect("the module");
+    let pin = coqui_aos::tree_digest(&coqui_aos::StdFs, &folder, &coqui_aos::Settings::default())
+        .expect("a digest")
+        .digest
+        .to_string();
+    std::fs::write(
+        repo.join("extensions.toml"),
+        format!(
+            "[extensions.team_notes]\nsource = \"./pkg/team_notes\"\npin = \"{pin}\"\nruntime = \"js\"\n\
+             provider = \"team_notes_notes\"\nneeds = {{ kind = \"store_extension\", version = \"1\" }}\n"
+        ),
+    )
+    .expect("the catalog");
+    git(repo, &["add", "-A"]);
+    git(repo, &["commit", "--quiet", "-m", "the package changed"]);
+}
+
+/// The ids of the Store types the host lists that a package of scripts adds.
+fn script_types(link: &canoa_host::Link, id: u64) -> Vec<String> {
+    let (types, _) = ask(link, id, "store/extensions", json!({})).expect("the types");
+    types["types"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter(|each| each["extension"] == "team_notes")
+        .filter_map(|each| each["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_package_of_scripts_installed_again_with_other_files_is_loaded_again_without_a_restart_and_a_turn_in_the_middle_goes_on()
+ {
+    let scratch = Scratch::new();
+    let repo = script_catalog(&scratch);
+    canoa_host::bundle_js!();
+    let hosted = host(scratch, &repo);
+    let agent = hosted.local.open("fixture").expect("an agent link");
+    let dir = hosted.scratch.0.to_string_lossy().into_owned();
+    let session = open_session(&agent, &dir);
+    let control = hosted.local.open("@control").expect("a link");
+    let install = |id: u64| {
+        let (plan, _) = ask(
+            &control,
+            id,
+            "extension/plan",
+            json!({"catalog": "team", "name": "team_notes"}),
+        )
+        .expect("a plan");
+        ask(&control, id + 1, "extension/apply", json!({"plan": plan})).expect("applied")
+    };
+    let (first, _) = install(1);
+    assert_eq!(first["restart"], false, "{first}");
+    assert_eq!(script_types(&control, 10), ["notes"]);
+
+    // A turn is in the middle of a question to the person while the package is replaced.
+    send(
+        &agent,
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {
+            "sessionId": session,
+            "prompt": [{"type": "text", "text": "ask to write"}],
+        }}),
+    );
+    let question = loop {
+        let message = next(&agent).expect("the turn asks");
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+    };
+
+    script_catalog_changed(&repo);
+    let (refreshed, _) =
+        ask(&control, 20, "extension/catalogs", json!({"refresh": true})).expect("the catalogs");
+    assert!(refreshed["entries"].is_array(), "{refreshed}");
+    let (second, _) = install(30);
+    assert_eq!(second["installed"], true, "{second}");
+    assert_eq!(
+        second["restart"], false,
+        "a package of scripts of the same name is loaded again at once: {second}"
+    );
+    assert_eq!(second["generation"], 3, "{second}");
+    assert!(second.get("why").is_none(), "{second}");
+    assert_eq!(
+        script_types(&control, 40),
+        ["notestwo"],
+        "the next lookup answers the new files, and the old ones no more"
+    );
+    let kept = hosted
+        .scratch
+        .0
+        .join("home")
+        .join("extensions")
+        .join("team_notes")
+        .join("team_notes.js");
+    assert!(
+        std::fs::read_to_string(&kept)
+            .expect("the module")
+            .contains("notestwo"),
+        "the files on disk are the new ones"
+    );
+
+    // The turn goes on and ends, and the same session takes another.
+    send(
+        &agent,
+        &json!({"jsonrpc": "2.0", "id": question["id"], "result": {"outcome": {"outcome": "selected", "optionId": "allow"}}}),
+    );
+    let ended = loop {
+        let message = next(&agent).expect("the turn ends");
+        if message["id"] == 3 {
+            break message;
+        }
+    };
+    assert_eq!(ended["result"]["stopReason"], "end_turn", "{ended}");
+    // Installing the same files again changes nothing and still needs no restart.
+    let (third, _) = install(50);
+    assert_eq!(third["restart"], false, "{third}");
+    assert_eq!(script_types(&control, 60), ["notestwo"]);
+    drop((control, agent));
+    hosted.stop();
+}

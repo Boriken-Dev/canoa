@@ -746,3 +746,41 @@ fn a_package_in_python_or_with_no_manifest_is_refused_with_its_reason() {
     assert_eq!(rig.host(), Value::Null);
     let _ = std::fs::remove_dir_all(&rig.tmp);
 }
+
+#[test]
+fn a_change_to_the_host_table_that_names_a_package_of_scripts_publishes_it_to_the_generation() {
+    let rig = rig(&[]);
+    let text = std::fs::read_to_string(&rig.config).expect("canoa.cfg");
+    let base = rig.config.parent().expect("a folder").to_path_buf();
+    let generations = crate::generation::Generations::new(
+        &crate::config::Config::from_str_in(&text, &base).expect("parses"),
+    );
+    let tmp = rig.tmp.clone();
+    let control = rig.control.with_generations(Arc::clone(&generations));
+    let folder = tmp.join("catalog").join("ext").join("scripts");
+    assert_eq!(generations.current().epoch(), 1);
+
+    let named = ask(
+        &control,
+        &Caller::Owner,
+        "config/change",
+        json!({"ops": [{
+            "path": ["host", "extensions", "by_hand"],
+            "value": {
+                "source": "bundled:js",
+                "source_settings": {"dirs": [folder.display().to_string()]},
+                "provider": "notes_extension_notes",
+            },
+        }]}),
+    );
+    assert!(named.get("error").is_none(), "{named}");
+    let now = generations.current();
+    assert_eq!(
+        now.epoch(),
+        2,
+        "the host table names a library the next generation holds"
+    );
+    assert!(now.holds("by_hand"));
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

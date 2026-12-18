@@ -8,6 +8,10 @@
 //! A control call reads one, a connection keeps the one it started with, and installing an extension publishes the next
 //! ([`Generations::extend`]). Nothing is unloaded: a removed extension leaves the next generation, and a native library it held
 //! stays mapped until the host starts again.
+//!
+//! A package of scripts whose files changed is another library: it gets a registry of its own, the next generation lists it in
+//! place of the old one, and the old one stops answering the lookups other libraries make through their host. A call that started on
+//! the old build finishes on it. A Python package is reloaded by its module, not isolated: see `AGENTS.md`.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -354,6 +358,16 @@ impl Generations {
             .collect();
         for (name, registry) in &added {
             if let Some(why) = collision(registry, &kept) {
+                // The library was peered with the others when it was opened: it is not part of what is served, so no script finds it.
+                for (_, unpublished) in &added {
+                    if !before
+                        .registries
+                        .iter()
+                        .any(|(_, held)| Arc::ptr_eq(held, unpublished))
+                    {
+                        unpeer(unpublished, &registries);
+                    }
+                }
                 return Err(Refusal(format!("{name}: {why}")));
             }
         }
@@ -367,6 +381,7 @@ impl Generations {
         // What is off follows the generation it is published with.
         crate::disabled::install(config.disabled.clone());
         *self.current.write().unwrap_or_else(PoisonError::into_inner) = Arc::clone(&next);
+        retire_peers(&before, &next);
         // What the extensions contribute and need follows the libraries.
         let _ = crate::contributions::ensure(config);
         tracing::debug!(
@@ -379,6 +394,30 @@ impl Generations {
             added: added_names,
             removed,
         })
+    }
+}
+
+/// Takes each registry `before` held and `next` does not out of the peers of every registry `next` holds, so a script that asks its
+/// host for a provider no longer finds one of the build that was replaced or removed, and a build of the same name made after it is
+/// not shadowed by it (an earlier peer answers first). What was answered already, and a call running on the old build, are
+/// untouched: the registry stays alive for as long as a generation, a lease or the process list holds it.
+fn retire_peers(before: &Generation, next: &Generation) {
+    for (_, old) in before.registries.iter() {
+        if next
+            .registries
+            .iter()
+            .any(|(_, kept)| Arc::ptr_eq(kept, old))
+        {
+            continue;
+        }
+        unpeer(old, &next.registries);
+    }
+}
+
+/// Takes `old` out of the peers of each of `from`.
+fn unpeer(old: &Registry, from: &[(String, Arc<Registry>)]) {
+    for (_, registry) in from {
+        registry.remove_peer(old);
     }
 }
 

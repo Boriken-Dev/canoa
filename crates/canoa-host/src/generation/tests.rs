@@ -250,6 +250,147 @@ fn a_removed_library_leaves_the_next_generation_and_the_one_a_reader_holds_keeps
     assert!(!generations.current().holds("notes_removed"));
 }
 
+/// The Store type ids the registry's extensions offer, as the host reads them.
+fn type_ids(registry: &coqui_acp_api::guatiao::library::Registry) -> Vec<String> {
+    let mut ids = Vec::new();
+    for offer in registry.offers::<dyn canoa::store::extension::StoreExtension>() {
+        if let Some(info) = offer
+            .default_instance()
+            .and_then(|extension| extension.describe().ok())
+        {
+            ids.extend(info.types.into_iter().map(|kind| kind.id));
+        }
+    }
+    ids
+}
+
+#[test]
+fn a_script_package_that_changed_is_loaded_apart_and_the_old_build_stops_answering_other_libraries()
+{
+    let root = folder("reload");
+    let other = package(&root, "notes_other", "reload_other_type");
+    let swapped = package(&root, "notes_swapped", "reload_one");
+    let both = || {
+        config_of(
+            &root,
+            &[("notes_other", &other), ("notes_swapped", &swapped)],
+        )
+    };
+    let generations = Generations::new(&both());
+    let held = generations.current();
+    let old = registry_of(&both(), "notes_swapped");
+    let neighbour = registry_of(&both(), "notes_other");
+    // A call that began on the old build: an instance of its provider, kept across the reload.
+    let in_flight = old
+        .offers::<dyn canoa::store::extension::StoreExtension>()
+        .next()
+        .expect("the old build's provider");
+
+    // The same name, a folder whose files changed.
+    package(&root, "notes_swapped", "reload_two_longer");
+    let published = generations.extend(&both()).expect("reloaded");
+    assert_eq!(published.epoch, 2);
+    assert_eq!(published.added, ["notes_swapped"]);
+    assert_eq!(published.removed, ["notes_swapped"]);
+
+    let now = generations.current();
+    let new = now
+        .plain()
+        .into_iter()
+        .find(|registry| type_ids(registry).contains(&"reload_two_longer".to_owned()))
+        .expect("the next generation lists the new build");
+    assert!(
+        !Arc::ptr_eq(&new, &old),
+        "the new build is a registry of its own"
+    );
+    assert_eq!(type_ids(&new), ["reload_two_longer"]);
+    // The call in flight finishes on the code it started on, and so does a reader of the generation before.
+    let info = in_flight
+        .default_instance()
+        .expect("an instance")
+        .describe()
+        .expect("the old build still answers");
+    assert_eq!(
+        info.types
+            .iter()
+            .map(|kind| kind.id.as_str())
+            .collect::<Vec<_>>(),
+        ["reload_one"]
+    );
+    assert_eq!(held.epoch(), 1);
+    assert!(
+        held.plain()
+            .iter()
+            .any(|registry| Arc::ptr_eq(registry, &old)),
+        "the generation a reader holds keeps the old build"
+    );
+    assert!(
+        !now.plain()
+            .iter()
+            .any(|registry| Arc::ptr_eq(registry, &old)),
+        "the next generation lists the old build no more"
+    );
+    // A script that asks its host for a provider reaches the libraries the registry answers for as peers: the old build is no
+    // longer one of them, whichever library asks, and the new build is.
+    assert!(
+        !neighbour.remove_peer(&old),
+        "a library still finds providers of the build that was replaced"
+    );
+    assert!(
+        !new.remove_peer(&old),
+        "the new build still finds providers of the build that was replaced"
+    );
+    assert!(
+        neighbour.remove_peer(&new),
+        "a library finds the providers of the new build"
+    );
+}
+
+#[test]
+fn a_reload_that_offers_what_another_library_serves_is_refused_and_the_old_build_stays() {
+    let root = folder("reload_refused");
+    let other = package(&root, "notes_neighbour", "refused_other_type");
+    let swapped = package(&root, "notes_kept", "refused_one");
+    let config = || {
+        config_of(
+            &root,
+            &[("notes_neighbour", &other), ("notes_kept", &swapped)],
+        )
+    };
+    let generations = Generations::new(&config());
+    let old = registry_of(&config(), "notes_kept");
+    let neighbour = registry_of(&config(), "notes_neighbour");
+    // The new files offer the Store type the neighbour serves.
+    package(&root, "notes_kept", "refused_other_type");
+    let reading = config();
+    let Refusal(why) = generations
+        .extend(&reading)
+        .expect_err("the Store type is taken");
+    assert!(
+        why.contains("notes_kept") && why.contains("refused_other_type"),
+        "{why}"
+    );
+    let now = generations.current();
+    assert_eq!(now.epoch(), 1, "a refusal publishes nothing");
+    assert!(
+        now.plain()
+            .iter()
+            .any(|registry| Arc::ptr_eq(registry, &old)),
+        "the old build is still the one served"
+    );
+    assert!(
+        neighbour.remove_peer(&old),
+        "a refused reload left the old build's peering alone"
+    );
+    // What was opened for the refused reading is served by no one, so no library finds its providers.
+    let unpublished = registry_of(&reading, "notes_kept");
+    assert!(!Arc::ptr_eq(&unpublished, &old));
+    assert!(
+        !neighbour.remove_peer(&unpublished),
+        "a library finds providers of a build that was refused"
+    );
+}
+
 /// The native sample extension the examples build, when this build has made it.
 fn native_sample() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;

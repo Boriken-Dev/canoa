@@ -1926,6 +1926,118 @@ import_dirs = {}
         );
         check_beacon(&source, &settings, "beacon_ext_beacon");
     }
+
+    /// A package of Python: `notes_reload.py` adds a Store type whose id is made of two values, one from `inner_values.py` in its own
+    /// folder and one from `shared_values.py` in `shared`, a folder the source puts on `sys.path` for every library.
+    fn reload_package(folder: &std::path::Path, shared: &std::path::Path, edition: &str) {
+        std::fs::create_dir_all(folder).expect("a folder");
+        std::fs::create_dir_all(shared).expect("a folder");
+        std::fs::write(
+            folder.join("notes_reload.guatiao"),
+            "type = \"python\"\nmodule = \"notes_reload\"\nkinds = [\"store_extension\"]\npaths = [\".\"]\n",
+        )
+        .expect("the manifest");
+        std::fs::write(
+            folder.join("inner_values.py"),
+            format!("NAME = \"inner{edition}\"\n"),
+        )
+        .expect("the helper");
+        std::fs::write(
+            shared.join("shared_values.py"),
+            format!("NAME = \"shared{edition}\"\n"),
+        )
+        .expect("the shared helper");
+        std::fs::write(
+            folder.join("notes_reload.py"),
+            format!(
+                "from canoa_sdk import ExtensionType, StoreExtension\n\
+                 import inner_values\n\
+                 import shared_values\n\n\
+                 __version__ = \"1.0.0\"\n__all__ = [\"Notes\"]\n\n\n\
+                 class Notes(StoreExtension):\n    title = \"Notes {edition}\"\n    publisher = \"Example publisher\"\n    \
+                 types = [ExtensionType(inner_values.NAME + shared_values.NAME, \"Notes\", icon=\"extension\")]\n"
+            ),
+        )
+        .expect("the module");
+    }
+
+    /// The title and type id of what the host lists of the extension `reload`.
+    fn reload_listed(link: &canoa_host::Link, id: u64) -> Vec<(String, String)> {
+        let (types, _) = crate::linked::ask(link, id, "store/extensions", serde_json::json!({}))
+            .expect("the types");
+        types["types"]
+            .as_array()
+            .expect("types")
+            .iter()
+            .filter(|each| each["extension"] == "reload")
+            .map(|each| {
+                (
+                    each["extension_title"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    each["id"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_python_package_that_changed_is_loaded_again_with_its_own_modules_and_the_modules_from_elsewhere_stay()
+     {
+        let (source, prefix) = python_source();
+        let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("python-reload");
+        let _ = std::fs::remove_dir_all(&base);
+        let (folder, shared) = (base.join("notes_reload"), base.join("shared"));
+        reload_package(&folder, &shared, "one");
+        let settings = format!(
+            "dirs = {}\npaths = {}\nimport_dirs = {}\n",
+            list(std::slice::from_ref(&folder)),
+            list(&[
+                checkout("guatiao").join("bindings/python/guatiao/src"),
+                repository().join("bindings/python/canoa-sdk/src"),
+                shared.clone(),
+            ]),
+            list(&[prefix]),
+        );
+        let agent = crate::support::example("stdio_agent", false);
+        let config = format!(
+            "[host.agents.Probe]\nprogram = {}\nargs = [\"--scripted\"]\n\n\
+             [host.extensions.reload]\nsource = {}\nprovider = \"notes_reload_notes\"\n\
+             [host.extensions.reload.source_settings]\n{settings}\n",
+            crate::support::quoted(&agent.to_string_lossy()),
+            crate::support::quoted(&source.to_string_lossy()),
+        );
+        let _alone = crate::one_host_at_a_time();
+        let hosted = crate::linked::Hosted::start_with_setup(|_| config, &[]);
+        let link = hosted.local.open("@control").expect("a link");
+        assert_eq!(
+            reload_listed(&link, 1),
+            [("Notes one".to_owned(), "inneronesharedone".to_owned())]
+        );
+
+        // Every file changes; the next generation loads the package again.
+        reload_package(&folder, &shared, "two");
+        let (switched, _) = crate::linked::ask(
+            &link,
+            2,
+            "providers/switch",
+            serde_json::json!({"kind": "store_extension", "id": "none_of_these", "off": false}),
+        )
+        .expect("switched");
+        assert_eq!(switched["restart"], false, "{switched}");
+        assert_eq!(switched["generation"], 2, "{switched}");
+        let listed = reload_listed(&link, 3);
+        // The package's own modules, those under its manifest's `paths`, are imported afresh. A module the interpreter holds from a
+        // folder the source shares with every library is the one already imported.
+        assert_eq!(
+            listed,
+            [("Notes two".to_owned(), "innertwosharedone".to_owned())],
+            "{listed:?}"
+        );
+        drop(link);
+        hosted.stop();
+    }
 }
 
 #[cfg(canoa_test_js)]

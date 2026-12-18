@@ -418,8 +418,12 @@ impl Control {
         }
         if folder.exists() {
             notices.push(
-                "An extension of this name is installed: its files are replaced. If the running host has them loaded, remove it in Settings first and restart."
-                    .to_owned(),
+                if entry.runtime.is_some() {
+                    "An extension of this name is installed: its files are replaced. A package of scripts is loaded again without the host starting again; a call running on the old copy finishes on it."
+                } else {
+                    "An extension of this name is installed: its files are replaced. If the running host has them loaded, remove it in Settings first and restart."
+                }
+                .to_owned(),
             );
         }
         if let Some(old) = self
@@ -506,9 +510,11 @@ impl Control {
     /// `extension/apply` `{"plan"}`: fetches what the plan names, computes its digest, and only when that is the catalog's keeps
     /// the files in `<home>/extensions/<name>/` and names the library in `[host.extensions.<name>]`. A host that keeps a generation
     /// of its libraries adds a new extension to it at once (`restart: false`, with the `generation`) and tells every window with
-    /// `extensions/changed`. The answer is `restart: true`, with `why`, for an extension of that name already loaded (its new files
-    /// load when the host starts), for one that does not load or offers what another library serves, and for a host that keeps no
-    /// generation.
+    /// `extensions/changed`. A package of scripts that replaces a package of scripts of the same name is loaded again as a library
+    /// of its own and takes the old one's place in the next generation (`restart: false`): a call running on the old copy finishes
+    /// on it, and every lookup after the swap finds the new copy. The answer is `restart: true`, with `why`, for a native library
+    /// of that name already loaded (its new files load when the host starts), for one that does not load or offers what another
+    /// library serves, and for a host that keeps no generation.
     pub(super) fn extension_apply(&self, params: &Value) -> Outcome {
         let plan = params
             .get("plan")
@@ -555,10 +561,16 @@ impl Control {
         };
         // An extension of this name that canoa.cfg already names is loaded, or was: its files are replaced, and the host has
         // them mapped.
-        let replaces = self.files.host_get().ok().is_some_and(|host| {
+        let before = self.files.host_get().ok().and_then(|host| {
             host.pointer(&format!("/value/extensions/{}", wanted.name))
-                .is_some()
+                .cloned()
         });
+        let replaces = before.is_some();
+        // A package of scripts replaced by another is loaded again as a library of its own; a native library stays mapped.
+        let reloads = before
+            .as_ref()
+            .is_some_and(|table| table.get("library").is_none())
+            && wanted.entry.runtime.is_some();
         let target = home.join(&wanted.name);
         if target.exists()
             && let Err(error) = fs::remove_dir_all(&target)
@@ -604,7 +616,7 @@ impl Control {
             let _ = fs::remove_dir_all(&target);
             return Err(error);
         }
-        let (restart, generation, why) = if replaces {
+        let (restart, generation, why) = if replaces && !reloads {
             (
                 true,
                 None,
