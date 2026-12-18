@@ -289,7 +289,7 @@ try {
   const OWNER = `window:${LINK}`;
   const bound = async (sessionId) => (await send({ type: "canoa.tabs.list" })).sessions.find((item) => item.sessionId === sessionId);
   const asWindow = async (sessionId, link = LINK) => {
-    const page = await open(`chrome-extension://${id}/ui/own.html?view=window&session=${sessionId}&popout=${link}`);
+    const page = await open(`chrome-extension://${id}/ui/own.html?view=window&caney_session=${sessionId}&caney_window=${link}`);
     await waitFor("the window page", () => page.run("document.readyState === 'complete' && typeof window.canoaBridge?.client === 'string'"));
     return page;
   };
@@ -306,7 +306,7 @@ try {
     assert.equal(made.type, "popup");
     const url = new URL(made.urls[0]);
     assert.equal(url.pathname, "/ui/index.html");
-    assert.deepEqual([url.searchParams.get("view"), url.searchParams.get("session"), url.searchParams.get("popout")], ["window", "s7", LINK]);
+    assert.deepEqual([url.searchParams.get("view"), url.searchParams.get("caney_session"), url.searchParams.get("caney_window"), url.searchParams.get("caney_kind")], ["window", "s7", LINK, "conversation"]);
     assert.equal((await send({ type: "canoa.popout.open", sessionId: "s7", link: LINK, title: "x", look: "canoa", density: "normal" })).windowId, windowId, "one window per session");
     assert.equal((await bound("s7")).owner, "panel", "popping out does not move the tab binding");
   });
@@ -322,7 +322,7 @@ try {
         { type: "canoa.tabs.attach", sessionId: "s8", tabId: b.tabId },
         { type: "canoa.tabs.detach", sessionId: "s7" },
         { type: "canoa.popout.open", sessionId: "s8", link: "6e".repeat(16), title: "x", look: "canoa", density: "normal" },
-        { type: "canoa.popout.close", sessionId: "s7" }
+        { type: "canoa.popout.close", link: LINK }
       ]) assert.ok(refused(await ask(win, message)), JSON.stringify(message));
       assert.deepEqual(await shared("s7"), [a.tabId], "nothing it asked changed a share");
       assert.equal(await bound("s8"), undefined);
@@ -365,20 +365,21 @@ try {
     await waitFor("the binding to return to the panel", async () => (await bound("s7")).owner === "panel");
     assert.equal((await sw.run("chrome.storage.session.get('canoa_popouts').then((held) => held.canoa_popouts ?? [])")).length, 0);
   });
-  await check("docking back closes the window by its session and returns the binding; a bad request opens nothing", async () => {
+  await check("docking back closes the window by its link and returns the binding; a bad request opens nothing", async () => {
     const opened = await send({ type: "canoa.popout.open", sessionId: "s7", link: LINK, title: "Again", look: "canoa", density: "normal" });
     assert.notEqual(opened.windowId, windowId, "a window opened again is a new window");
     const win = await asWindow("s7");
     try {
       await ask(win, { type: "canoa.tabs.move", sessionId: "s7", tabId: a.tabId });
       assert.equal((await bound("s7")).owner, OWNER);
-      assert.deepEqual(await send({ type: "canoa.popout.close", sessionId: "s7" }), {});
+      assert.deepEqual(await send({ type: "canoa.popout.close", link: LINK }), {});
       await waitFor("the window to go", async () => !(await sw.run(`chrome.windows.get(${opened.windowId}).then(() => true, () => false)`)));
       await waitFor("the binding to return to the panel", async () => (await bound("s7")).owner === "panel");
     } finally {
       await win.call("Page.close").catch(() => {});
     }
-    assert.deepEqual(await send({ type: "canoa.popout.close", sessionId: "never-opened" }), {});
+    assert.deepEqual(await send({ type: "canoa.popout.close", link: "9f".repeat(16) }), {});
+    assert.ok((await send({ type: "canoa.popout.close", link: "short" })).error, "a link that is not one is refused");
     for (const bad of [{ link: "short" }, { look: "a&view=panel" }, { sessionId: "" }]) {
       assert.ok((await send({ type: "canoa.popout.open", sessionId: "s7", link: LINK, title: "x", look: "canoa", density: "normal", ...bad })).error, JSON.stringify(bad));
     }
@@ -398,7 +399,7 @@ try {
     });
     await check("the built window page starts in the extension as a window, naming itself to the worker", async () => {
       const link = "7a".repeat(16);
-      const ui = await open(`chrome-extension://${id}/ui/index.html?view=window&session=s9&popout=${link}&title=Probe`);
+      const ui = await open(`chrome-extension://${id}/ui/index.html?view=window&caney_session=s9&caney_window=${link}&caney_kind=conversation&caney_title=Probe`);
       try {
         await waitFor("Flutter", () => ui.run("!!document.querySelector('flt-glass-pane, flutter-view')"), 60_000);
         assert.equal(await ui.run("window.canoaBridge.client"), `window:${link}`);

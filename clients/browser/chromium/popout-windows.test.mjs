@@ -10,15 +10,17 @@ test("a window's address is the UI page as a window, with the link that names it
   const url = new URL(windowUrl(BASE, ok));
   assert.equal(`${url.protocol}//${url.host}${url.pathname}`, "chrome-extension://abc/ui/index.html");
   assert.equal(url.searchParams.get("view"), "window");
-  assert.equal(url.searchParams.get("session"), "s1");
-  assert.equal(url.searchParams.get("popout"), LINK);
-  assert.equal(url.searchParams.get("title"), "Fix the build");
+  assert.equal(url.searchParams.get("caney_session"), "s1");
+  assert.equal(url.searchParams.get("caney_window"), LINK);
+  assert.equal(url.searchParams.get("caney_kind"), "conversation");
+  assert.equal(url.searchParams.get("caney_title"), "Fix the build");
+  assert.deepEqual(JSON.parse(url.searchParams.get("caney_args")), { look: "canoa", density: "normal" });
 });
 
 test("a title is cleaned and cut, and an empty one is named", () => {
-  assert.equal(new URL(windowUrl(BASE, { ...ok, title: "a\u202eb\nc" })).searchParams.get("title"), "a b c");
-  assert.equal(new URL(windowUrl(BASE, { ...ok, title: "x".repeat(500) })).searchParams.get("title").length, 80);
-  assert.equal(new URL(windowUrl(BASE, { ...ok, title: "  " })).searchParams.get("title"), "Canoa");
+  assert.equal(new URL(windowUrl(BASE, { ...ok, title: "a\u202eb\nc" })).searchParams.get("caney_title"), "a b c");
+  assert.equal(new URL(windowUrl(BASE, { ...ok, title: "x".repeat(500) })).searchParams.get("caney_title").length, 80);
+  assert.equal(new URL(windowUrl(BASE, { ...ok, title: "  " })).searchParams.get("caney_title"), "Canoa");
 });
 
 test("a link, a look or a session that is not what the panel makes is refused", () => {

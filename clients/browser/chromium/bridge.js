@@ -7,7 +7,7 @@ const send = (type, message = {}) => chrome.runtime.sendMessage({ type, ...messa
 
 // Who this page is to the worker, which works it out from the address itself: the side panel, or a window a session was popped out to.
 const query = new URLSearchParams(globalThis.location?.search ?? "");
-const CLIENT = query.get("view") === "window" ? `window:${query.get("popout")}` : "panel";
+const CLIENT = query.get("view") === "window" ? `window:${query.get("caney_window")}` : "panel";
 
 const web = (tab) => Number.isSafeInteger(tab.id) && /^https?:\/\//.test(tab.url || "");
 
@@ -46,8 +46,8 @@ const TABS = {
 // Sessions shown in windows of their own (see popout-windows.js). Only the panel may ask; the worker refuses a window.
 const POPOUT = {
   open: (sessionId, link, title, look, density) => send("canoa.popout.open", { sessionId, link, title, look, density }),
-  focus: (sessionId) => send("canoa.popout.focus", { sessionId }),
-  close: (sessionId) => send("canoa.popout.close", { sessionId })
+  focus: (link) => send("canoa.popout.focus", { link }),
+  close: (link) => send("canoa.popout.close", { link })
 };
 
 function watch(callback) {

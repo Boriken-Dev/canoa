@@ -63,7 +63,7 @@ export function clientOf(sender, runtime) {
     return null;
   }
   if (url.searchParams.get("view") !== "window") return PANEL;
-  const owner = `window:${url.searchParams.get("popout")}`;
+  const owner = `window:${url.searchParams.get("caney_window")}`;
   return validOwner(owner) ? owner : null;
 }
 

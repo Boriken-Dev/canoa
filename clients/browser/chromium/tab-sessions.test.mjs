@@ -123,7 +123,7 @@ test("only the extension's own UI pages may bind or share", () => {
 const runtime = { id: "abc", getURL: (path) => `chrome-extension://abc/${path}` };
 const LINK = "0123456789abcdef0123456789abcdef";
 const fromPanel = { id: "abc", url: "chrome-extension://abc/ui/index.html?view=panel" };
-const fromWindow = { id: "abc", url: `chrome-extension://abc/ui/index.html?view=window&session=s1&popout=${LINK}` };
+const fromWindow = { id: "abc", url: `chrome-extension://abc/ui/index.html?view=window&caney_session=s1&caney_window=${LINK}` };
 
 test("a binding says which client holds it, the panel unless another is named", () => {
   assert.equal(attach([], { sessionId: "s1", tabId: 4, origin: ORIGIN })[0].owner, "panel");
@@ -163,10 +163,10 @@ test("a client is the panel, or a window named by its link; anything else is no 
   assert.equal(clientOf({ id: "abc", url: "chrome-extension://abc/ui/index.html?view=full" }, runtime), "panel");
   assert.equal(clientOf(fromWindow, runtime), `window:${LINK}`);
   assert.equal(clientOf({ id: "abc", url: "chrome-extension://abc/ui/index.html?view=window" }, runtime), null);
-  assert.equal(clientOf({ id: "abc", url: "chrome-extension://abc/ui/index.html?view=window&popout=../../x" }, runtime), null);
+  assert.equal(clientOf({ id: "abc", url: "chrome-extension://abc/ui/index.html?view=window&caney_window=../../x" }, runtime), null);
   assert.equal(clientOf({ id: "abc", url: "chrome-extension://abc/permissions.html" }, runtime), null);
-  assert.equal(clientOf({ id: "other", url: `chrome-extension://abc/ui/index.html?view=window&popout=${LINK}` }, runtime), null);
-  assert.equal(clientOf({ id: "abc", url: `https://evil.example/ui/index.html?view=window&popout=${LINK}` }, runtime), null);
+  assert.equal(clientOf({ id: "other", url: `chrome-extension://abc/ui/index.html?view=window&caney_window=${LINK}` }, runtime), null);
+  assert.equal(clientOf({ id: "abc", url: `https://evil.example/ui/index.html?view=window&caney_window=${LINK}` }, runtime), null);
 });
 
 test("a window reads and takes the tab binding and asks for nothing that grants", () => {

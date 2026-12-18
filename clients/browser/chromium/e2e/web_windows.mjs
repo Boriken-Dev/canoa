@@ -12,11 +12,11 @@
 //    framework holds (`canoaWindowsFocus`), and three controls that take one shim of the page away and expect its check to fail.
 //
 // `CANOA_E2E_WINDOWS` picks the backend the page is started with: `views` (the default) is the one running app drawing a view into each
-// window it opens (the page's `?windows=views`), `copy` a second copy of the app in each window over a link (`?windows=copy`). The
-// same actions pass on both. The checks of the window's keyboard, focus and frames are `views` only.
+// window it opens (the page's `?caney_windows=views`), `copies` a second copy of the app in each window over a link
+// (`?caney_windows=copies`). The same actions pass on both. The checks of the window's keyboard, focus and frames are `views` only.
 //
 //   cd app && flutter build web --release --no-web-resources-cdn -t tool/windows_page.dart -o <dir>
-//   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PAGE=<dir> [CANOA_E2E_WINDOWS=views|copy] [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs
+//   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PAGE=<dir> [CANOA_E2E_WINDOWS=views|copies] [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -27,7 +27,7 @@ import { lastCall, Session } from "./cdp.mjs";
 
 const { CANOA_E2E_BROWSER: browser, CANOA_E2E_PAGE: pageDir, CANOA_E2E_SHOT: shots, CANOA_E2E_WINDOWS: backend = "views" } = process.env;
 if (!browser || !pageDir) throw new Error("set CANOA_E2E_BROWSER and CANOA_E2E_PAGE");
-if (!["views", "copy"].includes(backend)) throw new Error("CANOA_E2E_WINDOWS is views or copy");
+if (!["views", "copies"].includes(backend)) throw new Error("CANOA_E2E_WINDOWS is views or copies");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".otf": "font/otf", ".ttf": "font/ttf", ".png": "image/png", ".css": "text/css" };
 
@@ -108,7 +108,7 @@ try {
     const made = await (await fetch(`http://127.0.0.1:${debug}/json/new?about:blank`, { method: "PUT" })).json();
     const page = await attach(made);
     await page.call("Page.bringToFront");
-    await page.call("Page.navigate", { url: `${origin}/index.html?windows=${backend}` });
+    await page.call("Page.navigate", { url: `${origin}/index.html?caney_windows=${backend}` });
     await waitFor("the app", () => page.run("typeof window.canoaWindowsState === 'function' && Boolean(document.querySelector('flutter-view, flt-glass-pane'))").catch(() => false));
     await sleep(1500);
     await page.run("document.querySelector('flt-semantics-placeholder')?.click()");
@@ -116,8 +116,8 @@ try {
     return page;
   }
   const state = async (page) => JSON.parse(await page.run("window.canoaWindowsState()"));
-  /** A window the page opened: a page of the copy at `?popout=`, or the blank page a view is drawn into. */
-  const isWindow = (each) => each.url.includes("popout=") || each.url === "about:blank";
+  /** A window the page opened: a page of the copy at `?caney_window=`, or the blank page a view is drawn into. */
+  const isWindow = (each) => each.url.includes("caney_window=") || each.url === "about:blank";
   /** The windows the page opened, that are not in [known]: their targets, as they appear. */
   async function newWindow(known, what) {
     return waitFor(what, async () => (await targets()).find((each) => !known.includes(each.id) && isWindow(each)), 30_000);
@@ -528,7 +528,7 @@ try {
     await app.run("window.canoaWindowsOpenIn('new_windows')");
     await sleep(500);
     await clickOn(app, "notes.txt");
-    const target = await waitFor("a window for the file", async () => (await targets()).find((each) => !before.includes(each.id) && isWindow(each) && (backend === "views" || each.url.includes("item=file"))), 20_000);
+    const target = await waitFor("a window for the file", async () => (await targets()).find((each) => !before.includes(each.id) && isWindow(each) && (backend === "views" || each.url.includes("caney_kind=file"))), 20_000);
     const window = await intoWindow(target);
     await waitFor("the file read for the window, over the link", async () => (await state(app)).filesRead.includes("/ws/notes.txt"), 30_000);
     await waitFor("the window listed", async () => (await state(app)).items.length === 1, 10_000);
