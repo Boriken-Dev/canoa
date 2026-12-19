@@ -219,7 +219,7 @@ program, asks its host to do as the user. Each is behind its own grant, so a key
   true for the sections the host itself reads at start (`permissions usage`): they apply after `host/restart`; `[overlays]`, `[profile]`, `[loadouts]` and `[defaults]` reach the next session of an entry that is the host's own or names no profile, with no restart. A host not
   started with a canoa.cfg refuses both (`-32002`).
 - `upload/put` `{"name", "data": base64, "done"?: bool}` -> `{"id", "path", "name", "size", "done"}` keeps a file in
-  `control/uploads/<digest of the key's id>/` (`0700`; the file `0600`) as `<12 hex digits>-<name>`, the name cut to its last
+  `control/uploads/<digest of the key's id>/` (`0700`; the file `0600`) as `<32 hex digits>-<name>`, the name cut to its last
   component and to 100 bytes with anything but letters, digits and `.-_ ` made `_`. A chunk is at most `MAX_CHUNK` (512 KiB), since a
   page's transport carries no message over a mebibyte: a larger file starts with `done: false`, which answers an `id`, and goes on
   with `{"id", "offset": the size so far, "data", "done"?}` until `done` is true or absent; an `offset` that is not where the upload

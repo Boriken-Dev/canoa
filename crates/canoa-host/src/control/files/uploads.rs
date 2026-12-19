@@ -154,12 +154,13 @@ impl Files {
     }
 }
 
-/// Whether `name` is one `upload/put` made: 12 hexadecimal digits, a hyphen and a plain name.
+/// Whether `name` is one `upload/put` made: an identifier (32 hexadecimal digits), a hyphen and a plain name.
 fn stored_name(name: &str) -> bool {
+    const TAG: usize = 32;
     let bytes = name.as_bytes();
-    name.len() > 13
-        && bytes[..12].iter().all(u8::is_ascii_hexdigit)
-        && bytes[12] == b'-'
+    name.len() > TAG + 1
+        && bytes[..TAG].iter().all(u8::is_ascii_hexdigit)
+        && bytes[TAG] == b'-'
         && !name.contains(['/', '\\', ':'])
         && !name.contains("..")
         && !name.chars().any(char::is_control)
