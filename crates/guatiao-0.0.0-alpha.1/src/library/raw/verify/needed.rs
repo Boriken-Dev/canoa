@@ -22,9 +22,8 @@
 //! well, in the process's global scope (see `open_in` for the flags).
 //!
 //! Only `$ORIGIN` and `${ORIGIN}` at the start of a run-path entry, and
-//! needed names that are bare file names, are followed. On macOS the same
-//! walk follows a Mach-O library's `@loader_path/...` and `@rpath/...`
-//! names instead, and maps what it finds as [`super::macho`] says.
+//! needed names that are bare file names, are followed. Mach-O's
+//! `@loader_path` and `@rpath` are not read.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -39,32 +38,27 @@ use super::{Allowance, Imports, MapError};
 const MAX_DEPTH: usize = 64;
 
 /// `RTLD_NOLOAD`: answer a library already loaded, load nothing.
-#[cfg(not(any(target_os = "freebsd", target_vendor = "apple")))]
+#[cfg(not(target_os = "freebsd"))]
 const RTLD_NOLOAD: i32 = 0x0004;
 #[cfg(target_os = "freebsd")]
 const RTLD_NOLOAD: i32 = 0x2000;
-#[cfg(target_vendor = "apple")]
-const RTLD_NOLOAD: i32 = 0x0010;
 use libloading::os::unix::{RTLD_GLOBAL, RTLD_LAZY, RTLD_LOCAL, RTLD_NOW};
 
 /// What the dynamic segment of an ELF file says about its search.
 #[derive(Debug, Default)]
-pub(super) struct Facts {
+struct Facts {
     /// `DT_NEEDED`, in order.
-    pub(super) needed: Vec<String>,
+    needed: Vec<String>,
     /// `DT_RUNPATH`, or `DT_RPATH` when there is no run path.
-    pub(super) run_path: Vec<String>,
+    run_path: Vec<String>,
     /// Whether `run_path` is `DT_RPATH`, which the loader also applies to
     /// what this file's own needed libraries need.
-    pub(super) rpath: bool,
+    rpath: bool,
 }
 
 /// The dynamic segment of `data`, read as the loader reads it: from the
 /// program headers, never the sections a stripped file lacks.
 fn facts(data: &[u8]) -> Result<Facts, String> {
-    if cfg!(target_vendor = "apple") {
-        return super::macho::facts(data);
-    }
     match FileKind::parse(data) {
         Ok(FileKind::Elf32) => facts_in::<elf::FileHeader32<Endianness>>(data),
         Ok(FileKind::Elf64) => facts_in::<elf::FileHeader64<Endianness>>(data),
@@ -142,12 +136,8 @@ fn facts_in<H: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts, St
 }
 
 /// The directories among `entries` that are `$ORIGIN`, or below or beside
-/// it (`@loader_path` for Mach-O), resolved against `dir`, the directory of
-/// the file they are in.
+/// it, resolved against `dir`, the directory of the file they are in.
 fn origin_dirs(entries: &[String], dir: &Path) -> Vec<PathBuf> {
-    if cfg!(target_vendor = "apple") {
-        return super::macho::loader_dirs(entries, dir);
-    }
     entries
         .iter()
         .filter_map(|entry| {
@@ -164,8 +154,7 @@ fn origin_dirs(entries: &[String], dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether a library answers to `name` in this process already: by its
-/// `DT_SONAME`, or on macOS by the install name an `@rpath/...` name is.
+/// Whether a library answers to `name` in this process already.
 fn loaded(name: &str) -> bool {
     // SAFETY: `RTLD_NOLOAD` maps nothing and runs nothing; it answers a
     // library already loaded under this name, or fails.
@@ -269,7 +258,7 @@ pub(in crate::library::raw) unsafe fn open_with_dirs(
     path: &Path,
     dirs: &[PathBuf],
 ) -> Result<libloading::Library, String> {
-    // Mach-O's `import_dirs` are not read.
+    // Mach-O's search is not read.
     let dirs = if cfg!(target_vendor = "apple") {
         &[]
     } else {
@@ -313,13 +302,10 @@ impl Imports<'_> {
         bytes: &[u8],
         dirs: &[PathBuf],
     ) -> Result<Vec<libloading::Library>, MapError> {
-        let apple = cfg!(target_vendor = "apple");
-        // A Mach-O library is mapped from a copy, and its imports are
-        // placed beside that.
-        if apple && self.mirror.is_none() {
+        // Mach-O's search is not read.
+        if cfg!(target_vendor = "apple") {
             return Ok(Vec::new());
         }
-        let dirs = if apple { &[] } else { dirs };
         let Some(dir) = self.own_dir.clone() else {
             return Ok(Vec::new());
         };
@@ -346,15 +332,12 @@ impl Imports<'_> {
         for Import { file, data, global } in &order {
             // SAFETY: the caller's contract; `data` is what the check
             // accepted for `file`.
-            let one = if apple {
-                unsafe { self.map_mirrored(file, data) }
-            } else {
-                unsafe { self.map_import(file, data, *global) }
-            };
-            mapped.push(one.map_err(|e| match e {
-                MapError::Open(why) => gone(format!("{}: {why}", file.display())),
-                other => other,
-            })?);
+            mapped.push(
+                unsafe { self.map_import(file, data, *global) }.map_err(|e| match e {
+                    MapError::Open(why) => gone(format!("{}: {why}", file.display())),
+                    other => other,
+                })?,
+            );
         }
         Ok(mapped)
     }
@@ -381,22 +364,12 @@ impl Imports<'_> {
             inherited.to_vec()
         };
         for name in &needs.needed {
-            let found = if cfg!(target_vendor = "apple") {
-                // dyld answers an `@rpath/...` name from the first image
-                // loaded with that install name, before any search.
-                if name.starts_with("@rpath/") && loaded(name) {
-                    None
-                } else {
-                    super::macho::locate(name, dir, &search).map(|file| (file, false))
-                }
-            } else if name.is_empty() || name.contains('/') || loaded(name) {
-                None
-            } else {
-                let beside = search.iter().map(|d| d.join(name)).find(|f| f.is_file());
-                let global = beside.is_none();
-                beside.or_else(|| in_dirs(name, dirs)).map(|f| (f, global))
-            };
-            let Some((file, global)) = found else {
+            if name.is_empty() || name.contains('/') || loaded(name) {
+                continue;
+            }
+            let beside = search.iter().map(|d| d.join(name)).find(|f| f.is_file());
+            let global = beside.is_none();
+            let Some(file) = beside.or_else(|| in_dirs(name, dirs)) else {
                 continue;
             };
             if seen.contains(&file) {

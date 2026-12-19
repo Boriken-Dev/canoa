@@ -93,8 +93,6 @@
 extern crate alloc;
 
 pub mod adapt;
-#[cfg(feature = "anycfg")]
-pub mod anycfg;
 // serde and the visitor, joined four ways with no tree.
 mod bridge;
 mod carried;
