@@ -93,8 +93,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_acp"
-      ref: 4c62a2db589950a69d8a719b2c3bd35f8c85b916
-      resolved-ref: 4c62a2db589950a69d8a719b2c3bd35f8c85b916
+      ref: dbbab29573b2132435d58f906e1d7b876792b292
+      resolved-ref: dbbab29573b2132435d58f906e1d7b876792b292
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -102,8 +102,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_acp_chat"
-      ref: 4c62a2db589950a69d8a719b2c3bd35f8c85b916
-      resolved-ref: 4c62a2db589950a69d8a719b2c3bd35f8c85b916
+      ref: dbbab29573b2132435d58f906e1d7b876792b292
+      resolved-ref: dbbab29573b2132435d58f906e1d7b876792b292
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -111,8 +111,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_acp_chat_ui"
-      ref: 4c62a2db589950a69d8a719b2c3bd35f8c85b916
-      resolved-ref: 4c62a2db589950a69d8a719b2c3bd35f8c85b916
+      ref: dbbab29573b2132435d58f906e1d7b876792b292
+      resolved-ref: dbbab29573b2132435d58f906e1d7b876792b292
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
     source: git
     version: "0.0.0-alpha.0"
