@@ -612,9 +612,9 @@ struct Response {
 
 #[derive(serde::Serialize)]
 struct MethodsAnswer {
-    methods: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     step: Option<&'static str>,
+    methods: Vec<&'static str>,
 }
 
 #[derive(serde::Serialize)]
@@ -987,8 +987,8 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
                 return Response::json(
                     200,
                     &MethodsAnswer {
-                        methods: decision.methods().into_iter().map(Method::id).collect(),
                         step: Some("next"),
+                        methods: decision.methods().into_iter().map(Method::id).collect(),
                     },
                 );
             }
@@ -1002,8 +1002,8 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     Response::json(
         200,
         &MethodsAnswer {
-            methods: decision.methods().into_iter().map(Method::id).collect(),
             step: None,
+            methods: decision.methods().into_iter().map(Method::id).collect(),
         },
     )
 }

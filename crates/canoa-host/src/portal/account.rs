@@ -39,24 +39,24 @@ impl Page {
 
 #[derive(serde::Serialize)]
 struct CodePage {
+    set_up: bool,
     #[serde(flatten)]
     page: Page,
-    set_up: bool,
 }
 
 #[derive(serde::Serialize)]
 struct PasskeysPage {
+    count: Option<usize>,
     #[serde(flatten)]
     page: Page,
-    count: Option<usize>,
 }
 
 #[derive(serde::Serialize)]
 struct CertificatePage {
-    #[serde(flatten)]
-    page: Page,
     pinned: bool,
     disabled: bool,
+    #[serde(flatten)]
+    page: Page,
 }
 
 /// `GET /portal/account`: `401` with no session, or one that ended.
@@ -69,11 +69,11 @@ pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     }
     let code = match factor::availability(inner, request, conn, &session) {
         Ok(available) => available.map(|(standing, reason)| CodePage {
-            page: Page::new(inner, FACTOR, reason),
             set_up: matches!(
                 standing,
                 FactorStanding::Enrolled | FactorStanding::Disabled
             ),
+            page: Page::new(inner, FACTOR, reason),
         }),
         Err(refusal) => return refusal,
     };
@@ -86,8 +86,8 @@ pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
                 held.adding
             };
             PasskeysPage {
-                page: Page::new(inner, PASSKEYS, reason),
                 count: held.count,
+                page: Page::new(inner, PASSKEYS, reason),
             }
         }),
         Err(refusal) => return refusal,
@@ -109,9 +109,9 @@ pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
                 )
             };
             CertificatePage {
-                page: Page::new(inner, CERTIFICATE, reason),
                 pinned: status.pinned,
                 disabled: status.disabled,
+                page: Page::new(inner, CERTIFICATE, reason),
             }
         });
     Response::json(
