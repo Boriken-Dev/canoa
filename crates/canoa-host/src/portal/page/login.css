@@ -102,7 +102,7 @@ form + form, p + form { margin-top: 10px; }
 .passkeys form button { width: auto; }
 
 .chooser { margin: 0 0 16px; }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; border-bottom: 1px solid var(--line); }
 .tab {
   padding: 8px 12px;
   margin-bottom: -1px;
