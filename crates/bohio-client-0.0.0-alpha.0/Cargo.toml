@@ -1,4 +1,4 @@
-# bohio/crates/bohio-client at 475f3e8e6c4e22a055509b465002cd5aead8f90c, with what it inherits written out.
+# bohio/crates/bohio-client at a59a8ee90b2df5286389886d32b2e1fecffd58c7, with what it inherits written out.
 [package]
 name = "bohio-client"
 description = "A Rust client for Bohío over any coqui channel"
