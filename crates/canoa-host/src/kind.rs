@@ -275,9 +275,9 @@ pub(crate) struct Harness {
     _registry: Arc<Registry>,
 }
 
-/// An instance for an environment and a model: the environment's name (empty where the host runs), whether it is the profiled one,
-/// the program file found there, and the model the connection starts on.
-type PlacedKey = (String, bool, Option<String>, Option<String>);
+/// An instance for an environment: the environment's name (empty where the host runs), whether it is the profiled one, and the
+/// program file found there.
+type PlacedKey = (String, bool, Option<String>);
 
 /// The environment a connection runs in, and where its agent's program is there.
 #[derive(Debug, Clone)]
@@ -884,12 +884,6 @@ impl Harness {
         self.connection_as(profile, (&[], false), account, lifetime, None, None)
     }
 
-    /// Whether the provider takes the model its sessions start on as a setting of its own (`model`), which a connection that names
-    /// one is started with. One that does not leaves the model to the session's own options.
-    fn takes_model(&self) -> bool {
-        declares_setting(&self._registry, &self.id, "model")
-    }
-
     /// Whether the entry keeps agent processes started ahead of its sessions (`warm_ahead` above 0).
     fn warms(&self) -> bool {
         self.settings
@@ -899,10 +893,7 @@ impl Harness {
             .is_some_and(|ahead| ahead > 0)
     }
 
-    /// The instance `from` stands for, as it runs in the environment `placed` (none: where the host runs) and starts on `model` (none:
-    /// the entry's own):
-    /// - a connection that names a model has an instance of its own with `model` set, and keeps no process ahead, so the model it
-    ///   names is the one its process starts on and another connection's default is never started on it;
+    /// The instance `from` stands for, as it runs in the environment `placed` (none: where the host runs):
     /// - a process started through one environment's spawner is never taken by a session that runs in another, or on this
     ///   computer, so an entry that keeps processes ahead has an instance for each environment, with `warm_scope` naming it;
     /// - an environment that is another computer has the program of its own (`executable` is the file found there, or none, so
@@ -914,15 +905,13 @@ impl Harness {
         &self,
         from: &Arc<dyn AcpHarness>,
         placed: Option<&Placed<'_>>,
-        model: Option<&str>,
     ) -> Arc<dyn AcpHarness> {
-        let model = model.filter(|_| self.takes_model());
         let environment = placed.map(|placed| placed.name);
         let located = match placed.map(|placed| &placed.program) {
             Some(Program::There(found)) if !self.pinned => Some(found),
             _ => None,
         };
-        if !(self.warms() && environment.is_some()) && located.is_none() && model.is_none() {
+        if !(self.warms() && environment.is_some()) && located.is_none() {
             return Arc::clone(from);
         }
         let profiled = self
@@ -933,7 +922,6 @@ impl Harness {
             environment.unwrap_or_default().to_owned(),
             profiled,
             located.cloned().flatten(),
-            model.map(str::to_owned),
         );
         let mut kept = self.placed.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(found) = kept.get(&key) {
@@ -945,15 +933,6 @@ impl Harness {
         let mut map = self.settings.as_map().clone();
         if profiled {
             map.insert(CLIENT_PLUGINS.to_owned(), serde_json::Value::Bool(true));
-        }
-        if let Some(model) = model {
-            map.insert(
-                "model".to_owned(),
-                serde_json::Value::String(model.to_owned()),
-            );
-            if self.warms() {
-                map.insert("warm_ahead".to_owned(), serde_json::Value::from(0));
-            }
         }
         match located {
             Some(Some(file)) => {
@@ -968,7 +947,7 @@ impl Harness {
             None => {}
         }
         let mut scoped = map.clone();
-        if let (true, Some(environment)) = (self.warms() && model.is_none(), environment) {
+        if let (true, Some(environment)) = (self.warms(), environment) {
             let own = scoped
                 .get("warm_scope")
                 .and_then(serde_json::Value::as_str)
@@ -1103,10 +1082,13 @@ impl Harness {
                 }
             }
         };
-        let harness = match (&environment, model) {
-            (None, None) => harness,
-            (placed, model) => self.in_environment(&harness, placed.as_ref(), model),
+        let harness = match &environment {
+            None => harness,
+            placed => self.in_environment(&harness, placed.as_ref()),
         };
+        if let Some(model) = model {
+            request = request.model(model);
+        }
         request = request.cache_lifetime(honoured(harness.as_ref(), lifetime));
         let mut watch = None;
         let spawner = match (account, &self.accounts) {

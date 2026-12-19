@@ -180,8 +180,7 @@ fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm
 }
 
 #[test]
-fn a_connection_that_names_a_model_has_an_instance_of_its_own_and_one_that_names_none_keeps_the_entrys()
- {
+fn a_connection_that_names_a_model_starts_on_it_through_the_entrys_one_instance() {
     let cache = coqui_acp_api::CacheLifetime::Default;
     let built = harness(
         "claude",
@@ -189,23 +188,32 @@ fn a_connection_that_names_a_model_has_an_instance_of_its_own_and_one_that_names
         &Settings::default(),
     )
     .expect("builds");
-    let on = |model: Option<&str>| {
-        built
-            .connection_as(None, (&[], false), None, cache, None, model)
-            .harness
+    let on = |model: Option<&str>, environment: Option<&str>| {
+        built.connection_as(
+            None,
+            (&[], false),
+            None,
+            cache,
+            environment.map(super::Placed::named),
+            model,
+        )
     };
-    assert!(Arc::ptr_eq(&on(None), &built.plain));
-    let sonnet = on(Some("sonnet"));
-    assert!(!Arc::ptr_eq(&sonnet, &built.plain));
-    assert!(
-        Arc::ptr_eq(&sonnet, &on(Some("sonnet"))),
-        "one for each model, built once"
-    );
-    assert!(!Arc::ptr_eq(&sonnet, &on(Some("opus"))));
-    assert!(
-        Arc::ptr_eq(&on(None), &built.plain),
-        "the entry's own is untouched"
-    );
+    let none = on(None, None);
+    assert!(Arc::ptr_eq(&none.harness, &built.plain));
+    assert_eq!(none.request.model, None);
+    for model in ["sonnet", "opus"] {
+        let named = on(Some(model), None);
+        assert!(
+            Arc::ptr_eq(&named.harness, &built.plain),
+            "{model}: no instance of its own"
+        );
+        assert_eq!(named.request.model.as_deref(), Some(model));
+    }
+    // In an environment the instance is the environment's, whatever the model, and the model still travels on the request.
+    let far = on(None, Some("far")).harness;
+    let far_sonnet = on(Some("sonnet"), Some("far"));
+    assert!(Arc::ptr_eq(&far, &far_sonnet.harness));
+    assert_eq!(far_sonnet.request.model.as_deref(), Some("sonnet"));
 }
 
 #[test]

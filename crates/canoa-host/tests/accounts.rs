@@ -430,6 +430,35 @@ fn the_model_a_start_names_is_the_one_its_harness_is_launched_on_and_another_con
     );
 }
 
+#[test]
+fn starts_that_name_a_model_and_starts_that_name_none_alternate_on_the_one_instance() {
+    let fixture = Fixture::signed_in();
+    let (host, _log, record, _cfg) = fixture.serve();
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    let models = |args: &[Vec<String>]| -> Vec<bool> {
+        args.iter()
+            .map(|args| args.iter().any(|arg| arg == "--model=standin-small"))
+            .collect()
+    };
+    for named in [true, false, true] {
+        let model = named.then_some("standin-small");
+        let launched = launched_args(&host, &client, &record, &dir, model);
+        assert!(!launched.is_empty(), "a harness was launched");
+        // Another process of the start (the account's model listing) takes no model: the session's is the one that decides.
+        let on = models(&launched);
+        assert!(
+            if named {
+                on.contains(&true)
+            } else {
+                !on.contains(&true)
+            },
+            "named={named}: {launched:?}"
+        );
+    }
+}
+
 /// A loopback stand-in for Anthropic's `GET /v1/models`, answering every request with the one model the stand-in Claude Code
 /// resolves its `standin-small` to. It lives as long as the test process.
 fn model_api() -> &'static str {
