@@ -610,6 +610,28 @@ struct Response {
     payload: Payload,
 }
 
+#[derive(serde::Serialize)]
+struct MethodsAnswer {
+    methods: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<&'static str>,
+}
+
+#[derive(serde::Serialize)]
+struct SessionAnswer {
+    user: String,
+}
+
+#[derive(serde::Serialize)]
+struct PairAnswer {
+    ok: bool,
+}
+
+#[derive(serde::Serialize)]
+struct ErrorAnswer {
+    error: &'static str,
+}
+
 const fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
@@ -642,8 +664,14 @@ impl Response {
         }
     }
 
-    fn json(status: u16, value: &serde_json::Value) -> Self {
-        Self::text(status, "application/json", value.to_string())
+    fn json(status: u16, value: &impl serde::Serialize) -> Self {
+        match serde_json::to_vec(value) {
+            Ok(body) => Self::text(status, "application/json", body),
+            Err(error) => {
+                tracing::warn!("the portal could not serialize an answer: {error}");
+                Self::refusal(503)
+            }
+        }
     }
 
     fn refusal(status: u16) -> Self {
@@ -956,8 +984,13 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     if let Some((_, pending)) = steps::pending_of(inner, request, session::Purpose::SignIn) {
         match steps::decide_pending(inner, request, conn, &pending, purposes::SIGN_IN) {
             Ok((decision, _)) if !decision.complete && !decision.offers.is_empty() => {
-                let ids: Vec<&str> = decision.methods().into_iter().map(Method::id).collect();
-                return Response::json(200, &serde_json::json!({ "step": "next", "methods": ids }));
+                return Response::json(
+                    200,
+                    &MethodsAnswer {
+                        methods: decision.methods().into_iter().map(Method::id).collect(),
+                        step: Some("next"),
+                    },
+                );
             }
             Err(steps::Stale::Unavailable) => return Response::refusal(503),
             _ => {}
@@ -966,8 +999,13 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     let Some(decision) = offer_for(inner, request, conn) else {
         return Response::refusal(503);
     };
-    let ids: Vec<&str> = decision.methods().into_iter().map(Method::id).collect();
-    Response::json(200, &serde_json::json!({ "methods": ids }))
+    Response::json(
+        200,
+        &MethodsAnswer {
+            methods: decision.methods().into_iter().map(Method::id).collect(),
+            step: None,
+        },
+    )
 }
 
 fn serve_connection(inner: &Inner, mut conn: Conn) {
@@ -1245,7 +1283,7 @@ fn route(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         }
         ("GET", "/portal/session") => match authed(inner, request) {
             Some(session) => match resume(inner, request, conn, &session) {
-                Ok(()) => Response::json(200, &serde_json::json!({"user": session.user})),
+                Ok(()) => Response::json(200, &SessionAnswer { user: session.user }),
                 Err(refusal) => refusal,
             },
             None => Response::refusal(401),
@@ -1621,7 +1659,7 @@ fn pair(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Res
     let result = loop {
         match inner.instances.ask(&session.user, session.uid, &ask) {
             Ok(answer) if answer.get("ok") == Some(&serde_json::Value::Bool(true)) => {
-                break Response::json(200, &serde_json::json!({"ok": true}));
+                break Response::json(200, &PairAnswer { ok: true });
             }
             // A host that is not the person's, or that cannot be dialed for good, is not waited on.
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
@@ -1631,7 +1669,9 @@ fn pair(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Res
             _ => {
                 break Response::json(
                     404,
-                    &serde_json::json!({"error": "that key has not connected to this host"}),
+                    &ErrorAnswer {
+                        error: "that key has not connected to this host",
+                    },
                 );
             }
         }

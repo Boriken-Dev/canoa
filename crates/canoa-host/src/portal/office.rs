@@ -10,6 +10,13 @@
 
 use super::*;
 
+#[derive(serde::Serialize)]
+struct OfficeSessionAnswer {
+    signed_in: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<String>,
+}
+
 /// How long the marker that a sign-in is for the Office dialog lasts: the time to type a password and a code.
 const MARKER_SECONDS: u64 = 10 * 60;
 
@@ -102,16 +109,29 @@ fn start(request: &Request) -> Response {
 /// `GET /office/session`: whether the pane's frame is signed in, and as whom.
 fn state(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     let Some(session) = authed(inner, request) else {
-        return Response::json(401, &serde_json::json!({"signed_in": false}));
+        return Response::json(
+            401,
+            &OfficeSessionAnswer {
+                signed_in: false,
+                user: None,
+            },
+        );
     };
     match resume(inner, request, conn, &session) {
         Ok(()) => Response::json(
             200,
-            &serde_json::json!({"signed_in": true, "user": session.user}),
+            &OfficeSessionAnswer {
+                signed_in: true,
+                user: Some(session.user),
+            },
         ),
-        Err(refusal) if refusal.status == 401 => {
-            Response::json(401, &serde_json::json!({"signed_in": false}))
-        }
+        Err(refusal) if refusal.status == 401 => Response::json(
+            401,
+            &OfficeSessionAnswer {
+                signed_in: false,
+                user: None,
+            },
+        ),
         Err(refusal) => refusal,
     }
 }
@@ -136,7 +156,9 @@ fn claim(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     let Some(handoff) = inner.handoffs.take(&string) else {
         return Response::json(
             401,
-            &serde_json::json!({"error": "that sign-in is not waiting: sign in again"}),
+            &ErrorAnswer {
+                error: "that sign-in is not waiting: sign in again",
+            },
         );
     };
     let user = handoff.user.clone();
@@ -160,7 +182,14 @@ fn claim(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         "{user}'s sign-in made in the Office dialog was claimed by a task pane at {}",
         shown(client_address(inner, request, conn))
     );
-    Response::json(200, &serde_json::json!({"signed_in": true, "user": user})).with(
+    Response::json(
+        200,
+        &OfficeSessionAnswer {
+            signed_in: true,
+            user: Some(user),
+        },
+    )
+    .with(
         "Set-Cookie",
         pane_cookie(&token, inner.settings.session.as_secs()),
     )
