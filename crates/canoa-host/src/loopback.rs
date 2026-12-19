@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn minted_bearer_digests_and_round_trips_in_tokens() {
         let (token, digest) = mint_bearer().expect("bearer minted");
-        assert_eq!(token.len(), 64);
+        assert_eq!(token.len(), 43, "256 bits as URL-safe base64");
         assert_eq!(<[u8; 32]>::from(Sha256::digest(token.as_bytes())), digest);
         let tokens = Tokens::default();
         let entry = Arc::new(42_u8);

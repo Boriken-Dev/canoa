@@ -195,7 +195,7 @@ fn a_session_is_given_the_entry_only_when_the_client_asked_and_over_http_when_th
                 assert_eq!(listed[0]["name"], SERVER_NAME);
                 assert_eq!(listed[0]["type"], "http");
                 assert_eq!(listed[0]["url"], "http://127.0.0.1:1/mcp");
-                assert_eq!(token_of(&listed[0]).len(), 64);
+                assert_eq!(token_of(&listed[0]).len(), 43, "256 bits as URL-safe base64");
             }
             Some(_) => {
                 assert_eq!(listed.len(), 1);

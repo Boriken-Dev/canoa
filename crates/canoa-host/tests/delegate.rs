@@ -388,7 +388,7 @@ fn a_request_without_this_sessions_bearer_is_refused_and_so_is_one_that_comes_fr
     let (url, mine) = bearer(&mut one, &one_session);
     let (_, theirs) = bearer(&mut two, &two_session);
     assert_ne!(mine, theirs, "each session has a bearer of its own");
-    assert_eq!(mine.len(), 64);
+    assert_eq!(mine.len(), 43, "256 bits as URL-safe base64");
 
     assert_eq!(post(&url, &[], LIST).0, 401, "no bearer");
     assert_eq!(
