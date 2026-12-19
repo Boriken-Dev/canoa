@@ -8,13 +8,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use coqui_access::Factor;
-use data_encoding::BASE64URL_NOPAD;
 
 use super::signin::Method;
 use sha2::{Digest, Sha256};
 
-/// How many random bytes a session's token holds.
-const TOKEN_BYTES: usize = 32;
 /// The most addresses and names whose failures are kept; the oldest go first.
 const MAX_TRACKED: usize = 10_000;
 
@@ -131,9 +128,7 @@ impl Sessions {
         code_made: Option<i64>,
         passkey: Option<String>,
     ) -> Option<(String, Session)> {
-        let mut bytes = [0_u8; TOKEN_BYTES];
-        getrandom::fill(&mut bytes).ok()?;
-        let token = BASE64URL_NOPAD.encode(&bytes);
+        let token = coqui_access_kit::secret::generate("").ok()?;
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (next, map) = &mut *state;
@@ -356,9 +351,7 @@ impl Pendings {
 
     /// [`Pendings::open`] for a pending state that lasts `lifetime` rather than the usual.
     pub fn open_for(&self, pending: Pending, lifetime: Duration) -> Option<String> {
-        let mut bytes = [0_u8; TOKEN_BYTES];
-        getrandom::fill(&mut bytes).ok()?;
-        let token = BASE64URL_NOPAD.encode(&bytes);
+        let token = coqui_access_kit::secret::generate("").ok()?;
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (next, map) = &mut *state;
@@ -518,9 +511,7 @@ impl Handoffs {
     /// Keeps `handoff` and answers the string that claims it, ending the oldest of the same account when it holds its share
     /// already. `None` when the table is full of live ones of others.
     pub fn open(&self, handoff: Handoff) -> Option<String> {
-        let mut bytes = [0_u8; TOKEN_BYTES];
-        getrandom::fill(&mut bytes).ok()?;
-        let token = BASE64URL_NOPAD.encode(&bytes);
+        let token = coqui_access_kit::secret::generate("").ok()?;
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (next, map) = &mut *state;
@@ -609,9 +600,7 @@ impl Ceremonies {
         lifetime: Duration,
         replacing: Option<&str>,
     ) -> Option<String> {
-        let mut bytes = [0_u8; TOKEN_BYTES];
-        getrandom::fill(&mut bytes).ok()?;
-        let token = BASE64URL_NOPAD.encode(&bytes);
+        let token = coqui_access_kit::secret::generate("").ok()?;
         let now = Instant::now();
         let mut map = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         map.retain(|_, kept| kept.until > now);

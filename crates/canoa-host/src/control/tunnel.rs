@@ -28,8 +28,6 @@ const DEFAULT_SECONDS: u64 = 30;
 const POLL: Duration = Duration::from_millis(5);
 /// How long a connection to the loopback port has to say the token it was given, before the next one is looked at.
 const PREAMBLE: Duration = Duration::from_secs(3);
-/// Random bytes in a token (written as twice as many hex digits).
-const TOKEN_BYTES: usize = 16;
 
 /// The connections the app sends through this host's network.
 #[derive(Clone, Default)]
@@ -143,10 +141,8 @@ impl Tunnel {
 
 /// A random token as hex: what the app says first on the loopback connection, so that no other process there is carried in its
 /// place.
-fn new_token() -> Result<String, getrandom::Error> {
-    let mut bytes = [0u8; TOKEN_BYTES];
-    getrandom::fill(&mut bytes)?;
-    Ok(data_encoding::HEXLOWER.encode(&bytes))
+fn new_token() -> Result<String, String> {
+    coqui_access_kit::secret::identifier()
 }
 
 /// What the app's connection is carried to: the proxy's tunnel, or a server with the TLS made.
@@ -254,7 +250,9 @@ fn opens_with(client: &mut TcpStream, token: &[u8]) -> bool {
         return false;
     }
     // Every byte is looked at whatever the first difference, so how long this takes says nothing of how much matched.
-    let matched = bool::from(subtle::ConstantTimeEq::ct_eq(said.as_slice(), token));
+    let matched = core::str::from_utf8(&said).is_ok_and(|said| {
+        core::str::from_utf8(token).is_ok_and(|token| coqui_access_kit::secret::same(said, token))
+    });
     matched && client.set_read_timeout(None).is_ok()
 }
 

@@ -62,9 +62,7 @@ fn problem(why: impl AsRef<str>) -> ProviderError {
 }
 
 fn nonce() -> Result<String, ProviderError> {
-    let mut random = [0_u8; 16];
-    getrandom::fill(&mut random).map_err(|_| problem("no random numbers to make a nonce"))?;
-    Ok(data_encoding::HEXLOWER.encode(&random))
+    coqui_access_kit::secret::identifier().map_err(problem)
 }
 
 fn now() -> i64 {

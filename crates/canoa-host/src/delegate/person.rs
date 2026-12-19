@@ -137,9 +137,7 @@ pub(crate) fn context(
         .and_then(Kind::parse)
         .ok_or("kind is messages or files")?;
     let bundle = context::build(session, kind, engine.config.context_bytes)?;
-    let mut secret = [0_u8; 16];
-    getrandom::fill(&mut secret).map_err(|error| error.to_string())?;
-    let id: String = data_encoding::HEXLOWER.encode(&secret);
+    let id = coqui_access_kit::secret::identifier()?;
     let mut shown = bundle.describe(true);
     shown["contextId"] = json!(id);
     let mut held = lock(&session.prepared);

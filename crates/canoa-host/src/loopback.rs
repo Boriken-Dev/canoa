@@ -52,11 +52,9 @@ impl<A> Tokens<A> {
     }
 }
 
-/// Mints a random 32-byte bearer token as lowercase hex together with its SHA-256 digest.
+/// Mints a random 256-bit bearer token as URL-safe text together with its SHA-256 digest.
 pub(crate) fn mint_bearer() -> Option<(String, [u8; 32])> {
-    let mut secret = [0_u8; 32];
-    getrandom::fill(&mut secret).ok()?;
-    let token = data_encoding::HEXLOWER.encode(&secret);
+    let token = coqui_access_kit::secret::generate("").ok()?;
     let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
     Some((token, digest))
 }

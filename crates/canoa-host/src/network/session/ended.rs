@@ -861,7 +861,7 @@ fn sessions_whose_proxy_settings_are_equal_share_one_proxy_and_its_secret_and_di
 }
 
 fn running_proxy() -> Result<super::Running, String> {
-    let token = super::new_token().map_err(|error| error.to_string())?;
+    let token = coqui_access_kit::secret::identifier()?;
     let network = Network::current();
     let proxy = Middleman::start(Arc::clone(&network), BypassRules::none(), &token, None)
         .map_err(|error| error.to_string())?;

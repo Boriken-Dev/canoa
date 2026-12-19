@@ -209,9 +209,7 @@ impl ToolHost for Hub {
         transport: ToolTransport,
     ) -> Result<ToolOffer, String> {
         let url = self.url().ok_or("the host's tool server did not start")?;
-        let mut secret = [0_u8; 32];
-        getrandom::fill(&mut secret).map_err(|error| error.to_string())?;
-        let token: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
+        let token = coqui_access_kit::secret::generate("")?;
         let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
         let entry = match transport {
             ToolTransport::Http => json!({

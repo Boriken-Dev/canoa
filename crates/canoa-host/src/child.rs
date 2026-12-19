@@ -30,8 +30,6 @@ pub const START_LIMIT: Duration = Duration::from_secs(30);
 const WRONG_TOKENS: usize = 8;
 /// How long a connection has to send its token.
 const TOKEN_LIMIT: Duration = Duration::from_secs(2);
-/// Bytes of randomness in a token.
-const TOKEN_BYTES: usize = 32;
 /// How often each direction looks up to see whether the other has ended.
 const POLL: Duration = Duration::from_millis(50);
 /// How long a line may wait on a peer that has stopped taking them.
@@ -189,11 +187,9 @@ pub(crate) fn serve<C: Channel>(
     }
 }
 
-/// A token of [`TOKEN_BYTES`] random bytes, as hexadecimal.
+/// A token of 256 random bits, as URL-safe text.
 fn token() -> io::Result<String> {
-    let mut bytes = [0_u8; TOKEN_BYTES];
-    getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(data_encoding::HEXLOWER.encode(&bytes))
+    coqui_access_kit::secret::generate("").map_err(io::Error::other)
 }
 
 /// Copies what the provider writes to this host's standard error until `budget` is spent, then reads and drops the rest,
@@ -281,10 +277,7 @@ fn proves(stream: &TcpStream, token: &str) -> bool {
         return false;
     }
     // Compared in time that does not depend on where the texts differ.
-    bool::from(subtle::ConstantTimeEq::ct_eq(
-        sent.as_slice(),
-        token.as_bytes(),
-    ))
+    core::str::from_utf8(&sent).is_ok_and(|sent| coqui_access_kit::secret::same(sent, token))
 }
 
 /// Passes lines between `channel` and the provider's socket until either ends, and says which.
@@ -392,5 +385,37 @@ fn deliver<C: Channel>(channel: &C, line: &[u8], stop: &AtomicBool) -> bool {
             }
             Err(_) => return false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+    use std::net::{TcpListener, TcpStream};
+
+    use super::{proves, token};
+
+    fn says(sent: &[u8], token: &str) -> bool {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let mut client =
+            TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
+        client.write_all(sent).expect("write");
+        let (server, _) = listener.accept().expect("accept");
+        proves(&server, token)
+    }
+
+    #[test]
+    fn only_the_equal_token_proves_a_connection() {
+        let one = token().expect("a token");
+        assert_ne!(one, token().expect("another"));
+        assert!(says(format!("{one}\n").as_bytes(), &one));
+        let mut other = one.clone();
+        other.replace_range(..1, if one.starts_with('a') { "b" } else { "a" });
+        assert!(!says(format!("{other}\n").as_bytes(), &one));
+        assert!(!says(
+            format!("{}\n", &one[..one.len() - 1]).as_bytes(),
+            &one
+        ));
+        assert!(!says(format!("{one}x\n").as_bytes(), &one));
     }
 }

@@ -146,14 +146,12 @@ impl core::fmt::Debug for Forward {
 
 /// A random 128-bit value in hexadecimal.
 pub(crate) fn random_hex() -> std::io::Result<String> {
-    let mut random = [0_u8; 16];
-    getrandom::fill(&mut random).map_err(|error| std::io::Error::other(error.to_string()))?;
-    Ok(data_encoding::HEXLOWER.encode(&random))
+    coqui_access_kit::secret::identifier().map_err(std::io::Error::other)
 }
 
 /// Whether two strings are the same, taking as long for any two of the same length.
 pub(crate) fn same(a: &str, b: &str) -> bool {
-    bool::from(subtle::ConstantTimeEq::ct_eq(a.as_bytes(), b.as_bytes()))
+    coqui_access_kit::secret::same(a, b)
 }
 
 impl Forward {

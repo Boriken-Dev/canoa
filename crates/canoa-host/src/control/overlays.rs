@@ -440,9 +440,10 @@ impl Overlays {
             .filter(|path| !files.contains_key(*path))
             .cloned()
             .collect();
-        let mut token = [0_u8; 12];
-        getrandom::fill(&mut token).map_err(|_| refused("no randomness to name the plan"))?;
-        let token = format!("ov-{}", data_encoding::HEXLOWER.encode(&token));
+        let token = format!(
+            "ov-{}",
+            coqui_access_kit::secret::identifier().map_err(|why| refused(&why))?
+        );
         let answer = Checked {
             token: token.clone(),
             name: name.to_owned(),

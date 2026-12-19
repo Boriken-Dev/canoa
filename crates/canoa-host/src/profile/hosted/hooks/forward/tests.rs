@@ -465,3 +465,11 @@ fn a_command_is_written_only_for_paths_that_quote_safely() {
     );
     drop(host);
 }
+
+#[test]
+fn a_secret_matches_only_an_equal_one() {
+    assert!(same("abc", "abc"));
+    assert!(!same("abc", "abd"));
+    assert!(!same("abc", "ab"));
+    assert!(!same("abc", "abcd"));
+}

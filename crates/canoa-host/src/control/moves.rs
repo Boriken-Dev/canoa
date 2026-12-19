@@ -48,19 +48,7 @@ fn from_store(error: &StoreError) -> (i32, String) {
 }
 
 pub(super) fn new_uuid() -> Result<String, (i32, String)> {
-    let mut bytes = [0_u8; 16];
-    getrandom::fill(&mut bytes).map_err(|e| (REFUSED, format!("no randomness: {e}")))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = data_encoding::HEXLOWER.encode(&bytes);
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    ))
+    crate::accounts::commands::uuid_v4().map_err(|why| (REFUSED, why))
 }
 
 impl Control {

@@ -101,12 +101,6 @@ fn plain_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
-fn random_hex(bytes: usize) -> Option<String> {
-    let mut buffer = vec![0_u8; bytes];
-    getrandom::fill(&mut buffer).ok()?;
-    Some(data_encoding::HEXLOWER.encode(&buffer))
-}
-
 /// How a session reached the host, which the provider tells the person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Via {
@@ -862,9 +856,10 @@ impl Link {
         let mut entries = Vec::new();
         let mut accesses = Vec::new();
         for provider in providers {
-            let (Some((token, digest)), Some(stream)) =
-                (crate::loopback::mint_bearer(), random_hex(16))
-            else {
+            let (Some((token, digest)), Some(stream)) = (
+                crate::loopback::mint_bearer(),
+                coqui_access_kit::secret::identifier().ok(),
+            ) else {
                 continue;
             };
             let access = Arc::new(Access {

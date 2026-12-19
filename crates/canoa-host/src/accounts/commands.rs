@@ -444,11 +444,17 @@ pub(crate) fn providers(env: &Env<'_>, format: Format) -> Result<(), Failed> {
 
 /// A lowercase version 4 UUID, which Canoa never gives to two accounts.
 pub(crate) fn new_id() -> Result<String, Failed> {
-    let mut bytes = [0_u8; 16];
-    getrandom::fill(&mut bytes).map_err(|error| Failed::run(format!("no randomness: {error}")))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = data_encoding::HEXLOWER.encode(&bytes);
+    uuid_v4().map_err(Failed::run)
+}
+
+/// A lowercase version 4 UUID made from 128 random bits: the version digit and the variant's two bits are set, the rest is
+/// random.
+pub(crate) fn uuid_v4() -> Result<String, String> {
+    let mut hex = coqui_access_kit::secret::identifier()?.into_bytes();
+    hex[12] = b'4';
+    let variant = char::from(hex[16]).to_digit(16).unwrap_or(0) & 0b11;
+    hex[16] = b"89ab"[variant as usize];
+    let hex = String::from_utf8(hex).map_err(|error| error.to_string())?;
     Ok(format!(
         "{}-{}-{}-{}-{}",
         &hex[..8],

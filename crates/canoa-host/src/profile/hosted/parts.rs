@@ -105,9 +105,7 @@ pub(crate) struct Written(pub(in crate::profile::hosted) PathBuf);
 
 impl Written {
     pub(crate) fn create(under: &Path, files: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Self> {
-        let mut random = [0_u8; 16];
-        getrandom::fill(&mut random).map_err(|error| std::io::Error::other(error.to_string()))?;
-        let name: String = data_encoding::HEXLOWER.encode(&random);
+        let name = coqui_access_kit::secret::identifier().map_err(std::io::Error::other)?;
         let root = under.join(name);
         #[cfg(unix)]
         private::check(under)?;

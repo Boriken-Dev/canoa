@@ -407,10 +407,7 @@ impl Accounts {
     /// A directory for one sign-in, after sweeping those a crash left.
     pub(crate) fn login_dir(&self) -> Result<LoginDir, StoreError> {
         self.sweep_logins();
-        let mut random = [0_u8; 12];
-        getrandom::fill(&mut random)
-            .map_err(|error| StoreError(format!("no randomness: {error}")))?;
-        let name: String = data_encoding::HEXLOWER.encode(&random);
+        let name = coqui_access_kit::secret::identifier().map_err(StoreError)?;
         let path = self.dir.join("login").join(name);
         private::create_dir(&path).map_err(|error| io_error(&path, &error))?;
         let lock =

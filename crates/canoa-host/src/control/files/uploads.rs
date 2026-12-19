@@ -68,13 +68,8 @@ impl Files {
             private_dir(&dir.join(PARTIAL))
                 .map_err(|error| refused(&format!("uploads could not be kept: {error}")))?;
             forget_stale(&dir);
-            let mut tag = [0_u8; 6];
-            getrandom::fill(&mut tag).map_err(|_| refused("no randomness to name the upload"))?;
-            let stored = format!(
-                "{}-{}",
-                data_encoding::HEXLOWER.encode(&tag),
-                file_name_of(name)
-            );
+            let tag = coqui_access_kit::secret::identifier().map_err(|why| refused(&why))?;
+            let stored = format!("{tag}-{}", file_name_of(name));
             let part = dir.join(PARTIAL).join(&stored);
             (stored, part, 0)
         };

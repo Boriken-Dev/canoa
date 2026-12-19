@@ -86,9 +86,7 @@ impl Asker {
         schema: &str,
         wait: Duration,
     ) -> Result<(Value, Asked), String> {
-        let mut random = [0_u8; 12];
-        getrandom::fill(&mut random).map_err(|_| "no randomness".to_owned())?;
-        let hex: String = data_encoding::HEXLOWER.encode(&random);
+        let hex = coqui_access_kit::secret::identifier()?;
         let request_id = format!(
             "canoa-secret-{}-{hex}",
             self.next.fetch_add(1, Ordering::SeqCst)

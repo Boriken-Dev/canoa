@@ -617,7 +617,7 @@ fn middleman(
         None
     };
     let lease = registry.acquire(key, || {
-        let token = new_token()
+        let token = coqui_access_kit::secret::identifier()
             .map_err(|error| format!("a token for the proxy could not be made: {error}"))?;
         let bypass =
             BypassRules::from_entries(effect.bypass.iter().map(String::as_str), Dialect::NoProxy);
@@ -803,12 +803,6 @@ fn loopback_variables(url: &str, bypass: &[String]) -> Vec<(String, String)> {
     out
 }
 
-fn new_token() -> Result<String, getrandom::Error> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes)?;
-    Ok(data_encoding::HEXLOWER.encode(&bytes))
-}
-
 /// A proxy the host runs.
 pub(crate) struct Middleman {
     pub(crate) addr: SocketAddr,
@@ -985,7 +979,10 @@ fn handle(client: Arc<TcpStream>, shared: &Shared) {
         .headers
         .iter()
         .find(|header| header.name.eq_ignore_ascii_case("proxy-authorization"))
-        .is_some_and(|header| same(header.value, shared.wanted.as_bytes()));
+        .is_some_and(|header| {
+            core::str::from_utf8(header.value)
+                .is_ok_and(|value| coqui_access_kit::secret::same(value, &shared.wanted))
+        });
     if !authorized {
         let _ = client.write_all(
             b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"canoa\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -1200,11 +1197,6 @@ fn carry_decrypted(
     let _ = program.sock.0.shutdown(Shutdown::Both);
     upstream.close_notify();
     let _ = upstream.socket().shutdown(Shutdown::Both);
-}
-
-/// Whether `a` and `b` are the same bytes, whatever the first difference.
-fn same(a: &[u8], b: &[u8]) -> bool {
-    bool::from(subtle::ConstantTimeEq::ct_eq(a, b))
 }
 
 fn reply(client: &mut Wire, status: &str, why: &str) {

@@ -2,7 +2,6 @@
 
 use data_encoding::BASE64URL_NOPAD;
 use serde::Deserialize;
-use subtle::ConstantTimeEq as _;
 use zeroize::Zeroizing;
 
 use canoa_claude::acp::accounts as claude;
@@ -141,12 +140,21 @@ fn id_claims(token: &str) -> Option<Zeroizing<Vec<u8>>> {
 }
 
 fn same(left: Option<&str>, right: Option<&str>) -> bool {
-    matches!((left, right), (Some(left), Some(right)) if !left.is_empty() && bool::from(left.as_bytes().ct_eq(right.as_bytes())))
+    matches!((left, right), (Some(left), Some(right)) if !left.is_empty() && coqui_access_kit::secret::same(left, right))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_credential_matches_only_an_equal_one() {
+        assert!(same(Some("abc"), Some("abc")));
+        assert!(!same(Some("abc"), Some("abd")));
+        assert!(!same(Some("abc"), Some("ab")));
+        assert!(!same(Some(""), Some("")));
+        assert!(!same(None, Some("abc")));
+    }
 
     #[test]
     fn matching_machine_logins_use_claude_credential_identity() {

@@ -298,9 +298,7 @@ impl Layers {
         if set.entries.is_empty() {
             return None;
         }
-        let mut random = [0_u8; 16];
-        getrandom::fill(&mut random).ok()?;
-        let id = data_encoding::HEXLOWER.encode(&random);
+        let id = coqui_access_kit::secret::identifier().ok()?;
         if let Some(sealing) = self.host.hub.sealing(peer, in_process, task) {
             lock(&self.host.sealings).insert(id.clone(), sealing);
         }

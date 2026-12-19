@@ -542,13 +542,8 @@ impl Control {
         })?;
         fs::create_dir_all(&home)
             .map_err(|error| (REFUSED, format!("{}: {error}", home.display())))?;
-        let mut random = [0_u8; 8];
-        getrandom::fill(&mut random)
-            .map_err(|_| (REFUSED, "no randomness to name the install".to_owned()))?;
-        let staging = home.join(format!(
-            ".install-{}",
-            data_encoding::HEXLOWER.encode(&random)
-        ));
+        let random = coqui_access_kit::secret::identifier().map_err(|why| (REFUSED, why))?;
+        let staging = home.join(format!(".install-{random}"));
         super::private_dir(&staging)
             .map_err(|error| (REFUSED, format!("{}: {error}", staging.display())))?;
         let made = self.stage_extension(&wanted, &staging);

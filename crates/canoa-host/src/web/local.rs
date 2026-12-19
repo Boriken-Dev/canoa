@@ -72,9 +72,12 @@ impl Secret {
             Err(error) => return Err(error),
         }
         std::fs::create_dir_all(dir)?;
-        let mut bytes = [0_u8; 32];
-        getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
-        let text: String = data_encoding::HEXLOWER.encode(&bytes);
+        // Two identifiers make the 64 hexadecimal digits a file already in a home holds.
+        let text = format!(
+            "{}{}",
+            coqui_access_kit::secret::identifier().map_err(io::Error::other)?,
+            coqui_access_kit::secret::identifier().map_err(io::Error::other)?
+        );
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
         #[cfg(unix)]
@@ -93,12 +96,7 @@ impl Secret {
         let Some(given) = given else {
             return false;
         };
-        let (own, other) = (self.0.as_bytes(), given.trim().as_bytes());
-        let mut difference = u8::from(own.len() != other.len());
-        for (index, byte) in own.iter().enumerate() {
-            difference |= byte ^ other.get(index).copied().unwrap_or(0);
-        }
-        difference == 0
+        coqui_access_kit::secret::same(&self.0, given.trim())
     }
 }
 
@@ -267,15 +265,13 @@ impl Tools {
                 .unwrap_or("the host refused the tools");
             return (409, json!({"why": why}));
         }
-        let mut id = [0_u8; 16];
-        if getrandom::fill(&mut id).is_err() {
+        let Ok(id) = coqui_access_kit::secret::identifier() else {
             link.close();
             return (
                 503,
                 json!({"why": "the system has no randomness to name the session"}),
             );
-        }
-        let id: String = data_encoding::HEXLOWER.encode(&id);
+        };
         let pane = Arc::new(Pane {
             app: app.to_owned(),
             link,
