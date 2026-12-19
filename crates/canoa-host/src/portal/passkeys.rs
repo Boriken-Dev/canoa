@@ -10,6 +10,12 @@ use super::page::{CertNotice, PasskeyStage};
 use super::session::{Ceremony, Pending, Purpose};
 use super::steps::{self, Cx, Stale};
 use super::*;
+use serde_json::value::RawValue;
+
+#[derive(serde::Serialize)]
+struct PasskeyOptionsAnswer<'a> {
+    options: &'a RawValue,
+}
 
 /// The cookie that names the passkey challenge a browser holds. Like the session's, it is `__Host-`: no sibling site can set it.
 pub const COOKIE: &str = "__Host-canoa-passkey";
@@ -171,7 +177,7 @@ pub fn challenge(inner: &Inner, request: &Request, conn: &Conn) -> Response {
             return Response::refusal(503);
         }
     };
-    let Ok(options) = serde_json::from_str::<serde_json::Value>(&made.options) else {
+    let Ok(options) = serde_json::from_str::<&RawValue>(&made.options) else {
         tracing::warn!("the passkey provider's options are not JSON");
         return Response::refusal(503);
     };
@@ -186,8 +192,7 @@ pub fn challenge(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     ) else {
         return Response::refusal(429).with("Retry-After", "30".to_owned());
     };
-    Response::json(200, &serde_json::json!({ "options": options }))
-        .with("Set-Cookie", cookie(&token, life))
+    Response::json(200, &PasskeyOptionsAnswer { options }).with("Set-Cookie", cookie(&token, life))
 }
 
 /// What the person may do on the page now.
@@ -455,14 +460,14 @@ fn begin(
         return Response::refusal(403);
     }
     match inner.accounts.begin_passkey(&who.user, who.uid) {
-        Ok(options) => match serde_json::from_str::<serde_json::Value>(&options) {
+        Ok(options) => match serde_json::from_str::<&RawValue>(&options) {
             Ok(options) => {
                 tracing::info!(
                     "{} began adding a passkey from {}",
                     who.user,
                     shown(client_address(inner, request, conn))
                 );
-                Response::json(200, &serde_json::json!({ "options": options }))
+                Response::json(200, &PasskeyOptionsAnswer { options })
             }
             Err(_) => {
                 tracing::warn!("the passkey provider's creation options are not JSON");

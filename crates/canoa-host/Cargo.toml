@@ -124,7 +124,7 @@ rustls.workspace = true
 # Certificates the host's own services and examples make for themselves.
 rcgen.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 # An upload travels in base64; already in the graph (the web_peer example reads it too).
 data-encoding.workspace = true
 # Random secrets and their constant-time comparison.

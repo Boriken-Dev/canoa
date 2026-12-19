@@ -7,6 +7,58 @@
 use super::signin::FactorStanding;
 use super::*;
 
+#[derive(serde::Serialize)]
+struct AccountAnswer {
+    user: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<CodePage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    passkeys: Option<PasskeysPage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    certificate: Option<CertificatePage>,
+    sign_out: Page,
+}
+
+#[derive(serde::Serialize)]
+struct Page {
+    path: String,
+    allowed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+}
+
+impl Page {
+    fn new(inner: &Inner, path: &str, reason: Option<&'static str>) -> Self {
+        Self {
+            path: inner.mount.path(path),
+            allowed: reason.is_none(),
+            reason,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct CodePage {
+    #[serde(flatten)]
+    page: Page,
+    set_up: bool,
+}
+
+#[derive(serde::Serialize)]
+struct PasskeysPage {
+    #[serde(flatten)]
+    page: Page,
+    count: Option<usize>,
+}
+
+#[derive(serde::Serialize)]
+struct CertificatePage {
+    #[serde(flatten)]
+    page: Page,
+    pinned: bool,
+    disabled: bool,
+}
+
 /// `GET /portal/account`: `401` with no session, or one that ended.
 pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     let Some(session) = authed(inner, request) else {
@@ -15,90 +67,64 @@ pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     if let Err(refusal) = resume(inner, request, conn, &session) {
         return refusal;
     }
-    let mut pages = serde_json::Map::new();
-    pages.insert("user".to_owned(), session.user.clone().into());
-    match factor::availability(inner, request, conn, &session) {
-        Ok(Some((standing, reason))) => {
-            pages.insert(
-                "code".to_owned(),
-                page_of(
-                    FACTOR,
-                    reason,
-                    serde_json::json!({"set_up": matches!(standing, FactorStanding::Enrolled | FactorStanding::Disabled)}),
-                ),
-            );
-        }
-        Ok(None) => {}
+    let code = match factor::availability(inner, request, conn, &session) {
+        Ok(available) => available.map(|(standing, reason)| CodePage {
+            page: Page::new(inner, FACTOR, reason),
+            set_up: matches!(
+                standing,
+                FactorStanding::Enrolled | FactorStanding::Disabled
+            ),
+        }),
         Err(refusal) => return refusal,
-    }
-    match passkeys::availability(inner, request, conn, &session) {
-        Ok(Some(held)) => {
+    };
+    let passkeys = match passkeys::availability(inner, request, conn, &session) {
+        Ok(available) => available.map(|held| {
             // A person who holds passkeys can always open the page to name or remove them; adding is what the policy decides.
             let reason = if held.count.is_some_and(|count| count > 0) {
                 None
             } else {
                 held.adding
             };
-            pages.insert(
-                "passkeys".to_owned(),
-                page_of(PASSKEYS, reason, serde_json::json!({"count": held.count})),
-            );
-        }
-        Ok(None) => {}
+            PasskeysPage {
+                page: Page::new(inner, PASSKEYS, reason),
+                count: held.count,
+            }
+        }),
         Err(refusal) => return refusal,
-    }
+    };
     let headers = if conn.from_proxy() {
         presented(request)
     } else {
         Vec::new()
     };
-    if let Some(status) = inner
+    let certificate = inner
         .accounts
         .certificate_status(&session.user, session.uid, &headers)
-    {
-        let reason = if status.pinned || status.presented.is_some() {
-            None
-        } else {
-            Some(
-                "This connection carries no certificate: open the portal where the browser offers one.",
-            )
-        };
-        pages.insert(
-            "certificate".to_owned(),
-            page_of(
-                CERTIFICATE,
-                reason,
-                serde_json::json!({"pinned": status.pinned, "disabled": status.disabled}),
-            ),
-        );
-    }
-    pages.insert(
-        "sign_out".to_owned(),
-        serde_json::json!({"path": LOGOUT, "allowed": true}),
-    );
-    // The app opens these in the address bar, below the mount the portal is served under.
-    for entry in pages.values_mut() {
-        let mounted = entry
-            .get("path")
-            .and_then(serde_json::Value::as_str)
-            .map(|path| inner.mount.path(path));
-        if let Some(path) = mounted {
-            entry["path"] = path.into();
-        }
-    }
-    Response::json(200, &serde_json::Value::Object(pages))
-        .with("Cache-Control", "no-store".to_owned())
-}
-
-/// One page's entry: its path, whether it is open now, why not, and what stands in it.
-fn page_of(path: &str, reason: Option<&str>, state: serde_json::Value) -> serde_json::Value {
-    let mut entry = state;
-    entry["path"] = path.into();
-    entry["allowed"] = reason.is_none().into();
-    if let Some(reason) = reason {
-        entry["reason"] = reason.into();
-    }
-    entry
+        .map(|status| {
+            let reason = if status.pinned || status.presented.is_some() {
+                None
+            } else {
+                Some(
+                    "This connection carries no certificate: open the portal where the browser offers one.",
+                )
+            };
+            CertificatePage {
+                page: Page::new(inner, CERTIFICATE, reason),
+                pinned: status.pinned,
+                disabled: status.disabled,
+            }
+        });
+    Response::json(
+        200,
+        &AccountAnswer {
+            user: session.user,
+            code,
+            passkeys,
+            certificate,
+            sign_out: Page::new(inner, LOGOUT, None),
+        },
+    )
+    .with("Cache-Control", "no-store".to_owned())
 }
 
 /// Which of the portal's own pages this portal has for the account, for the links at the foot of each.
