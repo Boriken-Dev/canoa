@@ -1,5 +1,6 @@
 import '../auth/browser_peer.dart';
 import 'package:coqui_transport_web/coqui_transport_web.dart';
+import '../net/system_dial.dart';
 import 'client.dart';
 import 'connect.dart';
 
@@ -49,7 +50,7 @@ Future<VerifiedAgent> connectBrowserAcpOverPipe(
 Future<String> pairBrowserAcp(Uri url, String pin, {Duration timeout = const Duration(seconds: 10)}) async {
   final why = await browserMethodUnavailable(PeerMethod.noise);
   if (why != null) throw MethodUnavailable(PeerMethod.noise, why);
-  final source = await connectWebChannel(
+  final source = await connectSystemChannel(
     chatEndpoints(webSocket: url.toString(), preferWebTransport: false),
     timeout: timeout,
   );
