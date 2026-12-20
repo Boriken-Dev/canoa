@@ -1304,10 +1304,15 @@ dependencies = [
 name = "canoa-ffi"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "cabuya",
  "canoa",
  "canoa-host",
  "clap",
  "coqui-acp",
+ "coqui-peer",
+ "coqui-peer-noise",
+ "coqui-transport",
+ "coqui-transport-web",
  "data-encoding",
  "guatiao-bridge",
  "guatiao-libffi",
@@ -1318,6 +1323,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "tracing-subscriber",
+ "url",
  "windows-sys 0.61.2",
  "zeroize",
 ]

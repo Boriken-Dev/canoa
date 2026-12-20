@@ -240,16 +240,8 @@ impl Peer {
 
     /// X25519 of this process's Noise static key with `point`: the one operation the page's non-extractable key does.
     fn noise_agree(&self, point: &[u8; 32]) -> Result<[u8; 32], Failure> {
-        let pem = self.noise.to_pkcs8_pem().map_err(failed)?;
-        let der = coqui_peer::pem::decode(&pem)
-            .ok_or("the key is not PEM")?
-            .bytes;
-        let secret = der
-            .get(der.len().saturating_sub(32)..)
-            .filter(|_| der.len() == 48)
-            .ok_or("an X25519 key")?;
-        let (_, agree) =
-            coqui_acp::secret::unprotected::x25519_agreement(secret).map_err(failed)?;
+        let agree =
+            canoa_host::noise_agreement(&cabuya::auth::Identity::Noise(self.noise.clone()))?;
         agree(point).map_err(failed)
     }
 

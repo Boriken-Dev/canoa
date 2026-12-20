@@ -162,6 +162,20 @@ impl Home {
         home::identity_in(&self.dir, method)
     }
 
+    /// The Noise key of this home (`identity-noise`), made when absent: the key an application in this process proves and pairs
+    /// with, which is the key a host of this home proves with when its method is Noise. It never writes the method file, so
+    /// asking for it on a home that records `webcrypto` leaves that home's own key and its paired clients as they were.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Identity`] when the file cannot be read or written, or holds a key of another method.
+    pub fn noise_identity(&self) -> Result<Identity, Error> {
+        Identity::open_or_create(
+            &self.dir.join(home::identity_file(Method::Noise)),
+            Method::Noise,
+        )
+    }
+
     /// The method this home records in its method file, if any.
     ///
     /// # Errors
@@ -346,6 +360,42 @@ mod tests {
                 Err(failure) => panic!("a lock given up is free: {failure:?}"),
             }
         }
+    }
+
+    #[test]
+    fn the_noise_identity_is_made_once_and_never_records_a_method() {
+        let dir = fresh("noise-identity");
+        let home = Home::at(&dir);
+        let first = home.noise_identity().expect("made");
+        assert_eq!(
+            home.noise_identity().expect("read").peer_id(),
+            first.peer_id()
+        );
+        let mut names: Vec<_> = fs::read_dir(&dir)
+            .expect("the home exists")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["identity-noise"]);
+        assert_eq!(home.recorded().expect("readable"), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_webcrypto_home_keeps_its_method_when_the_noise_identity_is_asked_for() {
+        let dir = fresh("noise-beside-webcrypto");
+        let home = Home::at(&dir);
+        let web = home.identity(Some(Method::WebCrypto)).expect("made");
+        assert_eq!(home.recorded().expect("readable"), Some(Method::WebCrypto));
+        let noise = home.noise_identity().expect("made beside it");
+        assert_eq!(noise.method(), Method::Noise);
+        assert_eq!(home.recorded().expect("readable"), Some(Method::WebCrypto));
+        assert_eq!(
+            home.identity(None).expect("the host's own").peer_id(),
+            web.peer_id()
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -43,6 +43,43 @@ use coqui_acp::secret::{
 use coqui_peer_webcrypto::{PeerId, TrustStore};
 use zeroize::Zeroizing;
 
+/// What agrees a key with a peer's point.
+type Agreement = Box<dyn Fn(&[u8; 32]) -> Result<[u8; 32], coqui_acp::secret::Error> + Send + Sync>;
+
+/// X25519 of `identity`'s private key with a peer's point: the one operation a Noise key does for a binding or a proof, so the
+/// key itself never leaves the identity.
+///
+/// # Errors
+///
+/// A short reason when `identity` is not of the Noise method or its key cannot be encoded.
+pub fn noise_agreement(
+    identity: &Identity,
+) -> Result<
+    impl Fn(&[u8; 32]) -> Result<[u8; 32], coqui_acp::secret::Error> + Send + Sync + use<>,
+    &'static str,
+> {
+    let Identity::Noise(identity) = identity else {
+        return Err("an X25519 key");
+    };
+    let pem = identity
+        .to_pkcs8_pem()
+        .map_err(|_| "the host's key could not be read")?;
+    let der = Zeroizing::new(
+        coqui_peer::pem::decode(&pem)
+            .ok_or("the host's key is not PEM")?
+            .bytes,
+    );
+    // RFC 8410: the 32 bytes of the key follow a 16-byte header.
+    let secret = der
+        .get(der.len().saturating_sub(32)..)
+        .filter(|_| der.len() == 48)
+        .ok_or("an X25519 key")?;
+    let (_, agree) = unprotected::x25519_agreement(secret).map_err(|_| "an X25519 key")?;
+    // Held apart from `secret`'s borrow, so what is returned owns its key.
+    let agree: Agreement = Box::new(agree);
+    Ok(move |point: &[u8; 32]| agree(point))
+}
+
 /// The secret the host shares with the application in its own process, and what both ends derive from it.
 struct ProcessLink {
     secret: Zeroizing<[u8; 32]>,
@@ -193,18 +230,15 @@ impl Hub {
                 })
             }
             _ => {
-                // RFC 8410: the 32 bytes of the key follow a 16-byte header.
-                let secret = der
-                    .get(der.len().saturating_sub(32)..)
-                    .filter(|_| der.len() == 48)
-                    .ok_or("an X25519 key")?;
                 let prover =
                     unprotected::x25519_pkcs8(&der, owner_spki).map_err(|_| "an X25519 key")?;
-                let (spki, agree) =
-                    unprotected::x25519_agreement(secret).map_err(|_| "an X25519 key")?;
+                let agree = noise_agreement(&self.identity)?;
+                let Identity::Noise(noise) = &self.identity else {
+                    return Err("an X25519 key");
+                };
                 let verifier = Verifier::builder(prover.id())
                     .trust(owner)
-                    .agreement(&spki, agree)
+                    .agreement(noise.spki_der(), agree)
                     .map_err(|_| "an X25519 key")?
                     .build();
                 Ok(Keys {

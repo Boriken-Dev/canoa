@@ -13,6 +13,7 @@ pub mod exports;
 pub mod jobs;
 mod links;
 mod log;
+mod peer;
 #[allow(
     unsafe_code,
     reason = "the system calls std has no safe form of, and a load-time entry on macOS"

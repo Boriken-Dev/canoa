@@ -7,7 +7,7 @@ use core::panic::AssertUnwindSafe;
 use core::ptr;
 use std::panic::catch_unwind;
 
-use crate::{jobs, links, platform};
+use crate::{jobs, links, peer, platform};
 
 /// Done.
 pub const STATUS_OK: i32 = 0;
@@ -29,9 +29,14 @@ pub const STATUS_NO_ENTRY: i32 = 6;
 pub const STATUS_BUSY: i32 = 7;
 /// The link has ended, from either side: read what is left of it, then close it.
 pub const STATUS_ENDED: i32 = 8;
+/// No key, run or session has that number, it was freed, or it is of another kind than the function takes.
+pub const STATUS_UNKNOWN_PEER: i32 = 9;
+/// The peer's proof or pairing was refused, a message or record was not one the run or session takes, or a point is one no proof
+/// by the key has proved: for a run or a session, nothing more is accepted. `canoa_ffi_peer_failure` says why for a run.
+pub const STATUS_REFUSED: i32 = 10;
 
 /// The version of this ABI, raised by any change to a function here.
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 /// The bytes of the secret [`canoa_ffi_link_secret`] writes.
 pub const LINK_SECRET_LEN: usize = 32;
@@ -369,6 +374,591 @@ pub extern "C" fn canoa_ffi_link_close(link: u64) -> i32 {
             STATUS_OK
         } else {
             STATUS_UNKNOWN_LINK
+        }
+    })
+}
+
+/// Whether the `len` bytes at `a` and the `blen` at `b` share a byte; a null pointer or an empty range shares none.
+fn overlaps(a: *const u8, alen: usize, b: *const u8, blen: usize) -> bool {
+    !a.is_null()
+        && !b.is_null()
+        && alen != 0
+        && blen != 0
+        && a.addr() < b.addr().saturating_add(blen)
+        && b.addr() < a.addr().saturating_add(alen)
+}
+
+/// The `len` bytes at `ptr`, or `None` for a null pointer or a length no slice may have.
+///
+/// # Safety
+///
+/// `ptr` is null or valid for reading `len` bytes for as long as the slice is used, which the caller keeps within its call.
+unsafe fn bytes_in<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
+    if ptr.is_null() || isize::try_from(len).is_err() {
+        return None;
+    }
+    // SAFETY: non-null and no longer than a slice may be, the caller promises `len` readable bytes, and `u8` has no alignment to
+    // get wrong.
+    Some(unsafe { core::slice::from_raw_parts(ptr, len) })
+}
+
+/// Checks a `u64` out-parameter against what the call reads or writes elsewhere, and writes it 0 when it is fit to be written.
+/// `false` says refuse, with nothing written for an out-parameter that is null, misaligned or inside another range.
+///
+/// # Safety
+///
+/// `out` is null or valid for writing a `u64`.
+unsafe fn handle_out(out: *mut u64, others: &[(*const u8, usize)]) -> bool {
+    if out.is_null()
+        || !out.is_aligned()
+        || others
+            .iter()
+            .any(|&(ptr, len)| overlaps(ptr, len, out.cast_const().cast(), size_of::<u64>()))
+    {
+        return false;
+    }
+    // SAFETY: non-null, aligned and apart from every other range of the call, and the caller promises it can be written.
+    unsafe { out.write(0) };
+    true
+}
+
+/// Checks a fixed-size byte out-parameter of exactly `want` bytes against the ranges the call reads, and zeroes it when it is
+/// fit to be written. A null pointer, another length or an overlap writes nothing.
+///
+/// # Safety
+///
+/// `out` is null or valid for writing `len` bytes.
+unsafe fn buffer_out(out: *mut u8, len: usize, want: usize, others: &[(*const u8, usize)]) -> bool {
+    if out.is_null()
+        || len != want
+        || others
+            .iter()
+            .any(|&(ptr, other)| overlaps(ptr, other, out.cast_const(), len))
+    {
+        return false;
+    }
+    // SAFETY: non-null, `len` writable bytes by the caller's promise, and apart from every other range of the call.
+    unsafe { ptr::write_bytes(out, 0, len) };
+    true
+}
+
+/// As [`handle_out`] for a pointer and a length that name bytes the library gives: each that can be written is written empty
+/// (null, 0), whatever else is refused, and `false` says one of them cannot be, or they are one word.
+///
+/// # Safety
+///
+/// `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+unsafe fn text_out(
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+    others: &[(*const u8, usize)],
+) -> bool {
+    let clear = |cell: *const u8, size: usize| {
+        !cell.is_null()
+            && cell.addr().is_multiple_of(size)
+            && !others
+                .iter()
+                .any(|&(ptr, len)| overlaps(ptr, len, cell, size))
+    };
+    let text_ok = clear(out_text.cast_const().cast(), size_of::<*mut u8>());
+    let len_ok = clear(out_len.cast_const().cast(), size_of::<usize>());
+    // SAFETY: each only when non-null, aligned and apart from what the call reads, and the caller promises it can be written.
+    unsafe {
+        if text_ok {
+            out_text.write(ptr::null_mut());
+        }
+        if len_ok {
+            out_len.write(0);
+        }
+    }
+    text_ok && len_ok && out_text.cast::<u8>() != out_len.cast::<u8>()
+}
+
+/// Gives `data` to the application through the cells [`text_out`] accepted; it frees it with [`canoa_ffi_text_free`].
+///
+/// # Safety
+///
+/// `out_text` and `out_len` were accepted by [`text_out`] in this call.
+unsafe fn give(out_text: *mut *mut u8, out_len: *mut usize, data: Vec<u8>) {
+    let data = data.into_boxed_slice();
+    let len = data.len();
+    let data = Box::into_raw(data).cast::<u8>();
+    // SAFETY: as the writes of `text_out`. The allocation goes back through `canoa_ffi_text_free` with this length.
+    unsafe {
+        out_text.write(data);
+        out_len.write(len);
+    }
+}
+
+/// Opens the key of the home `home` names (`home_len` bytes of UTF-8; null and 0 for this user's home), making it when the home
+/// has none, and writes its number to `out_key`, 0 on failure. The key is `identity-noise` in that home and nothing else is
+/// written there. This reads or creates one small file, so it can wait on the disk: the one function here that does.
+/// [`STATUS_FAILED`] says the home's key could not be read or made; [`STATUS_BUSY`] says 16 keys are open already.
+///
+/// # Safety
+///
+/// `home` is null or valid for reading `home_len` bytes; `out_key` is null or valid for writing a `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_key(
+    home: *const u8,
+    home_len: usize,
+    out_key: *mut u64,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about `out_key`.
+        if !unsafe { handle_out(out_key, &[(home, home_len)]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        let home = if home.is_null() {
+            if home_len != 0 {
+                return STATUS_BAD_ARGUMENT;
+            }
+            None
+        } else {
+            // SAFETY: the caller's promise about `home`; the slice ends with this call.
+            let Some(text) = (unsafe { bytes_in(home, home_len) }) else {
+                return STATUS_BAD_ARGUMENT;
+            };
+            match core::str::from_utf8(text) {
+                Ok(dir) if !dir.is_empty() => Some(dir),
+                _ => return STATUS_BAD_ARGUMENT,
+            }
+        };
+        match peer::key(home) {
+            Ok(key) => {
+                // SAFETY: as `handle_out` accepted it.
+                unsafe { out_key.write(key) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Writes the key's peer id, `sha256:` and 64 hex digits of UTF-8, which [`canoa_ffi_text_free`] frees.
+///
+/// # Safety
+///
+/// `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_id(
+    key: u64,
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both cells.
+        if !unsafe { text_out(out_text, out_len, &[]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        match peer::key_id(key) {
+            // SAFETY: `text_out` accepted both.
+            Ok(id) => {
+                unsafe { give(out_text, out_len, id.into_bytes()) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Writes the key's public half as its 44-byte `SubjectPublicKeyInfo` to `out`; `len` must be 44 ([`peer::SPKI_LEN`]).
+///
+/// # Safety
+///
+/// `out` is null or valid for writing `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_spki(key: u64, out: *mut u8, len: usize) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about `out`.
+        if !unsafe { buffer_out(out, len, peer::SPKI_LEN, &[]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        match peer::key_spki(key) {
+            Ok(spki) => {
+                // SAFETY: `buffer_out` accepted `len` bytes, the length of `spki`.
+                unsafe { ptr::copy_nonoverlapping(spki.as_ptr(), out, peer::SPKI_LEN) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Starts a proof of the host whose peer id is `expected` (`len` bytes of UTF-8), and no other, and writes its number to
+/// `out_run`, 0 on failure. [`STATUS_BAD_ARGUMENT`] includes an `expected` that is no peer id; [`STATUS_BUSY`] says 16 runs are
+/// live already.
+///
+/// # Safety
+///
+/// `expected` is null or valid for reading `len` bytes; `out_run` is null or valid for writing a `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_prove(
+    key: u64,
+    expected: *const u8,
+    len: usize,
+    out_run: *mut u64,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about `out_run`.
+        if !unsafe { handle_out(out_run, &[(expected, len)]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        // SAFETY: the caller's promise about `expected`; the slice ends with this call.
+        let Some(text) = (unsafe { bytes_in(expected, len) }) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        let Ok(expected) = core::str::from_utf8(text) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        match peer::prove(key, expected) {
+            Ok(run) => {
+                // SAFETY: as `handle_out` accepted it.
+                unsafe { out_run.write(run) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Starts a pairing of the key by the typed `pin` (`len` bytes of UTF-8) with whatever host proves a key to it, and writes its
+/// number to `out_run`, 0 on failure. [`STATUS_BAD_ARGUMENT`] includes a `pin` that is not a PIN; [`STATUS_BUSY`] says 16 runs
+/// are live already.
+///
+/// # Safety
+///
+/// `pin` is null or valid for reading `len` bytes; `out_run` is null or valid for writing a `u64`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_pair(
+    key: u64,
+    pin: *const u8,
+    len: usize,
+    out_run: *mut u64,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about `out_run`.
+        if !unsafe { handle_out(out_run, &[(pin, len)]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        // SAFETY: the caller's promise about `pin`; the slice ends with this call.
+        let Some(text) = (unsafe { bytes_in(pin, len) }) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        let Ok(pin) = core::str::from_utf8(text) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        match peer::pair(key, pin) {
+            Ok(run) => {
+                // SAFETY: as `handle_out` accepted it.
+                unsafe { out_run.write(run) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Gives a run the host's last message (`received`, `len` bytes, copied during the call; null and 0 for the first step) and
+/// queues what it sends in answer, which `canoa_ffi_peer_take` hands out. [`STATUS_REFUSED`] ends the run: `canoa_ffi_peer_failure`
+/// says why, and what it still had to send (a pairing's refusal to the host) can be taken.
+///
+/// # Safety
+///
+/// `received` is null or valid for reading `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_step(run: u64, received: *const u8, len: usize) -> i32 {
+    guarded(|| {
+        let received = if received.is_null() {
+            if len != 0 {
+                return STATUS_BAD_ARGUMENT;
+            }
+            None
+        } else {
+            // SAFETY: the caller's promise about `received`; the slice ends with this call and `peer::step` copies what it keeps.
+            match unsafe { bytes_in(received, len) } {
+                Some(message) => Some(message),
+                None => return STATUS_BAD_ARGUMENT,
+            }
+        };
+        peer::step(run, received)
+    })
+}
+
+/// Takes the next message a run has to send, in order, as `out_text` and `out_len`, which [`canoa_ffi_text_free`] frees; null and 0
+/// when it has none.
+///
+/// # Safety
+///
+/// `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_take(
+    run: u64,
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both cells.
+        if !unsafe { text_out(out_text, out_len, &[]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        match peer::take(run) {
+            Ok(Some(message)) => {
+                // SAFETY: `text_out` accepted both.
+                unsafe { give(out_text, out_len, message) };
+                STATUS_OK
+            }
+            Ok(None) => STATUS_OK,
+            Err(status) => status,
+        }
+    })
+}
+
+/// The id of the key a run proved or learned, as UTF-8 text [`canoa_ffi_text_free`] frees; null and 0 until it has.
+///
+/// # Safety
+///
+/// `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_proved(
+    run: u64,
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both cells.
+        if !unsafe { text_out(out_text, out_len, &[]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        match peer::proved(run) {
+            Ok(Some(id)) => {
+                // SAFETY: `text_out` accepted both.
+                unsafe { give(out_text, out_len, id.into_bytes()) };
+                STATUS_OK
+            }
+            Ok(None) => STATUS_OK,
+            Err(status) => status,
+        }
+    })
+}
+
+/// Why a run ended in a refusal, as UTF-8 text [`canoa_ffi_text_free`] frees; null and 0 while it has not. It never holds a key,
+/// a PIN or handshake bytes. A pairing the host refused reads `The pairing was refused: wrong-code` (or `expired`, `exhausted`,
+/// `throttled`, `denied`, `disabled`, `refused`).
+///
+/// # Safety
+///
+/// `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_failure(
+    run: u64,
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both cells.
+        if !unsafe { text_out(out_text, out_len, &[]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        match peer::failure(run) {
+            Ok(Some(why)) => {
+                // SAFETY: `text_out` accepted both.
+                unsafe { give(out_text, out_len, why.into_bytes()) };
+                STATUS_OK
+            }
+            Ok(None) => STATUS_OK,
+            Err(status) => status,
+        }
+    })
+}
+
+/// Takes, once, the session a finished proof ended in: its number to `out_session` and the proven key's 44-byte
+/// `SubjectPublicKeyInfo` to `out_spki` (`spki_len` must be 44). [`STATUS_NO_ENTRY`] says the run is a pairing, has not proved
+/// the host yet, failed, or gave its session already; [`STATUS_BUSY`] says 256 sessions are live.
+///
+/// # Safety
+///
+/// `out_session` is null or valid for writing a `u64`; `out_spki` is null or valid for writing `spki_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_session(
+    run: u64,
+    out_session: *mut u64,
+    out_spki: *mut u8,
+    spki_len: usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both; each is checked against the other.
+        let (handle_ok, spki_ok) = unsafe {
+            (
+                handle_out(out_session, &[(out_spki.cast_const(), spki_len)]),
+                buffer_out(
+                    out_spki,
+                    spki_len,
+                    peer::SPKI_LEN,
+                    &[(out_session.cast_const().cast(), size_of::<u64>())],
+                ),
+            )
+        };
+        if !handle_ok || !spki_ok {
+            return STATUS_BAD_ARGUMENT;
+        }
+        match peer::session(run) {
+            Ok((session, spki)) => {
+                // SAFETY: both accepted above, and `spki` is `peer::SPKI_LEN` bytes.
+                unsafe {
+                    ptr::copy_nonoverlapping(spki.as_ptr(), out_spki, peer::SPKI_LEN);
+                    out_session.write(session);
+                }
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Seals one message (`len` bytes, copied during the call) as one record, in call order, for the peer of the session: the
+/// record to `out_text` and `out_len`, which [`canoa_ffi_text_free`] frees.
+///
+/// # Safety
+///
+/// `message` is null or valid for reading `len` bytes; `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_seal(
+    session: u64,
+    message: *const u8,
+    len: usize,
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both cells.
+        let cells_ok = unsafe { text_out(out_text, out_len, &[(message, len)]) };
+        // SAFETY: the caller's promise about `message`; the slice ends with this call.
+        let message = unsafe { bytes_in(message, len) };
+        let (true, Some(message)) = (cells_ok, message) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        match peer::seal(session, message) {
+            Ok(record) => {
+                // SAFETY: `text_out` accepted both.
+                unsafe { give(out_text, out_len, record) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Opens the next record (`len` bytes, copied during the call) the peer sent, in order: its message to `out_text` and `out_len`,
+/// which [`canoa_ffi_text_free`] frees. [`STATUS_ENDED`] says the record was the peer's close, with nothing written; a record that
+/// is not the next one, or was altered, is [`STATUS_REFUSED`] and ends the session.
+///
+/// # Safety
+///
+/// `record` is null or valid for reading `len` bytes; `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_open(
+    session: u64,
+    record: *const u8,
+    len: usize,
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both cells.
+        let cells_ok = unsafe { text_out(out_text, out_len, &[(record, len)]) };
+        // SAFETY: the caller's promise about `record`; the slice ends with this call.
+        let record = unsafe { bytes_in(record, len) };
+        let (true, Some(record)) = (cells_ok, record) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        match peer::open(session, record) {
+            Ok(Some(message)) => {
+                // SAFETY: `text_out` accepted both.
+                unsafe { give(out_text, out_len, message) };
+                STATUS_OK
+            }
+            Ok(None) => STATUS_ENDED,
+            Err(status) => status,
+        }
+    })
+}
+
+/// The record that ends this direction of a session, to send last: to `out_text` and `out_len`, which
+/// [`canoa_ffi_text_free`] frees.
+///
+/// # Safety
+///
+/// `out_text` and `out_len` are null or valid for writing a pointer and a `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_close(
+    session: u64,
+    out_text: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about both cells.
+        if !unsafe { text_out(out_text, out_len, &[]) } {
+            return STATUS_BAD_ARGUMENT;
+        }
+        match peer::close(session) {
+            Ok(record) => {
+                // SAFETY: `text_out` accepted both.
+                unsafe { give(out_text, out_len, record) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// X25519 of the key's private half with `point` (`point_len` must be 32), to `out` (`out_len` must be 32), for the application
+/// to bind what it keeps with the host's key. It answers only a point some proof by this key proved in this process, so the key
+/// is no Diffie-Hellman oracle: any other point is [`STATUS_REFUSED`], and so is a result of all zeros. `out` is zeroed first,
+/// whatever else is refused; the private key itself crosses nowhere.
+///
+/// # Safety
+///
+/// `point` is null or valid for reading `point_len` bytes; `out` is null or valid for writing `out_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn canoa_ffi_peer_agree(
+    key: u64,
+    point: *const u8,
+    point_len: usize,
+    out: *mut u8,
+    out_len: usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's promise about `out`.
+        let out_ok = unsafe { buffer_out(out, out_len, peer::POINT_LEN, &[(point, point_len)]) };
+        // SAFETY: the caller's promise about `point`; the slice ends with this call.
+        let point = unsafe { bytes_in(point, point_len) };
+        let (true, Some(point)) = (out_ok, point) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        let Ok(point) = <&[u8; peer::POINT_LEN]>::try_from(point) else {
+            return STATUS_BAD_ARGUMENT;
+        };
+        match peer::agree(key, point) {
+            Ok(shared) => {
+                // SAFETY: `buffer_out` accepted `peer::POINT_LEN` bytes, the length of `shared`.
+                unsafe { ptr::copy_nonoverlapping(shared.as_ptr(), out, peer::POINT_LEN) };
+                STATUS_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Forgets a key, a run or a session, whichever the number names: a run with its handshake, a key with its private half once
+/// nothing holds it, a session with its keys. Its number never means anything again.
+#[unsafe(no_mangle)]
+pub extern "C" fn canoa_ffi_peer_free(handle: u64) -> i32 {
+    guarded(|| {
+        if peer::free(handle) {
+            STATUS_OK
+        } else {
+            STATUS_UNKNOWN_PEER
         }
     })
 }

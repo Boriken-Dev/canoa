@@ -125,3 +125,20 @@ fn the_host_asks_a_paired_key_a_form_of_its_own_and_asks_no_other() {
         assert!(hub.asker_for("not a peer").is_none());
     }
 }
+
+#[test]
+fn a_noise_keys_agreement_is_x25519_with_the_point_and_a_webcrypto_key_has_none() {
+    let (Identity::Noise(a), Identity::Noise(b)) = (
+        Identity::generate(Method::Noise).expect("a key"),
+        Identity::generate(Method::Noise).expect("a key"),
+    ) else {
+        panic!("Noise keys");
+    };
+    let agree_a = super::noise_agreement(&Identity::Noise(a.clone())).expect("a Noise key agrees");
+    let agree_b = super::noise_agreement(&Identity::Noise(b.clone())).expect("a Noise key agrees");
+    let one = agree_a(b.public_key()).expect("a point");
+    assert_eq!(one, agree_b(a.public_key()).expect("a point"));
+    assert_ne!(one, [0_u8; 32]);
+    let web = Identity::generate(Method::WebCrypto).expect("a key");
+    assert!(super::noise_agreement(&web).is_err());
+}

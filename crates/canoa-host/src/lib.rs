@@ -139,6 +139,7 @@ pub use kind::{CACHE_META, MODEL_META, REQUIRE_META};
 pub use local::{Link, LinkError};
 pub use peers::{Peer, PeerState, PeersError};
 pub use provider::{HostLine, ProviderError, ProviderOptions, serve_stdio};
+pub use secrets::noise_agreement;
 pub use serve::{Listening, Local, LocalError, ServeError, ServeOptions, Serving, Stopper};
 pub use site::SITE_META;
 pub use tool::ToolSpec;

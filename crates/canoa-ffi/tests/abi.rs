@@ -13,14 +13,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use canoa_ffi::exports::{
-    ABI_VERSION, STATUS_BAD_ARGUMENT, STATUS_ENDED, STATUS_NO_ENTRY, STATUS_OK, STATUS_UNKNOWN_JOB,
-    STATUS_UNKNOWN_LINK, canoa_ffi_abi, canoa_ffi_job_free, canoa_ffi_job_read,
-    canoa_ffi_job_start, canoa_ffi_job_stop, canoa_ffi_link_close, canoa_ffi_link_open,
-    canoa_ffi_link_read, canoa_ffi_link_send, canoa_ffi_text_free,
+    ABI_VERSION, STATUS_BAD_ARGUMENT, STATUS_BUSY, STATUS_ENDED, STATUS_NO_ENTRY, STATUS_OK,
+    STATUS_REFUSED, STATUS_UNKNOWN_JOB, STATUS_UNKNOWN_LINK, STATUS_UNKNOWN_PEER, canoa_ffi_abi,
+    canoa_ffi_job_free, canoa_ffi_job_read, canoa_ffi_job_start, canoa_ffi_job_stop,
+    canoa_ffi_link_close, canoa_ffi_link_open, canoa_ffi_link_read, canoa_ffi_link_send,
+    canoa_ffi_peer_agree, canoa_ffi_peer_close, canoa_ffi_peer_failure, canoa_ffi_peer_free,
+    canoa_ffi_peer_id, canoa_ffi_peer_key, canoa_ffi_peer_open, canoa_ffi_peer_pair,
+    canoa_ffi_peer_prove, canoa_ffi_peer_proved, canoa_ffi_peer_seal, canoa_ffi_peer_session,
+    canoa_ffi_peer_spki, canoa_ffi_peer_step, canoa_ffi_peer_take, canoa_ffi_text_free,
 };
 use serde_json::{Value, json};
 
 mod common;
+use common::peer;
 
 /// How long a job may take to say what a test waits for: it starts a host process, which a loaded machine runs slowly.
 const WAIT: Duration = Duration::from_secs(90);
@@ -791,4 +796,388 @@ fn the_bridge_runs_from_the_applications_own_library_entry() {
     assert_eq!(canoa_ffi_job_stop(job), STATUS_OK);
     assert_eq!(to_end(job).exit, Some(0));
     assert_eq!(canoa_ffi_job_free(job), STATUS_OK);
+}
+
+// The peer exports. Every test that makes a key or a run is the one below: the library holds 16 of each for the whole process,
+// so two of them at once would take each other's share.
+
+type TextCall = unsafe extern "C" fn(u64, *mut *mut u8, *mut usize) -> i32;
+type RecordCall = unsafe extern "C" fn(u64, *const u8, usize, *mut *mut u8, *mut usize) -> i32;
+
+#[test]
+fn the_abi_is_version_5_with_the_peer_statuses() {
+    assert_eq!(canoa_ffi_abi(), 5);
+    assert_eq!(STATUS_UNKNOWN_PEER, 9);
+    assert_eq!(STATUS_REFUSED, 10);
+}
+
+#[test]
+fn a_peer_export_that_gives_text_refuses_a_bad_cell_and_still_writes_the_good_one() {
+    let calls: [(&str, TextCall); 5] = [
+        ("peer_id", canoa_ffi_peer_id),
+        ("peer_take", canoa_ffi_peer_take),
+        ("peer_proved", canoa_ffi_peer_proved),
+        ("peer_failure", canoa_ffi_peer_failure),
+        ("peer_close", canoa_ffi_peer_close),
+    ];
+    for (name, call) in calls {
+        let mut len = 9_usize;
+        // SAFETY: a null cell is what is refused; `len` lives across the call.
+        let status = unsafe { call(u64::MAX, core::ptr::null_mut(), &raw mut len) };
+        assert_eq!(
+            (status, len),
+            (STATUS_BAD_ARGUMENT, 0),
+            "{name}: written first"
+        );
+        let mut text = core::ptr::dangling_mut::<u8>();
+        // SAFETY: a null cell is what is refused; `text` lives across the call.
+        let status = unsafe { call(u64::MAX, &raw mut text, core::ptr::null_mut()) };
+        assert_eq!(status, STATUS_BAD_ARGUMENT, "{name}");
+        assert!(text.is_null(), "{name}: written first");
+        let mut both = [0_usize; 1];
+        let alias = both.as_mut_ptr();
+        // SAFETY: the two name one word, which is what is refused.
+        let status = unsafe { call(u64::MAX, alias.cast(), alias) };
+        assert_eq!(status, STATUS_BAD_ARGUMENT, "{name}");
+        let misaligned = both
+            .as_mut_ptr()
+            .cast::<u8>()
+            .wrapping_add(1)
+            .cast::<usize>();
+        let mut text = core::ptr::null_mut();
+        // SAFETY: a misaligned cell is what is refused; it is never written through.
+        let status = unsafe { call(u64::MAX, &raw mut text, misaligned) };
+        assert_eq!(status, STATUS_BAD_ARGUMENT, "{name}");
+        // Good cells and a number no key, run or session has.
+        let (mut text, mut len) = (core::ptr::dangling_mut::<u8>(), 9_usize);
+        // SAFETY: both point at locals that live across the call.
+        let status = unsafe { call(u64::MAX, &raw mut text, &raw mut len) };
+        assert_eq!(status, STATUS_UNKNOWN_PEER, "{name}");
+        assert!(text.is_null(), "{name}");
+        assert_eq!(len, 0, "{name}");
+    }
+
+    let calls: [(&str, RecordCall); 2] = [
+        ("peer_seal", canoa_ffi_peer_seal),
+        ("peer_open", canoa_ffi_peer_open),
+    ];
+    for (name, call) in calls {
+        let input = b"abcdef";
+        // SAFETY: a null input is what is refused; the cells live across the call.
+        let (status, text, len) = unsafe {
+            let (mut text, mut len) = (core::ptr::dangling_mut::<u8>(), 9_usize);
+            let status = call(u64::MAX, core::ptr::null(), 0, &raw mut text, &raw mut len);
+            (status, text, len)
+        };
+        assert_eq!(
+            (status, text.is_null(), len),
+            (STATUS_BAD_ARGUMENT, true, 0),
+            "{name}"
+        );
+        let (mut text, mut len) = (core::ptr::dangling_mut::<u8>(), 9_usize);
+        // SAFETY: both point at locals that live across the call.
+        let status = unsafe {
+            call(
+                u64::MAX,
+                input.as_ptr(),
+                input.len(),
+                &raw mut text,
+                &raw mut len,
+            )
+        };
+        assert_eq!(status, STATUS_UNKNOWN_PEER, "{name}");
+        assert!(text.is_null());
+        assert_eq!(len, 0);
+
+        // A cell inside the input would be written over what is read: refused, and the input left as it was.
+        #[repr(align(16))]
+        struct Aligned([u8; 64]);
+        let mut buffer = Aligned([7; 64]);
+        let start = buffer.0.as_mut_ptr();
+        let cells = start.wrapping_add(16).cast::<usize>();
+        let mut text = core::ptr::null_mut();
+        // SAFETY: the length cell lies inside the input, which is what is refused; the library writes nothing there.
+        let status = unsafe { call(1, start.cast_const(), 64, &raw mut text, cells) };
+        assert_eq!(status, STATUS_BAD_ARGUMENT, "{name}");
+        assert_eq!(buffer.0, [7; 64], "{name}: the input is as it was");
+    }
+}
+
+#[test]
+fn a_peer_export_with_a_fixed_buffer_takes_only_its_length_and_zeroes_what_it_takes() {
+    // A buffer of another length is refused and left alone.
+    let mut short = [0xAA_u8; 43];
+    // SAFETY: `short` is writable for its length.
+    let status = unsafe { canoa_ffi_peer_spki(1, short.as_mut_ptr(), short.len()) };
+    assert_eq!(status, STATUS_BAD_ARGUMENT);
+    assert_eq!(short, [0xAA; 43]);
+    // SAFETY: a null buffer is what is refused.
+    assert_eq!(
+        unsafe { canoa_ffi_peer_spki(1, core::ptr::null_mut(), 44) },
+        STATUS_BAD_ARGUMENT
+    );
+    // The right length and a number that names nothing: zeros, and the status.
+    let mut spki = [0xAA_u8; 44];
+    // SAFETY: `spki` is writable for its length.
+    let status = unsafe { canoa_ffi_peer_spki(u64::MAX, spki.as_mut_ptr(), spki.len()) };
+    assert_eq!((status, spki), (STATUS_UNKNOWN_PEER, [0; 44]));
+
+    let point = [3_u8; 32];
+    let mut out = [0xAA_u8; 32];
+    for (point_len, out_len) in [(31, 32), (32, 31), (33, 32), (32, 33)] {
+        let mut big = [0xAA_u8; 40];
+        let bigger = [3_u8; 40];
+        // SAFETY: both are writable and readable for what is said of them, which is what is refused.
+        let status = unsafe {
+            canoa_ffi_peer_agree(1, bigger.as_ptr(), point_len, big.as_mut_ptr(), out_len)
+        };
+        assert_eq!(status, STATUS_BAD_ARGUMENT, "{point_len} {out_len}");
+        // A buffer of another length is never written; a good one is zeroed whatever else is refused.
+        let untouched = big.iter().skip(32).all(|byte| *byte == 0xAA);
+        assert!(
+            untouched,
+            "{point_len} {out_len}: beyond the 32 bytes is never written"
+        );
+        if out_len == 32 {
+            assert_eq!(big[..32], [0; 32], "{point_len} {out_len}");
+        } else {
+            assert_eq!(big, [0xAA; 40], "{point_len} {out_len}");
+        }
+    }
+    // SAFETY: both live across the call.
+    let status =
+        unsafe { canoa_ffi_peer_agree(u64::MAX, point.as_ptr(), 32, out.as_mut_ptr(), 32) };
+    assert_eq!((status, out), (STATUS_UNKNOWN_PEER, [0; 32]));
+    // A point that is the output's own bytes is an overlap.
+    let mut same = [3_u8; 32];
+    let alias = same.as_mut_ptr();
+    // SAFETY: the two name the same 32 bytes, which is what is refused.
+    let status = unsafe { canoa_ffi_peer_agree(1, alias.cast_const(), 32, alias, 32) };
+    assert_eq!(status, STATUS_BAD_ARGUMENT);
+    assert_eq!(same, [3; 32]);
+
+    // The session's key is written 44 bytes or not at all, and the number is written whatever else is refused.
+    let (mut session, mut spki) = (9_u64, [0xAA_u8; 43]);
+    // SAFETY: both point at locals that live across the call.
+    let status =
+        unsafe { canoa_ffi_peer_session(1, &raw mut session, spki.as_mut_ptr(), spki.len()) };
+    assert_eq!(
+        (status, session, spki),
+        (STATUS_BAD_ARGUMENT, 0, [0xAA; 43])
+    );
+    let mut spki = [0xAA_u8; 44];
+    // SAFETY: both point at what lives across the call.
+    let status = unsafe { canoa_ffi_peer_session(1, core::ptr::null_mut(), spki.as_mut_ptr(), 44) };
+    assert_eq!((status, spki), (STATUS_BAD_ARGUMENT, [0; 44]));
+    let (mut session, mut spki) = (9_u64, [0xAA_u8; 44]);
+    // SAFETY: both point at locals that live across the call.
+    let status =
+        unsafe { canoa_ffi_peer_session(u64::MAX, &raw mut session, spki.as_mut_ptr(), 44) };
+    assert_eq!((status, session, spki), (STATUS_UNKNOWN_PEER, 0, [0; 44]));
+}
+
+#[test]
+fn a_handle_out_parameter_is_written_first_and_never_lies_inside_what_is_read() {
+    let mut out = 9_u64;
+    // SAFETY: a null request is what is refused; `out` lives across the call.
+    let status = unsafe { canoa_ffi_peer_prove(1, core::ptr::null(), 0, &raw mut out) };
+    assert_eq!((status, out), (STATUS_BAD_ARGUMENT, 0));
+    out = 9;
+    // SAFETY: as above.
+    let status = unsafe { canoa_ffi_peer_pair(1, core::ptr::null(), 0, &raw mut out) };
+    assert_eq!((status, out), (STATUS_BAD_ARGUMENT, 0));
+    // SAFETY: a null out-parameter is what is refused.
+    let status = unsafe { canoa_ffi_peer_prove(1, b"x".as_ptr(), 1, core::ptr::null_mut()) };
+    assert_eq!(status, STATUS_BAD_ARGUMENT);
+    out = 9;
+    // SAFETY: a null home with a length is what is refused.
+    let status = unsafe { canoa_ffi_peer_key(core::ptr::null(), 3, &raw mut out) };
+    assert_eq!((status, out), (STATUS_BAD_ARGUMENT, 0));
+    out = 9;
+    // SAFETY: an empty path is what is refused.
+    let status = unsafe { canoa_ffi_peer_key(b"x".as_ptr(), 0, &raw mut out) };
+    assert_eq!((status, out), (STATUS_BAD_ARGUMENT, 0));
+    out = 9;
+    // SAFETY: bytes that are not UTF-8 are what is refused.
+    let status = unsafe { canoa_ffi_peer_key(b"\xff\xfe".as_ptr(), 2, &raw mut out) };
+    assert_eq!((status, out), (STATUS_BAD_ARGUMENT, 0));
+
+    #[repr(align(16))]
+    struct Aligned([u8; 64]);
+    let mut buffer = Aligned([b'a'; 64]);
+    let start = buffer.0.as_mut_ptr();
+    let inside = start.wrapping_add(8).cast::<u64>();
+    for call in 0..3 {
+        // SAFETY: the number's cell lies inside the text read, which is what is refused; nothing is written there.
+        let status = unsafe {
+            match call {
+                0 => canoa_ffi_peer_key(start.cast_const(), 64, inside),
+                1 => canoa_ffi_peer_prove(1, start.cast_const(), 64, inside),
+                _ => canoa_ffi_peer_pair(1, start.cast_const(), 64, inside),
+            }
+        };
+        assert_eq!(status, STATUS_BAD_ARGUMENT, "{call}");
+        assert_eq!(buffer.0, [b'a'; 64], "{call}: the text is as it was");
+    }
+}
+
+#[test]
+fn a_step_takes_a_null_first_message_and_nothing_else_null() {
+    // SAFETY: a null message with a length is what is refused.
+    assert_eq!(
+        unsafe { canoa_ffi_peer_step(1, core::ptr::null(), 5) },
+        STATUS_BAD_ARGUMENT
+    );
+    // SAFETY: null and 0 is the first step; the number names nothing.
+    assert_eq!(
+        unsafe { canoa_ffi_peer_step(u64::MAX, core::ptr::null(), 0) },
+        STATUS_UNKNOWN_PEER
+    );
+    // SAFETY: the bytes live across the call.
+    assert_eq!(
+        unsafe { canoa_ffi_peer_step(u64::MAX, b"x".as_ptr(), 1) },
+        STATUS_UNKNOWN_PEER
+    );
+    assert_eq!(canoa_ffi_peer_free(0), STATUS_UNKNOWN_PEER);
+    assert_eq!(canoa_ffi_peer_free(u64::MAX), STATUS_UNKNOWN_PEER);
+}
+
+#[test]
+fn keys_runs_and_sessions_share_one_space_of_numbers_with_caps_and_ignore_hostile_bytes() {
+    let scratch = Scratch::new();
+    let (home_a, home_b) = (scratch.0.join("a"), scratch.0.join("b"));
+    let mut held = peer::Handles::default();
+    let key = held.hold(peer::key(&home_a));
+    let again = held.hold(peer::key(&home_a));
+    assert_ne!(key, again, "each open is a number of its own");
+
+    // The id is `sha256:` and 64 hex digits, and the public key is an X25519 SubjectPublicKeyInfo of the same key.
+    let (status, id) = peer::id(key);
+    assert_eq!(status, STATUS_OK);
+    let id = id.expect("an id");
+    assert!(
+        id.strip_prefix("sha256:")
+            .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())),
+        "{id}"
+    );
+    assert_eq!(
+        peer::id(again).1.as_deref(),
+        Some(id.as_str()),
+        "one home, one key"
+    );
+    let (status, spki) = peer::spki(key);
+    assert_eq!(status, STATUS_OK);
+    assert_eq!(
+        spki[..12],
+        [
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00
+        ]
+    );
+    let on_disk = canoa_host::Home::at(&home_a)
+        .noise_identity()
+        .expect("the key");
+    assert_eq!(on_disk.peer_id().to_string(), id);
+    assert_ne!(
+        peer::id(held.hold(peer::key(&home_b))).1,
+        Some(id.clone()),
+        "another home, another key"
+    );
+
+    // A kind is no other kind.
+    assert_eq!(peer::step(key, None), STATUS_UNKNOWN_PEER);
+    assert_eq!(peer::seal(key, b"x").0, STATUS_UNKNOWN_PEER);
+    assert_eq!(peer::prove(again + 1_000_000, &id).0, STATUS_UNKNOWN_PEER);
+    assert_eq!(
+        peer::agree(key, &[5; 32]).0,
+        STATUS_REFUSED,
+        "no proof has proved a point"
+    );
+
+    // What is not an id or a PIN is a bad argument and makes nothing.
+    assert_eq!(peer::prove(key, "not an id"), (STATUS_BAD_ARGUMENT, 0));
+    assert_eq!(peer::pair(key, "12"), (STATUS_BAD_ARGUMENT, 0));
+    assert_eq!(peer::pair(key, "abcdef"), (STATUS_BAD_ARGUMENT, 0));
+
+    // A run makes the first message and refuses anything out of order.
+    let (status, run) = peer::prove(key, &id);
+    assert_eq!(status, STATUS_OK);
+    held.hold(run);
+    assert_eq!(
+        peer::take(run),
+        (STATUS_OK, None),
+        "nothing to send before a step"
+    );
+    assert_eq!(peer::step(run, None), STATUS_OK);
+    let first = peer::take_all(run);
+    assert_eq!(first.len(), 1, "a Noise proof opens with one message");
+    assert_eq!(peer::take(run), (STATUS_OK, None));
+    assert_eq!(peer::step(run, None), STATUS_REFUSED, "a second first step");
+    assert!(peer::failure(run).1.is_some());
+    assert_eq!(
+        peer::step(run, Some(&first[0])),
+        STATUS_REFUSED,
+        "a refused run takes nothing more"
+    );
+    assert_eq!(peer::session(run).0, STATUS_NO_ENTRY);
+
+    // What a hostile host sends is refused, never a panic, whatever its length; the run ends with the refusal.
+    for len in [0, 1, 31, 32, 33, 48, 95, 96, 97, 4096, 65_535, 70_000] {
+        for pairing in [false, true] {
+            let (status, run) = if pairing {
+                peer::pair(key, "123456")
+            } else {
+                peer::prove(key, &id)
+            };
+            assert_eq!(status, STATUS_OK, "{len}");
+            assert_eq!(peer::step(run, None), STATUS_OK);
+            let noise: Vec<u8> = (0..len)
+                .map(|index| u8::try_from(index % 251).unwrap_or(0).wrapping_mul(7))
+                .collect();
+            let status = peer::step(run, Some(&noise));
+            assert_eq!(status, STATUS_REFUSED, "{len} bytes, pairing {pairing}");
+            assert!(peer::failure(run).1.is_some());
+            assert_eq!(peer::session(run).0, STATUS_NO_ENTRY);
+            assert_eq!(peer::free(run), STATUS_OK);
+        }
+    }
+
+    // At most 16 runs at once, a freed one makes room, and a number is never used twice.
+    let mut runs = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    seen.insert(run);
+    while runs.len() < 16 {
+        let (status, number) = peer::prove(key, &id);
+        if status != STATUS_OK {
+            assert_eq!((status, number), (STATUS_BUSY, 0));
+            break;
+        }
+        assert!(seen.insert(number), "{number} was used before");
+        runs.push(number);
+    }
+    // The run held above counts too, so the cap was reached before 16 more.
+    assert_eq!(peer::prove(key, &id), (STATUS_BUSY, 0));
+    assert_eq!(peer::pair(key, "123456"), (STATUS_BUSY, 0));
+    assert_eq!(peer::free(runs.pop().expect("a run")), STATUS_OK);
+    let (status, number) = peer::prove(key, &id);
+    assert_eq!(status, STATUS_OK);
+    assert!(seen.insert(number), "a freed number is not used again");
+    for number in runs.drain(..).chain([number]) {
+        assert_eq!(peer::free(number), STATUS_OK);
+    }
+
+    // At most 16 keys.
+    let mut keys = Vec::new();
+    loop {
+        let (status, number) = peer::key_at(&home_a);
+        if status != STATUS_OK {
+            assert_eq!((status, number), (STATUS_BUSY, 0));
+            break;
+        }
+        keys.push(number);
+        assert!(keys.len() <= 16, "no more than 16 keys");
+    }
+    for number in keys {
+        assert_eq!(peer::free(number), STATUS_OK);
+    }
+    assert_eq!(peer::key_at(&home_a).0, STATUS_OK);
 }
