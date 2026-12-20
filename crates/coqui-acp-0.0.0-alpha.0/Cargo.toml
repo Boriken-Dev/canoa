@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp at 0eec05792ccb86ef3d316c92e49ed6b4ed73cf37, with what it inherits written out.
+# coqui-acp/crates/coqui-acp at c1bec2861706a1629f0b5a3d6200a00514303ef4, with what it inherits written out.
 [package]
 name = "coqui-acp"
 description = "Drive any Agent Client Protocol agent: the connect, resume and turn state machine, permission deciding and line transports above the protocol's own SDK"
