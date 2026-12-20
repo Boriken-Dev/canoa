@@ -409,7 +409,7 @@ struct Unreachable;
 
 impl SignInPolicy for Unreachable {
     fn decide(&self, _context: SignInContext) -> Result<SignInDecision, ProviderError> {
-        Err(coqui_access::error::internal("the risk service is down"))
+        Err(guatiao::ProviderError::internal("the risk service is down"))
     }
 }
 
@@ -1040,7 +1040,7 @@ struct BreaksOnceNamed;
 impl SignInPolicy for BreaksOnceNamed {
     fn decide(&self, context: SignInContext) -> Result<SignInDecision, ProviderError> {
         if context.person.is_some() {
-            return Err(coqui_access::error::internal("the risk service is down"));
+            return Err(guatiao::ProviderError::internal("the risk service is down"));
         }
         Ok(SignInDecision {
             complete: false,

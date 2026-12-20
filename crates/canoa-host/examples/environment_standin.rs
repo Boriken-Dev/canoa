@@ -22,7 +22,7 @@ use agentic_host::model::{ExecStart, TerminalOpen};
 use agentic_host::spawner::{
     FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
 };
-use agentic_host::{Directory, Terminal, unsupported};
+use agentic_host::{Directory, Terminal};
 use agentic_host_bohio::{Local, LocalSettings};
 
 /// What both stand-ins are built from.
@@ -257,7 +257,7 @@ impl Environment for StandInA {
         if request.capability == "snapshot" {
             Ok(CallAnswer::new("snapshot taken"))
         } else {
-            Err(unsupported("no such capability"))
+            Err(ProviderError::unsupported("no such capability"))
         }
     }
 }
@@ -292,12 +292,14 @@ impl Environment for StandInB {
 
     fn open_dir(&self, path: &str) -> Result<Object<dyn Directory>, ProviderError> {
         self.0.note(&format!("open_dir {path}"));
-        Err(unsupported("standin_b has no files"))
+        Err(ProviderError::unsupported("standin_b has no files"))
     }
 
     fn call(&self, request: Call) -> Result<CallAnswer, ProviderError> {
         self.0.note(&format!("call {}", request.capability));
-        Err(unsupported("standin_b has no extra capabilities"))
+        Err(ProviderError::unsupported(
+            "standin_b has no extra capabilities",
+        ))
     }
 }
 
