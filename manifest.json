@@ -4371,8 +4371,8 @@
       "counts": {
         ".github": 3,
         "docs": 2,
-        "example": 144,
-        "test": 133
+        "example": 358,
+        "test": 242
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4392,7 +4392,7 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "8a31ee5e595abcb32a98749186377a5ce0568b01",
+        "ref": "fe032f9d2abcc04daedbd55d78c9f9ad280ef41f",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
@@ -4451,6 +4451,7 @@
       "characters-1.4.1",
       "checked_yaml-2.0.4",
       "cli_config-0.2.0",
+      "cli_util-0.6.2",
       "clock-1.1.3",
       "cnativeapi-0.6.3",
       "code_assets-2.2.0",
@@ -4493,6 +4494,7 @@
       "fixnum-1.1.1",
       "flutter_lints-6.0.0",
       "flutter_markdown_plus-1.0.12",
+      "flutter_svg-2.6.0",
       "flutter_template_images-5.0.0",
       "frontend_server_client-4.2.0",
       "glob-2.2.0",
@@ -4530,6 +4532,7 @@
       "node_preamble-2.0.2",
       "package_config-2.2.0",
       "path-1.9.1",
+      "path_parsing-1.1.0",
       "petitparser-7.0.2",
       "petitparser-7.1.0",
       "platform-3.2.0",
@@ -4583,6 +4586,9 @@
       "url_launcher_web-2.4.3",
       "url_launcher_windows-3.1.6",
       "uuid-4.6.0",
+      "vector_graphics-1.3.2",
+      "vector_graphics_codec-1.2.0",
+      "vector_graphics_compiler-1.3.9",
       "vector_math-2.4.4",
       "vm_service-15.4.0",
       "vm_service_interface-2.0.1",
@@ -4615,7 +4621,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "614643465daac19adba7b58aa04f4a8ebe8ef460",
+  "sourceCommit": "b1d952ec7de2ec6718ac6b4f390b0e2217bb03a9",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
