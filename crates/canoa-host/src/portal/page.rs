@@ -1,7 +1,7 @@
-//! The portal's splash and sign-in page: the brand's mark and the look's colours, light and dark, one card at any width, and a tab for
-//! each way in the portal accepts, with the form of the selected one. The page is server-rendered from the same list `GET /portal/methods` answers, and its one
-//! script (`/portal/login.js`, under `script-src 'self'`) counts a `429`'s wait down and runs the passkey ceremonies a page asks
-//! for; what only it can do stays hidden until it runs.
+//! The portal's own pages: the one-time code, passkeys and certificate pages of a signed-in person, in the brand's mark and the
+//! look's colours, light and dark. They are server-rendered, and their one script (`/portal/pages.js`, under `script-src 'self'`)
+//! runs the passkey ceremonies they ask for; what only it can do stays hidden until it runs. Signing in is the app's own screen,
+//! which reads the reasons of [`Notice::reason`].
 
 use super::brand::Brand;
 use super::signin::Method;
@@ -9,15 +9,16 @@ use super::signin::{CertificateStatus, FactorStanding, PasskeyInfo, PinState};
 use super::{CERTIFICATE, FACTOR, LOGIN, PASSKEY, PASSKEYS};
 
 /// The page's script, served at [`JS_PATH`].
-pub const JS: &str = include_str!("page/login.js");
+pub const JS: &str = include_str!("page/pages.js");
 /// Where the stylesheet is served.
-pub const CSS_PATH: &str = "/portal/login.css";
+pub const CSS_PATH: &str = "/portal/pages.css";
 /// Where the script is served.
-pub const JS_PATH: &str = "/portal/login.js";
+pub const JS_PATH: &str = "/portal/pages.js";
 /// Where the favicon, the brand's icon, is served.
 pub const ICON_PATH: &str = "/portal/icon.svg";
 
-/// What the page says above the forms.
+/// Why a try at a step was refused or could not be made. The pages say it in [`Notice::text`]; a sign-in route says it to the app in
+/// the `Canoa-Refusal` header, [`Notice::reason`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
     /// A password was refused, or the account is none the portal admits: the same words for both.
@@ -44,7 +45,52 @@ pub enum Notice {
     Ended,
 }
 
+/// The header a refused or unavailable answer of the sign-in routes carries: one of the words the portal's guide lists.
+pub const REFUSAL: &str = "Canoa-Refusal";
+
+/// The words `Canoa-Refusal` takes, a closed set: the app words each in its own language.
+#[cfg(test)]
+pub const REASONS: [&str; 13] = [
+    "credentials",
+    "certificate-refused",
+    "certificate-absent",
+    "certificate-expired",
+    "certificate-unpinned",
+    "code-wrong",
+    "passkey-refused",
+    "sign-in-ended",
+    "too-many-attempts",
+    "busy",
+    "unavailable",
+    "method-not-offered",
+    "origin",
+];
+
+/// A try made from a page that is not the portal's own.
+pub const ORIGIN: &str = "origin";
+
+/// A method the sign-in policy does not offer this connection here.
+pub const NOT_OFFERED: &str = "method-not-offered";
+
 impl Notice {
+    /// The word `Canoa-Refusal` carries for it.
+    #[must_use]
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Failed => "credentials",
+            Self::Certificate => "certificate-refused",
+            Self::NoCertificate => "certificate-absent",
+            Self::CertificateExpired => "certificate-expired",
+            Self::CertificateUnpinned => "certificate-unpinned",
+            Self::CodeFailed => "code-wrong",
+            Self::Passkey => "passkey-refused",
+            Self::Ended => "sign-in-ended",
+            Self::Throttled => "too-many-attempts",
+            Self::Busy => "busy",
+            Self::Unavailable => "unavailable",
+        }
+    }
+
     /// What the page says for it.
     #[must_use]
     pub const fn text(self) -> &'static str {
@@ -157,19 +203,6 @@ fn passkey_form(
     ))
 }
 
-/// The passkey step of a sign-in, on the login page.
-fn passkey_login_form() -> String {
-    passkey_form(
-        "get",
-        LOGIN,
-        &[("method", "passkey")],
-        PASSKEY,
-        "",
-        "",
-        "Sign in with a passkey",
-    )
-}
-
 /// The passkey step a signed-in person shows again on the page at `post_to`, before the policy lets them set something up.
 fn passkey_again_form(post_to: &str) -> String {
     passkey_form(
@@ -181,65 +214,6 @@ fn passkey_again_form(post_to: &str) -> String {
         "",
         "Use a passkey",
     )
-}
-
-fn password_form() -> String {
-    format!(
-        "<form class=\"method\" method=\"post\" action=\"{LOGIN}\"><input type=\"hidden\" name=\"method\" value=\"password\"><label for=\"user\">Account</label><input id=\"user\" name=\"user\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" required><label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required><button type=\"submit\">Sign in</button></form>"
-    )
-}
-
-fn certificate_form() -> String {
-    format!(
-        "<form class=\"method\" method=\"post\" action=\"{LOGIN}\"><input type=\"hidden\" name=\"method\" value=\"certificate\"><button type=\"submit\" class=\"secondary\">Sign in with your certificate</button><p class=\"hint\">Uses the certificate your browser offered when it opened this page.</p></form>"
-    )
-}
-
-/// The sign-in page offering `methods`, with `notice` above them. `retry` is the seconds a `429` asks to wait.
-#[must_use]
-pub fn render(
-    brand: &Brand,
-    methods: &[Method],
-    chosen: Option<&str>,
-    notice: Option<Notice>,
-    retry: Option<u64>,
-) -> Vec<u8> {
-    let name = brand.name_html();
-    let mark = brand.mark();
-    let note = notice.map_or_else(String::new, |notice| {
-        let wait = if notice == Notice::Throttled {
-            " <span id=\"wait\">Try again later.</span>"
-        } else {
-            ""
-        };
-        format!(
-            "<p class=\"notice\" role=\"alert\">{}{wait}</p>",
-            notice.text()
-        )
-    });
-    let mut sections = Vec::new();
-    for method in methods {
-        sections.push((
-            *method,
-            match method {
-                Method::Password => password_form(),
-                Method::Certificate => certificate_form(),
-                Method::Passkey => passkey_login_form(),
-                // A code is checked for an account an earlier step named, and so has no place on the first page.
-                Method::Totp | Method::RecoveryCode => continue,
-            },
-        ));
-    }
-    let body = if sections.is_empty() {
-        "<p class=\"notice\" role=\"alert\">No way to sign in is available here.</p>".to_owned()
-    } else {
-        choose(LOGIN, &sections, chosen)
-    };
-    let retry = retry.map_or_else(String::new, |seconds| format!(" data-retry=\"{seconds}\""));
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>Sign in to {name}</title><link rel=\"icon\" type=\"image/svg+xml\" href=\"{ICON_PATH}\"><link rel=\"stylesheet\" href=\"{CSS_PATH}\"></head><body><main{retry}><header>{mark}<h1>{name}</h1><p class=\"tag\">Sign in to continue</p></header>{note}{body}</main><footer>Boriken Dev</footer><script src=\"{JS_PATH}\"></script></body></html>"
-    )
-    .into_bytes()
 }
 
 /// What the certificate page says above its sections.
@@ -357,113 +331,6 @@ fn enrol_form(replaces: bool, needs_password: bool) -> String {
     format!(
         "<p>{what}</p><form method=\"post\" action=\"{CERTIFICATE}\"><input type=\"hidden\" name=\"action\" value=\"enrol\">{password}<button type=\"submit\">Use this certificate to sign in</button></form>"
     )
-}
-
-/// Whether the page of a pending sign-in offers to set a one-time code up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SetupOffer {
-    /// Nothing about setting one up.
-    None,
-    /// The person may set one up now.
-    Link,
-    /// No code is set up and the policy leaves setting one up to an administrator.
-    Administrator,
-}
-
-fn code_form(method: Method) -> String {
-    let (id, label, hint, autocomplete, mode) = match method {
-        Method::RecoveryCode => (
-            "recovery",
-            "Recovery code",
-            "One of the codes you were shown when you set up your code. Each works once.",
-            "off",
-            "text",
-        ),
-        _ => (
-            "code",
-            "Code from your authenticator app",
-            "",
-            "one-time-code",
-            "numeric",
-        ),
-    };
-    let hint = if hint.is_empty() {
-        String::new()
-    } else {
-        format!("<p class=\"hint\">{hint}</p>")
-    };
-    format!(
-        "<form class=\"method\" method=\"post\" action=\"{LOGIN}\"><input type=\"hidden\" name=\"method\" value=\"{}\"><label for=\"{id}\">{label}</label><input id=\"{id}\" name=\"code\" autocomplete=\"{autocomplete}\" inputmode=\"{mode}\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"32\" required><button type=\"submit\">Verify</button>{hint}</form>",
-        method.id()
-    )
-}
-
-fn step_certificate_form() -> String {
-    format!(
-        "<form class=\"method\" method=\"post\" action=\"{LOGIN}\"><input type=\"hidden\" name=\"method\" value=\"certificate\"><p class=\"hint\">This step needs your certificate. Your browser must present it to this site.</p><button type=\"submit\" class=\"secondary\">Use your certificate</button></form>"
-    )
-}
-
-/// The page of a sign-in that has passed a step, offering `methods` for the next, with `notice` above them. `retry` is the seconds
-/// a `429` asks to wait.
-#[must_use]
-pub fn render_step(
-    brand: &Brand,
-    user: &str,
-    methods: &[Method],
-    chosen: Option<&str>,
-    notice: Option<Notice>,
-    retry: Option<u64>,
-    setup: SetupOffer,
-) -> Vec<u8> {
-    let name = brand.name_html();
-    let mark = brand.mark();
-    let note = notice.map_or_else(String::new, |notice| {
-        let wait = if notice == Notice::Throttled {
-            " <span id=\"wait\">Try again later.</span>"
-        } else {
-            ""
-        };
-        format!(
-            "<p class=\"notice\" role=\"alert\">{}{wait}</p>",
-            notice.text()
-        )
-    });
-    let mut sections = Vec::new();
-    for method in methods {
-        sections.push((
-            *method,
-            match method {
-                Method::Totp | Method::RecoveryCode => code_form(*method),
-                Method::Password => password_form(),
-                Method::Certificate => step_certificate_form(),
-                Method::Passkey => passkey_login_form(),
-            },
-        ));
-    }
-    let mut body = if sections.is_empty() {
-        String::new()
-    } else {
-        choose(LOGIN, &sections, chosen)
-    };
-    match setup {
-        SetupOffer::Link => body.push_str(&format!(
-            "<p class=\"hint\">No code is set up for your account. <a href=\"{FACTOR}\">Set up a code</a>.</p>"
-        )),
-        SetupOffer::Administrator => body.push_str(
-            "<p class=\"hint\">No code is set up for your account: ask an administrator.</p>",
-        ),
-        SetupOffer::None => {}
-    }
-    let cancel = format!(
-        "<form class=\"method\" method=\"post\" action=\"{LOGIN}\"><input type=\"hidden\" name=\"method\" value=\"cancel\"><button type=\"submit\" class=\"secondary\">Start over</button></form>"
-    );
-    let retry = retry.map_or_else(String::new, |seconds| format!(" data-retry=\"{seconds}\""));
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>Sign in to {name}</title><link rel=\"icon\" type=\"image/svg+xml\" href=\"{ICON_PATH}\"><link rel=\"stylesheet\" href=\"{CSS_PATH}\"></head><body><main{retry}><header>{mark}<h1>{name}</h1><p class=\"tag\">One more step for {}</p></header>{note}{body}{cancel}</main><footer>Boriken Dev</footer><script src=\"{JS_PATH}\"></script></body></html>",
-        escape(user)
-    )
-    .into_bytes()
 }
 
 /// Where a person is on the page that sets a one-time code up.

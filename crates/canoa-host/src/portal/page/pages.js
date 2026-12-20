@@ -1,33 +1,9 @@
-// The sign-in page's script, under `script-src 'self'`. It counts a 429's wait down and holds the sign-in buttons until it is over,
-// and it runs the passkey ceremonies: a form marked data-passkey asks the portal for options (data-options-url, with the form
+// The script of the portal's own pages (the one-time code, passkeys and certificate pages), under `script-src 'self'`. It runs the
+// passkey ceremonies and the chooser's picker: a form marked data-passkey asks the portal for options (data-options-url, with the form
 // body in data-options-body), has the browser sign or create, and posts the answer with the form. The page works without it:
 // everything it reveals is hidden until it runs, and every other way in is an ordinary form.
 (function () {
   "use strict";
-
-  function countdown() {
-    var main = document.querySelector("main[data-retry]");
-    if (!main) return;
-    var left = parseInt(main.getAttribute("data-retry"), 10);
-    if (!(left > 0)) return;
-    var buttons = document.querySelectorAll("button[type=submit]");
-    var note = document.getElementById("wait");
-    function show() {
-      var wait = left > 0;
-      for (var i = 0; i < buttons.length; i++) buttons[i].disabled = wait;
-      if (note) {
-        note.textContent = wait
-          ? "Try again in " + Math.floor(left / 60) + ":" + ("0" + (left % 60)).slice(-2) + "."
-          : "You can try again.";
-      }
-    }
-    show();
-    var timer = setInterval(function () {
-      left -= 1;
-      show();
-      if (left <= 0) clearInterval(timer);
-    }, 1000);
-  }
 
   function decode(text) {
     var base = text.replace(/-/g, "+").replace(/_/g, "/");
@@ -186,7 +162,6 @@
     }
   }
 
-  countdown();
   chooser();
   passkeys();
 })();

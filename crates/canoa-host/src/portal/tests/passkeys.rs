@@ -193,7 +193,7 @@ impl Keys {
 }
 
 #[test]
-fn the_methods_and_the_page_offer_a_passkey_wherever_a_certificate_is_and_a_password_only_inside() {
+fn the_methods_offer_a_passkey_wherever_a_certificate_is_and_a_password_only_inside() {
     let keys = keys(&owner_rules(), |_| {});
     let rig = &keys.rig;
     assert_eq!(
@@ -212,38 +212,7 @@ fn the_methods_and_the_page_offer_a_passkey_wherever_a_certificate_is_and_a_pass
             "{other:?}"
         );
     }
-    // The certificate is the policy's first way in from outside, so it is the tab shown; the passkey is the next.
-    let outside = keys.get(LOGIN, OUTSIDE, &[]);
-    assert!(
-        outside.body.contains("Sign in with your certificate")
-            && outside.body.contains("id=\"tab-passkey\"")
-            && !outside.body.contains("data-passkey=\"get\"")
-            && !outside.body.contains("name=\"password\""),
-        "{}",
-        outside.body
-    );
-    let outside = keys.get(&format!("{LOGIN}?method=passkey"), OUTSIDE, &[]);
-    assert!(
-        outside.body.contains("data-passkey=\"get\"")
-            && outside.body.contains("Sign in with a passkey")
-            && !outside.body.contains("name=\"password\""),
-        "{}",
-        outside.body
-    );
-    // The passkey form is hidden until the script runs, and says so where it is the one shown without it.
-    assert!(
-        outside.body.contains("<div hidden data-gated><form")
-            && outside.body.contains("<noscript>"),
-        "{}",
-        outside.body
-    );
-    let policy = outside.header("content-security-policy").unwrap();
-    assert!(
-        policy.contains("script-src 'self'")
-            && policy.contains("connect-src 'self'")
-            && !policy.contains("unsafe-inline"),
-        "{policy}"
-    );
+    // The portal's own pages run the ceremonies with their script; the sign-in's are the app's.
     let script = keys.get(page::JS_PATH, OUTSIDE, &[]);
     assert!(script.body.contains("navigator.credentials.get"));
     assert!(!script.body.contains("eval(") && !script.body.contains("innerHTML"));
@@ -266,6 +235,7 @@ fn a_passkey_signs_in_from_outside_10_8_and_a_password_from_there_is_refused_una
         &format!("method=password&user={}&password={PASSWORD}", keys.name),
     );
     assert_eq!(refused.status, 403);
+    assert_eq!(refused.header("canoa-refusal"), Some("method-not-offered"));
     assert_eq!(keys.rig.inner.throttle.failures_from(outside), 0);
     // A passkey signs in, from the same address, with no name typed.
     let signed = keys.passkey_in(&mut device, OUTSIDE, &[]);
@@ -298,7 +268,7 @@ fn a_passkey_signs_in_from_outside_10_8_and_a_password_from_there_is_refused_una
     let inside: IpAddr = INSIDE.parse().unwrap();
     let failed = keys.passkey_in(&mut stranger, INSIDE, &[]);
     assert_eq!(failed.status, 401, "{}", failed.body);
-    assert!(failed.body.contains("That passkey was not accepted."));
+    assert_eq!(failed.header("canoa-refusal"), Some("passkey-refused"));
     assert!(set_to(&failed, COOKIE).is_none());
     assert_eq!(keys.rig.inner.throttle.failures_from(inside), 1);
 }
@@ -495,8 +465,6 @@ fn a_passkey_after_a_password_asks_for_that_accounts_passkeys_and_a_challenge_fo
     let (step, methods) = methods_holding(&keys.rig, Some(INSIDE), Some(&pending));
     assert_eq!(step.as_deref(), Some("next"));
     assert_eq!(methods, ["passkey"]);
-    let page = keys.get(LOGIN, INSIDE, &[&pending]);
-    assert!(page.body.contains("data-passkey=\"get\"") && page.body.contains("One more step"));
     // The challenge made for no one is not the step this sign-in is at.
     let early_body = format!("method=passkey&answer={}", urlencoded(&early_answer));
     let crossed = keys.post(LOGIN, INSIDE, &[&pending, &early_cookie], &early_body);

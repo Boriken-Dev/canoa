@@ -649,24 +649,41 @@ fn origin(rig: &Rig<impl Sized>) -> String {
 }
 
 #[test]
-fn nothing_but_the_login_is_given_to_a_browser_that_has_not_signed_in() {
+fn the_app_and_its_files_are_given_to_a_browser_that_has_not_signed_in_and_nothing_of_a_person_is()
+{
     let rig = rig(|_| {}, 0);
-    let page = call(rig.addr, "GET", LOGIN, &[], "");
-    assert_eq!(page.status, 200);
-    assert!(page.body.contains("<form"));
-    let home = call(rig.addr, "GET", "/", &[], "");
-    assert_eq!((home.status, home.header("location")), (303, Some(LOGIN)));
+    // The sign-in is the app's own screen: the sign-in address, the root and the app's files all answer with the app.
+    for path in [LOGIN, "/", "/index.html"] {
+        let page = call(rig.addr, "GET", path, &[], "");
+        assert_eq!(page.status, 200, "{path}");
+        assert_eq!(page.body, "<!doctype html>the app", "{path}");
+        assert!(
+            page.header("content-type")
+                .unwrap()
+                .starts_with("text/html")
+        );
+    }
     assert_eq!(call(rig.addr, "GET", web::HOST_INDEX, &[], "").status, 401);
     assert_eq!(
         call(rig.addr, "GET", "/portal/session", &[], "").status,
         401
     );
-    assert_eq!(call(rig.addr, "GET", "/index.html", &[], "").status, 303);
+    assert_eq!(call(rig.addr, "GET", ACCOUNT, &[], "").status, 401);
+    assert_eq!(call(rig.addr, "POST", "/portal/pair", &[], "").status, 401);
+    // The pages that are a person's own send the browser to the sign-in, which is the app.
+    for path in [CERTIFICATE, FACTOR, PASSKEYS] {
+        let answer = call(rig.addr, "GET", path, &[], "");
+        assert_eq!(
+            (answer.status, answer.header("location")),
+            (303, Some(LOGIN)),
+            "{path}"
+        );
+    }
 }
 
 #[test]
 fn the_manifest_the_favicon_and_the_icons_are_given_to_a_browser_that_has_not_signed_in() {
-    // A browser fetches the manifest with no cookie, so the sign-in must not gate what the page links in its head.
+    // A browser fetches the manifest with no cookie, whoever is looking.
     let rig = rig(|_| {}, 0);
     std::fs::create_dir_all(rig.root.join("icons")).unwrap();
     std::fs::write(rig.root.join("manifest.json"), "{}").unwrap();
@@ -682,14 +699,11 @@ fn the_manifest_the_favicon_and_the_icons_are_given_to_a_browser_that_has_not_si
         call(rig.addr, "GET", "/icons/none.png", &[], "").status,
         404
     );
-    // Nothing else of the site is.
-    for path in ["/main.dart.js", "/index.html", "/icons", "/icons/x/y"] {
+    // The rest of the app's files are given as well, with no promise that a cache may keep them.
+    for path in ["/main.dart.js", "/index.html"] {
         let answer = call(rig.addr, "GET", path, &[], "");
-        assert_eq!(
-            (answer.status, answer.header("location")),
-            (303, Some(LOGIN)),
-            "{path}"
-        );
+        assert_eq!(answer.status, 200, "{path}");
+        assert_eq!(answer.header("cache-control"), Some("no-cache"), "{path}");
     }
 }
 
@@ -697,31 +711,10 @@ fn the_manifest_the_favicon_and_the_icons_are_given_to_a_browser_that_has_not_si
 fn the_manifest_the_web_build_names_by_its_digest_is_given_to_a_browser_that_has_not_signed_in() {
     let rig = rig(|_| {}, 0);
     std::fs::write(rig.root.join("manifest.0123456789abcdef.json"), "{}").unwrap();
-    for name in [
-        "manifest.x.json",
-        "manifest.0123456789ABCDEF.json",
-        "manifest.0123456789abcde.json",
-        "manifest..json",
-    ] {
-        std::fs::write(rig.root.join(name), "{}").unwrap();
-    }
     let answer = call(rig.addr, "GET", "/manifest.0123456789abcdef.json", &[], "");
     assert_eq!(answer.status, 200);
-    // Not a file this build has, so it is the site's own answer, not the sign-in's.
+    // Not a file this build has, so it is the site's own answer.
     assert_eq!(call(rig.addr, "GET", "/manifest.json", &[], "").status, 404);
-    for name in [
-        "manifest.x.json",
-        "manifest.0123456789ABCDEF.json",
-        "manifest.0123456789abcde.json",
-        "manifest..json",
-    ] {
-        let answer = call(rig.addr, "GET", &format!("/{name}"), &[], "");
-        assert_eq!(
-            (answer.status, answer.header("location")),
-            (303, Some(LOGIN)),
-            "{name}"
-        );
-    }
 }
 
 #[test]
@@ -766,6 +759,7 @@ fn the_login_form_works_with_the_headers_a_real_browser_sends() {
     let to = To::Unix(rig.sock.clone());
     let page = request(&to, "GET", LOGIN, &[], "");
     assert_eq!(page.header("referrer-policy"), Some("same-origin"));
+    assert_eq!(page.status, 200);
     assert_eq!(
         request(&to, "GET", "/portal/session", &[], "").header("referrer-policy"),
         Some("same-origin")
@@ -794,6 +788,10 @@ fn the_login_form_works_with_the_headers_a_real_browser_sends() {
     assert_eq!(browser("null", "same-origin").status, 403);
     assert_eq!(browser("http://localhost", "cross-site").status, 403);
     assert_eq!(browser("http://evil.example", "same-site").status, 403);
+    assert_eq!(
+        browser("null", "same-origin").header("canoa-refusal"),
+        Some("origin")
+    );
 }
 
 #[test]
@@ -2073,7 +2071,7 @@ fn the_site_behind_the_sign_in_is_kept_private_and_asked_about_with_its_tag() {
     assert_eq!(changed.body, "new code, longer");
     assert_ne!(changed.header("etag"), Some(tag.as_str()));
 
-    // Without the sign-in the tag buys nothing: the sign-in comes first.
+    // The file is anyone's: the old tag matches nothing now, so a browser with no session is sent the new file.
     let anonymous = call(
         rig.addr,
         "GET",
@@ -2081,7 +2079,7 @@ fn the_site_behind_the_sign_in_is_kept_private_and_asked_about_with_its_tag() {
         &[("If-None-Match", tag)],
         "",
     );
-    assert_eq!(anonymous.status, 303);
+    assert_eq!(anonymous.status, 200);
 }
 
 #[test]
@@ -2167,51 +2165,45 @@ fn the_methods_list_what_this_connection_may_use_and_needs_no_cookie() {
 }
 
 #[test]
-fn the_page_offers_the_methods_and_runs_nothing_inline() {
+fn the_app_runs_nothing_inline_and_the_portals_own_pages_have_their_stylesheet_and_script() {
     let rig = rig(|_| {}, 0);
-    let proxied = request(&To::Unix(rig.sock.clone()), "GET", LOGIN, &[], "");
-    assert!(proxied.body.contains("name=\"password\""));
-    assert!(proxied.body.contains("id=\"tab-certificate\""));
-    let certificate = request(
-        &To::Unix(rig.sock.clone()),
-        "GET",
-        &format!("{LOGIN}?method=certificate"),
-        &[],
-        "",
-    );
-    assert!(certificate.body.contains("Sign in with your certificate"));
-    let local = call(rig.addr, "GET", LOGIN, &[], "");
-    assert!(local.body.contains("name=\"password\""));
-    assert!(!local.body.contains("certificate"));
-    let policy = proxied.header("content-security-policy").unwrap();
-    assert!(policy.contains("script-src 'self'") && policy.contains("style-src 'self'"));
-    assert!(!policy.contains("unsafe-inline"));
-    for body in [&proxied.body, &local.body] {
-        assert!(!body.contains("style=") && !body.contains("<style") && !body.contains(" onclick"));
-        assert_eq!(body.matches("<script").count(), 1);
-        assert!(body.contains("src=\"/portal/login.js\""));
+    for page in [
+        request(&To::Unix(rig.sock.clone()), "GET", LOGIN, &[], ""),
+        call(rig.addr, "GET", LOGIN, &[], ""),
+    ] {
+        let policy = page.header("content-security-policy").unwrap();
+        // The app draws its own styles inline; no script runs but the app's own.
+        let scripts = policy
+            .split(';')
+            .map(str::trim)
+            .find(|part| part.starts_with("script-src"))
+            .unwrap();
+        assert!(
+            scripts.contains("'self'") && !scripts.contains("unsafe-inline"),
+            "{policy}"
+        );
+        assert_eq!(page.header("x-frame-options"), Some("DENY"));
+        assert_eq!(page.header("x-content-type-options"), Some("nosniff"));
     }
     for (path, kind) in [
-        ("/portal/login.css", "text/css"),
-        ("/portal/login.js", "text/javascript"),
+        ("/portal/pages.css", "text/css"),
+        ("/portal/pages.js", "text/javascript"),
     ] {
         let asset = call(rig.addr, "GET", path, &[], "");
         assert_eq!(asset.status, 200);
         assert!(asset.header("content-type").unwrap().starts_with(kind));
+    }
+    // The old sign-in page's stylesheet and script are gone: the app answers in their place no more than it does for any
+    // address of the portal's own.
+    for path in ["/portal/login.css", "/portal/login.js"] {
+        assert_eq!(call(rig.addr, "GET", path, &[], "").status, 404, "{path}");
     }
 }
 
 #[test]
 fn the_pages_carry_the_builds_brand() {
     let rig = rig(|_| {}, 0);
-    let login = call(rig.addr, "GET", LOGIN, &[], "");
-    assert!(login.body.contains("<title>Sign in to Canoa</title>"));
-    assert!(login.body.contains("<h1>Canoa</h1>"));
-    assert!(login.body.contains("<svg class=\"mark\""));
-    assert!(login.body.contains("href=\"/portal/icon.svg\""));
-    let policy = login.header("content-security-policy").unwrap();
-    assert!(policy.contains("img-src 'self'"));
-    let css = call(rig.addr, "GET", "/portal/login.css", &[], "");
+    let css = call(rig.addr, "GET", "/portal/pages.css", &[], "");
     assert!(css.body.contains("--mark: #9a5b1e") && css.body.contains("--mark: #d9a066"));
     // The default brand draws the mark in the default look's accent, which the buttons and links use too.
     assert!(css.body.contains("--accent: #9a5b1e") && css.body.contains("--accent: #d9a066"));
@@ -2248,21 +2240,7 @@ fn a_brand_file_changes_the_name_the_mark_and_the_accent() {
     .unwrap();
     let file = base.join("brand.json");
     let rig = rig(|settings| settings.brand = Some(file), 0);
-    let login = call(rig.addr, "GET", LOGIN, &[], "");
-    assert!(
-        login
-            .body
-            .contains("<title>Sign in to Rio &lt;Mail&gt;</title>")
-    );
-    assert!(login.body.contains("<h1>Rio &lt;Mail&gt;</h1>"));
-    assert!(login.body.contains("aria-label=\"Rio &lt;Mail&gt;\""));
-    assert!(
-        login
-            .body
-            .contains("<rect width=\"8\" height=\"8\" fill=\"#AA2200\"/>")
-    );
-    assert!(!login.body.contains("Canoa") && !login.body.contains("<!--"));
-    let css = call(rig.addr, "GET", "/portal/login.css", &[], "");
+    let css = call(rig.addr, "GET", "/portal/pages.css", &[], "");
     assert!(css.body.contains("--mark: #aa2200") && css.body.contains("--mark: #ffb09a"));
     assert!(css.body.contains("[fill=\"#aa2200\" i]"));
     assert!(!css.body.contains("[fill=\"#9A5B1E\" i]"));
@@ -2358,14 +2336,14 @@ fn an_unknown_certificate_is_a_counted_failure_and_the_throttle_holds_every_meth
     for _ in 0..2 {
         let answer = cert_login(&rig, Some("MIIB-other"), "203.0.113.50");
         assert_eq!(answer.status, 401);
-        assert!(answer.body.contains("not linked to an account here"));
+        assert_eq!(answer.header("canoa-refusal"), Some("certificate-unpinned"));
         assert!(answer.cookie().is_none());
     }
     // Past the limit even the right one is not asked of the accounts.
     let blocked = cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.50");
     assert_eq!(blocked.status, 429);
     assert_eq!(blocked.header("retry-after"), Some("900"));
-    assert!(blocked.body.contains("data-retry=\"900\""));
+    assert_eq!(blocked.header("canoa-refusal"), Some("too-many-attempts"));
     assert_eq!(rig.accounts.asked.load(Ordering::SeqCst), 2);
     // The password form from that address still has its own count, and another address its own.
     assert_eq!(
@@ -2384,8 +2362,7 @@ fn a_try_with_no_certificate_says_so_is_not_counted_and_asks_no_provider() {
     for _ in 0..5 {
         let answer = cert_login(&rig, None, "203.0.113.70");
         assert_eq!(answer.status, 401);
-        assert!(answer.body.contains("sent no certificate"));
-        assert!(answer.body.contains("restart the browser"));
+        assert_eq!(answer.header("canoa-refusal"), Some("certificate-absent"));
         assert!(answer.cookie().is_none());
     }
     assert_eq!(rig.accounts.asked.load(Ordering::SeqCst), 0);
@@ -2399,13 +2376,17 @@ fn an_expired_and_an_unpinned_certificate_each_have_their_own_notice_and_both_co
     let rig = rig(|settings| settings.max_failures_per_pair = 2, 0);
     let expired = cert_login(&rig, Some("MIIB-expired"), "203.0.113.80");
     assert_eq!(expired.status, 401);
-    assert!(expired.body.contains("That certificate has expired."));
+    assert_eq!(expired.header("canoa-refusal"), Some("certificate-expired"));
     let unpinned = cert_login(&rig, Some("MIIB-nobody"), "203.0.113.80");
     assert_eq!(unpinned.status, 401);
-    assert!(unpinned.body.contains("not linked to an account here"));
+    assert_eq!(
+        unpinned.header("canoa-refusal"),
+        Some("certificate-unpinned")
+    );
     // No account is named by either.
-    for page in [&expired.body, &unpinned.body] {
-        assert!(!page.contains("canoatest") && !page.contains("MIIB"));
+    for page in [&expired, &unpinned] {
+        let said = format!("{} {:?}", page.body, page.headers);
+        assert!(!said.contains("canoatest") && !said.contains("MIIB"));
     }
     // Two failures reached the limit.
     assert_eq!(
@@ -2430,6 +2411,7 @@ fn a_certificate_for_an_account_the_portal_does_not_admit_is_refused() {
     for cert in ["MIIB-root", "MIIB-low"] {
         let answer = cert_login(&rig, Some(cert), "203.0.113.60");
         assert_eq!(answer.status, 401);
+        assert_eq!(answer.header("canoa-refusal"), Some("certificate-refused"));
         assert!(answer.cookie().is_none());
     }
 }
@@ -2857,8 +2839,8 @@ fn no_answer_carries_a_header_twice() {
     for (path, cookie) in [
         (LOGIN, ""),
         (METHODS, ""),
-        ("/portal/login.css", ""),
-        ("/portal/login.js", ""),
+        ("/portal/pages.css", ""),
+        ("/portal/pages.js", ""),
         (CERTIFICATE, cookie.as_str()),
     ] {
         let extra: Vec<(&str, String)> = if cookie.is_empty() {

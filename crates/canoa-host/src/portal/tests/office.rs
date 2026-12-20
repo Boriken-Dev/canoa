@@ -116,6 +116,52 @@ fn pane(rig: &Rig, user: &str, password: &str) -> String {
 }
 
 #[test]
+fn the_app_posting_the_dialogs_sign_in_is_told_where_to_go_in_a_header_it_can_read() {
+    let rig = office_rig(|_| {});
+    let post = |mode: Option<&str>| {
+        let mut extra = vec![("Cookie", marker(&rig))];
+        if let Some(mode) = mode {
+            extra.push(("Sec-Fetch-Mode", mode.to_owned()));
+        }
+        from_dialog(
+            &rig,
+            &extra,
+            "POST",
+            LOGIN,
+            "method=password&user=canoatesta&password=pw-a",
+        )
+    };
+    // A page that posted the form follows the redirect, and so does a request that says nothing of itself.
+    for mode in [None, Some("navigate")] {
+        let answer = post(mode);
+        assert_eq!(answer.status, 303, "{mode:?}: {}", answer.body);
+        assert!(
+            answer
+                .header("location")
+                .unwrap()
+                .starts_with("/office/dialog.html#done="),
+            "{mode:?}"
+        );
+        assert!(answer.header("canoa-handoff").is_none(), "{mode:?}");
+    }
+    // The app's own request cannot read where a redirect goes, so the address is in a header, with no redirect to follow.
+    let answer = post(Some("cors"));
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert!(answer.header("location").is_none());
+    assert!(
+        answer
+            .header("canoa-handoff")
+            .unwrap()
+            .starts_with("/office/dialog.html#done="),
+        "{:?}",
+        answer.header("canoa-handoff")
+    );
+    // The marker is put away as it is by the redirect, and no session is opened in the dialog.
+    assert!(set(&answer, OFFICE_COOKIE).is_none());
+    assert!(!set_line(&answer, OFFICE_COOKIE).is_empty());
+}
+
+#[test]
 fn with_the_add_in_off_nothing_under_office_is_answered_by_it() {
     let rig = rig(|_| {}, 0);
     for path in [
@@ -128,11 +174,13 @@ fn with_the_add_in_off_nothing_under_office_is_answered_by_it() {
         OFFICE_SESSION,
     ] {
         let answer = call(rig.addr, "GET", path, &[], "");
-        assert_eq!(
-            (answer.status, answer.header("location")),
-            (303, Some(LOGIN)),
-            "{path}: the site's, behind its sign-in"
+        // The site's own, which is given to anyone: a file it holds, or the app's page for an address it does not.
+        assert!(
+            matches!(answer.status, 200 | 404) && answer.header("location").is_none(),
+            "{path}: the site's, not the add-in's: {}",
+            answer.status
         );
+        assert!(!answer.body.contains("Office.onReady"), "{path}");
     }
     // The marker means nothing: a sign-in ends at the site, with the site's cookie.
     let answer = from_dialog(
@@ -232,7 +280,7 @@ fn every_other_route_keeps_its_headers_and_its_sign_in() {
             .unwrap()
             .contains("frame-ancestors 'none'")
     );
-    // Under /office/ too: a path the add-in does not name is the site's, and is behind the sign-in.
+    // Under /office/ too: a path the add-in does not name is the site's, which is given to anyone.
     for path in [
         "/office/other",
         "/office/app/deeper",
@@ -240,10 +288,10 @@ fn every_other_route_keeps_its_headers_and_its_sign_in() {
         "/office/ICON-32.png",
     ] {
         let answer = call(rig.addr, "GET", path, &[], "");
-        assert_eq!(
-            (answer.status, answer.header("location")),
-            (303, Some(LOGIN)),
-            "{path}"
+        assert!(
+            matches!(answer.status, 200 | 404) && answer.header("location").is_none(),
+            "{path}: {}",
+            answer.status
         );
     }
     let cookie = signed_in(&rig, "canoatesta");

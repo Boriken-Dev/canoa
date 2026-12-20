@@ -74,20 +74,23 @@ fn a_request_outside_the_prefix_is_a_404_and_its_bare_address_goes_to_it() {
 }
 
 #[test]
-fn the_sign_in_page_links_forms_and_assets_under_the_prefix() {
+fn the_app_is_the_sign_in_under_the_prefix_and_the_portals_own_assets_are_there() {
     let rig = prefixed();
-    let page = call(rig.addr, "GET", "/canoa/portal/login", &[], "");
-    assert_eq!(page.status, 200);
-    assert_mounted(&page.body, "login");
-    for expected in [
-        "href=\"/canoa/portal/login.css\"",
-        "src=\"/canoa/portal/login.js\"",
-        "action=\"/canoa/portal/login\"",
-    ] {
-        assert!(page.body.contains(expected), "{expected}");
+    std::fs::write(
+        rig.root.join("index.html"),
+        "<!doctype html><head><base href=\"/\"></head>the app",
+    )
+    .unwrap();
+    for path in ["/canoa/portal/login", "/canoa/"] {
+        let page = call(rig.addr, "GET", path, &[], "");
+        assert_eq!(page.status, 200, "{path}");
+        assert!(
+            page.body.contains("<base href=\"/canoa/\">"),
+            "{path}: {}",
+            page.body
+        );
     }
-    assert!(!page.body.contains("=\"/portal/"), "{}", page.body);
-    for asset in ["login.css", "login.js", "icon.svg"] {
+    for asset in ["pages.css", "pages.js", "icon.svg"] {
         let answer = call(rig.addr, "GET", &format!("/canoa/portal/{asset}"), &[], "");
         assert_eq!(answer.status, 200, "{asset}");
         assert_eq!(
@@ -97,36 +100,9 @@ fn the_sign_in_page_links_forms_and_assets_under_the_prefix() {
     }
     let methods = call(rig.addr, "GET", "/canoa/portal/methods", &[], "");
     assert_eq!(methods.status, 200);
-    // Without the sign-in, a page of the app goes to the sign-in under the prefix.
-    let home = call(rig.addr, "GET", "/canoa/", &[], "");
-    assert_eq!(
-        (home.status, home.header("location")),
-        (303, Some("/canoa/portal/login"))
-    );
-}
-
-#[test]
-fn the_page_with_the_chooser_carries_the_prefix_in_its_tabs_and_list() {
-    let rig = prefixed();
-    let proxied = To::Unix(rig.sock.clone());
-    let page = request(
-        &proxied,
-        "GET",
-        "/canoa/portal/login?method=certificate",
-        &[("X-Forwarded-For", "10.1.2.3".to_owned())],
-        "",
-    );
-    assert_eq!(page.status, 200);
-    assert_mounted(&page.body, "chooser");
-    assert!(
-        page.body.contains("href=\"/canoa/portal/login?method="),
-        "{}",
-        page.body
-    );
-    assert!(
-        page.body
-            .contains("<option value=\"/canoa/portal/login?method=")
-    );
+    // Nobody has a session, whatever the app's page is given.
+    let session = call(rig.addr, "GET", "/canoa/portal/session", &[], "");
+    assert_eq!(session.status, 401);
 }
 
 #[test]
@@ -168,8 +144,14 @@ fn a_sign_in_sets_a_secure_cookie_for_the_prefix_only_and_the_site_is_based_ther
     let cookie = answer.cookie().unwrap();
     // The session is the prefix's alone: the root's cookie name is not one.
     let root_named = format!("{COOKIE}={}", cookie.split_once('=').unwrap().1);
-    let refused = call(rig.addr, "GET", "/canoa/", &[("Cookie", root_named)], "");
-    assert_eq!(refused.status, 303);
+    let refused = call(
+        rig.addr,
+        "GET",
+        "/canoa/portal/session",
+        &[("Cookie", root_named)],
+        "",
+    );
+    assert_eq!(refused.status, 401);
 
     std::fs::write(
         rig.root.join("index.html"),
@@ -397,23 +379,6 @@ fn a_step_of_a_sign_in_keeps_its_pending_cookie_and_page_under_the_prefix() {
         "{line}"
     );
     let pending = first.cookie().unwrap();
-    let page = request(
-        &to,
-        "GET",
-        "/canoa/portal/login",
-        &[
-            ("X-Forwarded-For", "10.1.2.3".to_owned()),
-            ("Cookie", pending.clone()),
-        ],
-        "",
-    );
-    assert_eq!(page.status, 200);
-    assert_mounted(&page.body, "second step");
-    assert!(
-        page.body.contains("action=\"/canoa/portal/login\""),
-        "{}",
-        page.body
-    );
     let methods = request(
         &to,
         "GET",

@@ -10,6 +10,9 @@
 use super::session::{Pending, PersonTry, Purpose, Tried};
 use super::*;
 
+/// The header that names where the Office dialog goes once its sign-in is done, for a request that cannot follow a redirect.
+pub const HANDOFF: &str = "Canoa-Handoff";
+
 /// The cookie that names a browser's pending sign-in or setup.
 pub const PENDING: &str = "__Host-canoa-pending";
 
@@ -85,25 +88,50 @@ pub struct Next {
     pub groups: Vec<String>,
 }
 
-/// Whether the page of a pending sign-in offers to set a code up.
+/// Whether a pending sign-in may set a one-time code up, which `GET /portal/methods` says in `Canoa-Setup`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupOffer {
+    /// Nothing about setting one up.
+    None,
+    /// The person may set one up now, at `/portal/factor`.
+    Link,
+    /// No code is set up and the policy leaves setting one up to an administrator.
+    Administrator,
+}
+
+impl SetupOffer {
+    /// The word `Canoa-Setup` carries, none when there is nothing to say.
+    pub const fn word(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Link => Some("link"),
+            Self::Administrator => Some("administrator"),
+        }
+    }
+}
+
+/// The header that says whether a pending sign-in may set a one-time code up: `link` or `administrator`.
+pub const SETUP: &str = "Canoa-Setup";
+
+/// Whether a pending sign-in offers to set a code up.
 pub fn setup_offer(
     inner: &Inner,
     request: &Request,
     conn: &Conn,
     pending: &Pending,
     decision: &policy::Decision,
-) -> page::SetupOffer {
+) -> SetupOffer {
     if decision.offer(Method::Totp).is_none() {
-        return page::SetupOffer::None;
+        return SetupOffer::None;
     }
     match inner.accounts.factor_standing(&pending.user, pending.uid) {
         FactorStanding::NotEnrolled => {}
-        FactorStanding::Reset => return page::SetupOffer::Administrator,
-        _ => return page::SetupOffer::None,
+        FactorStanding::Reset => return SetupOffer::Administrator,
+        _ => return SetupOffer::None,
     }
     match decide_pending(inner, request, conn, pending, purposes::ENROL_FIRST) {
-        Ok((enrol, _)) if enrol.complete => page::SetupOffer::Link,
-        _ => page::SetupOffer::Administrator,
+        Ok((enrol, _)) if enrol.complete => SetupOffer::Link,
+        _ => SetupOffer::Administrator,
     }
 }
 
@@ -289,7 +317,7 @@ pub fn take_step(
             shown(seen),
             decision.rule_name()
         );
-        return Err(Response::refusal(403));
+        return Err(Response::refused(403, page::NOT_OFFERED));
     };
     // A certificate try whose request carries no certificate is no guess: the browser chose none, and a person told to try again
     // would be locked out by their own clicks. It is not counted and no provider is asked.
@@ -324,11 +352,11 @@ pub fn take_step(
         _ => {
             let (Some((name, _)), Some(code)) = (cx.account, form_field(&request.body, "code"))
             else {
-                return Err(Response::refusal(if cx.account.is_some() {
-                    400
+                return Err(if cx.account.is_some() {
+                    Response::refusal(400)
                 } else {
-                    403
-                }));
+                    Response::refused(403, page::NOT_OFFERED)
+                });
             };
             let key: String = name.to_ascii_lowercase().chars().take(64).collect();
             (name.to_owned(), code.trim().to_owned(), Some(key))
@@ -660,8 +688,20 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
             taken.user,
             ways.join(" and ")
         );
+        let done = format!("{OFFICE_DONE}#done={string}");
+        // A page that posted the form is sent on by the redirect; the app's own request cannot read where a redirect goes, so it is
+        // told in a header, and goes there itself.
+        let answer = if request
+            .header("sec-fetch-mode")
+            .is_none_or(|mode| mode == "navigate")
+        {
+            Response::redirect(&done)
+        } else {
+            Response::text(200, "text/plain; charset=utf-8", "")
+                .with(HANDOFF, inner.mount.path(&done))
+        };
         return Advance::Respond(
-            Response::redirect(&format!("{OFFICE_DONE}#done={string}"))
+            answer
                 .with("Set-Cookie", office::clear_marker())
                 .with("Set-Cookie", clear_pending()),
         );
@@ -710,7 +750,7 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
 /// `POST /portal/login`: a step of a sign-in, the first or a next one.
 pub fn sign_in(inner: &Inner, request: &Request, conn: &Conn, started: Instant) -> Response {
     if !from_own_page(request, conn) {
-        return Response::refusal(403);
+        return Response::refused(403, page::ORIGIN);
     }
     if !request
         .header("content-type")
@@ -729,8 +769,7 @@ pub fn sign_in(inner: &Inner, request: &Request, conn: &Conn, started: Instant) 
         return Response::refusal(400);
     };
     let pending = pending_of(inner, request, Purpose::SignIn);
-    let fail =
-        |status, notice, retry| login_response(inner, request, conn, status, Some(notice), retry);
+    let fail = |status, notice, _retry| refusal_answer(status, notice);
     // Decided on this request's own, before the throttle counts it and before any provider is asked: a method the policy does
     // not offer from here costs the directory nothing and counts against no one.
     let (decision, groups) = match &pending {

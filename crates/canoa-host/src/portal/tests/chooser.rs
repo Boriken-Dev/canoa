@@ -1,5 +1,5 @@
-//! The sign-in page's chooser: the ways in as tabs in the policy's order, the first one selected, and only the selected form in
-//! the page.
+//! The ways in the app is told about: `GET /portal/methods` lists them in the sign-in policy's order, and a try that is refused says
+//! why in `Canoa-Refusal`.
 
 use super::sign_in_policy::{form_at, proxied};
 use super::*;
@@ -14,16 +14,22 @@ const PASSWORD_FIRST: &str = r#"
 allow = [["password"], ["certificate"]]
 "#;
 
-fn page(rig: &Rig, target: &str) -> String {
+fn methods(rig: &Rig) -> Vec<String> {
     let answer = request(
         &proxied(rig),
         "GET",
-        target,
+        METHODS,
         &[("X-Forwarded-For", "10.1.2.3".to_owned())],
         "",
     );
     assert_eq!(answer.status, 200, "{}", answer.body);
-    answer.body
+    let list: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    list["methods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|each| each.as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn under(policy: &str) -> Rig {
@@ -33,57 +39,25 @@ fn under(policy: &str) -> Rig {
     )
 }
 
-/// The tab that is selected, by the way it names.
-fn selected(body: &str) -> String {
-    let at = body
-        .find("aria-selected=\"true\"")
-        .unwrap_or_else(|| panic!("no tab is selected: {body}"));
-    let before = &body[..at];
-    let from = before.rfind("id=\"tab-").unwrap() + "id=\"tab-".len();
-    before[from..].split('"').next().unwrap().to_owned()
-}
-
 #[test]
-fn the_tabs_follow_the_policys_order_and_the_first_is_selected() {
+fn the_methods_follow_the_policys_order() {
     for (policy, first, second) in [
         (CERTIFICATE_FIRST, "certificate", "password"),
         (PASSWORD_FIRST, "password", "certificate"),
     ] {
         let rig = under(policy);
-        let body = page(&rig, LOGIN);
-        let (one, two) = (
-            body.find(&format!("id=\"tab-{first}\"")).unwrap(),
-            body.find(&format!("id=\"tab-{second}\"")).unwrap(),
-        );
-        assert!(one < two, "{first} comes first: {body}");
-        assert_eq!(selected(&body), first);
-        assert!(body.contains("role=\"tablist\"") && body.contains("role=\"tabpanel\""));
-        // Only the selected way's form is in the page.
-        assert_eq!(
-            body.contains("name=\"password\""),
-            first == "password",
-            "{body}"
-        );
-        assert!(!body.contains("class=\"or\""), "{body}");
+        assert_eq!(methods(&rig), [first, second]);
     }
 }
 
 #[test]
-fn a_method_in_the_address_selects_it_and_an_unknown_one_leaves_the_first() {
-    let rig = under(CERTIFICATE_FIRST);
-    let chosen = page(&rig, &format!("{LOGIN}?method=password"));
-    assert_eq!(selected(&chosen), "password");
-    assert!(chosen.contains("name=\"password\""));
-    assert!(!chosen.contains("Sign in with your certificate"));
-    for word in ["nonsense", "totp", "", "cancel"] {
-        let body = page(&rig, &format!("{LOGIN}?method={word}"));
-        assert_eq!(selected(&body), "certificate", "{word:?}");
-        assert!(body.contains("Sign in with your certificate"), "{word:?}");
-    }
+fn one_way_in_is_a_list_of_one() {
+    let rig = under("[[sign_in_policy.config.rule]]\nallow = [[\"certificate\"]]\n");
+    assert_eq!(methods(&rig), ["certificate"]);
 }
 
 #[test]
-fn a_failed_attempt_shows_the_tab_it_came_from() {
+fn a_failed_attempt_says_why_in_a_header_and_has_no_page() {
     let rig = under(CERTIFICATE_FIRST);
     let failed = form_at(
         &rig,
@@ -92,38 +66,53 @@ fn a_failed_attempt_shows_the_tab_it_came_from() {
         "method=password&user=nobody&password=wrong",
     );
     assert_eq!(failed.status, 401, "{}", failed.body);
-    assert!(failed.body.contains("Sign-in failed."));
-    assert_eq!(selected(&failed.body), "password");
-    assert!(failed.body.contains("name=\"password\""));
+    assert_eq!(failed.header("canoa-refusal"), Some("credentials"));
+    assert!(!failed.body.contains("<form") && !failed.body.contains("Sign-in failed"));
+    assert!(failed.cookie().is_none());
 }
 
 #[test]
-fn one_way_in_is_its_form_alone_and_a_list_stands_in_for_the_tabs_script_side() {
-    let rig = rig(
-        |settings| {
-            settings.sign_in_policy = Settings::from_toml(CERTIFICATE_FIRST)
-                .unwrap()
-                .sign_in_policy;
-        },
-        0,
-    );
-    let body = page(&rig, LOGIN);
-    // The list is in the page, hidden until the script runs, with an address for each way.
-    assert!(
-        body.contains("<select class=\"pick\" hidden data-pick"),
-        "{body}"
-    );
-    assert!(body.contains(&format!("<option value=\"{LOGIN}?method=password\"")));
-    let script = request(&proxied(&rig), "GET", page::JS_PATH, &[], "").body;
-    assert!(script.contains("ArrowRight") && script.contains("data-pick"));
-    let single = rig_single();
-    let body = page(&single, LOGIN);
-    assert!(
-        !body.contains("role=\"tablist\"") && !body.contains("<select"),
-        "{body}"
-    );
+fn every_reason_a_refusal_can_give_is_in_the_documented_set() {
+    use page::Notice;
+    let all = [
+        Notice::Failed,
+        Notice::Certificate,
+        Notice::NoCertificate,
+        Notice::CertificateExpired,
+        Notice::CertificateUnpinned,
+        Notice::Throttled,
+        Notice::Busy,
+        Notice::Unavailable,
+        Notice::CodeFailed,
+        Notice::Passkey,
+        Notice::Ended,
+    ];
+    let mut seen: Vec<&str> = all.iter().map(|notice| notice.reason()).collect();
+    seen.extend([page::ORIGIN, page::NOT_OFFERED]);
+    seen.sort_unstable();
+    let mut documented = page::REASONS.to_vec();
+    documented.sort_unstable();
+    assert_eq!(seen, documented);
+    // The words are what the contract documents, written once in the portal's guide.
+    let guide = include_str!("../AGENTS.md");
+    for word in page::REASONS {
+        assert!(
+            guide.contains(&format!("`{word}`")),
+            "{word} is not documented"
+        );
+    }
 }
 
-fn rig_single() -> Rig {
-    under("[[sign_in_policy.config.rule]]\nallow = [[\"certificate\"]]\n")
+#[test]
+fn a_portal_with_every_password_check_taken_says_it_is_busy_and_counts_nothing_against_the_address()
+{
+    let rig = rig(|settings| settings.max_sign_ins = 1, 0);
+    // One check is under way, which is every one the portal allows.
+    rig.inner
+        .signing_in
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    let answer = cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.61");
+    assert_eq!(answer.status, 503, "{}", answer.body);
+    assert_eq!(answer.header("canoa-refusal"), Some("busy"));
+    assert!(answer.cookie().is_none());
 }

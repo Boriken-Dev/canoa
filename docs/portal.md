@@ -30,7 +30,7 @@ browser ──HTTPS──> proxy ──HTTP over a Unix socket──> {{ program
   `Domain`. The token is never in a page's script or a response body, and only its digest is kept. An account keeps at most
   `max_sessions_per_user` sessions; the oldest goes. A sign-in, a sign-out, a pairing and a channel need the request's `Origin`
   to be this site's own scheme and host, and `/{{ config_file }}`, which starts a host, refuses a browser that says it is a
-  cross-site request. The sign-in page sends `Referrer-Policy: same-origin`, since a browser posts `Origin: null` from a page
+  cross-site request. Every answer sends `Referrer-Policy: same-origin`, since a browser posts `Origin: null` from a page
   that sends no referrer.
 - **Starts the person's host** when they first use it, through an instance controller (by default the template unit
   `{{ program }}@NAME.service`, as that account), and **stops it** after `idle_seconds` with no channel open and the host
@@ -129,12 +129,40 @@ authenticators = [
 
 `GET /portal/methods` (no cookie needed) answers `{"methods": ["password", "certificate", "passkey"]}`: the ways in the sign-in
 policy (below) allows this connection, among the ones this portal has. The certificate method is listed only on the proxy's
-socket. The sign-in page is built from the same list: a password form, a **Sign in with your certificate** button when the
-certificate method is on and a **Sign in with a passkey** button when the passkey method is, each with its own error. A `429`
-carries `Retry-After` and the page counts it down and holds the buttons. The page's one script, `/portal/login.js`, counts that
-down and runs the passkey ceremonies (it reveals the passkey button, which the page holds hidden until it runs, so every other
-way in is an ordinary form without it); the page's policy allows scripts and styles from the portal itself, requests to the
-portal itself (`connect-src 'self'`) and nothing inline.
+socket. The sign-in is the app's own screen, which the portal does not render: the app reads this list, shows each way in as a
+tab (a password form, a button for the certificate the browser or the system chose, a passkey button), posts the form to
+`POST /portal/login` and reads the answer by its status and its headers (below). The sign-in address, `GET /portal/login`, and every
+file of the app are given to anyone, so the app can draw the screen with no session; what is a person's own (the host's list,
+pairing, channels, the account and the portal's own pages) still needs one. A browser with no script cannot sign in, as it cannot run
+the app.
+
+### What the app reads of an answer
+
+A try at `POST /portal/login` (and `POST /portal/passkey`) that is refused or cannot be made says why in the header
+`Canoa-Refusal`, one word of a closed set; the app words each in the person's own language, so no answer carries a sentence to read.
+The status tells the rest: `303` signed in (or on to the next step), `400` a request the app should not make, `401` refused, `403`
+not offered here, `429` too many tries (with `Retry-After`), `503` busy or not available.
+
+| `Canoa-Refusal` | Status | Meaning |
+| --- | --- | --- |
+| `credentials` | `401` | A password was refused, or the account is none the portal admits: the same word for both |
+| `certificate-refused` | `401` | The certificate was not accepted |
+| `certificate-absent` | `401` | The browser sent no certificate (not counted) |
+| `certificate-expired` | `401` | The certificate is past its validity dates |
+| `certificate-unpinned` | `401` | The certificate is pinned to no account |
+| `code-wrong` | `401` | A one-time or recovery code was not accepted, or the account's tries are used |
+| `passkey-refused` | `401`, `404` | A passkey was not accepted, or the account has none to ask for |
+| `sign-in-ended` | `401` | A sign-in that had passed a step ran out of time or tries |
+| `too-many-attempts` | `429` | Too many failures, or too many passkey challenges waiting; `Retry-After` says for how long |
+| `busy` | `503` | Every sign-in slot is taken, or the pending ones: try again in a moment |
+| `unavailable` | `503` | The accounts, the policy or the passkey provider could not be asked |
+| `method-not-offered` | `403` | The sign-in policy does not offer that method here; nothing was asked or counted |
+| `origin` | `403` | The request did not come from the portal's own page |
+
+`GET /portal/methods` with the pending cookie also says whether the second step may set a one-time code up, in the header
+`Canoa-Setup`: `link` (the person may, at `/portal/factor`) or `administrator` (an administrator does); the header is absent when there
+is nothing to say. A sign-in made for the Office dialog ends with `303 /office/dialog.html#done=STRING` for a page that posted the
+form; to the app's own request, which cannot read where a redirect goes, it answers `200` with `Canoa-Handoff: /office/dialog.html#done=STRING`.
 
 ### Signing in by certificate
 
@@ -147,11 +175,12 @@ it: `coqui_access_mtls` pins certificates by their SHA-256 fingerprint (`trust =
 (`"ca"`, which needs the chain, so the proxy must forward the intermediates) or either (`"pinned-or-ca"`). Then the account is
 looked up as for a password.
 
-The sign-in page says why a certificate try failed when that is no secret. A try that carried **no certificate** (the browser
-chose none: Chrome and Edge remember a choice, "none" included, until the browser is restarted) is answered with a notice to
-check that the card is inserted and to restart the browser; it is not counted by the throttle and no provider is asked, so a
-person cannot lock themselves out by clicking again. An **expired** certificate and one **pinned to no account** each have their
-own notice, still count as failures, and name no account. The log says which of the three it was, never the certificate.
+The answer says why a certificate try failed when that is no secret. A try that carried **no certificate** (the browser
+chose none: Chrome and Edge remember a choice, "none" included, until the browser is restarted) is answered with
+`Canoa-Refusal: certificate-absent`, which the app words as a notice to check that the card is inserted and to restart the browser;
+it is not counted by the throttle and no provider is asked, so a person cannot lock themselves out by clicking again. An
+**expired** certificate and one **pinned to no account** each have their own reason, still count as failures, and name no account.
+The log says which of the three it was, never the certificate.
 
 A pinned certificate is refused once it is past its validity dates, whatever the provider says. With `trust = "ca"` or
 `"pinned-or-ca"`, always set the provider's `san` or `subject` globs to the names your CA issues for people, and issue those
@@ -398,7 +427,7 @@ address the portal could not determine all fall to the second rule, so put the s
 chains; a chain is a set of methods that must all succeed for one account. With no `sign_in_policy`, each way in the portal has
 is enough alone, from anywhere.
 
-- **The page offers only what is allowed.** The sign-in page and `GET /portal/methods` list the methods the policy allows for
+- **The app offers only what is allowed.** `GET /portal/methods` lists the methods the policy allows for
   that connection, in the policy's order, and nothing else.
 - **A refused method is refused first.** A sign-in by a method the policy does not offer from where the browser is gets `403`
   before the throttle counts it and before any provider is asked: a password from outside 10.0.0.0/8 never reaches PAM or a
@@ -439,15 +468,14 @@ is enough alone, from anywhere.
 - The log says which policy is in force when the portal starts: `sign-in policy: 2 rules`, the provider's id, or `none: every
   method from anywhere`.
 
-### The way in a page shows
+### The way in the app shows
 
-A page that offers more than one way in shows them as tabs, and the form of one at a time. The tabs are in the order the policy
-gave the methods for that connection and purpose (sign-in, or the again of setting a code or a passkey up), and the first is the
-one shown: put the way you want people to use first in `allow`. Each tab is a link to the page with `?method=ID` (`password`,
-`certificate`, `passkey`, `totp`, `recovery_code`), so the page works without a script, and a word that is none of the offered
-ways in shows the first. A form that fails shows its own tab again with the notice. On a narrow screen, or for more than four
-ways in, the page's script shows a list in place of the tabs; it also moves between tabs with the arrow keys, Home and End.
-Only the passkey form needs the script; where it is the one shown without one, the page says so and the other tabs are there.
+The app shows the ways in as tabs, one form at a time, in the order the policy gave the methods for that connection and purpose
+(sign-in, or the again of setting a code or a passkey up), and the first is the one shown: put the way you want people to use first
+in `allow`. On a narrow screen, or for more than four ways in, the app shows a list in place of the tabs. The portal's own pages
+(the one-time code, passkeys and certificate pages, which a signed-in person opens) draw the same chooser with links to
+`?method=ID` (`password`, `certificate`, `passkey`, `totp`, `recovery_code`) and a script that shows a list and the arrow keys;
+only the passkey form needs the script.
 
 ### A second step
 
@@ -490,9 +518,9 @@ it (the unit's `StateDirectory={{ program }}-portal`, mode `0700`). Install the 
 
 - **A pending sign-in.** When the steps passed are not enough and the policy offers more, the portal keeps what has passed in
   memory and gives the browser the cookie `__Host-canoa-pending` (`HttpOnly`, `Secure`, `SameSite=Strict`) naming it. The page
-  then asks for the next step: a code field (`autocomplete="one-time-code"`, `inputmode="numeric"`), a **Recovery code** tab
-  where the policy offers one, a line saying the browser must present its certificate where that is the step, and **Start
-  over**. `GET /portal/methods` with the cookie answers `{"step": "next", "methods": [...]}`. When a sign-in by password
+  then asks for the next step: the app shows a code field, a **Recovery code** tab where the policy offers one, a line
+  saying the browser must present its certificate where that is the step, and **Start over** (`POST /portal/login` with
+  `method=cancel`). `GET /portal/methods` with the cookie answers `{"step": "next", "methods": [...]}`. When a sign-in by password
   carries a certificate on the proxy's socket and the next step may be a certificate, that is tried in the same request.
   The portal restarting ends every pending sign-in.
 - **It ends.** After `pending_seconds` (default 300) or `max_pending_tries` tries (default 5), right or wrong, the sign-in ends
@@ -1014,7 +1042,7 @@ base_path = "/{{ program }}/"   # default "/"; a leading and a trailing slash ar
 
 The proxy passes the request's path **as it came, prefix kept**; the portal answers `404` to a path outside the prefix (and
 sends `/{{ program }}` to `/{{ program }}/`). Everything the portal writes is the prefix and then its own path: the redirects, the forms' actions, the
-links, the tabs, the page's stylesheet, script and icon, the channels' addresses in `{{ config_file }}`, and the `<base href>` of the web
+links, the portal's pages' stylesheet, script and icon, the channels' addresses in `{{ config_file }}`, and the `<base href>` of the web
 app, so that the app finds its files, `{{ config_file }}`, `manifest.json` and the portal's calls below the prefix, and the browser's
 address bar stays there. The pages a portal at `/` gives are not changed by the setting.
 
@@ -1061,7 +1089,8 @@ With `base_path` set, every path below is under it.
 
 | Request | Answer |
 | --- | --- |
-| `GET /portal/login` (`?method=ID` names the way in shown), `POST /portal/login` (`method` = `password` with `user` and `password`, `certificate`, or `passkey` with `answer`, as a form) | the sign-in page; a right credential is `303 /` with the cookie (`303 /portal/certificate` for a password sign-in that carries a certificate to enrol), a wrong one `401`, a method this connection does not offer `400`, too many failures `429` |
+| `GET /portal/login` | the app, to anyone: the sign-in is its own screen |
+| `POST /portal/login` (`method` = `password` with `user` and `password`, `certificate`, `totp` or `recovery_code` with `code`, `passkey` with `answer`, or `cancel`, as a form) | a right credential is `303 /` with the cookie (`303 /portal/certificate` for a password sign-in that carries a certificate to enrol), a step the policy finds not enough `303 /portal/login` with the pending cookie; a refusal is `401`, `403` or `503` with `Canoa-Refusal`, too many failures `429` with `Retry-After`, a request the app should not make `400` |
 | `GET /portal/methods` | the ways in this connection may use, as JSON; no cookie |
 | `POST /portal/passkey` (the page's own origin; `for=enrol` for a signed-in person showing a passkey again) | the options for `navigator.credentials.get` as `{"options": ...}` and the cookie that names the challenge; `403` where no passkey is offered, `429` with `Retry-After` when too many challenges wait |
 | `GET /portal/passkeys`, `POST /portal/passkeys` (`action` = `step`, `begin`, `confirm`, `remove`, `label` or `cancel`) | the account's passkeys and what adding one takes; show a factor again, begin (the creation options as JSON) and confirm an addition, remove or name one (signed in) |
@@ -1071,18 +1100,18 @@ With `base_path` set, every path below is under it.
 | `GET /{{ config_file }}` | the person's host, in the configuration file's format: `peer`, `method`, `os`, `user` and each entry (a `[[entries]]` table) with a `url` through the portal (`/portal/ws/entry/NAME`, `/portal/ws/control`), starting the host if it is not running |
 | `GET /portal/ws/entry/NAME`, `GET /portal/ws/control` | a WebSocket to that entry or the control channel of the person's own host |
 | `POST /portal/pair` `{"peer": ID}` | accepts the browser's key once it has connected and waits in the host |
-| `GET /manifest.json`, `/manifest.<16 hex digits>.json`, `/favicon.ico`, `/icons/NAME` | given to anyone, signed in or not: a browser fetches the web manifest with no cookie, and they hold nothing of anyone's |
+| `GET /portal/pages.css`, `/portal/pages.js`, `/portal/icon.svg` | the stylesheet, script and icon of the portal's own pages |
 | `GET /office/...`, `POST /office/session` | the Office add-in, only with `office = true`: see "The Office add-in" |
-| anything else, `GET` | the web app, to a signed-in browser; to any other `303 /portal/login` |
+| anything else, `GET` | the web app and its files, to anyone (a build's manifest, favicon and icons included), under the app's own security headers |
 
 A page connects to an entry once, which the host turns away and remembers as waiting, asks `/portal/pair` to accept its key,
 and connects again. The key stays paired in the person's home: the next visit, and a restart after an idle stop, need no new
 pairing.
 
 The bundled web app makes these calls itself. It reads `/{{ config_file }}`, sees `user` and knows it is behind a portal. A `401` from that
-request, from `/portal/session` or from `/portal/pair` sends the browser to `/portal/login`. Its first connection to the control
+request shows the app's own sign-in screen, and one from `/portal/session` or from `/portal/pair` sends the browser to `/portal/login`, which is the same screen. The screen asks `GET /portal/methods`, posts the form to `POST /portal/login`, and, once a request says it is signed in (`GET /portal/session`), the app starts again as the person. Its first connection to the control
 channel is turned away, so it checks `GET /portal/session` (still signed in), posts `{"peer": ID}` to `/portal/pair` with its own key
-and connects again. The foot of the rail has an account circle (the person's initials) whose menu names the account and the portal, and has **Switch user**, which opens the sign-in form, and **Sign out**, which posts `/portal/logout` and returns to the sign-in form; Settings has a
+and connects again. The foot of the rail has an account circle (the person's initials) whose menu names the account and the portal, and has **Switch user**, which opens the sign-in screen, and **Sign out**, which posts `/portal/logout` and returns to it; Settings has a
 **Sign-in** page, which only a page a portal served has (see "The person's own pages"). No
 token is in the page: the cookie is `HttpOnly`, and `fetch` and the WebSocket send it by themselves.
 
@@ -1162,14 +1191,14 @@ manifests and the steps to sideload them. Off, `/office/...` is an ordinary path
 | `GET /office/taskpane.html`, `/office/dialog.html`, `/office/taskpane.js`, `/office/relation.js`, `/office/dialog.js`, `/office/icon-N.png` | given to anyone (they hold nothing of anyone's), each with the policy it needs (Office.js is the host's own file under `/office/js/`, so the two pages allow no other origin; a build made with `CANOA_OFFICE_JS=cdn` allows Microsoft's one): Office on the web may frame the task pane, the dialog keeps its link to Office (no `Cross-Origin-Opener-Policy`), the icon is `Cross-Origin-Resource-Policy: cross-origin` |
 | `GET /office/app/` | the web app's page, the one the task pane frames, to a browser that holds a session (else `401`); `frame-ancestors` names the same origins as the task pane |
 | `GET /office/session` | JSON, `200 {"signed_in": true, "user"}` for a browser that holds a session, else `401 {"signed_in": false}` |
-| `GET /office/signin` | the Office dialog's first request: marks the browser as signing in for the dialog and sends it to `/portal/login`; only from this site's own page (`Sec-Fetch-Site` absent or `same-origin`, else `403`) |
+| `GET /office/signin` | the Office dialog's first request: marks the browser as signing in for the dialog and sends it to `/portal/login` (the app's sign-in screen); only from this site's own page (`Sec-Fetch-Site` absent or `same-origin`, else `403`) |
 | `POST /office/session` `{"handoff": STRING}` | claims the sign-in the dialog made, from this site's own page (`Origin` and `Sec-Fetch-Site` as for any post), and answers `200` with the task pane's session cookie; `401` for a string that is unknown, used or too old |
 
 Every other route keeps its headers, `X-Frame-Options: DENY` and `Cross-Origin-Opener-Policy: same-origin` included, and its
 sign-in. A path under `/office/` the add-in does not name is the site's.
 
 **Why the sign-in is not the site's.** The session cookie is `SameSite=Strict`, which a browser does not send from inside
-Outlook's page (another site), and Office on the web shows the task pane in a frame of that page. The sign-in page cannot be
+Outlook's page (another site), and Office on the web shows the task pane in a frame of that page. The sign-in screen cannot be
 framed, so it runs in the dialog Office opens, a window of its own that shares no cookies with the frame. What can cross is a
 string, which Office carries from the dialog to the pane. So:
 

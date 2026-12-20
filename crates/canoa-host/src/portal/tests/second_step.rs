@@ -24,6 +24,19 @@ fn two_step_rig(change: impl FnOnce(&mut Settings)) -> Rig<Flow> {
     flow_rig_apart(&two_steps(), change)
 }
 
+/// What `GET /portal/methods` says in `Canoa-Setup` for the sign-in the cookie holds.
+fn setup_said(rig: &Rig<impl Sized>, cookie: &str) -> Option<String> {
+    let answer = request(
+        &proxied(rig),
+        "GET",
+        METHODS,
+        &[("Cookie", cookie.to_owned())],
+        "",
+    );
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    answer.header(steps::SETUP).map(str::to_owned)
+}
+
 fn cookie_of(token: &str) -> String {
     format!("{}={token}", steps::PENDING)
 }
@@ -94,14 +107,17 @@ fn a_sign_in_allows_so_many_tries_then_ends_without_asking_about_the_next_even_i
     });
     let pending = first_step(&rig, "10.1.2.3");
     for _ in 0..2 {
-        assert_eq!(code_at(&rig, "10.1.2.3", &pending, "000000").status, 401);
+        let wrong = code_at(&rig, "10.1.2.3", &pending, "000000");
+        assert_eq!(wrong.status, 401);
+        assert_eq!(wrong.header("canoa-refusal"), Some("code-wrong"));
     }
     let before = calls(&rig);
     let third = code_at(&rig, "10.1.2.3", &pending, "123456");
     assert_eq!(third.status, 401);
-    assert!(
-        third.body.contains("timed out"),
-        "the page says to start again"
+    assert_eq!(
+        third.header("canoa-refusal"),
+        Some("sign-in-ended"),
+        "the app is told to start again"
     );
     assert!(third.cookie().is_none(), "no session");
     assert_eq!(calls(&rig), before, "the right code was never checked");
@@ -193,7 +209,9 @@ fn the_address_and_account_pair_stops_guessing_with_a_too_many_failures_answer()
     });
     let pending = first_step(&rig, "10.1.2.3");
     for _ in 0..2 {
-        assert_eq!(code_at(&rig, "10.1.2.3", &pending, "000000").status, 401);
+        let wrong = code_at(&rig, "10.1.2.3", &pending, "000000");
+        assert_eq!(wrong.status, 401);
+        assert_eq!(wrong.header("canoa-refusal"), Some("code-wrong"));
     }
     let before = calls(&rig);
     let stopped = code_at(&rig, "10.1.2.3", &pending, "123456");
@@ -241,18 +259,10 @@ fn a_pending_sign_in_belongs_to_the_browser_that_began_it() {
 fn starting_over_ends_the_pending_sign_in() {
     let rig = two_step_rig(|_| {});
     let pending = first_step(&rig, "10.1.2.3");
-    let page = request(
-        &proxied(&rig),
-        "GET",
-        LOGIN,
-        &[
-            ("X-Forwarded-For", "10.1.2.3".to_owned()),
-            ("Cookie", pending.clone()),
-        ],
-        "",
+    assert_eq!(
+        methods_holding(&rig, Some("10.1.2.3"), Some(&pending)).0,
+        Some("next".to_owned())
     );
-    assert_eq!(page.status, 200);
-    assert!(page.body.contains("Start over"));
     let cancelled = form_holding(
         &rig,
         Some("10.1.2.3"),
@@ -270,7 +280,7 @@ fn starting_over_ends_the_pending_sign_in() {
 }
 
 #[test]
-fn the_page_of_the_next_step_asks_for_a_code_the_way_a_browser_fills_one_in() {
+fn the_methods_of_the_next_step_are_the_ones_the_policy_offers_and_not_the_first_again() {
     let rig = flow_rig_apart(
         &serde_json::json!({"rule": [{"allow": [
             ["password", "totp"], ["password", "recovery_code"], ["password", "certificate"]
@@ -278,39 +288,14 @@ fn the_page_of_the_next_step_asks_for_a_code_the_way_a_browser_fills_one_in() {
         |_| {},
     );
     let pending = first_step(&rig, "10.1.2.3");
-    let page = request(
+    let (step, methods) = methods_holding(&rig, Some("10.1.2.3"), Some(&pending));
+    assert_eq!(step.as_deref(), Some("next"));
+    // The code is the first step offered; the first step is not asked again.
+    assert_eq!(methods, ["totp", "recovery_code", "certificate"]);
+    let answer = request(
         &proxied(&rig),
         "GET",
-        LOGIN,
-        &[
-            ("X-Forwarded-For", "10.1.2.3".to_owned()),
-            ("Cookie", pending.clone()),
-        ],
-        "",
-    );
-    assert_eq!(page.status, 200);
-    let body = &page.body;
-    assert!(
-        body.contains("autocomplete=\"one-time-code\"") && body.contains("inputmode=\"numeric\"")
-    );
-    // The code is the first step offered and so the tab shown; the others are tabs, and the page of one is its own.
-    assert!(body.contains("id=\"tab-totp\"") && body.contains("id=\"tab-recovery_code\""));
-    assert!(body.contains("value=\"cancel\""));
-    let recovery = request(
-        &proxied(&rig),
-        "GET",
-        &format!("{LOGIN}?method=recovery_code"),
-        &[
-            ("X-Forwarded-For", "10.1.2.3".to_owned()),
-            ("Cookie", pending.clone()),
-        ],
-        "",
-    );
-    assert!(recovery.body.contains("Each works once.") && !recovery.body.contains("one-time-code"));
-    let certificate = request(
-        &proxied(&rig),
-        "GET",
-        &format!("{LOGIN}?method=certificate"),
+        METHODS,
         &[
             ("X-Forwarded-For", "10.1.2.3".to_owned()),
             ("Cookie", pending),
@@ -318,20 +303,8 @@ fn the_page_of_the_next_step_asks_for_a_code_the_way_a_browser_fills_one_in() {
         "",
     );
     assert!(
-        certificate.body.contains("must present it")
-            || certificate.body.contains("must present your certificate")
-    );
-    assert!(
-        !body.contains("name=\"password\""),
-        "the first step is not asked again"
-    );
-    assert!(!body.contains("<script>") && !body.contains("onclick"));
-    assert!(
-        page.header("content-security-policy")
-            .is_some_and(|policy| policy.contains("script-src 'self'"))
-    );
-    assert!(
-        page.header("cache-control")
+        answer
+            .header("cache-control")
             .is_some_and(|value| value.contains("no-store"))
     );
 }
@@ -681,14 +654,7 @@ fn a_person_with_no_code_is_asked_to_set_one_up_and_signs_in_with_the_code_they_
     assert_eq!(first.status, 303);
     let pending = pending_cookie_of(&first);
     // The page of the pending sign-in offers to set one up, and nothing is waiting yet.
-    let page = request(
-        &proxied(&real.rig),
-        "GET",
-        LOGIN,
-        &[("Cookie", pending.clone())],
-        "",
-    );
-    assert!(page.body.contains("Set up a code"), "{}", page.body);
+    assert_eq!(setup_said(&real.rig, &pending).as_deref(), Some("link"));
     assert_eq!(
         real.rig.accounts.factor_standing(&real.name, real.uid()),
         FactorStanding::NotEnrolled
@@ -737,14 +703,7 @@ fn a_person_with_no_code_is_asked_to_set_one_up_and_signs_in_with_the_code_they_
     // The next sign-in asks for the code, and the code from the app works.
     let again = real.password_step("10.1.2.3");
     let pending = pending_cookie_of(&again);
-    let no_setup = request(
-        &proxied(&real.rig),
-        "GET",
-        LOGIN,
-        &[("Cookie", pending.clone())],
-        "",
-    );
-    assert!(!no_setup.body.contains("Set up a code"));
+    assert_eq!(setup_said(&real.rig, &pending), None);
     let signed = real.form(
         "10.1.2.3",
         &[&pending],
@@ -791,17 +750,9 @@ fn an_administrator_resets_a_code_and_the_next_sign_in_sets_one_up_again_while_a
     );
     // The recovery codes went with it.
     let pending = pending_cookie_of(&real.password_step("10.1.2.3"));
-    let page = request(
-        &proxied(&real.rig),
-        "GET",
-        LOGIN,
-        &[("Cookie", pending.clone())],
-        "",
-    );
-    assert!(
-        !page.body.contains("Set up a code") && page.body.contains("ask an administrator"),
-        "{}",
-        page.body
+    assert_eq!(
+        setup_said(&real.rig, &pending).as_deref(),
+        Some("administrator")
     );
     for body in ["action=begin", "action=confirm&code=123456"] {
         let answer = real.factor("10.1.2.3", &[&pending], body);
@@ -832,14 +783,10 @@ fn with_no_enrol_rule_nobody_sets_a_code_up_for_themselves_and_nothing_is_begun(
         |_| {},
     );
     let pending = pending_cookie_of(&real.password_step("10.1.2.3"));
-    let page = request(
-        &proxied(&real.rig),
-        "GET",
-        LOGIN,
-        &[("Cookie", pending.clone())],
-        "",
+    assert_eq!(
+        setup_said(&real.rig, &pending).as_deref(),
+        Some("administrator")
     );
-    assert!(!page.body.contains("Set up a code") && page.body.contains("ask an administrator"));
     for body in [
         "action=begin",
         "action=confirm&code=123456",
@@ -1294,17 +1241,9 @@ fn a_rule_for_enrol_does_not_let_a_sign_in_set_a_code_up() {
     let real = real(&enrol_but_not_first(), |_| {});
     // Whoever holds the password is at the second step of an account that has no code.
     let pending = pending_cookie_of(&real.password_step("203.0.113.9"));
-    let page = request(
-        &proxied(&real.rig),
-        "GET",
-        LOGIN,
-        &[("Cookie", pending.clone())],
-        "",
-    );
-    assert!(
-        !page.body.contains("Set up a code") && page.body.contains("ask an administrator"),
-        "{}",
-        page.body
+    assert_eq!(
+        setup_said(&real.rig, &pending).as_deref(),
+        Some("administrator")
     );
     for body in ["action=begin", "action=confirm&code=123456"] {
         let answer = real.factor("203.0.113.9", &[&pending], body);

@@ -113,7 +113,7 @@ fn enrol_decision(
 /// The answer is the options for `navigator.credentials.get`, and the cookie names the challenge the answer is checked with.
 pub fn challenge(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     if !from_own_page(request, conn) {
-        return Response::refusal(403);
+        return Response::refused(403, page::ORIGIN);
     }
     let (account, decision) = if form_field(&request.body, "for").as_deref() == Some("enrol") {
         let session = match signed_in(inner, request, conn) {
@@ -157,7 +157,7 @@ pub fn challenge(inner: &Inner, request: &Request, conn: &Conn) -> Response {
             shown(client_address(inner, request, conn)),
             decision.rule_name()
         );
-        return Response::refusal(403);
+        return Response::refused(403, page::NOT_OFFERED);
     };
     let address = client_of(inner, request, conn);
     let made = match inner.accounts.passkey_challenge(
@@ -168,18 +168,21 @@ pub fn challenge(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         Ok(made) => made,
         Err(PasskeyError::Busy) => {
             tracing::info!("a passkey challenge for {address} was refused: too many are waiting");
-            return Response::refusal(429).with("Retry-After", "30".to_owned());
+            return Response::refused(429, page::Notice::Throttled.reason())
+                .with("Retry-After", "30".to_owned());
         }
-        Err(PasskeyError::NoPasskey) => return Response::refusal(404),
-        Err(PasskeyError::Unsupported) => return Response::refusal(403),
+        Err(PasskeyError::NoPasskey) => {
+            return Response::refused(404, page::Notice::Passkey.reason());
+        }
+        Err(PasskeyError::Unsupported) => return Response::refused(403, page::NOT_OFFERED),
         Err(other) => {
             tracing::warn!("a passkey challenge could not be made: {other:?}");
-            return Response::refusal(503);
+            return Response::refused(503, page::Notice::Unavailable.reason());
         }
     };
     let Ok(options) = serde_json::from_str::<&RawValue>(&made.options) else {
         tracing::warn!("the passkey provider's options are not JSON");
-        return Response::refusal(503);
+        return Response::refused(503, page::Notice::Unavailable.reason());
     };
     let life = lifetime(made.expires_unix);
     let Some(token) = inner.ceremonies.open(
@@ -190,7 +193,8 @@ pub fn challenge(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         life,
         request.cookie(COOKIE).as_deref(),
     ) else {
-        return Response::refusal(429).with("Retry-After", "30".to_owned());
+        return Response::refused(429, page::Notice::Throttled.reason())
+            .with("Retry-After", "30".to_owned());
     };
     Response::json(200, &PasskeyOptionsAnswer { options }).with("Set-Cookie", cookie(&token, life))
 }

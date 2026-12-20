@@ -682,6 +682,11 @@ impl Response {
         )
     }
 
+    /// A refusal that says why in `Canoa-Refusal`, one of the words of `page::REASONS`.
+    fn refused(status: u16, reason: &'static str) -> Self {
+        Self::refusal(status).with(page::REFUSAL, reason.to_owned())
+    }
+
     fn redirect(to: &str) -> Self {
         let mut answer = Self::text(303, "text/plain; charset=utf-8", "");
         answer.headers.push(("Location", to.to_owned()));
@@ -891,87 +896,10 @@ fn usable(inner: &Inner, conn: &Conn, decision: &mut policy::Decision) {
     });
 }
 
-/// The sign-in page, or, for a browser whose sign-in has passed a step, the page of the next.
-fn login_response(
-    inner: &Inner,
-    request: &Request,
-    conn: &Conn,
-    status: u16,
-    notice: Option<page::Notice>,
-    retry: Option<u64>,
-) -> Response {
-    let mut stale = false;
-    if let Some((token, pending)) = steps::pending_of(inner, request, session::Purpose::SignIn) {
-        match steps::decide_pending(inner, request, conn, &pending, purposes::SIGN_IN) {
-            Ok((decision, _)) if !decision.complete && !decision.offers.is_empty() => {
-                let setup = steps::setup_offer(inner, request, conn, &pending, &decision);
-                return Response::text(
-                    status,
-                    "text/html; charset=utf-8",
-                    page::render_step(
-                        &inner.brand,
-                        &pending.user,
-                        &decision.methods(),
-                        request.chosen().as_deref(),
-                        notice,
-                        retry,
-                        setup,
-                    ),
-                )
-                .with("Content-Security-Policy", page::POLICY.to_owned());
-            }
-            Err(steps::Stale::Unavailable) => {
-                return Response::text(
-                    503,
-                    "text/html; charset=utf-8",
-                    page::render(
-                        &inner.brand,
-                        &[],
-                        None,
-                        Some(page::Notice::Unavailable),
-                        None,
-                    ),
-                )
-                .with("Content-Security-Policy", page::POLICY.to_owned());
-            }
-            _ => {
-                inner.pendings.close(&token);
-                stale = true;
-            }
-        }
-    }
-    let mut response = login_first(inner, request, conn, status, notice, retry);
-    if stale {
-        response = response.with("Set-Cookie", steps::clear_pending());
-    }
-    response
-}
-
-/// The page of the first step.
-fn login_first(
-    inner: &Inner,
-    request: &Request,
-    conn: &Conn,
-    status: u16,
-    notice: Option<page::Notice>,
-    retry: Option<u64>,
-) -> Response {
-    let (status, notice, methods) = match offer_for(inner, request, conn) {
-        Some(decision) => (status, notice, decision.methods()),
-        None => (503, Some(page::Notice::Unavailable), Vec::new()),
-    };
-    Response::text(
-        status,
-        "text/html; charset=utf-8",
-        page::render(
-            &inner.brand,
-            &methods,
-            request.chosen().as_deref(),
-            notice,
-            retry,
-        ),
-    )
-    .with("Content-Security-Policy", page::POLICY.to_owned())
+/// The answer to a try at a sign-in step that was refused or could not be made: the status and, in `Canoa-Refusal`, why. It has no
+/// page: the app words the reason in the person's own language.
+fn refusal_answer(status: u16, notice: page::Notice) -> Response {
+    Response::refused(status, notice.reason())
 }
 
 fn asset(kind: &'static str, body: &str) -> Response {
@@ -984,20 +912,26 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     if let Some((_, pending)) = steps::pending_of(inner, request, session::Purpose::SignIn) {
         match steps::decide_pending(inner, request, conn, &pending, purposes::SIGN_IN) {
             Ok((decision, _)) if !decision.complete && !decision.offers.is_empty() => {
-                return Response::json(
+                let answer = Response::json(
                     200,
                     &MethodsAnswer {
                         step: Some("next"),
                         methods: decision.methods().into_iter().map(Method::id).collect(),
                     },
                 );
+                return match steps::setup_offer(inner, request, conn, &pending, &decision).word() {
+                    Some(word) => answer.with(steps::SETUP, word.to_owned()),
+                    None => answer,
+                };
             }
-            Err(steps::Stale::Unavailable) => return Response::refusal(503),
+            Err(steps::Stale::Unavailable) => {
+                return Response::refused(503, page::Notice::Unavailable.reason());
+            }
             _ => {}
         }
     }
     let Some(decision) = offer_for(inner, request, conn) else {
-        return Response::refusal(503);
+        return Response::refused(503, page::Notice::Unavailable.reason());
     };
     Response::json(
         200,
@@ -1219,16 +1153,17 @@ fn route(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         return response;
     }
     match (request.method.as_str(), path) {
+        // The sign-in is the app's own screen: this address answers the app, which asks `GET /portal/session` and
+        // `GET /portal/methods` and posts the form to `POST /portal/login`.
         ("GET" | "HEAD", LOGIN) => {
-            let failure = url::form_urlencoded::parse(request.query().as_bytes())
-                .find(|(key, _)| key == "e")
-                .map(|(_, value)| value.into_owned());
-            let notice = match failure.as_deref() {
-                Some("1") => Some(page::Notice::Failed),
-                Some("2") => Some(page::Notice::Throttled),
-                _ => None,
-            };
-            login_response(inner, request, conn, 200, notice, None)
+            let public = authed(inner, request).is_none();
+            site_file(
+                inner,
+                request,
+                vec!["index.html".to_owned()],
+                public,
+                Vec::new(),
+            )
         }
         ("GET" | "HEAD", page::CSS_PATH) => asset("text/css; charset=utf-8", inner.brand.css()),
         ("GET" | "HEAD", page::ICON_PATH) => asset("image/svg+xml", inner.brand.icon()),
@@ -1300,12 +1235,9 @@ fn route(inner: &Inner, request: &Request, conn: &Conn) -> Response {
             None => Response::refusal(401),
         },
         ("GET" | "HEAD", _) if path.starts_with("/portal/") => Response::refusal(404),
-        // A browser asks for these without the cookie, whoever is looking; they hold nothing of anyone's.
-        ("GET" | "HEAD", _) if is_public_asset(path) => site(inner, request, true),
-        ("GET" | "HEAD", _) => match authed(inner, request) {
-            Some(_) => site(inner, request, false),
-            None => Response::redirect(LOGIN),
-        },
+        // The app and its files are anyone's: the app draws the sign-in itself, and what it shows of a person's own comes from the
+        // routes above, which need a session.
+        ("GET" | "HEAD", _) => site(inner, request, authed(inner, request).is_none()),
         _ => Response::refusal(405).with("Allow", "GET, HEAD, POST".to_owned()),
     }
 }
@@ -1680,32 +1612,8 @@ fn pair(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Res
     result
 }
 
-/// The web manifest (`manifest.json`, or `manifest.<16 hex digits>.json` as the web build names it), the favicon and the
-/// app's icons: what the page links in its head, which a browser fetches with no credentials, so the sign-in cannot gate
-/// them.
-fn is_public_asset(path: &str) -> bool {
-    match web::segments(path).as_deref() {
-        Some([name]) => {
-            name == "manifest.json" || name == "favicon.ico" || is_digest_manifest(name)
-        }
-        Some([folder, name]) => folder == "icons" && !name.is_empty(),
-        _ => false,
-    }
-}
-
-/// `manifest.<16 lowercase hex digits>.json`, the name `app/tool/web_files.py` gives the manifest.
-fn is_digest_manifest(name: &str) -> bool {
-    name.strip_prefix("manifest.")
-        .and_then(|rest| rest.strip_suffix(".json"))
-        .is_some_and(|digest| {
-            digest.len() == 16
-                && digest
-                    .bytes()
-                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        })
-}
-
-/// A file of the site. `public` says it is given to a browser that has not signed in.
+/// A file of the site, which anyone is given (the app draws the sign-in itself). `public` says it is given to a browser that has not
+/// signed in.
 fn site(inner: &Inner, request: &Request, public: bool) -> Response {
     let Some(segments) = web::segments(request.path()) else {
         return Response::refusal(404);

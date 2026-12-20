@@ -166,7 +166,7 @@ impl Brand {
         let night = Scheme::read(&look, "dark")?.properties(adjust, WHITE);
         let css = format!(
             "{}\n:root {{ {light} --mark: {}; }}\n@media (prefers-color-scheme: dark) {{ :root {{ {night} --mark: {}; }} }}\n.mark [fill=\"{accent_text}\" i] {{ fill: var(--mark); }}\n",
-            include_str!("page/login.css"),
+            include_str!("page/pages.css"),
             css_colour(accent),
             css_colour(dark),
         );

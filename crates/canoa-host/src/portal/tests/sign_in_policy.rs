@@ -101,27 +101,12 @@ fn the_page_and_the_methods_offer_what_the_network_rule_allows_from_where_the_br
         methods_at(&rig, Some("::ffff:10.1.2.3")),
         ["password", "certificate"]
     );
-    let page = |forwarded: &str| {
-        request(
-            &proxied(&rig),
-            "GET",
-            LOGIN,
-            &[("X-Forwarded-For", forwarded.to_owned())],
-            "",
-        )
-        .body
-    };
-    // The password is the first way in from inside, and the certificate is the next tab.
-    let inside = page("10.1.2.3");
-    assert!(
-        inside.contains("name=\"password\"")
-            && inside.contains("id=\"tab-certificate\"")
-            && !inside.contains("Sign in with your certificate")
+    // The password is the first way in from inside, and the certificate the next; from outside only the certificate.
+    assert_eq!(
+        methods_at(&rig, Some("10.1.2.3")),
+        ["password", "certificate"]
     );
-    let outside = page("203.0.113.7");
-    assert!(
-        !outside.contains("name=\"password\"") && outside.contains("Sign in with your certificate")
-    );
+    assert_eq!(methods_at(&rig, Some("203.0.113.7")), ["certificate"]);
 }
 
 /// A rule for browsers, then one for every client: the first allows a password, the second a certificate.
@@ -452,9 +437,7 @@ fn a_policy_that_cannot_decide_offers_nothing_and_asks_nobody() {
     let methods = request(&proxied(&rig), "GET", METHODS, &[], "");
     assert_eq!(methods.status, 503);
     assert!(!methods.body.contains("password"));
-    let page = request(&proxied(&rig), "GET", LOGIN, &[], "");
-    assert_eq!(page.status, 503);
-    assert!(!page.body.contains("name=\"password\""));
+    assert_eq!(methods.header("canoa-refusal"), Some("unavailable"));
     let answer = form_at(
         &rig,
         Some("10.1.2.3"),
@@ -462,6 +445,7 @@ fn a_policy_that_cannot_decide_offers_nothing_and_asks_nobody() {
         "user=canoatesta&password=pw-a",
     );
     assert_eq!(answer.status, 503);
+    assert_eq!(answer.header("canoa-refusal"), Some("unavailable"));
     assert!(answer.cookie().is_none());
     assert_eq!(rig.accounts.asked.load(Ordering::SeqCst), 0);
 }
@@ -1105,7 +1089,7 @@ fn a_policy_error_after_a_valid_credential_answers_as_a_refusal_and_counts() {
     for answer in [&right, &wrong] {
         assert_eq!(answer.status, 401, "{}", answer.body);
         assert!(answer.cookie().is_none());
-        assert!(answer.body.contains("Sign-in failed."));
+        assert_eq!(answer.header("canoa-refusal"), Some("credentials"));
     }
     assert_eq!(
         rig.inner
