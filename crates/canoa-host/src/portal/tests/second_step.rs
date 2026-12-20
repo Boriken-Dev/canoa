@@ -1229,6 +1229,37 @@ fn serve_for_a_browser() {
     }
 }
 
+/// [`serve_for_a_browser`] with a password alone as the way in, for the desktop app's run (`app/integration_test/portal_sign_in_test.dart`),
+/// which signs in by the account's password and needs no built web app: the portal serves a placeholder page.
+/// `CANOA_TEST_SERVE_UNTIL=/tmp/stop cargo test -p canoa-host --features portal --lib serve_for_a_desktop -- --ignored --nocapture`.
+#[test]
+#[ignore = "serves until a file exists, for a desktop app run"]
+fn serve_for_a_desktop() {
+    let until =
+        PathBuf::from(std::env::var("CANOA_TEST_SERVE_UNTIL").expect("the file that ends the run"));
+    let real = real(
+        &serde_json::json!({"rule": [{"allow": [["password"]]}]}),
+        |settings| {
+            settings.max_failures_per_pair = 50;
+            settings.max_failures_per_address = 500;
+            settings.session = Duration::from_secs(600);
+        },
+    );
+    println!(
+        "{}",
+        serde_json::json!({
+            "serving": {
+                "url": format!("http://localhost:{}", real.rig.addr.port()),
+                "user": real.name,
+                "password": PASSWORD,
+            }
+        })
+    );
+    while !until.exists() {
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
 // ---- setting a code up inside a sign-in is its own purpose ----
 
 /// A policy where a signed-in person may set a code up with their password, and a sign-in may not.
