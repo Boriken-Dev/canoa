@@ -18,7 +18,7 @@ pub const JS_PATH: &str = "/portal/pages.js";
 pub const ICON_PATH: &str = "/portal/icon.svg";
 
 /// Why a try at a step was refused or could not be made. The pages say it in [`Notice::text`]; a sign-in route says it to the app in
-/// the `Canoa-Refusal` header, [`Notice::reason`].
+/// the `Portal-Refusal` header, [`Notice::reason`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
     /// A password was refused, or the account is none the portal admits: the same words for both.
@@ -46,9 +46,9 @@ pub enum Notice {
 }
 
 /// The header a refused or unavailable answer of the sign-in routes carries: one of the words the portal's guide lists.
-pub const REFUSAL: &str = "Canoa-Refusal";
+pub const REFUSAL: &str = "Portal-Refusal";
 
-/// The words `Canoa-Refusal` takes, a closed set: the app words each in its own language.
+/// The words `Portal-Refusal` takes, a closed set: the app words each in its own language.
 #[cfg(test)]
 pub const REASONS: [&str; 13] = [
     "credentials",
@@ -73,7 +73,7 @@ pub const ORIGIN: &str = "origin";
 pub const NOT_OFFERED: &str = "method-not-offered";
 
 impl Notice {
-    /// The word `Canoa-Refusal` carries for it.
+    /// The word `Portal-Refusal` carries for it.
     #[must_use]
     pub const fn reason(self) -> &'static str {
         match self {

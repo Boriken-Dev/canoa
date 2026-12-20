@@ -168,6 +168,7 @@ void main() {
           // A served page's own requests to the host that served it: the browser's, with its proxy and certificates.
           'lib/served/local_admission.dart',
           'lib/served/portal_session.dart',
+          'lib/served/portal_sign_in.dart',
           'lib/config/canoa_config_file.dart',
         ]),
         reason: 'found: $found',

@@ -11,7 +11,7 @@ use super::session::{Pending, PersonTry, Purpose, Tried};
 use super::*;
 
 /// The header that names where the Office dialog goes once its sign-in is done, for a request that cannot follow a redirect.
-pub const HANDOFF: &str = "Canoa-Handoff";
+pub const HANDOFF: &str = "Portal-Handoff";
 
 /// The cookie that names a browser's pending sign-in or setup.
 pub const PENDING: &str = "__Host-canoa-pending";
@@ -88,7 +88,7 @@ pub struct Next {
     pub groups: Vec<String>,
 }
 
-/// Whether a pending sign-in may set a one-time code up, which `GET /portal/methods` says in `Canoa-Setup`.
+/// Whether a pending sign-in may set a one-time code up, which `GET /portal/methods` says in `Portal-Setup`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupOffer {
     /// Nothing about setting one up.
@@ -100,7 +100,7 @@ pub enum SetupOffer {
 }
 
 impl SetupOffer {
-    /// The word `Canoa-Setup` carries, none when there is nothing to say.
+    /// The word `Portal-Setup` carries, none when there is nothing to say.
     pub const fn word(self) -> Option<&'static str> {
         match self {
             Self::None => None,
@@ -111,7 +111,7 @@ impl SetupOffer {
 }
 
 /// The header that says whether a pending sign-in may set a one-time code up: `link` or `administrator`.
-pub const SETUP: &str = "Canoa-Setup";
+pub const SETUP: &str = "Portal-Setup";
 
 /// Whether a pending sign-in offers to set a code up.
 pub fn setup_offer(

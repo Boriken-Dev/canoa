@@ -235,7 +235,7 @@ fn a_passkey_signs_in_from_outside_10_8_and_a_password_from_there_is_refused_una
         &format!("method=password&user={}&password={PASSWORD}", keys.name),
     );
     assert_eq!(refused.status, 403);
-    assert_eq!(refused.header("canoa-refusal"), Some("method-not-offered"));
+    assert_eq!(refused.header("portal-refusal"), Some("method-not-offered"));
     assert_eq!(keys.rig.inner.throttle.failures_from(outside), 0);
     // A passkey signs in, from the same address, with no name typed.
     let signed = keys.passkey_in(&mut device, OUTSIDE, &[]);
@@ -268,7 +268,7 @@ fn a_passkey_signs_in_from_outside_10_8_and_a_password_from_there_is_refused_una
     let inside: IpAddr = INSIDE.parse().unwrap();
     let failed = keys.passkey_in(&mut stranger, INSIDE, &[]);
     assert_eq!(failed.status, 401, "{}", failed.body);
-    assert_eq!(failed.header("canoa-refusal"), Some("passkey-refused"));
+    assert_eq!(failed.header("portal-refusal"), Some("passkey-refused"));
     assert!(set_to(&failed, COOKIE).is_none());
     assert_eq!(keys.rig.inner.throttle.failures_from(inside), 1);
 }

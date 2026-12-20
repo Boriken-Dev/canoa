@@ -682,7 +682,7 @@ impl Response {
         )
     }
 
-    /// A refusal that says why in `Canoa-Refusal`, one of the words of `page::REASONS`.
+    /// A refusal that says why in `Portal-Refusal`, one of the words of `page::REASONS`.
     fn refused(status: u16, reason: &'static str) -> Self {
         Self::refusal(status).with(page::REFUSAL, reason.to_owned())
     }
@@ -896,7 +896,7 @@ fn usable(inner: &Inner, conn: &Conn, decision: &mut policy::Decision) {
     });
 }
 
-/// The answer to a try at a sign-in step that was refused or could not be made: the status and, in `Canoa-Refusal`, why. It has no
+/// The answer to a try at a sign-in step that was refused or could not be made: the status and, in `Portal-Refusal`, why. It has no
 /// page: the app words the reason in the person's own language.
 fn refusal_answer(status: u16, notice: page::Notice) -> Response {
     Response::refused(status, notice.reason())

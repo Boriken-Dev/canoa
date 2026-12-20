@@ -1,5 +1,5 @@
 //! The ways in the app is told about: `GET /portal/methods` lists them in the sign-in policy's order, and a try that is refused says
-//! why in `Canoa-Refusal`.
+//! why in `Portal-Refusal`.
 
 use super::sign_in_policy::{form_at, proxied};
 use super::*;
@@ -66,7 +66,7 @@ fn a_failed_attempt_says_why_in_a_header_and_has_no_page() {
         "method=password&user=nobody&password=wrong",
     );
     assert_eq!(failed.status, 401, "{}", failed.body);
-    assert_eq!(failed.header("canoa-refusal"), Some("credentials"));
+    assert_eq!(failed.header("portal-refusal"), Some("credentials"));
     assert!(!failed.body.contains("<form") && !failed.body.contains("Sign-in failed"));
     assert!(failed.cookie().is_none());
 }
@@ -110,9 +110,9 @@ fn a_portal_with_every_password_check_taken_says_it_is_busy_and_counts_nothing_a
     // One check is under way, which is every one the portal allows.
     rig.inner
         .signing_in
-        .store(1, std::sync::atomic::Ordering::SeqCst);
+        .store(1, core::sync::atomic::Ordering::SeqCst);
     let answer = cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.61");
     assert_eq!(answer.status, 503, "{}", answer.body);
-    assert_eq!(answer.header("canoa-refusal"), Some("busy"));
+    assert_eq!(answer.header("portal-refusal"), Some("busy"));
     assert!(answer.cookie().is_none());
 }

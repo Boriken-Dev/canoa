@@ -789,7 +789,7 @@ fn the_login_form_works_with_the_headers_a_real_browser_sends() {
     assert_eq!(browser("http://localhost", "cross-site").status, 403);
     assert_eq!(browser("http://evil.example", "same-site").status, 403);
     assert_eq!(
-        browser("null", "same-origin").header("canoa-refusal"),
+        browser("null", "same-origin").header("portal-refusal"),
         Some("origin")
     );
 }
@@ -2336,14 +2336,17 @@ fn an_unknown_certificate_is_a_counted_failure_and_the_throttle_holds_every_meth
     for _ in 0..2 {
         let answer = cert_login(&rig, Some("MIIB-other"), "203.0.113.50");
         assert_eq!(answer.status, 401);
-        assert_eq!(answer.header("canoa-refusal"), Some("certificate-unpinned"));
+        assert_eq!(
+            answer.header("portal-refusal"),
+            Some("certificate-unpinned")
+        );
         assert!(answer.cookie().is_none());
     }
     // Past the limit even the right one is not asked of the accounts.
     let blocked = cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.50");
     assert_eq!(blocked.status, 429);
     assert_eq!(blocked.header("retry-after"), Some("900"));
-    assert_eq!(blocked.header("canoa-refusal"), Some("too-many-attempts"));
+    assert_eq!(blocked.header("portal-refusal"), Some("too-many-attempts"));
     assert_eq!(rig.accounts.asked.load(Ordering::SeqCst), 2);
     // The password form from that address still has its own count, and another address its own.
     assert_eq!(
@@ -2362,7 +2365,7 @@ fn a_try_with_no_certificate_says_so_is_not_counted_and_asks_no_provider() {
     for _ in 0..5 {
         let answer = cert_login(&rig, None, "203.0.113.70");
         assert_eq!(answer.status, 401);
-        assert_eq!(answer.header("canoa-refusal"), Some("certificate-absent"));
+        assert_eq!(answer.header("portal-refusal"), Some("certificate-absent"));
         assert!(answer.cookie().is_none());
     }
     assert_eq!(rig.accounts.asked.load(Ordering::SeqCst), 0);
@@ -2376,11 +2379,14 @@ fn an_expired_and_an_unpinned_certificate_each_have_their_own_notice_and_both_co
     let rig = rig(|settings| settings.max_failures_per_pair = 2, 0);
     let expired = cert_login(&rig, Some("MIIB-expired"), "203.0.113.80");
     assert_eq!(expired.status, 401);
-    assert_eq!(expired.header("canoa-refusal"), Some("certificate-expired"));
+    assert_eq!(
+        expired.header("portal-refusal"),
+        Some("certificate-expired")
+    );
     let unpinned = cert_login(&rig, Some("MIIB-nobody"), "203.0.113.80");
     assert_eq!(unpinned.status, 401);
     assert_eq!(
-        unpinned.header("canoa-refusal"),
+        unpinned.header("portal-refusal"),
         Some("certificate-unpinned")
     );
     // No account is named by either.
@@ -2411,7 +2417,7 @@ fn a_certificate_for_an_account_the_portal_does_not_admit_is_refused() {
     for cert in ["MIIB-root", "MIIB-low"] {
         let answer = cert_login(&rig, Some(cert), "203.0.113.60");
         assert_eq!(answer.status, 401);
-        assert_eq!(answer.header("canoa-refusal"), Some("certificate-refused"));
+        assert_eq!(answer.header("portal-refusal"), Some("certificate-refused"));
         assert!(answer.cookie().is_none());
     }
 }

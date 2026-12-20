@@ -34,7 +34,7 @@ SignInStrings portalSignInStrings(BuildContext context) => SignInStrings(
   startAgain: context.t('portal_signin.start_again'),
 );
 
-/// What the app says for a reason of the portal's `Canoa-Refusal` header.
+/// What the app says for a reason of the portal's `Portal-Refusal` header.
 String portalReasonText(BuildContext context, String reason) =>
     context.t(portalReasons.contains(reason) ? 'portal_signin.reason.$reason' : 'portal_signin.reason.$unknownReason');
 

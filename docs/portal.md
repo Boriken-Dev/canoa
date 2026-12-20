@@ -139,11 +139,11 @@ the app.
 ### What the app reads of an answer
 
 A try at `POST /portal/login` (and `POST /portal/passkey`) that is refused or cannot be made says why in the header
-`Canoa-Refusal`, one word of a closed set; the app words each in the person's own language, so no answer carries a sentence to read.
+`Portal-Refusal`, one word of a closed set; the app words each in the person's own language, so no answer carries a sentence to read.
 The status tells the rest: `303` signed in (or on to the next step), `400` a request the app should not make, `401` refused, `403`
 not offered here, `429` too many tries (with `Retry-After`), `503` busy or not available.
 
-| `Canoa-Refusal` | Status | Meaning |
+| `Portal-Refusal` | Status | Meaning |
 | --- | --- | --- |
 | `credentials` | `401` | A password was refused, or the account is none the portal admits: the same word for both |
 | `certificate-refused` | `401` | The certificate was not accepted |
@@ -160,9 +160,9 @@ not offered here, `429` too many tries (with `Retry-After`), `503` busy or not a
 | `origin` | `403` | The request did not come from the portal's own page |
 
 `GET /portal/methods` with the pending cookie also says whether the second step may set a one-time code up, in the header
-`Canoa-Setup`: `link` (the person may, at `/portal/factor`) or `administrator` (an administrator does); the header is absent when there
+`Portal-Setup`: `link` (the person may, at `/portal/factor`) or `administrator` (an administrator does); the header is absent when there
 is nothing to say. A sign-in made for the Office dialog ends with `303 /office/dialog.html#done=STRING` for a page that posted the
-form; to the app's own request, which cannot read where a redirect goes, it answers `200` with `Canoa-Handoff: /office/dialog.html#done=STRING`.
+form; to the app's own request, which cannot read where a redirect goes, it answers `200` with `Portal-Handoff: /office/dialog.html#done=STRING`.
 
 ### Signing in by certificate
 
@@ -177,7 +177,7 @@ looked up as for a password.
 
 The answer says why a certificate try failed when that is no secret. A try that carried **no certificate** (the browser
 chose none: Chrome and Edge remember a choice, "none" included, until the browser is restarted) is answered with
-`Canoa-Refusal: certificate-absent`, which the app words as a notice to check that the card is inserted and to restart the browser;
+`Portal-Refusal: certificate-absent`, which the app words as a notice to check that the card is inserted and to restart the browser;
 it is not counted by the throttle and no provider is asked, so a person cannot lock themselves out by clicking again. An
 **expired** certificate and one **pinned to no account** each have their own reason, still count as failures, and name no account.
 The log says which of the three it was, never the certificate.
@@ -1090,7 +1090,7 @@ With `base_path` set, every path below is under it.
 | Request | Answer |
 | --- | --- |
 | `GET /portal/login` | the app, to anyone: the sign-in is its own screen |
-| `POST /portal/login` (`method` = `password` with `user` and `password`, `certificate`, `totp` or `recovery_code` with `code`, `passkey` with `answer`, or `cancel`, as a form) | a right credential is `303 /` with the cookie (`303 /portal/certificate` for a password sign-in that carries a certificate to enrol), a step the policy finds not enough `303 /portal/login` with the pending cookie; a refusal is `401`, `403` or `503` with `Canoa-Refusal`, too many failures `429` with `Retry-After`, a request the app should not make `400` |
+| `POST /portal/login` (`method` = `password` with `user` and `password`, `certificate`, `totp` or `recovery_code` with `code`, `passkey` with `answer`, or `cancel`, as a form) | a right credential is `303 /` with the cookie (`303 /portal/certificate` for a password sign-in that carries a certificate to enrol), a step the policy finds not enough `303 /portal/login` with the pending cookie; a refusal is `401`, `403` or `503` with `Portal-Refusal`, too many failures `429` with `Retry-After`, a request the app should not make `400` |
 | `GET /portal/methods` | the ways in this connection may use, as JSON; no cookie |
 | `POST /portal/passkey` (the page's own origin; `for=enrol` for a signed-in person showing a passkey again) | the options for `navigator.credentials.get` as `{"options": ...}` and the cookie that names the challenge; `403` where no passkey is offered, `429` with `Retry-After` when too many challenges wait |
 | `GET /portal/passkeys`, `POST /portal/passkeys` (`action` = `step`, `begin`, `confirm`, `remove`, `label` or `cancel`) | the account's passkeys and what adding one takes; show a factor again, begin (the creation options as JSON) and confirm an addition, remove or name one (signed in) |

@@ -24,7 +24,7 @@ fn two_step_rig(change: impl FnOnce(&mut Settings)) -> Rig<Flow> {
     flow_rig_apart(&two_steps(), change)
 }
 
-/// What `GET /portal/methods` says in `Canoa-Setup` for the sign-in the cookie holds.
+/// What `GET /portal/methods` says in `Portal-Setup` for the sign-in the cookie holds.
 fn setup_said(rig: &Rig<impl Sized>, cookie: &str) -> Option<String> {
     let answer = request(
         &proxied(rig),
@@ -109,13 +109,13 @@ fn a_sign_in_allows_so_many_tries_then_ends_without_asking_about_the_next_even_i
     for _ in 0..2 {
         let wrong = code_at(&rig, "10.1.2.3", &pending, "000000");
         assert_eq!(wrong.status, 401);
-        assert_eq!(wrong.header("canoa-refusal"), Some("code-wrong"));
+        assert_eq!(wrong.header("portal-refusal"), Some("code-wrong"));
     }
     let before = calls(&rig);
     let third = code_at(&rig, "10.1.2.3", &pending, "123456");
     assert_eq!(third.status, 401);
     assert_eq!(
-        third.header("canoa-refusal"),
+        third.header("portal-refusal"),
         Some("sign-in-ended"),
         "the app is told to start again"
     );
@@ -211,7 +211,7 @@ fn the_address_and_account_pair_stops_guessing_with_a_too_many_failures_answer()
     for _ in 0..2 {
         let wrong = code_at(&rig, "10.1.2.3", &pending, "000000");
         assert_eq!(wrong.status, 401);
-        assert_eq!(wrong.header("canoa-refusal"), Some("code-wrong"));
+        assert_eq!(wrong.header("portal-refusal"), Some("code-wrong"));
     }
     let before = calls(&rig);
     let stopped = code_at(&rig, "10.1.2.3", &pending, "123456");

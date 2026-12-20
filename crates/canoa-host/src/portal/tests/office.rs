@@ -142,7 +142,7 @@ fn the_app_posting_the_dialogs_sign_in_is_told_where_to_go_in_a_header_it_can_re
                 .starts_with("/office/dialog.html#done="),
             "{mode:?}"
         );
-        assert!(answer.header("canoa-handoff").is_none(), "{mode:?}");
+        assert!(answer.header("portal-handoff").is_none(), "{mode:?}");
     }
     // The app's own request cannot read where a redirect goes, so the address is in a header, with no redirect to follow.
     let answer = post(Some("cors"));
@@ -150,11 +150,11 @@ fn the_app_posting_the_dialogs_sign_in_is_told_where_to_go_in_a_header_it_can_re
     assert!(answer.header("location").is_none());
     assert!(
         answer
-            .header("canoa-handoff")
+            .header("portal-handoff")
             .unwrap()
             .starts_with("/office/dialog.html#done="),
         "{:?}",
-        answer.header("canoa-handoff")
+        answer.header("portal-handoff")
     );
     // The marker is put away as it is by the redirect, and no session is opened in the dialog.
     assert!(set(&answer, OFFICE_COOKIE).is_none());

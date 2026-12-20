@@ -437,7 +437,7 @@ fn a_policy_that_cannot_decide_offers_nothing_and_asks_nobody() {
     let methods = request(&proxied(&rig), "GET", METHODS, &[], "");
     assert_eq!(methods.status, 503);
     assert!(!methods.body.contains("password"));
-    assert_eq!(methods.header("canoa-refusal"), Some("unavailable"));
+    assert_eq!(methods.header("portal-refusal"), Some("unavailable"));
     let answer = form_at(
         &rig,
         Some("10.1.2.3"),
@@ -445,7 +445,7 @@ fn a_policy_that_cannot_decide_offers_nothing_and_asks_nobody() {
         "user=canoatesta&password=pw-a",
     );
     assert_eq!(answer.status, 503);
-    assert_eq!(answer.header("canoa-refusal"), Some("unavailable"));
+    assert_eq!(answer.header("portal-refusal"), Some("unavailable"));
     assert!(answer.cookie().is_none());
     assert_eq!(rig.accounts.asked.load(Ordering::SeqCst), 0);
 }
@@ -1089,7 +1089,7 @@ fn a_policy_error_after_a_valid_credential_answers_as_a_refusal_and_counts() {
     for answer in [&right, &wrong] {
         assert_eq!(answer.status, 401, "{}", answer.body);
         assert!(answer.cookie().is_none());
-        assert_eq!(answer.header("canoa-refusal"), Some("credentials"));
+        assert_eq!(answer.header("portal-refusal"), Some("credentials"));
     }
     assert_eq!(
         rig.inner

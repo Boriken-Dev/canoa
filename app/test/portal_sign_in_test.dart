@@ -1,5 +1,5 @@
 // The sign-in a portal's page shows before the app: caney's screen over the portal's own form, reading status codes, `Retry-After` and
-// `Canoa-Refusal`. The portal is a stand-in HTTP client that answers the way `docs/portal.md` says.
+// `Portal-Refusal`. The portal is a stand-in HTTP client that answers the way `docs/portal.md` says.
 @TestOn('vm')
 library;
 
@@ -39,12 +39,12 @@ final class _Portal {
         return http.Response('{}', session ? 200 : 401);
       case ('GET', '/portal/methods'):
         if (methodsStatus != 200) {
-          return http.Response('', methodsStatus, headers: {'canoa-refusal': ?methodsRefusal});
+          return http.Response('', methodsStatus, headers: {'portal-refusal': ?methodsRefusal});
         }
         return http.Response(
           jsonEncode({'methods': methods, if (next) 'step': 'next'}),
           200,
-          headers: {'canoa-setup': ?setup},
+          headers: {'portal-setup': ?setup},
         );
       case ('POST', '/portal/passkey'):
         return http.Response(
@@ -75,7 +75,7 @@ final class _Portal {
 }
 
 http.Response _refused(int status, String reason, {Map<String, String> more = const {}}) =>
-    http.Response('', status, headers: {'canoa-refusal': reason, ...more});
+    http.Response('', status, headers: {'portal-refusal': reason, ...more});
 
 Future<({List<int> signedIn, List<String> handoff})> _pump(WidgetTester tester, _Portal portal, {PasskeyAuthenticator? passkeys, Size size = const Size(800, 900), bool settle = true}) async {
   tester.view.physicalSize = size;
@@ -242,7 +242,7 @@ void main() {
 
   testWidgets('an Office dialog\'s answer names where the page goes next', (tester) async {
     final portal = _Portal();
-    portal.answers.add((form) => http.Response('', 200, headers: {'canoa-handoff': '/office/signin#done'}));
+    portal.answers.add((form) => http.Response('', 200, headers: {'portal-handoff': '/office/signin#done'}));
     final result = await _pump(tester, portal);
     await _signInWithPassword(tester);
     expect(result.handoff, ['/office/signin#done']);

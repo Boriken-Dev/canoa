@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// The words the portal's `Canoa-Refusal` header takes (`docs/portal.md`, "What the app reads of an answer"). An id the app does not
+/// The words the portal's `Portal-Refusal` header takes (`docs/portal.md`, "What the app reads of an answer"). An id the app does not
 /// know reads as [unknownReason].
 const portalReasons = <String>{
   'credentials',
@@ -35,7 +35,7 @@ final class PortalHasSession extends PortalState {
 }
 
 /// Nobody is signed in. [methods] are the ways in offered now, in the portal's order; [next] says a first step has passed and these are
-/// the ones that can finish the sign-in; [setup] is `Canoa-Setup` (`link` or `administrator`) of such a step.
+/// the ones that can finish the sign-in; [setup] is `Portal-Setup` (`link` or `administrator`) of such a step.
 final class PortalNoSession extends PortalState {
   const PortalNoSession(this.methods, {this.next = false, this.setup});
   final List<String> methods;
@@ -119,13 +119,13 @@ final class PortalSignInClient {
     if (methods.statusCode != 200) return PortalUnavailable(_reason(methods));
     final answer = _methods(methods.body);
     if (answer == null) return const PortalUnavailable(unknownReason);
-    return PortalNoSession(answer.methods, next: answer.next, setup: methods.headers['canoa-setup']);
+    return PortalNoSession(answer.methods, next: answer.next, setup: methods.headers['portal-setup']);
   }
 
   /// Posts a sign-in step as a form and says what it came to.
   Future<PortalOutcome> submit(Map<String, String> form) async {
     final response = await _client.post(_at('portal/login'), body: form);
-    final handoff = response.headers['canoa-handoff'];
+    final handoff = response.headers['portal-handoff'];
     if (response.statusCode == 200 && handoff != null) return PortalHandoff(handoff);
     if (response.statusCode == 429) {
       final wait = int.tryParse(response.headers['retry-after'] ?? '') ?? 60;
@@ -165,7 +165,7 @@ final class PortalSignInClient {
   }
 
   static String _reason(http.Response response) {
-    final said = response.headers['canoa-refusal'];
+    final said = response.headers['portal-refusal'];
     return said != null && portalReasons.contains(said) ? said : unknownReason;
   }
 
