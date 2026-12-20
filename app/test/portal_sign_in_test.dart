@@ -1,0 +1,284 @@
+// The sign-in a portal's page shows before the app: caney's screen over the portal's own form, reading status codes, `Retry-After` and
+// `Canoa-Refusal`. The portal is a stand-in HTTP client that answers the way `docs/portal.md` says.
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+
+import 'package:caney/sign_in.dart' show PasskeyAssertion, PasskeyAuthenticator, PasskeyRequest;
+import 'package:canoa/l10n/app_text.dart';
+import 'package:canoa/served/portal_sign_in.dart';
+import 'package:canoa/served/portal_sign_in_page.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+final _base = Uri.parse('http://localhost:7890/');
+
+/// A portal that knows whether a session holds, what it offers and what a post to `/portal/login` answers.
+final class _Portal {
+  _Portal({this.methods = const ['password'], this.next = false});
+
+  List<String> methods;
+  bool next;
+  bool session = false;
+  int methodsStatus = 200;
+  String? methodsRefusal;
+  String? setup;
+
+  /// What the next posts to `/portal/login` answer, one each; the last repeats.
+  final answers = <http.Response Function(Map<String, String> form)>[];
+  final posted = <Map<String, String>>[];
+  final asked = <String>[];
+
+  MockClient get client => MockClient((request) async {
+    asked.add('${request.method} ${request.url.path}');
+    switch ((request.method, request.url.path)) {
+      case ('GET', '/portal/session'):
+        return http.Response('{}', session ? 200 : 401);
+      case ('GET', '/portal/methods'):
+        if (methodsStatus != 200) {
+          return http.Response('', methodsStatus, headers: {'canoa-refusal': ?methodsRefusal});
+        }
+        return http.Response(
+          jsonEncode({'methods': methods, if (next) 'step': 'next'}),
+          200,
+          headers: {'canoa-setup': ?setup},
+        );
+      case ('POST', '/portal/passkey'):
+        return http.Response(
+          jsonEncode({
+            'options': {
+              'publicKey': {
+                'challenge': 'Y2hhbGxlbmdl',
+                'rpId': 'localhost',
+                'allowCredentials': [
+                  {'id': 'AQID', 'type': 'public-key'},
+                ],
+                'userVerification': 'preferred',
+                'timeout': 60000,
+              },
+            },
+          }),
+          200,
+        );
+      case ('POST', '/portal/login'):
+        final form = request.bodyFields;
+        posted.add(form);
+        final answer = answers.length > 1 ? answers.removeAt(0) : answers.first;
+        return answer(form);
+      default:
+        return http.Response('', 404);
+    }
+  });
+}
+
+http.Response _refused(int status, String reason, {Map<String, String> more = const {}}) =>
+    http.Response('', status, headers: {'canoa-refusal': reason, ...more});
+
+Future<({List<int> signedIn, List<String> handoff})> _pump(WidgetTester tester, _Portal portal, {PasskeyAuthenticator? passkeys, Size size = const Size(800, 900), bool settle = true}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final signedIn = <int>[];
+  final handoff = <String>[];
+  await tester.pumpWidget(
+    PortalSignInApp(
+      client: PortalSignInClient(base: _base, client: portal.client),
+      onSignedIn: () => signedIn.add(1),
+      onHandoff: handoff.add,
+      passkeys: passkeys,
+    ),
+  );
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  return (signedIn: signedIn, handoff: handoff);
+}
+
+Finder get _account => find.byKey(const ValueKey('sign-in-account'));
+Finder _secret(String id) => find.byKey(ValueKey('sign-in-secret-$id'));
+Finder get _submit => find.byKey(const ValueKey('sign-in-submit'));
+
+Future<void> _enter(WidgetTester tester, Finder field, String text) async {
+  await tester.enterText(field, text);
+  await tester.pump();
+}
+
+Future<void> _signInWithPassword(WidgetTester tester) async {
+  await _enter(tester, _account, 'canoatesta');
+  await _enter(tester, _secret('password'), 'pw');
+  await tester.tap(_submit);
+  await tester.pumpAndSettle();
+}
+
+String _text(String key, [Map<String, Object?> args = const {}]) => AppText.base(key, args);
+
+void main() {
+  testWidgets('a session that holds goes straight in, with no screen', (tester) async {
+    final portal = _Portal()..session = true;
+    final result = await _pump(tester, portal, settle: false);
+    expect(result.signedIn, [1]);
+    expect(portal.asked, ['GET /portal/session']);
+  });
+
+  testWidgets('the ways in are the portal\'s, the form is the old page\'s, and a redirect ending in a session is signed in', (tester) async {
+    final portal = _Portal(methods: ['password', 'certificate']);
+    portal.answers.add((form) {
+      portal.session = true;
+      return http.Response('', 200);
+    });
+    final result = await _pump(tester, portal);
+    expect(find.text(_text('portal_signin.method.password')), findsWidgets);
+    expect(find.text(_text('portal_signin.method.certificate')), findsWidgets);
+    await _signInWithPassword(tester);
+    expect(portal.posted, [
+      {'method': 'password', 'user': 'canoatesta', 'password': 'pw'},
+    ]);
+    expect(result.signedIn, [1]);
+  });
+
+  testWidgets('a first step that wants another shows the next step with its ways, and the code is posted without an account', (tester) async {
+    final portal = _Portal();
+    portal.answers
+      ..add((form) {
+        portal.methods = ['totp', 'recovery_code'];
+        portal.next = true;
+        return http.Response('', 303, headers: {'location': '/portal/login'});
+      })
+      ..add((form) {
+        portal.session = true;
+        return http.Response('', 200);
+      });
+    final result = await _pump(tester, portal);
+    await _signInWithPassword(tester);
+    expect(result.signedIn, isEmpty);
+    expect(_secret('totp'), findsOneWidget);
+    await _enter(tester, _secret('totp'), '123456');
+    await tester.tap(_submit);
+    await tester.pumpAndSettle();
+    expect(portal.posted.last, {'method': 'totp', 'code': '123456'});
+    expect(result.signedIn, [1]);
+  });
+
+  testWidgets('a pending sign-in the page opens on is shown at its next step, and the setup offer is said', (tester) async {
+    final portal = _Portal(methods: ['totp'], next: true)..setup = 'administrator';
+    await _pump(tester, portal);
+    expect(_secret('totp'), findsOneWidget);
+    expect(find.text(_text('portal_signin.setup_administrator')), findsOneWidget);
+  });
+
+  testWidgets('a code step with a link to set one up says where', (tester) async {
+    final portal = _Portal(methods: ['totp'], next: true)..setup = 'link';
+    await _pump(tester, portal);
+    expect(find.text(_text('portal_signin.setup_link', {'path': '/portal/factor'})), findsOneWidget);
+  });
+
+  testWidgets('too many tries waits for Retry-After, with the portal\'s reason', (tester) async {
+    final portal = _Portal();
+    portal.answers.add((form) => _refused(429, 'too-many-attempts', more: {'retry-after': '7'}));
+    final result = await _pump(tester, portal);
+    await _signInWithPassword(tester);
+    expect(result.signedIn, isEmpty);
+    expect(find.textContaining(_text('portal_signin.reason.too-many-attempts')), findsWidgets);
+    expect(find.textContaining(_text('portal_signin.wait', {'seconds': 7})), findsWidgets);
+    // The countdown ends: nothing is left running.
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+  });
+
+  for (final reason in portalReasons) {
+    testWidgets('a refusal of $reason shows the app\'s own words for it', (tester) async {
+      final portal = _Portal();
+      portal.answers.add((form) => _refused(reason == 'busy' || reason == 'unavailable' ? 503 : 401, reason));
+      final result = await _pump(tester, portal);
+      await _signInWithPassword(tester);
+      expect(result.signedIn, isEmpty);
+      expect(find.text(_text('portal_signin.reason.$reason')), findsWidgets);
+    });
+  }
+
+  testWidgets('a refusal with a word the app does not know, or none, says the sign-in failed', (tester) async {
+    final portal = _Portal();
+    portal.answers.add((form) => _refused(401, 'something-new'));
+    await _pump(tester, portal);
+    await _signInWithPassword(tester);
+    expect(find.text(_text('portal_signin.reason.unknown')), findsWidgets);
+  });
+
+  testWidgets('busy is a refusal that can be tried again', (tester) async {
+    final portal = _Portal();
+    portal.answers
+      ..add((form) => _refused(503, 'busy'))
+      ..add((form) {
+        portal.session = true;
+        return http.Response('', 200);
+      });
+    final result = await _pump(tester, portal);
+    await _signInWithPassword(tester);
+    expect(find.text(_text('portal_signin.reason.busy')), findsWidgets);
+    await _enter(tester, _secret('password'), 'pw');
+    await tester.tap(_submit);
+    await tester.pumpAndSettle();
+    expect(result.signedIn, [1]);
+  });
+
+  testWidgets('a portal that cannot offer a way in says so, and asks again on a tap', (tester) async {
+    final portal = _Portal()
+      ..methodsStatus = 503
+      ..methodsRefusal = 'unavailable';
+    await _pump(tester, portal);
+    expect(find.text(_text('portal_signin.reason.unavailable')), findsOneWidget);
+    portal
+      ..methodsStatus = 200
+      ..session = true;
+    await tester.tap(find.text(_text('portal_signin.retry')));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(portal.asked.where((each) => each == 'GET /portal/session').length, 2);
+  });
+
+  testWidgets('an Office dialog\'s answer names where the page goes next', (tester) async {
+    final portal = _Portal();
+    portal.answers.add((form) => http.Response('', 200, headers: {'canoa-handoff': '/office/signin#done'}));
+    final result = await _pump(tester, portal);
+    await _signInWithPassword(tester);
+    expect(result.handoff, ['/office/signin#done']);
+    expect(result.signedIn, isEmpty);
+  });
+
+  testWidgets('a passkey asks the portal for a challenge, signs it, and posts the answer as WebAuthn JSON', (tester) async {
+    final portal = _Portal(methods: ['passkey']);
+    portal.answers.add((form) {
+      portal.session = true;
+      return http.Response('', 200);
+    });
+    final passkeys = _Passkeys();
+    final result = await _pump(tester, portal, passkeys: passkeys);
+    await tester.tap(find.byKey(const ValueKey('sign-in-submit')));
+    await tester.pumpAndSettle();
+    expect(passkeys.requests.single.challenge, 'Y2hhbGxlbmdl');
+    expect(passkeys.requests.single.rpId, 'localhost');
+    expect(passkeys.requests.single.allowCredentials, ['AQID']);
+    expect(portal.posted.single['method'], 'passkey');
+    final answer = jsonDecode(portal.posted.single['answer']!) as Map<String, Object?>;
+    expect(answer['id'], 'id');
+    expect(answer['type'], 'public-key');
+    expect((answer['response']! as Map<String, Object?>)['clientDataJSON'], 'client');
+    expect(result.signedIn, [1]);
+  });
+}
+
+final class _Passkeys implements PasskeyAuthenticator {
+  @override
+  bool get available => true;
+  final requests = <PasskeyRequest>[];
+
+  @override
+  Future<PasskeyAssertion> get(PasskeyRequest request) async {
+    requests.add(request);
+    return const PasskeyAssertion(id: 'id', rawId: 'raw', authenticatorData: 'auth', clientDataJson: 'client', signature: 'sig');
+  }
+}

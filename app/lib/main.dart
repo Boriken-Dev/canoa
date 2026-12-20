@@ -12,6 +12,10 @@ import 'dart:async';
 import 'served/folder_dialog.dart';
 import 'served/served_control.dart' show servedControl;
 import 'workspace/remote_host.dart';
+import 'served/app_base.dart' show appBase;
+import 'served/navigate.dart' show navigateTo;
+import 'served/portal_sign_in.dart' show PortalSignInClient;
+import 'served/portal_sign_in_page.dart' show PortalSignInApp;
 import 'served/served_app.dart';
 import 'desktop/control_client.dart' show ControlFailed;
 import 'desktop/host_services.dart';
@@ -253,6 +257,18 @@ HostSupervisor _desktopSupervisor(CanoaConfig config, List<String> args) {
   );
 }
 
+/// The app of a page a portal serves to a browser that has not signed in: caney's sign-in screen over the portal's own form.
+void runPortalSignIn() {
+  final base = appBase();
+  runApp(
+    PortalSignInApp(
+      client: PortalSignInClient(base: base),
+      onSignedIn: () => navigateTo(base),
+      onHandoff: (to) => navigateTo(base.resolve(to)),
+    ),
+  );
+}
+
 Future<void> main(List<String> args) async {
   // The executable's own entry takes this before Flutter starts; reaching here means a runner built without it, which must
   // not answer a host's own command by opening another window.
@@ -263,7 +279,11 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // A page a `canoa` served uses that host for what a desktop does on its own computer; the probe says at once whether this
   // browser's key is accepted there, and a page that cannot reach its host's control channel keeps its sessions in the browser.
-  final served = kIsWeb ? await ServedApp.discover() : null;
+  // A portal with nobody signed in answers the host's list with `401`: the page then shows the app's own sign-in, and starts again
+  // once a session holds.
+  Uri? signInAt;
+  final served = kIsWeb ? await ServedApp.discover(signedOut: (login) => signInAt = login) : null;
+  if (signInAt != null) return runPortalSignIn();
   await served?.probe();
   // A page's Open in is the host's, by its mode; it only asks the host what it can start when the host is reached.
   if (served != null) workspaceOpener = served.opener;
