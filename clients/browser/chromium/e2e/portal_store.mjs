@@ -1,5 +1,5 @@
 // The program Store and accounts of a person's own host through `canoa portal`, in a real browser: the browser signs in on the
-// portal's form, and the app's own code (app/tool/store_accounts_page.dart, a web target) installs a made-up Claude Code from the
+// app's own sign-in screen, and the app's own code (app/tool/store_accounts_page.dart, a web target) installs a made-up Claude Code from the
 // Store, adds an account by an API key typed into a form the host sealed to this browser's key, has the Claude entry offer it (the
 // host writes canoa.cfg and starts again), and a second page opens a session on that account. Nothing in canoa.cfg is edited by
 // hand. The host is `portal_standin_host` (canoa-host's example): its Store publishes a script that answers `--version` and then
@@ -8,7 +8,7 @@
 //
 //   python app/tool/build_noise.py; in app/:
 //   flutter build web --release --csp --no-web-resources-cdn --base-href=/page/ -t tool/store_accounts_page.dart --output <page>
-//   (the portal's `site` has the page in its `page` folder; the portal and its throwaway accounts are tests/portal_users/setup.sh's)
+//   (the portal's `site` is the app's build, with the page in its `page` folder; the portal and its throwaway accounts are tests/portal_users/setup.sh's)
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PORTAL=http://localhost:PORT CANOA_E2E_USER=name CANOA_E2E_PASSWORD=secret \
 //   CANOA_E2E_KEY=the-api-key-to-type node e2e/portal_store.mjs
 //
@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { lastCall, Session } from "./cdp.mjs";
+import { appReady, seeingField, signInByPassword } from "./signin_app.mjs";
 
 const {
   CANOA_E2E_BROWSER: browser, CANOA_E2E_PORTAL: portal, CANOA_E2E_USER: user, CANOA_E2E_PASSWORD: password,
@@ -81,13 +82,13 @@ try {
   const where = (page) => page.run("location.pathname");
 
   const first = await open(`${portal}/`);
-  await check("a browser with no session is sent to the sign-in form", async () => {
-    await waitFor("the form", async () => (await where(first).catch(() => "")) === "/portal/login");
+  await check("a browser with no session is shown the app's sign-in screen on the portal's address", async () => {
+    await appReady(first);
+    await seeingField(first, "Account");
   });
-  await check("the right password signs in", async () => {
-    await first.run(`document.getElementById('user').value = ${JSON.stringify(user)};
-      document.getElementById('password').value = ${JSON.stringify(password)}; document.querySelector('form').submit();`);
-    await waitFor("the app", async () => (await where(first).catch(() => "")) === "/", 60_000);
+  await check("the right password signs in on that screen", async () => {
+    await signInByPassword(first, user, password);
+    await waitFor("the session", async () => (await first.run(`fetch('/portal/session').then((r) => r.status)`).catch(() => 0)) === 200, 60_000);
   });
 
   const page = await open(`${portal}/page/index.html`);

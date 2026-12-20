@@ -1,4 +1,4 @@
-// The web app against `canoa portal`, in a real browser: signing in on the portal's own form, the app's code pairing this browser's
+// The web app against `canoa portal`, in a real browser: signing in on the app's own sign-in screen, the app's code pairing this browser's
 // key through /portal/pair after the host turns it away, a session of the scripted agent, a reload that pairs nothing again, and
 // signing out from the app. The page's code is app/tool/served_page.dart (a web target), the same one portal.mjs uses.
 //
@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { lastCall, Session } from "./cdp.mjs";
+import { appReady, sayingText, seeingField, signInByPassword } from "./signin_app.mjs";
 
 const {
   CANOA_E2E_BROWSER: browser, CANOA_E2E_PORTAL: portal, CANOA_E2E_USER: user, CANOA_E2E_PASSWORD: password,
@@ -98,22 +99,29 @@ try {
   const loaded = (page, pathname) => waitFor(`${pathname}`, async () => (await where(page).catch(() => "")) === pathname);
 
   const first = await open(`${portal}/`);
-  await check("a browser with no session is sent to the sign-in form, and nothing of the app is served", async () => {
-    await loaded(first, "/portal/login");
-    const flutter = await first.run("Boolean(document.querySelector('flutter-view, flt-glass-pane'))");
-    if (flutter) throw new Error("the app was served to a signed-out browser");
+  await check("a browser with no session is shown the app's sign-in screen on the portal's address, and nothing else of the app is served", async () => {
+    await appReady(first);
+    await seeingField(first, "Account");
+    // The sign-in is the whole app of this page: nothing of the host's was asked, and no channel opened.
+    if (first.requests.some((each) => each === "POST /portal/pair") || first.sockets.length) throw new Error(`${first.requests.join(", ")} / ${first.sockets.join(", ")}`);
   });
-  await check("a wrong password is refused and signs nothing in", async () => {
-    await first.run(`document.getElementById('user').value = ${JSON.stringify(user)};
-      document.getElementById('password').value = 'not-the-password'; document.querySelector('form').submit();`);
-    await sleep(1500);
-    if ((await where(first)) !== "/portal/login") throw new Error(`landed on ${await where(first)}`);
+  await check("a wrong password is refused with the portal's words and signs nothing in", async () => {
+    await signInByPassword(first, user, "not-the-password");
+    await waitFor("the refusal", async () => (await sayingText(first)).includes("Sign-in failed."), 20_000);
+    const answer = await first.run(`fetch('/portal/session').then((r) => r.status)`);
+    if (answer !== 401) throw new Error(`the session answered ${answer}`);
   });
   await check("the right password signs in and lands on the app, whose cookie no script can read", async () => {
-    await loaded(first, "/portal/login");
-    await first.run(`document.getElementById('user').value = ${JSON.stringify(user)};
-      document.getElementById('password').value = ${JSON.stringify(password)}; document.querySelector('form').submit();`);
-    await waitFor("the app", async () => (await where(first).catch(() => "")) === "/" && (await first.run("Boolean(document.querySelector('flutter-view, flt-glass-pane'))").catch(() => false)), 60_000);
+    await signInByPassword(first, user, password);
+    await waitFor("the app", async () => (await first.run(`fetch('/portal/session').then((r) => r.status)`).catch(() => 0)) === 200, 60_000);
+    // The page reloads at the same address as a signed-in app: the sign-in's fields are gone and the app's code is in.
+    await waitFor("the app's own screen", async () => {
+      try {
+        return (await first.run("Boolean(document.querySelector('flutter-view, flt-glass-pane'))")) && !(await first.run("document.querySelector('input[aria-label=Account]')"));
+      } catch {
+        return false;
+      }
+    }, 60_000);
     const cookies = await first.run("document.cookie");
     if (cookies.includes("canoa")) throw new Error(`script can read ${cookies}`);
     const stored = await first.call("Network.getCookies", { urls: [portal] });

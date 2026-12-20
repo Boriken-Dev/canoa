@@ -1,8 +1,10 @@
-// The portal's sign-in page in a real browser: the password form, the certificate button and enrolling a certificate, a refused
-// certificate, a 429 counting down, and screenshots of the page at desktop and phone width, light and dark.
+// The portal's sign-in in a real browser, on the app's own screen (caney's `SignInScreen`, which the portal serves at /portal/login
+// to anyone): the password fields, the certificate method, a refused certificate, a 429 counting down, enrolling a certificate on the
+// portal's own page, and screenshots of the screen at desktop and phone width, light and dark.
 //
-// The portal runs elsewhere (a Linux machine with accounts and a test certificate setup) behind a front that stands in for the
-// proxy; the browser sets the header the real proxy would, so the certificate method is exercised end to end:
+// The portal runs elsewhere (a Linux machine with accounts and a test certificate setup, serving the built app as its site) behind a
+// front that stands in for the proxy; the browser sets the header the real proxy would, so the certificate method is exercised end to
+// end:
 //
 //   CANOA_E2E_BROWSER=<msedge or chrome> CANOA_E2E_URL=http://localhost:PORT \
 //   CANOA_E2E_USER=<account> CANOA_E2E_PASSWORD=<its password> CANOA_E2E_OTHER_USER=<a second account> \
@@ -15,21 +17,24 @@
 //
 // With CANOA_E2E_OUTSIDE=<an address outside 10.0.0.0/8> the portal runs the sign-in policy "a password only from 10.0.0.0/8, a
 // certificate from anywhere" (docs/portal.md) behind a front that takes the browser's address from the X-Test-Address header
-// (e2e/portal_front.py, whose default is 10.1.2.3), and the run also checks what the page offers, and what a session does, once
+// (e2e/portal_front.py, whose default is 10.1.2.3), and the run also checks what the screen offers, and what a session does, once
 // the browser is outside.
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+//
+// A password sign-in that carries a certificate to enrol ends at `/portal/certificate` for a browser that follows the redirect, but
+// the app reads the sign-in's answer from where the redirect ended and goes on to the site: the run opens the certificate page itself.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { Session } from "./cdp.mjs";
+import {
+  appReady, control, fields, notSeeing, press, sayingText, seeing, seeingField, signInByPassword, sleep, startBrowser, waitFor,
+} from "./signin_app.mjs";
 
 const need = (name) => {
   const value = process.env[name];
   if (!value) throw new Error(`set ${name}`);
   return value;
 };
-const browser = need("CANOA_E2E_BROWSER");
+const executable = need("CANOA_E2E_BROWSER");
 const base = need("CANOA_E2E_URL");
 const user = need("CANOA_E2E_USER");
 const password = need("CANOA_E2E_PASSWORD");
@@ -40,11 +45,6 @@ const shots = need("CANOA_E2E_SHOTS");
 const outside = process.env.CANOA_E2E_OUTSIDE;
 mkdirSync(shots, { recursive: true });
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const profile = mkdtempSync(path.join(tmpdir(), "canoa-signin-e2e-"));
-const port = 9300 + Math.floor(Math.random() * 500);
-const child = spawn(browser, [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--headless=new", "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore" });
-
 const results = [];
 async function check(name, run) {
   try {
@@ -53,25 +53,13 @@ async function check(name, run) {
   } catch (error) {
     results.push(`FAIL ${name}: ${error.message}`);
   }
+  console.log(results.at(-1));
 }
 
-async function targets() {
-  for (let i = 0; i < 100; i++) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-      const page = list.find((target) => target.type === "page");
-      if (page) return page;
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(200);
-  }
-  throw new Error("the browser did not start");
-}
-
-const page = new Session((await targets()).webSocketDebuggerUrl);
-await page.call("Page.enable");
-await page.call("Network.enable");
+const browser = await startBrowser(executable);
+// One tab, so the headers set for it reach every request of the screen and of the pages.
+const page = await browser.open();
+await page.call("Log.enable").catch(() => {});
 
 const mode = async ({ width, height, dark, mobile }) => {
   await page.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
@@ -83,20 +71,15 @@ const header = (cert) =>
   page.call("Network.setExtraHTTPHeaders", { headers: { ...(cert ? { "X-Client-Cert": cert } : {}), ...(at ? { "X-Test-Address": at } : {}) } });
 const where = () => page.run("location.pathname + location.search");
 const text = () => page.run("document.body.innerText");
-async function until(expression, what) {
-  for (let i = 0; i < 100; i++) {
-    try {
-      if (await page.run(expression)) return;
-    } catch {
-      // The page is between documents.
-    }
-    await sleep(100);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const until = (expression, what, ms = 30_000) => waitFor(what, () => page.run(expression), ms);
 async function go(pathname) {
   await page.call("Page.navigate", { url: base + pathname });
   await until(`location.pathname === ${JSON.stringify(pathname.split("?")[0])} && document.readyState === 'complete'`, pathname);
+}
+// The sign-in screen, drawn and with its accessibility tree on.
+async function screen() {
+  await go("/portal/login");
+  await appReady(page);
 }
 async function click(selector) {
   await page.run(`document.querySelector(${JSON.stringify(selector)}).click()`, { gesture: true });
@@ -105,21 +88,24 @@ async function shot(name) {
   const { data } = await page.call("Page.captureScreenshot", { format: "png" });
   writeFileSync(path.join(shots, `${name}.png`), Buffer.from(data, "base64"));
 }
-async function signedInAs() {
-  const answer = await page.run(`fetch('/portal/session').then(async (r) => r.status + ' ' + (await r.text()))`);
-  return answer;
-}
+const signedInAs = () => page.run(`fetch('/portal/session').then(async (r) => r.status + ' ' + (await r.text()))`);
 const signOut = async () => {
   await page.call("Network.clearBrowserCookies");
 };
 async function fill(name, value) {
   await page.run(`(() => { const e = document.querySelector('[name=${name}]'); e.focus(); e.value = ${JSON.stringify(value)}; })()`);
 }
-async function passwordSignIn(account, secret) {
-  await fill("user", account);
-  await fill("password", secret);
-  await click("form:has([name=password]) button[type=submit]");
-}
+const signedIn = () => until(`fetch('/portal/session').then((r) => r.status === 200)`, "the session");
+// The first step by password on the screen, and the certificate method by its tab and the screen's button.
+const passwordSignIn = async (account, secret) => {
+  await seeingField(page, "Account");
+  await signInByPassword(page, account, secret);
+};
+const certificateSignIn = async () => {
+  await press(page, "Certificate");
+  await seeing(page, "This connection is signed in with a certificate");
+  await press(page, "Sign in");
+};
 
 const looks = [
   ["desktop-light", { width: 1280, height: 800, dark: false, mobile: false }],
@@ -133,17 +119,19 @@ await check("the methods list a password and a certificate for the proxy's conne
   if (JSON.stringify(methods) !== JSON.stringify({ methods: ["password", "certificate"] })) throw new Error(JSON.stringify(methods));
 });
 
-await check("the sign-in page shows both methods under a strict policy, in four looks", async () => {
+await check("the sign-in screen shows both methods under a strict policy, in four looks", async () => {
   await header(undefined);
-  await go("/portal/login");
-  const body = await text();
-  if (!body.includes("Sign in with your certificate") || !body.includes("Account") || !body.includes("Password")) throw new Error(body);
-  const policy = await (await fetch(`${base}/portal/login`)).headers.get("content-security-policy");
-  if (policy.includes("unsafe-inline")) throw new Error(policy);
-  const overflow = await page.run("document.documentElement.scrollWidth > document.documentElement.clientWidth");
-  if (overflow) throw new Error("horizontal scroll");
+  await screen();
+  await seeingField(page, "Account");
+  if (!(await control(page, "Certificate"))) throw new Error(`no Certificate method: ${await sayingText(page)}`);
+  const names = await fields(page);
+  if (names.join() !== "Account,Password") throw new Error(`fields ${names}`);
+  const policy = await page.run(`fetch('/portal/login').then((r) => r.headers.get('content-security-policy'))`);
+  const scripts = policy.split(";").map((part) => part.trim()).find((part) => part.startsWith("script-src")) ?? "";
+  if (!scripts || scripts.includes("'unsafe-inline'") || scripts.includes("'unsafe-eval'")) throw new Error(policy);
   for (const [name, look] of looks) {
     await mode(look);
+    await sleep(600);
     await shot(`signin-${name}`);
     if (await page.run("document.documentElement.scrollWidth > document.documentElement.clientWidth")) throw new Error(`${name} scrolls sideways`);
   }
@@ -151,9 +139,9 @@ await check("the sign-in page shows both methods under a strict policy, in four 
 });
 
 await check("a password signs in", async () => {
-  await go("/portal/login");
+  await screen();
   await passwordSignIn(user, password);
-  await until("location.pathname === '/'", "the site");
+  await signedIn();
   const answer = await signedInAs();
   if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
   await signOut();
@@ -162,34 +150,34 @@ await check("a password signs in", async () => {
 await check("a wrong password reads the same for an account that exists and one that does not", async () => {
   const seen = [];
   for (const account of [user, "nobodyatall"]) {
-    await go("/portal/login");
+    await screen();
     await passwordSignIn(account, "definitely-wrong");
-    await until("document.querySelector('.notice')", "the notice");
-    seen.push(await page.run("document.querySelector('.notice').innerText"));
+    await seeing(page, "Sign-in failed.");
+    seen.push((await sayingText(page)).split("\n").find((line) => line.endsWith("failed.")));
   }
   if (seen[0] !== seen[1] || seen[0] !== "Sign-in failed.") throw new Error(JSON.stringify(seen));
   await signOut();
 });
 
-await check("a trusted certificate signs in by the button", async () => {
+await check("a trusted certificate signs in by the certificate method", async () => {
   await header(trusted);
-  await go("/portal/login");
-  await click("form:has([value=certificate]) button");
-  await until("location.pathname === '/'", "the site");
+  await screen();
+  await certificateSignIn();
+  await signedIn();
   const answer = await signedInAs();
   if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
   await signOut();
 });
 
-await check("an unknown certificate is refused and the password form is still there", async () => {
+await check("an unknown certificate is refused and the password fields are still there", async () => {
   await header(untrusted);
-  await go("/portal/login");
-  await click("form:has([value=certificate]) button");
-  await until("document.querySelector('.notice')", "the notice");
-  const shown = await text();
-  if (!shown.includes("That certificate is not linked to an account here.") || !shown.includes("Password")) throw new Error(shown);
+  await screen();
+  await certificateSignIn();
+  await seeing(page, "That certificate is not linked to an account here.");
+  if (!(await control(page, "Password"))) throw new Error("the Password method is gone");
   await shot("certificate-refused-desktop-light");
   await mode(looks[2][1]);
+  await sleep(500);
   await shot("certificate-refused-phone-light");
   await mode(looks[0][1]);
   await signOut();
@@ -198,15 +186,17 @@ await check("an unknown certificate is refused and the password form is still th
 await check("a browser that sends no certificate is told so, and the tries are not counted", async () => {
   await header(undefined);
   // More tries than the failure limit allows: none of them counts, so none is answered 429.
+  await screen();
   for (let i = 0; i < 6; i++) {
-    await go("/portal/login");
-    await click("form:has([value=certificate]) button");
-    await until("document.querySelector('.notice')", "the notice");
-    const shown = await text();
-    if (!shown.includes("Your browser sent no certificate.") || !shown.includes("restart the browser") || shown.includes("Too many")) throw new Error(shown);
+    await certificateSignIn();
+    await seeing(page, "Your browser sent no certificate.");
+    const shown = await sayingText(page);
+    if (!shown.includes("restart the browser") || shown.includes("Too many")) throw new Error(shown);
+    await sleep(300);
   }
   await shot("certificate-none-desktop-light");
   await mode(looks[2][1]);
+  await sleep(500);
   await shot("certificate-none-phone-light");
   await mode(looks[0][1]);
   await signOut();
@@ -216,21 +206,20 @@ const expired = process.env.CANOA_E2E_EXPIRED && readFileSync(process.env.CANOA_
 if (expired) {
   await check("an expired certificate is told so", async () => {
     await header(expired);
-    await go("/portal/login");
-    await click("form:has([value=certificate]) button");
-    await until("document.querySelector('.notice')", "the notice");
-    const shown = await text();
-    if (!shown.includes("That certificate has expired.")) throw new Error(shown);
+    await screen();
+    await certificateSignIn();
+    await seeing(page, "That certificate has expired.");
     await shot("certificate-expired-desktop-light");
     await signOut();
   });
 }
 
-await check("a password sign-in offers the browser's new certificate, pinning it lets it sign in alone, and removing it undoes that", async () => {
+await check("a password sign-in with the browser's new certificate lets the certificate page pin it, so it signs in alone, and removing it undoes that", async () => {
   await header(untrusted);
-  await go("/portal/login");
+  await screen();
   await passwordSignIn(user, password);
-  await until("location.pathname === '/portal/certificate'", "the certificate page");
+  await signedIn();
+  await go("/portal/certificate");
   const shown = await text();
   if (!shown.includes("Use this certificate to sign in") || !shown.includes("SHA-256") || !shown.includes("Subject")) throw new Error(shown);
   for (const [name, look] of looks) {
@@ -242,9 +231,9 @@ await check("a password sign-in offers the browser's new certificate, pinning it
   await until("document.body.innerText.includes('now signs you in')", "the confirmation");
   await shot("certificate-pinned-desktop-light");
   await signOut();
-  await go("/portal/login");
-  await click("form:has([value=certificate]) button");
-  await until("location.pathname === '/'", "the site by certificate alone");
+  await screen();
+  await certificateSignIn();
+  await signedIn();
   if (!(await signedInAs()).includes(user)) throw new Error("not signed in as the account");
   // A session a certificate opened can see and remove the pin, and cannot add one.
   await go("/portal/certificate");
@@ -253,17 +242,17 @@ await check("a password sign-in offers the browser's new certificate, pinning it
   await click("form:has([value=remove]) button");
   await until("document.body.innerText.includes('is removed')", "the removal");
   await signOut();
-  await go("/portal/login");
-  await click("form:has([value=certificate]) button");
-  await until("document.querySelector('.notice')", "the refusal after removal");
+  await screen();
+  await certificateSignIn();
+  await seeing(page, "That certificate is not linked to an account here.");
   await signOut();
 });
 
 await check("a certificate that was not offered with the password sign-in asks for the password again before it is pinned", async () => {
   await header(undefined);
-  await go("/portal/login");
+  await screen();
   await passwordSignIn(user, password);
-  await until("location.pathname === '/'", "the site");
+  await signedIn();
   await header(untrusted);
   await go("/portal/certificate");
   if (!(await page.run("!!document.querySelector('form [name=password]')"))) throw new Error("no password field");
@@ -281,18 +270,21 @@ await check("a certificate that was not offered with the password sign-in asks f
 });
 
 if (outside) {
-  await check("outside the network the page offers the certificate alone, in four looks", async () => {
+  await check("outside the network the screen offers the certificate alone, in four looks", async () => {
     at = outside;
     await header(undefined);
-    // The sign-in page's policy allows no fetch; the stylesheet is a document of the site's own that allows one.
-    await go("/portal/login.css");
-    const methods = await page.run(`fetch('/portal/methods').then((r) => r.text())`);
+    const methods = await page.run(`fetch('/portal/methods').then((r) => r.text())`).catch(async () => {
+      await go("/portal/login");
+      return page.run(`fetch('/portal/methods').then((r) => r.text())`);
+    });
     if (JSON.stringify(JSON.parse(methods)) !== JSON.stringify({ methods: ["certificate"] })) throw new Error(methods);
-    await go("/portal/login");
-    const body = await text();
-    if (!body.includes("Sign in with your certificate") || body.includes("Password") || body.includes("Account")) throw new Error(body);
+    await screen();
+    await seeing(page, "This connection is signed in with a certificate");
+    const names = await fields(page);
+    if (names.length) throw new Error(`fields outside the network: ${names}`);
     for (const [name, look] of looks) {
       await mode(look);
+      await sleep(600);
       await shot(`signin-outside-${name}`);
     }
     await mode(looks[0][1]);
@@ -301,26 +293,27 @@ if (outside) {
   await check("a password posted from outside is refused before anything is asked", async () => {
     at = outside;
     await header(undefined);
-    await go("/portal/login.css");
-    const refused = await page.run(`fetch('/portal/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: ${JSON.stringify(`user=${user}&password=${password}`)} }).then((r) => r.status + ' ' + r.headers.get('set-cookie'))`);
-    if (refused !== "403 null") throw new Error(refused);
+    await go("/portal/login");
+    const refused = await page.run(`fetch('/portal/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: ${JSON.stringify(`method=password&user=${user}&password=${password}`)} }).then((r) => r.status + ' ' + r.headers.get('set-cookie') + ' ' + r.headers.get('portal-refusal'))`);
+    if (refused !== "403 null method-not-offered") throw new Error(refused);
     // Nothing counted: the same address still gets the certificate in. The earlier checks may have replaced or removed the pin,
     // so the account pins the trusted certificate again from inside, as its owner would.
     at = undefined;
     await header(trusted);
-    await go("/portal/login");
+    await screen();
     await passwordSignIn(user, password);
-    await until("location.pathname === '/' || location.pathname === '/portal/certificate'", "the sign-in");
-    if ((await where()) === "/portal/certificate") {
+    await signedIn();
+    await go("/portal/certificate");
+    if (await page.run("!!document.querySelector('form:has([value=enrol]) button')")) {
       await click("form:has([value=enrol]) button");
       await until("document.body.innerText.includes('now signs you in')", "the confirmation");
     }
     await signOut();
     at = outside;
     await header(trusted);
-    await go("/portal/login");
-    await click("form:has([value=certificate]) button");
-    await until("location.pathname === '/'", "the site by certificate from outside");
+    await screen();
+    await certificateSignIn();
+    await signedIn();
     const answer = await signedInAs();
     if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
     const index = await page.run(`fetch('/canoa.cfg').then((r) => r.status)`);
@@ -331,9 +324,9 @@ if (outside) {
   await check("a session a password opened inside ends when the browser is seen outside", async () => {
     at = undefined;
     await header(undefined);
-    await go("/portal/login");
+    await screen();
     await passwordSignIn(user, password);
-    await until("location.pathname === '/'", "the site");
+    await signedIn();
     const inside = await page.run(`fetch('/canoa.cfg').then((r) => r.status)`);
     if (inside !== 200) throw new Error(`inside: ${inside}`);
     at = outside;
@@ -348,33 +341,25 @@ if (outside) {
   });
 }
 
-await check("failed passwords end in a 429 whose wait counts down and holds the buttons", async () => {
+await check("failed passwords end in a 429 whose wait counts down and holds the button", async () => {
   await header(undefined);
   for (let i = 0; i < 4; i++) {
-    await go("/portal/login");
+    await screen();
     await passwordSignIn(other, `wrong-${i}`);
-    await until("document.querySelector('.notice')", "the notice");
+    await waitFor("a refusal or the wait", async () => /Sign-in failed\.|Try again in|Too many/.test(await sayingText(page)), 20_000);
   }
-  const note = await page.run("document.querySelector('.notice').innerText");
-  if (!note.includes("Too many failed attempts")) throw new Error(note);
-  await until("/Try again in \\d+:\\d\\d/.test(document.querySelector('.notice').innerText)", "the countdown");
-  const first = await page.run("document.querySelector('#wait').innerText");
+  const first = await waitFor("the countdown", async () => (await sayingText(page)).match(/Try again in (\d+) seconds?\./)?.[0], 20_000);
+  if (!(await sayingText(page)).includes("Too many failed attempts")) throw new Error(await sayingText(page));
   await sleep(2200);
-  const second = await page.run("document.querySelector('#wait').innerText");
-  const disabled = await page.run("[...document.querySelectorAll('button[type=submit]')].every((b) => b.disabled)");
-  if (!disabled || first === second) throw new Error(`${first} / ${second} / disabled=${disabled}`);
+  const second = (await sayingText(page)).match(/Try again in (\d+) seconds?\./)?.[0];
+  const button = await control(page, "Sign in");
+  if (!button?.disabled || first === second) throw new Error(`${first} / ${second} / disabled=${button?.disabled}`);
   await shot("throttled-desktop-light");
   await mode(looks[3][1]);
+  await sleep(500);
   await shot("throttled-phone-dark");
 });
 
-page.close();
-child.kill();
-await sleep(300);
-try {
-  rmSync(profile, { recursive: true, force: true });
-} catch {
-  // The browser may still hold a file; the temp folder is cleaned by the system.
-}
+await browser.close();
 console.log(results.join("\n"));
 if (results.some((line) => line.startsWith("FAIL"))) process.exit(1);
