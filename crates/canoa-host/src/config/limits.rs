@@ -2,6 +2,7 @@
 //! every session has used. What the host reads of it is parsed here; what it does with it is `limits`.
 
 use alloc::string::String;
+use guatiao::{Date, Timestamp};
 use indexmap::IndexMap;
 
 use super::ConfigError;
@@ -47,50 +48,29 @@ impl LimitWindow {
                 let monday = days - (days + 3).rem_euclid(7);
                 (monday * DAY, (monday + 7) * DAY)
             }
-            Self::Month => {
-                let (year, month, _) = civil(days);
-                let (next_year, next_month) = if month == 12 {
-                    (year + 1, 1)
-                } else {
-                    (year, month + 1)
-                };
-                (
-                    days_from_civil(year, month, 1) * DAY,
-                    days_from_civil(next_year, next_month, 1) * DAY,
-                )
-            }
+            Self::Month => month_bounds(days).unwrap_or((days * DAY, (days + 1) * DAY)),
         }
     }
 }
 
-/// The year, month and day of the day count `days` since 1970-01-01 (Howard Hinnant's civil-from-days).
-const fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 {
-        shifted + 3
+/// The first second of the month that holds the day count `days` and of the month after it, or `None` for a day outside the
+/// years 0000 to 9999 (where the window is the day).
+fn month_bounds(days: i64) -> Option<(i64, i64)> {
+    let date = Timestamp::from_unix(days.checked_mul(86_400)?, 0)
+        .ok()?
+        .date_utc();
+    let (year, month) = (date.year(), date.month());
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
     } else {
-        shifted - 9
+        (year, month + 1)
     };
-    let year = year_of_era + era * 400 + if month <= 2 { 1 } else { 0 };
-    (year, month, day)
-}
-
-/// The day count since 1970-01-01 of a civil date.
-const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let shifted = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * shifted + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
+    let first = Date::try_new(year, month, 1).ok()?;
+    let next = Date::try_new(next_year, next_month, 1).ok()?;
+    Some((
+        first.to_timestamp().seconds(),
+        next.to_timestamp().seconds(),
+    ))
 }
 
 /// Whose use a limit counts.

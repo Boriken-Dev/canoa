@@ -2,6 +2,7 @@
 //! the real COM calls (`dispatch.rs`) and the tests' stand-in (`standin.rs`) both sit behind, so every tool's mapping is written
 //! once and runs against either.
 
+use guatiao::Timestamp;
 use std::fmt;
 use std::rc::Rc;
 
@@ -110,7 +111,15 @@ pub fn ole_date_text(date: f64) -> String {
         (whole as i64, ((date - whole) * 86_400.0).round() as i64)
     };
     // Days from 1899-12-30 to 1970-01-01 are 25 569.
-    let (year, month, day) = civil_from_days(days - 25_569 + i64::from(seconds >= 86_400));
+    let unix_days = days.saturating_sub(25_569) + i64::from(seconds >= 86_400);
+    let Some(date) = unix_days
+        .checked_mul(86_400)
+        .and_then(|at| Timestamp::from_unix(at, 0).ok())
+        .map(Timestamp::date_utc)
+    else {
+        return String::new();
+    };
+    let (year, month, day) = (date.year(), date.month(), date.day());
     let seconds = seconds % 86_400;
     format!(
         "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
@@ -118,25 +127,6 @@ pub fn ole_date_text(date: f64) -> String {
         seconds % 3600 / 60,
         seconds % 60
     )
-}
-
-/// The civil date of a day count since 1970-01-01 (Howard Hinnant's algorithm).
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_part = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_part + 2) / 5 + 1;
-    let month = if month_part < 10 {
-        month_part + 3
-    } else {
-        month_part - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    (year, month, day)
 }
 
 /// An object of Office's model, reached by member name.
@@ -387,6 +377,19 @@ mod tests {
         assert_eq!(ole_date_text(25_569.0), "1970-01-01T00:00:00");
         assert_eq!(ole_date_text(46_365.5), "2026-12-09T12:00:00");
         assert_eq!(ole_date_text(f64::NAN), "");
+    }
+
+    #[test]
+    fn the_days_around_excels_nonexistent_1900_leap_day_are_the_calendars() {
+        // Excel counts a 29 February 1900 that did not exist; the serial numbers here are plain day counts from 1899-12-30.
+        assert_eq!(ole_date_text(59.0), "1900-02-27T00:00:00");
+        assert_eq!(ole_date_text(60.0), "1900-02-28T00:00:00");
+        assert_eq!(ole_date_text(61.0), "1900-03-01T00:00:00");
+        // A real leap day and a date before the epoch.
+        assert_eq!(ole_date_text(47_178.0), "2029-03-01T00:00:00");
+        assert_eq!(ole_date_text(46_812.0), "2028-02-29T00:00:00");
+        assert_eq!(ole_date_text(-1.0), "1899-12-29T00:00:00");
+        assert_eq!(ole_date_text(f64::MAX), "");
     }
 
     #[test]

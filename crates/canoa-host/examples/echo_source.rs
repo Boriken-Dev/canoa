@@ -76,10 +76,6 @@ impl Source for Shelf {
     }
 }
 
-fn refused(why: &str) -> ProviderError {
-    ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, why)
-}
-
 /// What the source reads: the prefix, or a file holding it.
 #[derive(Schema, FromValue)]
 struct EchoSettings {
@@ -94,10 +90,10 @@ fn start(_host: Host, settings: EchoSettings) -> Result<Shelf, ProviderError> {
     let prefix = match (settings.prefix, settings.prefix_file) {
         (Some(prefix), None) => prefix,
         (None, Some(file)) => std::fs::read_to_string(file)
-            .map_err(|_| refused("prefix_file could not be read"))?
+            .map_err(|_| ProviderError::bad_value("prefix_file could not be read"))?
             .trim()
             .to_owned(),
-        _ => return Err(refused("give prefix or prefix_file")),
+        _ => return Err(ProviderError::bad_value("give prefix or prefix_file")),
     };
     Ok(Shelf { prefix })
 }

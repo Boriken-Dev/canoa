@@ -20,8 +20,8 @@ use canoa::store::models::{
     ServiceQuery, ServiceReport,
 };
 use coqui_acp_api::ProcessSpawner;
+use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{Provider, Status};
 
 use crate::speech::{PROVIDER, PiperSettings};
 
@@ -35,10 +35,6 @@ const NOT_INSTALLED: &str = "Piper is not installed: install it in the Store fir
 #[derive(Default, Debug, Clone, Copy, Provider)]
 #[provider(ModelStore, id = "piper_models", crate = ::coqui_acp_api::guatiao)]
 pub struct PiperModels;
-
-fn unsupported(why: &str) -> ProviderError {
-    ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, why)
-}
 
 /// The copy's folder, from the launch path of its program: the program is in its own folder beside the copy's voices.
 fn copy_of(program: &str) -> Option<&Path> {
@@ -74,7 +70,7 @@ impl ModelStore for PiperModels {
         _reach: &dyn HostReach,
     ) -> Result<ModelActed, ProviderError> {
         drop((request, spawner));
-        Err(unsupported(
+        Err(ProviderError::unsupported(
             "a Piper voice is downloaded and removed by the host: it has no other action",
         ))
     }
@@ -86,7 +82,7 @@ impl ModelStore for PiperModels {
         _reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError> {
         drop((request, spawner));
-        Err(unsupported("a Piper voice keeps no setting"))
+        Err(ProviderError::unsupported("a Piper voice keeps no setting"))
     }
 
     fn service(

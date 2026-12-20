@@ -39,10 +39,6 @@ const NO_MODEL: &str = "no model is installed: install one from the Store";
 #[provider(ModelStore, id = "whisper_models", crate = ::coqui_acp_api::guatiao)]
 pub struct WhisperModels;
 
-fn unsupported(why: &str) -> ProviderError {
-    ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, why)
-}
-
 /// One way an installed model runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Runs {
@@ -172,7 +168,7 @@ impl ModelStore for WhisperModels {
     ) -> Result<ModelActed, ProviderError> {
         drop(spawner);
         if request.action != WRITE_GGML {
-            return Err(unsupported(
+            return Err(ProviderError::unsupported(
                 "a Whisper model is downloaded and removed by the host: the one action it runs is writing the whisper.cpp file",
             ));
         }
@@ -186,7 +182,9 @@ impl ModelStore for WhisperModels {
         _reach: &dyn HostReach,
     ) -> Result<ModelKept, ProviderError> {
         drop((request, spawner));
-        Err(unsupported("a Whisper model keeps no setting"))
+        Err(ProviderError::unsupported(
+            "a Whisper model keeps no setting",
+        ))
     }
 
     fn service(
@@ -279,7 +277,7 @@ fn write_ggml(request: &ModelAct) -> Result<ModelActed, ProviderError> {
 #[cfg(not(feature = "whispercpp"))]
 fn write_ggml(request: &ModelAct) -> Result<ModelActed, ProviderError> {
     let _ = request;
-    Err(unsupported(
+    Err(ProviderError::unsupported(
         "this build has no whisper.cpp to write a file for",
     ))
 }

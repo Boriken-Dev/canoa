@@ -48,14 +48,6 @@ pub const OWN_MODELS: &str = "foundry-models";
 /// The id of the Store type that lists Foundry Local.
 pub const STORE_TYPE: &str = "foundry";
 
-fn refused(why: impl AsRef<str>) -> ProviderError {
-    ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, why.as_ref())
-}
-
-fn unsupported(why: &str) -> ProviderError {
-    ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, why)
-}
-
 /// The accounts that name a Foundry Local model: no credential is kept, the model's name and where the service is are the account.
 #[derive(Default, Debug, Clone, Copy, Provider)]
 #[provider(AccountProvider, id = "foundry_accounts", crate = ::coqui_acp_api::guatiao)]
@@ -77,7 +69,7 @@ impl AccountProvider for FoundryAccounts {
         account::offer()
             .kind(&account.kind)
             .map(|kind| kind.provides.clone())
-            .ok_or_else(|| refused("this provider keeps no account of that kind"))
+            .ok_or_else(|| ProviderError::bad_value("this provider keeps no account of that kind"))
     }
 
     fn login(
@@ -88,10 +80,12 @@ impl AccountProvider for FoundryAccounts {
     ) -> Result<LoginOutcome, ProviderError> {
         drop((spawner, prompter));
         if request.method != KIND {
-            return Err(refused("Foundry Local has no such way to sign in"));
+            return Err(ProviderError::bad_value(
+                "Foundry Local has no such way to sign in",
+            ));
         }
-        let settings =
-            Settings::from_value(&request.inputs).map_err(|why| refused(why.to_string()))?;
+        let settings = Settings::from_value(&request.inputs)
+            .map_err(|why| ProviderError::bad_value(&why.to_string()))?;
         let mut outcome = LoginOutcome::new(KIND, Credentials::new());
         outcome.settings = request.inputs;
         outcome.label = Some(settings.model);
@@ -104,7 +98,7 @@ impl AccountProvider for FoundryAccounts {
         spawner: Object<dyn ProcessSpawner>,
     ) -> Result<RenewReport, ProviderError> {
         drop((request, spawner));
-        Err(unsupported(
+        Err(ProviderError::unsupported(
             "a Foundry Local account holds no credential to renew",
         ))
     }
@@ -116,7 +110,7 @@ impl AccountProvider for FoundryAccounts {
         keeper: Object<dyn AccountKeeper>,
     ) -> Result<Object<dyn AccountWatch>, ProviderError> {
         drop((request, spawner, keeper));
-        Err(unsupported(
+        Err(ProviderError::unsupported(
             "a Foundry Local account holds no login to watch",
         ))
     }
@@ -138,7 +132,9 @@ impl AccountProvider for FoundryAccounts {
         &self,
         _: coqui_acp_api::SignedInQuery,
     ) -> Result<coqui_acp_api::SignedInCheck, ProviderError> {
-        Err(unsupported("Foundry Local keeps no login of its own"))
+        Err(ProviderError::unsupported(
+            "Foundry Local keeps no login of its own",
+        ))
     }
 
     fn models(
@@ -301,8 +297,8 @@ impl ModelGateway for FoundryGateway {
         spawner: Object<dyn ProcessSpawner>,
         _reach: &dyn HostReach,
     ) -> Result<Object<dyn GatewayLease>, ProviderError> {
-        let mut settings =
-            Settings::from_value(&request.settings).map_err(|why| refused(why.to_string()))?;
+        let mut settings = Settings::from_value(&request.settings)
+            .map_err(|why| ProviderError::bad_value(&why.to_string()))?;
         let table =
             guatiao_serde::adapt::from_value::<Value>(&request.table).unwrap_or(Value::Null);
         settings.window = window_of(&table, &settings.model);
@@ -464,7 +460,7 @@ mod tests {
         }
 
         fn ask(&self, _form: LoginForm) -> Result<LoginAnswer, ProviderError> {
-            Err(unsupported("nothing to ask"))
+            Err(ProviderError::unsupported("nothing to ask"))
         }
 
         fn cancelled(&self) -> Result<bool, ProviderError> {

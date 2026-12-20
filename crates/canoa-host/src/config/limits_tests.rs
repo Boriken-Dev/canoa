@@ -176,3 +176,21 @@ fn windows_are_utc_days_weeks_from_monday_and_calendar_months() {
     let december = 1_796_083_200 + 86_400;
     assert_eq!(LimitWindow::Month.bounds(december).1, 1_798_761_600);
 }
+
+#[test]
+fn a_month_window_holds_a_leap_day_and_the_last_and_first_seconds_of_a_month() {
+    // 2028-02-29 12:00:00 UTC is in the February of 29 days.
+    assert_eq!(
+        LimitWindow::Month.bounds(1_835_395_200 + 43_200),
+        (1_832_976_000, 1_835_481_600)
+    );
+    // 2026-11-30 23:59:59 is the last second of November; the next second opens December.
+    assert_eq!(
+        LimitWindow::Month.bounds(1_796_083_199),
+        (1_793_491_200, 1_796_083_200)
+    );
+    assert_eq!(
+        LimitWindow::Month.bounds(1_796_083_200),
+        (1_796_083_200, 1_798_761_600)
+    );
+}
