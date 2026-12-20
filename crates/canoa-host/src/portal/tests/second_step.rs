@@ -1198,18 +1198,21 @@ fn a_setup_link_and_codes_are_only_in_the_one_answer_that_makes_them() {
     }
 }
 
-/// Serves the portal over the real password and one-time code providers on a loopback port, for the browser run
-/// `clients/browser/chromium/e2e/portal_totp.mjs`, until the file named by `CANOA_TEST_SERVE_UNTIL` exists:
-/// `CANOA_TEST_SERVE_UNTIL=/tmp/stop cargo test -p canoa-host --features portal --lib serve_for_a_browser -- --ignored --nocapture`.
+/// Serves the portal over the real password and one-time code providers on a loopback port, for the browser runs in
+/// `clients/browser/chromium/e2e/`, until the file named by `CANOA_TEST_SERVE_UNTIL` exists. `CANOA_TEST_SITE` names the folder of
+/// the built web app the portal serves (the sign-in the browser shows is the app's); without it there is no site.
+/// `CANOA_TEST_SERVE_UNTIL=/tmp/stop CANOA_TEST_SITE=<dir> cargo test -p canoa-host --features portal --lib serve_for_a_browser -- --ignored --nocapture`.
 #[test]
 #[ignore = "serves until a file exists, for a browser run"]
 fn serve_for_a_browser() {
     let until =
         PathBuf::from(std::env::var("CANOA_TEST_SERVE_UNTIL").expect("the file that ends the run"));
+    let site = std::env::var_os("CANOA_TEST_SITE").map(PathBuf::from);
     let real = real(&first_use_may_set_up(), |settings| {
         settings.max_failures_per_pair = 50;
         settings.max_failures_per_address = 500;
         settings.session = Duration::from_secs(600);
+        settings.site = site;
     });
     println!(
         "{}",
