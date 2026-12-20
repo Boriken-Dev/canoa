@@ -905,8 +905,9 @@ fn a_registration_nobody_began_is_refused_with_a_reason_and_a_change_needs_the_p
 }
 
 /// Serves the portal over the real password and passkey providers on a loopback port, for the browser run
-/// `clients/browser/chromium/e2e/passkey.mjs`, until the file named by `CANOA_TEST_SERVE_UNTIL` exists:
-/// `CANOA_TEST_SERVE_UNTIL=/tmp/stop cargo test -p canoa-host --features portal --lib serve_for_a_browser -- --ignored --nocapture`.
+/// `clients/browser/chromium/e2e/passkey.mjs`, until the file named by `CANOA_TEST_SERVE_UNTIL` exists, with the built web app in
+/// the folder `CANOA_TEST_SITE` names as the portal's site (the sign-in screen is the app's):
+/// `CANOA_TEST_SITE=<dir> CANOA_TEST_SERVE_UNTIL=/tmp/stop cargo test -p canoa-host --features portal --lib serve_a_passkey_portal_for_a_browser -- --ignored --nocapture`.
 /// The loopback network stands where 10.0.0.0/8 does, a browser's port is any port, and a password shown again may add the first
 /// passkey, which no passkey can yet.
 #[test]
@@ -925,6 +926,7 @@ fn serve_a_passkey_portal_for_a_browser() {
         |settings| {
             settings.max_failures_per_pair = 50;
             settings.max_failures_per_address = 500;
+            settings.site = std::env::var_os("CANOA_TEST_SITE").map(PathBuf::from);
         },
     );
     println!(

@@ -290,8 +290,8 @@ fn each_page_links_to_the_others_and_back_to_the_app() {
     }
 }
 
-/// `clients/browser/chromium/e2e/portal_account.mjs`, until the file named by `CANOA_TEST_SERVE_UNTIL` exists, with the web page
-/// `app/tool/signin_page.dart` built into the folder `CANOA_TEST_SITE` as the portal's site:
+/// `clients/browser/chromium/e2e/portal_account.mjs`, until the file named by `CANOA_TEST_SERVE_UNTIL` exists, with the built web
+/// app in the folder `CANOA_TEST_SITE` as the portal's site and the web page `app/tool/signin_page.dart` built into its `page` folder:
 /// `CANOA_TEST_SITE=<dir> CANOA_TEST_SERVE_UNTIL=/tmp/stop cargo test -p canoa-host --features portal --lib serve_the_account_pages_for_a_browser -- --ignored --nocapture`.
 /// The loopback network stands where 10.0.0.0/8 does, and a password shown again may set a code up.
 #[test]

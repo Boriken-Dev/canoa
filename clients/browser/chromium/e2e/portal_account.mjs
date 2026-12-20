@@ -1,35 +1,33 @@
-// The portal's own pages are reachable from the app it serves, in a real browser: the app's code (app/tool/signin_page.dart, a web
-// target, which is the portal's site here) reads what `GET /portal/account` says the signed-in person may open, opens the one-time
-// code page in the same tab, and the portal's pages link to each other and back to the app. A signed-out browser is told nothing.
+// The portal's own pages are reachable from the app it serves, in a real browser: the browser signs in on the app's own sign-in
+// screen, the app's code (app/tool/signin_page.dart, a web target served at /page/) reads what `GET /portal/account` says the
+// signed-in person may open, opens the one-time code page in the same tab, and the portal's pages link to each other and back to
+// the app. A signed-out browser is told nothing.
 //
-// The portal serves from the lib test `serve_the_account_pages_for_a_browser` (a Linux machine; it prints the line this reads from
-// CANOA_E2E_SERVING) with the page built into the folder it is given:
+// The portal serves from the lib test `serve_the_account_pages_for_a_browser` (Linux: the portal module is Unix-only; it prints the
+// line this reads from CANOA_E2E_SERVING) with the app built into the folder it is given and the page built into its `page` folder:
 //
+//   python app/tool/build_noise.py; in app/:
+//   flutter build web --release --csp --no-web-resources-cdn --output <site>
+//   flutter build web --release --csp --no-web-resources-cdn --base-href=/page/ -t tool/signin_page.dart --output <site>/page
+//   CANOA_TEST_SITE=<site> CANOA_TEST_SERVE_UNTIL=/tmp/stop cargo test -p canoa-host --features portal --lib serve_the_account_pages_for_a_browser -- --ignored --nocapture
 //   CANOA_E2E_BROWSER=<msedge or chrome> CANOA_E2E_URL=http://localhost:PORT CANOA_E2E_USER=<account> \
 //   CANOA_E2E_PASSWORD=<its password> [CANOA_E2E_SHOTS=<directory for screenshots>] node e2e/portal_account.mjs
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { Session } from "./cdp.mjs";
+import { appReady, fields, seeingField, signInByPassword, startBrowser, waitFor } from "./signin_app.mjs";
 
 const need = (name) => {
   const value = process.env[name];
   if (!value) throw new Error(`set ${name}`);
   return value;
 };
-const browser = need("CANOA_E2E_BROWSER");
+const executable = need("CANOA_E2E_BROWSER");
 const base = need("CANOA_E2E_URL");
 const password = need("CANOA_E2E_PASSWORD");
 const user = need("CANOA_E2E_USER");
 const shots = process.env.CANOA_E2E_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const profile = mkdtempSync(path.join(tmpdir(), "canoa-account-e2e-"));
-const port = 9300 + Math.floor(Math.random() * 500);
-const child = spawn(browser, [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--headless=new", "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore" });
 
 const results = [];
 async function check(name, run) {
@@ -39,54 +37,27 @@ async function check(name, run) {
   } catch (error) {
     results.push(`FAIL ${name}: ${error.message}`);
   }
+  console.log(results.at(-1));
 }
 
-async function target() {
-  for (let i = 0; i < 100; i++) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-      const page = list.find((each) => each.type === "page");
-      if (page) return page;
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(200);
-  }
-  throw new Error("the browser did not start");
-}
-
-const page = new Session((await target()).webSocketDebuggerUrl);
+const browser = await startBrowser(executable);
+const page = await browser.open();
 const violations = [];
 page.socket.addEventListener("message", (event) => {
   const message = JSON.parse(event.data);
   if (message.method === "Log.entryAdded" && /Content Security Policy/i.test(message.params.entry.text)) violations.push(message.params.entry.text);
 });
-await page.call("Page.enable");
-await page.call("Network.enable");
 await page.call("Log.enable");
 
 const text = () => page.run("document.body.innerText");
 const where = () => page.run("location.pathname");
-async function until(expression, what) {
-  for (let i = 0; i < 300; i++) {
-    try {
-      if (await page.run(expression)) return;
-    } catch {
-      // The page is between documents.
-    }
-    await sleep(100);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const until = (expression, what, ms = 30_000) => waitFor(what, () => page.run(expression), ms);
 async function go(pathname) {
   await page.call("Page.navigate", { url: base + pathname });
   await until(`location.pathname === ${JSON.stringify(pathname.split("?")[0])} && document.readyState === 'complete'`, pathname);
 }
 async function click(selector) {
   await page.run(`document.querySelector(${JSON.stringify(selector)}).click()`, { gesture: true });
-}
-async function fill(name, value) {
-  await page.run(`(() => { const e = document.querySelector('[name=${name}]'); e.focus(); e.value = ${JSON.stringify(value)}; })()`);
 }
 async function shot(name) {
   if (!shots) return;
@@ -100,19 +71,21 @@ const account = async () => {
   return JSON.parse(await page.run("canoaSigninAccount()"));
 };
 
-await check("a browser with no session is not told what its person may open, and is sent to sign in", async () => {
+await check("a browser with no session is not told what its person may open, and is shown the app's sign-in", async () => {
   const answer = await fetch(`${base}/portal/account`);
   if (answer.status !== 401) throw new Error(`status ${answer.status}`);
   const site = await fetch(`${base}/`, { redirect: "manual" });
-  if (site.status !== 303) throw new Error(`the app answered ${site.status} to a signed-out browser`);
+  const body = await site.text();
+  if (site.status !== 200 || !body.includes("flutter_bootstrap.js")) throw new Error(`the site answered ${site.status} to a signed-out browser`);
+  await go("/portal/login");
+  await appReady(page);
+  await seeingField(page, "Account");
 });
 
-await check("a password signs in and the app's page lists the code, the certificate and sign out as the portal says", async () => {
-  await go("/portal/login");
-  await fill("user", user);
-  await fill("password", password);
-  await click("form:has([name=password]) button[type=submit]");
-  await until("location.pathname === '/'", "the app");
+await check("a password signs in on the app's screen and the app's page lists the code, the certificate and sign out as the portal says", async () => {
+  await signInByPassword(page, user, password);
+  await until("location.pathname === '/'", "the site");
+  await go("/page/index.html");
   const listed = await account();
   if (listed.error) throw new Error(JSON.stringify(listed));
   if (listed.user !== user) throw new Error(JSON.stringify(listed));
@@ -146,9 +119,14 @@ await check("the certificate page links to the code page, and the link opens it"
   await until("location.pathname === '/portal/factor' && document.readyState === 'complete'", "the code page again");
 });
 
-await check("Continue to Canoa returns to the app", async () => {
+await check("Continue returns to the app, signed in: it does not ask for the sign-in again", async () => {
   await click("nav.pages a[href='/']");
-  await until("location.pathname === '/' && window.canoaReady === true", "the app");
+  await until("location.pathname === '/'", "the app");
+  await appReady(page);
+  const asked = await page.run(`fetch('/portal/session').then((r) => r.status)`);
+  if (asked !== 200) throw new Error(`the session answered ${asked}`);
+  const names = await fields(page);
+  if (names.includes("Account") || names.includes("Password")) throw new Error(`the sign-in is asked again: ${names}`);
 });
 
 await check("signing out from the app's session leaves the app's question unanswered", async () => {
@@ -161,13 +139,9 @@ await check("no page broke the content security policy", async () => {
   if (violations.length) throw new Error(violations.join("; "));
 });
 
-page.close();
-child.kill();
-await sleep(300);
-try {
-  rmSync(profile, { recursive: true, force: true });
-} catch {
-  // The browser may still hold a file; the temp folder is cleaned by the system.
+await browser.close();
+if (results.some((line) => line.startsWith("FAIL"))) {
+  console.log("FAILED");
+  process.exit(1);
 }
-console.log(results.join("\n"));
-if (results.some((line) => line.startsWith("FAIL"))) process.exit(1);
+console.log("PASSED");
