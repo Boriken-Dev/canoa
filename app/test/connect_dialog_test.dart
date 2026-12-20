@@ -4,7 +4,9 @@ import 'dart:io' show Directory;
 
 import 'package:canoa/auth/peer_proof.dart';
 import 'package:canoa/config/connection.dart';
+import 'package:canoa/acp/served_host.dart';
 import 'package:canoa/connect_dialog.dart';
+import 'package:canoa/served/portal_server_sign_in.dart';
 import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,7 @@ Future<void> _open(
   PairByPin? pair,
   NearbySearch? nearby,
   bool inBrowser = true,
+  ServerSignIn? serverSignIn,
 }) async {
   await tester.binding.setSurfaceSize(const Size(900, 1600));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -32,6 +35,7 @@ Future<void> _open(
       localPeerId: (method) async => 'sha256:own-${method.id}',
       pair: pair ?? (url, pin) async => throw StateError('no pairing here'),
       inBrowser: inBrowser,
+      serverSignIn: serverSignIn ?? (context, address) async => throw StateError('no sign-in here'),
     ),
     child: const Text('open'),
   ))));
@@ -230,6 +234,83 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('nearby-problem')), findsOneWidget);
       expect(find.textContaining('no multicast'), findsOneWidget);
+    });
+  });
+
+  group('signing in to a server', () {
+    final host = ServedHost(peer: _peer, method: PeerMethod.noise, entries: const [], user: 'ana');
+
+    Future<void> signIn(WidgetTester tester, String address) async {
+      await tester.enterText(find.byKey(const ValueKey('portal-address')), address);
+      await tester.tap(find.byKey(const ValueKey('portal-sign-in')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the desktop app offers it, and a page does not (a page a portal served has signed in)', (tester) async {
+      await _open(tester, onAdd: (_) async {}, inBrowser: false);
+      expect(find.byKey(const ValueKey('portal-address')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await _open(tester, onAdd: (_) async {}, inBrowser: true);
+      expect(find.byKey(const ValueKey('portal-address')), findsNothing);
+    });
+
+    testWidgets('the server\'s address goes to the sign-in, and what the host lists fills the connection, which the person then adds', (tester) async {
+      final asked = <Uri>[];
+      final added = <Connection>[];
+      await _open(tester, onAdd: (connection) async => added.add(connection), inBrowser: false, serverSignIn: (context, address) async {
+        asked.add(address);
+        return ServerSignedIn(address: Uri.parse('https://work.example:8443/'), host: host);
+      });
+      await signIn(tester, 'https://work.example:8443');
+      expect(asked, [Uri.parse('https://work.example:8443')]);
+      expect(find.textContaining('Signed in as ana.'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('connection-address'))).controller!.text, 'https://work.example:8443/');
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('connection-peer'))).controller!.text, _peer);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('connection-name'))).controller!.text, 'work.example:8443');
+      expect(added, isEmpty, reason: 'signing in saves nothing; the person adds it');
+      await _add(tester);
+      expect(added.single.kind, ConnectionKind.canoa);
+      expect(added.single.address, 'https://work.example:8443/');
+      expect(added.single.peer, _peer);
+      expect(added.single.method, 'noise');
+    });
+
+    testWidgets('a name the person typed is kept', (tester) async {
+      final added = <Connection>[];
+      await _open(tester, onAdd: (connection) async => added.add(connection), inBrowser: false,
+          serverSignIn: (context, address) async => ServerSignedIn(address: address, host: host));
+      await tester.enterText(find.byKey(const ValueKey('connection-name')), 'Work desk');
+      await signIn(tester, 'https://work.example/');
+      await _add(tester);
+      expect(added.single.name, 'Work desk');
+    });
+
+    testWidgets('a method this app has no key for is said, since no session can be opened by it', (tester) async {
+      await _open(tester, onAdd: (_) async {}, inBrowser: false, noiseWhy: 'this build has no peer key to prove with',
+          serverSignIn: (context, address) async => ServerSignedIn(address: address, host: host));
+      await signIn(tester, 'https://work.example/');
+      expect(find.textContaining('has no key of its own to introduce to that host yet (this build has no peer key to prove with)'), findsOneWidget);
+    });
+
+    testWidgets('a sign-in that failed says why, in the dialog, and can be tried again', (tester) async {
+      var asked = 0;
+      await _open(tester, onAdd: (_) async {}, inBrowser: false, serverSignIn: (context, address) async {
+        asked++;
+        throw const ServerSignInFailed('After signing in, that address did not answer with its host\'s list.');
+      });
+      await signIn(tester, 'https://');
+      expect(find.byKey(const ValueKey('portal-note')), findsOneWidget);
+      await signIn(tester, 'https://work.example/');
+      expect(asked, 2);
+      expect(find.text('After signing in, that address did not answer with its host\'s list.'), findsOneWidget);
+    });
+
+    testWidgets('leaving the sign-in screen changes nothing', (tester) async {
+      await _open(tester, onAdd: (_) async {}, inBrowser: false, serverSignIn: (context, address) async => null);
+      await signIn(tester, 'https://work.example/');
+      expect(find.byKey(const ValueKey('portal-note')), findsNothing);
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('connection-address'))).controller!.text, isEmpty);
     });
   });
 

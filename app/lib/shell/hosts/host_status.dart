@@ -8,7 +8,9 @@ import '../../acp/served_host.dart';
 import '../../auth/peer_proof.dart' show MethodUnavailable, PeerMethod;
 import '../../brand.dart';
 import '../../config/connection.dart';
+import '../../l10n/app_text.dart';
 import '../../net/system_http.dart';
+import '../../served/portal_link.dart';
 
 /// Where a host stands, as the last look at it found it.
 enum HostState {
@@ -88,16 +90,19 @@ Future<HostStatus> probeConnection(Connection connection, {http.Client? client, 
 Future<HostStatus> _probeHost(Connection connection, http.Client? client, Duration timeout) async {
   final base = Uri.parse(connection.address);
   final list = base.resolve(Brand.configFile);
-  final ask = client ?? systemHttpClient();
+  // A server the app signed in to is asked with the cookies that sign-in earned.
+  final signedIn = client == null ? PortalLinks.of(connection.address) : null;
+  final ask = client ?? signedIn?.client ?? systemHttpClient();
   try {
     return await _readHostList(connection, ask, list, timeout);
   } finally {
-    if (client == null) ask.close();
+    if (client == null && signedIn == null) ask.close();
   }
 }
 
 Future<HostStatus> _readHostList(Connection connection, http.Client ask, Uri list, Duration timeout) async {
   final reply = await ask.get(list).timeout(timeout);
+  if (reply.statusCode == 401) return HostStatus(HostState.refused, detail: AppText.base('portal_signin.server_needs_sign_in'));
   if (reply.statusCode != 200) return HostStatus(HostState.offline, detail: 'It answered ${reply.statusCode} for its list.');
   final host = ServedHost.parse(reply.body);
   if (host == null) return const HostStatus(HostState.offline, detail: 'That address does not serve a ${Brand.name} host\'s list.');

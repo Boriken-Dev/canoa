@@ -7,6 +7,8 @@ import 'package:coqui_acp/page.dart';
 import 'acp/browser_connect.dart';
 import 'auth/browser_peer.dart';
 import 'config/connection.dart';
+import 'l10n/app_text.dart';
+import 'served/portal_server_sign_in.dart';
 import 'brand.dart';
 import 'selectable.dart';
 import 'shell/hosts/hosts_controller.dart' show NearbyCandidate, NearbyResult, NearbySearch;
@@ -60,6 +62,7 @@ Future<void> showAddConnectionDialog(
   LocalPeerId localPeerId = localBrowserPeerId,
   PairByPin pair = pairBrowserAcp,
   bool inBrowser = kIsWeb,
+  ServerSignIn serverSignIn = signInToServer,
 }) => showSelectableDialog<void>(
   context: context,
   builder: (_) => _AddConnectionDialog(
@@ -69,6 +72,7 @@ Future<void> showAddConnectionDialog(
     localPeerId: localPeerId,
     pair: pair,
     inBrowser: inBrowser,
+    serverSignIn: serverSignIn,
   ),
 );
 
@@ -79,6 +83,7 @@ class _AddConnectionDialog extends StatefulWidget {
     required this.localPeerId,
     required this.pair,
     required this.inBrowser,
+    required this.serverSignIn,
     this.nearby,
   });
 
@@ -90,6 +95,9 @@ class _AddConnectionDialog extends StatefulWidget {
 
   /// Whether this app is a web page, whose key and identity are the browser's; otherwise they are this app's own.
   final bool inBrowser;
+
+  /// Signs in to a server's portal, which the dialog offers where this app is no web page (a page served by a portal has signed in).
+  final ServerSignIn serverSignIn;
 
   @override
   State<_AddConnectionDialog> createState() => _AddConnectionDialogState();
@@ -142,6 +150,7 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
     pinned.dispose();
     pairUrl.dispose();
     pin.dispose();
+    server.dispose();
     super.dispose();
   }
 
@@ -175,6 +184,105 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
     final named = PeerMethod.values.where((each) => each.id == candidate.method).firstOrNull;
     if (named != null) _choose(named);
   });
+
+  final server = TextEditingController();
+  bool signingIn = false;
+
+  /// What signing in to a server left to say: signed in as someone, or why it did not come to that.
+  String? serverNote;
+  bool serverFailed = false;
+
+  /// Asks for the server's sign-in, then fills what a connection needs from the host it lists: where, the id it says it holds, and
+  /// the proof it runs. The id is the server's claim: it is shown for the person to compare and the proof at connect decides.
+  Future<void> _signInToServer() async {
+    if (signingIn || busy) return;
+    final address = Uri.tryParse(server.text.trim());
+    if (address == null) {
+      setState(() {
+        serverFailed = true;
+        serverNote = context.t('portal_signin.server_bad_address');
+      });
+      return;
+    }
+    setState(() {
+      signingIn = true;
+      serverFailed = false;
+      serverNote = null;
+    });
+    String? note;
+    var failed = false;
+    try {
+      final signedIn = await widget.serverSignIn(context, address);
+      if (signedIn != null && mounted) {
+        final host = signedIn.host;
+        final why = await widget.methodUnavailable(host.method);
+        if (!mounted) return;
+        final user = host.user ?? '';
+        setState(() {
+          kind = ConnectionKind.canoa;
+          this.address.text = signedIn.address.toString();
+          pinned.text = host.peer;
+          _choose(host.method);
+          if (name.text.isEmpty) name.text = signedIn.address.authority;
+          error = null;
+        });
+        note = context.t('portal_signin.server_signed_in', {'user': user});
+        if (why != null) note = '$note ${context.t('portal_signin.server_no_key', {'why': why})}';
+      }
+    } on ServerSignInFailed catch (problem) {
+      failed = true;
+      note = problem.message;
+    } on Object catch (problem) {
+      failed = true;
+      note = '$problem';
+    } finally {
+      if (mounted) {
+        setState(() {
+          signingIn = false;
+          serverFailed = failed;
+          serverNote = note;
+        });
+      }
+    }
+  }
+
+  Widget _server(BuildContext context) {
+    final text = Theme.of(context).textTheme.bodySmall;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(context.t('portal_signin.server_heading'), style: Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height: 4),
+      Text(context.t('portal_signin.server_hint'), style: text),
+      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('portal-address'),
+            controller: server,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(labelText: context.t('portal_signin.server_address'), hintText: 'https://server/'),
+            onSubmitted: (_) => _signInToServer(),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonal(
+          key: const ValueKey('portal-sign-in'),
+          onPressed: signingIn || busy ? null : _signInToServer,
+          child: signingIn
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(context.t('portal_signin.server_button')),
+        ),
+      ]),
+      if (serverNote != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            serverNote!,
+            key: const ValueKey('portal-note'),
+            style: serverFailed ? TextStyle(color: Theme.of(context).colorScheme.error) : text,
+          ),
+        ),
+      const Divider(height: 24),
+    ]);
+  }
 
   Future<void> _pair() async {
     if (busy) return;
@@ -317,6 +425,7 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
                 '${Brand.name} never trusts the first key it sees, and keeps no key or password here: only where to connect and the id to expect.',
               ),
               const SizedBox(height: 12),
+              if (!widget.inBrowser) _server(context),
               TextField(key: const ValueKey('connection-name'), controller: name, decoration: const InputDecoration(labelText: 'Name')),
               const SizedBox(height: 12),
               Text('What it is', style: text),
