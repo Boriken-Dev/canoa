@@ -54,6 +54,8 @@ void main() {
     expect(constant('STATUS_NO_ENTRY'), statusNoEntry);
     expect(constant('STATUS_BUSY'), statusBusy);
     expect(constant('STATUS_ENDED'), statusEnded);
+    expect(constant('STATUS_UNKNOWN_PEER'), statusUnknownPeer);
+    expect(constant('STATUS_REFUSED'), statusRefused);
     expect(constant('ABI_VERSION'), canoaAbiVersion);
     final jobs = File('../crates/canoa-ffi/src/jobs.rs').readAsStringSync();
     expect(jobs, contains('pub const CHILD_FLAG: &str = canoa::brand::CHILD_FLAG;'));
