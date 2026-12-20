@@ -337,6 +337,8 @@ A place that has to stay open (the ACP and MCP pass-through, canoa.cfg's own tre
 | `XDG_DOCUMENTS_DIR` | the Documents folder a webpage session's scratch folder is made in (absolute, or from `$HOME`), on any system | the system's: the Documents known folder on Windows, `user-dirs.dirs` then `~/Documents` on Linux, `~/Documents` on macOS |
 | `NO_COLOR` | no colour in the log | colour on a terminal |
 
+`Home::noise_identity()` is the home's Noise key (`identity-noise`), read or made whatever the home's method file says and never recording one: the key the application inside this process proves and pairs with through `canoa-ffi`, so a computer has one id for `pair --join`, `dial --paired`, delegation and the app. On a home that records `webcrypto` the host's own key is still `identity`, and the application's `identity-noise` sits beside it. `noise_agreement(&identity)` (re-exported at the root) is X25519 of a Noise identity's private key with a 32-byte point, which the secret bindings and the application's key both use; it errs for a key of another method.
+
 ## Gotchas
 
 - **Account holds on closing connections.** A harness connection ends its provider and credential watch before releasing its account. A pool or direct account start waits for an ending holder to give up its exclusive lease. See `src/serve/AGENTS.md` for the completion of local and remote links.
