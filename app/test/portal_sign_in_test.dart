@@ -77,7 +77,7 @@ final class _Portal {
 http.Response _refused(int status, String reason, {Map<String, String> more = const {}}) =>
     http.Response('', status, headers: {'portal-refusal': reason, ...more});
 
-Future<({List<int> signedIn, List<String> handoff})> _pump(WidgetTester tester, _Portal portal, {PasskeyAuthenticator? passkeys, Size size = const Size(800, 900), bool settle = true}) async {
+Future<({List<int> signedIn, List<String> handoff})> _pump(WidgetTester tester, _Portal portal, {PasskeyAuthenticator? passkeys, void Function(Uri)? openPage, Size size = const Size(800, 900), bool settle = true}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -89,6 +89,7 @@ Future<({List<int> signedIn, List<String> handoff})> _pump(WidgetTester tester, 
       onSignedIn: () => signedIn.add(1),
       onHandoff: handoff.add,
       passkeys: passkeys,
+      openPage: openPage,
     ),
   );
   if (settle) {
@@ -171,10 +172,39 @@ void main() {
     expect(find.text(_text('portal_signin.setup_administrator')), findsOneWidget);
   });
 
-  testWidgets('a code step with a link to set one up says where', (tester) async {
+  testWidgets('a code step with a link to set one up offers the action, which opens the factor page', (tester) async {
     final portal = _Portal(methods: ['totp'], next: true)..setup = 'link';
+    final opened = <Uri>[];
+    await _pump(tester, portal, openPage: opened.add);
+    expect(find.text(_text('portal_signin.setup_link')), findsOneWidget);
+    final action = find.widgetWithText(TextButton, _text('portal_signin.setup_action'));
+    expect(action, findsOneWidget);
+    expect(opened, isEmpty);
+    await tester.tap(action);
+    await tester.pump();
+    expect(opened, [Uri.parse('http://localhost:7890/portal/factor')]);
+  });
+
+  testWidgets('an administrator sets the code up: the message has no action', (tester) async {
+    final portal = _Portal(methods: ['totp'], next: true)..setup = 'administrator';
     await _pump(tester, portal);
-    expect(find.text(_text('portal_signin.setup_link', {'path': '/portal/factor'})), findsOneWidget);
+    expect(find.text(_text('portal_signin.setup_administrator')), findsOneWidget);
+    expect(find.text(_text('portal_signin.setup_action')), findsNothing);
+  });
+
+  testWidgets('the offer made after a password step carries the action too', (tester) async {
+    final portal = _Portal()..answers.add((form) => http.Response('', 303, headers: {'location': '/portal/login'}));
+    final opened = <Uri>[];
+    await _pump(tester, portal, openPage: opened.add);
+    portal.methods = ['totp'];
+    portal.next = true;
+    portal.setup = 'link';
+    await _signInWithPassword(tester);
+    final action = find.widgetWithText(TextButton, _text('portal_signin.setup_action'));
+    expect(action, findsOneWidget);
+    await tester.tap(action);
+    await tester.pump();
+    expect(opened.single.path, '/portal/factor');
   });
 
   testWidgets('too many tries waits for Retry-After, with the portal\'s reason', (tester) async {

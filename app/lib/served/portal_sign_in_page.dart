@@ -7,6 +7,7 @@ import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../theme/canoa_mark.dart';
 import '../theme/look.dart';
+import 'navigate.dart';
 import 'portal_sign_in.dart';
 
 /// The app's own words for caney's sign-in screen, in the person's language.
@@ -42,7 +43,7 @@ String portalReasonText(BuildContext context, String reason) =>
 /// `GET /portal/session` (a session means nothing to ask) and `GET /portal/methods`, posts `POST /portal/login`, and says
 /// [onSignedIn] once a session holds, or [onHandoff] with the address an Office dialog goes to.
 class PortalSignInPage extends StatefulWidget {
-  const PortalSignInPage({super.key, required this.client, required this.onSignedIn, required this.onHandoff, this.passkeys});
+  const PortalSignInPage({super.key, required this.client, required this.onSignedIn, required this.onHandoff, this.passkeys, this.openPage});
 
   final PortalSignInClient client;
   final VoidCallback onSignedIn;
@@ -51,13 +52,16 @@ class PortalSignInPage extends StatefulWidget {
   /// The platform's passkeys, caney's own when null.
   final PasskeyAuthenticator? passkeys;
 
+  /// Opens one of the portal's own pages (`/portal/factor`) in this tab; the browser's navigation when null.
+  final void Function(Uri address)? openPage;
+
   @override
   State<PortalSignInPage> createState() => _PortalSignInPageState();
 }
 
 class _PortalSignInPageState extends State<PortalSignInPage> {
   PortalState? _state;
-  String? _notice;
+  SignInNotice? _notice;
   String? _handoff;
   Object? _failure;
 
@@ -90,9 +94,17 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
       if (SignInMethodKind.fromId(id) case final kind?) SignInMethod(kind, context.t('portal_signin.method.${kind.id}')),
   ];
 
-  String? _setupText(String? setup) => switch (setup) {
-    'link' => context.t('portal_signin.setup_link', {'path': widget.client.base.resolve('portal/factor').path}),
-    'administrator' => context.t('portal_signin.setup_administrator'),
+  /// `link` offers the page that sets a code up; `administrator` only says whose it is to do.
+  SignInNotice? _setupNotice(String? setup) => switch (setup) {
+    'link' => SignInNotice(
+      message: context.t('portal_signin.setup_link'),
+      error: false,
+      action: SignInNoticeAction(
+        label: context.t('portal_signin.setup_action'),
+        onPressed: () => (widget.openPage ?? navigateTo)(widget.client.base.resolve('portal/factor')),
+      ),
+    ),
+    'administrator' => SignInNotice(message: context.t('portal_signin.setup_administrator'), error: false),
     _ => null,
   };
 
@@ -107,7 +119,7 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
         final shown = _methods(methods);
         if (shown.isEmpty) return SignInRefused(portalReasonText(context, 'unavailable'));
         setState(() {
-          _notice = _setupText(setup);
+          _notice = _setupNotice(setup);
         });
         return SignInNextStep(shown, account: account);
       case PortalRefused(:final reason):
@@ -184,7 +196,7 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
     return SignInScreen(
       methods: methods,
       step: state.next ? const SignInStep.next(account: '') : const SignInStep.first(),
-      notice: _notice ?? (state.next ? _setupText(state.setup) : null),
+      notice: _notice ?? (state.next ? _setupNotice(state.setup) : null),
       brand: SignInBrand(
         name: Brand.name,
         wordmark: Builder(
@@ -241,12 +253,13 @@ class _Message extends StatelessWidget {
 
 /// The whole app of a page whose portal has nobody signed in: the app's own theme, in the person's language, around [PortalSignInPage].
 class PortalSignInApp extends StatelessWidget {
-  const PortalSignInApp({super.key, required this.client, required this.onSignedIn, required this.onHandoff, this.passkeys});
+  const PortalSignInApp({super.key, required this.client, required this.onSignedIn, required this.onHandoff, this.passkeys, this.openPage});
 
   final PortalSignInClient client;
   final VoidCallback onSignedIn;
   final void Function(String to) onHandoff;
   final PasskeyAuthenticator? passkeys;
+  final void Function(Uri address)? openPage;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -256,6 +269,6 @@ class PortalSignInApp extends StatelessWidget {
     darkTheme: themeFor(LookId.canoa, Brightness.dark),
     themeMode: ThemeMode.system,
     builder: (context, child) => AppTextHost(language: null, child: child ?? const SizedBox.shrink()),
-    home: PortalSignInPage(client: client, onSignedIn: onSignedIn, onHandoff: onHandoff, passkeys: passkeys),
+    home: PortalSignInPage(client: client, onSignedIn: onSignedIn, onHandoff: onHandoff, passkeys: passkeys, openPage: openPage),
   );
 }
