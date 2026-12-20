@@ -260,7 +260,7 @@ HostSupervisor _desktopSupervisor(CanoaConfig config, List<String> args) {
 /// The app of a page a portal serves to a browser that has not signed in: caney's sign-in screen over the portal's own form.
 void runPortalSignIn() {
   final base = appBase();
-  runApp(
+  popout_platform.startApp(
     PortalSignInApp(
       client: PortalSignInClient(base: base),
       onSignedIn: () => navigateTo(base),
