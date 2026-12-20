@@ -80,7 +80,7 @@ class SignInScreen extends StatefulWidget {
     SignInBackground? background,
     SignInStrings strings = const SignInStrings(),   // every text the screen shows, English by default
     List<String> accountHints = const [AutofillHints.username],   // e.g. [AutofillHints.email, AutofillHints.username]
-    String? notice,                                  // shown above the button at the start (a refusal reason learned earlier); a new value replaces it
+    SignInNotice? notice,                            // shown above the button at the start (a refusal reason learned earlier); a new value replaces it
     VoidCallback? onSignedIn,                        // after SignedIn and finishAutofillContext
     PasskeyAuthenticator? passkeys,                  // PasskeyAuthenticator.platform when null
   });
@@ -104,7 +104,9 @@ class SignInCallbacks {   // one per method; each returns (or Futures) a SignInR
 }
 sealed class SignInResult;
 final class SignedIn;                                              // finishes autofill (save), calls onSignedIn
-final class SignInRefused { const SignInRefused(String message); } // an inline notice above the button, secret cleared
+final class SignInNotice { const SignInNotice({required String message, SignInNoticeAction? action, bool error = true}); }   // equal by message, error, action.label
+final class SignInNoticeAction { const SignInNoticeAction({required String label, required VoidCallback onPressed}); }   // a text button inside the notice
+final class SignInRefused { const SignInRefused(String message, {SignInNoticeAction? action}); } // an inline notice above the button, secret cleared
 final class SignInWait { const SignInWait(int seconds, {String? message}); }   // counts down, takes no attempt meanwhile
 final class SignInNextStep { const SignInNextStep(List<SignInMethod> methods, {String? account}); }   // account named, methods replaced
 ```
@@ -117,7 +119,9 @@ final class SignInNextStep { const SignInNextStep(List<SignInMethod> methods, {S
 - The submit button is off while a field the current method needs is empty (the account where asked, the password or code); it follows
   the controllers, so typing and a password manager's fill both enable it. Nothing says "enter it": the empty case cannot be pressed.
 - Messages (a refusal, a wait, a failure, "Signed in.", `notice`) are one notice above the button, in a live region screen readers
-  announce; errors on the theme's error container, the rest on the secondary container.
+  announce; errors on the theme's error container, the rest on the secondary container. A `SignInNotice.action` or `SignInRefused.action`
+  is a text button under the message, focusable and announced as a button; the app handles it (for example opening a code setup page).
+  A new action closure with the same label does not reset a notice shown.
 - `SignInCallbacks.startAgain` shows a "start again" button (`strings.startAgain`) on a next step: it calls the app and, on a screen
   that began at the first step, returns to it with the methods given. A screen the app started on a next step stays until the app
   passes its first step.

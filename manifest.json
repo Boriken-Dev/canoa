@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 2,
         "example": 144,
-        "test": 153
+        "test": 154
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4392,7 +4392,7 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "fe032f9d2abcc04daedbd55d78c9f9ad280ef41f",
+        "ref": "6b8f0cc01ab9629c89e02fe2653a129262654ce1",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
@@ -4621,7 +4621,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "d0392da370bae1d3eef51715c987bfee2cd95445",
+  "sourceCommit": "c08591a105cbc98b7e921f05b0b8c26d83cc076e",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",

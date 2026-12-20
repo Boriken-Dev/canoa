@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `SignInNotice` and `SignInNoticeAction`: a notice above the sign-in button can offer an action (a text button the app handles), on `SignInScreen.notice` and on `SignInRefused.action`; `SignInScreen.notice` is now a `SignInNotice?`.
 - `SignInScreen`, one sign-in screen for the web and the desktop, over data and callbacks: the methods offered in order (password,
   one-time code, recovery code, passkey, certificate) as centred tabs or, on a narrow screen or past four, a picker; one callback per
   method answering `SignedIn`, `SignInRefused`, `SignInWait` or `SignInNextStep`; the account named and the methods replaced on a next

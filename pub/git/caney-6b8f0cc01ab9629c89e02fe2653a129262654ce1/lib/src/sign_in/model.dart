@@ -96,11 +96,49 @@ final class SignedIn extends SignInResult {
   const SignedIn();
 }
 
-/// Not signed in; [message] is shown and the person may try again.
-final class SignInRefused extends SignInResult {
-  const SignInRefused(this.message);
+/// A button inside a notice, for what the person can do about it (for example "Set up a code"); the app handles it.
+@immutable
+final class SignInNoticeAction {
+  const SignInNoticeAction({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  /// Equal by [label] alone: a new closure on every rebuild is the same action.
+  @override
+  bool operator ==(Object other) =>
+      other is SignInNoticeAction && other.label == label;
+
+  @override
+  int get hashCode => label.hashCode;
+}
+
+/// A message above the sign-in button, with an optional [action]; an [error] is drawn as one, otherwise as information.
+@immutable
+final class SignInNotice {
+  const SignInNotice({required this.message, this.action, this.error = true});
 
   final String message;
+  final SignInNoticeAction? action;
+  final bool error;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SignInNotice &&
+      other.message == message &&
+      other.action == action &&
+      other.error == error;
+
+  @override
+  int get hashCode => Object.hash(message, action, error);
+}
+
+/// Not signed in; [message] is shown, with [action] when given, and the person may try again.
+final class SignInRefused extends SignInResult {
+  const SignInRefused(this.message, {this.action});
+
+  final String message;
+  final SignInNoticeAction? action;
 }
 
 /// Not now: the screen counts [seconds] down and takes no attempt until it is zero.

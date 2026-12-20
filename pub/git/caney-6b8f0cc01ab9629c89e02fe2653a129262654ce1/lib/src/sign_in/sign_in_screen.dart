@@ -53,8 +53,8 @@ class SignInScreen extends StatefulWidget {
   final List<String> accountHints;
 
   /// A notice shown above the button when the screen appears, for example the reason a refusal gave before the screen was
-  /// shown. A new value replaces what the notice says.
-  final String? notice;
+  /// shown. A new value replaces what the notice says; its action is a button inside it.
+  final SignInNotice? notice;
 
   /// Called once after a callback answered [SignedIn] and the autofill context was finished.
   final VoidCallback? onSignedIn;
@@ -75,8 +75,9 @@ class _SignInScreenState extends State<SignInScreen> {
   int _index = 0;
   bool _busy = false;
   bool _done = false;
-  late String? _message = widget.notice;
-  bool _error = true;
+  late String? _message = widget.notice?.message;
+  late SignInNoticeAction? _action = widget.notice?.action;
+  late bool _error = widget.notice?.error ?? true;
   bool _reveal = false;
   int _waitLeft = 0;
   String? _waitText;
@@ -134,7 +135,17 @@ class _SignInScreenState extends State<SignInScreen> {
       _secret.clear();
       _message = null;
     }
-    if (old.notice != widget.notice) _say(widget.notice);
+    if (old.notice != widget.notice) {
+      final notice = widget.notice;
+      _say(
+        notice?.message,
+        error: notice?.error ?? true,
+        action: notice?.action,
+      );
+    } else if (_action != null && identical(_action, old.notice?.action)) {
+      // The same notice with a new closure: keep what is shown, call the new one.
+      _action = widget.notice?.action;
+    }
   }
 
   @override
@@ -165,9 +176,10 @@ class _SignInScreenState extends State<SignInScreen> {
     });
   }
 
-  void _say(String? text, {bool error = true}) {
+  void _say(String? text, {bool error = true, SignInNoticeAction? action}) {
     _message = text;
     _error = error;
+    _action = text == null ? null : action;
   }
 
   void _startWait(int seconds, String? text) {
@@ -271,11 +283,11 @@ class _SignInScreenState extends State<SignInScreen> {
         });
         TextInput.finishAutofillContext(shouldSave: true);
         widget.onSignedIn?.call();
-      case SignInRefused(:final message):
+      case SignInRefused(:final message, :final action):
         setState(() {
           _busy = false;
           _secret.clear();
-          _say(message);
+          _say(message, action: action);
         });
         if (_method.kind != SignInMethodKind.certificate &&
             _method.kind != SignInMethodKind.passkey) {
@@ -288,6 +300,7 @@ class _SignInScreenState extends State<SignInScreen> {
           _startWait(seconds, message);
           _message = _waitText;
           _error = true;
+          _action = null;
         });
       case SignInNextStep(:final methods, :final account):
         final offered = [
@@ -519,6 +532,7 @@ class _SignInScreenState extends State<SignInScreen> {
     final scheme = theme.colorScheme;
     final strings = widget.strings;
     final message = _message;
+    final action = _action;
     final background = _error
         ? scheme.errorContainer
         : scheme.secondaryContainer;
@@ -552,13 +566,30 @@ class _SignInScreenState extends State<SignInScreen> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          _waitLeft > 0
-                              ? '$message ${strings.waitCountdown(_waitLeft)}'
-                              : message,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: foreground,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _waitLeft > 0
+                                  ? '$message ${strings.waitCountdown(_waitLeft)}'
+                                  : message,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: foreground,
+                              ),
+                            ),
+                            if (action != null)
+                              TextButton(
+                                key: const ValueKey('sign-in-notice-action'),
+                                onPressed: action.onPressed,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: foreground,
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(48, 36),
+                                  alignment: Alignment.centerLeft,
+                                ),
+                                child: Text(action.label),
+                              ),
+                          ],
                         ),
                       ),
                     ],

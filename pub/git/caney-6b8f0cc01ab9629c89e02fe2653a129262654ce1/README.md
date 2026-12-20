@@ -109,8 +109,8 @@ SignInScreen(
 ```
 
 The brand can carry a `wordmark` widget under its `mark`; `SignInStrings.heading` is the panel's heading. The button stays off until what
-the method needs is entered. `accountHints` sets the account field's autofill hints, `notice` shows a message above the button when the screen
-appears, `SignInCallbacks.startAgain` adds a "start again" action to a next step, and `SignInBackground.label` draws a picture credit at the
+the method needs is entered. `accountHints` sets the account field's autofill hints, `notice` (a `SignInNotice`, with an optional action button) shows a message above the button when the screen
+appears (`SignInRefused` takes an action too), `SignInCallbacks.startAgain` adds a "start again" action to a next step, and `SignInBackground.label` draws a picture credit at the
 lower start corner when the window leaves room for it. The password field has a show/hide button.
 
 ## Development
