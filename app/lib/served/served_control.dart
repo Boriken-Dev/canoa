@@ -57,6 +57,7 @@ final class _ProvenLink implements HostLink, HostLinkBinding {
 Future<HostLink> dialServedControl(
   ServedHost host, {
   VerifyAcpPeer? verify,
+  WebDialer? dialer,
   Duration timeout = const Duration(seconds: 10),
 }) async {
   final control = host.control;
@@ -65,7 +66,11 @@ Future<HostLink> dialServedControl(
     final why = await browserMethodUnavailable(host.method);
     if (why != null) throw MethodUnavailable(host.method, why);
   }
-  final source = await connectWebChannel(chatEndpoints(webSocket: control.url, preferWebTransport: false), timeout: timeout);
+  final source = await connectWebChannel(
+    chatEndpoints(webSocket: control.url, preferWebTransport: false),
+    timeout: timeout,
+    webSocketDialer: dialer,
+  );
   final staged = StagedChannel(source);
   try {
     final proven = await (verify ?? (channel, expected) => verifyBrowserPeer(channel, expected, host.method))(staged, host.peer)
@@ -90,12 +95,13 @@ Future<HostLink> dialServedControl(
 HostControl servedControl(
   ServedHost host, {
   VerifyAcpPeer? verify,
+  WebDialer? dialer,
   Duration timeout = const Duration(seconds: 10),
   Future<void> Function()? failed,
 }) =>
     HostControl.dialing(() async {
       try {
-        return await dialServedControl(host, verify: verify, timeout: timeout);
+        return await dialServedControl(host, verify: verify, dialer: dialer, timeout: timeout);
       } on Object {
         await failed?.call();
         rethrow;
