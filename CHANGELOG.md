@@ -726,6 +726,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The Store lists the host's catalogs.** The app reads each catalog the host's `store/index` names in the form canoa.cfg writes it (`git+<repository>!/<file>?ref=<ref>`); it had read only the older `<repository>@<ref>#<file>` form and listed no catalog at all.
 - **An account signed in as the machine's Claude login is one entry in the picker.** The host compares who is signed in (Claude's account and organization in `.claude.json`, for the machine's folder and the account's own) instead of the tokens, which rotate on every refresh. Codex already compared user and workspace; a Codex login kept in the keyring, Antigravity's and Pi's stay separate, since no stable id is readable without a model turn. The picker offers "This machine's login" only for an agent that has a login where the host runs, and keeps it for a session already on it.
 - **A quick reconnect to an account pool waits for an ending connection to return its account.** The provider and its credential watcher finish before the host releases the account and reports the connection's completion.
 - **A named account provider is looked up as Canoa's account kind whenever coqui-acp's table is absent or does not validate.** An account provider that offers Canoa's kind, with or without a table of the other kind that validates, is found by its id; an absent id, an absent table and an invalid table stay three answers.
