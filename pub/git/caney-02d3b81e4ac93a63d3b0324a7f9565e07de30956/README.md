@@ -20,7 +20,7 @@ copy.** A browser that cannot do that gets a second copy of the app at a URL ins
   window a host owns, such as a browser extension's, over a `WindowBackend`.
 - **One sign-in screen**: `SignInScreen` takes the methods offered (password, one-time code, recovery code, passkey, certificate), a callback
   for each that answers in, refused, wait or next step, a brand and a background design, and works for the web and the desktop: centred
-  tabs or a picker, password-manager autofill, passkeys through `navigator.credentials.get` in a browser, light and dark, and a
+  tabs or a picker, password-manager autofill, passkeys through the platform (`navigator.credentials.get` in a browser, Windows Hello through webauthn.dll, macOS through AuthenticationServices), light and dark, and a
   background picture (or an SVG drawn in the theme's colours) under a panel that keeps 4.5:1 text contrast; a wordmark slot, a button that
   follows what is typed, a show-password toggle, inline refusal notices announced to screen readers, a start-again action and a picture credit.
 - **One file at risk** — Flutter's windowing API is experimental and marked `@internal`: a single file of this package imports it,
@@ -81,7 +81,7 @@ void openRun(BuildContext context, String id) {
 | `WindowBackend`, `BackendWindows` | Windows a host owns, such as a browser extension's worker |
 | `SignInScreen`, `SignInCallbacks`, `SignInResult` | The sign-in screen, one callback per method, and what a callback answers |
 | `SignInBrand`, `SignInBackground`, `SignInStep`, `SignInStrings` | The product's name and mark, the background design, the step, the texts |
-| `PasskeyAuthenticator` | Passkeys through the platform: the browser's WebAuthn now |
+| `PasskeyAuthenticator` | Passkeys through the platform: the browser's WebAuthn, Windows' webauthn.dll, macOS' AuthenticationServices; not available on Linux |
 
 `AGENTS.md` has the signatures, defaults and the gotchas.
 

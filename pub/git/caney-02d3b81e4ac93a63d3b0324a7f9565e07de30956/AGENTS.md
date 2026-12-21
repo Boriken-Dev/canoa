@@ -125,10 +125,20 @@ final class SignInNextStep { const SignInNextStep(List<SignInMethod> methods, {S
 - `SignInCallbacks.startAgain` shows a "start again" button (`strings.startAgain`) on a next step: it calls the app and, on a screen
   that began at the first step, returns to it with the methods given. A screen the app started on a next step stays until the app
   passes its first step.
-- Passkeys: `PasskeyAuthenticator { bool get available; Future<PasskeyAssertion> get(PasskeyRequest) }`. On the web `platform` calls
-  `navigator.credentials.get` (`package:web`); elsewhere `available` is false, the tab says passkeys are not available yet and the button is off.
+- Passkeys: `PasskeyAuthenticator { bool get available; Future<PasskeyAssertion> get(PasskeyRequest) }`. `platform` is, on the web,
+  `navigator.credentials.get` (`package:web`); on Windows, webauthn.dll's `WebAuthNAuthenticatorGetAssertion` through `dart:ffi` (no
+  plugin; `available` is whether the DLL has the calls; the call blocks until the person answers Windows Hello's dialog, so it runs
+  on its own isolate; `PasskeyCancelled` for `NTE_USER_CANCELLED`, `ERROR_CANCELLED` and `NTE_NOT_FOUND`, any other HRESULT is a
+  `WebAuthnError`); on macOS, AuthenticationServices through caney's macOS plugin (`macos/`, channel `caney/passkeys`; `available` is
+  true, a build without the plugin throws `UnsupportedError`); on Linux `available` is false, the tab says passkeys are not available
+  and the button is off.
   `PasskeyRequest` and `PasskeyAssertion` carry WebAuthn's fields as base64url strings, no JSON: the app fetches the challenge, builds
-  the request, and posts what it chooses of the assertion.
+  the request, and posts what it chooses of the assertion. A desktop request must name `rpId` (no page host to default to).
+  `PasskeyRequest.origin` (default `https://<rpId>`) is the origin Windows' `clientDataJSON` states, the one the server expects; the
+  browser and macOS state their own. `timeout` is honoured on the web and Windows (60 s when null there), not on macOS.
+  macOS needs the app's Associated Domains entitlement `webcredentials:<rpId>` and the relying party's `apple-app-site-association`
+  (macOS 12 or later). The Windows ceremony asks for a user-verification requirement and any passkey for the site; extensions,
+  attachment and hybrid transports are not set.
 - Background, as data:
 
 ```dart
@@ -165,7 +175,9 @@ double contrastRatio(Color a, Color b);
   the surrounding `DefaultAssetBundle`.
 - The screen renders in the test font under `flutter test`; `test/goldens/` shows layout and colour, not letterforms. Regenerate with
   `flutter test test/sign_in_golden_test.dart --update-goldens`. `test/passkey_web_test.dart` runs in a browser:
-  `flutter test --platform chrome test/passkey_web_test.dart` (`CHROME_EXECUTABLE`).
+  `flutter test --platform chrome test/passkey_web_test.dart` (`CHROME_EXECUTABLE`). `test/passkey_desktop_test.dart` runs the
+  Windows and macOS mappings against stand-ins everywhere; its webauthn.dll structure tests run on Windows only. A real assertion needs a
+  person at Windows Hello, so no test makes one.
 
 ## The web
 

@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (`#a00001`, ...) that `colours` replaces with the theme's `ColorScheme` colours, so one drawing serves light and dark. It is
   recoloured once per theme change, takes the same panel, scrim, tint, gradient and reduced-motion rules as a picture, and falls
   back to the gradient when it cannot be read. `recolourSvg` is the replacement on its own.
-- `PasskeyAuthenticator`: passkeys through `navigator.credentials.get` on the web (`package:web`); on the desktop it is not available.
+- `PasskeyAuthenticator`: passkeys through `navigator.credentials.get` on the web (`package:web`), through webauthn.dll on Windows (`dart:ffi`, on its own isolate) and through AuthenticationServices on macOS (a plugin under `macos/`); not available on Linux. `PasskeyRequest.origin` names the origin Windows signs in `clientDataJSON`, and a desktop request must name `rpId`.
 - Sign-in slots: `SignInBrand.wordmark` (a widget drawn in place of the visible name, which stays its accessible label) and
   `SignInStrings.heading` (the panel's heading, a semantics header); `SignInScreen.accountHints` for the account field's autofill
   hints; a show-password button on the password field (`showPassword`, `hidePassword`); `SignInScreen.notice`, a message shown above
