@@ -7,6 +7,7 @@
     reason = "links and JSON answers are std's"
 )]
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use canoa::config_store::Key;
@@ -122,19 +123,9 @@ fn row(
     }
     let schema = offered.map_or_else(crate::forms::Doc::default, |offered| offered.schema());
     let secrets = schema.secrets();
-    let set: Vec<&String> = secrets
-        .iter()
-        .filter(|member| {
-            keeper.is_some_and(|keeper| {
-                keeper
-                    .get_named(&secret_name(name, member))
-                    .ok()
-                    .flatten()
-                    .is_some()
-            })
-        })
-        .collect();
-    let settings: Map<String, Value> = entry
+    // A secret is shown as the placeholder when the keeper holds it and is not shown otherwise; the entry's own text is never an
+    // answer.
+    let mut whole: Map<String, Value> = entry
         .map(|entry| {
             entry
                 .settings
@@ -145,6 +136,19 @@ fn row(
                 .collect()
         })
         .unwrap_or_default();
+    for member in &secrets {
+        let kept = keeper.is_some_and(|keeper| {
+            keeper
+                .get_named(&secret_name(name, member))
+                .ok()
+                .flatten()
+                .is_some()
+        });
+        if kept {
+            whole.insert(member.clone(), Value::Null);
+        }
+    }
+    let settings = schema.redact(&whole).unwrap_or_default();
     json!({
         "name": name,
         "provider": provider,
@@ -155,7 +159,6 @@ fn row(
         "origin": layer,
         "removable": entry.is_some() && layer.is_none_or(|layer| layer == "own"),
         "settings": settings,
-        "secrets_set": set,
         "schema": schema,
         "form": offered.map_or_else(crate::forms::Form::default, |offered| offered.form()),
     })
@@ -224,8 +227,9 @@ pub(crate) fn test(hub: Option<&Arc<Hub>>, params: &Value) -> Outcome {
     })
 }
 
-/// `notify/keep` `{name, values?: {member: text}, clear?: [member]}`: keeps the sensitive members of the notifier entry `name`, which
-/// canoa.cfg never holds, in the host's secrets.
+/// `notify/keep` `{name, values?: {member: text}}`: keeps the sensitive members of the notifier entry `name`, which canoa.cfg never
+/// holds, in the host's secrets. `values` is every sensitive member as the form holds it: the placeholder keeps what is kept, text
+/// replaces it, and a member left out (or null, or empty) is forgotten. A placeholder where nothing is kept is refused.
 pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) -> Outcome {
     let hub = hub.ok_or_else(no_hub)?;
     let name = text_param(params, "name")?.ok_or_else(|| bad("name is needed"))?;
@@ -237,31 +241,69 @@ pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) 
         .provider(&entry.provider)
         .map_or_else(crate::forms::Doc::default, |offered| offered.schema());
     let secrets = schema.secrets();
-    let values = match params.get("values") {
+    let mut submitted = match params.get("values") {
         Some(Value::Object(map)) => map.clone(),
         None | Some(Value::Null) => Map::new(),
         Some(_) => return Err(bad("values is an object")),
     };
-    let clear: Vec<&str> = match params.get("clear") {
-        Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
-        _ => Vec::new(),
-    };
-    for member in values
-        .keys()
-        .map(String::as_str)
-        .chain(clear.iter().copied())
-    {
+    for (member, value) in &submitted {
         if !secrets.contains(member) {
             return Err((
                 BAD_PARAMS,
                 format!("{member} is not a sensitive setting of {name}"),
             ));
         }
+        if !(value.is_null() || value.is_string()) {
+            return Err(bad(&format!("{member} is text")));
+        }
     }
-    for (member, value) in &values {
-        let Some(text) = value.as_str().filter(|text| !text.is_empty()) else {
-            continue;
-        };
+    let filled = |value: Option<&Value>| {
+        value.is_some_and(|value| !value.is_null() && value.as_str() != Some(""))
+    };
+    // What the placeholders stand for. A member the keeper cannot answer for is neither kept nor forgotten unless text is typed.
+    let mut stored = Map::new();
+    let mut unreadable = BTreeSet::new();
+    for member in &secrets {
+        match keeper.get_named(&secret_name(name, member)) {
+            Ok(Some(text)) => {
+                stored.insert(member.clone(), Value::String(text.to_string()));
+            }
+            Ok(None) => {}
+            Err(_) => {
+                let typed = submitted
+                    .get(member)
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| {
+                        !text.is_empty() && text != canoa::settings_section::SECRET_PLACEHOLDER
+                    });
+                if !typed {
+                    unreadable.insert(member.clone());
+                }
+            }
+        }
+    }
+    for member in &unreadable {
+        submitted.remove(member);
+    }
+    let kept = schema
+        .unredact(&submitted, &stored)
+        .map_err(|why| bad(&why))?;
+    let mut typed = Vec::new();
+    let mut forgotten = Vec::new();
+    for member in secrets
+        .iter()
+        .filter(|member| !unreadable.contains(*member))
+    {
+        let before = stored.get(member).and_then(Value::as_str);
+        let now = kept.get(member);
+        match now.and_then(Value::as_str).filter(|_| filled(now)) {
+            Some(text) if Some(text) != before => typed.push((member, text)),
+            Some(_) => {}
+            None if before.is_some() => forgotten.push(member),
+            None => {}
+        }
+    }
+    for (member, text) in typed {
         keeper
             .put_named(&secret_name(name, member), text)
             .map_err(|why| {
@@ -271,7 +313,7 @@ pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) 
                 )
             })?;
     }
-    for member in clear {
+    for member in forgotten {
         keeper
             .forget_named(&secret_name(name, member))
             .map_err(|why| {

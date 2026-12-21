@@ -211,3 +211,180 @@ fn a_link_subscribes_once_reports_what_the_person_looks_at_and_ends_with_the_lin
     drop(link);
     assert!(!hub.has_window());
 }
+
+mod vault {
+    //! A notifier whose entry has a sensitive `token`, which the host keeps as a secret.
+    use canoa::notifier::{Delivery, Notifier, NotifierInfo, SendRequest};
+    use canoa::reach::HostReach;
+    use coqui_acp_api::guatiao::library::ProviderError;
+    use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Secret, ToValue};
+    use guatiao_intake::Form;
+
+    #[derive(ToValue, FromValue, Schema, Form)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    #[allow(dead_code, reason = "only its description is read")]
+    struct VaultSettings {
+        #[schema(title = "Topic")]
+        topic: String,
+        #[schema(title = "Token")]
+        #[form(widget = "password")]
+        token: Option<Secret<String>>,
+    }
+
+    #[derive(Default, Provider)]
+    #[provider(Notifier, id = "vault_notifier", crate = ::coqui_acp_api::guatiao)]
+    struct Vault;
+
+    impl Notifier for Vault {
+        fn describe(&self) -> Result<NotifierInfo, ProviderError> {
+            NotifierInfo::new("vault", "Vault").taking::<VaultSettings>()
+        }
+
+        fn send(&self, request: SendRequest, _: &dyn HostReach) -> Result<Delivery, ProviderError> {
+            Ok(Delivery::new(request.notice.id))
+        }
+    }
+
+    coqui_acp_api::guatiao::local_providers!(
+        id = "vault-standin",
+        version = "1.0.0",
+        providers = [Vault]
+    );
+}
+
+const PLACEHOLDER: &str = canoa::settings_section::SECRET_PLACEHOLDER;
+
+fn vault_hub() -> Arc<Hub> {
+    let mut registry =
+        coqui_acp_api::guatiao::library::Registry::new("canoa", env!("CARGO_PKG_VERSION"));
+    registry
+        .register_local("vault-standin", vault::library)
+        .expect("registers");
+    let mut config = NotificationsConfig::default();
+    let mut settings = serde_json::Map::new();
+    settings.insert("topic".to_owned(), json!("alerts"));
+    config.notifiers.insert(
+        "phone".to_owned(),
+        crate::config::NotifierConfig {
+            provider: "vault".to_owned(),
+            origin: None,
+            settings: crate::config::Settings::new(settings),
+        },
+    );
+    Hub::fixed(Directory::from_registries(
+        config,
+        vec![("standins".to_owned(), registry)],
+        None,
+    ))
+}
+
+fn sealed(tmp: &std::path::Path) -> crate::config::Config {
+    crate::config::Config::from_str_in("[secrets]\naccounts = \"file\"\n", tmp)
+        .expect("a configuration")
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("canoa-notify-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("directory");
+    dir
+}
+
+fn phone(hub: &Arc<Hub>, keeper: &super::settings_sections::Keeper<'_>) -> Value {
+    let answer = super::notify::notifiers(Some(hub), None, Some(keeper)).expect("listed");
+    answer["notifiers"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .find(|row| row["name"] == "phone")
+        .expect("the phone")
+        .clone()
+}
+
+fn kept(keeper: &super::settings_sections::Keeper<'_>) -> Option<String> {
+    keeper
+        .get_named("notifiers/phone/token")
+        .expect("asked")
+        .map(|text| text.to_string())
+}
+
+#[test]
+fn a_notifier_answers_its_kept_token_as_the_placeholder_and_never_its_value() {
+    let tmp = scratch("answer");
+    let config = sealed(&tmp);
+    let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
+    let hub = vault_hub();
+    let before = phone(&hub, &keeper);
+    assert_eq!(before["settings"], json!({"topic": "alerts"}));
+    keeper
+        .put_named("notifiers/phone/token", "s3cret")
+        .expect("kept");
+    let row = phone(&hub, &keeper);
+    assert_eq!(
+        row["settings"],
+        json!({"topic": "alerts", "token": PLACEHOLDER})
+    );
+    assert!(row.get("secrets_set").is_none(), "{row}");
+    let answer = super::notify::notifiers(Some(&hub), None, Some(&keeper)).expect("listed");
+    assert!(!answer.to_string().contains("s3cret"), "{answer}");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn keeping_the_placeholder_leaves_the_token_kept() {
+    let tmp = scratch("placeholder");
+    let config = sealed(&tmp);
+    let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
+    let hub = vault_hub();
+    keeper
+        .put_named("notifiers/phone/token", "s3cret")
+        .expect("kept");
+    let saved = super::notify::keep(
+        Some(&hub),
+        &keeper,
+        &json!({"name": "phone", "values": {"token": PLACEHOLDER}}),
+    )
+    .expect("saved");
+    assert_eq!(saved["saved"], true);
+    assert_eq!(kept(&keeper).as_deref(), Some("s3cret"));
+    super::notify::keep(
+        Some(&hub),
+        &keeper,
+        &json!({"name": "phone", "values": {"token": "fresh"}}),
+    )
+    .expect("saved");
+    assert_eq!(kept(&keeper).as_deref(), Some("fresh"));
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_member_left_out_is_forgotten() {
+    let tmp = scratch("forget");
+    let config = sealed(&tmp);
+    let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
+    let hub = vault_hub();
+    keeper
+        .put_named("notifiers/phone/token", "s3cret")
+        .expect("kept");
+    super::notify::keep(Some(&hub), &keeper, &json!({"name": "phone", "values": {}}))
+        .expect("saved");
+    assert_eq!(kept(&keeper), None);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_placeholder_with_nothing_kept_is_refused_and_nothing_is_written() {
+    let tmp = scratch("unpaired");
+    let config = sealed(&tmp);
+    let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
+    let hub = vault_hub();
+    let refused = super::notify::keep(
+        Some(&hub),
+        &keeper,
+        &json!({"name": "phone", "values": {"token": PLACEHOLDER}}),
+    )
+    .expect_err("refused");
+    assert_eq!(i64::from(refused.0), -32602, "{refused:?}");
+    assert_eq!(kept(&keeper), None);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
