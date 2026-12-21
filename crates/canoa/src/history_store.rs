@@ -454,6 +454,73 @@ pub struct Migration {
     pub steps: Vec<Step>,
 }
 
+/// Applies the steps of `migration` to a store's `tables`, the way every store does: a table or column that exists, a missing table
+/// and an index naming a column the table lacks are refused, a column added must be nullable, and dropping an index a table lacks
+/// does nothing. `tables` is left as it was when a step is refused.
+///
+/// # Errors
+///
+/// [`StoreError::Conflict`] for a table or column that exists, [`StoreError::Bad`] for the rest.
+pub fn apply_migration(
+    tables: &mut Vec<TableInfo>,
+    migration: &Migration,
+) -> Result<(), StoreError> {
+    fn table_mut<'a>(
+        tables: &'a mut [TableInfo],
+        name: &str,
+    ) -> Result<&'a mut TableInfo, StoreError> {
+        tables
+            .iter_mut()
+            .find(|table| table.name == name)
+            .ok_or_else(|| StoreError::Bad(format!("there is no table {name}")))
+    }
+    let mut next = tables.clone();
+    for step in &migration.steps {
+        match step {
+            Step::CreateTable { table } => {
+                if next.iter().any(|have| have.name == table.name) {
+                    return Err(StoreError::Conflict(format!(
+                        "the table {} exists",
+                        table.name
+                    )));
+                }
+                next.push(table.clone());
+            }
+            Step::AddColumn { table, column } => {
+                if !column.nullable {
+                    return Err(StoreError::Bad(
+                        "a column added to a table may be null".to_owned(),
+                    ));
+                }
+                let info = table_mut(&mut next, table)?;
+                if info.column(&column.name).is_some() {
+                    return Err(StoreError::Conflict(format!(
+                        "the column {} exists",
+                        column.name
+                    )));
+                }
+                info.columns.push(column.clone());
+            }
+            Step::CreateIndex { table, index } => {
+                let info = table_mut(&mut next, table)?;
+                if index.columns.iter().any(|c| info.column(c).is_none()) {
+                    return Err(StoreError::Bad(format!(
+                        "the index {} names a column the table lacks",
+                        index.name
+                    )));
+                }
+                info.indexes.push(index.clone());
+            }
+            Step::DropIndex { table, name } => {
+                let info = table_mut(&mut next, table)?;
+                info.indexes.retain(|index| &index.name != name);
+            }
+        }
+    }
+    *tables = next;
+    Ok(())
+}
+
 /// A comparison a condition makes.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]

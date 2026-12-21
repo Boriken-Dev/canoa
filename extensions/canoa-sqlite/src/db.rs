@@ -1,4 +1,8 @@
-//! The opened database: the structured calls of the kind compiled to SQLite's dialect, every value bound and never spliced in.
+//! The opened database: the structured calls of the kind over coqui-db's records, every value bound and never spliced in.
+//!
+//! The store keeps two schemas side by side. `canoa_catalog` holds one record per migration the host applied (the typed steps as they
+//! were given), and `canoa_history` holds the host's tables, rebuilt from that catalog whenever it changes and attached to the same
+//! store, so one write changes rows of both or neither.
 
 #![allow(
     clippy::std_instead_of_core,
@@ -6,25 +10,35 @@
     reason = "the connections are kept behind a std lock"
 )]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use canoa::history_store::sql::{
-    Params, aggregate_statement, change_statement, find, select_statement, table_json, table_of,
-    where_clause,
-};
 use canoa::history_store::{
-    Aggregate, Cell, ColumnType, Compacted, HistoryDb, IndexInfo, Migration, Rows, SchemaState,
-    Select, Sql, Stats, Step, StoreError, TableInfo, Write, Written, check_filter, next_cursor,
-    plan_select,
+    Cell, ColumnType, Compacted, HistoryDb, Migration, Op, SchemaState, Select, Stats, Step,
+    StoreError, TableInfo, Update, Write, Written, apply_migration, check_filter, normalize_cell,
+    normalize_row,
 };
+use canoa::history_store::{Change, Filter as KindFilter};
 use coqui_acp_api::guatiao::library::ProviderError;
-use rusqlite::types::{Value, ValueRef};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params_from_iter};
+use coqui_db::records::{
+    AnyTable, Expr, Filter, Order, RecordSchema, Step as DbStep, Store, Table, TextSearch, Words,
+};
+use coqui_db::{Database, ErrorKind, Location, Value};
+use guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder, SchemaRef};
+use guatiao::{Map, Value as Document};
 
-use crate::SqliteDialect;
-use crate::dialect::{SEARCH_COLUMN, SEARCH_TABLE};
+use crate::{CATALOG, HELD};
+
+/// The schema that holds the migrations, and the one that holds the host's tables.
+const CATALOG_SCHEMA: &str = "canoa_catalog";
+const HISTORY_SCHEMA: &str = "canoa_history";
+/// The table the full-text index covers, and its column.
+const SEARCH_TABLE: &str = "events";
+const SEARCH_COLUMN: &str = "text";
+/// More migrations than any store holds.
+const MIGRATIONS: usize = 1 << 20;
 
 /// How the file is made durable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,10 +79,29 @@ pub struct Options {
     pub reply_bytes: usize,
 }
 
-struct Inner {
-    conn: Connection,
-    reader: Option<Connection>,
-    cache: Option<(i64, Arc<Vec<TableInfo>>)>,
+/// The tables as the catalog describes them, and the records that read and write them.
+pub(crate) struct Loaded {
+    counter: i64,
+    pub(crate) version: u32,
+    pub(crate) tables: Vec<TableInfo>,
+    pub(crate) records: BTreeMap<String, Table>,
+}
+
+impl Loaded {
+    /// The table `name`.
+    pub(crate) fn find(&self, name: &str) -> Result<(&TableInfo, &Table), StoreError> {
+        self.tables
+            .iter()
+            .find(|table| table.name == name)
+            .zip(self.records.get(name))
+            .ok_or_else(|| StoreError::Bad(format!("there is no table {name}")))
+    }
+}
+
+pub(crate) struct Inner {
+    pub(crate) store: Store,
+    catalog: Table<Migration>,
+    loaded: Option<Arc<Loaded>>,
 }
 
 /// An opened SQLite database.
@@ -76,8 +109,7 @@ pub struct SqliteDb {
     inner: Mutex<Option<Inner>>,
     path: PathBuf,
     read_only: bool,
-    busy_ms: u64,
-    reply_bytes: usize,
+    pub(crate) busy_ms: u64,
 }
 
 impl core::fmt::Debug for SqliteDb {
@@ -89,83 +121,376 @@ impl core::fmt::Debug for SqliteDb {
     }
 }
 
-fn store_error(error: &rusqlite::Error, busy_ms: u64) -> StoreError {
-    use rusqlite::ErrorCode as Code;
+/// What a coqui-db error is to the kind's callers.
+pub(crate) fn store_error(error: &coqui_db::Error, busy_ms: u64) -> StoreError {
     let text = error.to_string();
-    match error {
-        rusqlite::Error::SqliteFailure(failure, _) => match failure.code {
-            Code::DatabaseBusy | Code::DatabaseLocked => StoreError::Busy {
-                why: "another writer holds the database".to_owned(),
-                retry_ms: busy_ms.max(1),
-            },
-            Code::ConstraintViolation => StoreError::Conflict(text),
-            Code::DiskFull => StoreError::Full("the disk is full".to_owned()),
-            Code::NotADatabase | Code::DatabaseCorrupt => {
-                StoreError::Corrupt("the file is not a readable database".to_owned())
-            }
-            Code::ReadOnly => StoreError::ReadOnly("the database is read-only".to_owned()),
-            Code::CannotOpen => StoreError::Gone("the database file cannot be opened".to_owned()),
-            _ => StoreError::Internal(text),
+    match error.kind() {
+        ErrorKind::Conflict => StoreError::Conflict(text),
+        ErrorKind::TimedOut => StoreError::Busy {
+            why: "another writer holds the database".to_owned(),
+            retry_ms: busy_ms.max(1),
         },
+        ErrorKind::InvalidData | ErrorKind::SchemaLacking | ErrorKind::SchemaNewer => {
+            StoreError::Corrupt(text)
+        }
+        ErrorKind::PermissionDenied => StoreError::ReadOnly(text),
+        ErrorKind::Unreachable | ErrorKind::InvalidLocation => StoreError::Gone(text),
         _ => StoreError::Internal(text),
+    }
+}
+
+/// [`store_error`], for a call whose input a refusal of coqui-db is about.
+pub(crate) fn input_error(error: &coqui_db::Error, busy_ms: u64) -> StoreError {
+    match error.kind() {
+        ErrorKind::Usage | ErrorKind::Unsupported => StoreError::Bad(error.to_string()),
+        _ => store_error(error, busy_ms),
     }
 }
 
 fn is_ident(name: &str) -> bool {
     !name.is_empty()
-        && name.len() <= 64
+        && name.len() <= 63
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-fn quote(name: &str) -> String {
-    format!("\"{name}\"")
-}
-
-const fn sql_type(kind: ColumnType) -> &'static str {
-    match kind {
-        ColumnType::Text | ColumnType::Json => "TEXT",
-        ColumnType::Int | ColumnType::Bool => "INTEGER",
-        ColumnType::Real => "REAL",
-        ColumnType::Blob => "BLOB",
-    }
-}
-
-fn value_of(cell: &Cell) -> Value {
+/// What a cell is to coqui-db when it is compared with a column or bound as a parameter.
+pub(crate) fn value_of(cell: &Cell) -> Value {
     match cell {
         Cell::Null => Value::Null,
-        Cell::Bool { value } => Value::Integer(i64::from(*value)),
-        Cell::Int { value } => Value::Integer(*value),
+        Cell::Bool { value } => Value::from(*value),
+        Cell::Int { value } => Value::Int(*value),
         Cell::Real { value } => Value::Real(*value),
         Cell::Text { value } | Cell::Json { value } => Value::Text(value.clone()),
-        Cell::Bytes { .. } => Value::Blob(cell.as_bytes().unwrap_or_default()),
+        Cell::Bytes { .. } => Value::Bytes(cell.as_bytes().unwrap_or_default()),
     }
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "an integer stored in a real column"
-)]
-fn cell_of(kind: Option<ColumnType>, value: ValueRef<'_>) -> Cell {
-    match value {
-        ValueRef::Null => Cell::Null,
-        ValueRef::Integer(i) => match kind {
-            Some(ColumnType::Bool) => Cell::bool(i != 0),
-            Some(ColumnType::Real) => Cell::real(i as f64),
-            _ => Cell::int(i),
-        },
-        ValueRef::Real(f) => Cell::real(f),
-        ValueRef::Text(bytes) => {
-            let text = String::from_utf8_lossy(bytes).into_owned();
-            if kind == Some(ColumnType::Json) {
-                Cell::json(text)
-            } else {
-                Cell::text(text)
+/// What a cell is as a field of a record.
+fn document_of(cell: &Cell) -> Result<Document, StoreError> {
+    Ok(match cell {
+        Cell::Null => Document::null(),
+        Cell::Bool { value } => Document::from(*value),
+        Cell::Int { value } => Document::from(*value),
+        Cell::Real { value } => Document::try_from(*value)
+            .map_err(|_| StoreError::Bad("a real number must be finite".to_owned()))?,
+        Cell::Text { value } | Cell::Json { value } => Document::from(value.as_str()),
+        Cell::Bytes { .. } => Document::from(cell.as_bytes().unwrap_or_default()),
+    })
+}
+
+/// A record of `info` made of a row whose cells `normalize_row` has checked; a null cell is a field left out.
+fn record_of(info: &TableInfo, row: &BTreeMap<String, Cell>) -> Result<Document, StoreError> {
+    let row = normalize_row(info, row)?;
+    let mut map = Map::new();
+    for (name, cell) in &row {
+        if !cell.is_null() {
+            map.set(name, document_of(cell)?);
+        }
+    }
+    Ok(map.into())
+}
+
+/// The records of one table of the catalog's description: its columns as the fields of an object, its key, its indexes and, for the
+/// text of events, the words index.
+fn record_table(info: &TableInfo) -> Result<Table, StoreError> {
+    let mut object = SchemaBuilder::new();
+    for column in &info.columns {
+        let kind = match column.kind {
+            ColumnType::Text | ColumnType::Json => KindBuilder::string(),
+            ColumnType::Int => KindBuilder::int(),
+            ColumnType::Real => KindBuilder::float(),
+            ColumnType::Bool => KindBuilder::bool(),
+            ColumnType::Blob => KindBuilder::bytes(),
+        };
+        let field = FieldBuilder::new(&column.name, kind);
+        object = object.field(if column.nullable {
+            field
+        } else {
+            field.required()
+        });
+    }
+    let schema = object
+        .finish()
+        .map_err(|e| StoreError::Internal(format!("a table's columns cannot be described: {e}")))?;
+    let schema = SchemaRef::new(&schema)
+        .ok_or_else(|| StoreError::Internal("a table's columns are not a schema".to_owned()))?;
+    let key: Vec<&str> = info.key.iter().map(String::as_str).collect();
+    let mut table = Table::from_schema(&info.name, schema).key(&key);
+    for index in &info.indexes {
+        let columns: Vec<&str> = index.columns.iter().map(String::as_str).collect();
+        table = if index.unique {
+            table.unique(&index.name, &columns)
+        } else {
+            table.index(&columns)
+        };
+    }
+    if info.name == SEARCH_TABLE
+        && info
+            .column(SEARCH_COLUMN)
+            .is_some_and(|c| c.kind == ColumnType::Text)
+    {
+        table = table.text_index(SEARCH_COLUMN, TextSearch::Simple);
+    }
+    Ok(table)
+}
+
+/// What the migrations, applied in order, make of the host's tables, as the steps a store brings itself up to date by.
+fn history_schema(
+    version: u32,
+    records: &BTreeMap<String, Table>,
+    migrations: &[Migration],
+) -> Result<RecordSchema, StoreError> {
+    let mut builder = RecordSchema::builder(HISTORY_SCHEMA, i64::from(version));
+    for table in records.values() {
+        builder = builder.table(table);
+    }
+    // The indexes seen so far, by table, so that dropping one names the columns it was on.
+    let mut known: Vec<(String, canoa::history_store::IndexInfo)> = Vec::new();
+    for migration in migrations {
+        let at = i64::from(migration.to_version);
+        for step in &migration.steps {
+            match step {
+                Step::CreateTable { table } => {
+                    known.extend(
+                        table
+                            .indexes
+                            .iter()
+                            .map(|i| (table.name.clone(), i.clone())),
+                    );
+                    builder = builder.step(at, DbStep::add_table(&table.name));
+                }
+                Step::AddColumn { table, column } => {
+                    builder = builder.step(at, DbStep::add_column(table, &column.name));
+                    if table == SEARCH_TABLE
+                        && column.name == SEARCH_COLUMN
+                        && column.kind == ColumnType::Text
+                    {
+                        builder = builder.step(at, DbStep::add_text_index(table, &column.name));
+                    }
+                }
+                Step::CreateIndex { table, index } => {
+                    known.push((table.clone(), index.clone()));
+                    let columns: Vec<&str> = index.columns.iter().map(String::as_str).collect();
+                    builder = builder.step(
+                        at,
+                        if index.unique {
+                            DbStep::add_unique(table, &index.name)
+                        } else {
+                            DbStep::add_index(table, &columns)
+                        },
+                    );
+                }
+                Step::DropIndex { table, name } => {
+                    let found = known
+                        .iter()
+                        .position(|(t, i)| t == table && &i.name == name)
+                        .map(|at| known.remove(at).1);
+                    let Some(index) = found else {
+                        continue;
+                    };
+                    if index.unique {
+                        return Err(StoreError::Bad(format!(
+                            "the unique index {name} cannot be dropped"
+                        )));
+                    }
+                    let columns: Vec<&str> = index.columns.iter().map(String::as_str).collect();
+                    builder = builder.step(at, DbStep::drop_index(table, &columns));
+                }
             }
         }
-        ValueRef::Blob(bytes) => Cell::bytes(bytes.to_vec()),
     }
+    builder.build().map_err(|e| input_error(&e, 0))
+}
+
+/// What a migration must hold for a table, column or index to be made from it.
+fn check_migration(migration: &Migration) -> Result<(), StoreError> {
+    let bad = |what: String| Err(StoreError::Bad(what));
+    if migration.to_version == 0 {
+        return bad("a migration goes to a version of at least one".to_owned());
+    }
+    for step in &migration.steps {
+        match step {
+            Step::CreateTable { table } => {
+                if !is_ident(&table.name)
+                    || table.name.starts_with("sqlite_")
+                    || table.name == HELD
+                    || table.name == CATALOG
+                    || table.columns.iter().any(|c| !is_ident(&c.name))
+                {
+                    return bad(format!(
+                        "{:?} is not a name a table or column may have",
+                        table.name
+                    ));
+                }
+                if table.key.is_empty() || table.key.iter().any(|k| table.column(k).is_none()) {
+                    return bad(format!("the key of {} names a column it lacks", table.name));
+                }
+                for index in &table.indexes {
+                    check_index(&index.name, &index.columns)?;
+                }
+            }
+            Step::AddColumn { column, .. } => {
+                if !is_ident(&column.name) {
+                    return bad(format!("{:?} is not a name a column may have", column.name));
+                }
+            }
+            Step::CreateIndex { index, .. } => check_index(&index.name, &index.columns)?,
+            Step::DropIndex { .. } => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_index(name: &str, columns: &[String]) -> Result<(), StoreError> {
+    if is_ident(name) && !columns.is_empty() {
+        Ok(())
+    } else {
+        Err(StoreError::Bad(format!(
+            "{name:?} is not a name an index may have"
+        )))
+    }
+}
+
+/// The rows a condition keeps, as coqui-db reads them.
+fn cond_of(cond: &canoa::history_store::Cond) -> Filter {
+    let column = cond.column.as_str();
+    let first = cond.values.first();
+    let text = first.and_then(Cell::as_text);
+    let none = || Filter::in_list(column, Vec::<Value>::new());
+    match (cond.op, first, text) {
+        (Op::Eq, Some(cell), _) => Filter::eq(column, value_of(cell)),
+        (Op::Ne, Some(cell), _) => Filter::ne(column, value_of(cell)),
+        (Op::Lt, Some(cell), _) => Filter::lt(column, value_of(cell)),
+        (Op::Le, Some(cell), _) => Filter::le(column, value_of(cell)),
+        (Op::Gt, Some(cell), _) => Filter::gt(column, value_of(cell)),
+        (Op::Ge, Some(cell), _) => Filter::ge(column, value_of(cell)),
+        (Op::In, ..) => Filter::in_list(column, cond.values.iter().map(value_of)),
+        (Op::IsNull, ..) => Filter::is_null(column),
+        (Op::NotNull, ..) => Filter::not_null(column),
+        (Op::Prefix, _, Some(text)) => Filter::prefix(column, text),
+        (Op::Contains, _, Some(text)) => Filter::contains(column, text),
+        (Op::Suffix, _, Some(text)) => Filter::suffix(column, text),
+        (Op::Matches, _, Some(text)) => {
+            // Only the text of events is indexed; a question of no word, or of another column, keeps no row.
+            Words::all(text)
+                .ok()
+                .filter(|_| column == SEARCH_COLUMN)
+                .map_or_else(none, |words| Filter::matches(column, words))
+        }
+        _ => none(),
+    }
+}
+
+/// The rows a filter of the kind keeps, as coqui-db reads them; `None` for every row. The filter is checked against `info` first.
+pub(crate) fn filter_of(
+    info: &TableInfo,
+    filter: &KindFilter,
+) -> Result<Option<Filter>, StoreError> {
+    check_filter(info, filter)?;
+    if filter.iter().any(Vec::is_empty) {
+        return Ok(None);
+    }
+    let mut any: Option<Filter> = None;
+    for alternative in filter {
+        let mut all: Option<Filter> = None;
+        for cond in alternative {
+            let one = if cond.op == Op::Matches && info.name != SEARCH_TABLE {
+                Filter::in_list(cond.column.as_str(), Vec::<Value>::new())
+            } else {
+                cond_of(cond)
+            };
+            all = Some(match all {
+                None => one,
+                Some(rest) => rest.and(one),
+            });
+        }
+        if let Some(all) = all {
+            any = Some(match any {
+                None => all,
+                Some(rest) => rest.or(all),
+            });
+        }
+    }
+    Ok(any)
+}
+
+/// One change of a write, checked and turned into what coqui-db runs.
+enum Prepared {
+    Insert(String, Document),
+    Upsert(String, Document),
+    Update(String, Option<Filter>, Vec<(String, Expr)>),
+    Delete(String, Option<Filter>),
+}
+
+fn prepare_update(tables: &[TableInfo], update: &Update) -> Result<Prepared, StoreError> {
+    let info = find_info(tables, &update.table)?;
+    let filter = filter_of(info, &update.filter)?;
+    let mut set: Vec<(String, Expr)> = Vec::new();
+    for (name, cell) in &update.set {
+        let cell = normalize_cell(info, name, cell)?;
+        let expr = if cell.is_null() {
+            Expr::null()
+        } else {
+            Expr::value(value_of(&cell))
+        };
+        set.push((name.clone(), expr));
+    }
+    for (name, by) in &update.add {
+        if !info.column(name).is_some_and(|c| c.kind == ColumnType::Int) {
+            return Err(StoreError::Bad(format!(
+                "{name} is not an integer column of {}",
+                info.name
+            )));
+        }
+        set.push((
+            name.clone(),
+            Expr::column(name)
+                .coalesce(Expr::value(0))
+                .add(Expr::value(*by)),
+        ));
+    }
+    if set.is_empty() {
+        return Err(StoreError::Bad("an update changes no column".to_owned()));
+    }
+    Ok(Prepared::Update(update.table.clone(), filter, set))
+}
+
+fn prepare(tables: &[TableInfo], change: &Change) -> Result<Prepared, StoreError> {
+    match change {
+        Change::Insert { table, row } => Ok(Prepared::Insert(
+            table.clone(),
+            record_of(find_info(tables, table)?, row)?,
+        )),
+        Change::Upsert { table, row } => Ok(Prepared::Upsert(
+            table.clone(),
+            record_of(find_info(tables, table)?, row)?,
+        )),
+        Change::Update { update } => prepare_update(tables, update),
+        Change::Delete { table, filter } => Ok(Prepared::Delete(
+            table.clone(),
+            filter_of(find_info(tables, table)?, filter)?,
+        )),
+    }
+}
+
+pub(crate) fn find_info<'a>(
+    tables: &'a [TableInfo],
+    name: &str,
+) -> Result<&'a TableInfo, StoreError> {
+    tables
+        .iter()
+        .find(|table| table.name == name)
+        .ok_or_else(|| StoreError::Bad(format!("there is no table {name}")))
+}
+
+/// The bytes the database takes: the file and its log.
+fn size_of(path: &Path) -> u64 {
+    let main = std::fs::metadata(path).map_or(0, |m| m.len());
+    let mut log = path.as_os_str().to_owned();
+    log.push("-wal");
+    main + std::fs::metadata(log).map_or(0, |m| m.len())
 }
 
 impl SqliteDb {
@@ -176,7 +501,7 @@ impl SqliteDb {
     /// The file cannot be opened, is not a database, or has no schema when `create` is false.
     pub fn open(options: &Options) -> Result<Self, StoreError> {
         let busy_ms = options.busy_timeout_ms;
-        let fail = |e: &rusqlite::Error| store_error(e, busy_ms);
+        let fail = |e: &coqui_db::Error| store_error(e, busy_ms);
         let exists = options.path.exists();
         if !exists && !options.create {
             return Err(StoreError::Gone(
@@ -190,69 +515,62 @@ impl SqliteDb {
         if !exists {
             make_private(&options.path)?;
         }
-        let flags = if options.read_only {
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-        } else {
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
-        } | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = Connection::open_with_flags(&options.path, flags).map_err(|e| fail(&e))?;
-        conn.busy_timeout(Duration::from_millis(busy_ms))
-            .map_err(|e| fail(&e))?;
-        conn.pragma_update(None, "foreign_keys", "OFF")
-            .map_err(|e| fail(&e))?;
-        let version: i64 = conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(|e| fail(&e))?;
+        let mut builder = Database::builder(Location::file(&options.path))
+            .busy_timeout(Duration::from_millis(busy_ms))
+            .read_only(options.read_only);
         if !options.read_only {
-            let journal = match options.journal {
-                Journal::Wal => "WAL",
-                Journal::Delete => "DELETE",
-            };
-            conn.pragma_update_and_check(None, "journal_mode", journal, |row| {
-                row.get::<_, String>(0)
-            })
-            .map_err(|e| fail(&e))?;
-            let sync = match options.synchronous {
-                Synchronous::Off => "OFF",
-                Synchronous::Normal => "NORMAL",
-                Synchronous::Full => "FULL",
-            };
-            conn.pragma_update(None, "synchronous", sync)
-                .map_err(|e| fail(&e))?;
+            if options.journal == Journal::Delete {
+                builder = builder.sqlite_pragma("journal_mode", "DELETE");
+            }
+            builder = builder.sqlite_pragma(
+                "synchronous",
+                match options.synchronous {
+                    Synchronous::Off => "OFF",
+                    Synchronous::Normal => "NORMAL",
+                    Synchronous::Full => "FULL",
+                },
+            );
         }
+        let database = builder.open().map_err(|e| fail(&e))?;
+        if !options.create {
+            let held = database
+                .read_one(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ($1, $2)",
+                    &[Value::from(CATALOG), Value::from(HELD)],
+                )
+                .map_err(|e| fail(&e))?;
+            if held.is_empty() {
+                return Err(StoreError::Corrupt(
+                    "the database holds no schema".to_owned(),
+                ));
+            }
+        }
+        let catalog: Table<Migration> = Table::new::<Migration>(CATALOG).key(&["to_version"]);
+        let schema = RecordSchema::builder(CATALOG_SCHEMA, 1)
+            .table(&catalog)
+            .build()
+            .map_err(|e| fail(&e))?;
+        let store = Store::with_database(database, &schema).map_err(|e| fail(&e))?;
+        let db = Self {
+            inner: Mutex::new(Some(Inner {
+                store,
+                catalog,
+                loaded: None,
+            })),
+            path: options.path.clone(),
+            read_only: options.read_only,
+            busy_ms,
+        };
+        let version = db.with(|inner| Ok(db.loaded(inner)?.version))?;
         if version == 0 && !options.create {
             return Err(StoreError::Corrupt(
                 "the database holds no schema".to_owned(),
             ));
         }
-        let reader = if options.read_only {
-            None
-        } else {
-            let reader = Connection::open_with_flags(
-                &options.path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            )
-            .map_err(|e| fail(&e))?;
-            reader
-                .busy_timeout(Duration::from_millis(busy_ms))
-                .map_err(|e| fail(&e))?;
-            Some(reader)
-        };
-        let db = Self {
-            inner: Mutex::new(Some(Inner {
-                conn,
-                reader,
-                cache: None,
-            })),
-            path: options.path.clone(),
-            read_only: options.read_only,
-            busy_ms,
-            reply_bytes: options.reply_bytes.max(1),
-        };
         Ok(db)
     }
 
-    fn with<T>(
+    pub(crate) fn with<T>(
         &self,
         run: impl FnOnce(&mut Inner) -> Result<T, StoreError>,
     ) -> Result<T, ProviderError> {
@@ -264,45 +582,53 @@ impl SqliteDb {
         Ok(run(inner)?)
     }
 
-    fn tables(&self, inner: &mut Inner) -> Result<Arc<Vec<TableInfo>>, StoreError> {
-        let busy = self.busy_ms;
-        let fail = move |e: rusqlite::Error| store_error(&e, busy);
-        let schema_version: i64 = inner
-            .conn
-            .pragma_query_value(None, "schema_version", |row| row.get(0))
-            .map_err(fail)?;
-        if let Some((have, tables)) = &inner.cache
-            && *have == schema_version
+    /// The tables the catalog describes now, read again when another connection added a migration.
+    pub(crate) fn loaded(&self, inner: &mut Inner) -> Result<Arc<Loaded>, StoreError> {
+        let fail = |e: &coqui_db::Error| store_error(e, self.busy_ms);
+        let counter = inner
+            .store
+            .read(|tx| tx.counter(&inner.catalog))
+            .map_err(|e| fail(&e))?;
+        if let Some(loaded) = &inner.loaded
+            && loaded.counter == counter
         {
-            return Ok(Arc::clone(tables));
+            return Ok(Arc::clone(loaded));
         }
-        let present: bool = inner
-            .conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
-                [crate::HELD],
-                |row| row.get(0),
-            )
-            .map_err(fail)?;
-        let mut found = Vec::new();
-        if present {
-            let mut stmt = inner
-                .conn
-                .prepare(&format!("SELECT info FROM {} ORDER BY rowid", crate::HELD))
-                .map_err(fail)?;
-            let rows = stmt
-                .query_map([], |row| row.get::<_, String>(0))
-                .map_err(fail)?;
-            for text in rows {
-                let text = text.map_err(fail)?;
-                found.push(table_of(&text).ok_or_else(|| {
-                    StoreError::Corrupt("a table's description cannot be read".to_owned())
-                })?);
-            }
+        let found = inner
+            .store
+            .read(|tx| {
+                tx.find(
+                    &inner.catalog,
+                    &Filter::all(),
+                    &Order::asc("to_version"),
+                    MIGRATIONS,
+                )
+            })
+            .map_err(|e| fail(&e))?;
+        let migrations: Vec<Migration> = found.into_iter().map(|stored| stored.row).collect();
+        let mut tables = Vec::new();
+        for migration in &migrations {
+            apply_migration(&mut tables, migration).map_err(|e| {
+                StoreError::Corrupt(format!("a recorded migration cannot be applied: {e}"))
+            })?;
         }
-        let tables = Arc::new(found);
-        inner.cache = Some((schema_version, Arc::clone(&tables)));
-        Ok(tables)
+        let version = migrations.last().map_or(0, |m| m.to_version);
+        let mut records = BTreeMap::new();
+        for table in &tables {
+            records.insert(table.name.clone(), record_table(table)?);
+        }
+        if !tables.is_empty() {
+            let schema = history_schema(version, &records, &migrations)?;
+            inner.store.attach(&schema).map_err(|e| fail(&e))?;
+        }
+        let loaded = Arc::new(Loaded {
+            counter,
+            version,
+            tables,
+            records,
+        });
+        inner.loaded = Some(Arc::clone(&loaded));
+        Ok(loaded)
     }
 
     fn writable(&self) -> Result<(), StoreError> {
@@ -317,353 +643,74 @@ impl SqliteDb {
 
     fn migrate_in(&self, inner: &mut Inner, migration: &Migration) -> Result<(), StoreError> {
         self.writable()?;
-        let busy = self.busy_ms;
-        let fail = move |e: rusqlite::Error| store_error(&e, busy);
-        let mut tables: Vec<TableInfo> = (*self.tables(inner)?).clone();
-        let tx = inner
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(fail)?;
-        tx.execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS {} (name TEXT PRIMARY KEY, info TEXT NOT NULL)",
-            crate::HELD
-        ))
-        .map_err(fail)?;
-        for step in &migration.steps {
-            match step {
-                Step::CreateTable { table } => {
-                    if tables.iter().any(|have| have.name == table.name) {
-                        return Err(StoreError::Conflict(format!(
-                            "the table {} exists",
-                            table.name
-                        )));
-                    }
-                    if !is_ident(&table.name)
-                        || table.name.starts_with("sqlite_")
-                        || table.name == crate::HELD
-                        || table.columns.iter().any(|c| !is_ident(&c.name))
-                    {
-                        return Err(StoreError::Bad(format!(
-                            "{:?} is not a name a table or column may have",
-                            table.name
-                        )));
-                    }
-                    if table.key.is_empty() || table.key.iter().any(|k| table.column(k).is_none()) {
-                        return Err(StoreError::Bad(format!(
-                            "the key of {} names a column it lacks",
-                            table.name
-                        )));
-                    }
-                    let columns: Vec<String> = table
-                        .columns
-                        .iter()
-                        .map(|c| {
-                            format!(
-                                "{} {}{}",
-                                quote(&c.name),
-                                sql_type(c.kind),
-                                if c.nullable { "" } else { " NOT NULL" }
-                            )
-                        })
-                        .collect();
-                    let key: Vec<String> = table.key.iter().map(|k| quote(k)).collect();
-                    tx.execute_batch(&format!(
-                        "CREATE TABLE {} ({}, PRIMARY KEY ({}))",
-                        quote(&table.name),
-                        columns.join(", "),
-                        key.join(", ")
-                    ))
-                    .map_err(fail)?;
-                    for index in &table.indexes {
-                        create_index(&tx, &table.name, table, index, busy)?;
-                    }
-                    tables.push(table.clone());
-                }
-                Step::AddColumn { table, column } => {
-                    if !column.nullable {
-                        return Err(StoreError::Bad(
-                            "a column added to a table may be null".to_owned(),
-                        ));
-                    }
-                    if !is_ident(&column.name) {
-                        return Err(StoreError::Bad(format!(
-                            "{:?} is not a name a column may have",
-                            column.name
-                        )));
-                    }
-                    let info = tables
-                        .iter_mut()
-                        .find(|t| &t.name == table)
-                        .ok_or_else(|| StoreError::Bad(format!("there is no table {table}")))?;
-                    if info.column(&column.name).is_some() {
-                        return Err(StoreError::Conflict(format!(
-                            "the column {} exists",
-                            column.name
-                        )));
-                    }
-                    tx.execute_batch(&format!(
-                        "ALTER TABLE {} ADD COLUMN {} {}",
-                        quote(table),
-                        quote(&column.name),
-                        sql_type(column.kind)
-                    ))
-                    .map_err(fail)?;
-                    info.columns.push(column.clone());
-                }
-                Step::CreateIndex { table, index } => {
-                    let info = tables
-                        .iter_mut()
-                        .find(|t| &t.name == table)
-                        .ok_or_else(|| StoreError::Bad(format!("there is no table {table}")))?;
-                    create_index(&tx, table, info, index, busy)?;
-                    info.indexes.push(index.clone());
-                }
-                Step::DropIndex { table, name } => {
-                    let info = tables
-                        .iter_mut()
-                        .find(|t| &t.name == table)
-                        .ok_or_else(|| StoreError::Bad(format!("there is no table {table}")))?;
-                    if !info.indexes.iter().any(|i| &i.name == name) {
-                        return Err(StoreError::Bad(format!("there is no index {name}")));
-                    }
-                    tx.execute_batch(&format!("DROP INDEX {}", quote(name)))
-                        .map_err(fail)?;
-                    info.indexes.retain(|i| &i.name != name);
-                }
-            }
+        check_migration(migration)?;
+        let current = self.loaded(inner)?;
+        if migration.to_version <= current.version {
+            return Err(StoreError::Conflict(format!(
+                "the store is at version {}",
+                current.version
+            )));
         }
-        if tables
-            .iter()
-            .any(|t| t.name == "events" && t.column(SEARCH_COLUMN).is_some())
-        {
-            ensure_search(&tx, busy)?;
+        let mut next = current.tables.clone();
+        apply_migration(&mut next, migration)?;
+        let fail = |e: &coqui_db::Error| input_error(e, self.busy_ms);
+        inner
+            .store
+            .write(|tx| tx.insert(&inner.catalog, migration))
+            .map_err(|e| fail(&e))?;
+        // The row is the migration; the tables follow it, and a store that cannot make them goes back to what it was.
+        let made = self.loaded(inner);
+        if let Err(error) = made {
+            let key = [Value::Int(i64::from(migration.to_version))];
+            let _ = inner.store.write(|tx| tx.delete(&inner.catalog, &key));
+            let _ = self.loaded(inner);
+            return Err(error);
         }
-        for table in &tables {
-            tx.execute(
-                &format!(
-                    "INSERT OR REPLACE INTO {} (name, info) VALUES (?, ?)",
-                    crate::HELD
-                ),
-                [&table.name, &table_json(table)],
-            )
-            .map_err(fail)?;
-        }
-        tx.execute_batch(&format!("PRAGMA user_version = {}", migration.to_version))
-            .map_err(fail)?;
-        tx.commit().map_err(fail)?;
-        inner.cache = None;
         Ok(())
-    }
-
-    fn select_in(&self, inner: &mut Inner, select: &Select) -> Result<Rows, StoreError> {
-        let busy = self.busy_ms;
-        let fail = move |e: rusqlite::Error| store_error(&e, busy);
-        let tables = self.tables(inner)?;
-        let info = find(&tables, &select.table)?;
-        let plan = plan_select(info, select)?;
-        if plan.empty {
-            return Ok(Rows {
-                columns: plan.columns,
-                ..Rows::default()
-            });
-        }
-        let compiled = select_statement(&SqliteDialect, info, &plan);
-        let (sql, fetched, kinds) = (compiled.statement.text, compiled.fetched, compiled.kinds);
-        let params: Vec<Value> = compiled.statement.params.iter().map(value_of).collect();
-        let mut stmt = inner.conn.prepare_cached(&sql).map_err(fail)?;
-        let mut rows = stmt.query(params_from_iter(params)).map_err(fail)?;
-        let mut out: Vec<Vec<Cell>> = Vec::new();
-        let mut last: Option<Vec<Cell>> = None;
-        let mut bytes = 0_usize;
-        let mut more = false;
-        while let Some(row) = rows.next().map_err(fail)? {
-            let cells: Vec<Cell> = kinds
-                .iter()
-                .enumerate()
-                .map(|(at, kind)| row.get_ref(at).map_or(Cell::Null, |v| cell_of(*kind, v)))
-                .collect();
-            let size: usize = cells.iter().map(Cell::size).sum();
-            if out.len() >= plan.limit || (!out.is_empty() && bytes + size > self.reply_bytes) {
-                more = true;
-                break;
-            }
-            bytes += size;
-            last = Some(cells.clone());
-            out.push(cells[..plan.columns.len()].to_vec());
-        }
-        let next = match (more, last) {
-            (true, Some(cells)) => Some(next_cursor(&plan.order, &|name| {
-                fetched
-                    .iter()
-                    .position(|c| c == name)
-                    .and_then(|at| cells.get(at).cloned())
-                    .unwrap_or(Cell::Null)
-            })),
-            _ => None,
-        };
-        Ok(Rows {
-            columns: plan.columns,
-            rows: out,
-            next,
-        })
-    }
-
-    fn aggregate_in(&self, inner: &mut Inner, aggregate: &Aggregate) -> Result<Rows, StoreError> {
-        let busy = self.busy_ms;
-        let fail = move |e: rusqlite::Error| store_error(&e, busy);
-        let tables = self.tables(inner)?;
-        let info = find(&tables, &aggregate.table)?;
-        let (statement, kinds) = aggregate_statement(&SqliteDialect, info, aggregate)?;
-        let sql = statement.text;
-        let params: Vec<Value> = statement.params.iter().map(value_of).collect();
-        let mut stmt = inner.conn.prepare_cached(&sql).map_err(fail)?;
-        let mut rows = stmt.query(params_from_iter(params)).map_err(fail)?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next().map_err(fail)? {
-            out.push(
-                kinds
-                    .iter()
-                    .enumerate()
-                    .map(|(at, kind)| row.get_ref(at).map_or(Cell::Null, |v| cell_of(*kind, v)))
-                    .collect(),
-            );
-        }
-        let mut columns = aggregate.group_by.clone();
-        columns.extend(aggregate.figures.iter().map(|f| f.name.clone()));
-        Ok(Rows {
-            columns,
-            rows: out,
-            next: None,
-        })
     }
 
     fn write_in(&self, inner: &mut Inner, write: &Write) -> Result<Written, StoreError> {
         self.writable()?;
-        let busy = self.busy_ms;
-        let fail = move |e: rusqlite::Error| store_error(&e, busy);
-        let tables = self.tables(inner)?;
-        let tx = inner
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(fail)?;
-        let mut affected = 0_u64;
-        for change in &write.ops {
-            let statement = change_statement(&SqliteDialect, &tables, change)?;
-            let values: Vec<Value> = statement.params.iter().map(value_of).collect();
-            affected += tx
-                .prepare_cached(&statement.text)
-                .and_then(|mut stmt| stmt.execute(params_from_iter(values)))
-                .map_err(fail)? as u64;
-        }
-        tx.commit().map_err(fail)?;
+        let loaded = self.loaded(inner)?;
+        let ops = write
+            .ops
+            .iter()
+            .map(|change| prepare(&loaded.tables, change))
+            .collect::<Result<Vec<_>, _>>()?;
+        let affected = inner
+            .store
+            .write(|tx| {
+                let mut affected = 0_u64;
+                for op in &ops {
+                    affected += match op {
+                        Prepared::Insert(table, record) => {
+                            tx.insert(&loaded.records[table], record)?;
+                            1
+                        }
+                        Prepared::Upsert(table, record) => {
+                            tx.put(&loaded.records[table], record)?;
+                            1
+                        }
+                        Prepared::Update(table, filter, set) => {
+                            let set: Vec<(&str, Expr)> =
+                                set.iter().map(|(n, e)| (n.as_str(), e.clone())).collect();
+                            tx.update_where(
+                                &loaded.records[table],
+                                &filter.clone().unwrap_or_else(Filter::all),
+                                &set,
+                            )?
+                        }
+                        Prepared::Delete(table, Some(filter)) => {
+                            tx.delete_where(&loaded.records[table], filter)?
+                        }
+                        Prepared::Delete(table, None) => tx.delete_all(&loaded.records[table])?,
+                    };
+                }
+                Ok::<_, coqui_db::Error>(affected)
+            })
+            .map_err(|e| input_error(&e, self.busy_ms))?;
         Ok(Written { affected })
     }
-
-    fn sql_in(&self, inner: &mut Inner, sql: &Sql) -> Result<Rows, StoreError> {
-        let busy = self.busy_ms;
-        let first = sql
-            .text
-            .trim_start()
-            .split(|c: char| !c.is_ascii_alphabetic())
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if first != "select" && first != "with" {
-            return Err(StoreError::Bad(
-                "only a SELECT or WITH statement runs".to_owned(),
-            ));
-        }
-        let conn = inner.reader.as_ref().unwrap_or(&inner.conn);
-        conn.pragma_update(None, "query_only", "ON")
-            .map_err(|e| store_error(&e, busy))?;
-        let mut stmt = conn
-            .prepare(&sql.text)
-            .map_err(|e| StoreError::Bad(format!("the statement is refused: {e}")))?;
-        if !stmt.readonly() {
-            return Err(StoreError::Bad(
-                "the statement changes the database".to_owned(),
-            ));
-        }
-        let columns: Vec<String> = stmt.column_names().map(ToOwned::to_owned).collect();
-        let params: Vec<Value> = sql.params.iter().map(value_of).collect();
-        let mut rows = stmt
-            .query(params_from_iter(params))
-            .map_err(|e| store_error(&e, busy))?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next().map_err(|e| store_error(&e, busy))? {
-            out.push(
-                (0..columns.len())
-                    .map(|at| row.get_ref(at).map_or(Cell::Null, |v| cell_of(None, v)))
-                    .collect(),
-            );
-        }
-        Ok(Rows {
-            columns,
-            rows: out,
-            next: None,
-        })
-    }
-}
-
-/// The full-text index of `events.text` and the triggers that keep it, made once and filled from what the table already holds.
-fn ensure_search(tx: &rusqlite::Transaction<'_>, busy: u64) -> Result<(), StoreError> {
-    let fail = |e: rusqlite::Error| store_error(&e, busy);
-    let exists: bool = tx
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = ?)",
-            [SEARCH_TABLE],
-            |row| row.get(0),
-        )
-        .map_err(fail)?;
-    if exists {
-        return Ok(());
-    }
-    tx.execute_batch(&format!(
-        "CREATE VIRTUAL TABLE {t} USING fts5(text, content='events', content_rowid='rowid');
-         CREATE TRIGGER {t}_ai AFTER INSERT ON events BEGIN
-           INSERT INTO {t}(rowid, text) VALUES (new.rowid, new.text);
-         END;
-         CREATE TRIGGER {t}_ad AFTER DELETE ON events BEGIN
-           INSERT INTO {t}({t}, rowid, text) VALUES ('delete', old.rowid, old.text);
-         END;
-         CREATE TRIGGER {t}_au AFTER UPDATE ON events BEGIN
-           INSERT INTO {t}({t}, rowid, text) VALUES ('delete', old.rowid, old.text);
-           INSERT INTO {t}(rowid, text) VALUES (new.rowid, new.text);
-         END;
-         INSERT INTO {t}({t}) VALUES ('rebuild');",
-        t = SEARCH_TABLE
-    ))
-    .map_err(fail)
-}
-
-fn create_index(
-    tx: &rusqlite::Transaction<'_>,
-    table: &str,
-    info: &TableInfo,
-    index: &IndexInfo,
-    busy: u64,
-) -> Result<(), StoreError> {
-    if !is_ident(&index.name) || index.columns.is_empty() {
-        return Err(StoreError::Bad(format!(
-            "{:?} is not a name an index may have",
-            index.name
-        )));
-    }
-    if index.columns.iter().any(|c| info.column(c).is_none()) {
-        return Err(StoreError::Bad(format!(
-            "the index {} names a column the table lacks",
-            index.name
-        )));
-    }
-    let columns: Vec<String> = index.columns.iter().map(|c| quote(c)).collect();
-    tx.execute_batch(&format!(
-        "CREATE {}INDEX {} ON {} ({})",
-        if index.unique { "UNIQUE " } else { "" },
-        quote(&index.name),
-        quote(table),
-        columns.join(", ")
-    ))
-    .map_err(|e| store_error(&e, busy))
 }
 
 #[cfg(unix)]
@@ -687,14 +734,10 @@ fn make_private(_path: &Path) -> Result<(), StoreError> {
 impl HistoryDb for SqliteDb {
     fn schema(&self) -> Result<SchemaState, ProviderError> {
         self.with(|inner| {
-            let tables = self.tables(inner)?;
-            let version: i64 = inner
-                .conn
-                .pragma_query_value(None, "user_version", |row| row.get(0))
-                .map_err(|e| store_error(&e, self.busy_ms))?;
+            let loaded = self.loaded(inner)?;
             Ok(SchemaState {
-                version: u32::try_from(version).unwrap_or(0),
-                tables: (*tables).clone(),
+                version: loaded.version,
+                tables: loaded.tables.clone(),
             })
         })
     }
@@ -703,81 +746,71 @@ impl HistoryDb for SqliteDb {
         self.with(|inner| self.migrate_in(inner, &migration))
     }
 
-    fn select(&self, select: Select) -> Result<Rows, ProviderError> {
-        self.with(|inner| self.select_in(inner, &select))
+    fn select(&self, select: Select) -> Result<canoa::history_store::Rows, ProviderError> {
+        let _ = select;
+        Err(StoreError::Unsupported("a select is not yet answered".to_owned()).into())
     }
 
     fn count(&self, select: Select) -> Result<u64, ProviderError> {
         self.with(|inner| {
-            let tables = self.tables(inner)?;
-            let info = find(&tables, &select.table)?;
-            check_filter(info, &select.filter)?;
-            let mut params = Params::default();
-            let clause = where_clause(&SqliteDialect, &info.name, &select.filter, &mut params);
-            let sql = format!("SELECT COUNT(*) FROM {}{clause}", quote(&info.name));
-            let values: Vec<Value> = params.0.iter().map(value_of).collect();
-            let n: i64 = inner
-                .conn
-                .prepare_cached(&sql)
-                .and_then(|mut stmt| stmt.query_row(params_from_iter(values), |row| row.get(0)))
-                .map_err(|e| store_error(&e, self.busy_ms))?;
-            Ok(u64::try_from(n).unwrap_or(0))
+            let loaded = self.loaded(inner)?;
+            let (info, table) = loaded.find(&select.table)?;
+            let filter = filter_of(info, &select.filter)?.unwrap_or_else(Filter::all);
+            inner
+                .store
+                .read(|tx| tx.count(table, &filter))
+                .map_err(|e| input_error(&e, self.busy_ms))
         })
     }
 
-    fn aggregate(&self, aggregate: Aggregate) -> Result<Rows, ProviderError> {
-        self.with(|inner| self.aggregate_in(inner, &aggregate))
+    fn aggregate(
+        &self,
+        aggregate: canoa::history_store::Aggregate,
+    ) -> Result<canoa::history_store::Rows, ProviderError> {
+        let _ = aggregate;
+        Err(StoreError::Unsupported("an aggregate is not yet answered".to_owned()).into())
     }
 
     fn write(&self, write: Write) -> Result<Written, ProviderError> {
         self.with(|inner| self.write_in(inner, &write))
     }
 
-    fn sql(&self, sql: Sql) -> Result<Rows, ProviderError> {
-        self.with(|inner| self.sql_in(inner, &sql))
+    fn sql(
+        &self,
+        sql: canoa::history_store::Sql,
+    ) -> Result<canoa::history_store::Rows, ProviderError> {
+        let _ = sql;
+        Err(StoreError::Unsupported("a statement is not yet run".to_owned()).into())
     }
 
     fn revision(&self) -> Result<String, ProviderError> {
         self.with(|inner| {
-            let fail = |e: rusqlite::Error| store_error(&e, self.busy_ms);
-            let data: i64 = inner
-                .conn
-                .pragma_query_value(None, "data_version", |row| row.get(0))
-                .map_err(fail)?;
-            let schema: i64 = inner
-                .conn
-                .pragma_query_value(None, "schema_version", |row| row.get(0))
-                .map_err(fail)?;
-            Ok(format!("{data}.{}.{schema}", inner.conn.total_changes()))
+            let loaded = self.loaded(inner)?;
+            let mut tables: Vec<&dyn AnyTable> = vec![&inner.catalog];
+            tables.extend(loaded.records.values().map(|t| t as &dyn AnyTable));
+            let counter = inner
+                .store
+                .read(|tx| tx.counter_of(&tables))
+                .map_err(|e| store_error(&e, self.busy_ms))?;
+            Ok(counter.to_string())
         })
     }
 
     fn stats(&self) -> Result<Stats, ProviderError> {
         self.with(|inner| {
-            let fail = |e: rusqlite::Error| store_error(&e, self.busy_ms);
-            let tables = self.tables(inner)?;
-            let pages: i64 = inner
-                .conn
-                .pragma_query_value(None, "page_count", |row| row.get(0))
-                .map_err(fail)?;
-            let size: i64 = inner
-                .conn
-                .pragma_query_value(None, "page_size", |row| row.get(0))
-                .map_err(fail)?;
-            let mut rows = std::collections::BTreeMap::new();
-            for table in tables.iter() {
-                let n: i64 = inner
-                    .conn
-                    .query_row(
-                        &format!("SELECT COUNT(*) FROM {}", quote(&table.name)),
-                        [],
-                        |row| row.get(0),
-                    )
-                    .map_err(fail)?;
-                rows.insert(table.name.clone(), u64::try_from(n).unwrap_or(0));
-            }
+            let loaded = self.loaded(inner)?;
+            let rows = inner
+                .store
+                .read(|tx| {
+                    let mut rows = BTreeMap::new();
+                    for (name, table) in &loaded.records {
+                        rows.insert(name.clone(), tx.count(table, &Filter::all())?);
+                    }
+                    Ok::<_, coqui_db::Error>(rows)
+                })
+                .map_err(|e| store_error(&e, self.busy_ms))?;
             Ok(Stats {
-                bytes: u64::try_from(pages.saturating_mul(size)).ok(),
+                bytes: Some(size_of(&self.path)),
                 rows,
             })
         })
@@ -786,22 +819,17 @@ impl HistoryDb for SqliteDb {
     fn compact(&self) -> Result<Compacted, ProviderError> {
         self.with(|inner| {
             self.writable()?;
-            let fail = |e: rusqlite::Error| store_error(&e, self.busy_ms);
-            let size = |path: &Path| {
-                let main = std::fs::metadata(path).map_or(0, |m| m.len());
-                let mut wal = path.as_os_str().to_owned();
-                wal.push("-wal");
-                main + std::fs::metadata(wal).map_or(0, |m| m.len())
-            };
-            let before = size(&self.path);
-            inner
-                .conn
-                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-                .map_err(fail)?;
-            inner.conn.execute_batch("VACUUM").map_err(fail)?;
+            let database = inner
+                .store
+                .database()
+                .ok_or_else(|| StoreError::Gone("the database is closed".to_owned()))?;
+            let before = size_of(&self.path);
+            database
+                .compact()
+                .map_err(|e| store_error(&e, self.busy_ms))?;
             Ok(Compacted {
                 before,
-                after: size(&self.path),
+                after: size_of(&self.path),
             })
         })
     }

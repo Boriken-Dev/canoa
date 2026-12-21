@@ -23,8 +23,8 @@ use super::eval::{
 };
 use super::{
     AggFn, Aggregate, Cell, Change, ColumnType, Compacted, HistoryDb, HistoryStore, Migration,
-    OpenRequest, Rows, SchemaState, Select, Sql, Stats, Step, StoreError, StoreInfo, TableInfo,
-    Update, Write, Written,
+    OpenRequest, Rows, SchemaState, Select, Sql, Stats, StoreError, StoreInfo, TableInfo, Update,
+    Write, Written, apply_migration,
 };
 
 type Row = BTreeMap<String, Cell>;
@@ -264,48 +264,9 @@ impl MemoryDb {
     fn do_migrate(&self, migration: &Migration) -> Result<(), StoreError> {
         let mut guard = self.lock();
         let mut next = guard.clone();
-        for step in &migration.steps {
-            match step {
-                Step::CreateTable { table } => {
-                    if next.tables.iter().any(|have| have.name == table.name) {
-                        return Err(StoreError::Conflict(format!(
-                            "the table {} exists",
-                            table.name
-                        )));
-                    }
-                    next.rows.insert(table.name.clone(), Vec::new());
-                    next.tables.push(table.clone());
-                }
-                Step::AddColumn { table, column } => {
-                    if !column.nullable {
-                        return Err(StoreError::Bad(
-                            "a column added to a table may be null".to_owned(),
-                        ));
-                    }
-                    let info = table_mut(&mut next, table)?;
-                    if info.column(&column.name).is_some() {
-                        return Err(StoreError::Conflict(format!(
-                            "the column {} exists",
-                            column.name
-                        )));
-                    }
-                    info.columns.push(column.clone());
-                }
-                Step::CreateIndex { table, index } => {
-                    let info = table_mut(&mut next, table)?;
-                    if index.columns.iter().any(|c| info.column(c).is_none()) {
-                        return Err(StoreError::Bad(format!(
-                            "the index {} names a column the table lacks",
-                            index.name
-                        )));
-                    }
-                    info.indexes.push(index.clone());
-                }
-                Step::DropIndex { table, name } => {
-                    let info = table_mut(&mut next, table)?;
-                    info.indexes.retain(|index| &index.name != name);
-                }
-            }
+        apply_migration(&mut next.tables, migration)?;
+        for table in &next.tables {
+            next.rows.entry(table.name.clone()).or_default();
         }
         check_unique(&next)?;
         next.version = migration.to_version;
@@ -313,14 +274,6 @@ impl MemoryDb {
         *guard = next;
         Ok(())
     }
-}
-
-fn table_mut<'a>(state: &'a mut State, name: &str) -> Result<&'a mut TableInfo, StoreError> {
-    state
-        .tables
-        .iter_mut()
-        .find(|table| table.name == name)
-        .ok_or_else(|| StoreError::Bad(format!("there is no table {name}")))
 }
 
 fn figure_of(figure: &super::Figure, members: &[Row]) -> Cell {

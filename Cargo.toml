@@ -206,8 +206,8 @@ windows = "0.62"
 # The macros of the `windows` crate name this crate in what they write.
 windows-core = "0.62"
 object = { version = "0.41", default-features = false, features = ["read_core", "pe", "std"] }
-# SQLite, built into the binary from its amalgamation (`canoa-sqlite` holds the only dependency on it).
-rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache"] }
+# Tables of records over SQLite (built into the binary from its amalgamation); `canoa-sqlite` holds the only dependency on it.
+coqui-db = { git = "https://github.com/Boriken-Dev/coqui-db", rev = "1c476a252320691290c0f147548622d1faa3e112", default-features = false, features = ["sqlite", "records"] }
 # The member crates themselves.
 canoa = { path = "crates/canoa" }
 canoa-host = { path = "crates/canoa-host" }

@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 
 mod db;
-mod dialect;
 
 use canoa::reach::HostReach;
 use std::path::PathBuf;
@@ -20,7 +19,6 @@ use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue};
 use guatiao_intake::Form;
 
 pub use db::{Journal, Options, SqliteDb, Synchronous};
-pub use dialect::SqliteDialect;
 
 /// The name this crate's library is registered under.
 pub const LIBRARY: &str = "canoa-sqlite";
@@ -31,8 +29,11 @@ pub const ID: &str = "sqlite";
 /// The file's name in the host's home folder when the settings name none.
 pub const FILE: &str = "sessions.sqlite3";
 
-/// The table that holds each table's description, beside the tables the host asks for.
+/// The table an earlier build kept each table's description in.
 pub(crate) const HELD: &str = "canoa_tables";
+
+/// The table that holds one record for each migration the host applied.
+pub(crate) const CATALOG: &str = "canoa_migrations";
 
 /// How the file is made durable.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]

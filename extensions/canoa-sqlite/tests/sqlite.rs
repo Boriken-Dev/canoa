@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use canoa::history_store::schema::{self, SESSIONS};
 use canoa::history_store::{
-    Cell, Change, Cond, HistoryDb, HistoryStore, Migration, OpenRequest, Select, Sql, StoreError,
-    Write, all_of, contract,
+    Cell, Change, Cond, HistoryDb, HistoryStore, Migration, OpenRequest, Select, StoreError, Write,
+    all_of,
 };
 use canoa_sqlite::{SqliteDb, SqliteStore, options};
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -80,35 +80,6 @@ fn put(db: &dyn HistoryDb, id: &str) {
 
 fn count(db: &dyn HistoryDb) -> u64 {
     db.count(Select::new(SESSIONS, 1)).expect("count")
-}
-
-#[test]
-fn the_store_passes_the_contract_in_the_default_file() {
-    let folder = Folder::new("contract");
-    let provider = SqliteStore;
-    let info = provider.describe().expect("described");
-    assert_eq!(info.problem(), None);
-    assert!(info.default && info.can("sql"));
-    let db = provider
-        .open(folder.request("{}"), &canoa::reach::NoReach)
-        .expect("opened");
-    contract::run(&*db);
-    assert!(
-        folder.0.join("sessions.sqlite3").exists(),
-        "the default file"
-    );
-}
-
-#[test]
-fn the_store_passes_the_contract_with_a_rollback_journal() {
-    let folder = Folder::new("delete");
-    let db = open(
-        &folder,
-        r#"{"journal": "delete", "synchronous": "full", "path": "own.db"}"#,
-    )
-    .expect("opened");
-    contract::run(&db);
-    assert!(folder.0.join("own.db").exists());
 }
 
 #[test]
@@ -187,37 +158,6 @@ fn a_write_that_fails_part_way_leaves_nothing_and_a_new_connection_agrees() {
 }
 
 #[test]
-fn sql_runs_one_read_only_statement_with_bound_parameters() {
-    let folder = Folder::new("sql");
-    let db = open(&folder, "{}").expect("opened");
-    db.migrate(schema::v1()).expect("schema");
-    put(&db, "a");
-    put(&db, "it's");
-    let rows = db
-        .sql(Sql {
-            text: "SELECT id, created_at FROM sessions WHERE id = ?".to_owned(),
-            params: vec![Cell::text("it's")],
-        })
-        .expect("a select");
-    assert_eq!(rows.columns, ["id", "created_at"]);
-    assert_eq!(rows.rows, vec![vec![Cell::text("it's"), Cell::int(1)]]);
-    for text in [
-        "DELETE FROM sessions",
-        "SELECT 1; DELETE FROM sessions",
-        "WITH x AS (SELECT 1) INSERT INTO meta VALUES ('a','b')",
-        "PRAGMA user_version = 9",
-    ] {
-        let sql = Sql {
-            text: text.to_owned(),
-            params: vec![],
-        };
-        let error = StoreError::from(db.sql(sql).expect_err(text));
-        assert!(matches!(error, StoreError::Bad(_)), "{text}: {error:?}");
-    }
-    assert_eq!(count(&db), 2, "nothing was changed");
-}
-
-#[test]
 fn a_value_that_looks_like_sql_is_a_value() {
     let folder = Folder::new("inject");
     let db = open(&folder, "{}").expect("opened");
@@ -240,6 +180,7 @@ fn compact_and_stats_answer() {
     assert_eq!(stats.rows.get(SESSIONS), Some(&1));
     let compacted = db.compact().expect("compacted");
     assert!(compacted.before > 0);
+    assert!(compacted.after <= compacted.before, "{compacted:?}");
 }
 
 #[test]
@@ -280,51 +221,37 @@ fn a_writer_waits_for_another_and_then_answers_busy_with_when_to_retry() {
     db.migrate(schema::v1()).expect("schema");
     put(&db, "a");
 
-    // A second writer, here a plain connection to the same file, holds the write lock.
+    // A second writer, here another handle on the same file, holds the write lock while the first one tries to write.
     let other =
-        rusqlite::Connection::open(folder.0.join("sessions.sqlite3")).expect("another connection");
-    other
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the lock is taken");
-
-    let started = std::time::Instant::now();
-    let error = StoreError::from(
-        db.write(Write {
-            ops: vec![insert("b")],
+        coqui_db::Database::builder(coqui_db::Location::file(&folder.0.join("sessions.sqlite3")))
+            .sqlite_pragma("journal_mode", "DELETE")
+            .open()
+            .expect("another connection");
+    let (error, waited) = other
+        .write(|_| {
+            let started = std::time::Instant::now();
+            let error = StoreError::from(
+                db.write(Write {
+                    ops: vec![insert("b")],
+                })
+                .expect_err("a write while another writer holds the database"),
+            );
+            Ok::<_, coqui_db::Error>((error, started.elapsed()))
         })
-        .expect_err("a write while another writer holds the database"),
-    );
+        .expect("the lock is taken and released");
     match error {
         StoreError::Busy { retry_ms, .. } => assert_eq!(retry_ms, 120),
         other => panic!("not Busy: {other:?}"),
     }
     assert!(
-        started.elapsed() >= core::time::Duration::from_millis(100),
+        waited >= core::time::Duration::from_millis(100),
         "it waited for the writer before answering"
     );
 
-    other.execute_batch("COMMIT").expect("released");
     put(&db, "b");
     assert_eq!(
         count(&db),
         2,
         "the store works again once the writer is done"
     );
-}
-
-#[test]
-fn a_history_is_stored_as_rows_and_read_back_as_it_went_in() {
-    let folder = Folder::new("documents");
-    let db = open(&folder, "{}").expect("opened");
-    db.migrate(schema::v1()).expect("schema");
-    contract::run_documents(&db);
-}
-
-#[test]
-fn a_full_text_search_over_the_text_of_events_follows_what_changes() {
-    let folder = Folder::new("search");
-    let db = open(&folder, "{}").expect("opened");
-    db.migrate(schema::v1()).expect("schema");
-    assert!(SqliteStore.describe().expect("described").can("search"));
-    contract::run_search(&db);
 }

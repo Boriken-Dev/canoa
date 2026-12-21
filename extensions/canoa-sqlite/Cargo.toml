@@ -18,7 +18,7 @@ canoa = { workspace = true, features = ["history-store"] }
 coqui-acp-api.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
-rusqlite.workspace = true
+coqui-db.workspace = true
 
 [lints]
 workspace = true
