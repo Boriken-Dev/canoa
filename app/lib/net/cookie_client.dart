@@ -5,16 +5,34 @@ import 'package:http/http.dart' as http;
 ///
 /// A browser does this itself, so the web app has no use for it; the desktop app wraps its own client in one so that
 /// [PortalSignInClient] and [PortalSession] run unchanged. The jar holds the cookies of [origin] alone and sends them to it alone;
-/// a request to any other address goes through without them. Cookies are kept in memory: closing the app is signing out.
+/// a request to any other address goes through without them. The jar is in memory; [onChange] hands it to whatever keeps it between
+/// runs (`CookieVault`), and [cookies] is what that kept.
 final class CookieClient extends http.BaseClient {
-  /// [inner] sends the requests (the app's own, `systemHttpClient()`); closing this closes it.
-  CookieClient(this.origin, this._inner);
+  /// [inner] sends the requests (the app's own, `systemHttpClient()`); closing this closes it. [cookies] is a jar kept from an earlier
+  /// run, in the form of [cookieHeader].
+  CookieClient(this.origin, this._inner, {String? cookies, this.onChange}) {
+    if (cookies != null) _jar.addAll(parseCookieHeader(cookies));
+  }
 
   /// The server this client is a browser of, as `scheme://host:port`.
   final Uri origin;
 
+  /// Told the jar as [cookieHeader] says it (null when it is empty) each time it changes.
+  final void Function(String? cookies)? onChange;
+
   final http.Client _inner;
   final Map<String, String> _jar = {};
+
+  /// The cookies of a `Cookie` header, `name=value; name=value`; a part with no name or no `=` is none.
+  static Map<String, String> parseCookieHeader(String header) {
+    final jar = <String, String>{};
+    for (final part in header.split(';')) {
+      final equals = part.indexOf('=');
+      if (equals <= 0) continue;
+      jar[part.substring(0, equals).trim()] = part.substring(equals + 1).trim();
+    }
+    return jar;
+  }
 
   /// The `Origin` header a request from this client carries.
   String get originHeader => origin.origin;
@@ -29,7 +47,11 @@ final class CookieClient extends http.BaseClient {
   bool get hasCookies => _jar.isNotEmpty;
 
   /// Forgets every cookie: the sign-in is over as far as this client is concerned.
-  void forget() => _jar.clear();
+  void forget() {
+    if (_jar.isEmpty) return;
+    _jar.clear();
+    onChange?.call(null);
+  }
 
   bool _speaksTo(Uri url) => url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port;
 
@@ -54,6 +76,7 @@ final class CookieClient extends http.BaseClient {
   static final _between = RegExp(r',(?=\s*[^;,=\s]+=)');
 
   void _take(String fields) {
+    final before = cookieHeader;
     for (final field in fields.split(_between)) {
       final parts = field.split(';');
       final pair = parts.first;
@@ -78,6 +101,7 @@ final class CookieClient extends http.BaseClient {
         _jar[name] = value;
       }
     }
+    if (cookieHeader != before) onChange?.call(cookieHeader);
   }
 
   static const _months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];

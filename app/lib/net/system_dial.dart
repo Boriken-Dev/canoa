@@ -40,3 +40,12 @@ Future<WebChannel> connectSystemChannel(
     webSocketDialer: webSocketDialer ?? (control == null ? null : platform.hostWebSocketDialer(control)),
   );
 }
+
+/// A WebSocket dialler that goes the way [connectSystemChannel]'s does, for a caller that opens its WebSocket itself and needs a header
+/// on the upgrade (a portal's cookie and origin): carried by the host this app runs (`network/tunnel`), through the system's proxy
+/// and its login. [headers] is asked each time one is made. Null where no host carries the app's connections, which is then the
+/// caller's own dial.
+WebDialer? systemWebSocketDialer({Map<String, String> Function()? headers}) {
+  final control = _control;
+  return control == null ? null : platform.hostWebSocketDialer(control, headers: headers);
+}

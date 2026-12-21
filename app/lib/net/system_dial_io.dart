@@ -13,7 +13,8 @@ import '../desktop/host_control.dart';
 /// its own requests), so the app talks to the host's loopback end as if it were the server and its own roots never decide. The
 /// connection is the app's only if it begins with the token the host gave. A name the host does not verify is no connection.
 /// Where the system has no proxy for an address that needs no TLS the host says so and the app connects itself, as it did before.
-WebDialer hostWebSocketDialer(HostControl control) => (uri, timeout, pins) async {
+/// [headers] are sent with the upgrade, asked when it is made.
+WebDialer hostWebSocketDialer(HostControl control, {Map<String, String> Function()? headers}) => (uri, timeout, pins) async {
   final client = HttpClient()
     // The host decides, and takes the environment's proxy variables into account itself.
     ..findProxy = ((_) => 'DIRECT')
@@ -23,7 +24,7 @@ WebDialer hostWebSocketDialer(HostControl control) => (uri, timeout, pins) async
       uri,
       timeout,
       pins,
-      connector: (target, protocols) => IOWebSocketChannel.connect(target, protocols: protocols, customClient: client),
+      connector: (target, protocols) => IOWebSocketChannel.connect(target, protocols: protocols, customClient: client, headers: headers?.call()),
     );
   } finally {
     // The upgraded socket is no longer the client's; this ends only what it had left.

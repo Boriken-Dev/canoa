@@ -122,6 +122,15 @@ final class PortalSignInClient {
     return PortalNoSession(answer.methods, next: answer.next, setup: methods.headers['portal-setup']);
   }
 
+  /// Where a browser of this computer may go on with the sign-in that waits for a code (to set one up): the page's address with a
+  /// string that is good once, from `POST /portal/handoff`, since the cookie of a pending sign-in is no other browser's. Null when
+  /// the portal gave none.
+  Future<Uri?> handoff() async {
+    final response = await _client.post(_at('portal/handoff'));
+    final to = response.headers['portal-handoff'];
+    return response.statusCode == 200 && to != null ? base.resolve(to) : null;
+  }
+
   /// Posts a sign-in step as a form and says what it came to.
   Future<PortalOutcome> submit(Map<String, String> form) async {
     final response = await _client.post(_at('portal/login'), body: form);

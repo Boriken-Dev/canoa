@@ -52,8 +52,9 @@ class PortalSignInPage extends StatefulWidget {
   /// The platform's passkeys, caney's own when null.
   final PasskeyAuthenticator? passkeys;
 
-  /// Opens one of the portal's own pages (`/portal/factor`) in this tab; the browser's navigation when null.
-  final void Function(Uri address)? openPage;
+  /// Opens one of the portal's own pages (`/portal/factor`): in this tab by the browser's navigation when null, and where this page
+  /// has no browser tab to go on in (the desktop app), however the app's own code carries the sign-in there.
+  final FutureOr<void> Function(Uri address)? openPage;
 
   @override
   State<PortalSignInPage> createState() => _PortalSignInPageState();
@@ -101,7 +102,7 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
       error: false,
       action: SignInNoticeAction(
         label: context.t('portal_signin.setup_action'),
-        onPressed: () => (widget.openPage ?? navigateTo)(widget.client.base.resolve('portal/factor')),
+        onPressed: () => unawaited(Future<void>.sync(() => (widget.openPage ?? navigateTo)(widget.client.base.resolve('portal/factor')))),
       ),
     ),
     'administrator' => SignInNotice(message: context.t('portal_signin.setup_administrator'), error: false),
@@ -259,7 +260,7 @@ class PortalSignInApp extends StatelessWidget {
   final VoidCallback onSignedIn;
   final void Function(String to) onHandoff;
   final PasskeyAuthenticator? passkeys;
-  final void Function(Uri address)? openPage;
+  final FutureOr<void> Function(Uri address)? openPage;
 
   @override
   Widget build(BuildContext context) => MaterialApp(

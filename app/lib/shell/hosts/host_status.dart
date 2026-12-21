@@ -90,8 +90,9 @@ Future<HostStatus> probeConnection(Connection connection, {http.Client? client, 
 Future<HostStatus> _probeHost(Connection connection, http.Client? client, Duration timeout) async {
   final base = Uri.parse(connection.address);
   final list = base.resolve(Brand.configFile);
-  // A server the app signed in to is asked with the cookies that sign-in earned.
-  final signedIn = client == null ? PortalLinks.of(connection.address) : null;
+  // A server the app signed in to is asked with the cookies that sign-in earned, in this run or one before (its cookies are kept in the
+  // host's secrets).
+  final signedIn = client == null ? await PortalLinks.restore(connection.address) : null;
   final ask = client ?? signedIn?.client ?? systemHttpClient();
   try {
     return await _readHostList(connection, ask, list, timeout);

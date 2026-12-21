@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../acp/served_host.dart';
 import '../auth/peer_proof.dart';
 import '../l10n/app_text.dart';
+import '../store/links.dart' show openLink;
 import 'portal_link.dart';
 import 'portal_sign_in_page.dart';
 
@@ -50,7 +51,7 @@ Future<ServerSignedIn?> signInToServer(BuildContext context, Uri address) async 
           onSignedIn: () => Navigator.of(page).pop(true),
           // An Office dialog's handoff is the web app's: nothing here asks for one.
           onHandoff: (_) => Navigator.of(page).pop(true),
-          openPage: (_) {},
+          openPage: (address) => openInSystemBrowser(link, address),
         ),
       ),
     ),
@@ -68,6 +69,19 @@ Future<ServerSignedIn?> signInToServer(BuildContext context, Uri address) async 
   return ServerSignedIn(
     address: base,
     host: host,
-    introduce: (localPeer) => link.session(host, localPeer: localPeer).pair(host.method),
+    introduce: (localPeer) => link.introduce(host, localPeer: localPeer),
   );
+}
+
+/// Opens [page], one of the portal's own pages, in the system's browser. That browser holds none of the app's cookies, so a sign-in
+/// that waits for a code goes on there by the string the portal gives for it (`PortalSignInClient.handoff`); a portal that gives none
+/// gets the address as it is, where the person signs in again.
+Future<void> openInSystemBrowser(PortalLink link, Uri page) async {
+  Uri? carried;
+  try {
+    carried = await link.signIn.handoff();
+  } on Object {
+    // The address as it is.
+  }
+  await openLink(carried ?? page);
 }
