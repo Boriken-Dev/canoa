@@ -74,6 +74,12 @@ try {
   const open = async (url) => {
     const made = await (await fetch(`http://127.0.0.1:${debug}/json/new?about:blank`, { method: "PUT" })).json();
     const page = new Session(made.webSocketDebuggerUrl);
+    // A closed page is a closed tab: the browser stops loading a new one while the older tabs hold their connections open.
+    const closeSocket = page.close.bind(page);
+    page.close = () => {
+      closeSocket();
+      fetch(`http://127.0.0.1:${debug}/json/close/${made.id}`).catch(() => {});
+    };
     await page.call("Page.enable");
     await page.call("Runtime.enable");
     await page.call("Page.navigate", { url });

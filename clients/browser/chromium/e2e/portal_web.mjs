@@ -8,7 +8,7 @@
 //   (the portal's `site` is <web> with <page> copied to <web>/page; its host offers an agent entry `scripted`, and the account's home
 //   holds projects/app and a catalog repository)
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PORTAL=http://localhost:PORT CANOA_E2E_USER=name CANOA_E2E_PASSWORD=secret \
-//   CANOA_E2E_CATALOG=file:///path/to/team.git@main#catalog.toml [CANOA_E2E_SHOT=<file.png>] node e2e/portal_web.mjs
+//   CANOA_E2E_CATALOG=git+file:///path/to/team.git!/catalog.toml?ref=main [CANOA_E2E_SHOT=<file.png>] node e2e/portal_web.mjs
 //
 // The password is read from the environment and never printed.
 import { spawn } from "node:child_process";
@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { lastCall, Session } from "./cdp.mjs";
-import { appReady, sayingText, seeingField, signInByPassword } from "./signin_app.mjs";
+import { appReady, press, sayingText, seeing, seeingField, signInByPassword } from "./signin_app.mjs";
 
 const {
   CANOA_E2E_BROWSER: browser, CANOA_E2E_PORTAL: portal, CANOA_E2E_USER: user, CANOA_E2E_PASSWORD: password,
@@ -76,6 +76,12 @@ try {
   const open = async (url) => {
     const made = await (await fetch(`http://127.0.0.1:${debug}/json/new?about:blank`, { method: "PUT" })).json();
     const page = new Session(made.webSocketDebuggerUrl);
+    // A closed page is a closed tab: the browser stops loading a new one while the older tabs hold their connections open.
+    const closeSocket = page.close.bind(page);
+    page.close = () => {
+      closeSocket();
+      fetch(`http://127.0.0.1:${debug}/json/close/${made.id}`).catch(() => {});
+    };
     page.requests = [];
     page.sockets = [];
     page.statuses = [];
@@ -174,35 +180,22 @@ try {
 
   // The app again: the signed-in account and Sign out, read from Flutter's accessibility tree.
   const app = await open(`${portal}/`);
-  await waitFor("Flutter's view", () => app.run("Boolean(document.querySelector('flutter-view, flt-glass-pane'))").catch(() => false), 60_000);
-  await app.run("document.querySelector('flt-semantics-placeholder')?.click()");
-  const labels = () => app.run(`[...document.querySelectorAll('flt-semantics')].map((node) => node.getAttribute('aria-label') || node.textContent).join('\\n')`);
-  await check("the app shows the signed-in account and a Sign out", async () => {
-    const shown = await waitFor("Sign out", async () => {
-      const text = await labels();
-      return text.includes("Sign out") ? text : null;
-    }, 30_000);
-    if (!shown.includes(user)) throw new Error(`the account is not shown: ${shown.slice(0, 400)}`);
+  await appReady(app);
+  await check("the app shows the signed-in account, whose menu has a Sign out", async () => {
+    await seeing(app, `Signed in as ${user}`, 30_000);
     if (app.requests.includes("POST /portal/pair")) throw new Error("a reload paired again");
+    await press(app, `Signed in as ${user}`);
+    await seeing(app, "Sign out", 10_000);
   });
   if (shot) {
     const { data } = await app.call("Page.captureScreenshot", { format: "png" });
     writeFileSync(shot, Buffer.from(data, "base64"));
   }
   await check("Sign out ends the session: the browser is sent to sign in and the host is no longer reachable", async () => {
-    // A real click on the entry, as a person makes it: Flutter reads pointer events, not a DOM click.
-    const box = await app.run(`(() => {
-      // The smallest node that says it: a parent's text holds its children's.
-      const area = (each) => { const rect = each.getBoundingClientRect(); return rect.width * rect.height; };
-      const node = [...document.querySelectorAll('flt-semantics')].filter((each) => (each.getAttribute('aria-label') || each.textContent).includes('Sign out')).sort((a, b) => area(a) - area(b))[0];
-      const rect = node.getBoundingClientRect();
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    })()`);
-    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
-      await app.call("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
-    }
+    // A real click on the entry of the account menu, as a person makes it: Flutter reads pointer events, not a DOM click.
+    await press(app, "Sign out");
     await loaded(app, "/portal/login").catch(async () => {
-      throw new Error(`still at ${await where(app)} after a click at ${JSON.stringify(box)}; requests ${app.requests.slice(-6).join(", ")}`);
+      throw new Error(`still at ${await where(app)} after the click; requests ${app.requests.slice(-6).join(", ")}`);
     });
     if (!app.requests.includes("POST /portal/logout")) throw new Error(app.requests.join(", "));
     // The sign-in page's own policy allows no fetch, so the index is asked for as a navigation.
@@ -213,9 +206,12 @@ try {
     const cookies = (await app.call("Network.getCookies", { urls: [portal] })).cookies.filter((each) => each.name === "__Host-canoa");
     if (cookies.length) throw new Error("the cookie is still there");
   });
-  await check("a page opened after sign-out goes to sign in and the relay refuses its channel", async () => {
+  await check("a page opened after sign-out has no session, and the relay refuses its channel", async () => {
+    // The portal serves its static files to anyone: what it holds back is the session and the host's relay.
     const out = await open(`${portal}/page/index.html`);
-    await loaded(out, "/portal/login");
+    await loaded(out, "/page/index.html");
+    const session = await out.run(`fetch('/portal/session').then((r) => r.status)`);
+    if (session !== 401) throw new Error(`the session answered ${session}`);
     const refused = await out.run(`new Promise((resolve) => { const socket = new WebSocket(location.origin.replace('http', 'ws') + '/portal/ws/control'); socket.onopen = () => resolve('open'); socket.onerror = () => resolve('refused'); })`);
     if (refused !== "refused") throw new Error(`channel ${refused}`);
     out.close();
