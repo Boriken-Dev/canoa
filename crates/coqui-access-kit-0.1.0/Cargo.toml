@@ -1,4 +1,4 @@
-# coqui-access/crates/coqui-access-kit at 4f5d9aab870596deb23a1055848ea63f6f9e3058, with what it inherits written out.
+# coqui-access/crates/coqui-access-kit at 8e796caf2c8b20d6fada90c4f47941279ea3d85e, with what it inherits written out.
 [package]
 name = "coqui-access-kit"
 description = "Building blocks for access providers: typed tables, key and password hashing, generated secrets and private atomic files"
@@ -28,6 +28,8 @@ features = ["derive"]
 version = "2.11"
 [dependencies.getrandom]
 version = "0.4"
+[dependencies.hmac]
+version = "0.13"
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
 rev = "d9f211598cd37beda86e292fec5b62f920f9840c"

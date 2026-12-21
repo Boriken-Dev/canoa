@@ -1,4 +1,4 @@
-# bohio/crates/bohio-client at 19d62ab6eed31dccc086a4cb96debd7fe2de98a2, with what it inherits written out.
+# bohio/crates/bohio-client at ebcefaeb4ae35aadd840f80a7fc087a52420b04b, with what it inherits written out.
 [package]
 name = "bohio-client"
 description = "A Rust client for Bohío over any coqui channel"
@@ -35,7 +35,7 @@ default-features = false
 features = ["process"]
 [dependencies.cabuya]
 git = "https://github.com/Boriken-Dev/cabuya"
-rev = "040660e08d0f0971dda51492e5eedbe00639aa13"
+rev = "3e8792993f51f89349d2a45014edf9c6a9dc209b"
 features = ["sealed", "forward"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"

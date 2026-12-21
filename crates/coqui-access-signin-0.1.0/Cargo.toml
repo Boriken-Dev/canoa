@@ -1,4 +1,4 @@
-# coqui-access/crates/coqui-access-signin at 4f5d9aab870596deb23a1055848ea63f6f9e3058, with what it inherits written out.
+# coqui-access/crates/coqui-access-signin at 8e796caf2c8b20d6fada90c4f47941279ea3d85e, with what it inherits written out.
 [package]
 name = "coqui-access-signin"
 description = "Sign-in rules: which methods a sign-in may use from where it is made, and what it still needs"
