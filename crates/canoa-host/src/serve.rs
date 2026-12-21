@@ -722,7 +722,7 @@ impl Serving {
     }
 
     /// Ends the host, as [`Stopper::stop`] does, once nothing has held it up for `after`: no turn, terminal, program, kept session,
-    /// service call or open channel, and no use of its introduction socket. The host's own report of idleness, which a portal
+    /// service call or open channel, and no use of the introduction. The host's own report of idleness, which a portal
     /// reads, is what decides; the watcher ends with the host.
     pub fn stop_when_idle(&self, after: core::time::Duration) {
         let shared = Arc::clone(&self.shared);

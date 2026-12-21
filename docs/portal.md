@@ -614,10 +614,12 @@ account with its code and no mark, and one that is not leaves the mark and no co
 ```
 
 Every entry and the control channel listen on a Unix socket in the directory (`entries/ENTRY.sock`, `control.sock`), whatever
-{{ config_file }} says of an address, and the web app is not served from it. `portal.sock` takes three requests, each a line of JSON
-answered with a line of JSON: `{"op":"index"}` (the host's id, method and entries), `{"op":"accept","peer":ID}` (accepts a key
-that connected and is waiting, as `{{ program }} accept` does), `{"op":"revoke","peer":ID}` and `{"op":"activity"}`, which
-answers what the host is doing: `{"busy":true,"idle_ms":0,"reasons":[{"kind":"terminal","count":1}]}`. A host is busy while any of
+{{ config_file }} says of an address, and the web app is not served from it. `link.sock` is a link of the same kind as the one a paired
+key's is, without a proof: only the portal's user is let in, and the system's word for who runs the connecting process is
+checked before a byte is read. The portal opens one stream of it for each request of the introduction and gets one answer, both
+typed values: the host's id, method and entries (`index`), accepting a key that connected and is waiting, as `{{ program }} accept`
+does (`accept`), removing one (`revoke`), and what the host is doing (`activity`: whether it is busy, how long nothing has held it
+and what holds it). A host is busy while any of
 these holds it: a prompt turn (`turn`, with the entry's name), a terminal's shell, a program it started that has not ended
 (`program`), a session that outlives its connection or a task another agent was handed (`session`), a call of a service
 (`service`), a channel open on it (`connection`) and the person's keep-awake setting (`awake`). `idle_ms` is how long nothing
@@ -801,7 +803,7 @@ proving at most eight connections at once. A connection that fails the proof is 
 is gone, whatever its caller goes on sending, and until it has proved itself a caller may send only messages the size of a
 proof's. What follows the proof is sealed under keys made fresh for each connection, so a machine
 on the network between the portal and the container can neither read nor change what the two say to each other, and a key
-that leaks later opens nothing that was said before. The portal may open the introduction, the control channel and one
+that leaks later opens nothing that was said before. The portal may open the introduction (which the host answers itself), the control channel and one
 entry, and nothing else the link could carry. `{{ program }} container-entry` is what a container runs first: it makes the
 person's `passwd` and `group` (and `sudoers` with `rights = "sudo"`) from `CANOA_USER` and `CANOA_RIGHTS`, makes the folder of the
 sockets and runs `serve` as them.
