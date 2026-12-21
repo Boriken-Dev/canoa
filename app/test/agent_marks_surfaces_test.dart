@@ -152,7 +152,7 @@ void main() {
     );
 
     Future<void> open(WidgetTester tester, String source) async {
-      await pumpApp(tester, SessionStore(ledger: SessionLedger(MemoryLedgerBackend())), linked: OptionsAgent().openLink, config: config, accountsHost: FakeAccountsHost(accounts: _accounts));
+      await pumpApp(tester, SessionStore(ledger: SessionLedger(MemoryLedgerBackend())), linked: OptionsAgent().openLink, config: config, accountsHost: (FakeAccountsHost(accounts: _accounts)..listsLogins = true));
       await newSession(tester);
       await chooseSource(tester, source);
       await openFolder(tester);

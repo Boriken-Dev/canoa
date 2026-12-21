@@ -575,7 +575,9 @@ class _SessionPickerState extends State<SessionPicker> {
         Text('Account', style: TextStyle(fontSize: 11.5, color: look.muted)),
         const SizedBox(height: 2),
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 260), child: SingleChildScrollView(child: SizedBox(width: double.infinity, child: Wrap(spacing: 6, runSpacing: 6, children: [
-          if (machine == null) _accountTile(context, accounts, null, chosen: chosen == null && pool == null, now: now),
+          // A harness with no login where the host runs has no such tile, unless the session already runs on it, which stays visible.
+          if (machine == null && (accounts.hasMachineLogin(entry) || session.account == machineLogin))
+            _accountTile(context, accounts, null, chosen: chosen == null && pool == null, now: now),
           for (final account in offered)
             _accountTile(context, accounts, account, chosen: account.name == chosen?.name, now: now, machineAlias: account == machine),
           for (final each in pools) _poolTile(context, each, chosen: each.name == pool?.name),

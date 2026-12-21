@@ -329,8 +329,18 @@ final class FakeAccountsHost implements AccountsHost {
     return AccountCatalog.parse({...?(catalogs[key] as Map<String, Object?>?), 'provider': provider});
   }
 
+  /// Lists the `local` account of every harness not in [signedOut], as the host does for a harness whose own login is there; a test
+  /// of the picker's machine login sets it. Off, only the accounts given are listed.
+  bool listsLogins = false;
+  final signedOut = <String>{};
+
   @override
-  Future<List<AccountInfo>> list() async => List.of(accounts);
+  Future<List<AccountInfo>> list() async => [
+    ...accounts,
+    if (listsLogins)
+      for (final each in providers)
+        if (!signedOut.contains(each.id) && !accounts.any((one) => one.automatic && one.agent == each.id)) harnessLogin(each.id),
+  ];
 
   @override
   Future<List<AccountEntry>> entries() async => List.of(hostEntries);

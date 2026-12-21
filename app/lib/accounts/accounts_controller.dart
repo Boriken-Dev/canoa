@@ -170,6 +170,13 @@ class AccountsController extends ChangeNotifier {
     return choices.where((each) => each.machineLogin && each.agent == harness).firstOrNull;
   }
 
+  /// Whether the harness of [entry] has a login where the host runs, or the host could not tell. The host lists the automatic `local`
+  /// account of a harness only then, so a harness with none has no machine login to run on.
+  bool hasMachineLogin(String entry) {
+    final harness = harnessOf(entry);
+    return harness != null && _logins.any((each) => each.agent == harness);
+  }
+
   /// Whether the credential of [account] reaches the agent in its environment (an API key or a token, not a login kept in a folder
   /// of its own), so a repository's settings could redirect it unless the entry that runs it lists it and limits them.
   bool keyReachesAgent(AccountInfo account) {

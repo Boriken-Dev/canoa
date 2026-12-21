@@ -32,7 +32,7 @@ Future<(SessionStore, OptionsAgent, ChatSession, FakeAccountsHost)> _running(Wid
   final agent = OptionsAgent(modes: OptionsAgent.claudeModes)
     ..resetsChoicesOnLoad = true
     ..holdTurns = hold;
-  final host = FakeAccountsHost(accounts: [account('one'), account('two'), account('login', kind: 'claude-login')]);
+  final host = FakeAccountsHost(accounts: [account('one'), account('two'), account('login', kind: 'claude-login')])..listsLogins = true;
   final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
   await pumpApp(tester, store, linked: agent.openLink, config: _config, accountsHost: host);
   await newSession(tester);

@@ -39,7 +39,7 @@ Map<Object?, Object?> _meta(OptionsAgent agent) {
   return (initialize['params'] as Map)['_meta'] as Map<Object?, Object?>;
 }
 
-FakeAccountsHost _host() => FakeAccountsHost(accounts: [account('work', kind: 'claude-login'), account('other', kind: 'claude-login'), account('metered')]);
+FakeAccountsHost _host() => FakeAccountsHost(accounts: [account('work', kind: 'claude-login'), account('other', kind: 'claude-login'), account('metered')])..listsLogins = true;
 
 Future<void> _open(WidgetTester tester, String source, {OptionsAgent? agent, SessionStore? store, CanoaConfig config = _config, FakeAccountsHost? host}) async {
   await pumpApp(tester, store ?? _store(), linked: (agent ?? OptionsAgent()).openLink, config: config, accountsHost: host ?? _host());
@@ -92,6 +92,38 @@ void main() {
     final work = tester.getTopLeft(find.byKey(const Key('account-choice work')));
     expect(machine.dy < work.dy || (machine.dy == work.dy && machine.dx < work.dx), isTrue);
     expect(find.descendant(of: find.byKey(const Key('account-machine')), matching: find.byIcon(Icons.check)), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a harness with no login where the host runs shows only its accounts', (tester) async {
+    final host = _host()..signedOut.add('claude');
+    await _open(tester, 'Claude', host: host);
+    await tester.tap(find.byKey(const Key('option-account')));
+    await frames(tester);
+    expect(find.byKey(const Key('account-machine')), findsNothing);
+    expect(find.byKey(const Key('account-choice work')), findsOneWidget);
+    expect(find.byKey(const Key('account-add')), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a harness with no login and no account still offers Add account', (tester) async {
+    final host = FakeAccountsHost()
+      ..listsLogins = true
+      ..signedOut.add('claude');
+    await _open(tester, 'Claude', host: host);
+    await tester.tap(find.byKey(const Key('option-account')));
+    await frames(tester);
+    expect(find.byKey(const Key('account-machine')), findsNothing);
+    expect(find.byKey(const Key('account-add')), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a harness whose login is there keeps the machine login tile', (tester) async {
+    final host = FakeAccountsHost(accounts: [account('work', kind: 'claude-login'), harnessLogin('claude')]);
+    await _open(tester, 'Claude', host: host);
+    await tester.tap(find.byKey(const Key('option-account')));
+    await frames(tester);
+    expect(find.byKey(const Key('account-machine')), findsOneWidget);
     await finish(tester);
   });
 

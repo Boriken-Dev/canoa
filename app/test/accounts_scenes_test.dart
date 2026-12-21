@@ -128,7 +128,9 @@ void main() {
 
   testWidgets('the composer\'s chip lists what the source offers, a held account disabled, desktop', (tester) async {
     final agent = OptionsAgent();
-    final host = _host()..hostEntries.add(const AccountEntry(name: 'Claude', harness: 'claude', accepts: ['claude-code', 'anthropic-api'], usable: ['work', 'metered', 'old']));
+    final host = _host()
+      ..listsLogins = true
+      ..hostEntries.add(const AccountEntry(name: 'Claude', harness: 'claude', accepts: ['claude-code', 'anthropic-api'], usable: ['work', 'metered', 'old']));
     final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
     await app.pumpApp(tester, store, linked: agent.openLink, config: _config, accountsHost: host);
     await app.newSession(tester);

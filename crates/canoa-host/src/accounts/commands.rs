@@ -307,13 +307,16 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                 let harness = agent.as_deref()?;
                 let record = record.as_ref().filter(|record| !record.needs_sign_in)?;
                 let file = LoginFile::of(harness, &account.kind)?;
-                let saved = record.credentials.get(file.credential())?;
+                let saved = record.credentials.get(file.credential());
                 let local = machine_files.entry(file).or_insert_with(|| {
                     matches!(catalogs.login(harness), Some(kind::Login::SignedIn(None)))
-                        .then(|| file.read())
-                        .flatten()
+                        .then(|| file.machine())
                 });
-                Some(file.matches(local.as_ref()?, saved))
+                Some(local.as_ref()?.matches(
+                    file,
+                    saved.map(String::as_str),
+                    &accounts.state_dir(&account.id),
+                ))
             })()
             .unwrap_or(false);
             let disabled = made.is_none().then(|| {
