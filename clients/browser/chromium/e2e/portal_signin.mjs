@@ -26,7 +26,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
-  appReady, control, fields, notSeeing, press, sayingText, seeing, seeingField, signInByPassword, sleep, startBrowser, waitFor,
+  appReady, control, fields, press, sayingText, seeing, seeingField, signInByPassword, sleep, startBrowser, waitFor,
 } from "./signin_app.mjs";
 
 const need = (name) => {
@@ -51,7 +51,8 @@ async function check(name, run) {
     await run();
     results.push(`ok   ${name}`);
   } catch (error) {
-    results.push(`FAIL ${name}: ${error.message}`);
+    results.push(`FAIL ${name}: ${error.message}\n     last answers: ${page.statuses.filter((status) => status.startsWith("/portal/")).slice(-6).join(", ")}`);
+    await signOut().catch(() => {});
   }
   console.log(results.at(-1));
 }
@@ -69,12 +70,14 @@ const mode = async ({ width, height, dark, mobile }) => {
 let at;
 const header = (cert) =>
   page.call("Network.setExtraHTTPHeaders", { headers: { ...(cert ? { "X-Client-Cert": cert } : {}), ...(at ? { "X-Test-Address": at } : {}) } });
-const where = () => page.run("location.pathname + location.search");
 const text = () => page.run("document.body.innerText");
 const until = (expression, what, ms = 30_000) => waitFor(what, () => page.run(expression), ms);
 async function go(pathname) {
-  await page.call("Page.navigate", { url: base + pathname });
-  await until(`location.pathname === ${JSON.stringify(pathname.split("?")[0])} && document.readyState === 'complete'`, pathname);
+  const { loaderId } = await page.call("Page.navigate", { url: base + pathname });
+  await waitFor(pathname, async () => {
+    const { frameTree } = await page.call("Page.getFrameTree");
+    return frameTree.frame.loaderId === loaderId && await page.run(`location.pathname === ${JSON.stringify(pathname.split("?")[0])} && document.readyState === 'complete'`);
+  });
 }
 // The sign-in screen, drawn and with its accessibility tree on.
 async function screen() {
@@ -88,23 +91,30 @@ async function shot(name) {
   const { data } = await page.call("Page.captureScreenshot", { format: "png" });
   writeFileSync(path.join(shots, `${name}.png`), Buffer.from(data, "base64"));
 }
-const signedInAs = () => page.run(`fetch('/portal/session').then(async (r) => r.status + ' ' + (await r.text()))`);
+const signedIn = () => waitFor("the signed-in page and session", async () => {
+  const answer = await page.run(`location.pathname === '/' && document.readyState === 'complete' && fetch('/portal/session').then(async (r) => r.status + ' ' + (await r.text()))`);
+  return typeof answer === "string" && answer.startsWith("200 ") ? answer : null;
+});
 const signOut = async () => {
   await page.call("Network.clearBrowserCookies");
 };
 async function fill(name, value) {
   await page.run(`(() => { const e = document.querySelector('[name=${name}]'); e.focus(); e.value = ${JSON.stringify(value)}; })()`);
 }
-const signedIn = () => until(`fetch('/portal/session').then((r) => r.status === 200)`, "the session");
 // The first step by password on the screen, and the certificate method by its tab and the screen's button.
 const passwordSignIn = async (account, secret) => {
   await seeingField(page, "Account");
   await signInByPassword(page, account, secret);
 };
 const certificateSignIn = async () => {
-  await press(page, "Certificate");
-  await seeing(page, "This connection is signed in with a certificate");
-  await press(page, "Sign in");
+  const note = "This connection is signed in with a certificate";
+  const method = await waitFor("the certificate method", async () => {
+    if ((await sayingText(page)).includes(note)) return "selected";
+    return (await control(page, "Certificate")) ? "tab" : null;
+  });
+  if (method === "tab") await press(page, "Certificate");
+  await seeing(page, note);
+  await press(page, "Try again");
 };
 
 const looks = [
@@ -141,8 +151,7 @@ await check("the sign-in screen shows both methods under a strict policy, in fou
 await check("a password signs in", async () => {
   await screen();
   await passwordSignIn(user, password);
-  await signedIn();
-  const answer = await signedInAs();
+  const answer = await signedIn();
   if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
   await signOut();
 });
@@ -163,8 +172,7 @@ await check("a trusted certificate signs in by the certificate method", async ()
   await header(trusted);
   await screen();
   await certificateSignIn();
-  await signedIn();
-  const answer = await signedInAs();
+  const answer = await signedIn();
   if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
   await signOut();
 });
@@ -180,6 +188,9 @@ await check("an unknown certificate is refused and the password fields are still
   await sleep(500);
   await shot("certificate-refused-phone-light");
   await mode(looks[0][1]);
+  await press(page, "Password");
+  await seeingField(page, "Account");
+  await seeingField(page, "Password");
   await signOut();
 });
 
@@ -188,7 +199,9 @@ await check("a browser that sends no certificate is told so, and the tries are n
   // More tries than the failure limit allows: none of them counts, so none is answered 429.
   await screen();
   for (let i = 0; i < 6; i++) {
+    const refused = page.statuses.filter((status) => status === "/portal/login 401").length;
     await certificateSignIn();
+    await waitFor("a new certificate refusal", () => page.statuses.filter((status) => status === "/portal/login 401").length > refused);
     await seeing(page, "Your browser sent no certificate.");
     const shown = await sayingText(page);
     if (!shown.includes("restart the browser") || shown.includes("Too many")) throw new Error(shown);
@@ -233,8 +246,7 @@ await check("a password sign-in with the browser's new certificate lets the cert
   await signOut();
   await screen();
   await certificateSignIn();
-  await signedIn();
-  if (!(await signedInAs()).includes(user)) throw new Error("not signed in as the account");
+  if (!(await signedIn()).includes(user)) throw new Error("not signed in as the account");
   // A session a certificate opened can see and remove the pin, and cannot add one.
   await go("/portal/certificate");
   const page2 = await text();
@@ -313,8 +325,7 @@ if (outside) {
     await header(trusted);
     await screen();
     await certificateSignIn();
-    await signedIn();
-    const answer = await signedInAs();
+    const answer = await signedIn();
     if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
     const index = await page.run(`fetch('/canoa.cfg').then((r) => r.status)`);
     if (index !== 200) throw new Error(`/canoa.cfg ${index}`);
@@ -342,6 +353,7 @@ if (outside) {
 }
 
 await check("failed passwords end in a 429 whose wait counts down and holds the button", async () => {
+  at = undefined;
   await header(undefined);
   for (let i = 0; i < 4; i++) {
     await screen();
