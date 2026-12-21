@@ -1500,7 +1500,6 @@ dependencies = [
  "rustls",
  "secret-service",
  "serde",
- "serde-saphyr 2.2.0",
  "serde_json",
  "sha1 0.11.0",
  "sha2 0.11.1",

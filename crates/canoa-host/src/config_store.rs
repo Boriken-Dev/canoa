@@ -132,15 +132,10 @@ impl FileStore {
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(CONFIG_FILE);
-        match crate::format::formats()
-            .from_slice(text.as_bytes(), anycfg::Options::new().name(name))
-        {
-            Ok(toml::Value::Table(table)) => Ok(table),
-            Ok(_) => Err(bad_value(format!(
-                "{CONFIG_FILE} is not a table of settings"
-            ))),
-            Err(error) => Err(bad_value(format!("{}: {error}", path.display()))),
-        }
+        let value = crate::format::read(text.as_bytes(), anycfg::Options::new().name(name))
+            .map_err(|error| bad_value(format!("{}: {error}", path.display())))?;
+        guatiao_serde::adapt::from_value::<toml::Table>(&value)
+            .map_err(|error| bad_value(format!("{}: {error}", path.display())))
     }
 
     fn revision_now(&self) -> Result<String, ProviderError> {

@@ -188,7 +188,6 @@ fn library_and_source_exclude_each_other_and_one_is_needed() {
 #[test]
 fn settings_are_tables_of_what_json_carries() {
     for bad in [
-        "[host.providers.p]\nsource = \"s\"\nprovider = \"p\"\n[host.providers.p.source_settings]\nwhen = 1979-05-27\n",
         "[host.providers.p]\nlibrary = \"l\"\nprovider = \"p\"\n[host.providers.p.settings]\nx = nan\n",
         "[host.providers.p]\nlibrary = \"l\"\nprovider = \"p\"\n[host.providers.p.settings]\nx = [inf]\n",
         "[host.providers.p]\nlibrary = \"l\"\nprovider = \"p\"\nsettings = \"x\"\n",
@@ -208,8 +207,8 @@ fn a_setting_is_never_shown() {
     let shown = format!("{config:?}");
     assert!(!shown.contains("SECRET"), "{shown}");
     assert!(shown.contains("token") && shown.contains("key"), "{shown}");
-    let refused = format!("{text}when = 1979-05-27\n");
-    let error = parse(&refused).expect_err("a date is refused");
+    let refused = format!("{text}x = {secret}\n");
+    let error = parse(&refused).expect_err("a bare word is no value");
     assert!(!error.to_string().contains("SECRET"), "{error}");
 }
 
@@ -3333,5 +3332,28 @@ fn overlay_extension_allowances_take_named_tree_digests() {
             Config::from_str_in(&format!("[host]\nallow_extensions = {{ {bad} }}"), &base())
                 .expect_err("a named digest is required");
         assert!(error.to_string().contains("allow_extensions"), "{error}");
+    }
+}
+
+#[test]
+fn a_toml_date_reads_as_its_text() {
+    let config = parse("[host.agents.a]\nprogram = \"x\"\ntitle = 2026-12-21\n").expect("parses");
+    assert_eq!(config.entries[0].title.as_deref(), Some("2026-12-21"));
+}
+
+#[cfg(all(feature = "yaml", feature = "json"))]
+#[test]
+fn a_parse_error_quotes_no_document_text_in_each_format() {
+    let secret = "sk-ant-oat01-SECRETSECRET";
+    for text in [
+        format!("[host]\norigins = [{secret}]\n"),
+        format!("#!yaml\nhost:\n  origins: [a, {secret}: [\n"),
+        format!("#!yaml\nhost: {secret}\n  - {secret}\n"),
+        format!("#!json\n{{\"host\": {{\"origins\": [{secret}]}}}}\n"),
+        format!("#!json\n{{\"host\": {secret}}}\n"),
+    ] {
+        let error = parse(&text).expect_err("refused");
+        assert!(!error.to_string().contains("SECRET"), "{error}");
+        assert!(!format!("{error:?}").contains("SECRET"), "{error:?}");
     }
 }

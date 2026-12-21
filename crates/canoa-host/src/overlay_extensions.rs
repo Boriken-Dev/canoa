@@ -101,11 +101,10 @@ fn source(files: &BTreeMap<&str, &[u8]>) -> Option<Source> {
     let mut manifests = Vec::new();
     let mut kinds = BTreeSet::new();
     for (&path, &bytes) in files.iter().filter(|(path, _)| manifest_name(path)) {
-        let manifest: Manifest = crate::format::formats()
-            .from_slice(bytes, anycfg::Options::new().name("manifest.cfg"))
-            .ok()?
-            .try_into()
-            .ok()?;
+        let manifest: Manifest =
+            crate::format::read(bytes, anycfg::Options::new().name("manifest.cfg"))
+                .ok()
+                .and_then(|value| guatiao_serde::adapt::from_value(&value).ok())?;
         if !matches!(manifest.runtime.as_str(), "js" | "python") {
             return None;
         }

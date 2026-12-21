@@ -22,8 +22,8 @@ doc = false
 [features]
 default = ["yaml", "json"]
 # canoa.cfg may be written in YAML (`#!yaml` on its first line) or JSON (`#!json`); TOML always.
-yaml = ["dep:serde-saphyr"]
-json = []
+yaml = ["guatiao-serde/yaml"]
+json = ["guatiao-serde/json"]
 # The web app built in: the site CANOA_WEB_DIST names at build time, served when [host.web] names no directory.
 web = []
 # Foundry Local's SDK, to run a model in this program's own process: it brings an HTTP client with the system's TLS library (OpenSSL on
@@ -107,7 +107,7 @@ coqui-transport-web.workspace = true
 # The one-time token a provider's process proves its socket with.
 getrandom.workspace = true
 guatiao.workspace = true
-guatiao-serde.workspace = true
+guatiao-serde = { workspace = true, features = ["anycfg", "toml"] }
 # The speech providers' forms, which a settings screen draws.
 guatiao-intake.workspace = true
 guatiao-source-js.workspace = true
@@ -147,7 +147,6 @@ toml.workspace = true
 # canoa.cfg edited in place by the accounts, pools and settings writers.
 toml_edit.workspace = true
 anycfg.workspace = true
-serde-saphyr = { workspace = true, optional = true }
 tracing.workspace = true
 ureq.workspace = true
 tar.workspace = true

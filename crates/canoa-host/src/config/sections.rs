@@ -21,7 +21,7 @@ use super::{
     HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
     RoleMember, WebConfig, WebMode, WebTls,
 };
-use crate::format::formats;
+use guatiao::{MapError, Tag};
 
 /// `[host.history]`. Errors name a key, never a value.
 pub(super) fn history_of(raw: RawHistory, directory: &Path) -> Result<HistoryConfig, ConfigError> {
@@ -648,11 +648,21 @@ pub(crate) fn plain_absolute(path: &Path) -> bool {
             .any(|segment| segment == "." || segment == "..")
 }
 
-pub(super) fn read_raw(bytes: &[u8], name: Option<&str>) -> Result<RawFile, anycfg::Error> {
+/// Why a canoa.cfg is not read: its text, or what it holds.
+#[derive(Debug)]
+pub(super) enum ReadError {
+    /// The format or the syntax.
+    Format(anycfg::Error),
+    /// A key or a value the host does not take.
+    Shape(MapError),
+}
+
+pub(super) fn read_raw(bytes: &[u8], name: Option<&str>) -> Result<RawFile, ReadError> {
     let options = name.map_or_else(anycfg::Options::new, |name| {
         anycfg::Options::new().name(name)
     });
-    formats().from_slice_typed::<RawFile>(bytes, options)
+    let value = crate::format::read(bytes, options).map_err(ReadError::Format)?;
+    guatiao_serde::adapt::from_value::<RawFile>(&value).map_err(ReadError::Shape)
 }
 
 /// What a key the host does not know is told as. Its name is a person's own text and may be a pasted secret, so it is told
@@ -669,9 +679,99 @@ fn unknown_key(table: &str, key: &str) -> String {
     }
 }
 
+/// A key's path with each open map's key written as a step of the path: `host.agents[a].x` as `host.agents.a.x`. A position
+/// in a list stays `[2]`.
+fn dotted(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path;
+    while let Some((before, after)) = rest.split_once('[') {
+        out.push_str(before);
+        match after.split_once(']') {
+            Some((inside, tail)) if !inside.bytes().all(|byte| byte.is_ascii_digit()) => {
+                out.push('.');
+                out.push_str(inside);
+                // A field read inside the entry follows its bracket with no separator.
+                if !tail.is_empty() && !tail.starts_with(['.', '[']) {
+                    out.push('.');
+                }
+                rest = tail;
+            }
+            _ => {
+                out.push('[');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A kind in a sentence.
+fn kind_of(tag: Option<Tag>) -> &'static str {
+    match tag {
+        Some(Tag::GUATIAO_BOOL) => "true or false",
+        Some(Tag::GUATIAO_NUMBER) => "a number",
+        Some(Tag::GUATIAO_STRING) => "text",
+        Some(Tag::GUATIAO_LIST) => "a list",
+        Some(Tag::GUATIAO_MAP) => "a table",
+        Some(Tag::GUATIAO_NULL) => "nothing",
+        _ => "another kind of value",
+    }
+}
+
+/// What a read of the document's value refused, as ours: the key's path and what it needed, never its value. A key nobody
+/// declared is told only for a removed one that `unknown_key` knows.
+fn shape_error(error: &MapError, file: Option<&Path>) -> ConfigError {
+    let (path, what) = match error {
+        MapError::BadValue { key, expected } if expected == "a key the type declares" => {
+            let key = dotted(key);
+            match key.rsplit_once('.') {
+                Some((parent, last)) => (parent.to_owned(), unknown_key(parent, last)),
+                None => (String::new(), unknown_key("", &key)),
+            }
+        }
+        MapError::BadValue { key, expected } if expected == "a key given once" => {
+            (dotted(key), "a key is given twice".to_owned())
+        }
+        MapError::BadValue { key, expected } => (dotted(key), format!("not {expected}")),
+        MapError::MissingKey { key } => (dotted(key), "a value is required".to_owned()),
+        MapError::WrongType {
+            key,
+            expected,
+            found,
+        } => (
+            dotted(key),
+            format!(
+                "expected {}, found {}",
+                kind_of(Some(*expected)),
+                kind_of(*found)
+            ),
+        ),
+        _ => (String::new(), "not of the expected shape".to_owned()),
+    };
+    ConfigError::Parse {
+        file: file.map(Path::to_owned),
+        line: None,
+        column: None,
+        what: if path.is_empty() {
+            what
+        } else {
+            format!("{path}: {what}")
+        },
+    }
+}
+
+/// The refusal of a read as ours.
+pub(super) fn config_error(error: &ReadError, file: Option<&Path>) -> ConfigError {
+    match error {
+        ReadError::Format(error) => format_error(error, file),
+        ReadError::Shape(error) => shape_error(error, file),
+    }
+}
+
 /// anycfg's refusal as ours: the position or the key's path, and its words only where they come from the schema. A value,
 /// or a key nobody declared (bar a removed one that `unknown_key` knows), is never told.
-pub(super) fn config_error(error: &anycfg::Error, file: Option<&Path>) -> ConfigError {
+fn format_error(error: &anycfg::Error, file: Option<&Path>) -> ConfigError {
     use anycfg::Error;
     let parse = |file: Option<&Path>, line, column, what: String| ConfigError::Parse {
         file: file.map(Path::to_owned),
@@ -680,8 +780,8 @@ pub(super) fn config_error(error: &anycfg::Error, file: Option<&Path>) -> Config
         what,
     };
     match error {
-        Error::Source { cause, .. } => config_error(cause, file),
-        Error::File { path, cause } => config_error(cause, Some(path)),
+        Error::Source { cause, .. } => format_error(cause, file),
+        Error::File { path, cause } => format_error(cause, Some(path)),
         Error::Parse {
             format,
             line,
@@ -697,23 +797,9 @@ pub(super) fn config_error(error: &anycfg::Error, file: Option<&Path>) -> Config
         ),
         Error::Conversion { path, message } => {
             let message = message.as_deref().unwrap_or("not of the expected shape");
-            let (path, what) = if message.starts_with("unknown field") {
-                // The unknown key is the last of the path.
-                match path.as_deref().map(|path| path.rsplit_once('.')) {
-                    Some(Some((parent, key))) => {
-                        (Some(parent.to_owned()), unknown_key(parent, key))
-                    }
-                    Some(None) => (None, unknown_key("", path.as_deref().unwrap_or_default())),
-                    None => (None, "a setting this host does not know".to_owned()),
-                }
-            } else if message.starts_with("duplicate field") {
-                (path.clone(), "a key is given twice".to_owned())
-            } else {
-                (path.clone(), message.to_owned())
-            };
             let what = match path {
-                Some(path) if !path.is_empty() => format!("{path}: {what}"),
-                _ => what,
+                Some(path) if !path.is_empty() => format!("{path}: {message}"),
+                _ => message.to_owned(),
             };
             parse(file, None, None, what)
         }

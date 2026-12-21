@@ -92,13 +92,13 @@ pub(crate) fn edit_document(
     let formats = crate::format::formats();
     let name = file_name(path);
     let refused = |error: anycfg::Error| Failed::run(format!("{}: {error}", path.display()));
-    let mut value = formats
-        .from_slice(text.as_bytes(), anycfg::Options::new().name(name))
-        .map_err(refused)?;
-    let toml::Value::Table(table) = &mut value else {
-        return Err(Failed::run(format!("{}: not a table", path.display())));
-    };
-    edit(table)?;
+    let read =
+        crate::format::read(text.as_bytes(), anycfg::Options::new().name(name)).map_err(refused)?;
+    let mut table = guatiao_serde::adapt::from_value::<toml::Table>(&read)
+        .map_err(|error| Failed::run(format!("{}: {error}", path.display())))?;
+    edit(&mut table)?;
+    let value = guatiao_serde::adapt::to_value_in(&table, guatiao::Alloc::rust())
+        .map_err(|error| Failed::run(format!("{}: {error}", path.display())))?;
     let extension = Path::new(name).extension().and_then(|ext| ext.to_str());
     let bytes = if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("cfg")) {
         formats.to_auto_vec(&value, format, "cfg")

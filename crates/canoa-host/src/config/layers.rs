@@ -269,10 +269,12 @@ mod tests {
     fn three_layers_in_three_formats_merge_key_by_key_and_entries_whole() {
         let mut merged = toml::Value::Table(toml::Table::new());
         for name in ["installed.cfg", "system.cfg", "user.cfg"] {
-            let layer = crate::format::formats()
-                .load(fixture(name), anycfg::Options::new())
-                .expect(name);
-            merge_into(&mut merged, layer);
+            let bytes = std::fs::read(fixture(name)).expect(name);
+            let layer = crate::format::read(&bytes, anycfg::Options::new().name(name)).expect(name);
+            merge_into(
+                &mut merged,
+                guatiao_serde::adapt::from_value(&layer).expect(name),
+            );
         }
         let shown = serde_json::to_value(&merged).expect("json");
         let expected: serde_json::Value =
