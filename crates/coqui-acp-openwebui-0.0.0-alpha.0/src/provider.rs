@@ -12,7 +12,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use coqui_acp_api::guatiao::ToValue as _;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::guatiao::{FromValue as _, Provider};
+use coqui_acp_api::guatiao::{FromValue as _, Provider, Status as Code};
 use coqui_acp_api::service::http::Reply;
 use coqui_acp_api::service::{key_form, key_of};
 use coqui_acp_api::{
@@ -23,42 +23,49 @@ use coqui_acp_api::{
     SignedInQuery, UnknownKind, WatchRequest,
 };
 use coqui_acp_api::{Bucket, Coverage, Refill, Source, Unit};
-use coqui_acp_harness::login::{asked, supervise};
+use coqui_acp_harness::login::{asked, gone, supervise};
 use serde_json::{Value, json};
 
 use crate::account::{self, API_KEY, KIND, LDAP, PASSWORD, SET_KEY, Settings, Who};
 use crate::client::{detail, get, post};
 
+fn refused(why: impl AsRef<str>) -> ProviderError {
+    ProviderError::new(Code::GUATIAO_ERR_BAD_VALUE, why.as_ref())
+}
+
+fn unsupported(why: &str) -> ProviderError {
+    ProviderError::new(Code::GUATIAO_ERR_UNSUPPORTED, why)
+}
+
+fn internal(why: &str) -> ProviderError {
+    ProviderError::new(Code::GUATIAO_ERR_INTERNAL, why)
+}
+
 /// `login refused: ` with what the server said, when it said something.
 fn login_refused(what: &str, reply: &Reply) -> ProviderError {
     match detail(reply) {
-        Some(said) => {
-            ProviderError::bad_value(&format!("login refused: {what} (the server says: {said})"))
-        }
-        None => ProviderError::bad_value(&format!("login refused: {what}")),
+        Some(said) => refused(format!("login refused: {what} (the server says: {said})")),
+        None => refused(format!("login refused: {what}")),
     }
 }
 
 fn unreachable(error: &impl core::fmt::Display) -> ProviderError {
-    ProviderError::bad_value(&format!("login refused: {error}"))
+    refused(format!("login refused: {error}"))
 }
 
 /// The address and the key of `grant`, read as an account of this kind.
 fn key_of_grant(grant: &AccountGrant) -> Result<(String, String), ProviderError> {
     grant.check_id()?;
     if grant.kind != KIND {
-        return Err(ProviderError::bad_value(
-            "this provider keeps no account of that kind",
-        ));
+        return Err(refused("this provider keeps no account of that kind"));
     }
-    let settings = Settings::from_value(&grant.settings)
-        .map_err(|why| ProviderError::bad_value(&why.to_string()))?;
+    let settings = Settings::from_value(&grant.settings).map_err(|why| refused(why.to_string()))?;
     let key = grant
         .credentials
         .expose()
         .get(API_KEY)
         .filter(|key| !key.is_empty())
-        .ok_or_else(|| ProviderError::bad_value("the account holds no key"))?
+        .ok_or_else(|| refused("the account holds no key"))?
         .to_owned();
     Ok((settings.address().to_owned(), key))
 }
@@ -107,7 +114,7 @@ fn verify(base: &str, key: &str) -> Result<(), ProviderError> {
             "the server did not accept it. The key may be wrong or revoked, API keys may be switched off for the server or for this user, or the server may limit the paths a key can call",
             &reply,
         )),
-        other => Err(ProviderError::bad_value(&format!(
+        other => Err(refused(format!(
             "login refused: the server answered status {other} to its model list"
         ))),
     }
@@ -117,7 +124,7 @@ fn verify(base: &str, key: &str) -> Result<(), ProviderError> {
 fn server_offers(base: &str, ldap: bool) -> Result<(), ProviderError> {
     let reply = get(&format!("{base}/config"), None).map_err(|why| unreachable(&why))?;
     if reply.status != 200 || !reply.body.is_object() {
-        return Err(ProviderError::bad_value(
+        return Err(refused(
             "login refused: this address does not answer as an Open WebUI server does (its /api/config is missing)",
         ));
     }
@@ -128,12 +135,12 @@ fn server_offers(base: &str, ldap: bool) -> Result<(), ProviderError> {
             .and_then(Value::as_bool)
     };
     if ldap && on("enable_ldap") == Some(false) {
-        return Err(ProviderError::bad_value(
+        return Err(refused(
             "login refused: this server has no LDAP sign-in; use the email and password method or a key",
         ));
     }
     if !ldap && on("enable_login_form") == Some(false) {
-        return Err(ProviderError::bad_value(
+        return Err(refused(
             "login refused: this server takes no password sign-in (it signs people in through a browser); make a key in Open WebUI, under Settings, Account, and use the key method",
         ));
     }
@@ -174,36 +181,36 @@ fn sign_in(base: &str, ldap: bool, user: &str, password: &str) -> Result<Session
             ));
         }
         429 => {
-            return Err(ProviderError::bad_value(
+            return Err(refused(
                 "login refused: too many attempts; the server asks you to wait a few minutes",
             ));
         }
         other => {
-            return Err(ProviderError::bad_value(&format!(
+            return Err(refused(format!(
                 "login refused: the server answered status {other}"
             )));
         }
     }
     match reply.body.get("next_step").and_then(Value::as_str) {
         Some("pending") => {
-            return Err(ProviderError::bad_value(
+            return Err(refused(
                 "login refused: the account is waiting for an administrator's approval",
             ));
         }
         Some("enroll" | "verify" | "recover" | "replace") => {
-            return Err(ProviderError::bad_value(
+            return Err(refused(
                 "login refused: the account uses two-factor sign-in, which a program cannot finish; make a key in Open WebUI, under Settings, Account, and use the key method",
             ));
         }
         Some(_) => {
-            return Err(ProviderError::bad_value(
+            return Err(refused(
                 "login refused: the server asks for a step this provider does not know",
             ));
         }
         None => {}
     }
     if reply.body.get("role").and_then(Value::as_str) == Some("pending") {
-        return Err(ProviderError::bad_value(
+        return Err(refused(
             "login refused: the account is waiting for an administrator's approval",
         ));
     }
@@ -212,9 +219,7 @@ fn sign_in(base: &str, ldap: bool, user: &str, password: &str) -> Result<Session
         .get("token")
         .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
-        .ok_or_else(|| {
-            ProviderError::bad_value("login refused: the server's answer holds no session")
-        })?;
+        .ok_or_else(|| refused("login refused: the server's answer holds no session"))?;
     Ok(Session {
         token: token.to_owned(),
         expires_at: reply.body.get("expires_at").and_then(Value::as_i64),
@@ -283,7 +288,7 @@ fn key_for(base: &str, session: &Session) -> Result<Held, ProviderError> {
                 200..=299 if has_key(&made) => made,
                 403 => return Ok(session_only(session, Why::NoKeys)),
                 other => {
-                    return Err(ProviderError::bad_value(&format!(
+                    return Err(refused(format!(
                         "login refused: the server made no key (status {other})"
                     )));
                 }
@@ -291,7 +296,7 @@ fn key_for(base: &str, session: &Session) -> Result<Held, ProviderError> {
         }
         403 => return Ok(session_only(session, Why::NoKeys)),
         other => {
-            return Err(ProviderError::bad_value(&format!(
+            return Err(refused(format!(
                 "login refused: the server would not give the account's key (status {other})"
             )));
         }
@@ -334,9 +339,7 @@ impl AccountProvider for OpenWebUiAccounts {
     fn provides(&self, account: AccountRef) -> Result<Vec<String>, ProviderError> {
         account.check_id()?;
         if account.kind != KIND {
-            return Err(ProviderError::bad_value(
-                "this provider keeps no account of that kind",
-            ));
+            return Err(refused("this provider keeps no account of that kind"));
         }
         Ok(account::provides())
     }
@@ -349,12 +352,10 @@ impl AccountProvider for OpenWebUiAccounts {
     ) -> Result<LoginOutcome, ProviderError> {
         let method = request.method.clone();
         if ![SET_KEY, PASSWORD, LDAP].contains(&method.as_str()) {
-            return Err(ProviderError::bad_value(
-                "Open WebUI has no such way to sign in",
-            ));
+            return Err(refused("Open WebUI has no such way to sign in"));
         }
-        let settings = Settings::from_value(&request.inputs)
-            .map_err(|why| ProviderError::bad_value(&why.to_string()))?;
+        let settings =
+            Settings::from_value(&request.inputs).map_err(|why| refused(why.to_string()))?;
         let started = Instant::now();
         let timeout = Duration::from_millis(request.timeout_ms);
         supervise(
@@ -394,11 +395,10 @@ impl AccountProvider for OpenWebUiAccounts {
                     );
                     let answer = asked(prompter.ask(form))?;
                     if started.elapsed() >= timeout {
-                        return Err(ProviderError::gone("login timed out"));
+                        return Err(gone("login timed out"));
                     }
-                    let who = Who::from_value(&answer.values).map_err(|_| {
-                        ProviderError::bad_value("login refused: nothing was entered")
-                    })?;
+                    let who = Who::from_value(&answer.values)
+                        .map_err(|_| refused("login refused: nothing was entered"))?;
                     let user = who.user.trim().to_owned();
                     let password = answer
                         .secrets
@@ -407,9 +407,7 @@ impl AccountProvider for OpenWebUiAccounts {
                         .unwrap_or_default()
                         .to_owned();
                     if user.is_empty() || password.is_empty() {
-                        return Err(ProviderError::bad_value(
-                            "login refused: nothing was entered",
-                        ));
+                        return Err(refused("login refused: nothing was entered"));
                     }
                     let session = sign_in(&base, ldap, &user, &password)?;
                     drop(password);
@@ -431,7 +429,7 @@ impl AccountProvider for OpenWebUiAccounts {
                     (held, Some(user))
                 };
                 if started.elapsed() >= timeout {
-                    return Err(ProviderError::gone("login timed out"));
+                    return Err(gone("login timed out"));
                 }
                 let mut credentials = Credentials::new();
                 credentials.insert(API_KEY, held.key);
@@ -452,7 +450,7 @@ impl AccountProvider for OpenWebUiAccounts {
     ) -> Result<RenewReport, ProviderError> {
         drop(spawner);
         key_of_grant(&request.account)?;
-        Err(ProviderError::unsupported(
+        Err(unsupported(
             "an Open WebUI key never expires and no password is kept to sign in again: a session that ended is replaced by signing in again",
         ))
     }
@@ -466,17 +464,15 @@ impl AccountProvider for OpenWebUiAccounts {
         drop((spawner, keeper));
         request.account.check_id()?;
         if request.account.kind != KIND {
-            return Err(ProviderError::bad_value(
-                "this provider keeps no account of that kind",
-            ));
+            return Err(refused("this provider keeps no account of that kind"));
         }
-        Err(ProviderError::unsupported(
+        Err(unsupported(
             "a key at a server is in no file a program renews, so there is nothing to watch",
         ))
     }
 
     fn signed_in(&self, _: SignedInQuery) -> Result<SignedInCheck, ProviderError> {
-        Err(ProviderError::unsupported(
+        Err(unsupported(
             "Open WebUI has no login the program keeps for itself",
         ))
     }
@@ -489,17 +485,14 @@ impl AccountProvider for OpenWebUiAccounts {
     ) -> Result<AccountUsage, ProviderError> {
         drop((spawner, keeper));
         let (base, key) = key_of_grant(&query.account)?;
-        let reply = get(&format!("{base}/v1/users/usage"), Some(&key)).map_err(|why| {
-            ProviderError::internal(&format!("the token totals could not be read: {why}"))
-        })?;
+        let reply = get(&format!("{base}/v1/users/usage"), Some(&key))
+            .map_err(|why| internal(&format!("the token totals could not be read: {why}")))?;
         let mut usage = match reply.status {
             200..=299 => token_totals(&reply.body, now()).ok_or_else(|| {
-                ProviderError::internal(
-                    "the server's token totals are not in the shape Open WebUI writes",
-                )
+                internal("the server's token totals are not in the shape Open WebUI writes")
             })?,
             401 | 403 => {
-                return Err(ProviderError::internal(
+                return Err(internal(
                     "the server refused the key (status 401 or 403): the sign-in may have ended",
                 ));
             }
@@ -507,7 +500,7 @@ impl AccountProvider for OpenWebUiAccounts {
                 "this Open WebUI does not report a person's token totals (it is older than the version that does)",
             ),
             other => {
-                return Err(ProviderError::internal(&format!(
+                return Err(internal(&format!(
                     "the token totals could not be read: the server answered status {other}"
                 )));
             }

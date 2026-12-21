@@ -612,6 +612,10 @@ impl AcceptedSlot {
     }
 }
 
+fn refuse(why: impl Into<String>) -> ProviderError {
+    ProviderError::new(guatiao::Status::GUATIAO_ERR_BAD_VALUE, &why.into())
+}
+
 impl AccountCatalog {
     /// Why an account is not one this harness takes: `Ok` when its kind is listed, or when it
     /// provides a standard the harness accepts. A grant's credentials are read when it is
@@ -638,9 +642,7 @@ impl AccountCatalog {
     /// lists both sets of ids and no value).
     pub fn accepted_by(&self, provides: &[String]) -> Result<&Accepted, ProviderError> {
         if provides.iter().any(|p| !crate::standard::is_standard(p)) {
-            return Err(ProviderError::bad_value(
-                "the account names a standard that is not an id",
-            ));
+            return Err(refuse("the account names a standard that is not an id"));
         }
         if let Some(accepted) = self
             .accepts
@@ -656,7 +658,7 @@ impl AccountCatalog {
                 ids.join(", ")
             }
         };
-        Err(ProviderError::bad_value(&alloc::format!(
+        Err(refuse(alloc::format!(
             "this harness takes no account of that kind: it accepts {}, and the account provides {}",
             list(self.accepts.iter().map(|a| a.standard.as_str()).collect()),
             list(provides.iter().map(String::as_str).collect()),

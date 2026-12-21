@@ -21,29 +21,34 @@ use coqui_acp_api::{
     LoginOutcome, LoginPrompter, LoginRequest, ModelListing, ProcessSpawner, RenewReport,
     RenewRequest, SignedInCheck, SignedInQuery, WatchRequest,
 };
-use coqui_acp_harness::login::{asked, supervise};
+use coqui_acp_harness::login::{asked, gone, supervise};
 
 use crate::account::{self, API_KEY, KIND, SET_KEY, Settings};
 
 /// The version header every Anthropic API request carries.
 const API_VERSION: &str = "2023-06-01";
 
+fn refused(why: impl AsRef<str>) -> ProviderError {
+    ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, why.as_ref())
+}
+
+fn unsupported(why: &str) -> ProviderError {
+    ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, why)
+}
+
 /// The address and the key of `grant`, read as an account of this kind.
 fn key_of_grant(grant: &AccountGrant) -> Result<(String, String), ProviderError> {
     grant.check_id()?;
     if grant.kind != KIND {
-        return Err(ProviderError::bad_value(
-            "this provider keeps no account of that kind",
-        ));
+        return Err(refused("this provider keeps no account of that kind"));
     }
-    let settings = Settings::from_value(&grant.settings)
-        .map_err(|why| ProviderError::bad_value(&why.to_string()))?;
+    let settings = Settings::from_value(&grant.settings).map_err(|why| refused(why.to_string()))?;
     let key = grant
         .credentials
         .expose()
         .get(API_KEY)
         .filter(|key| !key.is_empty())
-        .ok_or_else(|| ProviderError::bad_value("the account holds no key"))?
+        .ok_or_else(|| refused("the account holds no key"))?
         .to_owned();
     Ok((settings.address().to_owned(), key))
 }
@@ -67,9 +72,7 @@ impl AccountProvider for AnthropicAccounts {
     fn provides(&self, account: AccountRef) -> Result<Vec<String>, ProviderError> {
         account.check_id()?;
         if account.kind != KIND {
-            return Err(ProviderError::bad_value(
-                "this provider keeps no account of that kind",
-            ));
+            return Err(refused("this provider keeps no account of that kind"));
         }
         Ok(account::provides())
     }
@@ -81,12 +84,10 @@ impl AccountProvider for AnthropicAccounts {
         prompter: Object<dyn LoginPrompter>,
     ) -> Result<LoginOutcome, ProviderError> {
         if request.method != SET_KEY {
-            return Err(ProviderError::bad_value(
-                "Anthropic has no such way to sign in",
-            ));
+            return Err(refused("Anthropic has no such way to sign in"));
         }
-        let settings = Settings::from_value(&request.inputs)
-            .map_err(|why| ProviderError::bad_value(&why.to_string()))?;
+        let settings =
+            Settings::from_value(&request.inputs).map_err(|why| refused(why.to_string()))?;
         let form = key_form(
             "Enter the Anthropic API key",
             "The key is sent to the address of the account only.",
@@ -100,7 +101,7 @@ impl AccountProvider for AnthropicAccounts {
             Box::new(move |_, prompter, _| {
                 let answer = asked(prompter.ask(form))?;
                 if started.elapsed() >= timeout {
-                    return Err(ProviderError::gone("login timed out"));
+                    return Err(gone("login timed out"));
                 }
                 let mut credentials = Credentials::new();
                 credentials.insert(API_KEY, key_of(&answer)?);
@@ -124,9 +125,7 @@ impl AccountProvider for AnthropicAccounts {
     ) -> Result<RenewReport, ProviderError> {
         drop(spawner);
         key_of_grant(&request.account)?;
-        Err(ProviderError::unsupported(
-            "an API key is replaced by entering a new key",
-        ))
+        Err(unsupported("an API key is replaced by entering a new key"))
     }
 
     fn watch(
@@ -138,17 +137,15 @@ impl AccountProvider for AnthropicAccounts {
         drop((spawner, keeper));
         request.account.check_id()?;
         if request.account.kind != KIND {
-            return Err(ProviderError::bad_value(
-                "this provider keeps no account of that kind",
-            ));
+            return Err(refused("this provider keeps no account of that kind"));
         }
-        Err(ProviderError::unsupported(
+        Err(unsupported(
             "an API key is in no file a program renews, so there is nothing to watch",
         ))
     }
 
     fn signed_in(&self, _: SignedInQuery) -> Result<SignedInCheck, ProviderError> {
-        Err(ProviderError::unsupported(
+        Err(unsupported(
             "an API key has no login the program keeps for itself",
         ))
     }
@@ -175,7 +172,7 @@ impl AccountProvider for AnthropicAccounts {
         let mut sources = KeySources::new(&url, &headers, now);
         // Anthropic's own address has no key-information route; a gateway behind a `base_url` may.
         if Settings::from_value(&query.account.settings)
-            .map_err(|why| ProviderError::bad_value(&why.to_string()))?
+            .map_err(|why| refused(why.to_string()))?
             .base_url
             .is_some()
         {

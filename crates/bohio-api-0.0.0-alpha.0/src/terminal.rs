@@ -10,6 +10,7 @@
 use guatiao::library::{Object, ProviderError};
 
 use crate::model::{Delivery, SourceInfo, TerminalExit, TerminalOpen};
+use crate::unsupported;
 
 /// A source of terminals.
 #[guatiao::kind(name = "bohio_terminal")]
@@ -80,9 +81,7 @@ pub trait Terminal: Send + Sync {
     /// `UNSUPPORTED` when the source has no size (it lacks `resize`).
     fn resize(&self, cols: u16, rows: u16) -> Result<(), ProviderError> {
         let _ = (cols, rows);
-        Err(ProviderError::unsupported(
-            "this terminal has no size to change",
-        ))
+        Err(unsupported("this terminal has no size to change"))
     }
 
     /// Delivers a signal by name (`interrupt`, `terminate`, `kill`, `hangup`, `quit`, `user1`, `user2`).
@@ -92,8 +91,6 @@ pub trait Terminal: Send + Sync {
     /// `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
     fn signal(&self, name: &str) -> Result<Delivery, ProviderError> {
         let _ = name;
-        Err(ProviderError::unsupported(
-            "this terminal has no program to signal",
-        ))
+        Err(unsupported("this terminal has no program to signal"))
     }
 }

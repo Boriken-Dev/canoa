@@ -17,6 +17,7 @@ use guatiao::Status;
 use guatiao::library::{Object, ProviderError};
 
 use crate::model::{DirEntryModel, FileStat, OpenModel, SourceInfo, TimeModel, VfsStat};
+use crate::unsupported;
 
 /// The words a failure's message starts with (`not_found: ...`).
 pub mod word {
@@ -311,7 +312,7 @@ pub trait Directory: Send + Sync {
     /// `UNSUPPORTED` when the source cannot tell (it lacks `statvfs`).
     fn statvfs(&self, relative: &str) -> Result<VfsStat, ProviderError> {
         let _ = relative;
-        Err(ProviderError::unsupported(
+        Err(unsupported(
             "this source cannot tell the space of a file system",
         ))
     }

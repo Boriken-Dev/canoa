@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-gateway at e5ffca8534d37fea3b22d61e51cb471d03999fb0, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-gateway at c1bec2861706a1629f0b5a3d6200a00514303ef4, with what it inherits written out.
 [package]
 name = "coqui-acp-gateway"
 description = "API gateway accounts and model listings"
@@ -26,7 +26,7 @@ path = "crates/coqui-acp-api"
 features = ["contract"]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "d9f211598cd37beda86e292fec5b62f920f9840c"
+rev = "8cd80cf6ffac9bde25077475d1e4b83349550f6b"
 default-features = false
 [dev-dependencies.serde_json]
 version = "1"

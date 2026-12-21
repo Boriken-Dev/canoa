@@ -41,8 +41,8 @@ use guatiao_builder::Described;
 use coqui_access::guatiao::Provider;
 use coqui_access::guatiao::library::ProviderError;
 use coqui_access::{
-    Factor, Limit, Offer, SignInContext, SignInDecision, SignInPolicy, Subject, clients, methods,
-    purposes,
+    Factor, Limit, Offer, SignInContext, SignInDecision, SignInPolicy, Subject, clients, error,
+    methods, purposes,
 };
 use coqui_net_acl::IpNet;
 
@@ -368,7 +368,7 @@ impl core::error::Error for SignInRulesError {}
 /// A rule set refused while building the provider is a bad configuration value.
 impl From<SignInRulesError> for ProviderError {
     fn from(error: SignInRulesError) -> Self {
-        ProviderError::bad_value(&error.0)
+        error::bad_value(&error.0)
     }
 }
 

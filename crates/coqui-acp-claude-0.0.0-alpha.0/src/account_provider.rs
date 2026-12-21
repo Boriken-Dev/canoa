@@ -335,6 +335,10 @@ fn not_confirmed(error: &ModelsError) -> ModelListing {
     ModelListing::unavailable(UnknownKind::Failed, why)
 }
 
+fn unsupported(why: &str) -> ProviderError {
+    ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, why)
+}
+
 impl AccountProvider for ClaudeAccounts {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         let mut info = AccountProviderInfo::new("Claude accounts");
@@ -392,14 +396,14 @@ impl AccountProvider for ClaudeAccounts {
             .kind(&grant.kind)
             .is_some_and(|kind| kind.rotates && kind.state_dir)
         {
-            return Err(ProviderError::unsupported(
+            return Err(unsupported(
                 "this kind of account keeps its credential in no file that a program renews, so there is nothing to watch",
             ));
         }
         let applied = accounts::plan(grant)?;
         let files = Files::new(Arc::new(spawner));
         if !files.available() {
-            return Err(ProviderError::unsupported(
+            return Err(unsupported(
                 "this spawner serves no private files, which the login is kept in",
             ));
         }

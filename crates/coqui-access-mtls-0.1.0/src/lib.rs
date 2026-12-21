@@ -26,7 +26,7 @@ use coqui_access::guatiao::library::ProviderError;
 use coqui_access::guatiao::{FromValue, Schema, ToValue};
 use coqui_access::{
     AccountInfo, AccountPut, Accounts, Attempt, Authenticator, Description, Directory, Lookup,
-    Person, PutOutcome, Verdict, Waiting, takes,
+    Person, PutOutcome, Verdict, Waiting, error, takes,
 };
 use coqui_access_kit::pick::Pick;
 use coqui_access_kit::{
@@ -707,15 +707,15 @@ impl Accounts for MtlsAccounts {
     /// never the last one.
     fn put(&self, account: AccountPut) -> Result<PutOutcome, ProviderError> {
         if !self.limits.allows_field(&account.name) {
-            return Err(ProviderError::bad_value("a peer has a name"));
+            return Err(error::bad_value("a peer has a name"));
         }
         if account.reset || account.unlock {
-            return Err(ProviderError::unsupported(
+            return Err(error::unsupported(
                 "this provider keeps no reset mark or failure count",
             ));
         }
         if account.expires_unix.is_some() {
-            return Err(ProviderError::bad_value("peers do not expire"));
+            return Err(error::bad_value("peers do not expire"));
         }
         let change = account
             .secret
@@ -725,9 +725,7 @@ impl Accounts for MtlsAccounts {
                 None => Pin::parse(text).map(Change::Add),
             })
             .transpose()
-            .map_err(|_| {
-                ProviderError::bad_value("that is not a certificate fingerprint or key pin")
-            })?;
+            .map_err(|_| error::bad_value("that is not a certificate fingerprint or key pin"))?;
         let accepted = self
             .peers
             .put_with(|records| {
@@ -797,7 +795,7 @@ impl Accounts for MtlsAccounts {
             .and_then(|removed| {
                 removed
                     .then_some(())
-                    .ok_or_else(|| ProviderError::not_found("there is no such peer"))
+                    .ok_or_else(|| error::not_found("there is no such peer"))
             })
     }
 

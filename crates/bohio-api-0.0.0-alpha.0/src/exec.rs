@@ -11,6 +11,7 @@
 use guatiao::library::{Object, ProviderError};
 
 use crate::model::{Delivery, ExecStart, SourceInfo, TerminalExit};
+use crate::unsupported;
 
 /// The `stream` argument of [`Process::read`] that reads standard output.
 pub const STDOUT: u8 = 1;
@@ -93,8 +94,6 @@ pub trait Process: Send + Sync {
     /// `UNSUPPORTED` when the source cannot signal (it lacks `signals`).
     fn signal(&self, name: &str) -> Result<Delivery, ProviderError> {
         let _ = name;
-        Err(ProviderError::unsupported(
-            "this source cannot signal a program",
-        ))
+        Err(unsupported("this source cannot signal a program"))
     }
 }
