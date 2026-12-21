@@ -163,6 +163,7 @@ not offered here, `429` too many tries (with `Retry-After`), `503` busy or not a
 `Portal-Setup`: `link` (the person may, at `/portal/factor`) or `administrator` (an administrator does); the header is absent when there
 is nothing to say. A sign-in made for the Office dialog ends with `303 /office/dialog.html#done=STRING` for a page that posted the
 form; to the app's own request, which cannot read where a redirect goes, it answers `200` with `Portal-Handoff: /office/dialog.html#done=STRING`.
+The same header answers `POST /portal/handoff` (below) with the address a second browser goes on at.
 
 ### Signing in by certificate
 
@@ -577,6 +578,11 @@ an administrator does**. Two purposes, because they are not the same trust:
   administrator `reset`s the account and sets the next one up.
 - Whoever holds the first factor can set up a code for an account that has none, where an `enrol_first` rule allows it. That is
   what such a rule says.
+- **The desktop app opens this page in the system's browser, which holds none of the app's cookies.** The app posts `/portal/handoff`
+  with its pending sign-in's cookie and opens the `Portal-Handoff` address, `GET /portal/factor?handoff=STRING`. The string is
+  good once, for sixty seconds, and only for a sign-in that is pending; the portal answers it with `303 /portal/factor` and a pending
+  cookie of its own for that browser, a copy of the same steps, so setting the code up there is what the page already says, and
+  the app's own sign-in goes on beside it. A used, old or unknown string is `303 /portal/login` and sets nothing.
 
 `{{ program }} portal --config FILE factor ...`, run as the portal's account, is the administrator's way:
 
@@ -1100,6 +1106,7 @@ With `base_path` set, every path below is under it.
 | `GET /{{ config_file }}` | the person's host, in the configuration file's format: `peer`, `method`, `os`, `user` and each entry (a `[[entries]]` table) with a `url` through the portal (`/portal/ws/entry/NAME`, `/portal/ws/control`), starting the host if it is not running |
 | `GET /portal/ws/entry/NAME`, `GET /portal/ws/control` | a WebSocket to that entry or the control channel of the person's own host |
 | `POST /portal/pair` `{"peer": ID}` | accepts the browser's key once it has connected and waits in the host |
+| `POST /portal/handoff` | from a pending sign-in (its cookie, the portal's own page; else `401` or `403`): `200` with `Portal-Handoff: /portal/factor?handoff=STRING`, a string good once for sixty seconds, that another browser opens to go on with the same sign-in (see "Setting a code up") |
 | `GET /portal/pages.css`, `/portal/pages.js`, `/portal/icon.svg` | the stylesheet, script and icon of the portal's own pages |
 | `GET /office/...`, `POST /office/session` | the Office add-in, only with `office = true`: see "The Office add-in" |
 | anything else, `GET` | the web app and its files, to anyone (a build's manifest, favicon and icons included), under the app's own security headers |
