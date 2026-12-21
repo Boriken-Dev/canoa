@@ -13,8 +13,6 @@ use coqui_transport::{Channel, Failure};
 use coqui_transport_pipe::{OsIdentity, ReadTimeout, WriteTimeout};
 use coqui_transport_web::frame;
 
-use crate::link_seal::Sealed;
-
 pub use coqui_transport_pipe::{Error, Listener, PipeName, Stream};
 
 /// The size of a frame's length prefix.
@@ -29,118 +27,10 @@ struct Reading {
     buffer: Vec<u8>,
 }
 
-/// What a channel is carried on: a pipe or Unix socket, or a TCP stream that has proved its end (`link_proof`) and carries
-/// its bytes in sealed records (`link_seal`).
-#[derive(Debug)]
-pub enum Wire {
-    /// A pipe or Unix socket.
-    Pipe(Stream),
-    /// A TCP stream, proved and sealed.
-    Sealed(Box<Sealed>),
-}
-
-impl From<Stream> for Wire {
-    fn from(stream: Stream) -> Self {
-        Self::Pipe(stream)
-    }
-}
-
-impl From<Sealed> for Wire {
-    fn from(stream: Sealed) -> Self {
-        Self::Sealed(Box::new(stream))
-    }
-}
-
-impl Wire {
-    /// How long a read may wait, or for ever when `None`.
-    ///
-    /// # Errors
-    ///
-    /// When the system refuses the setting.
-    pub fn set_read_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
-        match self {
-            Self::Pipe(stream) => ReadTimeout::set_read_timeout(stream, wait),
-            Self::Sealed(stream) => stream.set_read_timeout(wait),
-        }
-    }
-
-    /// How long a write may make no progress, or for ever when `None`.
-    ///
-    /// # Errors
-    ///
-    /// When the system refuses the setting.
-    pub fn set_write_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
-        match self {
-            Self::Pipe(stream) => WriteTimeout::set_write_timeout(stream, wait),
-            Self::Sealed(stream) => stream.set_write_timeout(wait),
-        }
-    }
-
-    /// Ends both directions, which wakes a reader that waits.
-    ///
-    /// # Errors
-    ///
-    /// When the system refuses.
-    pub fn shutdown(&self) -> io::Result<()> {
-        match self {
-            Self::Pipe(stream) => stream.shutdown(),
-            Self::Sealed(stream) => stream.shutdown(),
-        }
-    }
-
-    /// Says nothing more will be written, so the other end reads the rest and then the end of the stream. A pipe or socket has no
-    /// half to end and goes on until [`Wire::shutdown`].
-    pub fn finish(&self) {
-        if let Self::Sealed(stream) = self {
-            stream.finish();
-        }
-    }
-
-    /// Who the system says is at the other end of a pipe or socket; a TCP stream has no such identity.
-    ///
-    /// # Errors
-    ///
-    /// When the system cannot say, and always for TCP.
-    pub fn peer(&self) -> io::Result<OsIdentity> {
-        match self {
-            Self::Pipe(stream) => stream.peer(),
-            Self::Sealed(_) => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "a TCP stream has no operating-system peer",
-            )),
-        }
-    }
-}
-
-impl Read for &Wire {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Wire::Pipe(stream) => (&*stream).read(buffer),
-            Wire::Sealed(stream) => (&**stream).read(buffer),
-        }
-    }
-}
-
-impl Write for &Wire {
-    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        match self {
-            Wire::Pipe(stream) => (&*stream).write(buffer),
-            Wire::Sealed(stream) => (&**stream).write(buffer),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match self {
-            Wire::Pipe(stream) => (&*stream).flush(),
-            Wire::Sealed(stream) => (&**stream).flush(),
-        }
-    }
-}
-
 /// One end of a pipe or Unix socket, speaking whole messages.
 #[derive(Debug)]
 pub struct PipeChannel {
-    stream: Arc<Wire>,
+    stream: Arc<Stream>,
     reading: Mutex<Reading>,
     writing: Mutex<()>,
     max_receive: AtomicUsize,
@@ -152,14 +42,8 @@ impl PipeChannel {
     /// Wraps a connected stream, taking messages of at most `max_message` bytes each way.
     #[must_use]
     pub fn new(stream: Stream, max_message: usize) -> Self {
-        Self::over(Wire::Pipe(stream), max_message)
-    }
-
-    /// Wraps a connected stream of either kind, taking messages of at most `max_message` bytes each way.
-    #[must_use]
-    pub fn over(wire: Wire, max_message: usize) -> Self {
         Self {
-            stream: Arc::new(wire),
+            stream: Arc::new(stream),
             reading: Mutex::new(Reading::default()),
             writing: Mutex::new(()),
             max_receive: AtomicUsize::new(max_message),
@@ -245,7 +129,7 @@ impl Channel for PipeChannel {
                     Some(left)
                 }
             };
-            if self.stream.set_read_timeout(wait).is_err() {
+            if ReadTimeout::set_read_timeout(&*self.stream, wait).is_err() {
                 self.close();
                 return Err(Failure::PathLost);
             }
@@ -301,5 +185,86 @@ impl Channel for PipeChannel {
 
     fn set_max_send(&self, bytes: usize) {
         self.max_send.store(bytes, Ordering::SeqCst);
+    }
+}
+
+/// The most one read of a [`RawChannel`] answers with.
+const RAW_CHUNK: usize = 16 * 1024;
+/// How long a write to a [`RawChannel`] may make no progress.
+const RAW_WRITE_WAIT: Duration = Duration::from_secs(5);
+
+/// One end of a pipe or Unix socket whose bytes are no messages (a line of JSON): a send writes its bytes as they are and a
+/// receive answers what one read gives, `None` at the end of the stream.
+#[derive(Debug)]
+pub struct RawChannel {
+    stream: Stream,
+    closed: AtomicBool,
+}
+
+impl RawChannel {
+    /// Wraps a connected stream.
+    #[must_use]
+    pub fn new(stream: Stream) -> Self {
+        // A peer that stops reading ends a send instead of holding it for ever.
+        let _ = WriteTimeout::set_write_timeout(&stream, Some(RAW_WRITE_WAIT));
+        Self {
+            stream,
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    /// Ends the stream after a write that stopped part way: a retry would send the start of the message again, so the caller is
+    /// told the path is lost, never that nothing was sent.
+    fn cut(&self) -> Failure {
+        self.close();
+        Failure::PathLost
+    }
+}
+
+impl Channel for RawChannel {
+    fn send(&self, message: &[u8]) -> Result<(), Failure> {
+        let mut stream = &self.stream;
+        let mut written = 0;
+        while written < message.len() {
+            match stream.write(&message[written..]) {
+                Ok(0) => return Err(self.cut()),
+                Ok(taken) => written += taken,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if failure_of(&error) == Failure::Timeout && written == 0 => {
+                    return Err(Failure::NoProgress);
+                }
+                Err(_) => return Err(self.cut()),
+            }
+        }
+        Ok(())
+    }
+
+    fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
+        if ReadTimeout::set_read_timeout(&self.stream, timeout).is_err() {
+            return Err(Failure::PathLost);
+        }
+        let mut stream = &self.stream;
+        let mut buffer = vec![0_u8; RAW_CHUNK];
+        loop {
+            return match stream.read(&mut buffer) {
+                Ok(0) => Ok(None),
+                Ok(read) => {
+                    buffer.truncate(read);
+                    Ok(Some(buffer))
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => Err(failure_of(&error)),
+            };
+        }
+    }
+
+    fn close(&self) {
+        if !self.closed.swap(true, Ordering::SeqCst) {
+            let _ = self.stream.shutdown();
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 }

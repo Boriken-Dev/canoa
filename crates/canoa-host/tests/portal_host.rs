@@ -14,6 +14,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use canoa_host::pipe::{PipeName, Stream};
+use coqui_transport::{Channel, Failure};
 use coqui_transport_pipe::ReadTimeout as _;
 use serde_json::{Value, json};
 use support::{Host, Scratch, cwd, example, host_binary, host_command, quoted, with_pipe_link};
@@ -425,10 +426,10 @@ fn linked_host(
     Host,
     std::path::PathBuf,
     std::net::SocketAddr,
-    canoa_host::link_proof::Key,
+    canoa_host::portal_link::LinkKey,
     std::path::PathBuf,
 ) {
-    let key = canoa_host::link_proof::Key::random().expect("a key");
+    let key = canoa_host::portal_link::LinkKey::random().expect("a key");
     let file = std::env::temp_dir().join(format!("canoa-link-key-{}-{tag}", std::process::id()));
     std::fs::write(&file, format!("{}\n", key.to_hex())).expect("a key file");
     let mut args = vec![
@@ -452,29 +453,65 @@ fn linked_host(
     (host, dir, address, key, file)
 }
 
+/// A channel lent to a body that wants to own one, so that what a test runs over a link's stream can close it as it would its own.
+struct Lent<'a>(&'a dyn Channel);
+
+impl Channel for Lent<'_> {
+    fn send(&self, message: &[u8]) -> Result<(), Failure> {
+        self.0.send(message)
+    }
+
+    fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
+        self.0.receive(timeout)
+    }
+
+    fn close(&self) {
+        self.0.close();
+    }
+
+    fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
+}
+
+/// Runs `body` on `target` of the host over the link, proved with `key`, as the portal's relay does.
+fn over_link<R>(
+    address: std::net::SocketAddr,
+    key: &canoa_host::portal_link::LinkKey,
+    target: &canoa_host::portal_link::Target,
+    body: impl FnOnce(&dyn Channel) -> R,
+) -> Result<R, String> {
+    canoa_host::portal_link::through(
+        address,
+        key,
+        target,
+        4 * 1024 * 1024,
+        Duration::from_secs(10),
+        body,
+    )
+    .map_err(|error| error.to_string())
+}
+
 /// One request to a target of the host over the link, proved with `key`: a line of JSON, answered with a line of JSON.
 fn ask_over(
     address: std::net::SocketAddr,
-    key: &canoa_host::link_proof::Key,
-    target: &canoa_host::link_proof::Target,
+    key: &canoa_host::portal_link::LinkKey,
+    target: &canoa_host::portal_link::Target,
     request: &Value,
 ) -> Result<Value, String> {
-    let mut stream = std::net::TcpStream::connect(address).map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .map_err(|error| error.to_string())?;
-    let session = canoa_host::link_proof::open(&mut stream, key, target, Duration::from_secs(5))
-        .map_err(|error| error.to_string())?;
-    let sealed = session
-        .for_portal(stream)
-        .map_err(|error| error.to_string())?;
-    (&sealed)
-        .write_all(format!("{request}\n").as_bytes())
-        .map_err(|error| error.to_string())?;
-    let mut answer = String::new();
-    (&sealed)
-        .read_to_string(&mut answer)
-        .map_err(|error| error.to_string())?;
+    let answer = over_link(address, key, target, |channel| -> Result<String, String> {
+        channel
+            .send(format!("{request}\n").as_bytes())
+            .map_err(|failure| failure.to_string())?;
+        let mut answer = Vec::new();
+        while let Some(more) = channel
+            .receive(Some(Duration::from_secs(5)))
+            .map_err(|failure| failure.to_string())?
+        {
+            answer.extend_from_slice(&more);
+        }
+        String::from_utf8(answer).map_err(|error| error.to_string())
+    })??;
     serde_json::from_str(answer.trim()).map_err(|error| format!("{error}: {answer:?}"))
 }
 
@@ -484,8 +521,7 @@ fn ask_over(
     ignore = "--portal-namespace reads /proc/self/uid_map, which only Linux has"
 )]
 fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_proves_the_key() {
-    use canoa_host::link_proof::{Key, Target, open};
-    use canoa_host::pipe::{PipeChannel, Wire};
+    use canoa_host::portal_link::{LinkKey, Target};
     let (host, _dir, address, key, file) = linked_host("serve", &[]);
     let index = ask_over(
         address,
@@ -504,31 +540,31 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
     .expect("and says what holds the host");
     assert_eq!(report["busy"], false, "{report}");
     // Another key is turned away before a request is read.
-    let other = Key::random().expect("a key");
+    let other = LinkKey::random().expect("a key");
+    let started = std::time::Instant::now();
+    let refused = ask_over(
+        address,
+        &other,
+        &Target::Introduction,
+        &json!({"op": "index"}),
+    )
+    .expect_err("another key is refused");
     assert!(
-        ask_over(
-            address,
-            &other,
-            &Target::Introduction,
-            &json!({"op": "index"})
-        )
-        .is_err()
+        refused.contains("did not prove it holds the link's key"),
+        "{refused}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "refused after {:?}",
+        started.elapsed()
     );
     // A browser's key is introduced through the link, and then runs a turn on an entry through it, as the portal's relay does.
     let browser = support::key();
     let entry = Target::Entry("fixture".to_owned());
-    let connect = || {
-        let mut stream = std::net::TcpStream::connect(address).expect("connected");
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .expect("a timeout");
-        let session = open(&mut stream, &key, &entry, Duration::from_secs(10))
-            .expect("the host proved itself");
-        stream.set_read_timeout(None).expect("no timeout");
-        let sealed = session.for_portal(stream).expect("sealed");
-        PipeChannel::over(Wire::from(sealed), 4 * 1024 * 1024)
-    };
-    let waiting = support::with_channel(connect(), &browser, host.peer, |rpc| rpc.initialize());
+    let waiting = over_link(address, &key, &entry, |channel| {
+        support::with_channel(Lent(channel), &browser, host.peer, |rpc| rpc.initialize())
+    })
+    .expect("the host proved itself");
     assert!(!matches!(waiting, Ok(Ok(_))), "{waiting:?}");
     let accepted = ask_over(
         address,
@@ -539,11 +575,14 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
     .expect("answered");
     assert_eq!(accepted["ok"], true, "{accepted}");
     let work = cwd(&host.scratch);
-    let text = support::with_channel(connect(), &browser, host.peer, |rpc| {
-        rpc.initialize()?;
-        let session = rpc.request("session/new", json!({"cwd": work, "mcpServers": []}))?;
-        rpc.prompt(session["sessionId"].as_str().expect("an id"), "hello")
+    let text = over_link(address, &key, &entry, |channel| {
+        support::with_channel(Lent(channel), &browser, host.peer, |rpc| {
+            rpc.initialize()?;
+            let session = rpc.request("session/new", json!({"cwd": work, "mcpServers": []}))?;
+            rpc.prompt(session["sessionId"].as_str().expect("an id"), "hello")
+        })
     })
+    .expect("the host proved itself")
     .expect("an introduced key is served over the link")
     .expect("the turn ends");
     assert_eq!(text, "echo: hello");

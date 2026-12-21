@@ -51,7 +51,7 @@ pub use access::{Access, FactorEntry};
 pub use conn::Conn;
 pub use controller::build as build_controller;
 pub(crate) use controller::kinds as controller_kinds;
-pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_link, ask_socket, open};
+pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_link, ask_socket, with_link};
 pub use session::{Attempt, Session, Sessions, Throttle};
 pub use settings::{
     DEFAULT_LEDGER, Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings,
@@ -62,7 +62,6 @@ pub use signin::{
     PinState, Presented, SignIn, Standing, valid_user,
 };
 
-use crate::pipe::PipeChannel;
 use crate::web::{self, Body, Lookup};
 
 /// The session's cookie. The `__Host-` prefix makes a browser refuse it unless it is `Secure`, for the whole site and with no
@@ -1741,23 +1740,35 @@ fn upgrade(inner: &Inner, conn: &mut Conn, request: &Request) {
         Err(response) => return refuse(conn, response.status),
     };
     let target = match &name {
-        Some(name) => crate::link_proof::Target::Entry(name.clone()),
-        None => crate::link_proof::Target::Control,
+        Some(name) => crate::portal_link::Target::Entry(name.clone()),
+        None => crate::portal_link::Target::Control,
     };
     // The host is reached for this person: a socket made by the process the controller says the host runs as, or an address that
-    // proves it holds the key made for this start.
+    // proves it holds the key made for this start. The relay runs inside the link, which ends with it.
     let max_message = inner.settings.max_message;
-    let channel = inner
-        .instances
-        .connect(&session.user, session.uid, &target)
-        .map(|wire| PipeChannel::over(wire, max_message));
-    let channel = match channel {
-        Ok(channel) => channel,
-        Err(error) => {
-            tracing::warn!("{} was not given a channel: {error}", session.user);
-            return refuse(conn, 404);
-        }
-    };
+    let relayed = inner.instances.with_target(
+        &session.user,
+        session.uid,
+        &target,
+        max_message,
+        |channel| relay_to(inner, conn, &session, key, channel),
+    );
+    if let Err(error) = relayed {
+        tracing::warn!("{} was not given a channel: {error}", session.user);
+        return refuse(conn, 404);
+    }
+    drop(lease);
+}
+
+/// The browser's upgrade answered and its messages carried to and from `channel`, until either ends.
+fn relay_to(
+    inner: &Inner,
+    conn: &mut Conn,
+    session: &Session,
+    key: &str,
+    channel: &dyn coqui_transport::Channel,
+) {
+    let max_message = inner.settings.max_message;
     if conn
         .write_all(relay::upgrade_answer(key).as_bytes())
         .is_err()
@@ -1775,13 +1786,13 @@ fn upgrade(inner: &Inner, conn: &mut Conn, request: &Request) {
             if !inner.sessions.alive(id) {
                 return false;
             }
-            if coded(&session) || session.passkey.is_some() {
+            if coded(session) || session.passkey.is_some() {
                 let mut at = looked.lock().unwrap_or_else(PoisonError::into_inner);
                 if at.elapsed() >= CODE_LOOK {
                     *at = Instant::now();
                     // One read says both; one that fails keeps the channel, as a request that cannot be served is answered
                     // `503` and keeps its session.
-                    if coded(&session) {
+                    if coded(session) {
                         let (standing, made) =
                             inner.accounts.factor_record(&session.user, session.uid);
                         if matches!(
@@ -1816,7 +1827,6 @@ fn upgrade(inner: &Inner, conn: &mut Conn, request: &Request) {
         max_message,
         inner.settings.ping,
     );
-    drop(lease);
 }
 
 #[cfg(test)]

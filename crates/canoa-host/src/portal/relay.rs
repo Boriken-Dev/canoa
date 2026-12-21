@@ -2,7 +2,6 @@
 //! bytes, since the browser's WebCrypto proof opens with one, and every message to the browser is binary. The portal opens nothing of what
 //! passes: the browser and the host prove their keys to each other through it, and what follows is sealed in their session.
 
-use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
 use std::io::{self, Read, Write};
@@ -15,7 +14,7 @@ use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Error, Message, WebSocket};
 
 use super::conn::Conn;
-use crate::pipe::PipeChannel;
+use crate::portal_link::send_within;
 
 /// How often the reader looks at whether the session still stands.
 const TICK: Duration = Duration::from_millis(500);
@@ -59,10 +58,11 @@ const UNANSWERED: u32 = 2;
 /// Carries messages, at most `max_message` bytes each, between the browser's WebSocket, already upgraded, and `channel` until
 /// either ends, the session `alive` no longer stands, or `stopped` is set. Returns when both directions have ended.
 /// Every `ping` (never when zero) the browser is pinged, so a proxy that cuts a silent connection keeps the link; one that
-/// sends nothing in answer to `UNANSWERED` pings in a row is closed.
+/// sends nothing in answer to `UNANSWERED` pings in a row is closed. A message the channel has no room for is tried again for
+/// `WRITE_STALL`, as a write to the browser is.
 pub fn run(
     conn: &Conn,
-    channel: PipeChannel,
+    channel: &dyn Channel,
     alive: &(dyn Fn() -> bool + Sync),
     stopped: &AtomicBool,
     max_message: usize,
@@ -77,27 +77,21 @@ pub fn run(
     {
         return;
     }
-    let writer = Arc::new(Mutex::new(WebSocket::from_raw_socket(
+    let writer = Mutex::new(WebSocket::from_raw_socket(
         conn.clone(),
         Role::Server,
         Some(config),
-    )));
+    ));
     let mut reader = WebSocket::from_raw_socket(ReadHalf(conn.clone()), Role::Server, Some(config));
-    let channel = Arc::new(channel);
-    let done = Arc::new(AtomicBool::new(false));
+    let done = AtomicBool::new(false);
     // Pings sent since the browser last sent anything.
-    let unanswered = Arc::new(AtomicU32::new(0));
-    let pump = {
-        let (writer, channel, done, unanswered) = (
-            Arc::clone(&writer),
-            Arc::clone(&channel),
-            Arc::clone(&done),
-            Arc::clone(&unanswered),
-        );
-        let conn = conn.clone();
-        thread::Builder::new()
+    let unanswered = AtomicU32::new(0);
+    let pump_conn = conn.clone();
+    thread::scope(|scope| {
+        let (writer, done, unanswered) = (&writer, &done, &unanswered);
+        let pump = thread::Builder::new()
             .name("canoa-relay".to_owned())
-            .spawn(move || {
+            .spawn_scoped(scope, move || {
                 let mut last_ping = Instant::now();
                 while !done.load(Ordering::SeqCst) {
                     if !ping.is_zero() && last_ping.elapsed() >= ping {
@@ -129,53 +123,53 @@ pub fn run(
                 }
                 done.store(true, Ordering::SeqCst);
                 // Wakes the reader, which is waiting on the browser.
-                conn.shutdown();
-            })
-    };
-    let Ok(pump) = pump else {
-        return;
-    };
-    while !done.load(Ordering::SeqCst) && !stopped.load(Ordering::SeqCst) && alive() {
-        let read = reader.read();
-        // Any frame from the browser, a pong most of all, shows the link carries traffic both ways.
-        if read.is_ok() {
-            unanswered.store(0, Ordering::SeqCst);
+                pump_conn.shutdown();
+            });
+        let Ok(pump) = pump else {
+            return;
+        };
+        while !done.load(Ordering::SeqCst) && !stopped.load(Ordering::SeqCst) && alive() {
+            let read = reader.read();
+            // Any frame from the browser, a pong most of all, shows the link carries traffic both ways.
+            if read.is_ok() {
+                unanswered.store(0, Ordering::SeqCst);
+            }
+            match read {
+                Ok(Message::Binary(message)) => {
+                    if send_within(channel, &message, WRITE_STALL).is_err() {
+                        break;
+                    }
+                }
+                Ok(Message::Ping(payload)) => {
+                    if let Ok(mut writer) = writer.try_lock() {
+                        let _ = writer.send(Message::Pong(payload));
+                    }
+                }
+                // A browser's first message, the WebCrypto proof's hello, is text: the host reads its bytes as it reads any message,
+                // and answers in binary. `max_message` bounds a text message as it does a binary one.
+                Ok(Message::Text(message)) => {
+                    if send_within(channel, message.as_bytes(), WRITE_STALL).is_err() {
+                        break;
+                    }
+                }
+                // A close is the browser's end.
+                Ok(Message::Close(_)) => break,
+                Ok(_) => {}
+                Err(Error::Io(error))
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                Err(_) => break,
+            }
         }
-        match read {
-            Ok(Message::Binary(message)) => {
-                if channel.send(&message).is_err() {
-                    break;
-                }
-            }
-            Ok(Message::Ping(payload)) => {
-                if let Ok(mut writer) = writer.try_lock() {
-                    let _ = writer.send(Message::Pong(payload));
-                }
-            }
-            // A browser's first message, the WebCrypto proof's hello, is text: the host reads its bytes as it reads any message,
-            // and answers in binary. `max_message` bounds a text message as it does a binary one.
-            Ok(Message::Text(message)) => {
-                if channel.send(message.as_bytes()).is_err() {
-                    break;
-                }
-            }
-            // A close is the browser's end.
-            Ok(Message::Close(_)) => break,
-            Ok(_) => {}
-            Err(Error::Io(error))
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) => {}
-            Err(_) => break,
+        done.store(true, Ordering::SeqCst);
+        channel.close();
+        // A polite close only when the writer is free, and the socket is shut either way, so a stuck writer ends and releases it.
+        if let Ok(mut writer) = writer.try_lock() {
+            let _ = writer.close(None);
         }
-    }
-    done.store(true, Ordering::SeqCst);
-    channel.close();
-    // A polite close only when the writer is free, and the socket is shut either way, so a stuck writer ends and releases it.
-    if let Ok(mut writer) = writer.try_lock() {
-        let _ = writer.close(None);
-    }
-    conn.shutdown();
-    let _ = pump.join();
+        conn.shutdown();
+        let _ = pump.join();
+    });
 }

@@ -1684,8 +1684,11 @@ impl Serving {
                 Arc::clone(&serving.shared.activity),
                 Arc::clone(&serving.shared.stopped),
             )?;
-            serving.portal_link =
-                crate::portal_link::serve_link(sockets, Arc::clone(&serving.shared.stopped))?;
+            serving.portal_link = crate::portal_link::serve_link(
+                sockets,
+                config.max_message_bytes,
+                Arc::clone(&serving.shared.stopped),
+            )?;
         }
         Ok(serving)
     }

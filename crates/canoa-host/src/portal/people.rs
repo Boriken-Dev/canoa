@@ -13,7 +13,7 @@ use super::ledger::{Ledger, LedgerError, Range};
 use super::settings::{
     DEFAULT_LEDGER, IdSource, InstanceSettings, MapMode, RightsMode, StorageMode,
 };
-use crate::link_proof::Key;
+use crate::portal_link::LinkKey;
 
 /// What a start says of the person and of what their instance may have.
 #[derive(Debug)]
@@ -136,7 +136,7 @@ impl People {
         start.storage_bytes = self.storage_bytes;
         start.limits = self.limits;
         if self.keyed {
-            start.secret = Some(LinkSecret::new(Key::random()?.to_hex()));
+            start.secret = Some(LinkSecret::new(LinkKey::random()?.to_hex()));
         }
         Ok(start)
     }

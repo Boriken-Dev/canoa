@@ -7,23 +7,28 @@ use canoa::reach::HostReach;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::collections::HashMap;
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Mutex;
 use std::thread;
 
+use cabuya::auth::{self, Sealed};
+use cabuya::link::{self, Accepted, Host as LinkHost, Options, Services};
+use cabuya::mux::{LinkStream, Side};
+use cabuya::peers::{MemoryPeers, NoEvents, PeerRecord, PeerStore as _};
 use canoa::instance_controller::{
     ControllerInfo, InstanceController, Link, LinkKind, LinkSecret, Listed, Maps, RemoveStorage,
     Rights, Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
-use coqui_transport::Channel as _;
+use coqui_transport::frame::LengthPrefix;
+use coqui_transport::{Channel as _, StreamChannel};
 
-use crate::link_proof::{self, Key, Target};
-use crate::pipe::PipeChannel;
 use crate::portal::instance::{self, Instances};
 use crate::portal::people::People;
 use crate::portal::settings::InstanceSettings;
+use crate::portal_link::{
+    self, CONTROL_PROTOCOL, ENTRY_PROTOCOL, INTRODUCTION_PROTOCOL, LinkEnd, LinkKey, Target,
+};
 
 /// One stand-in instance: a listener that answers as a host does, to a caller that proves it holds the key.
 struct Running {
@@ -48,62 +53,96 @@ impl Contained {
         })
     }
 
-    fn serve(listener: TcpListener, key: Key, stopped: Arc<AtomicBool>) {
+    fn serve(listener: TcpListener, key: LinkKey, stopped: Arc<AtomicBool>) {
         listener.set_nonblocking(true).expect("nonblocking");
         thread::spawn(move || {
             while !stopped.load(Ordering::SeqCst) {
-                let Ok((mut stream, _)) = listener.accept() else {
+                let Ok((stream, _)) = listener.accept() else {
                     thread::sleep(Duration::from_millis(10));
                     continue;
                 };
                 let key = key.clone();
                 thread::spawn(move || {
                     stream.set_nonblocking(false).expect("blocking");
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                    let Ok((target, session)) =
-                        link_proof::accept(&mut stream, &key, Duration::from_secs(5))
-                    else {
+                    let Ok(channel) = StreamChannel::start(stream, LengthPrefix::u32_le()) else {
                         return;
                     };
-                    let _ = stream.set_read_timeout(None);
-                    let Ok(sealed) = session.for_host(stream) else {
-                        return;
-                    };
-                    match target {
-                        Target::Entry(name) => {
-                            let channel =
-                                PipeChannel::over(crate::pipe::Wire::from(sealed), 1 << 20);
-                            while let Ok(Some(message)) = channel.receive(None) {
-                                let mut reply = format!("{name}:").into_bytes();
-                                reply.extend_from_slice(&message);
-                                if channel.send(&reply).is_err() {
-                                    break;
-                                }
-                            }
-                        }
-                        _ => {
-                            // One line, read to its end as the host's own introduction socket does: a host that answers and
-                            // closes with bytes of the request unread resets the connection.
-                            let mut request = Vec::new();
-                            let mut byte = [0_u8; 1];
-                            while (&sealed).read(&mut byte).is_ok_and(|read| read == 1)
-                                && byte[0] != b'\n'
-                            {
-                                request.push(byte[0]);
-                            }
-                            let asked = String::from_utf8_lossy(&request);
-                            let reply = if asked.contains("activity") {
-                                r#"{"busy":false,"idle_ms":5,"reasons":[]}"#
-                            } else {
-                                r#"{"peer":"p","method":"noise","entries":[]}"#
-                            };
-                            let _ = (&sealed).write_all(reply.as_bytes());
-                            sealed.finish();
-                        }
-                    }
+                    Self::answer(&channel, &key);
+                    channel.close();
                 });
             }
         });
+    }
+
+    /// The host's end of one link: the proof, then the three services as the host offers them, which answer as a stand-in.
+    fn answer(channel: &StreamChannel, key: &LinkKey) {
+        let Ok(proof) = portal_link::handed_proof(key, LinkEnd::Host) else {
+            return;
+        };
+        let limits = portal_link::link_limits(1 << 20);
+        let Ok(established) = auth::prove(
+            &proof,
+            channel,
+            Duration::from_secs(5),
+            portal_link::record_length(&limits),
+        ) else {
+            return;
+        };
+        let peer = established.peer.to_string();
+        let sealed = Sealed::new(channel, established.session);
+        let store = MemoryPeers::default();
+        let granted = [INTRODUCTION_PROTOCOL, CONTROL_PROTOCOL, ENTRY_PROTOCOL]
+            .into_iter()
+            .fold(PeerRecord::new(&peer), PeerRecord::granting);
+        store.put(&granted).expect("granted");
+        let services = Services::default()
+            .with(
+                INTRODUCTION_PROTOCOL,
+                Box::new(|stream: &dyn LinkStream, _: &Accepted| {
+                    // One line, read to its end as the host's own introduction socket does.
+                    let mut request = Vec::new();
+                    while !request.contains(&b'\n') {
+                        match stream.receive(None) {
+                            Ok(Some(more)) => request.extend_from_slice(&more),
+                            _ => break,
+                        }
+                    }
+                    let asked = String::from_utf8_lossy(&request);
+                    let reply = if asked.contains("activity") {
+                        r#"{"busy":false,"idle_ms":5,"reasons":[]}"#
+                    } else {
+                        r#"{"peer":"p","method":"noise","entries":[]}"#
+                    };
+                    let _ = stream.send(reply.as_bytes());
+                    let _ = stream.finish();
+                }),
+            )
+            .with(CONTROL_PROTOCOL, Box::new(echo))
+            .with(ENTRY_PROTOCOL, Box::new(echo));
+        let host = LinkHost {
+            store: &store,
+            services: &services,
+            events: &NoEvents,
+        };
+        let mut options = Options::default();
+        options.limits = limits;
+        link::serve(&sealed, Side::Answered, options, None, &peer, &host);
+        sealed.close();
+    }
+}
+
+/// Answers each message with the stream's own name (an entry's, or `control`) and the message.
+fn echo(stream: &dyn LinkStream, accepted: &Accepted) {
+    let name = match accepted.protocol.as_str() {
+        ENTRY_PROTOCOL => String::from_utf8_lossy(&accepted.metadata).into_owned(),
+        _ => "control".to_owned(),
+    };
+    while let Ok(Some(message)) = stream.receive(None) {
+        let mut reply = format!("{name}:").into_bytes();
+        reply.extend_from_slice(&message);
+        if stream.send(&reply).is_err() {
+            break;
+        }
     }
 }
 
@@ -134,7 +173,7 @@ impl InstanceController for Contained {
         let secret = request.secret.clone().ok_or_else(|| {
             canoa::instance_controller::bad_value("a link over TCP needs its key")
         })?;
-        let key = Key::from_hex(&secret.hex).map_err(canoa::instance_controller::bad_value)?;
+        let key = LinkKey::from_hex(&secret.hex).map_err(canoa::instance_controller::bad_value)?;
         let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
         let address = listener.local_addr().expect("address");
         let stopped = Arc::new(AtomicBool::new(false));
@@ -269,18 +308,22 @@ fn a_host_over_tcp_is_started_with_a_slot_a_slice_of_ids_and_a_key_and_is_reache
     assert_eq!(key_a.hex.len(), 64);
     assert_ne!(key_a, key_b, "each person's host has a key of its own");
     // The portal reaches the entry of the person's host through the link, proving itself, and the answer is theirs alone.
-    let wire = people
-        .connect("alice", 5000, &Target::Entry("Claude".to_owned()))
+    let answer = people
+        .with_target(
+            "alice",
+            5000,
+            &Target::Entry("Claude".to_owned()),
+            1 << 20,
+            |channel| {
+                channel.send(b"hello").expect("sent");
+                channel
+                    .receive(Some(Duration::from_secs(5)))
+                    .expect("answered")
+                    .expect("a message")
+            },
+        )
         .expect("connected");
-    let channel = PipeChannel::over(wire, 1 << 20);
-    channel.send(b"hello").expect("sent");
-    assert_eq!(
-        channel
-            .receive(Some(Duration::from_secs(5)))
-            .expect("answered")
-            .expect("a message"),
-        b"Claude:hello"
-    );
+    assert_eq!(answer, b"Claude:hello");
     let activity = people
         .activity("alice")
         .expect("the host says what it is doing");
@@ -306,26 +349,19 @@ fn an_address_that_does_not_hold_the_key_is_not_the_persons_host() {
         address: real.ip().to_string(),
         port: real.port(),
     };
-    // With the key made for this start the host answers; with any other it is turned away and says nothing.
-    assert!(instance::open(&link, Some(&secret), &Target::Introduction).is_ok());
-    let wrong = LinkSecret::new(Key::random().expect("a key").to_hex());
-    let refused = instance::open(&link, Some(&wrong), &Target::Introduction)
-        .map(drop)
-        .expect_err("another key");
-    assert!(
-        matches!(
-            refused.kind(),
-            std::io::ErrorKind::PermissionDenied
-                | std::io::ErrorKind::UnexpectedEof
-                | std::io::ErrorKind::ConnectionReset
-        ),
-        "{refused:?}"
+    let reach = |link: &Link, secret: Option<&LinkSecret>| {
+        instance::with_link(link, secret, &Target::Introduction, 1 << 20, |_| ())
+    };
+    // With the key made for this start the host answers; with any other the portal turns it away: it does not show the identity
+    // that key makes.
+    assert!(reach(&link, Some(&secret)).is_ok());
+    let wrong = LinkSecret::new(LinkKey::random().expect("a key").to_hex());
+    assert_eq!(
+        reach(&link, Some(&wrong)).expect_err("another key").kind(),
+        std::io::ErrorKind::PermissionDenied
     );
     assert_eq!(
-        instance::open(&link, None, &Target::Introduction)
-            .map(drop)
-            .expect_err("no key")
-            .kind(),
+        reach(&link, None).expect_err("no key").kind(),
         std::io::ErrorKind::PermissionDenied
     );
     // Another process that took the address (here, another stand-in on a new port that holds a different key) is refused by the
@@ -335,36 +371,34 @@ fn an_address_that_does_not_hold_the_key_is_not_the_persons_host() {
     let stopped = Arc::new(AtomicBool::new(false));
     Contained::serve(
         squatter,
-        Key::random().expect("another key"),
+        LinkKey::random().expect("another key"),
         Arc::clone(&stopped),
     );
     let at_squatter = Link::Tcp {
         address: squat.ip().to_string(),
         port: squat.port(),
     };
-    assert!(instance::open(&at_squatter, Some(&secret), &Target::Introduction).is_err());
-    // A host that proves itself to the portal with a key it made up does not pass either: the portal checks the host's proof.
+    assert_eq!(
+        reach(&at_squatter, Some(&secret))
+            .expect_err("a host with another key")
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    // A process that answers with bytes that are no proof at all does not pass either.
     let liar = TcpListener::bind("127.0.0.1:0").expect("bound");
     let lying = liar.local_addr().expect("address");
     thread::spawn(move || {
         if let Ok((mut stream, _)) = liar.accept() {
-            let _ = stream.write_all(&[7_u8; 16]);
+            let _ = std::io::Write::write_all(&mut stream, &[7_u8; 64]);
             let mut asked = [0_u8; 256];
-            let _ = stream.read(&mut asked);
-            let _ = stream.write_all(&[0_u8; 32]);
+            let _ = std::io::Read::read(&mut stream, &mut asked);
         }
     });
     let at_liar = Link::Tcp {
         address: lying.ip().to_string(),
         port: lying.port(),
     };
-    assert_eq!(
-        instance::open(&at_liar, Some(&secret), &Target::Introduction)
-            .map(drop)
-            .expect_err("a made-up proof")
-            .kind(),
-        std::io::ErrorKind::PermissionDenied
-    );
+    assert!(reach(&at_liar, Some(&secret)).is_err());
     stopped.store(true, Ordering::SeqCst);
     std::fs::remove_dir_all(&dir).expect("cleaned");
 }
@@ -417,29 +451,15 @@ fn a_ledger_with_no_slot_left_refuses_the_start_and_starts_nothing() {
 /// Takes `address`, once whatever listened there has let go of it, for a process that answers a caller's proof with one of its own
 /// that is not the host's: the portal sees a host that does not hold its key.
 fn squat(address: core::net::SocketAddr) -> Arc<AtomicBool> {
-    let stopped = Arc::new(AtomicBool::new(false));
     for _ in 0..100 {
         if let Ok(listener) = TcpListener::bind(address) {
-            listener.set_nonblocking(true).expect("nonblocking");
-            let stopped = Arc::clone(&stopped);
-            let done = Arc::clone(&stopped);
-            thread::spawn(move || {
-                while !stopped.load(Ordering::SeqCst) {
-                    let Ok((mut stream, _)) = listener.accept() else {
-                        thread::sleep(Duration::from_millis(10));
-                        continue;
-                    };
-                    thread::spawn(move || {
-                        let _ = stream.set_nonblocking(false);
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                        let _ = stream.write_all(&[7_u8; 16]);
-                        let mut asked = [0_u8; 256];
-                        let _ = stream.read(&mut asked);
-                        let _ = stream.write_all(&[0_u8; 32]);
-                    });
-                }
-            });
-            return done;
+            let stopped = Arc::new(AtomicBool::new(false));
+            Contained::serve(
+                listener,
+                LinkKey::random().expect("a key of its own"),
+                Arc::clone(&stopped),
+            );
+            return stopped;
         }
         thread::sleep(Duration::from_millis(20));
     }
@@ -452,7 +472,8 @@ fn a_name_the_directory_gives_to_another_account_does_not_reach_the_first_person
     let controller = Contained::new();
     let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
     drop(people.acquire("alice", 5000).expect("the first alice"));
-    assert!(people.connect("alice", 5000, &Target::Introduction).is_ok());
+    let reach = |uid| people.with_target("alice", uid, &Target::Introduction, 1 << 20, |_| ());
+    assert!(reach(5000).is_ok());
     // The directory now calls another account alice. The portal made the first one's host for the first, and its link and key are
     // theirs: the new person is given a host of their own.
     drop(people.acquire("alice", 5001).expect("the second alice"));
@@ -461,14 +482,9 @@ fn a_name_the_directory_gives_to_another_account_does_not_reach_the_first_person
     assert_eq!(started[1].person.key, "uid:5001");
     assert_ne!(started[0].secret, started[1].secret);
     assert_eq!(started[1].person.slot, 1);
-    assert!(
-        people.connect("alice", 5001, &Target::Introduction).is_ok(),
-        "the new person reaches their own host"
-    );
-    let first = people
-        .connect("alice", 5000, &Target::Introduction)
-        .map(drop)
-        .expect_err("the first person's link is not kept for a host made for another");
+    assert!(reach(5001).is_ok(), "the new person reaches their own host");
+    let first =
+        reach(5000).expect_err("the first person's link is not kept for a host made for another");
     assert_eq!(first.kind(), std::io::ErrorKind::NotFound);
     std::fs::remove_dir_all(&dir).expect("cleaned");
 }

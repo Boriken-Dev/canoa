@@ -45,8 +45,6 @@ mod layers;
 #[cfg(test)]
 mod layers_tests;
 mod limits;
-pub mod link_proof;
-pub mod link_seal;
 mod local;
 mod loopback;
 mod makers;

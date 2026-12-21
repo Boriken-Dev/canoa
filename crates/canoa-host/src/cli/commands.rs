@@ -258,7 +258,7 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
             let key = std::fs::read_to_string(file)
                 .map_err(|error| format!("{}: {error}", file.display()))
                 .and_then(|text| {
-                    crate::link_proof::Key::from_hex(&text)
+                    crate::portal_link::LinkKey::from_hex(&text)
                         .map_err(|why| format!("{}: {why}", file.display()))
                 })
                 .map_err(|why| Failed::usage(format!("--portal-link-key: {why}")))?;
