@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../acp/client.dart' show VerifyAcpPeer;
 import '../acp/served_host.dart';
 import '../auth/peer_proof.dart' show PeerMethod;
+import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../net/cookie_client.dart';
 import '../net/cookie_dial.dart';
@@ -88,8 +89,19 @@ final class PortalLink {
   Future<bool> _proves(ServedHost host, VerifyAcpPeer? verify) async {
     try {
       final link = await dialServedControl(host, verify: verify, dialer: dialer);
-      await link.close();
-      return true;
+      // By Noise the dial finishes before the host decides about the key, so a turned-away key has a link until the host ends it:
+      // the key is the host's own once a request on it is answered, and not when the link ends first.
+      final client = ControlClient(link, timeout: const Duration(seconds: 3));
+      try {
+        await client.call('host/grants');
+        return true;
+      } on ControlFailed {
+        return true;
+      } on TimeoutException {
+        return true;
+      } finally {
+        await client.close();
+      }
     } on Object {
       return false;
     }

@@ -34,6 +34,9 @@ final class _Portal {
   final HttpServer server;
   final requests = <String>[];
   final paired = <String>[];
+
+  /// Like a host under Noise: the link is made and the key proved before the host decides, and a key it has not accepted is then cut off.
+  bool cutsOffAfterProof = false;
   String token = 'one';
   var tokens = 0;
   bool listed = true;
@@ -122,7 +125,13 @@ final class _Portal {
           response.statusCode = _signedIn(request) ? 403 : 401;
         } else {
           final socket = await WebSocketTransformer.upgrade(request);
-          socket.listen((message) => socket.add('ana/control:$message'));
+          socket.listen((message) {
+            if (cutsOffAfterProof && paired.isEmpty) {
+              unawaited(socket.close());
+            } else {
+              socket.add('ana/control:$message');
+            }
+          });
           return;
         }
       default:
@@ -297,6 +306,14 @@ void main() {
       expect(portal.paired, [key]);
       final order = portal.requests.where((each) => each == 'GET /portal/ws/control' || each == 'POST /portal/pair').toList();
       expect(order, ['GET /portal/ws/control', 'POST /portal/pair'], reason: 'it connected before it was introduced');
+    });
+
+    test('a host that ends the link of a key it has not accepted, after the proof, still has the key introduced', () async {
+      portal.cutsOffAfterProof = true;
+      await link.signIn.submit({'method': 'password', 'user': 'ana', 'password': 'correct horse'});
+      final host = (await link.host())!;
+      await link.introduce(host, localPeer: (method) async => key, verify: (channel, expected) async => VerifiedPeer(expected, channel));
+      expect(portal.paired, [key], reason: 'the proof alone says nothing of what the host will do with the key');
     });
 
     test('a key the host already knows proves at once and is not introduced again', () async {
