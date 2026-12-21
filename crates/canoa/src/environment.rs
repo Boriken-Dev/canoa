@@ -8,6 +8,6 @@
 pub use agentic_host::environment::*;
 pub use agentic_host::{
     DirReader, Directory, EnvironmentInfo, ExecSource, File, FilesSource, Process, ProcessSpawner,
-    SpawnSpec, SpawnedProcess, SpawnerInfo, Terminal, TerminalSource, unavailable, unsupported,
+    SpawnSpec, SpawnedProcess, SpawnerInfo, Terminal, TerminalSource, unavailable,
 };
 pub use agentic_host::{exec, files, model, path, spawner, terminal, vocab};
