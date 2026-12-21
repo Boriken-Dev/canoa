@@ -87,6 +87,8 @@ pub const METHODS: &str = "/portal/methods";
 pub const CERTIFICATE: &str = "/portal/certificate";
 /// Where a signed-in person, or a sign-in waiting for a one-time code, sets one up.
 pub const FACTOR: &str = "/portal/factor";
+/// Where the app, which holds a sign-in that has passed a step, asks for an address that carries it to another browser.
+pub const HANDOFF_PATH: &str = "/portal/handoff";
 /// Where a browser asks for the challenge a passkey signs.
 pub const PASSKEY: &str = "/portal/passkey";
 /// Where a signed-in person sees their passkeys, adds one, names one or removes one.
@@ -1195,6 +1197,7 @@ fn route(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         ("POST", PASSKEYS) => passkeys::act(inner, request, conn, started),
         ("GET" | "HEAD", FACTOR) => factor::show(inner, request, conn),
         ("POST", FACTOR) => factor::act(inner, request, conn, started),
+        ("POST", HANDOFF_PATH) => factor::hand_off(inner, request, conn),
         ("POST", LOGOUT) => {
             if !from_own_page(request, conn) {
                 return Response::refusal(403);

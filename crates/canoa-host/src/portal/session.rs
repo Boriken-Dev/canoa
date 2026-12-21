@@ -272,6 +272,9 @@ pub enum Purpose {
     SignIn,
     /// A signed-in person who is asked their factors again before they may set a code up; bound to that session.
     Enrol,
+    /// The string `POST /portal/handoff` gives, which another browser trades once for a pending sign-in of its own; it is no
+    /// cookie's, so the browser that holds the sign-in cannot be taken over by it.
+    Handoff,
 }
 
 /// A sign-in, or a setup of a second factor, that has passed some steps and waits for the rest.

@@ -12,7 +12,7 @@ use core::time::Duration;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
 
@@ -199,6 +199,117 @@ struct Hosts {
     refuse_accepts: usize,
     /// What the hosts answer `activity` with: a host that does not know the request when it is null.
     activity: Arc<Mutex<serde_json::Value>>,
+    /// Real hosts in place of the stand-ins, for a run of a client that proves a key to them.
+    real: Option<RealHosts>,
+}
+
+/// A real `canoa serve --portal` for each user, with one entry, `Scripted`, that runs the scripted agent of `stdio_agent`: what a
+/// person's host is, so that a client's key is proved to it and a session on it answers.
+struct RealHosts {
+    program: PathBuf,
+    agent: PathBuf,
+    children: Mutex<HashMap<String, std::process::Child>>,
+}
+
+impl RealHosts {
+    /// A host for each user from `program`, a built `canoa`, whose entry runs `agent`, a built `stdio_agent`.
+    fn new(program: PathBuf, agent: PathBuf) -> Self {
+        Self {
+            program,
+            agent,
+            children: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Starts the host of `user` in `dir`, the portal's folder for it (the last part of which is the user's name, as the host
+    /// requires), and answers when its sockets are there.
+    fn start(&self, user: &str, dir: &Path) -> io::Result<()> {
+        use std::process::{Command, Stdio};
+        std::fs::create_dir_all(dir)?;
+        let state = dir.with_file_name(format!("{user}-state"));
+        std::fs::create_dir_all(&state)?;
+        let config = state.join("canoa.cfg");
+        let agent = serde_json::to_string(&self.agent.to_string_lossy()).unwrap();
+        std::fs::write(
+            &config,
+            format!(
+                "[host.agents.Scripted]\nprogram = {agent}\nargs = [\"--scripted\"]\n\n[host.warm]\nahead = 0\n"
+            ),
+        )?;
+        let mut command = Command::new(&self.program);
+        command
+            .arg("serve")
+            .arg("--config")
+            .arg(&config)
+            .arg("--portal")
+            .arg(dir)
+            .args(["--portal-user", &mine().to_string()])
+            .args(["--portal-admit", "any", "--portal-min-uid", "1"])
+            .env("USER", user)
+            .env("AGENTIC_PEER_HOME", state.join("home"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        // Where a host keeps what it learns, and where its agents sign in, is this run's folder and never the person's.
+        for name in [
+            "HOME",
+            "XDG_DATA_HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_STATE_HOME",
+            "XDG_CACHE_HOME",
+            "CLAUDE_CONFIG_DIR",
+            "CODEX_HOME",
+            "PI_CODING_AGENT_DIR",
+            "GROK_HOME",
+        ] {
+            command.env(name, state.join("logins").join(name));
+        }
+        for name in [
+            "ANTHROPIC_API_KEY",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CODEX_API_KEY",
+            "OPENAI_API_KEY",
+        ] {
+            command.env_remove(name);
+        }
+        let mut child = command.spawn()?;
+        // A host whose standard output is closed ends when it next writes: read it to the end.
+        if let Some(out) = child.stdout.take() {
+            thread::spawn(move || {
+                let _ = io::copy(&mut io::BufReader::new(out), &mut io::sink());
+            });
+        }
+        let ready = [
+            dir.join("portal.sock"),
+            dir.join("control.sock"),
+            dir.join("entries").join("Scripted.sock"),
+        ];
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        while !ready.iter().all(|path| path.exists()) {
+            if child.try_wait()?.is_some() || std::time::Instant::now() > until {
+                let _ = child.kill();
+                return Err(io::Error::other("the host did not start"));
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        self.children.lock().unwrap().insert(user.to_owned(), child);
+        Ok(())
+    }
+
+    fn stop(&self, user: &str) {
+        if let Some(mut child) = self.children.lock().unwrap().remove(user) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn stop_all(&self) {
+        let users: Vec<String> = self.children.lock().unwrap().keys().cloned().collect();
+        for user in users {
+            self.stop(&user);
+        }
+    }
 }
 
 impl Hosts {
@@ -214,6 +325,11 @@ impl Hosts {
         let stop = Arc::new(AtomicBool::new(false));
         running.insert(user.to_owned(), Arc::clone(&stop));
         let home = self.dir.join(user);
+        if let Some(real) = &self.real {
+            return real.start(user, &home).inspect_err(|_| {
+                running.remove(user);
+            });
+        }
         std::fs::create_dir_all(home.join("entries"))?;
         let bind = |path: PathBuf| Listener::bind(&PipeName::at(path).unwrap()).unwrap();
         let introduction = bind(home.join("portal.sock"));
@@ -310,6 +426,9 @@ impl Hosts {
 
     fn stop_host(&self, user: &str) -> io::Result<()> {
         self.stops.fetch_add(1, Ordering::SeqCst);
+        if let Some(real) = &self.real {
+            real.stop(user);
+        }
         if let Some(stop) = self.running.lock().unwrap().remove(user) {
             stop.store(true, Ordering::SeqCst);
         }
@@ -408,6 +527,9 @@ struct Rig<A = Fixed> {
 impl<A> Drop for Rig<A> {
     fn drop(&mut self) {
         self.stopper.stop();
+        if let Some(real) = &self.hosts.real {
+            real.stop_all();
+        }
         for stop in self.hosts.running.lock().unwrap().values() {
             stop.store(true, Ordering::SeqCst);
         }
@@ -451,7 +573,7 @@ fn rig_with<A: Accounts + 'static>(
     change: impl FnOnce(&mut Settings),
     refuse_accepts: usize,
 ) -> Rig<A> {
-    rig_policy(accounts, change, refuse_accepts, None)
+    rig_hosted(accounts, change, refuse_accepts, None, None)
 }
 
 /// [`rig_with`] with a sign-in policy of the test's own, when it gives one.
@@ -460,6 +582,17 @@ fn rig_policy<A: Accounts + 'static>(
     change: impl FnOnce(&mut Settings),
     refuse_accepts: usize,
     policy: Option<policy::Policy>,
+) -> Rig<A> {
+    rig_hosted(accounts, change, refuse_accepts, policy, None)
+}
+
+/// [`rig_policy`] with real hosts in place of the stand-ins, when it gives them.
+fn rig_hosted<A: Accounts + 'static>(
+    accounts: Arc<A>,
+    change: impl FnOnce(&mut Settings),
+    refuse_accepts: usize,
+    policy: Option<policy::Policy>,
+    real: Option<RealHosts>,
 ) -> Rig<A> {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let id = COUNT.fetch_add(1, Ordering::SeqCst);
@@ -479,6 +612,7 @@ fn rig_policy<A: Accounts + 'static>(
         introduced: Arc::new(Mutex::new(Vec::new())),
         refuse_accepts,
         activity: Arc::new(Mutex::new(serde_json::Value::Null)),
+        real,
     });
     let mut settings = Settings {
         socket: Some(sock.clone()),

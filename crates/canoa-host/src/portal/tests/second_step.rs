@@ -518,6 +518,15 @@ impl Drop for Real {
 pub(super) const PASSWORD: &str = "correct horse";
 
 fn real(rules: &serde_json::Value, change: impl FnOnce(&mut Settings)) -> Real {
+    real_hosted(rules, change, None)
+}
+
+/// [`real`] with real hosts in place of the stand-ins, when it gives them.
+fn real_hosted(
+    rules: &serde_json::Value,
+    change: impl FnOnce(&mut Settings),
+    hosts: Option<RealHosts>,
+) -> Real {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
         "canoa-second-{}-{}",
@@ -541,7 +550,7 @@ fn real(rules: &serde_json::Value, change: impl FnOnce(&mut Settings)) -> Real {
     };
     let access = Arc::new(Access::new(&own).unwrap());
     let rules = rules.as_object().unwrap().clone();
-    let rig = rig_with(
+    let rig = rig_hosted(
         access,
         |settings| {
             settings.sign_in_policy = Some(Entry {
@@ -553,6 +562,8 @@ fn real(rules: &serde_json::Value, change: impl FnOnce(&mut Settings)) -> Real {
             change(settings);
         },
         0,
+        None,
+        hosts,
     );
     Real { rig, name, dir }
 }
@@ -1198,6 +1209,87 @@ fn a_setup_link_and_codes_are_only_in_the_one_answer_that_makes_them() {
     }
 }
 
+/// What the app does of a pending sign-in on a desktop: asks for an address (`POST /portal/handoff`) and has the system's browser
+/// open it.
+fn handoff_post(real: &Real, cookies: &[&str], origin: bool) -> Answer {
+    let to = proxied(&real.rig);
+    let mut extra = vec![("X-Forwarded-For", "10.1.2.3".to_owned())];
+    if origin {
+        extra.push(("Origin", to.origin()));
+    }
+    if !cookies.is_empty() {
+        extra.push(("Cookie", cookies.join("; ")));
+    }
+    request(&to, "POST", HANDOFF_PATH, &extra, "")
+}
+
+#[test]
+fn a_pending_sign_in_is_carried_once_to_another_browser_that_then_sets_a_code_up() {
+    let real = real(&first_use_may_set_up(), |_| {});
+    let pending = pending_cookie_of(&real.password_step("10.1.2.3"));
+    // Nothing is carried without the pending cookie, or from a page that is not the portal's own.
+    assert_eq!(handoff_post(&real, &[], true).status, 401);
+    assert_eq!(handoff_post(&real, &[&pending], false).status, 403);
+    let carried = handoff_post(&real, &[&pending], true);
+    assert_eq!(carried.status, 200, "{}", carried.body);
+    let to = carried
+        .header(steps::HANDOFF)
+        .expect("an address")
+        .to_owned();
+    assert!(to.starts_with("/portal/factor?handoff="), "{to}");
+    // The other browser holds no cookie: the string is all it has. It is sent on to the page with a pending sign-in of its own.
+    let there = request(
+        &proxied(&real.rig),
+        "GET",
+        &to,
+        &[("X-Forwarded-For", "10.1.2.3".to_owned())],
+        "",
+    );
+    assert_eq!(
+        (there.status, there.header("location")),
+        (303, Some(FACTOR))
+    );
+    let other = pending_cookie_of(&there);
+    assert_ne!(other, pending, "a pending sign-in of its own");
+    assert_eq!(setup_said(&real.rig, &other).as_deref(), Some("link"));
+    // The string is good once.
+    let again = request(
+        &proxied(&real.rig),
+        "GET",
+        &to,
+        &[("X-Forwarded-For", "10.1.2.3".to_owned())],
+        "",
+    );
+    assert_eq!((again.status, again.header("location")), (303, Some(LOGIN)));
+    assert!(again.header("set-cookie").is_none());
+    // The page begins a setup for that browser, and the app's own pending sign-in goes on: the code it confirms is the one the
+    // person types there.
+    let begun = real.factor("10.1.2.3", &[&other], "action=begin");
+    assert_eq!(begun.status, 200, "{}", begun.body);
+    let link = link_in(&begun.body);
+    assert_eq!(setup_said(&real.rig, &pending).as_deref(), Some("link"));
+    let signed = real.form(
+        "10.1.2.3",
+        &[&pending],
+        &format!("method=totp&code={}", code_in(&link, 0)),
+    );
+    assert_eq!(
+        signed.status, 401,
+        "a code is no step until it is confirmed"
+    );
+    // A string the portal never made, or one that is the pending cookie's own, carries nothing.
+    for string in ["nothing", pending.split('=').nth(1).unwrap()] {
+        let none = request(
+            &proxied(&real.rig),
+            "GET",
+            &format!("{FACTOR}?handoff={string}"),
+            &[("X-Forwarded-For", "10.1.2.3".to_owned())],
+            "",
+        );
+        assert_eq!((none.status, none.header("location")), (303, Some(LOGIN)));
+    }
+}
+
 /// Serves the portal over the real password and one-time code providers on a loopback port, for the browser runs in
 /// `clients/browser/chromium/e2e/`, until the file named by `CANOA_TEST_SERVE_UNTIL` exists. `CANOA_TEST_SITE` names the folder of
 /// the built web app the portal serves (the sign-in the browser shows is the app's); without it there is no site.
@@ -1229,29 +1321,38 @@ fn serve_for_a_browser() {
     }
 }
 
-/// [`serve_for_a_browser`] with a password alone as the way in, for the desktop app's run (`app/integration_test/portal_sign_in_test.dart`),
-/// which signs in by the account's password and needs no built web app: the portal serves a placeholder page.
-/// `CANOA_TEST_SERVE_UNTIL=/tmp/stop cargo test -p canoa-host --features portal --lib serve_for_a_desktop -- --ignored --nocapture`.
+/// [`serve_for_a_browser`] for the desktop app's run (`app/integration_test/portal_sign_in_test.dart`), which needs no built web app
+/// (the portal serves a placeholder page) and signs in with a password. Two portals: `url` has a password alone as the way in and
+/// real hosts, a `canoa serve --portal` for the person with the scripted agent as its one entry (`CANOA_TEST_HOST_PROGRAM` names a
+/// built `canoa` and `CANOA_TEST_HOST_AGENT` a built `stdio_agent`), so a key is proved to a host and a session on it answers;
+/// `setup.url` asks a code after the password, which a person who has none may set up.
+/// `CANOA_TEST_SERVE_UNTIL=/tmp/stop CANOA_TEST_HOST_PROGRAM=target/debug/canoa CANOA_TEST_HOST_AGENT=target/debug/examples/stdio_agent cargo test -p canoa-host --features portal --lib serve_for_a_desktop -- --ignored --nocapture`.
 #[test]
 #[ignore = "serves until a file exists, for a desktop app run"]
 fn serve_for_a_desktop() {
     let until =
         PathBuf::from(std::env::var("CANOA_TEST_SERVE_UNTIL").expect("the file that ends the run"));
-    let real = real(
+    let program = PathBuf::from(std::env::var("CANOA_TEST_HOST_PROGRAM").expect("a built canoa"));
+    let agent = PathBuf::from(std::env::var("CANOA_TEST_HOST_AGENT").expect("a built stdio_agent"));
+    let loosen = |settings: &mut Settings| {
+        settings.max_failures_per_pair = 50;
+        settings.max_failures_per_address = 500;
+        settings.session = Duration::from_secs(600);
+    };
+    let hosted = real_hosted(
         &serde_json::json!({"rule": [{"allow": [["password"]]}]}),
-        |settings| {
-            settings.max_failures_per_pair = 50;
-            settings.max_failures_per_address = 500;
-            settings.session = Duration::from_secs(600);
-        },
+        loosen,
+        Some(RealHosts::new(program, agent)),
     );
+    let setup = real(&first_use_may_set_up(), loosen);
     println!(
         "{}",
         serde_json::json!({
             "serving": {
-                "url": format!("http://localhost:{}", real.rig.addr.port()),
-                "user": real.name,
+                "url": format!("http://localhost:{}", hosted.rig.addr.port()),
+                "user": hosted.name,
                 "password": PASSWORD,
+                "setup": {"url": format!("http://localhost:{}", setup.rig.addr.port()), "user": setup.name},
             }
         })
     );

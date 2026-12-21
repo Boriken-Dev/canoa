@@ -248,6 +248,14 @@ fn stand(
 
 /// `GET /portal/factor`.
 pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
+    if request.method == "GET" {
+        let handed = url::form_urlencoded::parse(request.query().as_bytes())
+            .find(|(key, _)| key == "handoff")
+            .map(|(_, value)| value.into_owned());
+        if let Some(string) = handed {
+            return claim(inner, &string);
+        }
+    }
     let actor = match actor(inner, request, conn) {
         Ok(actor) => actor,
         Err(response) => return response,
@@ -267,6 +275,64 @@ pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         None,
         200,
     )
+}
+
+/// How long the string of [`hand_off`] waits to be used: the time to open an address in the system's browser.
+const HANDOFF_SECONDS: u64 = 60;
+
+/// `POST /portal/handoff`: from the app's own request, a sign-in that has passed a step and holds its pending cookie asks where
+/// a browser of the same machine may go to set a code up, since the cookie is no other browser's. The answer is `200` with
+/// `Portal-Handoff: /portal/factor?handoff=STRING`; the string is good for one use and [`HANDOFF_SECONDS`], and names a copy of
+/// the pending sign-in, so the app's own goes on.
+pub fn hand_off(inner: &Inner, request: &Request, conn: &Conn) -> Response {
+    if !from_own_page(request, conn) {
+        return Response::refusal(403);
+    }
+    let Some((_, pending)) = steps::pending_of(inner, request, Purpose::SignIn) else {
+        return Response::refusal(401);
+    };
+    let ticket = Pending {
+        purpose: Purpose::Handoff,
+        ..pending
+    };
+    let Some(string) = inner
+        .pendings
+        .open_for(ticket, Duration::from_secs(HANDOFF_SECONDS))
+    else {
+        return Response::refused(503, page::Notice::Busy.reason());
+    };
+    Response::text(200, "text/plain; charset=utf-8", "")
+        .with(
+            steps::HANDOFF,
+            inner.mount.path(&format!("{FACTOR}?handoff={string}")),
+        )
+        .with("Cache-Control", "no-store".to_owned())
+}
+
+/// `GET /portal/factor?handoff=STRING`: trades the string, once, for a pending sign-in of this browser's own, and goes on to the
+/// page. A string that is unknown, used or too old is a browser to sign in.
+fn claim(inner: &Inner, string: &str) -> Response {
+    let Some(ticket) = inner
+        .pendings
+        .get(string)
+        .filter(|pending| pending.purpose == Purpose::Handoff)
+    else {
+        return Response::redirect(LOGIN);
+    };
+    inner.pendings.close(string);
+    let state = Pending {
+        purpose: Purpose::SignIn,
+        ..ticket
+    };
+    let Some(token) = inner.pendings.open(state) else {
+        return Response::refused(503, page::Notice::Busy.reason());
+    };
+    Response::redirect(FACTOR)
+        .with(
+            "Set-Cookie",
+            steps::pending_cookie(inner, &token, inner.pendings.lifetime()),
+        )
+        .with("Cache-Control", "no-store".to_owned())
 }
 
 /// `POST /portal/factor`: `action` is `step` (show a factor again), `begin`, `confirm` or `cancel`.
