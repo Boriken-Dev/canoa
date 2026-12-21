@@ -44,7 +44,6 @@ final class NotifierRow {
     this.origin,
     this.removable = false,
     this.settings = const {},
-    this.secretsSet = const [],
     this.schema,
     this.form,
   });
@@ -61,8 +60,6 @@ final class NotifierRow {
   final bool removable;
   final Map<String, Object?> settings;
 
-  /// The sensitive members the host keeps, which it never sends back.
-  final List<String> secretsSet;
   final Map<String, Object?>? schema, form;
 
   bool get ready => state == 'ready';
@@ -72,7 +69,7 @@ final class NotifierRow {
     final name = json['name'], provider = json['provider'], state = json['state'];
     if (name is! String || provider is! String || state is! String) return null;
     final title = json['title'];
-    final settings = json['settings'], secrets = json['secrets_set'];
+    final settings = json['settings'];
     return NotifierRow(
       name: name,
       provider: provider,
@@ -83,7 +80,6 @@ final class NotifierRow {
       origin: json['origin'] is String ? json['origin']! as String : null,
       removable: json['removable'] == true,
       settings: settings is Map ? settings.cast<String, Object?>() : const {},
-      secretsSet: [if (secrets is List) for (final each in secrets) if (each is String) each],
       schema: json['schema'] is Map ? (json['schema']! as Map).cast<String, Object?>() : null,
       form: json['form'] is Map ? (json['form']! as Map).cast<String, Object?>() : null,
     );
@@ -136,7 +132,8 @@ abstract interface class NotificationsHost {
   /// Makes `[notifications] EVENT` the list [names].
   Future<void> route(String event, List<String> names);
 
-  /// Makes the entry [name] of [provider] with [settings] and keeps [secrets] in the host's secrets.
+  /// Makes the entry [name] of [provider] with [settings] and keeps [secrets], every sensitive member as the form holds it (the
+  /// placeholder for one left as it was, text to replace it), in the host's secrets; one left out is forgotten.
   Future<void> save(String name, String provider, Map<String, Object?> settings, Map<String, Object?> secrets);
 
   /// Takes the entry [name] out, and the name out of every list of [routes] (event to the names it goes to now).
@@ -185,7 +182,7 @@ final class ControlNotificationsHost implements NotificationsHost {
         },
       ],
     });
-    if (secrets.isNotEmpty) await _call('notify/keep', {'name': name, 'values': secrets});
+    await _call('notify/keep', {'name': name, 'values': secrets});
   }
 
   @override

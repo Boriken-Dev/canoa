@@ -1,6 +1,12 @@
 // Settings > Notifications, drawn from what the host lists: each event with the notifiers it goes to, the notifiers with their state, and
 // the forms that add, test and remove one. Every word comes from the app's text, in English and in Spanish.
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:canoa/attention/notifications_host.dart';
+import 'package:canoa/desktop/host_control.dart';
+import 'package:canoa/desktop/host_tool.dart';
+import 'package:canoa/forms/schema_fields.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +14,25 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/settings_fixture.dart';
 
 const _events = ['permission', 'question', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated', 'setup_changed'];
+
+final class _Link implements HostLink {
+  final inbox = StreamController<String>();
+  final calls = <({String method, Map<String, Object?> params})>[];
+
+  @override
+  Stream<String> get messages => inbox.stream;
+
+  @override
+  Future<void> send(String message) async {
+    final request = jsonDecode(message) as Map<String, dynamic>;
+    if (request['method'] == null) return;
+    calls.add((method: '${request['method']}', params: (request['params'] as Map).cast<String, Object?>()));
+    inbox.add(jsonEncode({'jsonrpc': '2.0', 'id': request['id'], 'result': <String, Object?>{}}));
+  }
+
+  @override
+  Future<void> close() async => inbox.close();
+}
 
 final class _Host implements NotificationsHost {
   _Host() {
@@ -243,5 +268,20 @@ void main() {
       expect(english.maybe('notifications.provider.$key'), isNotNull, reason: key);
       expect(spanish('notifications.provider.$key'), isNot(english('notifications.provider.$key')), reason: '$key is translated');
     }
+  });
+
+  test('a notifier is saved with every secret as the form holds it, so one left out is forgotten, and a row carries the placeholder as it came', () async {
+    final link = _Link();
+    final host = ControlNotificationsHost(HostControl.dialing(() async => link));
+    await host.save('phone', 'ntfy', const {'topic': 'mine'}, const {'token': secretPlaceholder});
+    await host.save('phone', 'ntfy', const {'topic': 'mine'}, const {});
+    final kept = [for (final call in link.calls) if (call.method == 'notify/keep') call.params];
+    expect(kept, [
+      {'name': 'phone', 'values': {'token': secretPlaceholder}},
+      {'name': 'phone', 'values': <String, Object?>{}},
+    ]);
+    final row = NotifierRow.parse({'name': 'phone', 'provider': 'ntfy', 'state': 'ready', 'settings': {'topic': 'mine', 'token': secretPlaceholder}});
+    expect(row!.settings['token'], secretPlaceholder);
+    await link.close();
   });
 }

@@ -281,7 +281,7 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
         name,
         provider.id,
         {for (final MapEntry(:key, :value) in all.entries) if (!secrets.contains(key)) key: value},
-        {for (final MapEntry(:key, :value) in all.entries) if (secrets.contains(key) && value is String && value.isNotEmpty) key: value},
+        {for (final MapEntry(:key, :value) in all.entries) if (secrets.contains(key) && value is String) key: value},
       );
       if (mounted) Navigator.of(context).pop();
     } on ControlFailed catch (error) {
