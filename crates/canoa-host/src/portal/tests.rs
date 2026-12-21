@@ -345,14 +345,14 @@ impl Hosts {
         let activity = Arc::clone(&self.activity);
         let name = user.to_owned();
         {
-            let stop = Arc::clone(&stop);
+            let held = Arc::clone(&stop);
             let refused = AtomicUsize::new(0);
             let services = Arc::new(Services::default().with(
                 INTRODUCTION_PROTOCOL,
                 introduction::handler(move |request| {
                     if name == "canoatestslow" {
                         // Takes the request and says nothing, for as long as the test runs.
-                        while !stop.load(Ordering::SeqCst) {
+                        while !held.load(Ordering::SeqCst) {
                             thread::sleep(Duration::from_millis(50));
                         }
                         return IntroductionAnswer::Refused {

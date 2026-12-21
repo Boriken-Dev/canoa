@@ -2015,6 +2015,7 @@ mod tests {
 
     #[test]
     fn link_sock_is_served_the_same_services_and_the_control_socket_is_bridged() {
+        use coqui_transport::Channel as _;
         let (dir, stopped, _host) = socket_linked("bridge", my_uid());
         // Nothing listens on control.sock here: the stream is refused instead of served.
         let name = coqui_transport_pipe::PipeName::at(dir.join(super::LINK)).expect("a name");
@@ -2309,7 +2310,7 @@ mod own_tests {
             Arc::clone(store),
             own.cloned(),
             HostIndex::default(),
-            Arc::new(crate::activity::ActivityLedger::new()),
+            crate::activity::ActivityLedger::new(),
         )
         .answer(request)
     }
