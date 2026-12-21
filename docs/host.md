@@ -761,7 +761,7 @@ A program with a native key, such as another `{{ program }}`, can pair by PIN in
 `{{ program }} pair`, shows six digits and an address, and `{{ program }} pair --join ADDRESS` with those digits pairs it.
 One wrong try ends the PIN, and it pairs by the host's method. `{{ program }} pair` refuses a browser, so a page cannot spend
 the PIN, unless `--origin` names it; a browser pairs with it by connecting once. The extension and {{ name }}'s web Add connection dialog pair by PIN with
-`{{ program }} pair --method noise --origin ORIGIN`, the origin each of them shows.
+`{{ program }} pair --method noise --origin ORIGIN`, the origin each of them shows. The desktop app's Add connection dialog pairs by PIN with the key of its own home (`identity-noise`) and a plain `{{ program }} pair --method noise` on the other machine, which sends no origin.
 
 A key's first use is always the person's decision: nothing is accepted automatically, and the app pairs or removes a key
 only from a dialog that shows its whole id.
