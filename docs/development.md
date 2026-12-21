@@ -29,6 +29,8 @@ python tools/dev.py check                                        # exit 1 and a 
 
 `setup` installs the SDK the lock file `tools/sdk.lock` names (the Rust toolchains, the wasm target and the pinned Flutter) under `~/.canoa-sdk` (or `--prefix DIR`, or `BUILD_SDK_HOME`), writes the paths to a `.env` at the repository root (`.env.example` lists the keys; a variable already in the environment wins), builds the Flutter tool and runs `flutter pub get --enforce-lockfile` in `app/`. `--agents` also writes the ignored files that give Claude Code and Codex the Dart and Flutter tools (`.mcp.json`, `.codex/config.toml`, `.claude/skills`).
 
+A `FLUTTER_ROOT` that names a checkout other than the pinned commit (an older Flutter left in the environment fails `pub get` with a solver error) is not followed: `env` and `agents` use the pinned install under the prefix and `env` says so on standard error, and `check` exits 1 naming the checkout it found and the pin. A checkout at the pinned commit in another folder is accepted.
+
 Toolchains: the host, the C ABI, the launcher and the Office add-in need Rust 1.100 or later; the libraries (`canoa` and most extensions) build on Rust 1.89, and `canoa-candle` and `canoa-whisper` need 1.94. A library keeps the lowest version it can; do not raise a crate's `rust-version` for convenience. Node.js 22 or later runs the JavaScript tests, and `mkdocs` builds the docs.
 
 Two variables the Rust tests need, and why:
