@@ -4,8 +4,12 @@
 
 use std::collections::BTreeSet;
 
-use coqui_acp_api::guatiao::schema::{SchemaDoc, SchemaRef, validate_map};
-use coqui_acp_api::guatiao::{Alloc, FromValue, Map as Members, Schema, Value as Described};
+use coqui_acp_api::guatiao::schema::{
+    SchemaDoc, SchemaRef, inline_refs, redact, unredact, validate_map,
+};
+use coqui_acp_api::guatiao::{
+    Alloc, FromValue, Map as Members, Schema, Value as Described, ValueError,
+};
 use guatiao_intake::Screen;
 use serde_json::{Map, Value};
 
@@ -58,6 +62,53 @@ impl Doc {
     /// The schema as an editable document; none when it is not a schema.
     pub(crate) fn doc(&self) -> Option<SchemaDoc> {
         SchemaDoc::from_value(&self.0).ok()
+    }
+
+    /// `whole` with every secret the schema marks, at any depth, replaced by the placeholder: what an answer may carry. A value the
+    /// schema does not describe is hidden whole.
+    pub(crate) fn redact(&self, whole: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let schema = self.inlined()?;
+        let schema = SchemaRef::new(&schema).ok_or("its schema is not a schema of an object")?;
+        let hidden = redact(
+            schema,
+            &Described::from(members_in(whole)?),
+            canoa::settings_section::SECRET_PLACEHOLDER,
+        )
+        .map_err(|why| why.to_string())?;
+        match json_of(&hidden)? {
+            Value::Object(object) => Ok(object),
+            _ => Err("settings are not an object".to_owned()),
+        }
+    }
+
+    /// What a form `submitted` means once each placeholder at a secret is replaced by what `stored` holds there; a secret left out
+    /// stays out.
+    pub(crate) fn unredact(
+        &self,
+        submitted: &Map<String, Value>,
+        stored: &Map<String, Value>,
+    ) -> Result<Map<String, Value>, String> {
+        let schema = self.inlined()?;
+        let schema = SchemaRef::new(&schema).ok_or("its schema is not a schema of an object")?;
+        let kept = unredact(
+            schema,
+            &Described::from(members_in(submitted)?),
+            &Described::from(members_in(stored)?),
+            canoa::settings_section::SECRET_PLACEHOLDER,
+        )
+        .map_err(|why| match why {
+            ValueError::Unpaired => "a secret was left as it was but none is kept".to_owned(),
+            other => other.to_string(),
+        })?;
+        match json_of(&kept)? {
+            Value::Object(object) => Ok(object),
+            _ => Err("settings are not an object".to_owned()),
+        }
+    }
+
+    /// The schema with every `$ref` replaced by what it points to, so a mark on a definition is seen.
+    fn inlined(&self) -> Result<Described, String> {
+        inline_refs(&self.0).map_err(|why| why.to_string())
     }
 
     /// The settings it marks as secrets: a read never answers them.
@@ -214,6 +265,63 @@ mod tests {
             serde_json::to_value(&doc).expect("JSON"),
             schema(),
             "the wire is the schema it was read from"
+        );
+    }
+
+    fn object(value: Value) -> Map<String, Value> {
+        value.as_object().expect("an object").clone()
+    }
+
+    #[test]
+    fn redacting_then_unredacting_an_unchanged_form_gives_the_stored_values_back() {
+        let doc = Doc::from_json(&schema());
+        let stored = object(json!({"host": "h", "token": "t0", "key": "k0"}));
+        let shown = doc.redact(&stored).expect("redacted");
+        let shown_text = serde_json::to_string(&shown).expect("JSON");
+        assert!(
+            !shown_text.contains("t0") && !shown_text.contains("k0"),
+            "{shown_text}"
+        );
+        assert_eq!(shown["token"], "[redacted]");
+        assert_eq!(shown["host"], "h");
+        assert_eq!(doc.unredact(&shown, &stored).expect("kept"), stored);
+        // Text replaces, and a secret left out stays out.
+        let sent = object(json!({"host": "h", "token": "new"}));
+        assert_eq!(
+            doc.unredact(&sent, &stored).expect("kept"),
+            object(json!({"host": "h", "token": "new"}))
+        );
+        // A placeholder where nothing is stored cannot be meant.
+        let error = doc
+            .unredact(&shown, &object(json!({"host": "h"})))
+            .expect_err("unpaired");
+        assert!(
+            !error.contains("[redacted]") && error.contains("none is kept"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_ref_schema_hides_only_the_member_its_definition_marks() {
+        let doc = Doc::from_json(&json!({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "login": {"$ref": "#/$defs/login"},
+            },
+            "$defs": {"login": {
+                "type": "object",
+                "properties": {
+                    "user": {"type": "string"},
+                    "password": {"type": "string", "writeOnly": true},
+                },
+            }},
+        }));
+        let stored = object(json!({"name": "n", "login": {"user": "u", "password": "pw"}}));
+        let shown = doc.redact(&stored).expect("redacted");
+        assert_eq!(
+            Value::Object(shown),
+            json!({"name": "n", "login": {"user": "u", "password": "[redacted]"}})
         );
     }
 }

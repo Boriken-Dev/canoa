@@ -29,6 +29,10 @@ String _typeOf(Map<String, Object?> field) {
 
 bool _secret(Map<String, Object?> field) => field['writeOnly'] == true || field['x-sensitive'] == true;
 
+/// What the host answers for a secret that is set, and what a form sends back for one it leaves as it was (the same text as
+/// `canoa::settings_section::SECRET_PLACEHOLDER`). A secret typed over it is replaced, one taken out of the values is forgotten.
+const secretPlaceholder = '[redacted]';
+
 /// Whether the member is another secret, taken from a provider's entry rather than typed or written down.
 bool _fromSecret(Map<String, Object?> field) => field['x-from-secret'] == true;
 
@@ -234,13 +238,15 @@ List<SchemaGroup> schemaLayout(Map<String, Object?> schema, Map<String, Object?>
 }
 
 /// What a form holds of [values] that is to be kept: the shown members that have a value (a secret kept as typed, the rest only when
-/// not empty).
+/// not empty), and a secret still holding the [secretPlaceholder] whether shown or not.
 Map<String, Object?> collectSchemaValues(Map<String, Object?> schema, Map<String, Object?> form, Map<String, Object?> values) {
   final out = <String, Object?>{};
   final properties = schemaProperties(schema);
   for (final key in properties.keys) {
-    if (!schemaVisible(schema, form, values, key) || _fromSecret(_map(properties[key]))) continue;
     final value = values[key];
+    // A secret left as it was is carried even when a condition hides it, so saving does not forget it.
+    final kept = value == secretPlaceholder && _secret(_map(properties[key]));
+    if (_fromSecret(_map(properties[key])) || (!kept && !schemaVisible(schema, form, values, key))) continue;
     if (value == null || (value is String && value.isEmpty && !_secret(_map(properties[key])))) continue;
     final entry = _entrySchema(_map(properties[key]));
     if (entry != null && value is List) {
@@ -372,8 +378,12 @@ class SchemaFields extends StatefulWidget {
 
 class _SchemaFieldsState extends State<SchemaFields> {
   late final Map<String, Object?> _values = {...widget.values};
+  late final Map<String, Object?> _initial = {...widget.values};
   late final Map<String, SecretSource?> _from = {...widget.sources};
   final _typed = <String, TextEditingController>{};
+
+  /// The secrets the person took out: emptying the box again does not put the placeholder back.
+  final _removed = <String>{};
 
   Map<String, Object?> get _properties => schemaProperties(widget.schema);
   Map<String, Object?> _field(String key) => _map(_properties[key]);
@@ -486,12 +496,22 @@ class _SchemaFieldsState extends State<SchemaFields> {
     final initial = isList
         ? (current is List ? current.join('\n') : '')
         : (current?.toString() ?? (isNumber && field['default'] != null ? field['default'].toString() : ''));
-    final set = secret && widget.secretsSet.contains(key) && !widget.cleared.contains(key);
+    // A set secret holds the placeholder (or, in a form the host still names them for, is in secretsSet); the box stays empty.
+    final set = secret && (_values[key] == secretPlaceholder || (widget.secretsSet.contains(key) && !widget.cleared.contains(key)));
     final controller = _controller(key, secret ? '' : initial);
     void typed(String text) {
       if (secret) {
         widget.onClear?.call(key, clear: false);
-        _values[key] = text;
+        if (text.isEmpty && _initial[key] == secretPlaceholder) {
+          // An emptied box is the form as it started: the secret kept, unless the person took it out.
+          if (_removed.contains(key)) {
+            _values.remove(key);
+          } else {
+            _values[key] = secretPlaceholder;
+          }
+        } else {
+          _values[key] = text;
+        }
       } else if (isList) {
         _values[key] = [for (final line in text.split('\n')) if (line.trim().isNotEmpty) line.trim()];
       } else if (isNumber) {
@@ -524,7 +544,16 @@ class _SchemaFieldsState extends State<SchemaFields> {
                     key: Key('${widget.idPrefix}-clear-$key'),
                     tooltip: 'Remove it',
                     icon: const Icon(Icons.clear, size: 18),
-                    onPressed: () => widget.onClear?.call(key, clear: true),
+                    onPressed: () {
+                      if (_values[key] == secretPlaceholder) {
+                        setState(() {
+                          _values.remove(key);
+                          _removed.add(key);
+                        });
+                        widget.onValues({..._values});
+                      }
+                      widget.onClear?.call(key, clear: true);
+                    },
                   )
                 : null,
           ),

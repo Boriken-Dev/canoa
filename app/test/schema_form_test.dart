@@ -16,6 +16,27 @@ void main() {
 
   test('the vectors were read', () => expect(cases.length, greaterThanOrEqualTo(8)));
 
+  test('a secret still holding the placeholder is carried even when a condition hides it, and a secret taken out is not', () {
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'mode': {'type': 'string', 'enum': ['key', 'none']},
+        'key': {'type': 'string', 'writeOnly': true},
+        'note': {'type': 'string'},
+      },
+    };
+    final form = {
+      'fields': {
+        'key': {'visibleWhen': {'field': 'mode', 'equals': 'key'}},
+        'note': {'visibleWhen': {'field': 'mode', 'equals': 'key'}},
+      },
+    };
+    expect(collectSchemaValues(schema, form, {'mode': 'none', 'key': secretPlaceholder, 'note': 'x'}), {'mode': 'none', 'key': secretPlaceholder});
+    expect(collectSchemaValues(schema, form, {'mode': 'none', 'key': 'typed'}), {'mode': 'none'}, reason: 'typed text of a hidden member is not carried');
+    expect(collectSchemaValues(schema, form, {'mode': 'key'}), {'mode': 'key'}, reason: 'a secret taken out is absent');
+    expect(collectSchemaValues(schema, form, {'mode': 'key', 'key': secretPlaceholder}), {'mode': 'key', 'key': secretPlaceholder});
+  });
+
   for (final each in cases) {
     final schema = _object(each['schema']), form = _object(each['form']);
     test('layout: ${each['name']}', () {

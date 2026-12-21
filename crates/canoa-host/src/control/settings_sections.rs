@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use canoa::settings_section::{MAX_VALUES, Stored};
+use canoa::settings_section::{MAX_VALUES, SECRET_PLACEHOLDER, Stored};
 use coqui_acp_api::guatiao::{FromValue, Secret};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -15,7 +15,6 @@ use zeroize::Zeroizing;
 
 use super::files::Files;
 use super::params::read;
-use super::speech::text_list;
 use super::{Caller, NOT_FOUND, REFUSED, bad, text_param};
 use crate::config::Config;
 use crate::secrets::vault::Vault;
@@ -258,8 +257,9 @@ fn move_secrets(
         .map_err(|(_, why)| why)
 }
 
-/// What the section holds now, a secret left out and named in `secrets_set` instead. A secret the provider cannot answer for is not
-/// named, and `secrets_problem` says why.
+/// What the section holds now. Every secret the schema marks, at any depth, is answered as [`SECRET_PLACEHOLDER`] when it is set and
+/// left out when it is not, so no answer holds a secret's text. A secret the provider cannot answer for is not shown, and
+/// `secrets_problem` says why.
 pub(crate) fn get(
     catalog: &SectionCatalog,
     files: &Files,
@@ -269,38 +269,33 @@ pub(crate) fn get(
     let section = section(catalog, params)?;
     let id = section.info().id.clone();
     let stored = section.info().stored;
-    let secrets = schema_of(&section).secrets();
+    let schema = schema_of(&section);
+    let secrets = schema.secrets();
     let mut problem = None;
-    let mut set = Vec::new();
     if stored == Stored::Config
         && !secrets.is_empty()
         && let Err(why) = move_secrets(&section, files, keeper, &secrets)
     {
         problem = Some(why);
     }
-    let mut values = Map::new();
-    for (key, value) in held(&section, files)? {
-        if secrets.contains(&key) {
-            // A secret still in canoa.cfg could not be moved: it is not shown and is named as set.
-            if filled(&value) {
-                set.push(key);
-            }
-        } else {
-            values.insert(key, value);
-        }
-    }
+    let mut whole = held(&section, files)?;
+    // A secret held as nothing is not set: only a set one shows the placeholder.
+    whole.retain(|key, value| !secrets.contains(key) || filled(value));
     if stored == Stored::Config {
         for key in &secrets {
             match keeper.get(&id, key) {
-                Ok(Some(_)) => set.push(key.clone()),
+                Ok(Some(_)) => {
+                    whole.insert(key.clone(), Value::Null);
+                }
                 Ok(None) => {}
                 Err(why) => problem = problem.or(Some(why)),
             }
         }
-        set.sort();
-        set.dedup();
     }
-    let mut answer = json!({"id": id, "values": values, "secrets_set": set});
+    let values = schema
+        .redact(&whole)
+        .map_err(|why| (REFUSED, format!("{id}: {why}")))?;
+    let mut answer = json!({"id": id, "values": values});
     if let Some(why) = problem {
         answer["secrets_problem"] = json!(why);
     }
@@ -328,9 +323,10 @@ fn held(section: &Section<'_>, files: &Files) -> Result<Map<String, Value>, (i32
     }
 }
 
-/// Keeps `values` for the section after checking them against its schema. A secret the request leaves out or leaves empty keeps what the
-/// section had, so a form that never showed it does not clear it; `clear` names the ones to take out. For a section kept in canoa.cfg the
-/// secrets go to the named secrets and the file holds the rest; a section its provider keeps is handed all of them.
+/// Keeps `values` for the section after checking them against its schema. A secret the schema marks is sent as [`SECRET_PLACEHOLDER`]
+/// to keep what is stored, as text to replace it, and left out (or null, or empty) to forget it. For a section kept in canoa.cfg the
+/// top-level secrets go to the named secrets and the file holds the rest; a section its provider keeps is handed all of them. A
+/// placeholder where nothing is stored is refused.
 pub(crate) fn set(
     catalog: &SectionCatalog,
     files: &Files,
@@ -339,55 +335,84 @@ pub(crate) fn set(
 ) -> Outcome {
     let section = section(catalog, params)?;
     let id = section.info().id.clone();
-    let mut values = match params.get("values") {
+    let mut submitted = match params.get("values") {
         Some(Value::Object(map)) => map.clone(),
         None | Some(Value::Null) => Map::new(),
         Some(_) => return Err(bad("values is an object")),
     };
-    let clear = text_list(params, "clear")?;
     let schema = schema_of(&section);
     let members = schema.members();
     let secrets = schema.secrets();
-    if let Some(unknown) = values.keys().find(|key| !members.contains(*key)) {
+    if let Some(unknown) = submitted.keys().find(|key| !members.contains(*key)) {
         return Err(bad(&format!("{unknown} is not a setting of {id}")));
     }
-    values.retain(|key, value| !secrets.contains(key) || filled(value));
     let stored = section.info().stored;
     if stored == Stored::Config && !secrets.is_empty() {
         // What an earlier host kept in the file is moved first, so replacing the section's table never drops it.
         move_secrets(&section, files, keeper, &secrets)
             .map_err(|why| (REFUSED, format!("{id}: {why}")))?;
     }
-    // What the form is checked against: for a section kept in canoa.cfg, with the secrets already kept that it did not retype.
-    let mut checked = values.clone();
+    let is_placeholder =
+        |value: Option<&Value>| value.and_then(Value::as_str) == Some(SECRET_PLACEHOLDER);
+    // What the placeholders stand for: what the section holds now and, for the top-level secrets of a section kept in canoa.cfg, what
+    // the keeper holds.
+    let mut was = held(&section, files)?;
+    // A secret the keeper cannot answer for is neither kept nor forgotten, and is left out of the check.
+    let mut unreadable = BTreeSet::new();
     if stored == Stored::Config {
+        was.retain(|key, _| !secrets.contains(key));
         for key in &secrets {
-            if !checked.contains_key(key) && !clear.contains(key) {
-                // A provider that cannot answer now leaves the secret out of the check; the values the form did show still save.
-                if let Ok(Some(kept)) = keeper.get(&id, key) {
-                    checked.insert(key.clone(), Value::String(kept.to_string()));
+            match keeper.get(&id, key) {
+                Ok(Some(kept)) => {
+                    was.insert(key.clone(), Value::String(kept.to_string()));
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    // A text typed is refused when it cannot be kept; anything else leaves the secret as it is.
+                    if !submitted
+                        .get(key)
+                        .is_some_and(|value| filled(value) && !is_placeholder(Some(value)))
+                    {
+                        unreadable.insert(key.clone());
+                    }
                 }
             }
         }
     }
-    if serde_json::to_vec(&values).map_or(usize::MAX, |bytes| bytes.len()) > MAX_VALUES {
+    for key in &unreadable {
+        submitted.remove(key);
+    }
+    let mut kept = schema.unredact(&submitted, &was).map_err(|why| bad(&why))?;
+    // A top-level secret the form left out, or left null or empty, is not one: it is forgotten.
+    kept.retain(|key, value| !secrets.contains(key) || filled(value));
+    if serde_json::to_vec(&kept).map_or(usize::MAX, |bytes| bytes.len()) > MAX_VALUES {
         return Err((
             REFUSED,
             format!("a section keeps at most {MAX_VALUES} bytes"),
         ));
     }
-    crate::forms::check(section.info().schema.as_ref(), &checked)
+    crate::forms::check(section.info().schema.as_ref(), &kept)
         .map_err(|why| (REFUSED, format!("{id}: {why}")))?;
     match stored {
         Stored::Config => {
-            let typed: Vec<(String, String)> = secrets
-                .iter()
-                .filter_map(|key| {
-                    values
-                        .remove(key)
-                        .and_then(|value| value.as_str().map(|text| (key.clone(), text.to_owned())))
-                })
-                .collect();
+            let mut file = kept;
+            let mut typed = Vec::new();
+            let mut forgotten = Vec::new();
+            for key in &secrets {
+                let now = file.remove(key);
+                if unreadable.contains(key) {
+                    continue;
+                }
+                let before = was.get(key).and_then(Value::as_str);
+                match now.as_ref().and_then(Value::as_str) {
+                    Some(text) if Some(text) != before => {
+                        typed.push((key.clone(), text.to_owned()))
+                    }
+                    Some(_) => {}
+                    None if before.is_some() => forgotten.push(key.clone()),
+                    None => {}
+                }
+            }
             for (key, value) in &typed {
                 keeper.put(&id, key, value).map_err(|why| {
                     (
@@ -398,10 +423,10 @@ pub(crate) fn set(
             }
             files.hidden_update(TABLE, |current| {
                 let mut table = current.as_object().cloned().unwrap_or_default();
-                if values.is_empty() {
+                if file.is_empty() {
                     table.remove(&id);
                 } else {
-                    table.insert(id.clone(), Value::Object(values));
+                    table.insert(id.clone(), Value::Object(file));
                 }
                 Ok(if table.is_empty() {
                     Value::Null
@@ -409,19 +434,17 @@ pub(crate) fn set(
                     Value::Object(table)
                 })
             })?;
-            for key in &clear {
-                if secrets.contains(key) {
-                    keeper.forget(&id, key).map_err(|why| {
-                        (
-                            REFUSED,
-                            format!("{id}: the secret {key} was not forgotten: {why}"),
-                        )
-                    })?;
-                }
+            for key in &forgotten {
+                keeper.forget(&id, key).map_err(|why| {
+                    (
+                        REFUSED,
+                        format!("{id}: the secret {key} was not forgotten: {why}"),
+                    )
+                })?;
             }
         }
         Stored::Provider => {
-            let value = guatiao_serde::from_serde(Value::Object(values))
+            let value = guatiao_serde::from_serde(Value::Object(kept))
                 .map_err(|why| (REFUSED, why.to_string()))?;
             section
                 .write(value)

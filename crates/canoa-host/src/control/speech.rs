@@ -612,21 +612,6 @@ fn end_all(stale: Vec<Open>) {
     }
 }
 
-pub(super) fn text_list(params: &Value, key: &str) -> Result<Vec<String>, (i32, String)> {
-    match params.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| bad(&format!("{key} is a list of text")))
-            })
-            .collect(),
-        Some(_) => Err(bad(&format!("{key} is a list of text"))),
-    }
-}
-
 /// What a recording opens with, from `speech/open`'s parameters: the audio's format, then the person's own hints.
 fn request_of(asked: &OpenParams) -> Result<OpenRequest, (i32, String)> {
     let rate = match asked.rate {

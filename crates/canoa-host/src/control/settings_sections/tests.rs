@@ -108,7 +108,7 @@ fn the_sections_the_application_draws_are_listed_as_providers_first_and_an_exten
     assert_eq!(ids(&without), BUILT_IN);
     let with = ids(&list(&with_extension(), true, ""));
     assert_eq!(with[..BUILT_IN.len()], BUILT_IN);
-    assert_eq!(with[BUILT_IN.len()..], ["cache", "region"]);
+    assert_eq!(with[BUILT_IN.len()..], ["bridge", "cache", "region"]);
     for id in BUILT_IN {
         let each = row(&without, id);
         assert_eq!(each["origin"], "built-in", "{id}");
@@ -172,8 +172,18 @@ fn a_key_that_reads_no_configuration_is_listed_the_applications_own_pages_and_no
     }
 }
 
+const PLACEHOLDER: &str = canoa::settings_section::SECRET_PLACEHOLDER;
+
+/// The secret `member` of the region section as the keeper holds it.
+fn kept(keeper: &Keeper<'_>, member: &str) -> Option<String> {
+    keeper
+        .get("region", member)
+        .expect("asked")
+        .map(|value| value.to_string())
+}
+
 #[test]
-fn a_section_kept_in_canoa_cfg_round_trips_and_keeps_its_secret_unless_it_is_cleared() {
+fn a_kept_secret_is_answered_as_the_placeholder_and_its_value_reaches_no_answer() {
     let tmp = dir("config");
     let files = files(&tmp);
     let config = sealed(&tmp);
@@ -189,8 +199,13 @@ fn a_section_kept_in_canoa_cfg_round_trips_and_keeps_its_secret_unless_it_is_cle
     )
     .expect("saved");
     let read = get(&catalog, &files, &keeper, &json!({"id": "region"})).expect("read");
-    assert_eq!(read["values"], json!({"name": "eu", "tier": "fast"}));
-    assert_eq!(read["secrets_set"], json!(["token"]), "{read}");
+    assert_eq!(
+        read["values"],
+        json!({"name": "eu", "tier": "fast", "token": PLACEHOLDER})
+    );
+    let answer = serde_json::to_string(&read).expect("JSON");
+    assert!(!answer.contains("s3cret"), "{answer}");
+    assert!(!answer.contains("secrets_set"), "{answer}");
     let text = fs::read_to_string(tmp.join("canoa.cfg")).expect("the file");
     assert!(
         text.contains("[settings.region]") && text.contains("eu") && !text.contains("s3cret"),
@@ -198,11 +213,7 @@ fn a_section_kept_in_canoa_cfg_round_trips_and_keeps_its_secret_unless_it_is_cle
     );
     assert!(!text.contains("token"), "{text}");
     assert_eq!(
-        keeper
-            .get("region", "token")
-            .expect("asked")
-            .as_deref()
-            .map(String::as_str),
+        kept(&keeper, "token").as_deref(),
         Some("s3cret"),
         "the secret is the named secret settings/region/token"
     );
@@ -218,34 +229,129 @@ fn a_section_kept_in_canoa_cfg_round_trips_and_keeps_its_secret_unless_it_is_cle
     );
     crate::config::Config::from_str_in(&text, std::path::Path::new("."))
         .expect("the host still reads a canoa.cfg that holds a section's values");
-    // A form that never showed the secret leaves it alone.
-    set(
-        &catalog,
-        &files,
-        &keeper,
-        &json!({"id": "region", "values": {"name": "us", "tier": "standard", "token": ""}}),
-    )
-    .expect("saved");
-    let read = get(&catalog, &files, &keeper, &json!({"id": "region"})).expect("read");
-    assert_eq!(read["values"]["name"], "us");
-    assert_eq!(read["secrets_set"], json!(["token"]));
-    set(
-        &catalog,
-        &files,
-        &keeper,
-        &json!({"id": "region", "values": {"name": "us"}, "clear": ["token"]}),
-    )
-    .expect("saved");
-    let read = get(&catalog, &files, &keeper, &json!({"id": "region"})).expect("read");
-    assert_eq!(read["secrets_set"], json!([]), "{read}");
-    assert_eq!(keeper.get("region", "token").expect("asked"), None);
     // The values stay in the file when the extension goes, and come back with it.
     let gone = SectionCatalog::from_registries(Vec::new());
     assert!(get(&gone, &files, &keeper, &json!({"id": "region"})).is_err());
     assert!(
         fs::read_to_string(tmp.join("canoa.cfg"))
             .expect("the file")
-            .contains("us")
+            .contains("eu")
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_save_that_sends_the_placeholder_keeps_the_stored_secret() {
+    let tmp = dir("placeholder");
+    let files = files(&tmp);
+    let config = sealed(&tmp);
+    let keeper = Keeper::new(&config, Some(&tmp));
+    let catalog = with_extension();
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "region", "values": {"name": "eu", "token": "s3cret"}}),
+    )
+    .expect("saved");
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "region", "values": {"name": "us", "tier": "fast", "token": PLACEHOLDER}}),
+    )
+    .expect("saved");
+    assert_eq!(kept(&keeper, "token").as_deref(), Some("s3cret"));
+    let read = get(&catalog, &files, &keeper, &json!({"id": "region"})).expect("read");
+    assert_eq!(read["values"]["name"], "us");
+    assert_eq!(read["values"]["token"], PLACEHOLDER);
+    let text = fs::read_to_string(tmp.join("canoa.cfg")).expect("the file");
+    assert!(
+        !text.contains(PLACEHOLDER) && !text.contains("s3cret"),
+        "the file holds neither: {text}"
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_save_that_leaves_a_secret_out_forgets_it() {
+    let tmp = dir("forgets");
+    let files = files(&tmp);
+    let config = sealed(&tmp);
+    let keeper = Keeper::new(&config, Some(&tmp));
+    let catalog = with_extension();
+    for second in [
+        json!({"name": "us"}),
+        json!({"name": "us", "token": null}),
+        json!({"name": "us", "token": ""}),
+    ] {
+        set(
+            &catalog,
+            &files,
+            &keeper,
+            &json!({"id": "region", "values": {"name": "eu", "token": "s3cret"}}),
+        )
+        .expect("saved");
+        assert_eq!(kept(&keeper, "token").as_deref(), Some("s3cret"));
+        set(
+            &catalog,
+            &files,
+            &keeper,
+            &json!({"id": "region", "values": second}),
+        )
+        .expect("saved");
+        assert_eq!(kept(&keeper, "token"), None, "{second}");
+        let read = get(&catalog, &files, &keeper, &json!({"id": "region"})).expect("read");
+        assert_eq!(read["values"], json!({"name": "us"}), "{second}");
+    }
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_new_text_replaces_the_kept_secret() {
+    let tmp = dir("replaces");
+    let files = files(&tmp);
+    let config = sealed(&tmp);
+    let keeper = Keeper::new(&config, Some(&tmp));
+    let catalog = with_extension();
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "region", "values": {"name": "eu", "token": "s3cret"}}),
+    )
+    .expect("saved");
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "region", "values": {"name": "eu", "token": "another"}}),
+    )
+    .expect("saved");
+    assert_eq!(kept(&keeper, "token").as_deref(), Some("another"));
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_placeholder_with_nothing_kept_is_refused_and_nothing_is_written() {
+    let tmp = dir("unpaired");
+    let files = files(&tmp);
+    let config = sealed(&tmp);
+    let keeper = Keeper::new(&config, Some(&tmp));
+    let catalog = with_extension();
+    let error = set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "region", "values": {"name": "eu", "token": PLACEHOLDER}}),
+    )
+    .expect_err("refused");
+    assert_eq!(error.0, -32602, "{}", error.1);
+    assert!(!error.1.contains(PLACEHOLDER), "{}", error.1);
+    assert_eq!(kept(&keeper, "token"), None);
+    assert_eq!(
+        fs::read_to_string(tmp.join("canoa.cfg")).expect("the file"),
+        ""
     );
     let _ = fs::remove_dir_all(&tmp);
 }
@@ -263,8 +369,11 @@ fn a_secret_an_earlier_host_kept_in_canoa_cfg_is_moved_to_a_named_secret_once() 
     let keeper = Keeper::new(&config, Some(&tmp));
     let catalog = with_extension();
     let read = get(&catalog, &files, &keeper, &json!({"id": "region"})).expect("read");
-    assert_eq!(read["values"], json!({"name": "eu"}), "{read}");
-    assert_eq!(read["secrets_set"], json!(["token"]), "{read}");
+    assert_eq!(
+        read["values"],
+        json!({"name": "eu", "token": PLACEHOLDER}),
+        "{read}"
+    );
     assert!(read.get("secrets_problem").is_none(), "{read}");
     let text = fs::read_to_string(tmp.join("canoa.cfg")).expect("the file");
     assert!(
@@ -286,12 +395,12 @@ fn a_secret_an_earlier_host_kept_in_canoa_cfg_is_moved_to_a_named_secret_once() 
     // Asked again, nothing is left to move and the secret is still there.
     let again = get(&catalog, &files, &keeper, &json!({"id": "region"})).expect("read");
     assert_eq!(again, read);
-    // Saving what the form showed, the secret left empty, keeps it.
+    // Saving what the form showed, the secret as the placeholder, keeps it.
     set(
         &catalog,
         &files,
         &keeper,
-        &json!({"id": "region", "values": {"name": "us", "token": ""}}),
+        &json!({"id": "region", "values": {"name": "us", "token": PLACEHOLDER}}),
     )
     .expect("saved");
     assert_eq!(
@@ -322,7 +431,7 @@ fn a_secret_that_cannot_be_moved_stays_where_it_was_and_the_form_says_why() {
             .is_some_and(|why| why.contains("missing")),
         "{read}"
     );
-    assert_eq!(read["values"], json!({"name": "eu"}));
+    assert_eq!(read["values"], json!({"name": "eu", "token": PLACEHOLDER}));
     assert_eq!(
         fs::read_to_string(tmp.join("canoa.cfg")).expect("the file"),
         original
@@ -556,4 +665,67 @@ fn a_section_is_listed_in_the_language_asked_for_and_in_english_for_any_other() 
             "{language}"
         );
     }
+}
+
+#[test]
+fn a_provider_kept_section_is_written_with_its_secret_when_the_form_sends_the_placeholder() {
+    let tmp = dir("bridge");
+    let files = files(&tmp);
+    let config = sealed(&tmp);
+    let keeper = Keeper::new(&config, Some(&tmp));
+    let catalog = with_extension();
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "bridge", "values": {
+            "address": "a", "key": "k1",
+            "upstreams": [{"name": "one", "password": "p1"}, {"name": "two"}],
+        }}),
+    )
+    .expect("saved");
+    // The provider holds the secrets, and no answer does.
+    let read = get(&catalog, &files, &keeper, &json!({"id": "bridge"})).expect("read");
+    let answer = serde_json::to_string(&read).expect("JSON");
+    assert!(
+        !answer.contains("k1") && !answer.contains("p1") && !answer.contains("secrets_set"),
+        "{answer}"
+    );
+    assert_eq!(
+        read["values"],
+        json!({
+            "address": "a", "key": PLACEHOLDER,
+            "upstreams": [{"name": "one", "password": PLACEHOLDER}, {"name": "two"}],
+        }),
+        "a secret inside a list is hidden, and one never set is not shown as set"
+    );
+    // The form sends back what it was shown, with another address.
+    let mut sent = read["values"].clone();
+    sent["address"] = json!("b");
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "bridge", "values": sent}),
+    )
+    .expect("saved");
+    let held = crate::settings_sections::standin::bridge_held();
+    assert_eq!(held["address"], "b");
+    assert_eq!(held["key"], "k1", "{held}");
+    assert_eq!(held["upstreams"][0]["password"], "p1", "{held}");
+    assert!(held["upstreams"][1].get("password").is_none(), "{held}");
+    // A list row's secret taken out, and the key replaced.
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "bridge", "values": {
+            "address": "b", "key": "k2", "upstreams": [{"name": "one"}],
+        }}),
+    )
+    .expect("saved");
+    let held = crate::settings_sections::standin::bridge_held();
+    assert_eq!(held["key"], "k2");
+    assert!(held["upstreams"][0].get("password").is_none(), "{held}");
+    let _ = fs::remove_dir_all(&tmp);
 }

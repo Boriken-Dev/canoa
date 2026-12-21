@@ -136,13 +136,85 @@ impl SettingsSection for CacheSection {
     }
 }
 
+/// One upstream the bridge group reaches, and what it signs in with.
+#[derive(ToValue, FromValue, Schema, Form, Debug, Clone)]
+#[allow(dead_code, reason = "only its description is read")]
+pub(crate) struct Upstream {
+    /// The upstream's name.
+    #[schema(title = "Name")]
+    pub(crate) name: String,
+    /// Its password.
+    #[schema(title = "Password")]
+    pub(crate) password: Option<Secret<String>>,
+}
+
+/// What the bridge group holds: a secret of its own and one in every row of a list.
+#[derive(ToValue, FromValue, Schema, Form, Debug, Clone)]
+#[allow(dead_code, reason = "only its description is read")]
+pub(crate) struct BridgeValues {
+    /// Its address.
+    #[schema(title = "Address")]
+    pub(crate) address: Option<String>,
+    /// The key it opens with.
+    #[schema(title = "Key")]
+    pub(crate) key: Option<Secret<String>>,
+    /// The upstreams.
+    #[map(default)]
+    #[schema(title = "Upstreams")]
+    pub(crate) upstreams: Vec<Upstream>,
+}
+
+/// The values the bridge group keeps with the provider, secrets included.
+static BRIDGE: Mutex<String> = Mutex::new(String::new());
+
+/// The values the bridge group holds now, as the provider keeps them.
+pub(crate) fn bridge_held() -> serde_json::Value {
+    serde_json::from_str(&BRIDGE.lock().expect("held")).unwrap_or(serde_json::Value::Null)
+}
+
+/// A group inside the General section that the provider keeps itself, secrets and all.
+#[derive(Default, Debug, Provider)]
+#[provider(SettingsSection, id = "bridge_section", crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct BridgeSection;
+
+impl SettingsSection for BridgeSection {
+    fn describe(&self) -> Result<SectionInfo, ProviderError> {
+        let mut info = SectionInfo::new("bridge", "Bridge");
+        info.under = Some("general".to_owned());
+        info.stored = Stored::Provider;
+        info.taking::<BridgeValues>()
+    }
+
+    fn read(&self, _reach: &dyn HostReach) -> Result<coqui_acp_api::guatiao::Value, ProviderError> {
+        let held = BRIDGE.lock().expect("held").clone();
+        if held.is_empty() {
+            Ok(coqui_acp_api::guatiao::Value::from(
+                coqui_acp_api::guatiao::Map::new(),
+            ))
+        } else {
+            let parsed: serde_json::Value = serde_json::from_str(&held)
+                .unwrap_or(serde_json::Value::Object(Default::default()));
+            Ok(guatiao_serde::from_serde(parsed).expect("value"))
+        }
+    }
+
+    fn write(
+        &self,
+        values: coqui_acp_api::guatiao::Value,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        let json: serde_json::Value = guatiao_serde::adapt::from_value(&values).expect("json");
+        *BRIDGE.lock().expect("held") = json.to_string();
+        Ok(())
+    }
+}
 mod library {
-    use super::{CacheSection, RegionSection};
+    use super::{BridgeSection, CacheSection, RegionSection};
 
     coqui_acp_api::guatiao::local_providers!(
         id = "regions",
         version = "1.0.0",
-        providers = [RegionSection, CacheSection]
+        providers = [RegionSection, CacheSection, BridgeSection]
     );
 }
 

@@ -133,9 +133,9 @@ final class HostSection {
   }
 }
 
-/// The values a section holds, a secret left out and named in [secretsSet] instead. The host keeps a secret as a named secret of the
-/// secret providers; [secretsProblem] says why one could not be asked, and then it is not named.
-typedef SectionValues = ({Map<String, Object?> values, Set<String> secretsSet, String? secretsProblem});
+/// The values a section holds, each secret that is set answered as [secretPlaceholder]. The host keeps a top-level secret as a named
+/// secret of the secret providers; [secretsProblem] says why one could not be asked, and then it is not shown.
+typedef SectionValues = ({Map<String, Object?> values, String? secretsProblem});
 
 /// The sections the host lists, and the values of each.
 final class HostSections extends ChangeNotifier {
@@ -222,15 +222,15 @@ final class HostSections extends ChangeNotifier {
     final map = answer is Map ? answer : const {};
     return (
       values: map['values'] is Map ? (map['values'] as Map).cast<String, Object?>() : const <String, Object?>{},
-      secretsSet: {if (map['secrets_set'] is List) for (final each in map['secrets_set'] as List) if (each is String) each},
       secretsProblem: map['secrets_problem'] is String ? map['secrets_problem'] as String : null,
     );
   }
 
-  /// Keeps [values] for the section [id]; [clear] names the secrets to take out. Returns why the host refused, or null once it is kept.
-  Future<String?> save(String id, Map<String, Object?> values, {List<String> clear = const []}) async {
+  /// Keeps [values] for the section [id]: a secret as [secretPlaceholder] stays as it is, text replaces it, and one left out is taken
+  /// out. Returns why the host refused, or null once it is kept.
+  Future<String?> save(String id, Map<String, Object?> values) async {
     try {
-      await _call('settings/section_set', {'id': id, 'values': values, if (clear.isNotEmpty) 'clear': clear});
+      await _call('settings/section_set', {'id': id, 'values': values});
       return null;
     } on ControlFailed catch (error) {
       return error.message;
@@ -256,10 +256,8 @@ class HostSectionForm extends StatefulWidget {
 
 class _HostSectionFormState extends State<HostSectionForm> {
   Map<String, Object?>? _values;
-  Set<String> _secretsSet = const {};
   String? _secretsProblem;
   final _typed = <String, Object?>{};
-  final _cleared = <String>{};
   String? _problem;
   bool _saving = false, _saved = false;
   int _revision = 0;
@@ -278,12 +276,10 @@ class _HostSectionFormState extends State<HostSectionForm> {
       if (!mounted) return;
       setState(() {
         _values = held.values;
-        _secretsSet = held.secretsSet;
         _secretsProblem = held.secretsProblem;
         _typed
           ..clear()
           ..addAll(held.values);
-        _cleared.clear();
         _revision++;
       });
     } on ControlFailed catch (error) {
@@ -308,7 +304,7 @@ class _HostSectionFormState extends State<HostSectionForm> {
       _problem = null;
       _saved = false;
     });
-    final problem = await widget.sections.save(_id, collectSchemaValues(section.schema, section.form, _typed), clear: _cleared.toList());
+    final problem = await widget.sections.save(_id, collectSchemaValues(section.schema, section.form, _typed));
     if (!mounted) return;
     setState(() {
       _saving = false;
@@ -332,12 +328,9 @@ class _HostSectionFormState extends State<HostSectionForm> {
               form: section.form,
               values: _values!,
               idPrefix: 'section-$_id',
-              secretsSet: _secretsSet,
-              cleared: _cleared,
               onValues: (values) => _typed
                 ..clear()
                 ..addAll(values),
-              onClear: (key, {required clear}) => setState(() => clear ? _cleared.add(key) : _cleared.remove(key)),
             ),
             if (schemaProperties(section.schema).isNotEmpty)
               Align(

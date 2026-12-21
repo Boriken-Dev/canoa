@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
+import 'package:canoa/forms/schema_fields.dart' show secretPlaceholder;
 import 'package:canoa/settings/host_sections.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,12 +63,15 @@ const _cache = {
   'form': <String, Object?>{},
 };
 
-/// The host's three methods over what each section holds; the secret is kept apart and only named, as the host does.
+/// The host's three methods over what each section holds; the secret is kept apart and answered as the placeholder, as the host does.
 final class _Host {
   final held = <String, Map<String, Object?>>{};
   final secrets = <String, Map<String, Object?>>{};
   List<Object?> listed = [...builtInSectionsJson(), _region, _cache];
   final calls = <String>[];
+
+  /// The values each save sent, as the host received them.
+  final sent = <Map<String, Object?>>[];
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
     calls.add(method);
@@ -76,14 +80,20 @@ final class _Host {
         return {'sections': listed};
       case 'settings/section_get':
         final id = params['id']! as String;
-        return {'id': id, 'values': held[id] ?? {}, 'secrets_set': (secrets[id] ?? {}).keys.toList()};
+        return {'id': id, 'values': {...?held[id], if (secrets[id] != null) 'token': secretPlaceholder}};
       case 'settings/section_set':
         final id = params['id']! as String;
         if (!listed.any((each) => (each! as Map)['id'] == id)) throw const ControlFailed(-32003, 'this host has no settings section');
         final values = {...(params['values']! as Map).cast<String, Object?>()};
+        sent.add({...values});
         final token = values.remove('token');
-        if (token is String && token.isNotEmpty) secrets[id] = {'token': token};
-        if ((params['clear'] as List?)?.contains('token') ?? false) secrets.remove(id);
+        if (token == secretPlaceholder) {
+          if (secrets[id] == null) throw const ControlFailed(-32602, 'a secret was left as it was but none is kept');
+        } else if (token is String && token.isNotEmpty) {
+          secrets[id] = {'token': token};
+        } else {
+          secrets.remove(id);
+        }
         held[id] = values;
         return {'id': id, 'saved': true};
     }
@@ -121,6 +131,38 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('section-region-field-name'))).controller?.text, 'eu-west');
     expect(find.text('s3cret'), findsNothing);
     expect(find.text('Set. Type to replace'), findsOneWidget);
+
+    // Saved again with the secret untouched, the form sends the placeholder back and the host keeps what it holds.
+    await tester.tap(find.byKey(const Key('section-region-save')));
+    await tester.pumpAndSettle();
+    expect(host.sent.last['token'], secretPlaceholder);
+    expect(host.secrets['region'], {'token': 's3cret'});
+  });
+
+  testWidgets('a secret that is set is taken out by its button, and typing then emptying the box keeps it as it was', (tester) async {
+    final host = _Host()
+      ..held['region'] = {'name': 'eu-west'}
+      ..secrets['region'] = {'token': 's3cret'};
+    final sections = HostSections(host.call);
+    await sections.load();
+    await openSettings(tester, hostSections: sections, section: 'region');
+    final token = find.byKey(const Key('section-region-field-token'));
+    expect(tester.widget<TextField>(token).controller?.text, '', reason: 'the placeholder is never shown');
+    expect(find.text(secretPlaceholder), findsNothing);
+
+    await tester.enterText(token, 'typed');
+    await tester.enterText(token, '');
+    await tester.tap(find.byKey(const Key('section-region-save')));
+    await tester.pumpAndSettle();
+    expect(host.sent.last['token'], secretPlaceholder, reason: 'an emptied box is the form as it started');
+    expect(host.secrets['region'], {'token': 's3cret'});
+
+    await tester.tap(find.byKey(const Key('section-region-clear-token')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('section-region-save')));
+    await tester.pumpAndSettle();
+    expect(host.sent.last.containsKey('token'), isFalse, reason: 'taking it out drops the key');
+    expect(host.secrets['region'], isNull);
   });
 
   testWidgets('a section that names a required member is not saved without it', (tester) async {

@@ -27,6 +27,9 @@ pub const DEFAULT_GROUP: &str = "Extensions";
 /// The most bytes of values a section keeps, so a provider cannot make a section large.
 pub const MAX_VALUES: usize = 64 * 1024;
 
+/// What an answer holds in place of a secret that is set, and what a form sends back for one it leaves as it was.
+pub const SECRET_PLACEHOLDER: &str = "[redacted]";
+
 /// Where a section's values are kept.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
