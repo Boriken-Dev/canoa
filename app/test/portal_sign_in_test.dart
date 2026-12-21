@@ -18,7 +18,10 @@ final _base = Uri.parse('http://localhost:7890/');
 
 /// A portal that knows whether a session holds, what it offers and what a post to `/portal/login` answers.
 final class _Portal {
-  _Portal({this.methods = const ['password'], this.next = false});
+  _Portal({this.methods = const ['password'], this.next = false, this.rpId = 'localhost'});
+
+  /// The relying party the portal names in a passkey challenge; null leaves it out.
+  final String? rpId;
 
   List<String> methods;
   bool next;
@@ -52,7 +55,7 @@ final class _Portal {
             'options': {
               'publicKey': {
                 'challenge': 'Y2hhbGxlbmdl',
-                'rpId': 'localhost',
+                'rpId': ?rpId,
                 'allowCredentials': [
                   {'id': 'AQID', 'type': 'public-key'},
                 ],
@@ -291,6 +294,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(passkeys.requests.single.challenge, 'Y2hhbGxlbmdl');
     expect(passkeys.requests.single.rpId, 'localhost');
+    expect(passkeys.requests.single.origin, 'http://localhost:7890');
     expect(passkeys.requests.single.allowCredentials, ['AQID']);
     expect(portal.posted.single['method'], 'passkey');
     final answer = jsonDecode(portal.posted.single['answer']!) as Map<String, Object?>;
@@ -298,6 +302,20 @@ void main() {
     expect(answer['type'], 'public-key');
     expect((answer['response']! as Map<String, Object?>)['clientDataJSON'], 'client');
     expect(result.signedIn, [1]);
+  });
+
+  testWidgets('a challenge that names no relying party is answered for the portal\'s own host', (tester) async {
+    final portal = _Portal(methods: ['passkey'], rpId: null);
+    portal.answers.add((form) {
+      portal.session = true;
+      return http.Response('', 200);
+    });
+    final passkeys = _Passkeys();
+    await _pump(tester, portal, passkeys: passkeys);
+    await tester.tap(find.byKey(const ValueKey('sign-in-submit')));
+    await tester.pumpAndSettle();
+    expect(passkeys.requests.single.rpId, 'localhost');
+    expect(passkeys.requests.single.origin, 'http://localhost:7890');
   });
 }
 

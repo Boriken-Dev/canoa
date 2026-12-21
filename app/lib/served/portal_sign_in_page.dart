@@ -151,7 +151,10 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
     final assertion = await authenticator.get(
       PasskeyRequest(
         challenge: options.challenge,
-        rpId: options.rpId,
+        // A desktop app has no page to take its site from: the relying party is what the portal named, else the portal's own host,
+        // and the origin is the portal's own, the one its provider is set to accept.
+        rpId: options.rpId ?? widget.client.base.host,
+        origin: widget.client.base.origin,
         allowCredentials: options.allow,
         userVerification: options.verification,
         timeout: options.timeout,
