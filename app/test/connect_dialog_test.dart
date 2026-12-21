@@ -1,5 +1,5 @@
 // The Add connection dialog: what is saved, the method a host's key proves by, the reason one cannot run here, pairing by PIN under
-// Noise, and what a search nearby may and may not fill in.
+// Noise (in the page and in the desktop app), and what a search nearby may and may not fill in.
 import 'dart:io' show Directory;
 
 import 'package:canoa/auth/peer_proof.dart';
@@ -29,7 +29,7 @@ Future<void> _open(
       onAdd: onAdd,
       nearby: nearby,
       methodUnavailable: (method) async => method == PeerMethod.noise ? noiseWhy : null,
-      localPeerId: (method) async => inBrowser ? 'sha256:own-${method.id}' : throw UnsupportedError('no key'),
+      localPeerId: (method) async => 'sha256:own-${method.id}',
       pair: pair ?? (url, pin) async => throw StateError('no pairing here'),
       inBrowser: inBrowser,
     ),
@@ -152,10 +152,26 @@ void main() {
   });
 
   group('on a desktop', () {
-    testWidgets('it has no pairing by PIN, and nothing in it speaks of a browser', (tester) async {
-      await _open(tester, onAdd: (_) async {}, inBrowser: false, noiseWhy: 'this build has no peer key to prove with');
+    testWidgets('a PIN pairs under Noise with the app\'s own key, and the other machine is told what to run', (tester) async {
+      final asked = <(Uri, String)>[];
+      await _open(tester, onAdd: (_) async {}, inBrowser: false, pair: (url, pin) async {
+        asked.add((url, pin));
+        return _peer;
+      });
+      expect(find.text('There, run: canoa pair --method noise'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Where it waits to pair'), 'ws://127.0.0.1:20001');
+      await tester.enterText(find.widgetWithText(TextField, 'PIN'), '123456');
+      await tester.tap(find.text('Pair'));
+      await tester.pumpAndSettle();
+      expect(asked.single, (Uri.parse('ws://127.0.0.1:20001'), '123456'));
+      expect(find.widgetWithText(TextField, _peer), findsOneWidget);
+      expect(find.textContaining('This app\'s peer ID under Noise:\nsha256:own-noise'), findsOneWidget);
+    });
+
+    testWidgets('a build with no Noise says why instead of offering the PIN, and nothing in it speaks of a browser', (tester) async {
+      await _open(tester, onAdd: (_) async {}, inBrowser: false, noiseWhy: 'no X25519 here');
       await _choose(tester, PeerMethod.noise);
-      expect(find.textContaining('PIN'), findsNothing);
+      expect(find.textContaining('Pairing by PIN needs Noise, which is unavailable in this app: no X25519 here'), findsOneWidget);
       expect(find.text('Pair'), findsNothing);
       final said = [
         for (final element in find.byWidgetPredicate((widget) => widget is Text || widget is SelectableText).evaluate())

@@ -407,8 +407,7 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
                   ]);
                 },
               ),
-              // Pairing by PIN is the browser's: a desktop app has no such method, so it offers none.
-              if (widget.inBrowser) FutureBuilder<String?>(
+              FutureBuilder<String?>(
                 future: noiseUnavailable,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) return const SizedBox.shrink();
@@ -424,8 +423,10 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
                     children: [
                       const SizedBox(height: 12),
                       const Text('Or pair by the PIN the other machine shows, under Noise:'),
-                      if (_pageOrigin case final origin?)
-                        SelectableText('There, run: ${Brand.program} pair --method noise --origin $origin', style: text),
+                      SelectableText(switch (_pageOrigin) {
+                        final origin? => 'There, run: ${Brand.program} pair --method noise --origin $origin',
+                        null => 'There, run: ${Brand.program} pair --method noise',
+                      }, style: text),
                       TextField(controller: pairUrl,
                         decoration: const InputDecoration(
                           labelText: 'Where it waits to pair',
