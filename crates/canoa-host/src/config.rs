@@ -32,6 +32,8 @@ mod kb_tests;
 mod limits_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod today_tests;
 
 pub use assistant::{AssistantConfig, AssistantSource};
 pub use entries::{
