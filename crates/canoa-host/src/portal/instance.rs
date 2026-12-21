@@ -802,7 +802,7 @@ impl Instances {
         let who = Self::who_of(user, &slot);
         let reach = self.reach_for(user, &who, &slot)?;
         match ask_reach(&reach, &IntroductionRequest::Activity).ok()? {
-            IntroductionAnswer::Activity(activity) => Some(activity),
+            IntroductionAnswer::Activity { activity } => Some(activity),
             _ => None,
         }
     }

@@ -100,9 +100,9 @@ impl Contained {
             .with(
                 INTRODUCTION_PROTOCOL,
                 introduction::handler(|request| match request {
-                    IntroductionRequest::Activity => {
-                        IntroductionAnswer::Activity(Activity::idle(5))
-                    }
+                    IntroductionRequest::Activity => IntroductionAnswer::Activity {
+                        activity: Activity::idle(5),
+                    },
                     IntroductionRequest::Index => IntroductionAnswer::Index(HostIndex {
                         peer: "p".to_owned(),
                         method: "noise".to_owned(),

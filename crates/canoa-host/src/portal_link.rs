@@ -1275,7 +1275,7 @@ mod tests {
 
     fn activity_of(answer: IntroductionAnswer) -> canoa::instance_controller::Activity {
         match answer {
-            IntroductionAnswer::Activity(activity) => activity,
+            IntroductionAnswer::Activity { activity } => activity,
             other => panic!("not an activity: {other:?}"),
         }
     }
@@ -2039,6 +2039,8 @@ mod tests {
         use coqui_transport_pipe::ReadTimeout as _;
         // The host is told the portal is the user after this one, so the connection is from another user.
         let (dir, stopped, host) = socket_linked("uid", my_uid().wrapping_add(1));
+        // A use after this wait would start the host's idle time again, below the wait.
+        std::thread::sleep(Duration::from_millis(150));
         let name = coqui_transport_pipe::PipeName::at(dir.join(super::LINK)).expect("a name");
         let stream = coqui_transport_pipe::Stream::connect(&name).expect("connected");
         let mut reader = &stream;
@@ -2056,7 +2058,7 @@ mod tests {
         let asked = over_socket(&dir, &IntroductionRequest::Index);
         assert!(asked.is_err(), "another user was answered: {asked:?}");
         assert!(
-            host.ledger.idle_for() >= started.elapsed(),
+            host.ledger.idle_for() >= Duration::from_millis(150),
             "a refused connection counted as a use of the host"
         );
         finish(&dir, &stopped);

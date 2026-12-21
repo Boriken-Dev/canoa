@@ -67,7 +67,10 @@ pub enum IntroductionAnswer {
         found: bool,
     },
     /// What the host is doing.
-    Activity(Activity),
+    Activity {
+        /// Its report.
+        activity: Activity,
+    },
     /// The host did not do what was asked.
     Refused {
         /// Why.
@@ -162,7 +165,9 @@ impl Introduction {
     /// is not idle.
     pub(crate) fn answer(&self, request: IntroductionRequest) -> IntroductionAnswer {
         match request {
-            IntroductionRequest::Activity => IntroductionAnswer::Activity(self.ledger.activity()),
+            IntroductionRequest::Activity => IntroductionAnswer::Activity {
+                activity: self.ledger.activity(),
+            },
             IntroductionRequest::Index => {
                 self.ledger.touch();
                 IntroductionAnswer::Index(self.index.clone())
@@ -343,8 +348,12 @@ mod tests {
             IntroductionAnswer::Index(HostIndex::default()),
             IntroductionAnswer::Accepted { peer },
             IntroductionAnswer::Revoked { found: false },
-            IntroductionAnswer::Activity(Activity::busy(vec![Reason::new("terminal", 2), turn])),
-            IntroductionAnswer::Activity(Activity::idle(7)),
+            IntroductionAnswer::Activity {
+                activity: Activity::busy(vec![Reason::new("terminal", 2), turn]),
+            },
+            IntroductionAnswer::Activity {
+                activity: Activity::idle(7),
+            },
             IntroductionAnswer::Refused {
                 reason: "no".to_owned(),
             },

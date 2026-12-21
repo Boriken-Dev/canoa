@@ -102,7 +102,7 @@ mod live {
                 status.secret.as_ref(),
                 &IntroductionRequest::Activity,
             ) {
-                Ok(IntroductionAnswer::Activity(activity)) => Some(activity),
+                Ok(IntroductionAnswer::Activity { activity }) => Some(activity),
                 _ => None,
             }
         })

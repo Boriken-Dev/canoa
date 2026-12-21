@@ -345,7 +345,7 @@ fn a_host_for_a_portal_starts_for_a_person_who_has_no_canoa_cfg_and_the_first_se
 /// The host's own report of what holds it, over the introduction.
 fn activity(dir: &std::path::Path) -> Activity {
     match ask(dir, &IntroductionRequest::Activity).expect("the link socket answers") {
-        IntroductionAnswer::Activity(activity) => activity,
+        IntroductionAnswer::Activity { activity } => activity,
         other => panic!("not a report: {other:?}"),
     }
 }
@@ -518,7 +518,7 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
         panic!("not a list");
     };
     assert_eq!(index.peer, host.peer.to_string(), "{index:?}");
-    let IntroductionAnswer::Activity(report) =
+    let IntroductionAnswer::Activity { activity: report } =
         ask_over(address, &key, &IntroductionRequest::Activity)
             .expect("and says what holds the host")
     else {

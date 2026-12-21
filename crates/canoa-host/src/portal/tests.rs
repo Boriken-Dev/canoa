@@ -379,7 +379,7 @@ impl Hosts {
                             ..HostIndex::default()
                         }),
                         IntroductionRequest::Activity => match activity.lock().unwrap().clone() {
-                            Some(activity) => IntroductionAnswer::Activity(activity),
+                            Some(activity) => IntroductionAnswer::Activity { activity },
                             None => IntroductionAnswer::Refused {
                                 reason: "no".to_owned(),
                             },
