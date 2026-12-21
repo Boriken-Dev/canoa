@@ -33,7 +33,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
 | `local-authority` | `canoa::local_authority` | a name-constrained certificate authority for TLS this computer ends itself, its key random or derived from a secret, and the certificates it signs for hosts (`rcgen`, `rustls`, `time`, `sha2`, `p256`, `rustls-native-certs`, `data-encoding`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
-| `policy` | `canoa::policy` | the policy: coqui-builder rules over the facts about settings Canoa compares, shipped as data (implies `network`; `coqui-builder`, `toml`, `serde`) |
+| `policy` | `canoa::policy` | the policy: coqui-builder rules over the facts about settings Canoa compares, shipped as data (implies `network`; `coqui-builder`, `guatiao`, `guatiao-builder`, `guatiao-serde` with its TOML codec) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution`, `canoa::host_daemon`, `canoa::setup` | the `extension_contribution` kind (environment variables, default and enforced settings, shared values, host services and daemons an extension gives the host) and the `host_daemon` kind (a process the host keeps), with `Need` (implies `config-store`) |
 | `reach` | `canoa::reach` | the `host_reach` kind: places (this computer, an environment) for programs, terminals and files, and HTTP through the call's route, lent to a provider for one call (implies `environment`, `network`) |
@@ -580,7 +580,7 @@ pub fn plain_http_note(what: &str, address: &str) -> Option<String>;  // the sen
 
 ## `canoa::policy` (feature `policy`, implies `network`)
 
-What the application expects of the settings Canoa compares, as coqui-builder rules: a library states a value as a fact, the application compares it here. `Policy` holds one coqui-builder `Rule` (an `Expect` and `on_unmet`, `report` or `refuse`) per key of `Facts`; the shipped policy is `src/policy/default.toml` (`SHIPPED_TEXT`), a canoa.cfg fragment (`[policies.default."KEY"]`) a person copies.
+What the application expects of the settings Canoa compares, as coqui-builder rules: a library states a value as a fact, the application compares it here. `Policy` holds one coqui-builder `Rule` (an `Expect` and `on_unmet`, `report` or `refuse`) per key of `Facts`; the shipped policy is `src/policy/default.toml` (`SHIPPED_TEXT`, read by guatiao-serde's TOML codec), a canoa.cfg fragment (`[policies.default."KEY"]`) a person copies.
 
 ```rust
 pub const DEFAULT: &str = "default";  pub const SHIPPED_TEXT: &str;
@@ -597,7 +597,7 @@ impl Policy { pub fn shipped() -> Policy;  pub fn without(self, Fact) -> Policy;
 pub struct SourceSetting { pub ty: SettingType, pub list: bool, pub value: SettingValue }   // one declared setting as the host read it: its type (or its items'), whether it is a list, what it holds
 #[non_exhaustive] pub enum SettingType { Text, Integer, Number, Boolean }   #[non_exhaustive] pub enum SettingValue { Unset, One(String), Items(Vec<String>) }
 pub const SOURCE_PREFIX: &str;                                                     // "source": a rule key `source.SETTING` is no `Fact`, so the policy accepts it and the source file's schema says which settings exist; an expectation a type cannot hold (a bound on text) is told as a report, never a refusal
-pub struct Layer<'a> { label, role: Role (Limit | Own), policy: Option<&str>, policies: Option<&toml::Table> }
+pub struct Layer<'a> { label, role: Role (Limit | Own), policy: Option<&str>, policies: Option<&guatiao::Map> }
 pub fn from_layers(layers: &[Layer<'_>]) -> Result<Policy, String>;               // the person's policy over the shipped one, the limits' rules over those; Err names a policy not written, a key that is no Fact, a rule that cannot be read
 pub fn install(Arc<Policy>);  pub fn current() -> Arc<Policy>;                      // the process's policy (the shipped one until installed): what a library with no policy handed to it asks (`canoa-containers`)
 ```
