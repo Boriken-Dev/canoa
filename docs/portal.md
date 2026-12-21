@@ -792,12 +792,17 @@ the secret, `remove_storage` the claim.
 A controller that reaches the host over the network does not use its sockets as a user. The host runs with `serve --portal-namespace
 --portal-link tcp:7870`: it accepts user id 0 because the container's user namespace maps it to an id that is not root outside (and
 applies the lowest id and the system ranges to that id), and it listens on one TCP port. The portal makes a key for each start,
-the controller puts it where the host reads it (`--portal-link-key`, by default `/run/{{ program }}/link.key`), and each connection
-begins with a proof that both ends hold it: the portal can tell it reached the host it started and not another process at that
-address, and the host serves nothing to a caller that cannot. The proof has five seconds in all, however slowly a caller sends, and
-each address may be proving at most eight connections at once. What follows the proof is sealed (AES-256-GCM, a key for each
-direction made from the key and both nonces), so a machine on the network between the portal and the container can neither read
-nor change what the two say to each other. `{{ program }} container-entry` is what a container runs first: it makes the
+the controller puts it where the host reads it (`--portal-link-key`, by default `/run/{{ program }}/link.key`), and each end
+makes a key pair from it, one for the host and one for the portal, and admits only the other's. The link is the same sealed,
+multiplexed link a paired key's is: the portal can tell it reached the host it started and not another process at that address
+(a host that holds another key shows another identity, and the portal refuses it), and the host serves nothing to a caller whose
+identity is not the one the key makes. The proof has five seconds in all, however slowly a caller sends, and each address may be
+proving at most eight connections at once. A connection that fails the proof is shut down at once and holds its place until it
+is gone, whatever its caller goes on sending, and until it has proved itself a caller may send only messages the size of a
+proof's. What follows the proof is sealed under keys made fresh for each connection, so a machine
+on the network between the portal and the container can neither read nor change what the two say to each other, and a key
+that leaks later opens nothing that was said before. The portal may open the introduction, the control channel and one
+entry, and nothing else the link could carry. `{{ program }} container-entry` is what a container runs first: it makes the
 person's `passwd` and `group` (and `sudoers` with `rights = "sudo"`) from `CANOA_USER` and `CANOA_RIGHTS`, makes the folder of the
 sockets and runs `serve` as them.
 
