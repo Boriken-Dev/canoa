@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use canoa::history_store::{
-    Cell, ColumnType, Compacted, HistoryDb, Migration, Op, SchemaState, Select, Stats, Step,
-    StoreError, TableInfo, Update, Write, Written, apply_migration, check_filter, normalize_cell,
-    normalize_row,
+    Aggregate, Cell, ColumnType, Compacted, HistoryDb, Migration, Op, Rows, SchemaState, Select,
+    Sql, Stats, Step, StoreError, TableInfo, Update, Write, Written, apply_migration, check_filter,
+    normalize_cell, normalize_row,
 };
 use canoa::history_store::{Change, Filter as KindFilter};
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -110,6 +110,7 @@ pub struct SqliteDb {
     path: PathBuf,
     read_only: bool,
     pub(crate) busy_ms: u64,
+    pub(crate) reply_bytes: usize,
 }
 
 impl core::fmt::Debug for SqliteDb {
@@ -153,6 +154,31 @@ fn is_ident(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// What a coqui-db value is for a cell of a column of `kind`.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "an integer stored in a real column"
+)]
+pub(crate) fn cell_of(kind: Option<ColumnType>, value: Value) -> Cell {
+    match value {
+        Value::Null => Cell::Null,
+        Value::Int(i) => match kind {
+            Some(ColumnType::Bool) => Cell::bool(i != 0),
+            Some(ColumnType::Real) => Cell::real(i as f64),
+            _ => Cell::int(i),
+        },
+        Value::Real(f) => Cell::real(f),
+        Value::Text(text) => {
+            if kind == Some(ColumnType::Json) {
+                Cell::json(text)
+            } else {
+                Cell::text(text)
+            }
+        }
+        Value::Bytes(bytes) => Cell::bytes(bytes),
+    }
 }
 
 /// What a cell is to coqui-db when it is compared with a column or bound as a parameter.
@@ -560,6 +586,7 @@ impl SqliteDb {
             path: options.path.clone(),
             read_only: options.read_only,
             busy_ms,
+            reply_bytes: options.reply_bytes.max(1),
         };
         let version = db.with(|inner| Ok(db.loaded(inner)?.version))?;
         if version == 0 && !options.create {
@@ -746,9 +773,8 @@ impl HistoryDb for SqliteDb {
         self.with(|inner| self.migrate_in(inner, &migration))
     }
 
-    fn select(&self, select: Select) -> Result<canoa::history_store::Rows, ProviderError> {
-        let _ = select;
-        Err(StoreError::Unsupported("a select is not yet answered".to_owned()).into())
+    fn select(&self, select: Select) -> Result<Rows, ProviderError> {
+        self.with(|inner| self.select_in(inner, &select))
     }
 
     fn count(&self, select: Select) -> Result<u64, ProviderError> {
@@ -763,24 +789,16 @@ impl HistoryDb for SqliteDb {
         })
     }
 
-    fn aggregate(
-        &self,
-        aggregate: canoa::history_store::Aggregate,
-    ) -> Result<canoa::history_store::Rows, ProviderError> {
-        let _ = aggregate;
-        Err(StoreError::Unsupported("an aggregate is not yet answered".to_owned()).into())
+    fn aggregate(&self, aggregate: Aggregate) -> Result<Rows, ProviderError> {
+        self.with(|inner| self.aggregate_in(inner, &aggregate))
     }
 
     fn write(&self, write: Write) -> Result<Written, ProviderError> {
         self.with(|inner| self.write_in(inner, &write))
     }
 
-    fn sql(
-        &self,
-        sql: canoa::history_store::Sql,
-    ) -> Result<canoa::history_store::Rows, ProviderError> {
-        let _ = sql;
-        Err(StoreError::Unsupported("a statement is not yet run".to_owned()).into())
+    fn sql(&self, sql: Sql) -> Result<Rows, ProviderError> {
+        self.with(|inner| self.sql_in(inner, &sql))
     }
 
     fn revision(&self) -> Result<String, ProviderError> {

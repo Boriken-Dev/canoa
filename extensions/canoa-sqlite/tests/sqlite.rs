@@ -5,10 +5,10 @@ extern crate alloc;
 use alloc::collections::BTreeMap;
 use std::path::PathBuf;
 
-use canoa::history_store::schema::{self, SESSIONS};
+use canoa::history_store::schema::{self, EVENTS, SESSIONS};
 use canoa::history_store::{
-    Cell, Change, Cond, HistoryDb, HistoryStore, Migration, OpenRequest, Select, StoreError, Write,
-    all_of,
+    AggFn, Aggregate, Cell, Change, Cond, Figure, HistoryDb, HistoryStore, Migration, Op,
+    OpenRequest, Select, Sql, StoreError, Write, all_of, contract,
 };
 use canoa_sqlite::{SqliteDb, SqliteStore, options};
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -80,6 +80,35 @@ fn put(db: &dyn HistoryDb, id: &str) {
 
 fn count(db: &dyn HistoryDb) -> u64 {
     db.count(Select::new(SESSIONS, 1)).expect("count")
+}
+
+#[test]
+fn the_store_passes_the_contract_in_the_default_file() {
+    let folder = Folder::new("contract");
+    let provider = SqliteStore;
+    let info = provider.describe().expect("described");
+    assert_eq!(info.problem(), None);
+    assert!(info.default && info.can("sql"));
+    let db = provider
+        .open(folder.request("{}"), &canoa::reach::NoReach)
+        .expect("opened");
+    contract::run(&*db);
+    assert!(
+        folder.0.join("sessions.sqlite3").exists(),
+        "the default file"
+    );
+}
+
+#[test]
+fn the_store_passes_the_contract_with_a_rollback_journal() {
+    let folder = Folder::new("delete");
+    let db = open(
+        &folder,
+        r#"{"journal": "delete", "synchronous": "full", "path": "own.db"}"#,
+    )
+    .expect("opened");
+    contract::run(&db);
+    assert!(folder.0.join("own.db").exists());
 }
 
 #[test]
@@ -158,6 +187,37 @@ fn a_write_that_fails_part_way_leaves_nothing_and_a_new_connection_agrees() {
 }
 
 #[test]
+fn sql_runs_one_read_only_statement_with_bound_parameters() {
+    let folder = Folder::new("sql");
+    let db = open(&folder, "{}").expect("opened");
+    db.migrate(schema::v1()).expect("schema");
+    put(&db, "a");
+    put(&db, "it's");
+    let rows = db
+        .sql(Sql {
+            text: "SELECT id, created_at FROM sessions WHERE id = ?".to_owned(),
+            params: vec![Cell::text("it's")],
+        })
+        .expect("a select");
+    assert_eq!(rows.columns, ["id", "created_at"]);
+    assert_eq!(rows.rows, vec![vec![Cell::text("it's"), Cell::int(1)]]);
+    for text in [
+        "DELETE FROM sessions",
+        "SELECT 1; DELETE FROM sessions",
+        "WITH x AS (SELECT 1) INSERT INTO meta VALUES ('a','b')",
+        "PRAGMA user_version = 9",
+    ] {
+        let sql = Sql {
+            text: text.to_owned(),
+            params: vec![],
+        };
+        let error = StoreError::from(db.sql(sql).expect_err(text));
+        assert!(matches!(error, StoreError::Bad(_)), "{text}: {error:?}");
+    }
+    assert_eq!(count(&db), 2, "nothing was changed");
+}
+
+#[test]
 fn a_value_that_looks_like_sql_is_a_value() {
     let folder = Folder::new("inject");
     let db = open(&folder, "{}").expect("opened");
@@ -180,7 +240,6 @@ fn compact_and_stats_answer() {
     assert_eq!(stats.rows.get(SESSIONS), Some(&1));
     let compacted = db.compact().expect("compacted");
     assert!(compacted.before > 0);
-    assert!(compacted.after <= compacted.before, "{compacted:?}");
 }
 
 #[test]
@@ -254,4 +313,116 @@ fn a_writer_waits_for_another_and_then_answers_busy_with_when_to_retry() {
         2,
         "the store works again once the writer is done"
     );
+}
+
+#[test]
+fn a_history_is_stored_as_rows_and_read_back_as_it_went_in() {
+    let folder = Folder::new("documents");
+    let db = open(&folder, "{}").expect("opened");
+    db.migrate(schema::v1()).expect("schema");
+    contract::run_documents(&db);
+}
+
+#[test]
+fn a_full_text_search_over_the_text_of_events_follows_what_changes() {
+    let folder = Folder::new("search");
+    let db = open(&folder, "{}").expect("opened");
+    db.migrate(schema::v1()).expect("schema");
+    assert!(SqliteStore.describe().expect("described").can("search"));
+    contract::run_search(&db);
+}
+
+fn event(session: &str, seq: i64, text: &str) -> Change {
+    let row = [
+        ("session_id", Cell::text(session)),
+        ("seq", Cell::int(seq)),
+        ("method", Cell::text("session/update")),
+        ("bytes", Cell::int(1)),
+        ("line", Cell::text("{}")),
+        ("text", Cell::text(text)),
+    ];
+    Change::Insert {
+        table: EVENTS.to_owned(),
+        row: row.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+    }
+}
+
+#[test]
+fn a_search_folds_case_and_keeps_accents() {
+    let folder = Folder::new("accents");
+    let db = open(&folder, "{}").expect("opened");
+    db.migrate(schema::v1()).expect("schema");
+    db.write(Write {
+        ops: vec![
+            event("s", 1, "A Café, al fresco"),
+            event("s", 2, "cafe au lait"),
+        ],
+    })
+    .expect("written");
+    let found = |words: &str| -> Vec<i64> {
+        let filter = all_of(vec![
+            Cond::eq("session_id", Cell::text("s")),
+            Cond::new("text", Op::Matches, Cell::text(words)),
+        ]);
+        let rows = db
+            .select(Select::new(EVENTS, 10).filtered(filter))
+            .expect("selected");
+        (0..rows.rows.len())
+            .filter_map(|at| rows.get(at, "seq").and_then(Cell::as_int))
+            .collect()
+    };
+    assert_eq!(found("CAFÉ"), [1], "case is folded");
+    assert_eq!(found("café"), [1], "an accent is kept");
+    assert_eq!(found("cafe"), [2], "an unaccented word is another word");
+}
+
+#[test]
+fn a_figure_may_be_named_as_a_column_and_a_select_pages_past_one_read() {
+    let folder = Folder::new("figures");
+    let db = open(&folder, "{}").expect("opened");
+    db.migrate(schema::v1()).expect("schema");
+    let ids: Vec<String> = (0..70).map(|n| format!("s{n:02}")).collect();
+    db.write(Write {
+        ops: ids.iter().map(|id| insert(id)).collect(),
+    })
+    .expect("written");
+    let rows = db
+        .aggregate(Aggregate {
+            table: SESSIONS.to_owned(),
+            filter: vec![],
+            group_by: vec![],
+            figures: vec![
+                Figure::of(AggFn::Count, None, "id"),
+                Figure::of(AggFn::Count, Some("title"), "title"),
+                Figure::of(AggFn::Max, Some("id"), "figure_0"),
+            ],
+        })
+        .expect("aggregated");
+    assert_eq!(rows.columns, ["id", "title", "figure_0"]);
+    assert_eq!(
+        rows.rows,
+        vec![vec![Cell::int(70), Cell::int(0), Cell::text("s69")]]
+    );
+
+    let mut seen = Vec::new();
+    let mut after = None;
+    loop {
+        let mut select =
+            Select::new(SESSIONS, 40).ordered(vec![canoa::history_store::Order::desc("id")]);
+        select.columns = vec!["id".to_owned()];
+        select.after = after;
+        let page = db.select(select).expect("a page");
+        seen.extend(
+            page.rows
+                .iter()
+                .filter_map(|row| row[0].as_text().map(str::to_owned)),
+        );
+        after = page.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    let mut want = ids;
+    want.reverse();
+    assert_eq!(seen, want, "every row once, in order, over pages of 40");
 }

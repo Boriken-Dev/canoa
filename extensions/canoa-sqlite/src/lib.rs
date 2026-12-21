@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod db;
+mod read;
 
 use canoa::reach::HostReach;
 use std::path::PathBuf;
