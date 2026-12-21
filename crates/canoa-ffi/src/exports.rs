@@ -562,7 +562,7 @@ pub unsafe extern "C" fn canoa_ffi_peer_id(
     })
 }
 
-/// Writes the key's public half as its 44-byte `SubjectPublicKeyInfo` to `out`; `len` must be 44 ([`peer::SPKI_LEN`]).
+/// Writes the key's public half as its 44-byte `SubjectPublicKeyInfo` to `out`; `len` must be 44.
 ///
 /// # Safety
 ///
