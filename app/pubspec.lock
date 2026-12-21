@@ -983,4 +983,4 @@ packages:
     version: "0.0.6"
 sdks:
   dart: ">=3.15.0-173.0.dev <4.0.0"
-  flutter: ">=3.51.0-1.0.pre-291"
+  flutter: ">=3.51.0-1.0.pre-293"

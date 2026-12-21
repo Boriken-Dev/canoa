@@ -2,10 +2,10 @@
 # fails when a consumer names another. It is sourced by sh, so keep it to KEY=VALUE lines.
 #
 # FLUTTER_COMMIT    the commit of github.com/Boriken-Dev/flutter (the scanner-clean mirror of Flutter main)
-# FLUTTER_UPSTREAM  the commit of flutter/flutter it mirrors
+# FLUTTER_UPSTREAM  the commit of flutter/flutter it mirrors (a branch with a fix on top starts from it)
 # FLUTTER_VERSION   what `flutter --version` reports there (app/pubspec.yaml asks for at least this)
 # FLUTTER_ENGINE    bin/internal/engine.version: the engine, whose files are the assets of the release engine-<hash> of the mirror
-FLUTTER_COMMIT=33d7f282aaef7665096e5acd368d3c2ee226f6bb
+FLUTTER_COMMIT=443ee5180a9d42483a874bc919b763d646f07003
 FLUTTER_UPSTREAM=c0205700e04b127bbfecdeb6c83d1e0c9c564ed6
-FLUTTER_VERSION=3.51.0-1.0.pre-291
-FLUTTER_ENGINE=89573e968cbf3febdf4f07189cc2bef6cbef830b
+FLUTTER_VERSION=3.51.0-1.0.pre-293
+FLUTTER_ENGINE=d5cd24a3c49fb4bb91da7a6bb3a89ae1fb2b290f

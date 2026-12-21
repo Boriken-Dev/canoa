@@ -37,7 +37,7 @@ ARG RUNTIME_IMAGE=docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71
 
 # The image of the Flutter SDK named in tools/flutter.pin: the first ten digits of its FLUTTER_COMMIT (build.sh passes the
 # pin's; tools/flutter_pin.py check fails when this default is another).
-ARG FLUTTER_IMAGE_TAG=33d7f282aa
+ARG FLUTTER_IMAGE_TAG=443ee5180a
 # The deps branch at the commit that mirrors main's Cargo.lock and app/pubspec.lock (its manifest.json names the source).
 ARG DEPS_COMMIT=9bd63bf2ddb3e0f6462bc5104e0c61a017398095
 
